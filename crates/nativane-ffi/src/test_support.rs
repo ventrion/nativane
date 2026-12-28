@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::ffi::{CStr, CString, c_char};
 
-use nativane_core::{Action, Application, NodeId, PropertyId, Strings, Value, WidgetKind};
+use nativane_core::{Action, Answer, Application, NodeId, PropertyId, Strings, Value, WidgetKind};
 
 use crate::error::{Failure, Outcome, export};
 use crate::generated::status;
@@ -37,6 +37,11 @@ unsafe extern "C" fn nva_test_perform(node: u64, action: *const c_char) -> i32 {
                     let keys: Vec<_> = keys.split(' ').map(str::to_owned).collect();
                     let keys = Action::SetValue(Value::Strings(Strings::from(keys)));
                     return perform(node, &keys);
+                }
+                if let Some(name) = text.strip_prefix("answer ")
+                    && let Some(answer) = Answer::ALL.into_iter().find(|a| a.name() == name)
+                {
+                    return perform(node, &Action::Answer(answer));
                 }
                 match (text.strip_prefix("type "), number) {
                     (Some(text), _) => Action::SetValue(text.into()),

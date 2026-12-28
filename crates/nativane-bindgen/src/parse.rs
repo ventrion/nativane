@@ -18,6 +18,7 @@ use crate::{cpp, go, python};
 const RESERVED: &[&str] = &[
     "Action",
     "ActionError",
+    "Answer",
     "Application",
     "ApplicationGone",
     "Around",

@@ -11,7 +11,9 @@ use crate::arena::Arena;
 use crate::event::Handler;
 use crate::list::{Building, ListState};
 use crate::rows::RowState;
-use crate::{Children, EffectId, EventKind, NodeId, PropertyId, UsageError, Value, WidgetKind};
+use crate::{
+    Answer, Children, EffectId, EventKind, NodeId, PropertyId, UsageError, Value, WidgetKind,
+};
 
 /// How many levels a tree may have, the topmost node included. Layout and
 /// platforms work through a tree recursively, and this many levels fit into a
@@ -355,7 +357,7 @@ impl Tree {
             .filter(|building| building.list == parent);
         let is_row = building.is_some_and(|building| building.row.is_none());
         let takes_none = kind.children() == Children::None && !is_row;
-        if child_node.kind.is_window() || takes_none || !is_at_home {
+        if child_node.kind.has_own_window() || takes_none || !is_at_home {
             return Err(UsageError::InvalidParent {
                 parent: kind,
                 child: child_node.kind,
@@ -393,7 +395,7 @@ impl Tree {
 
     pub fn detach(&mut self, id: NodeId) -> Result<(), UsageError> {
         let kind = self.node(id)?.kind;
-        if kind.is_window() {
+        if kind.has_own_window() {
             return Err(UsageError::AlwaysRoot(kind));
         }
         self.unlink(id);
@@ -518,6 +520,43 @@ impl Tree {
         Ok(!mem::replace(&mut node.closing, true))
     }
 
+    /// A Message was answered, or what it is over is closing: whatever the user does to
+    /// it from now on comes too late.
+    pub fn end_message(&mut self, id: NodeId) {
+        if let Some(node) = self.nodes.get_mut(id) {
+            node.closing |= node.kind == WidgetKind::Message;
+        }
+    }
+
+    /// Whether the layout of the core gives a node its frame.
+    pub fn is_laid_out(&self, id: NodeId) -> bool {
+        let node = self.nodes.get(id);
+        node.is_some_and(|node| node.kind != WidgetKind::Message)
+    }
+
+    /// The buttons of a Message, none for any other kind.
+    pub fn answers(&self, id: NodeId) -> Vec<Answer> {
+        let node = self.nodes.get(id);
+        let Some(node) = node.filter(|node| node.kind == WidgetKind::Message) else {
+            return Vec::new();
+        };
+        let has_text = |answer: &Answer| {
+            let text = node.value(answer.property());
+            matches!(text, Value::String(text) if !text.is_empty())
+        };
+        Answer::ALL.into_iter().filter(has_text).collect()
+    }
+
+    /// What Escape, or a close button that the platform gives it, answers to a Message.
+    /// Nothing if the user has to choose.
+    pub fn dismissal(&self, id: NodeId) -> Option<Answer> {
+        match self.answers(id)[..] {
+            [only] => Some(only),
+            [.., Answer::Cancel] => Some(Answer::Cancel),
+            _ => None,
+        }
+    }
+
     /// Returns the previous handler, which the caller must drop only after it
     /// has released its borrow of the tree. The new one is a reference for the
     /// same reason: the caller still owns a handler that is refused.
@@ -606,10 +645,17 @@ impl Tree {
 }
 
 impl WidgetKind {
-    /// Whether it is shown in a window of its own, and so never is a child: a Window
-    /// or a Dialog. It has a title, a size that the application asks for, and closes.
+    /// Whether it is a window with content of the application: a Window or a Dialog.
+    /// It has a title, a size that the application asks for, and closes, and others are
+    /// opened over it.
     pub const fn is_window(self) -> bool {
         matches!(self, WidgetKind::Window | WidgetKind::Dialog)
+    }
+
+    /// Whether it is shown in a window of its own, and so never is a child: also a
+    /// Message, whose content is the platform's.
+    pub const fn has_own_window(self) -> bool {
+        self.is_window() || self.is_owned()
     }
 }
 

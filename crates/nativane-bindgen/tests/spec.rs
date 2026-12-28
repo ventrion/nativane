@@ -189,6 +189,12 @@ fn the_spec_holds_the_first_widget_set() {
             "title width height",
             "close_requested closed",
         ),
+        (
+            "Message",
+            common,
+            "title text confirm reject cancel",
+            "confirm reject cancel",
+        ),
         ("Column", &widget, "gap padding align justify", ""),
         ("Row", &widget, "gap padding align justify", ""),
         ("ScrollView", &widget, "axis", ""),
@@ -276,6 +282,9 @@ fn the_spec_holds_the_first_widget_set() {
             ("row_height", Default::Length(None), None),
             value("sort", "none"),
             ("indeterminate", Default::Bool(false), None),
+            ("confirm", Default::String("OK".into()), None),
+            text("reject"),
+            text("cancel"),
         ]
     );
     let capabilities: Vec<_> = spec.capabilities.iter().map(|c| c.name.as_str()).collect();
@@ -899,10 +908,16 @@ fn the_binding_has_only_the_methods_that_fit_a_kind() {
         "id visible accessible_label accessible_description title width height \
          on_close_requested on_closed child close open node_id"
     );
+    // Nobody closes it but the user, with an answer, so it can be taken back.
+    assert_eq!(
+        methods(NATIVANE, "Message"),
+        "id visible accessible_label accessible_description title text confirm reject cancel \
+         on_confirm on_reject on_cancel open destroy node_id"
+    );
     assert_eq!(
         methods(NATIVANE, "Ui"),
-        "window dialog column row scroll_view label button text_input checkbox toggle slider \
-         progress_bar select table table_column separator list native_host"
+        "window dialog message column row scroll_view label button text_input checkbox toggle \
+         slider progress_bar select table table_column separator list native_host"
     );
     // It is not in the group `item`, but can be in a Table.
     assert_eq!(

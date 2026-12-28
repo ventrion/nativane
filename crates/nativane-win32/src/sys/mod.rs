@@ -34,9 +34,9 @@ use windows::Win32::UI::HiDpi::{
     AdjustWindowRectExForDpi, GetDpiForWindow, GetSystemMetricsForDpi,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    EnableWindow, GetActiveWindow, GetCapture, GetFocus, GetKeyState, IsWindowEnabled,
-    ReleaseCapture, SetActiveWindow, SetFocus, VK_CONTROL, VK_ESCAPE, VK_LWIN, VK_MENU, VK_RETURN,
-    VK_RWIN, VK_SHIFT,
+    EnableWindow, GetActiveWindow, GetCapture, GetDoubleClickTime, GetFocus, GetKeyState,
+    IsWindowEnabled, ReleaseCapture, SetActiveWindow, SetFocus, VK_CONTROL, VK_ESCAPE, VK_LWIN,
+    VK_MENU, VK_RETURN, VK_RWIN, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging as wm;
 use windows::core::PCWSTR;
@@ -267,6 +267,20 @@ pub(crate) fn ask_to_close(window: HWND) {
     let how = WPARAM(wm::SC_CLOSE as usize);
     // SAFETY: the message has no pointers.
     unsafe { wm::SendMessageW(window, wm::WM_SYSCOMMAND, Some(how), None) };
+}
+
+/// Whether the button of a window that closes it can be clicked.
+pub(crate) fn allow_close(window: HWND, is_allowed: bool) {
+    let state = if is_allowed {
+        wm::MF_ENABLED
+    } else {
+        wm::MF_GRAYED
+    };
+    // SAFETY: takes a handle, valid or not. The menu belongs to the window.
+    unsafe {
+        let menu = wm::GetSystemMenu(window, false);
+        let _ = wm::EnableMenuItem(menu, wm::SC_CLOSE, wm::MF_BYCOMMAND | state);
+    }
 }
 
 /// Makes a window belong to another one: it is above that, and not in the task bar.
@@ -648,6 +662,30 @@ pub(crate) fn is_modified() -> bool {
         .any(|key| unsafe { GetKeyState(key.0.into()) } < 0)
 }
 
+/// A press of the left button of the mouse.
+#[derive(Clone, Copy)]
+pub(crate) struct Click {
+    pub target: HWND,
+    /// On the button of the frame that closes the window.
+    pub is_on_close: bool,
+    /// Of the messages, in milliseconds.
+    pub time: u32,
+    pub at: (i32, i32),
+}
+
+/// How long after a click another one is the second of a double click, and how
+/// far from it that may be: the width and height of an area around it.
+pub(crate) fn double_click() -> (u32, (i32, i32)) {
+    // SAFETY: take nothing, and constants.
+    unsafe {
+        let area = (
+            wm::GetSystemMetrics(wm::SM_CXDOUBLECLK),
+            wm::GetSystemMetrics(wm::SM_CYDOUBLECLK),
+        );
+        (GetDoubleClickTime(), area)
+    }
+}
+
 /// What a loop has taken out of the queue of the thread.
 pub(crate) struct Taken(wm::MSG);
 
@@ -710,6 +748,37 @@ impl Taken {
     pub fn is_for_dialog(&self, window: HWND) -> bool {
         // SAFETY: takes a handle, valid or not, and a message.
         unsafe { wm::IsDialogMessageW(window, &self.0) }.as_bool()
+    }
+
+    /// A press of the left button of the mouse that is for one of the windows.
+    /// Windows calls the second of two fast ones a double click only where both
+    /// are in one window.
+    pub fn click(&self) -> Option<Click> {
+        const CLOSE: usize = wm::HTCLOSE as usize;
+        let is_on_close = match self.0.message {
+            wm::WM_LBUTTONDOWN | wm::WM_LBUTTONDBLCLK => false,
+            wm::WM_NCLBUTTONDOWN | wm::WM_NCLBUTTONDBLCLK => self.0.wParam.0 == CLOSE,
+            _ => return None,
+        };
+        (!self.0.hwnd.is_invalid()).then_some(Click {
+            target: self.0.hwnd,
+            is_on_close,
+            time: self.0.time,
+            at: (self.0.pt.x, self.0.pt.y),
+        })
+    }
+
+    /// Where on the screen the pointer is, if it has moved.
+    pub fn pointer(&self) -> Option<(i32, i32)> {
+        let moves = [wm::WM_MOUSEMOVE, wm::WM_NCMOUSEMOVE];
+        moves
+            .contains(&self.0.message)
+            .then_some((self.0.pt.x, self.0.pt.y))
+    }
+
+    /// Whether a key has gone down.
+    pub fn is_key_press(&self) -> bool {
+        [wm::WM_KEYDOWN, wm::WM_SYSKEYDOWN].contains(&self.0.message)
     }
 
     pub fn dispatch(&self) {

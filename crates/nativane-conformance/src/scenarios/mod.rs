@@ -11,6 +11,7 @@ mod containers;
 mod dialogs;
 mod items;
 mod list;
+mod messages;
 mod native_host;
 mod progress_bar;
 mod quit;
@@ -54,6 +55,7 @@ pub static SCENARIOS: &[Scenario] = &[
     dialogs::DIALOGS,
     dialogs::DIALOG_SCROLLING,
     dialogs::DIALOG_TABLE,
+    messages::MESSAGES,
     quit::QUIT,
     resizing::RESIZING,
     containers::CONTAINERS,

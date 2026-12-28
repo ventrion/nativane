@@ -68,8 +68,20 @@ class Node:
             self._ui._refused(self._call(method))
 
 
-class Child(Node):
-    """A node that can be in another one: every kind but a ``Window``. A function
+class Destroyable(Node):
+    """The kinds that an application takes away by destroying them."""
+
+    __slots__ = ()
+
+    def destroy(self) -> None:
+        """Destroys it with all that is in it. Its handlers are released, and using
+        it again is an error."""
+        self._change("destroy", library.nva_node_destroy)
+
+
+class Child(Destroyable):
+    """A node that can be in another one: every kind but those with a window of
+    their own, ``Window``, ``Dialog`` and ``Message``. A function
     that makes a part of an interface returns it, or the kind itself if its caller
     goes on with it."""
 
@@ -90,11 +102,6 @@ class Child(Node):
         ``destroy`` if it is not needed again.
         """
         self._change("detach", library.nva_node_detach)
-
-    def destroy(self) -> None:
-        """Destroys it with all that is in it. Its handlers are released, and using
-        it again is an error."""
-        self._change("destroy", library.nva_node_destroy)
 
 
 class TakesChild(Node):
@@ -185,18 +192,19 @@ class Closable(Node):
         self._change("close", library.nva_node_close)
 
 
-class Openable(Closable):
+class Openable(Node):
     """The kinds that are shown over a window."""
 
     __slots__ = ()
 
     def open(self, owner: Closable) -> None:
-        """Shows it over ``owner``, a `Window` or another `Dialog`, and does not wait
-        for it to be closed. While it is shown, the user cannot operate the windows
+        """Shows it over ``owner``, a `Window` or a `Dialog`, and does not wait for what
+        the user does with it. While it is shown, the user cannot operate the windows
         that it is in front of, and everything else goes on.
 
-        It is open until it is closed, by `close` or with ``owner``. Opening it again is
-        an error: make a new one."""
+        It goes with ``owner`` at the latest. A `Dialog` is open until it is closed; the
+        first answer destroys a `Message`, after its handler. Opening it again is an
+        error: make a new one."""
         if not self._id or self._is_out_of_reach("open"):
             return
         if not isinstance(owner, Closable):

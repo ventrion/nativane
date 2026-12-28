@@ -1,5 +1,5 @@
-//! Dialogs, which are modal windows over their owners, in the order in which they
-//! were opened, and the keys Enter and Escape of a window.
+//! Dialogs and Messages, which are modal windows over their owners, in the order
+//! in which they were opened, and the keys Enter and Escape of a window.
 //!
 //! GTK has no order of its own for this: the modal window that was mapped last
 //! gets the input of its window group. So each Window has a group with its
@@ -8,7 +8,7 @@
 
 use gtk4::prelude::*;
 use gtk4::{gdk, glib};
-use nativane_core::{NodeId, WidgetKind};
+use nativane_core::{Answer, NodeId, WidgetKind};
 
 use crate::backend::{Shared, Signal};
 use crate::host::Host;
@@ -193,9 +193,10 @@ impl Shared {
     /// Whether the application would have a Dialog shown.
     fn is_wanted(&self, node: NodeId) -> bool {
         let nodes = self.nodes.borrow();
-        nodes
-            .get(&node)
-            .is_some_and(|entry| entry.has_frame && entry.is_visible)
+        // A Message gets no frame: its size is GTK's.
+        nodes.get(&node).is_some_and(|entry| {
+            entry.is_visible && (entry.has_frame || entry.kind == WidgetKind::Message)
+        })
     }
 
     /// Whether a Window or Dialog is on the screen, so that Dialogs over it are.
@@ -227,6 +228,16 @@ impl Shared {
     }
 
     fn give_first_focus(&self, dialog: NodeId) {
+        let message = {
+            let nodes = self.nodes.borrow();
+            nodes.get(&dialog).and_then(|entry| entry.message.clone())
+        };
+        if let Some(message) = message {
+            // The screen is that of its owner, known only now.
+            message.arrange();
+            message.button(Answer::Confirm).grab_focus();
+            return;
+        }
         let Some(first) = self.first_in_order(dialog) else {
             return;
         };
@@ -291,6 +302,7 @@ impl Shared {
         time: u32,
         modifiers: gdk::ModifierType,
     ) -> glib::Propagation {
+        self.clicks.end();
         let is_repeat = self.keys.borrow_mut().press(code, time);
         let is_space = matches!(key, gdk::Key::space | gdk::Key::KP_Space);
         // A Space matters only where it repeats.
@@ -303,7 +315,14 @@ impl Shared {
         {
             return glib::Propagation::Proceed;
         }
-        match focus.and_then(|focus| self.holder(focus)) {
+        let holder = focus.and_then(|focus| {
+            let is_button = focus.is::<gtk4::Button>();
+            let (node, kind) = self.holder(focus)?;
+            // The buttons of a Message are no nodes, but take keys like Buttons.
+            let is_answer = kind == WidgetKind::Message && is_button;
+            Some((node, if is_answer { WidgetKind::Button } else { kind }))
+        });
+        match holder {
             // A key that repeats presses no Button, which GTK would.
             Some((_, WidgetKind::Button)) if is_repeat => glib::Propagation::Stop,
             _ if is_space || has_modifier(modifiers) => glib::Propagation::Proceed,
@@ -330,7 +349,7 @@ impl Shared {
         self.keys.borrow_mut().release(code);
     }
 
-    /// A key that no control of a Dialog has taken.
+    /// A key that no control of a Dialog or a Message has taken.
     pub fn key_left_over(
         &self,
         dialog: NodeId,

@@ -13,6 +13,7 @@ mod input;
 mod layout;
 mod lifecycle;
 mod looks;
+mod message;
 mod native_host;
 mod resize;
 mod scrolling;

@@ -134,7 +134,9 @@ impl Inner {
         if self.info.layout != LayoutMode::Core {
             return Ok(());
         }
-        let roots = self.tree.borrow().roots().to_vec();
+        // The platform lays a Message out.
+        let mut roots = self.tree.borrow().roots().to_vec();
+        roots.retain(|root| self.tree.borrow().is_laid_out(*root));
         let (ops, heights, broken) = {
             let mut engine = self.layout.engine.borrow_mut();
             engine.set_roots(&roots);

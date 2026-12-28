@@ -134,6 +134,29 @@ impl Driver {
         self.act(target, ActionKind::Click, None, events);
     }
 
+    /// Presses a button of a Message: `confirm`, `reject` or `cancel`.
+    #[track_caller]
+    pub fn answer(&mut self, target: &str, button: &str, events: &[&str]) {
+        let value = Argument::String(button.into());
+        self.act(target, ActionKind::Click, Some(value), events);
+    }
+
+    /// Expects that a Message has these buttons and no other.
+    #[track_caller]
+    pub fn expect_buttons(&mut self, target: &str, buttons: &[&str]) {
+        let call = action_call(target, ActionKind::Click, None);
+        let Err(error) = self.request(call) else {
+            self.fail(format!("{target} was answered without a button"));
+        };
+        let names: Vec<_> = buttons.iter().map(|name| format!("{name:?}")).collect();
+        if !error
+            .message
+            .ends_with(&format!("has {}", names.join(", ")))
+        {
+            self.fail(format!("expected {buttons:?} in {target}, got: {error}"));
+        }
+    }
+
     /// Changes a check mark to the other state.
     #[track_caller]
     pub fn toggle(&mut self, target: &str, events: &[&str]) {
@@ -260,12 +283,12 @@ impl Driver {
     /// Nothing is left then that could tell of events.
     #[track_caller]
     pub fn close_last(&mut self, target: &str) {
-        self.act_to_end(target, ActionKind::Close);
+        self.act_to_end(target, ActionKind::Close, None);
     }
 
     #[track_caller]
-    fn act_to_end(&mut self, target: &str, action: ActionKind) {
-        let result = self.perform(target, action, None);
+    fn act_to_end(&mut self, target: &str, action: ActionKind, value: Option<Argument>) {
+        let result = self.perform(target, action, value);
         if let Some(node) = result.node {
             self.fail(format!("{} is still there after the end", node.path));
         }
@@ -279,7 +302,14 @@ impl Driver {
     /// the application ends with it.
     #[track_caller]
     pub fn click_to_end(&mut self, target: &str) {
-        self.act_to_end(target, ActionKind::Click);
+        self.act_to_end(target, ActionKind::Click, None);
+    }
+
+    /// Presses the button of a Message whose handler closes the last window.
+    #[track_caller]
+    pub fn answer_to_end(&mut self, target: &str, button: &str) {
+        let value = Argument::String(button.into());
+        self.act_to_end(target, ActionKind::Click, Some(value));
     }
 
     /// Expects that an action is refused for this reason, and does nothing.

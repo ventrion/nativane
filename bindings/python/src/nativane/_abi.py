@@ -158,6 +158,46 @@ FUNCTIONS: Final[dict[str, str]] = {
         "Status(Node, nva_event_fn, UserData, nva_release_fn)"
     ),
     "nva_dialog_on_closed": "Status(Node, nva_event_fn, UserData, nva_release_fn)",
+    "nva_message_new": "Node(App)",
+    "nva_message_set_id": "Status(Node, Text, Size)",
+    "nva_message_bind_id": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_message_set_visible": "Status(Node, Bool)",
+    "nva_message_bind_visible": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_message_set_accessible_label": "Status(Node, Text, Size)",
+    "nva_message_bind_accessible_label": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_message_set_accessible_description": "Status(Node, Text, Size)",
+    "nva_message_bind_accessible_description": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_message_set_title": "Status(Node, Text, Size)",
+    "nva_message_bind_title": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_message_set_text": "Status(Node, Text, Size)",
+    "nva_message_bind_text": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_message_set_confirm": "Status(Node, Text, Size)",
+    "nva_message_bind_confirm": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_message_set_reject": "Status(Node, Text, Size)",
+    "nva_message_bind_reject": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_message_set_cancel": "Status(Node, Text, Size)",
+    "nva_message_bind_cancel": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_message_on_confirm": "Status(Node, nva_event_fn, UserData, nva_release_fn)",
+    "nva_message_on_reject": "Status(Node, nva_event_fn, UserData, nva_release_fn)",
+    "nva_message_on_cancel": "Status(Node, nva_event_fn, UserData, nva_release_fn)",
     "nva_column_new": "Node(App)",
     "nva_column_set_id": "Status(Node, Text, Size)",
     "nva_column_bind_id": (

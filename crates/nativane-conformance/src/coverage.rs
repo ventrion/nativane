@@ -284,6 +284,7 @@ fn actions_for(event: EventKind, property: Option<PropertyId>) -> &'static [Acti
         EventKind::Submit => &[ActionKind::Submit],
         EventKind::CloseRequested => &[ActionKind::Close],
         EventKind::Closed => &[],
+        EventKind::Confirm | EventKind::Reject | EventKind::Cancel => &[ActionKind::Click],
         EventKind::Change => match property.map(PropertyId::value_type) {
             // A click on the box does the same.
             Some(ValueType::Bool) => &[ActionKind::Toggle, ActionKind::Click],

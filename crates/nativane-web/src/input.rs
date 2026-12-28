@@ -5,12 +5,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::{mem, ops};
 
-use nativane_core::{InputEvent, InputSink, NodeId, Scale, SliderMove, Value};
+use nativane_core::{Answer, InputEvent, InputSink, NodeId, Scale, SliderMove, Value};
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
     Element, Event, EventTarget, HtmlButtonElement, HtmlInputElement, HtmlSelectElement,
-    HtmlSlotElement, KeyboardEvent,
+    HtmlSlotElement, KeyboardEvent, UiEvent,
 };
 
 use crate::schedule;
@@ -21,12 +21,16 @@ pub(crate) struct Input {
     /// Set while the core calls a method that must not cause input.
     in_call: Cell<bool>,
     held: RefCell<Vec<Held>>,
+    /// Where the first click of the last series of clicks fell: the element of
+    /// its Window, Dialog or Message, or `None` outside all of them.
+    first_click: RefCell<Option<Option<Element>>>,
 }
 
 /// Something the user did, before the value the control holds is read.
 #[derive(Clone)]
 enum Held {
     Click(NodeId),
+    Answer(NodeId, Answer),
     Submit(NodeId),
     /// Enter in a window, with no control that takes the key, or in a Table.
     Enter(NodeId),
@@ -82,7 +86,33 @@ impl Input {
             sink,
             in_call: Cell::new(false),
             held: RefCell::default(),
+            first_click: RefCell::default(),
         })
+    }
+
+    /// Hears where the clicks begin, anywhere in the page.
+    pub fn watch_clicks(self: &Rc<Self>, document: &EventTarget) -> Option<Listener> {
+        let input = Rc::clone(self);
+        Listener::capturing(document, "mousedown", move |event| {
+            if clicks(&event) == 1 {
+                let path = event.composed_path();
+                let root = path.iter().find(is_root);
+                let root = root.and_then(|root| root.dyn_into::<Element>().ok());
+                input.first_click.replace(Some(root));
+            }
+        })
+    }
+
+    /// Whether a click is the second or a later one of a series that began in
+    /// another Window, Dialog or Message than that of the button, or outside:
+    /// the button may not have been there when the user began.
+    fn is_astray(&self, click: &Event, button: &Element) -> bool {
+        if clicks(click) < 2 {
+            return false;
+        }
+        let root = button.closest(".nv-window, .nv-dialog").ok().flatten();
+        let first = self.first_click.borrow();
+        first.as_ref().is_some_and(|first| *first != root)
     }
 
     /// Runs `call`, a method of the backend during which the core refuses
@@ -119,6 +149,7 @@ impl Input {
     fn push(&self, held: Held) {
         self.sink.push(match held {
             Held::Click(node) => InputEvent::Click { node },
+            Held::Answer(node, answer) => InputEvent::Answer { node, answer },
             Held::Submit(node) => InputEvent::Submit { node },
             Held::Enter(node) => InputEvent::Enter { node },
             Held::Close(node) => InputEvent::CloseRequested { node },
@@ -220,8 +251,28 @@ impl Input {
     }
 
     pub fn button(self: &Rc<Self>, node: NodeId, button: &EventTarget) -> Vec<Listener> {
+        self.pressed(Held::Click(node), button)
+    }
+
+    /// A button of a Message.
+    pub fn answer(
+        self: &Rc<Self>,
+        node: NodeId,
+        answer: Answer,
+        button: &EventTarget,
+    ) -> Vec<Listener> {
+        self.pressed(Held::Answer(node, answer), button)
+    }
+
+    fn pressed(self: &Rc<Self>, held: Held, button: &EventTarget) -> Vec<Listener> {
         let input = Rc::clone(self);
-        let click = Listener::new(button, "click", move |_| input.report(Held::Click(node)));
+        let element = button.dyn_ref::<Element>().cloned();
+        let click = Listener::new(button, "click", move |event| {
+            let element = element.as_ref();
+            if !element.is_some_and(|button| input.is_astray(&event, button)) {
+                input.report(held.clone());
+            }
+        });
         // A key that is held down does not press it again, nor the button that
         // the focus has gone to meanwhile. The browser would click with each
         // repeat of Enter, and when Space comes up after a repeat.
@@ -386,11 +437,18 @@ fn keeps_enter(event: &Event) -> bool {
     is_button || is_in_slot
 }
 
-/// Whether this is the element of a Window or Dialog.
+/// Which click of a series this is, from 1, as the browser counts them; 0 for
+/// one that no pointer made.
+fn clicks(event: &Event) -> i32 {
+    event.dyn_ref::<UiEvent>().map_or(0, UiEvent::detail)
+}
+
+/// Whether this is the element of a Window, a Dialog or a Message.
 fn is_root(above: &JsValue) -> bool {
     above.dyn_ref::<Element>().is_some_and(|element| {
         let classes = element.class_name();
-        classes == "nv-window" || classes == "nv-dialog"
+        let own = ["nv-window", "nv-dialog", "nv-dialog nv-message"];
+        own.contains(&classes.as_str())
     })
 }
 
@@ -400,6 +458,8 @@ pub(crate) struct Listener {
     kind: &'static str,
     /// `Fn`, because a listener can be entered again from itself.
     callback: Closure<dyn Fn(Event)>,
+    /// Whether it hears an event on its way down.
+    is_capturing: bool,
 }
 
 impl Listener {
@@ -408,15 +468,38 @@ impl Listener {
         kind: &'static str,
         callback: impl Fn(Event) + 'static,
     ) -> Option<Listener> {
+        Listener::add(target, kind, false, callback)
+    }
+
+    /// One that hears an event before anything below the target does.
+    pub fn capturing(
+        target: &EventTarget,
+        kind: &'static str,
+        callback: impl Fn(Event) + 'static,
+    ) -> Option<Listener> {
+        Listener::add(target, kind, true, callback)
+    }
+
+    fn add(
+        target: &EventTarget,
+        kind: &'static str,
+        is_capturing: bool,
+        callback: impl Fn(Event) + 'static,
+    ) -> Option<Listener> {
         let callback = Closure::<dyn Fn(Event)>::new(callback);
         // Cannot fail for a callback that is a function.
         target
-            .add_event_listener_with_callback(kind, callback.as_ref().unchecked_ref())
+            .add_event_listener_with_callback_and_bool(
+                kind,
+                callback.as_ref().unchecked_ref(),
+                is_capturing,
+            )
             .ok()?;
         Some(Listener {
             target: target.clone(),
             kind,
             callback,
+            is_capturing,
         })
     }
 }
@@ -424,8 +507,10 @@ impl Listener {
 impl Drop for Listener {
     fn drop(&mut self) {
         let callback = self.callback.as_ref().unchecked_ref();
-        let _ = self
-            .target
-            .remove_event_listener_with_callback(self.kind, callback);
+        let _ = self.target.remove_event_listener_with_callback_and_bool(
+            self.kind,
+            callback,
+            self.is_capturing,
+        );
     }
 }

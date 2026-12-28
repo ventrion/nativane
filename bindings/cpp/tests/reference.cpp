@@ -212,6 +212,29 @@ nativane::button dialog(nativane::ui ui, nativane::window window)
     return button;
 }
 
+void message(nativane::ui ui, nativane::window window)
+{
+    auto save = [] { std::puts("saved"); };
+    // snippet: Message
+    window.on_close_requested([=] {
+        ui.message()
+            .title("Save the changes?")
+            .text("They are lost otherwise.")
+            .confirm("Save")
+            .on_confirm([=] {
+                save();
+                window.close();
+            })
+            .reject("Don't save")
+            .on_reject([=] { window.close(); })
+            // Without a handler, all stays as it is.
+            .cancel("Cancel")
+            // Returns at once: what follows the answer is in the handlers.
+            .open(window);
+    });
+    // end: Message
+}
+
 nativane::select select(nativane::ui ui)
 {
     // snippet: Select
@@ -374,6 +397,7 @@ void every_kind_of_node_runs()
         window.child(ui.column().children({dialog(ui, window), column(ui), row(ui), scroll_view(ui), label(ui),
             button(ui), text_input(ui), checkbox(ui), toggle(ui), slider(ui), progress_bar(ui),
             select(ui), table(ui), sorted_table(ui), separator(ui), states(ui), children(ui)}));
+        message(ui, window);
         ui.post([=] { ui.quit(); });
     });
     CHECK(status == 0 && errors == 0);

@@ -247,8 +247,9 @@ impl Shared {
     fn drawn_content(&self, window: NodeId) -> Option<(Option<gsk::RenderNode>, (i32, i32))> {
         let (widget, content) = {
             let nodes = self.nodes.borrow();
-            let entry = nodes.get(&window)?;
-            (entry.widget.clone(), entry.host.clone()?)
+            let widget = nodes.get(&window)?.widget.clone();
+            let content = widget.downcast_ref::<gtk4::Window>()?.child()?;
+            (widget, content)
         };
         // Without a surface on the screen, GTK has skipped the layout.
         let surface = widget.native()?.surface()?;

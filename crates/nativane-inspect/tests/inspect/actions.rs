@@ -471,7 +471,7 @@ fn a_size_that_is_none_says_how_to_write_one() {
     assert_eq!(
         error.message,
         "\"set_value\" and \"resize\" need a \"value\", \"scroll_to\" may have one for a Table \
-         or a List, and no other action takes one"
+         or a List and \"click\" for a Message, and no other action takes one"
     );
 }
 
@@ -550,6 +550,49 @@ fn an_action_behind_a_dialog_is_refused_with_its_name() {
     assert!(ui.app.kind(dialog).is_err());
     act(&ui, "button", "click").unwrap();
     assert_eq!(clicks.get(), 1);
+}
+
+#[test]
+fn a_message_is_answered_by_the_name_of_a_button() {
+    let ui = controls();
+    let window = ui.app.roots()[0];
+    let message = ui.app.create(WidgetKind::Message).unwrap();
+    ui.set(message, PropertyId::Id, "ask");
+    ui.set(message, PropertyId::Cancel, "Keep it");
+    let answers = Rc::new(Cell::new(0));
+    let count = Rc::clone(&answers);
+    let answered = move |_: &_| count.set(count.get() + 1);
+    ui.app
+        .set_handler(message, EventKind::Cancel, answered)
+        .unwrap();
+    ui.app.open(message, window).unwrap();
+
+    let error = act(&ui, "button", "click").unwrap_err();
+    let front = r#"the Message "ask" is in front of its window and has to be answered first"#;
+    assert_eq!(error.message, format!("button: {front}"));
+    for action in ["click", r#"click="reject""#, r#"click="Keep it""#] {
+        let error = act(&ui, "ask", action).unwrap_err();
+        assert_eq!(error.code, codes::INVALID_PARAMS);
+        let needs = r#""click" on a Message needs the button as its "value""#;
+        let there = r#"this one has "confirm", "cancel""#;
+        assert_eq!(error.message, format!("ask: {needs}; {there}"));
+    }
+    let error = act(&ui, "ask", "close").unwrap_err();
+    assert_eq!(error.data.unwrap().reason, Some(Refusal::Unsupported));
+
+    let MethodResult::Tree(tree) = ui.call("tree", "{}").unwrap() else {
+        panic!("no tree");
+    };
+    assert_eq!(tree.roots[1].owner, Some("main".into()));
+    assert!(tree.roots[1].frame.is_some());
+
+    let done = act(&ui, "ask", r#"click="cancel""#).unwrap();
+    assert!(done.node.is_none());
+    assert_eq!(answers.get(), 1);
+    assert!(ui.app.kind(message).is_err());
+    let error = act(&ui, "button", r#"click="confirm""#).unwrap_err();
+    assert_eq!(error.code, codes::INVALID_PARAMS);
+    act(&ui, "button", "click").unwrap();
 }
 
 #[test]

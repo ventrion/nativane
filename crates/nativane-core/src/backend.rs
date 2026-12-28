@@ -4,7 +4,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::{
-    Capability, Insets, ListRows, NodeId, PropertyId, Rect, Size, TableRows, Value, WidgetKind,
+    Capability, EventKind, Insets, ListRows, NodeId, PropertyId, Rect, Size, TableRows, Value,
+    WidgetKind,
 };
 
 /// Mirrors the core's tree onto one platform's controls.
@@ -266,15 +267,15 @@ pub enum Op {
         /// Its position, counted from 0.
         index: usize,
     },
-    /// Show a Dialog over its owner, a root that is open. From now on it is a root, and
+    /// Show a Dialog or a Message over its owner, a root that is open. From now on it is a root, and
     /// stays one until its `Destroy`, which comes before that of the owner.
     ///
     /// It is shown while it and all that it is over are visible, once it has its first
-    /// frame. While it is, the user can operate nothing of the owner, and, as several can
+    /// frame; a Message gets none, as its size is the platform's. While it is, the user can operate nothing of the owner, and, as several can
     /// be open over one Window, directly or over each other, only the last of them that
     /// was opened and is shown. It gets the focus, and what had it before gets it back.
     Open {
-        /// The Dialog.
+        /// The Dialog or Message.
         node: NodeId,
         /// The Window or Dialog that it is over.
         owner: NodeId,
@@ -436,6 +437,45 @@ pub struct Observed {
     pub focused: bool,
 }
 
+/// What the user can answer to a Message: the button that is pressed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Answer {
+    /// Yes, or that it was read. Also Enter, unless the focus is on another button.
+    Confirm,
+    /// No.
+    Reject,
+    /// Neither: all stays as it is. Also Escape.
+    Cancel,
+}
+
+impl Answer {
+    /// All of them, in the order of the API spec.
+    pub const ALL: [Answer; 3] = [Answer::Confirm, Answer::Reject, Answer::Cancel];
+
+    /// The event that a Message emits for it.
+    pub const fn event(self) -> EventKind {
+        match self {
+            Answer::Confirm => EventKind::Confirm,
+            Answer::Reject => EventKind::Reject,
+            Answer::Cancel => EventKind::Cancel,
+        }
+    }
+
+    /// The property with the text of the button.
+    pub const fn property(self) -> PropertyId {
+        match self {
+            Answer::Confirm => PropertyId::Confirm,
+            Answer::Reject => PropertyId::Reject,
+            Answer::Cancel => PropertyId::Cancel,
+        }
+    }
+
+    /// The name of the event, which is also that of the property.
+    pub const fn name(self) -> &'static str {
+        self.event().name()
+    }
+}
+
 /// A simulated user operation on a node.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
@@ -474,6 +514,8 @@ pub enum Action {
     /// order, and no more than one without `multiple`. For the backend alone, which
     /// gets it for a [`SetValue`](Self::SetValue) with keys.
     SelectRows(Arc<[Range<usize>]>),
+    /// Press this button of a Message. The core refuses one that is not there.
+    Answer(Answer),
     /// Ask to close the window, like its close button.
     Close,
     /// Change the size of the content area of a window, like dragging its
@@ -513,6 +555,7 @@ impl Action {
             Action::Focus => kind.is_focusable(),
             Action::ScrollTo => kind.is_item(),
             Action::ScrollToKey(_) => matches!(kind, WidgetKind::Table | WidgetKind::List),
+            Action::Answer(_) => kind == WidgetKind::Message,
             // The core makes them itself.
             Action::ScrollToRow(_) | Action::SelectRows(_) => false,
             Action::Close | Action::Resize { .. } => kind.is_window(),
@@ -549,8 +592,8 @@ pub enum ActionError {
     /// On the web also if the page has made the application inert.
     #[error("the node is not shown")]
     Hidden,
-    /// The window that the node is in is behind this one, a Dialog.
-    #[error("a Dialog is in front of the window that the node is in")]
+    /// The window that the node is in is behind this one, a Dialog or a Message.
+    #[error("a Dialog or Message is in front of the window that the node is in")]
     Covered(NodeId),
     /// The node or an ancestor is disabled.
     #[error("the node is disabled")]

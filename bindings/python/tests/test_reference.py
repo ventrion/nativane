@@ -238,6 +238,34 @@ def dialog(ui: Ui, window: Window) -> Button:
     return button
 
 
+def message(ui: Ui, window: Window) -> None:
+    def save() -> None:
+        print("saved")
+
+    # snippet: Message
+    def save_and_close() -> None:
+        save()
+        window.close()
+
+    def ask() -> None:
+        (
+            ui.message()
+            .title("Save the changes?")
+            .text("They are lost otherwise.")
+            .confirm("Save")
+            .on_confirm(save_and_close)
+            .reject("Don't save")
+            .on_reject(window.close)
+            # Without a handler, all stays as it is.
+            .cancel("Cancel")
+            # Returns at once: what follows the answer is in the handlers.
+            .open(window)
+        )
+
+    window.on_close_requested(ask)
+    # end: Message
+
+
 def select(ui: Ui) -> Select:
     # snippet: Select
     paper = ui.state("A4")
@@ -412,6 +440,7 @@ class Reference(unittest.TestCase):
             column_ = ui.column()
             window = ui.window().child(column_)
             column_.child(dialog(ui, window))
+            message(ui, window)
             for example in examples:
                 column_.child(example(ui))
             yield

@@ -44,6 +44,7 @@ pub(super) fn base(kind: WidgetKind) -> tf::Style {
         WidgetKind::Row => tf::FlexDirection::Row,
         WidgetKind::Window
         | WidgetKind::Dialog
+        | WidgetKind::Message
         | WidgetKind::Column
         | WidgetKind::ScrollView
         | WidgetKind::Label
@@ -242,6 +243,9 @@ pub(super) fn set(style: &mut tf::Style, kind: WidgetKind, property: PropertyId,
         | PropertyId::Indeterminate
         | PropertyId::Placeholder
         | PropertyId::Primary
+        | PropertyId::Confirm
+        | PropertyId::Reject
+        | PropertyId::Cancel
         | PropertyId::Options
         | PropertyId::Checked
         | PropertyId::Selection

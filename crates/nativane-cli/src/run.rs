@@ -22,7 +22,7 @@ pub(super) fn run(cli: &Cli) -> Result<Done, Failure> {
         Command::Tree => tree(cli),
         Command::Node { target, rows } => node(cli, target, rows.as_deref()),
         Command::Issues => issues(cli),
-        Command::Click { target } => act(cli, target, ActionKind::Click),
+        Command::Click { target, button } => click(cli, target, button.as_deref()),
         Command::SetValue {
             target,
             value,
@@ -190,6 +190,13 @@ fn scroll_to(cli: &Cli, target: &str, key: &str) -> Result<Done, Failure> {
 
 fn act(cli: &Cli, target: &str, action: ActionKind) -> Result<Done, Failure> {
     let (done, _) = perform(cli, &mut connect(cli)?, target, action, None)?;
+    Ok(done)
+}
+
+/// `button` is that of a Message.
+fn click(cli: &Cli, target: &str, button: Option<&str>) -> Result<Done, Failure> {
+    let value = button.map(|button| Argument::String(button.into()));
+    let (done, _) = perform(cli, &mut connect(cli)?, target, ActionKind::Click, value)?;
     Ok(done)
 }
 
@@ -622,8 +629,9 @@ fn refused(front: Front, error: &Error) -> Failure {
         Refusal::Covered => (
             "covered",
             format!(
-                "Answer the Dialog as a user would, or close it; {tree} shows what is in it, with \
-                 the window that it is over as its owner."
+                "Answer the Dialog as a user would, or close it, and a Message with `click` and one \
+                 of its buttons; {tree} shows what is in it, with the window that it is over as \
+                 its owner."
             ),
         ),
         Refusal::Disabled => (

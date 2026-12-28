@@ -272,13 +272,23 @@ pub(crate) fn line(node: &Node, targets: &Targets, all_properties: bool) -> Stri
     }
     let owner = node.owner.as_ref();
     parts.extend(owner.map(|owner| format!("owner={}", targets.of("", owner))));
-    let text = if ["Window", "Dialog"].contains(&node.kind.as_str()) {
+    let text = if ["Window", "Dialog", "Message"].contains(&node.kind.as_str()) {
         "title"
     } else {
         "text"
     };
     if let Some(text) = node.properties.get(text) {
         parts.push(value(text));
+    }
+    // The buttons by the names that `click` takes, and only those that there are.
+    let of_message: &[&str] = match node.kind.as_str() {
+        "Message" => &["text", "confirm", "reject", "cancel"],
+        _ => &[],
+    };
+    for name in of_message {
+        let empty = PropertyValue::String(String::new());
+        let given = node.properties.get(*name).filter(|text| **text != empty);
+        parts.extend(given.map(|text| format!("{name}={}", value(text))));
     }
     if let Some(content) = node.properties.get("value") {
         parts.push(format!("value={}", value(content)));

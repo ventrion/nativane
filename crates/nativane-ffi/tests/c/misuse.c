@@ -598,13 +598,13 @@ static void every_wrong_handle_is_refused(void)
         if (target->of == OF_CHILD)
             refuse(target, "a node of another application", other.nodes[KIND_label],
                    NVA_ERROR_OTHER_APPLICATION, TELLS_THE_HANDLER);
-        /* A Dialog closes as well. */
-        /* Close is for both kinds of windows, and the functions for records that are not
-           those of a kind for both that have some. */
+        /* A Dialog closes as well, a Message is opened, and the functions for records that
+           are not those of a kind are for a List too. */
         int also = strcmp(target->name, "nva_node_close") == 0 ? KIND_dialog
-                   : target->kind == KIND_table && strncmp(target->name, "nva_node", 8) == 0
-                       ? KIND_list
-                       : target->kind;
+            : strcmp(target->name, "nva_node_open") == 0       ? KIND_message
+            : target->kind == KIND_table && strncmp(target->name, "nva_node", 8) == 0
+                ? KIND_list
+                : target->kind;
         for (int wrong = 0; target->kind != KINDS && wrong < KINDS; wrong++)
             if (wrong != target->kind && wrong != also)
                 refuse(target, kinds[wrong].name, scene.nodes[wrong], NVA_ERROR_KIND,
@@ -649,8 +649,14 @@ static void no_node_takes_what_makes_no_tree(void)
                   NVA_ERROR_TREE);
     CHECK_REFUSED(nva_node_detach(window), NVA_ERROR_TREE);
     nva_node dialog = nva_dialog_new(scene.app);
+    nva_node message = nva_message_new(scene.app);
     CHECK_REFUSED(nva_node_open(dialog, extra), NVA_ERROR_KIND);
     CHECK_REFUSED(nva_node_open(dialog, dialog), NVA_ERROR_TREE);
+    CHECK_REFUSED(nva_node_open(message, dialog), NVA_ERROR_TREE);
+    CHECK_REFUSED(nva_node_open(dialog, message), NVA_ERROR_KIND);
+    CHECK_REFUSED(nva_node_close(message), NVA_ERROR_KIND);
+    CHECK_REFUSED(nva_node_detach(message), NVA_ERROR_TREE);
+    CHECK(nva_node_destroy(message) == NVA_OK);
     CHECK(nva_node_open(dialog, window) == NVA_OK);
     CHECK_REFUSED(nva_node_open(dialog, window), NVA_ERROR_TREE);
     CHECK_REFUSED(nva_node_scroll_into_view(window), NVA_ERROR_TREE);

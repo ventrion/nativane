@@ -15,9 +15,10 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use nativane_core::{
-    Action, ActionError, Application, Backend, BackendError, BackendInfo, Capability, CaptureError,
-    EnumValue, Image, InputEvent, InputSink, Insets, LayoutMode, MeasureRequest, NodeId, Observed,
-    Op, PropertyId, Rect, ScrollAxis, Size, Strings, TurnError, Value, WidgetKind,
+    Action, ActionError, Answer, Application, Backend, BackendError, BackendInfo, Capability,
+    CaptureError, EnumValue, Image, InputEvent, InputSink, Insets, LayoutMode, MeasureRequest,
+    NodeId, Observed, Op, PropertyId, Rect, ScrollAxis, Size, Strings, TurnError, Value,
+    WidgetKind,
 };
 use objc2::MainThreadMarker;
 use objc2::rc::{Retained, autoreleasepool};
@@ -31,6 +32,7 @@ use crate::controls::{
 use crate::dialog::{Opened, Sheets};
 use crate::event_loop::{self, Requests};
 use crate::host::{self, Content};
+use crate::message::Question;
 use crate::scale::Scale;
 use crate::scroll::Kept;
 use crate::sys::{self, Group, Listener, Observer, TURNS};
@@ -64,6 +66,8 @@ pub(crate) enum Signal {
     /// Return in a window, which no control has taken.
     Enter,
     Close,
+    /// A button of a Message.
+    Answer(Answer),
 }
 
 pub(crate) struct Node {
@@ -103,25 +107,28 @@ pub(crate) struct Node {
     /// Of a kind that has one, if it is or was in a window. It is away while it
     /// follows the state, when AppKit may call code of the application.
     pub control: Option<Control>,
-    /// Of a Window or a Dialog.
+    /// Of a Window, a Dialog or a Message.
     pub window: Option<Window>,
+    /// Of a Message.
+    pub question: Option<Question>,
 }
 
 impl Node {
-    /// Whether the application would have a Window or Dialog on the screen.
+    /// Whether the application would have a Window, Dialog or Message on the screen. The
+    /// core has no frame for the last.
     pub fn is_wanted(&self) -> bool {
-        self.visible && self.has_frame
+        self.visible && (self.has_frame || self.question.is_some())
     }
 
     pub fn is_enabled(&self) -> bool {
         self.enabled
     }
 
-    /// Whether a Window is there for the user, also behind something else, or a Dialog
-    /// is a sheet that is, as long as its Window is: see [`Shared::is_shown`].
+    /// Whether a Window is there for the user, also behind something else, or a Dialog or
+    /// Message is a sheet that is, as long as its Window is: see [`Shared::is_shown`].
     pub fn is_shown(&self) -> bool {
         let is_up = self.window.as_ref().is_some_and(|window| window.is_up);
-        self.is_wanted() && (is_up || self.kind != WidgetKind::Dialog)
+        self.is_wanted() && (is_up || self.kind == WidgetKind::Window)
     }
 
     fn shows_children(&self) -> bool {
@@ -136,12 +143,14 @@ pub(crate) struct Shared {
     pub sink: InputSink,
     pub requests: Arc<Requests>,
     pub nodes: RefCell<HashMap<NodeId, Node>>,
-    /// The Dialogs that are open, in this order.
+    /// The Dialogs and Messages that are open, in this order.
     pub opened: RefCell<Vec<Opened>>,
     /// Those that are on the screen.
     pub sheets: RefCell<Vec<Sheets>>,
     /// Whether the last key that went down in a window is one that repeats.
     pub is_key_held: Cell<bool>,
+    /// The window in which the last row of clicks has begun, or `None` after a key.
+    pub first_click: Cell<Option<NodeId>>,
     /// The nodes of the controls and windows, by the address of the object.
     objects: RefCell<HashMap<usize, NodeId>>,
     listener: Retained<Listener>,
@@ -194,7 +203,7 @@ pub struct AppKitBackend {
 pub struct AppKit(Weak<Shared>);
 
 impl AppKit {
-    /// The window of a Window or a Dialog.
+    /// The window of a Window, a Dialog or a Message.
     pub fn window(&self, node: NodeId) -> Option<Retained<NSWindow>> {
         self.0.upgrade()?.window(node)
     }
@@ -257,6 +266,7 @@ impl AppKitBackend {
                 opened: RefCell::default(),
                 sheets: RefCell::default(),
                 is_key_held: Cell::new(false),
+                first_click: Cell::new(None),
                 objects: RefCell::default(),
                 listener: Listener::new(main, Weak::clone(shared)),
                 rulers: Rulers::new(main),
@@ -381,6 +391,8 @@ struct Batch {
     retitled: Vec<NodeId>,
     /// Windows that are shown or hidden.
     toggled: Vec<NodeId>,
+    /// Messages that show something else than before.
+    asked: HashSet<NodeId>,
     destroyed: Vec<(NodeId, Node)>,
 }
 
@@ -655,6 +667,9 @@ impl Shared {
     /// Gives the primary Buttons of a window their colour again, once they are in it and
     /// once it is shown: AppKit leaves it to one of them then.
     pub fn color_buttons(&self, window: NodeId) {
+        if let Some(question) = self.question(window) {
+            question.color();
+        }
         let views = self.controls_of(window).map(|(_, views)| views);
         for (node, _) in views.unwrap_or_default() {
             let is_primary = self.with_node(node, |entry| entry.is_primary);
@@ -722,6 +737,10 @@ impl Shared {
         let Some((content, views)) = self.controls_of(window) else {
             return;
         };
+        if let Some(question) = self.question(window) {
+            question.chain(&content);
+            return;
+        }
         // The content view does not take the focus. It stands for the place before
         // the first control and after the last, where Tab begins.
         let mut last = content.clone();
@@ -773,6 +792,9 @@ impl Shared {
             sys::chain(control.native.keyed(), None);
             self.dead.borrow_mut().push(retain(view).into_super());
         }
+        if let Some(question) = &node.question {
+            question.silence();
+        }
         if let Some(window) = node.window {
             self.objects
                 .borrow_mut()
@@ -797,6 +819,7 @@ impl Shared {
                 control.measure_again(&self.rulers);
             }
         }
+        self.renew_messages();
         self.sink.invalidate_measurements();
     }
 
@@ -827,7 +850,11 @@ impl Shared {
                 batch.inserted.push(child);
                 batch.changed.insert(child);
             }
-            Op::Open { node, owner } => self.opened.borrow_mut().push(Opened { node, owner }),
+            Op::Open { node, owner } => {
+                self.opened.borrow_mut().push(Opened { node, owner });
+                // With the room on the screen of its owner.
+                batch.asked.insert(node);
+            }
             Op::Remove { child, .. } => {
                 self.unlink(child, batch);
                 batch.changed.insert(child);
@@ -873,7 +900,7 @@ impl Shared {
     }
 
     fn create(&self, node: NodeId, kind: WidgetKind) {
-        let window = kind.is_window().then(|| {
+        let window = kind.has_own_window().then(|| {
             let number = self.windows_made.get();
             let window = Window::new(self.main, &self.listener, number, kind);
             self.windows_made.set(self.windows_made.get() + 1);
@@ -910,6 +937,10 @@ impl Shared {
             table: Table::default(),
             column: Column::default(),
             control: None,
+            question: window
+                .as_ref()
+                .filter(|_| kind == WidgetKind::Message)
+                .map(|window| Question::new(self.main, &self.listener, &window.content)),
             window,
         };
         self.nodes.borrow_mut().insert(node, entry);
@@ -925,6 +956,12 @@ impl Shared {
         let Some(entry) = nodes.get_mut(&node) else {
             return;
         };
+        if let Some(question) = &mut entry.question
+            && question.set(property, text)
+        {
+            batch.asked.insert(node);
+            return;
+        }
         match (property, value) {
             (PropertyId::Visible, _) => entry.visible = is_on,
             (PropertyId::Enabled, _) => entry.enabled = is_on,
@@ -972,6 +1009,11 @@ impl Shared {
             batch.changed.insert(node);
             return;
         };
+        if entry.question.is_some() && property != PropertyId::Visible {
+            // Its name: see `name_message`.
+            batch.asked.insert(node);
+            return;
+        }
         let string = NSString::from_str(text);
         let name = (!text.is_empty()).then_some(&*string);
         match property {
@@ -1051,6 +1093,9 @@ impl Shared {
         }
         for (node, is_first) in batch.sized {
             self.size_window(node, is_first);
+        }
+        for message in batch.asked {
+            self.lay_out_message(message);
         }
         self.put_sheets_up();
         // With the windows as they are shown by now.
@@ -1224,6 +1269,7 @@ impl Shared {
             Signal::Submit => InputEvent::Submit { node },
             Signal::Enter => InputEvent::Enter { node },
             Signal::Close => InputEvent::CloseRequested { node },
+            Signal::Answer(answer) => InputEvent::Answer { node, answer },
             Signal::Change if matches!(self.native(node), Some(Native::Select(_))) => {
                 let untold = self.with_node(node, |entry| {
                     let is_untold = std::mem::take(&mut entry.is_untold);
@@ -1396,6 +1442,7 @@ impl Shared {
                 self.size_with_content(&nodes, entry, control)
             }
             Some(control) => control.content_size(&self.rulers),
+            None if entry.question.is_some() => logical(place.size),
             None if entry.kind == WidgetKind::TableColumn => {
                 let table = Self::table_around(&nodes, node);
                 let needed = table.and_then(|table| table.heading_size(node));
@@ -1487,6 +1534,11 @@ impl Shared {
                         return Err(failed("the control has told nobody".into()));
                     }
                 }
+            }
+            (&Action::Answer(answer), WidgetKind::Message, _) => {
+                let missing = || ActionError::Failed("the Message does not have the button".into());
+                let question = self.question(node).ok_or(ActionError::StaleNode(node))?;
+                send(question.button(answer).ok_or_else(missing)?)?;
             }
             (Action::Click, WidgetKind::TableColumn, _) => self.click_heading(node)?,
             (Action::SelectRows(rows), _, Some(Native::Table(table))) => {

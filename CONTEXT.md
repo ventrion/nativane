@@ -55,11 +55,11 @@ A typed, named value on a node, defined in the API spec. Its current value lives
 _Avoid_: Attribute, option
 
 **Root**:
-A node without a parent that a platform surface displays. A Window is a root, and so is a Dialog that is open.
+A node without a parent that a platform surface displays. A Window is a root, and so is a Dialog or a Message that is open.
 _Avoid_: Top-level, frame (a frame is a rectangle)
 
 **Owner**:
-The root that a Dialog was opened over: a Window or another Dialog. The user cannot operate it while the Dialog is shown.
+The root that a Dialog or a Message was opened over: a Window or a Dialog. The user cannot operate it while that is shown.
 _Avoid_: parent, transient parent
 
 **Primary button**:

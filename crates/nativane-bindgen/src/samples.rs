@@ -23,8 +23,14 @@ pub const OWNER: &str = "owner";
 /// the user from it. Each is set on a node of its own.
 const BLOCKING: &[&str] = &["visible", "enabled"];
 
-/// The event after which its node is gone. It is on a node of its own.
+/// The event after which its node is gone.
 const CLOSED: &str = "closed";
+
+/// Whether a node of the kind is gone after the event, which so is on one of its own: a
+/// Message has only such.
+fn ends(kind: &Kind, event: &SampleEvent) -> bool {
+    event.name == CLOSED || kind.owned && !kind.is_closable()
+}
 
 fn is_window(kind: &Kind) -> bool {
     !kind.groups.iter().any(|group| group == "item")
@@ -115,9 +121,12 @@ pub fn every(spec: &Spec) -> Vec<SampleNode> {
                 nodes.push(node(id, kind, vec![set], Vec::new()));
             }
         }
-        for event in events(kind).into_iter().filter(|e| e.name == CLOSED) {
+        for event in events(kind).into_iter().filter(|event| ends(kind, event)) {
             let id = format!("{}_{}", crate::rust::snake(&kind.name), event.name);
-            nodes.push(node(id, kind, Vec::new(), vec![event]));
+            // The button of a Message is there only with a text.
+            let button = properties(spec, kind).filter(|p| p.name == event.name);
+            let sets = button.map(|p| (p.name.clone(), sample(spec, kind, p)));
+            nodes.push(node(id, kind, sets.collect(), vec![event]));
         }
     }
     values_of_enums(spec, &mut nodes);
@@ -140,7 +149,8 @@ fn main_node(spec: &Spec, kind: &Kind) -> SampleNode {
         .filter(|p| p.name != "id" && !BLOCKING.contains(&p.name.as_str()))
         .map(|p| (p.name.clone(), sample(spec, kind, p)))
         .collect();
-    let events = events(kind).into_iter().filter(|e| e.name != CLOSED);
+    let is_apart = |event: &SampleEvent| ends(kind, event);
+    let events = events(kind).into_iter().filter(|event| !is_apart(event));
     node(crate::rust::snake(&kind.name), kind, sets, events.collect())
 }
 

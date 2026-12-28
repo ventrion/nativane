@@ -54,12 +54,13 @@ While a milestone is built, a kind may name the backends that do not have it yet
 
 ### First widget set
 
-Every kind has the properties `id` ("", meaning none), `visible` (true), `accessible_label` (""), `accessible_description` (""). Every kind except Window, Dialog and TableColumn also has `enabled` (true) and the item properties of section 5.
+Every kind has the properties `id` ("", meaning none), `visible` (true), `accessible_label` (""), `accessible_description` (""). Every kind except Window, Dialog, Message and TableColumn also has `enabled` (true) and the item properties of section 5.
 
 | Kind | Children | Properties (default) | Events |
 |---|---|---|---|
 | Window | exactly one | `title` (""), `width`, `height` (initial content size, auto) | `close_requested`, `closed` |
 | Dialog | exactly one | as Window | as Window |
+| Message | none | `title` (""), `text` (""), `confirm` ("OK"), `reject` (""), `cancel` ("") | `confirm`, `reject`, `cancel` |
 | Column, Row | any | `gap` (0), `padding` (0), `align` (start), `justify` (start) | |
 | ScrollView | one | `axis` (vertical; or horizontal) | |
 | Label | none | `text` (""), `wrap` (true) | |
@@ -113,12 +114,23 @@ The wheel never changes the value of a control, of any kind, also not of one tha
 
 A Dialog is a small window over another one, its owner, which the user cannot operate meanwhile. The method `open(window)` shows it; section 3, "Windows with an owner", says what holds. On macOS and the web it has no title bar: its `title` is a line above its child, which is no part of its size, its frame or its picture.
 
+**A Message** is a question over a window, or something to tell, in the form that the platform has for it, with up to three buttons and an event for each. `open(window)` shows it, and what holds for an open Dialog holds for it; section 3, "Windows with an owner", says where it differs.
+
+- `reject` and `cancel` are there if they have a text. The button that confirms always is, and an empty text for it is "OK": a question without a button could not be answered, and the platforms would add one of their own. A button has one line, so CR and LF go from its text.
+- **It is answered once.** The handler of the first answer runs, and then the Message is destroyed, with or without a handler. Every later click or key does nothing. The handler may open the next one over the same window, close that, or quit.
+- **Enter confirms,** and presses another button that has the focus. **Escape,** and a close button if the platform gives it one, cancels if there is `cancel`; it does the same as the only button, and nothing with `confirm` and `reject` alone, as the user has to choose. The core decides this, so the backend only reports the keys.
+- An Enter, a Space or an Escape that was held down before counts as nothing: see "A key that is held down counts once".
+- Which button has the focus at first, their order and their look are the platform's. On the web, which has none, the one that confirms is the last, has the colour and gets the focus.
+- Texts are shown as they are, with the line breaks of `text`, and nothing in them is markup or the letter of a shortcut. A property that changes shows at once.
+- There is no call that waits for the answer: it would stop the interface, and a browser has none.
+
 **The primary button.** `primary` marks the Button that Enter presses in its Window or Dialog, and gives it the colour that the platform has for such a button; macOS shows that only in the window that has the keyboard. The rule is the same on all platforms, also where the platform's own differs:
 
 - The control with the focus comes first. A Button with the focus presses itself, primary or not. A TextInput with a handler for `submit` calls that, and nothing else. So does a Table, while something is selected in it. An input method, a list that is open and the widget in a NativeHost keep the key.
 - In every other case Enter presses the primary button: with the focus on a TextInput without that handler, on a Table without it or with nothing selected, on a Checkbox, Toggle or Slider, on a Select whose list is closed, or on nothing.
 - Of several, it is the first in the order of the tree that is not hidden. If that one is disabled, nothing happens, and no other is pressed instead. One that is scrolled out of view is pressed where it is. All of them have the colour.
 - **A key that is held down counts once.** An Enter or a Space that repeats never presses a Button, neither the one with the focus nor, for Enter, the primary one, and an Enter that repeats submits no TextInput and no Table, also where it was pressed before that had the focus. So Enter on "Delete…" does not also press "Delete" in the Dialog that it opens, which gets the focus while the key is still down, and neither does a Space.
+- **A double click stays in its window.** Its second click, or a later one, presses no Button and answers no Message in another Window, Dialog or Message than the one that the first fell in. The first may have opened that, or answered a Message and uncovered it, so the user has not seen what is under the pointer. A pointer that has moved on in between, and a key, make the next click a first one.
 - A double click on a row is no Enter: without a handler for `submit` it does nothing more than select.
 - A button in another window is never meant, also not in the owner of a Dialog.
 - Where a Dialog comes up, the first focus does not defeat the primary button: see "Focus" in section 3.
@@ -150,7 +162,7 @@ pub enum Op {
     Create { node: NodeId, kind: WidgetKind },
     Set { node: NodeId, property: PropertyId, value: Value },
     Insert { parent: NodeId, child: NodeId, index: usize },
-    Open { node: NodeId, owner: NodeId },          // a Dialog
+    Open { node: NodeId, owner: NodeId },          // a Dialog or a Message
     Remove { parent: NodeId, child: NodeId },
     Destroy { node: NodeId },
     SetFrame { node: NodeId, frame: Rect },
@@ -166,7 +178,8 @@ pub enum InputEvent {
     Click { node: NodeId },
     Submit { node: NodeId },                       // of a Table: a double click
     Enter { node: NodeId },                        // in a root where no control takes the key, or in a Table
-    CloseRequested { node: NodeId },
+    CloseRequested { node: NodeId },               // for a Message Escape; the core knows what that answers
+    Answer { node: NodeId, answer: Answer },       // a button of a Message: Confirm, Reject or Cancel
 }
 ```
 
@@ -220,6 +233,7 @@ A handle consists of a slot and its generation, of 22 bits each. A slot whose ge
 
 **Windows with an owner** ([ADR 0024](adr/0024-windows-with-an-owner.md)). `open(dialog, owner)` shows a Dialog over a Window or another Dialog. It is a root from then on, comes on the screen after the turn, and nothing waits for it.
 
+- **A Message** is opened like a Dialog and has its place in the same order, but nothing can be opened over it. It has neither `close_requested` nor `closed`, and `close` refuses it: an answer ends it, or `destroy`, with which the application takes it back. When a window closes, a Message over it goes without an answer, so no event comes. The core does not lay it out and sends no frame: its size is the platform's. It is shown as soon as its owner is.
 - **Before,** a Dialog is a detached node: alive, not shown, in no list of roots, and it does not keep the application running. One that is never opened stays so until it is closed or destroyed or the application ends; `quit` does not run its `closed`. It is never a child, and `add_root` and `detach` refuse it.
 - **Refused,** with no change: to open another kind; to open one that is open, over whatever window; an owner that is neither a Window nor a Dialog, or a Dialog that is not open, also the Dialog itself; a Dialog that is closing; a window of another application on the same thread.
 - **Operating.** Of a Window and all Dialogs over it, directly or over each other, the user can operate only the last one opened that is shown. So a message that comes up while a Dialog is open is in front, whichever of the two it was opened over, and stays when that Dialog is closed. For the others the core refuses actions (`Covered`, with the one in front) and drops clicks, submits and requests to close that were queued: the second click of a double click does not open a second Dialog. An edit is stored, as always, and so are the rows that the user has selected. `scroll_into_view` works, and so does scrolling a Table to a record; `focus` does nothing. Turns, posted work, changes of the tree and other Windows with their Dialogs go on.
@@ -534,7 +548,9 @@ A List has the same member, but its rows are nodes, so `shown` has the `key` of 
 
 `resize` does what a user does with the border of a window. Its `value` is the size of the content area in logical pixels: `400x300`, `400x`, which keeps the height, or `x300`, which keeps the width. A number is digits with or without a fraction and above 0; anything else is -32602. The platform decides what the window gets, never less than its content needs, and the frame in the answer says what that is. No property of the application changes, and a later change of `width` or `height` requests a size as before (section 5). Only a Window or Dialog that is visible can be resized: any other node, also a root made with `add_root`, is `unsupported`, and so is every one on the web, where the page decides the size of a Window and nothing can be dragged at a Dialog. A platform that rounds, such as GTK to whole pixels, or that has a largest size does so here too.
 
-Every action but `scroll_to` on a node in a window behind a Dialog is refused with the reason `covered`, and the message names the Dialog in front.
+Every action but `scroll_to` on a node in a window behind a Dialog or a Message is refused with the reason `covered`, and the message names the one in front.
+
+`click` on a Message needs a `value`, the button: `confirm`, `reject` or `cancel`. Without it, or with one that is not there, the answer is -32602 and names those there are. The properties of a Message always have `confirm`, also with its default.
 
 **Turns.** Every request first runs the turns that are pending. What was posted before a request is therefore done when it is answered or acts, and may have made the node that it is about. An action is then performed, and answered when no turn is requested any more. After `resize` the inspection then asks for a drawing and runs the turns once more, as a platform may find only there that the window has to grow to the height that its content needs at the new width. Of the pending turns and of those after the action, the first error of each counts. The action has been performed nevertheless, and `turn_error` tells of both; if the action is refused, the message of the error tells of the pending one. The other methods have no member for it.
 
@@ -863,7 +879,7 @@ A binding is the API of one host language. All have the same shape, so that who 
 | `children`, `insert`, `clear` | kinds with any number of children; whether `children` takes several kinds at once depends on the language |
 | `focus` | kinds that are `focusable` |
 | `close` | kinds with the event `closed` |
-| `detach`, `destroy` | kinds of the group `item`; only these can be a child |
+| `detach`, `destroy` | kinds of the group `item`; only these can be a child. `destroy` also a Message, which has no `close` |
 
 `ui.quit()` ends the application (section 3), for a "Quit" in a menu. In all languages it takes effect after the handler or function that is running and the handlers for what the user has done before, and what was sent or posted before and has not run does not run any more. Who wants that done first posts a function that quits. Outside Rust it works on every thread; in Rust, where `ui` does not leave its thread, the handler of a sender calls it, and so after what was sent before.
 

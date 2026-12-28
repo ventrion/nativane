@@ -1,4 +1,4 @@
-//! Dialogs, which are windows with an owner, in the order in which they were
+//! Dialogs and Messages, which are windows with an owner, in the order in which they were
 //! opened, and the keys Enter and Escape of a window.
 //!
 //! Windows keeps a window with an owner above it, and leaves it out of the task bar.
@@ -54,11 +54,16 @@ impl Shared {
         self.with_window(node, |window| window.handle)
     }
 
+    /// What a Dialog or a Message is open over.
+    pub fn owner_of(&self, node: NodeId) -> Option<NodeId> {
+        let opened = self.opened.borrow();
+        let opened = opened.iter().find(|opened| opened.node == node);
+        opened.map(|opened| opened.owner)
+    }
+
     /// Where a Dialog belongs that comes up with this size. `None` for a Window.
     pub fn place_over_owner(&self, node: NodeId, size: (i32, i32)) -> Option<(i32, i32)> {
-        let opened = self.opened.borrow();
-        let owner = opened.iter().find(|opened| opened.node == node)?.owner;
-        drop(opened);
+        let owner = self.owner_of(node)?;
         Some(sys::place_over(self.window(owner)?, size))
     }
 
@@ -226,6 +231,7 @@ impl Shared {
             for (node, _) in group.shown.iter().filter(|(_, is_up)| !is_up) {
                 let first = self.first_focus(*node);
                 self.save_focus(*node, first);
+                self.place_message(*node);
                 self.with_window(*node, |window| window.is_up = true);
                 if *node != front
                     && let Some(handle) = self.window(*node)
@@ -253,6 +259,9 @@ impl Shared {
 
     /// What gets the focus when a Dialog comes up.
     fn first_focus(&self, dialog: NodeId) -> Option<HWND> {
+        if let Some(button) = self.confirm_button(dialog) {
+            return Some(button);
+        }
         let (first, control) = self.first_in_order(dialog)?;
         let target = self.sink.initial_focus(first);
         if target == first {
@@ -301,6 +310,16 @@ impl Shared {
             Some((self.node_of(handle)?, self.kind_of(handle)?))
         });
         let (node, holder) = holder.unzip();
+        // As a Button does, and the core decides about the others.
+        if holder == Some(WidgetKind::Message) && key == Key::Enter {
+            let is_button = self.answer_of(root, target).is_some();
+            if is_first && is_button {
+                sys::click(target);
+            } else if is_first && !sys::is_modified() {
+                self.signal(root, Signal::Enter);
+            }
+            return true;
+        }
         // A Button with the focus presses itself, but not with a key that is still
         // held from before: that may have been meant for another window.
         if key == Key::Enter && holder == Some(WidgetKind::Button) {
@@ -321,14 +340,14 @@ impl Shared {
             }
             return true;
         }
-        if message.is_wanted_by(target) {
+        if holder != Some(WidgetKind::Message) && message.is_wanted_by(target) {
             return false;
         }
         let signal = match (key, self.kind_of(window)) {
             // Whatever is in a NativeHost keeps it.
             (Key::Enter, _) if holder == Some(WidgetKind::NativeHost) => return false,
             (Key::Enter, _) => Signal::Enter,
-            (Key::Escape, Some(WidgetKind::Dialog)) => Signal::Close,
+            (Key::Escape, Some(WidgetKind::Dialog | WidgetKind::Message)) => Signal::Close,
             (Key::Escape, _) => return false,
         };
         if is_first {

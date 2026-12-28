@@ -7,7 +7,8 @@ use std::rc::Rc;
 
 use nativane_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, CaptureError, Image,
-    Insets, MeasureRequest, NodeId, Observed, Op, PropertyId, Rect, Size, Value, WidgetKind,
+    InputSink, Insets, MeasureRequest, NodeId, Observed, Op, PropertyId, Rect, Size, Value,
+    WidgetKind,
 };
 use nativane_headless::{Headless, HeadlessBackend};
 
@@ -149,6 +150,8 @@ pub struct Ui {
     pub app: Application,
     pub headless: Headless,
     pub tap: Rc<Tap>,
+    /// For input that the headless platform would not cause.
+    pub sink: InputSink,
 }
 
 pub type Set<'a> = &'a [(PropertyId, Value)];
@@ -158,8 +161,8 @@ impl Ui {
         let tap = Rc::new(Tap::default());
         let mut handle = None;
         let app = Application::new(|sink| {
-            let (backend, headless) = HeadlessBackend::new(sink);
-            handle = Some(headless.clone());
+            let (backend, headless) = HeadlessBackend::new(sink.clone());
+            handle = Some((headless.clone(), sink));
             Ok(Tapped {
                 backend,
                 tap: Rc::clone(&tap),
@@ -168,10 +171,12 @@ impl Ui {
                 headless,
             })
         });
+        let (headless, sink) = handle.unwrap();
         Ui {
             app: app.unwrap(),
-            headless: handle.unwrap(),
+            headless,
             tap,
+            sink,
         }
     }
 

@@ -16,9 +16,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use nativane_core::{
-    Action, ActionError, Application, Backend, BackendError, BackendInfo, Capability, CaptureError,
-    EnumValue, Image, InputEvent, InputSink, Insets, LayoutMode, MeasureRequest, NodeId, Observed,
-    Op, PropertyId, Rect, Size, SliderMove, Strings, TurnError, Value, WidgetKind,
+    Action, ActionError, Answer, Application, Backend, BackendError, BackendInfo, Capability,
+    CaptureError, EnumValue, Image, InputEvent, InputSink, Insets, LayoutMode, MeasureRequest,
+    NodeId, Observed, Op, PropertyId, Rect, Size, SliderMove, Strings, TurnError, Value,
+    WidgetKind,
 };
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -30,6 +31,7 @@ use crate::controls::{self, Control, FontSet, Look, Range};
 use crate::dialog::Opened;
 use crate::event_loop::{FLUSH, Requests};
 use crate::host::Content;
+use crate::message::Question;
 use crate::scale::{MAX_SIZE, Scale};
 use crate::scroll::{Port, Scroll};
 use crate::sys::{self, Area, Class, Colors, Composition, Move, Names, Sort, Styles, Theme};
@@ -61,6 +63,8 @@ pub(crate) enum Signal {
     /// Enter in a window, which no control has taken.
     Enter,
     Close,
+    /// A button of a Message.
+    Answer(Answer),
 }
 
 pub(crate) struct Node {
@@ -101,14 +105,17 @@ pub(crate) struct Node {
     pub column: Column,
     /// Of a kind that has one, if the node is or was in a window.
     pub control: Option<Control>,
-    /// Of a Window or a Dialog.
+    /// Of a Window, a Dialog or a Message.
     pub window: Option<Window>,
+    /// Of a Message.
+    pub question: Option<Question>,
 }
 
 impl Node {
-    /// Whether the application would have a Window or Dialog on the screen.
+    /// Whether the application would have a Window, Dialog or Message on the screen. The
+    /// core has no frame for the last.
     pub fn is_wanted(&self) -> bool {
-        self.visible && self.has_frame
+        self.visible && (self.has_frame || self.question.is_some())
     }
 
     pub fn is_enabled(&self) -> bool {
@@ -159,7 +166,7 @@ pub(crate) struct Shared {
     has_failed: Cell<bool>,
     /// The room of the scroll bars, at the scale of 96 dpi.
     bars: Cell<(i32, i32)>,
-    styles: Styles,
+    pub styles: Styles,
     pub names: Names,
 }
 
@@ -310,7 +317,7 @@ pub(crate) fn disabled() -> ActionError {
 }
 
 /// A text as Windows can hold it: without U+0000.
-fn text(value: &Value) -> String {
+pub(crate) fn text(value: &Value) -> String {
     match value {
         Value::String(text) => text.replace('\0', "\u{fffd}"),
         _ => String::new(),
@@ -379,6 +386,8 @@ struct Batch {
     sized: Vec<(NodeId, bool)>,
     /// Dialogs that are shown over a window from now on, and which one.
     opened: Vec<(NodeId, NodeId)>,
+    /// Messages that show something else than before.
+    asked: HashSet<NodeId>,
     /// Windows that are shown or hidden.
     toggled: Vec<NodeId>,
     destroyed: Vec<HWND>,
@@ -411,7 +420,7 @@ impl Shared {
     }
 
     pub fn has_window(&self, handle: HWND) -> bool {
-        self.kind_of(handle).is_some_and(WidgetKind::is_window)
+        self.kind_of(handle).is_some_and(WidgetKind::has_own_window)
     }
 
     pub fn kind_of(&self, handle: HWND) -> Option<WidgetKind> {
@@ -789,7 +798,8 @@ impl Shared {
     pub fn settings_changed(&self, is_remeasured: bool) {
         let theme = self.theme();
         let is_dark = is_dark();
-        if is_dark != theme.is_dark || Colors::new(is_dark) != theme.colors {
+        let has_new_look = is_dark != theme.is_dark || Colors::new(is_dark) != theme.colors;
+        if has_new_look {
             self.theme.replace(Rc::new(Theme::new(is_dark)));
             let theme = self.theme();
             for (kind, control) in self.controls() {
@@ -808,10 +818,14 @@ impl Shared {
             for (_, control) in self.controls() {
                 self.fonts(control.dpi).font.give_to(control.handle);
             }
+            self.renew_messages();
             self.settle_all();
         }
         let bars = sys::bar_sizes(96);
         let has_other_bars = self.bars.replace(bars) != bars;
+        if has_new_look && !has_other_font || is_remeasured {
+            self.renew_messages();
+        }
         if has_other_font || has_other_bars || is_remeasured {
             self.sink.invalidate_measurements();
         }
@@ -820,10 +834,14 @@ impl Shared {
     /// Windows wants the names back before a control goes.
     fn forget_names(&self, node: &Node) {
         self.forget_headings(node);
+        if let Some(question) = &node.question {
+            self.forget_question(question);
+        }
         let window = node.window.as_ref().map(|window| window.handle);
         let handle = window.or_else(|| Some(node.control.as_ref()?.handle));
         // A control with an `&` in its text has a name too.
-        let is_named = !node.label.is_empty() || !node.description.is_empty();
+        let is_named =
+            node.question.is_some() || !node.label.is_empty() || !node.description.is_empty();
         let is_known = is_named || node.text.contains('&') || node.kind == WidgetKind::Slider;
         if let Some(handle) = handle.filter(|_| is_known) {
             self.names.forget(handle);
@@ -865,7 +883,10 @@ impl Shared {
                 batch.inserted.push(child);
                 batch.changed.insert(child);
             }
-            Op::Open { node, owner } => batch.opened.push((node, owner)),
+            Op::Open { node, owner } => {
+                batch.opened.push((node, owner));
+                batch.asked.insert(node);
+            }
             Op::Remove { child, .. } => {
                 self.unlink(child);
                 batch.changed.insert(child);
@@ -876,6 +897,7 @@ impl Shared {
                 self.release(node);
                 self.forget_dialog(node);
                 batch.opened.retain(|(opened, _)| *opened != node);
+                batch.asked.remove(&node);
                 let entry = self.nodes.borrow_mut().remove(&node);
                 if let Some(entry) = entry {
                     self.forget_names(&entry);
@@ -923,10 +945,11 @@ impl Shared {
 
     fn create(&self, node: NodeId, kind: WidgetKind) -> Result<(), BackendError> {
         let window = kind
-            .is_window()
+            .has_own_window()
             .then(|| {
                 let class = match kind {
                     WidgetKind::Dialog => Class::Dialog,
+                    WidgetKind::Message => Class::Message,
                     _ => Class::Window,
                 };
                 let made = sys::create_window(class);
@@ -938,6 +961,9 @@ impl Shared {
                 Ok(Window::new(handle, class))
             })
             .transpose()?;
+        let handle = window.as_ref().map(|window| window.handle);
+        let question = handle.filter(|_| kind == WidgetKind::Message);
+        let question = question.map(|handle| self.create_question(handle));
         let entry = Node {
             kind,
             parent: None,
@@ -965,6 +991,7 @@ impl Shared {
             column: Column::default(),
             control: None,
             window,
+            question: question.transpose()?,
         };
         self.nodes.borrow_mut().insert(node, entry);
         Ok(())
@@ -977,6 +1004,16 @@ impl Shared {
             let Some(entry) = nodes.get_mut(&node) else {
                 return;
             };
+            if let Some(question) = &mut entry.question {
+                if Self::set_question(question, property, value) {
+                    batch.asked.insert(node);
+                    return;
+                }
+                if property != PropertyId::Visible {
+                    // Its name: see `name_message`.
+                    batch.asked.insert(node);
+                }
+            }
             match (property, value) {
                 (PropertyId::Visible, _) => entry.visible = is_on,
                 (PropertyId::Enabled, _) => entry.enabled = is_on,
@@ -1035,8 +1072,12 @@ impl Shared {
             )
         };
         match property {
-            PropertyId::Title => sys::set_text(window, &text(value)),
+            PropertyId::Title => {
+                sys::set_text(window, &text(value));
+                batch.asked.extend(self.messages(Some(node)));
+            }
             PropertyId::Visible => batch.toggled.push(node),
+            _ if batch.asked.contains(&node) => {}
             _ => self.names.set(window, &label, &description),
         }
     }
@@ -1097,6 +1138,9 @@ impl Shared {
         }
         for (node, is_first) in batch.sized {
             self.size_window(node, is_first);
+        }
+        for message in batch.asked {
+            self.lay_out_message(message);
         }
         self.show_dialogs();
         // With the windows as they are shown by now.
@@ -1523,6 +1567,7 @@ impl Shared {
             Signal::Submit => InputEvent::Submit { node },
             Signal::Enter => InputEvent::Enter { node },
             Signal::Close => InputEvent::CloseRequested { node },
+            Signal::Answer(answer) => InputEvent::Answer { node, answer },
             Signal::Change if kind == WidgetKind::Select => {
                 let mut nodes = self.nodes.borrow_mut();
                 let Some(entry) = nodes.get_mut(&node) else {
@@ -1699,6 +1744,10 @@ impl Shared {
             }
             None if kind == WidgetKind::TableColumn => self.heading_size(node, dpi),
             Some(control) => controls::content_size(kind, control, &self.fonts(control.dpi)),
+            None if kind == WidgetKind::Message => Size {
+                width: scale.logical(area.width),
+                height: scale.logical(area.height),
+            },
             None => {
                 let [top, right, bottom, left] = padding;
                 let mut size = Size {
@@ -1806,6 +1855,13 @@ impl Shared {
                 | WidgetKind::Table,
                 Some(control),
             ) => self.give_focus(node, control)?,
+            (&Action::Answer(answer), WidgetKind::Message, _) => {
+                let missing = || ActionError::Failed("the Message does not have the button".into());
+                let button = self.answer_button(node, answer);
+                if !sys::notify_click(button.ok_or_else(missing)?) {
+                    return Err(disabled());
+                }
+            }
             (Action::Focus, WidgetKind::NativeHost, Some(host)) => self.focus_host(node, host)?,
             (Action::ScrollTo, ..) => self.show_part(node, None),
             (Action::Close, WidgetKind::Window | WidgetKind::Dialog, Some(window)) => {

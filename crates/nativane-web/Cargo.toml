@@ -64,6 +64,7 @@ features = [
     "ShadowRootInit",
     "ShadowRootMode",
     "SvgElement",
+    "UiEvent",
     "Window",
     "console",
 ]

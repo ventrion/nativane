@@ -79,6 +79,17 @@ label { display: block; border: 0; padding: 0; }
     overflow-wrap: anywhere; }
 .nv-content { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch;
     flex: 0 1 auto; min-width: min-content; min-height: min-content; max-width: 100%; }
+.nv-message[open] { min-width: min(280px, calc(100% - 16px)); max-width: min(480px, calc(100% - 16px)); }
+.nv-said { flex: 0 1 auto; min-height: 48px; overflow: auto; padding: 16px 16px 0;
+    overflow-wrap: anywhere; }
+.nv-said > .nv-title { padding: 0; white-space: pre-wrap; }
+.nv-text { margin: 0; white-space: pre-wrap; }
+.nv-title:not([hidden]) + .nv-text { margin-top: 8px; }
+.nv-buttons { display: flex; flex-flow: row wrap; justify-content: flex-end; gap: 8px;
+    flex: none; padding: 16px; }
+.nv-buttons > .nv-button { max-width: 100%; min-width: 72px; }
+.nv-buttons button { white-space: pre-wrap; overflow-wrap: anywhere; padding: 2px 12px; }
+.nv-buttons > [hidden] { display: none; }
 .nv-label { overflow-wrap: normal; }
 button, input, select { font: inherit; letter-spacing: inherit; }
 button, select { white-space: pre; }
@@ -349,6 +360,7 @@ pub(crate) fn inline_style(
         }
         WidgetKind::Window
         | WidgetKind::Dialog
+        | WidgetKind::Message
         | WidgetKind::ScrollView
         | WidgetKind::Table
         | WidgetKind::TableColumn

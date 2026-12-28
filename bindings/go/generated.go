@@ -159,7 +159,7 @@ func (n Window) BindAccessibleDescription(value Signal[string]) Window {
 	return n
 }
 
-// Title sets a property: title of the window.
+// Title sets a property: title of the window; of a Message, the question or what has happened, in a few words.
 //
 // Default: "".
 func (n Window) Title(value string) Window {
@@ -307,7 +307,7 @@ func (n Dialog) BindAccessibleDescription(value Signal[string]) Dialog {
 	return n
 }
 
-// Title sets a property: title of the window.
+// Title sets a property: title of the window; of a Message, the question or what has happened, in a few words.
 //
 // Default: "".
 func (n Dialog) Title(value string) Dialog {
@@ -381,13 +381,200 @@ func (n Dialog) Close() {
 	n.change(C.nativane_go_node_fn(C.nva_node_close), "Dialog", "Close")
 }
 
-// Open shows it over owner, a [Window] or another [Dialog], and does not wait for it to
-// be closed. While it is shown, the user cannot operate the windows that it is in front
+// Open shows it over owner, a [Window] or a [Dialog], and does not wait for it to be
+// closed. While it is shown, the user cannot operate the windows that it is in front
 // of, and everything else goes on.
 //
 // It is open until it is closed, by Close or with owner. Opening it again is an error:
 // make a new one.
 func (n Dialog) Open(owner Owner) { n.open("Dialog", "Open", owner) }
+
+// Message makes a node of the kind [Message]: a question to the user, or something to tell, in the platform's own form, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
+//
+// It is not shown until its method Open. One that never is stays, with its handlers,
+// until it is destroyed or the application ends.
+func (ui UI) Message() Message {
+	return Message{ui.make(C.nativane_go_make_fn(C.nva_message_new), "Message")}
+}
+
+// Message is a handle of a node: a question to the user, or something to tell, in the platform's own form, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
+//
+// [UI.Message] makes it. Copies stand for the same node, and every method changes it at
+// once, while the interface is built and later.
+type Message struct{ node }
+
+// ID sets a property: application-chosen name of the node for tests and agents; empty means none.
+//
+// Default: "".
+func (n Message) ID(value string) Message {
+	n.setString(C.nativane_go_string_fn(C.nva_message_set_id), "Message", "ID", value)
+	return n
+}
+
+// BindID has the property of [Message.ID] follow a signal, until that is called or
+// another signal is bound.
+func (n Message) BindID(value Signal[string]) Message {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_message_bind_id), "Message", "BindID", value, passString)
+	return n
+}
+
+// Visible sets a property: whether the node is shown; an invisible node takes no space.
+//
+// Default: true.
+func (n Message) Visible(value bool) Message {
+	n.setBool(C.nativane_go_bool_fn(C.nva_message_set_visible), "Message", "Visible", value)
+	return n
+}
+
+// BindVisible has the property of [Message.Visible] follow a signal, until that is called or
+// another signal is bound.
+func (n Message) BindVisible(value Signal[bool]) Message {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_message_bind_visible), "Message", "BindVisible", value, passBool)
+	return n
+}
+
+// AccessibleLabel sets a property: name of the node for assistive technology.
+//
+// Default: "".
+func (n Message) AccessibleLabel(value string) Message {
+	n.setString(C.nativane_go_string_fn(C.nva_message_set_accessible_label), "Message", "AccessibleLabel", value)
+	return n
+}
+
+// BindAccessibleLabel has the property of [Message.AccessibleLabel] follow a signal, until that is called or
+// another signal is bound.
+func (n Message) BindAccessibleLabel(value Signal[string]) Message {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_message_bind_accessible_label), "Message", "BindAccessibleLabel", value, passString)
+	return n
+}
+
+// AccessibleDescription sets a property: longer description of the node for assistive technology.
+//
+// Default: "".
+func (n Message) AccessibleDescription(value string) Message {
+	n.setString(C.nativane_go_string_fn(C.nva_message_set_accessible_description), "Message", "AccessibleDescription", value)
+	return n
+}
+
+// BindAccessibleDescription has the property of [Message.AccessibleDescription] follow a signal, until that is called or
+// another signal is bound.
+func (n Message) BindAccessibleDescription(value Signal[string]) Message {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_message_bind_accessible_description), "Message", "BindAccessibleDescription", value, passString)
+	return n
+}
+
+// Title sets a property: title of the window; of a Message, the question or what has happened, in a few words.
+//
+// Default: "".
+func (n Message) Title(value string) Message {
+	n.setString(C.nativane_go_string_fn(C.nva_message_set_title), "Message", "Title", value)
+	return n
+}
+
+// BindTitle has the property of [Message.Title] follow a signal, until that is called or
+// another signal is bound.
+func (n Message) BindTitle(value Signal[string]) Message {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_message_bind_title), "Message", "BindTitle", value, passString)
+	return n
+}
+
+// Text sets a property: text the node shows.
+//
+// Default: "".
+func (n Message) Text(value string) Message {
+	n.setString(C.nativane_go_string_fn(C.nva_message_set_text), "Message", "Text", value)
+	return n
+}
+
+// BindText has the property of [Message.Text] follow a signal, until that is called or
+// another signal is bound.
+func (n Message) BindText(value Signal[string]) Message {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_message_bind_text), "Message", "BindText", value, passString)
+	return n
+}
+
+// Confirm sets a property: text of the button that confirms, which is always there: an empty text is "OK".
+//
+// Default: "OK".
+func (n Message) Confirm(value string) Message {
+	n.setString(C.nativane_go_string_fn(C.nva_message_set_confirm), "Message", "Confirm", value)
+	return n
+}
+
+// BindConfirm has the property of [Message.Confirm] follow a signal, until that is called or
+// another signal is bound.
+func (n Message) BindConfirm(value Signal[string]) Message {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_message_bind_confirm), "Message", "BindConfirm", value, passString)
+	return n
+}
+
+// Reject sets a property: text of the button that says no, such as "Don't save"; empty means that there is none.
+//
+// Default: "".
+func (n Message) Reject(value string) Message {
+	n.setString(C.nativane_go_string_fn(C.nva_message_set_reject), "Message", "Reject", value)
+	return n
+}
+
+// BindReject has the property of [Message.Reject] follow a signal, until that is called or
+// another signal is bound.
+func (n Message) BindReject(value Signal[string]) Message {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_message_bind_reject), "Message", "BindReject", value, passString)
+	return n
+}
+
+// Cancel sets a property: text of the button that leaves everything as it is; empty means that there is none.
+//
+// Default: "".
+func (n Message) Cancel(value string) Message {
+	n.setString(C.nativane_go_string_fn(C.nva_message_set_cancel), "Message", "Cancel", value)
+	return n
+}
+
+// BindCancel has the property of [Message.Cancel] follow a signal, until that is called or
+// another signal is bound.
+func (n Message) BindCancel(value Signal[string]) Message {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_message_bind_cancel), "Message", "BindCancel", value, passString)
+	return n
+}
+
+// OnConfirm sets the handler of an event: the user confirmed, with the button or with Enter.
+//
+// It replaces the handler set before.
+func (n Message) OnConfirm(handler func()) Message {
+	n.onEvent(C.nativane_go_event_fn(C.nva_message_on_confirm), "Message", "OnConfirm", handler)
+	return n
+}
+
+// OnReject sets the handler of an event: the user chose the button that says no.
+//
+// It replaces the handler set before.
+func (n Message) OnReject(handler func()) Message {
+	n.onEvent(C.nativane_go_event_fn(C.nva_message_on_reject), "Message", "OnReject", handler)
+	return n
+}
+
+// OnCancel sets the handler of an event: the user cancelled, with the button or with Escape.
+//
+// It replaces the handler set before.
+func (n Message) OnCancel(handler func()) Message {
+	n.onEvent(C.nativane_go_event_fn(C.nva_message_on_cancel), "Message", "OnCancel", handler)
+	return n
+}
+
+// Open shows it over owner, a [Window] or a [Dialog], and does not wait for it to be
+// answered. While it is shown, the user cannot operate the windows that it is in front
+// of, and everything else goes on.
+//
+// The first answer destroys it, after its handler. With owner or by Destroy it goes
+// without one. Opening it again is an error: make a new one.
+func (n Message) Open(owner Owner) { n.open("Message", "Open", owner) }
+
+// Destroy destroys it with all that is in it. Its handlers are released, and using it
+// again is an error.
+func (n Message) Destroy() {
+	n.change(C.nativane_go_node_fn(C.nva_node_destroy), "Message", "Destroy")
+}
 
 // Column makes a node of the kind [Column]: lays out its children from top to bottom.
 //
