@@ -331,25 +331,33 @@ pub(crate) fn class_name(window: HWND) -> String {
 /// A window, or the first one in it, that says that it takes the focus. What is
 /// hidden or disabled is passed over with all that is in it.
 pub(crate) fn first_tab_stop(window: HWND) -> Option<HWND> {
+    tab_stop(window, false)
+}
+
+fn tab_stop(window: HWND, is_last: bool) -> Option<HWND> {
     if !has_style(window, wm::WS_VISIBLE) || has_style(window, wm::WS_DISABLED) {
         return None;
     }
     if has_style(window, wm::WS_TABSTOP) {
         return Some(window);
     }
-    first_tab_stop_in(window)
+    tab_stop_in(window, is_last)
 }
 
-/// The first window in another that says that it takes the focus.
-pub(super) fn first_tab_stop_in(window: HWND) -> Option<HWND> {
-    // SAFETY: takes a handle, valid or not.
-    let mut next = unsafe { wm::GetWindow(window, wm::GW_CHILD) }.ok();
+/// The first window in another, or the last, that says that it takes the focus.
+pub(crate) fn tab_stop_in(window: HWND, is_last: bool) -> Option<HWND> {
+    // SAFETY: takes handles, valid or not.
+    let step = |from, way| unsafe { wm::GetWindow(from, way) }.ok();
+    let (end, way) = match is_last {
+        true => (wm::GW_HWNDLAST, wm::GW_HWNDPREV),
+        false => (wm::GW_HWNDFIRST, wm::GW_HWNDNEXT),
+    };
+    let mut next = step(window, wm::GW_CHILD).and_then(|child| step(child, end));
     while let Some(child) = next {
-        if let Some(found) = first_tab_stop(child) {
+        if let Some(found) = tab_stop(child, is_last) {
             return Some(found);
         }
-        // SAFETY: takes a handle, valid or not.
-        next = unsafe { wm::GetWindow(child, wm::GW_HWNDNEXT) }.ok();
+        next = step(child, way);
     }
     None
 }

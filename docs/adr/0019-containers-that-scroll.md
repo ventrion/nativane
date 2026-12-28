@@ -36,7 +36,7 @@ The contract is in sections 3, 5 and 7 of the architecture document. Tabs, Table
 
 - **The content may be as large as it likes.** The limit of 8,192 pixels is about windows, their pictures and controls that draw themselves. With GTK 4.18 on X11, a `GtkViewport` with a content of 100,000 pixels draws the controls at its end with the renderers for cairo and OpenGL, at scale 1 and 2, and one with 2,000,000 at scale 2. A test clicks on a button below 3,000,000 pixels. Wayland and Vulkan were not tried. So Column, Row and Label have limits of their own there. Rows of a List can therefore lie at their real places.
 - **`scroll-to-focus` of the viewport is off.** It goes by where the widgets were allocated last, and moves with an animation. The backend scrolls by the frames when the focus of the window changes, unless it has moved the focus itself.
-- **A `GtkScrolledWindow` in which nothing takes the focus takes it itself** from Tab, so that the keys scroll it. Browsers do the same. For the application and the inspection nobody has the focus then.
+- **A `GtkScrolledWindow` in which nothing takes the focus takes it itself** from Tab, so that the keys scroll it. Browsers do the same.
 
 ## Win32 and AppKit
 

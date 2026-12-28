@@ -40,6 +40,7 @@ nativane_win32::run(|app| {
 | Table | a list view in report mode, `SysListView32`, that knows only the number of its rows (`LVS_OWNERDATA`) |
 | TableColumn | none: its heading is an item in the header of the list view |
 | ScrollView | a window with the scroll bar of Windows, and what it scrolls in it |
+| List | the same, with a window around each row that there is, which cuts it off and says its place to screen readers |
 | Separator | `STATIC`, drawn here with the edge that Windows etches, or one dim line where it is dark |
 | Menu | a menu of Windows, `HMENU`: the first ones are in the bar of the window |
 | MenuItem | an entry in it; a Separator in a Menu is one too |
@@ -91,6 +92,7 @@ mod controls;
 mod dialog;
 mod event_loop;
 mod host;
+mod list;
 mod menu;
 mod message;
 mod radio;

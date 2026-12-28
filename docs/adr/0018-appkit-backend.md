@@ -96,11 +96,23 @@ With our own window all rules of the Dialog hold as they are. What it costs is t
 - **Springing back:** the user can pull the content beyond its ends for a moment. For the inspection, and for what scrolls to a node, the view is at that end already.
 - **The wheel:** `NSScrollView` keeps every event, so a horizontal view in a vertical one would stop it. The backend gives on what goes along the other axis, and what goes further than the end if there is a ScrollView around. A movement of the fingers stays with the view that its first step is for. A view that overrides `scrollWheel:` has to say that it can scroll beside the main thread's work (`isCompatibleWithResponsiveScrolling`).
 - **Keys** are carried out by the backend, at once and by the same rules as on Windows. `NSScrollView` did nothing with Page Down from a button while the screen was locked. Page Up and Down, Home and End scroll the vertical ScrollView around a control that has no use for them; a TextInput gives on `scrollPageDown:` and `scrollPageUp:`. The arrows scroll from a button, a check box and a switch too, as nothing else in macOS uses them there. A view that has no further to go leaves the key to the one around it.
-- **A view in which nothing takes the focus** takes it itself with Tab, with the setting "Keyboard navigation", also while it is disabled. For the application and the inspection nobody has the focus then.
+- **A view in which nothing takes the focus** takes it itself with Tab, with the setting "Keyboard navigation", also while it is disabled.
 - **Tab** goes from control to control. The links of `NSScrollView` into itself are not used. After Tab the backend scrolls to what has the focus.
 - **Another parent:** AppKit takes the focus from a control that leaves its view, and ends the edit of a text field. The backend accepts what an input method composes, as a click does, notes the selection, gives the focus back once the control is in its new view, and undoes the scrolling to the caret that AppKit does then. Undo belongs to the field and stays. A Slider hears no more of a drag that has begun before.
 - **A ring of the focus** at the edge of a view is cut off there, as in a browser.
 - **Groups:** a Column with a name in a ScrollView is in that for VoiceOver, and what is in the ScrollView in no group outside of it.
+
+## List
+
+**The same view that scrolls, and in it a view around each row that there is.** That one cuts the row off (`clipsToBounds`) and tells screen readers its place. What scrolls is as high as all rows, and each row is at its place in it, so a step of the wheel moves nothing, and AppKit scrolls as it does everywhere. The other platforms place the rows relative to the view, as they count in 32 bits. AppKit and Core Animation count in `f64`: a tree of layers like that of a List, drawn by Core Animation without a screen (`CARenderer`), had its rows at the exact pixel with 33,554,032.5 points above them, and also with 2,400,000,001.
+
+- **The rows around the view are shown too,** so they are drawn before they are scrolled to. Tab and VoiceOver pass over them, as the backend gives both only the rows in view and the one with the focus.
+- **The order of Tab** is made when Tab goes down, not only when AppKit asks for the next view: a text field without one behind it keeps the key, and that is so for one that has come into view by scrolling. What AppKit has in a text field while the user edits it is left out of the order; before, a view of the application lost its order when the window changed meanwhile.
+- **The List itself takes the focus also without the setting "Keyboard navigation",** as every list of macOS does. `NSScrollView` would have Tab go on from itself and so back to the List, so the backend takes that key first. The ring of the focus follows what is in view.
+- **AppKit scrolls to the caret** of a field that gets the focus, also to what its row cuts off. After Tab the List goes back to where it was, and then as far as the row needs.
+- **A row that leaves the List** is hidden with all that is in it, and taken out of the window when the core destroys it: that costs as much as to make it. One with a NativeHost is taken out at once.
+- **For VoiceOver** it is a table (`AXTable`) that calls itself a list, with the number of all rows, and each row an `AXRow` with its place: a list of macOS (`AXList`) has neither. SwiftUI and `NSTableView` do the same.
+- **A Button or Checkbox gets a copy of the cell of another one.** `buttonWithTitle` and `checkboxWithTitle` measure the control that they make, the second one twice, so they take 0.3 and 0.6 ms in macOS 27. With the copy it is 0.1 ms, and the archives of both are the same. The backend also remembers the sizes of a thousand texts.
 
 ## Table
 

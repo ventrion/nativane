@@ -18,7 +18,7 @@ use nativane_core::{
     Action, ActionError, Answer, Application, Around, Backend, BackendError, BackendInfo,
     Capability, CaptureError, EnumValue, Image, InputEvent, InputSink, Insets, LayoutMode,
     MeasureRequest, NodeId, Observed, Op, PropertyId, Rect, ScrollAxis, Size, TurnError,
-    UsageError, Value, View, WidgetKind, positions_to_show,
+    UsageError, Value, View, WidgetKind, cut_to_row, positions_to_show,
 };
 
 use crate::click::Clicks;
@@ -1714,7 +1714,10 @@ impl Shared {
                 ..part
             };
         }
-        self.cut_to_rows(&above, &mut frame, &mut around);
+        let mut pairs = above.windows(2);
+        if let Some(row) = pairs.position(|pair| self.rows_of(pair[1]).is_some()) {
+            cut_to_row(&mut frame, &mut around, row);
+        }
         let positions = positions_to_show(frame, around);
         for ((view, adjustment, page), position) in views.into_iter().zip(positions) {
             if position == adjustment.value() {
@@ -1737,47 +1740,6 @@ impl Shared {
         let content = self.host(window).map(|host| host.upcast());
         // A Message has no container.
         content.or_else(|| self.gtk_window(window)?.child())
-    }
-
-    /// Cuts what is to be shown of a node in a row of a List to what the row shows: the
-    /// user cannot scroll to the rest, which would only bring the next row into view.
-    /// `frame` is that of the node and `around` goes from its parent upwards, as `above`
-    /// does.
-    fn cut_to_rows(&self, above: &[NodeId], frame: &mut Rect, around: &mut [Around]) {
-        // What is cut is the node, or the outermost ScrollView in the row, which shows
-        // what is in it: 0 for `frame`, else one more than its place in `around`. `x`
-        // and `y` say where the frame that it is relative to is in the row.
-        let (mut cut, mut x, mut y) = (0, 0.0, 0.0);
-        for index in 0..around.len() {
-            let own = around[index].frame;
-            if around[index].view.is_some() {
-                (cut, x, y) = (index + 1, 0.0, 0.0);
-            }
-            if cut == index + 1 {
-                continue;
-            }
-            let list = above.get(index + 1);
-            if list.is_some_and(|list| self.rows_of(*list).is_some()) {
-                let shown = |start: f64, size: f64, most: f64| {
-                    let from = start.clamp(0.0, most.max(0.0));
-                    (from, (start + size).clamp(0.0, most.max(0.0)) - from)
-                };
-                let part = match cut.checked_sub(1) {
-                    Some(view) => &mut around[view].frame,
-                    None => &mut *frame,
-                };
-                let (left, width) = shown(part.x + x, part.width, own.width);
-                let (top, height) = shown(part.y + y, part.height, own.height);
-                *part = Rect {
-                    x: left - x,
-                    y: top - y,
-                    width,
-                    height,
-                };
-            }
-            x += own.x;
-            y += own.y;
-        }
     }
 
     /// The focus of a window has moved, and nobody but the user has done that:

@@ -22,7 +22,8 @@ impl Scale {
     /// the core is a little below it: a text at such a position would be a pixel
     /// too narrow otherwise.
     pub fn edge(self, position: f64) -> i32 {
-        const LIMIT: f64 = (1 << 26) as f64;
+        // All rows of a List at the largest scale of Windows, and room to add two.
+        const LIMIT: f64 = (1 << 28) as f64;
         let edge = (position * self.0 + 0.5 + SLACK).floor();
         edge.clamp(-LIMIT, LIMIT) as i32
     }

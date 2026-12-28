@@ -9,7 +9,7 @@ use objc2_foundation::{NSArray, NSRect, NSString};
 
 use nativane_core::{NodeId, WidgetKind};
 
-use crate::backend::{Node, Shared, is_unfinished};
+use crate::backend::{Holder, Node, Shared, is_unfinished};
 use crate::sys::{self, Group};
 
 fn is_group(node: &Node) -> bool {
@@ -34,7 +34,7 @@ impl Shared {
         Some(entry.group.get_or_insert_with(new).clone())
     }
 
-    /// The group that a node is in. What is in a ScrollView is in that first.
+    /// The group that a node is in. What is in a ScrollView or a List is in that first.
     fn group_around(&self, node: NodeId) -> Option<NodeId> {
         let nodes = self.nodes.borrow();
         let parent = |node: &NodeId| nodes.get(node).and_then(|entry| entry.parent);
@@ -42,16 +42,20 @@ impl Shared {
         above
             .find(|above| {
                 let entry = nodes.get(above);
-                entry.is_some_and(|entry| is_group(entry) || entry.kind == WidgetKind::ScrollView)
+                let scrolls = |kind| matches!(kind, WidgetKind::ScrollView | WidgetKind::List);
+                entry.is_some_and(|entry| is_group(entry) || scrolls(entry.kind))
             })
             .filter(|above| nodes.get(above).is_some_and(is_group))
     }
 
-    /// The view that a node is right in: that of a ScrollView, or of its window.
+    /// The view that a node is right in: that of a ScrollView, around a row of a List, or of
+    /// its window.
     fn container(&self, node: NodeId) -> Option<Retained<NSView>> {
-        let view = Self::surroundings(&self.nodes.borrow(), node).view;
-        if let Some(view) = view {
-            return self.view_content(view);
+        let holder = Self::surroundings(&self.nodes.borrow(), node).holder;
+        match holder {
+            Holder::View(view) => return self.view_content(view),
+            Holder::Row(row) => return self.item(row),
+            Holder::Window => {}
         }
         let window = Self::top(&self.nodes.borrow(), node)?;
         self.with_window(window, |window| window.content.clone())
@@ -85,13 +89,18 @@ impl Shared {
 
     /// What a screen reader finds in a window or in a group, in the order of the tree.
     pub fn accessible_in(&self, node: NodeId) -> Retained<NSArray> {
+        let children = self.with_node(node, |entry| entry.children.clone());
+        self.accessible_among(children.unwrap_or_default())
+    }
+
+    /// The same of nodes that are one after the other.
+    fn accessible_among(&self, mut waiting: Vec<NodeId>) -> Retained<NSArray> {
         let mut found: Vec<Retained<AnyObject>> = Vec::new();
         let children = |node| {
             let nodes = self.nodes.borrow();
             let entry = nodes.get(&node);
             entry.map_or_else(Vec::new, |entry| entry.children.clone())
         };
-        let mut waiting = children(node);
         waiting.reverse();
         while let Some(node) = waiting.pop() {
             let is_visible = self.with_node(node, |entry| entry.visible);
@@ -123,6 +132,13 @@ impl Shared {
         let window = Self::top(&self.nodes.borrow(), view)?;
         let has_groups = self.with_window(window, |window| window.has_groups);
         (has_groups == Some(true)).then(|| self.accessible_in(view))
+    }
+
+    /// The same for a row of a List in such a window.
+    pub fn accessible_in_row(&self, row: NodeId) -> Option<Retained<NSArray>> {
+        let window = Self::top(&self.nodes.borrow(), row)?;
+        let has_groups = self.with_window(window, |window| window.has_groups);
+        (has_groups == Some(true)).then(|| self.accessible_among(vec![row]))
     }
 
     /// What a group is in: another one, a ScrollView or the window.

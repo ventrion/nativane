@@ -119,25 +119,31 @@ define_class!(
         #[unsafe(method(selectKeyViewFollowingView:))]
         fn select_key_view_following(&self, view: &NSView) {
             self.order_tab();
-            // SAFETY: with what this method was called with.
-            let () = unsafe { msg_send![super(self), selectKeyViewFollowingView: view] };
+            self.move_focus(|| {
+                // SAFETY: with what this method was called with.
+                let () = unsafe { msg_send![super(self), selectKeyViewFollowingView: view] };
+            });
             self.show_focus();
         }
 
         #[unsafe(method(selectKeyViewPrecedingView:))]
         fn select_key_view_preceding(&self, view: &NSView) {
             self.order_tab();
-            // SAFETY: with what this method was called with.
-            let () = unsafe { msg_send![super(self), selectKeyViewPrecedingView: view] };
+            self.move_focus(|| {
+                // SAFETY: with what this method was called with.
+                let () = unsafe { msg_send![super(self), selectKeyViewPrecedingView: view] };
+            });
             self.show_focus();
         }
 
         #[unsafe(method(sendEvent:))]
         fn send_event(&self, event: &NSEvent) {
-            self.asks(|shared| {
-                shared.note_click(self, event);
-                false
-            });
+            self.asks(|shared| shared.note_click(self, event));
+            // A text field keeps the key if nothing is behind it, and what is in view in a
+            // List has changed since.
+            if guard(|| super::is_tab(event)) {
+                self.order_tab();
+            }
             let press = self.press(event, false);
             if press == Press::Taken || self.asks(|shared| shared.is_key_taken(self, event)) {
                 return;
@@ -277,6 +283,17 @@ impl TabWindow {
         left.is_some_and(|event| self.press(&event, true) == Press::Taken)
     }
 
+    /// Has AppKit do what Tab does. How far a List scrolls for it, the backend decides.
+    fn move_focus(&self, work: impl FnOnce()) {
+        let lists = self.asks(|shared| shared.list_positions(self));
+        work();
+        guard(|| {
+            for (view, position) in &lists {
+                view.scroll_to(*position);
+            }
+        });
+    }
+
     /// Tab has moved the focus.
     fn show_focus(&self) {
         guard(|| {
@@ -413,6 +430,22 @@ define_class!(
         fn bars_changed(&self, _: &NSNotification) {
             if MainThreadMarker::new().is_some() {
                 self.tell(Shared::follow_bars);
+            }
+        }
+
+        /// Another part of a List is in view.
+        #[unsafe(method(listScrolled:))]
+        fn list_scrolled(&self, notification: &NSNotification) {
+            let clip = notification.object();
+            let clip = clip.and_then(|clip| clip.downcast::<NSView>().ok());
+            // SAFETY: the returned pointer holds the view.
+            let view = clip.and_then(|clip| unsafe { clip.superview() });
+            if let Some(view) = view {
+                self.tell(|shared| {
+                    if let Some(list) = shared.node_of(&view) {
+                        shared.list_scrolled(list);
+                    }
+                });
             }
         }
 

@@ -1,17 +1,18 @@
-//! The ScrollViews: how far they go, what shows a node in them, and what a control
+//! The ScrollViews, and what holds for a List too: how far they go, what shows a node in them, and what a control
 //! keeps that gets into one or out of it.
 
 use std::collections::HashMap;
 
 use nativane_core::{
-    Around, Insets, NodeId, Rect, ScrollAxis, Size, View, WidgetKind, positions_to_show,
+    Around, Insets, NodeId, Rect, ScrollAxis, Size, View, WidgetKind, cut_to_row, positions_to_show,
 };
 use objc2::rc::Retained;
 use objc2_app_kit::{NSControl, NSTextField, NSView, NSWindow};
 use objc2_foundation::{NSIntersectionRect, NSPoint, NSRange, NSRect};
 
-use crate::backend::{Node, Shared, retain};
+use crate::backend::{Holder, Node, Shared, retain};
 use crate::controls::{Control, Native, area};
+use crate::list::is_row;
 use crate::scale::Scale;
 use crate::sys::{self, ScrollingView, TextField, Way};
 use crate::text;
@@ -29,7 +30,7 @@ pub(crate) struct Kept {
     selected: Option<(NSRange, bool)>,
 }
 
-/// The view of a ScrollView, once there is one.
+/// The view of a ScrollView or a List, once there is one.
 fn scrolling(node: &Node) -> Option<&ScrollingView> {
     match &node.control.as_ref()?.native {
         Native::View(view) => Some(view),
@@ -52,23 +53,30 @@ impl Shared {
         views.map(|(node, _)| *node).collect()
     }
 
-    fn scrolling(&self, view: NodeId) -> Option<Retained<ScrollingView>> {
+    pub fn scrolling(&self, view: NodeId) -> Option<Retained<ScrollingView>> {
         match self.native(view)? {
             Native::View(view) => Some(view),
             _ => None,
         }
     }
 
-    /// The view with what a ScrollView scrolls.
+    /// The view with what a ScrollView or a List scrolls.
     pub fn view_content(&self, view: NodeId) -> Option<Retained<NSView>> {
         Some(retain(self.scrolling(view)?.content()))
     }
 
-    /// Where the content of a ScrollView begins in the content area of the window. That
+    /// Where what a holder scrolls or shows begins in the content area of the window. That
     /// of the window itself begins at its corner.
-    pub fn origin(nodes: &Nodes, view: Option<NodeId>) -> Option<NSPoint> {
-        let Some(view) = view else {
-            return Some(NSPoint::ZERO);
+    pub fn origin(nodes: &Nodes, holder: Holder) -> Option<NSPoint> {
+        let view = match holder {
+            Holder::Window => return Some(NSPoint::ZERO),
+            Holder::View(view) => view,
+            Holder::Row(row) => {
+                let entry = nodes.get(&row)?;
+                let rows = Self::origin(nodes, Holder::View(entry.parent?))?;
+                let own = entry.item.as_ref()?.place.origin;
+                return Some(NSPoint::new(rows.x + own.x, rows.y + own.y));
+            }
         };
         let place = Self::place_in(nodes, view)?;
         let scrolled = nodes.get(&view).and_then(scrolling);
@@ -84,6 +92,7 @@ impl Shared {
         let axis = self.with_node(view, |entry| entry.axis);
         let bar = sys::bar_size(self.main);
         let insets = match axis {
+            // Also a List, whose rows are one below the other.
             Some(ScrollAxis::Vertical) => Insets::new(0.0, bar, 0.0, 0.0),
             Some(ScrollAxis::Horizontal) => Insets::new(0.0, 0.0, bar, 0.0),
             None => return Insets::default(),
@@ -93,7 +102,7 @@ impl Shared {
 
     /// The user wants bars of the other kind.
     pub fn follow_bars(&self) {
-        for view in self.views() {
+        for view in self.views().into_iter().chain(self.lists()) {
             if let Some(view) = self.scrolling(view) {
                 view.follow_style();
             }
@@ -101,6 +110,7 @@ impl Shared {
         self.busy(|| {
             self.follow_bars_of_tables();
             self.settle_views();
+            self.settle_lists();
         });
         self.sink.invalidate_measurements();
     }
@@ -246,7 +256,9 @@ impl Shared {
     pub fn choose_stops(&self, views: &[(NodeId, Retained<NSView>)]) {
         // Those further in come later, and count for the others.
         for (view, _) in views.iter().rev() {
-            if let Some(scrolled) = self.scrolling(*view) {
+            if let Some(scrolled) = self.scrolling(*view)
+                && !scrolled.content().is_list()
+            {
                 let is_stop = scrolled.last() > 0.0 && !self.has_stop_in(*view);
                 scrolled.content().set_stop(is_stop);
             }
@@ -304,8 +316,9 @@ impl Shared {
             let parent = |node: &NodeId| nodes.get(node).and_then(|entry| entry.parent);
             let bar = sys::bar_size(self.main);
             let mut views = Vec::new();
-            let above = std::iter::successors(parent(&node), parent);
-            let around = above.filter_map(|node| {
+            let above: Vec<NodeId> = std::iter::successors(parent(&node), parent).collect();
+            let row = above.iter().position(|node| is_row(&nodes, *node));
+            let around = above.into_iter().filter_map(|node| {
                 let entry = nodes.get(&node)?;
                 let view = scrolling(entry).map(|view| {
                     let insets = match view.axis() {
@@ -322,7 +335,10 @@ impl Shared {
                 let frame = entry.frame;
                 Some(Around { frame, view })
             });
-            let around: Vec<Around> = around.collect();
+            let mut around: Vec<Around> = around.collect();
+            if let Some(row) = row {
+                cut_to_row(&mut frame, &mut around, row);
+            }
             (views, positions_to_show(frame, around))
         };
         for (view, position) in views.into_iter().zip(positions) {
@@ -384,7 +400,7 @@ impl Shared {
         }
     }
 
-    /// What the ScrollViews around a node leave of its place in the window.
+    /// What the ScrollViews and the row around a node leave of its place in the window.
     pub fn part_in_view(&self, node: NodeId, place: NSRect) -> NSRect {
         let nodes = self.nodes.borrow();
         let parent = |node: &NodeId| nodes.get(node).and_then(|entry| entry.parent);
@@ -394,6 +410,16 @@ impl Shared {
             Some(around) => NSIntersectionRect(place, around),
             None => place,
         };
+        let path = std::iter::successors(Some(node), parent);
+        let rows = path.filter(|node| is_row(&nodes, *node));
+        let place = rows.fold(place, |part, row| {
+            let origin = Self::origin(&nodes, Holder::Row(row));
+            let item = nodes.get(&row).and_then(|entry| entry.item.as_ref());
+            let row = origin.zip(item);
+            row.map_or(part, |(origin, item)| {
+                NSIntersectionRect(part, NSRect::new(origin, item.place.size))
+            })
+        });
         let above = std::iter::successors(parent(&node), parent);
         above
             .filter_map(|node| {

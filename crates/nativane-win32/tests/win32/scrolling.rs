@@ -515,7 +515,7 @@ fn the_keys_scroll_where_no_control_takes_them() {
     ui.settle();
     press(&[], VK_TAB);
     ui.wait_for("the view", || focus() == ui.handle(view));
-    assert!(!ui.is_focused(view));
+    assert!(ui.is_focused(view));
     press(&[], VK_DOWN);
     scrolled("a line", &|at| at > 0 && at < 50);
     let line = position(&ui, view);

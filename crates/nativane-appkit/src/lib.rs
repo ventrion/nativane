@@ -39,6 +39,7 @@ nativane_appkit::run(|app| {
 | ProgressBar | `NSProgressIndicator` |
 | Separator | `NSBox` of the type separator |
 | ScrollView | `NSScrollView` |
+| List | `NSScrollView`, with a view around each row that there is |
 | Table | `NSTableView` in an `NSScrollView`, with views for the rows in view alone |
 | TableColumn | `NSTableColumn`: its frame is that of its header |
 | Menu, MenuItem | an `NSMenuItem` in the menu bar of macOS while the window is in front; a Separator in a Menu is one too |
@@ -57,9 +58,9 @@ the reasons.
 A logical pixel is a point. The edges of a frame are rounded to the pixels of the
 screen, not its size, so neighbours neither overlap nor drift apart. No window and
 no control is wider or higher than 10,000 points. What a ScrollView scrolls may be
-16,777,216 long.
+16,777,216 long, and the rows of a List 33,554,432.
 
-Tab reaches every TextInput and Table, but a Button, Checkbox, Toggle, Slider, Select
+Tab reaches every TextInput, Table and List, but a Button, Checkbox, Toggle, Slider, Select
 or RadioGroup only with the setting "Keyboard navigation" of macOS, and Space presses
 the one that has the focus, or chooses the option of a RadioGroup that has it. Return
 does so too, but not in a RadioGroup, which is the backend's doing: elsewhere on macOS
@@ -95,6 +96,7 @@ mod event_loop;
 mod groups;
 mod host;
 mod keys;
+mod list;
 mod menu;
 mod menu_bar;
 mod message;

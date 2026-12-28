@@ -177,8 +177,11 @@ fn is_key_handled(message: &sys::Taken, backends: &[std::rc::Rc<Shared>]) -> boo
     {
         return true;
     }
-    if message.is_tab() {
-        shared.choose_tab_stops();
+    if !message.is_tab() {
+        return message.is_for_dialog(window);
     }
-    message.is_for_dialog(window)
+    shared.choose_tab_stops();
+    let is_handled = shared.tab_in_list(message, target, window) || message.is_for_dialog(window);
+    shared.forget_list_stops();
+    is_handled
 }
