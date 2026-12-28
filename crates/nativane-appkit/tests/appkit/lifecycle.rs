@@ -32,6 +32,7 @@ crate::tests![
     a_flood_of_posted_work_holds_up_neither_input_nor_drawing,
     a_request_of_another_thread_wakes_the_loop,
     who_stops_the_loop_closes_the_windows,
+    what_ends_the_loop_need_not_stay_true,
     a_panic_in_a_handler_leaves_run,
     a_foreign_loop_runs_the_turns,
     a_loop_that_polls_runs_the_turns,
@@ -311,6 +312,20 @@ fn who_stops_the_loop_closes_the_windows() {
     nativane_appkit::run_application(&ui.app, &ui.appkit).unwrap();
     timer.invalidate();
     assert_eq!(closed.get(), 1);
+}
+
+/// The loop ends at the moment when it is so, and not because somebody else stops it.
+fn what_ends_the_loop_need_not_stay_true() {
+    let ui = Ui::new();
+    let (window, _) = ui.window(&[]);
+    let mut calls = 0;
+    let end = nativane_appkit::run_until(&ui.app, &ui.appkit, || {
+        calls += 1;
+        calls == 3
+    });
+    end.unwrap();
+    assert_eq!(calls, 3);
+    assert_eq!(ui.app.roots(), [window]);
 }
 
 fn a_panic_in_a_handler_leaves_run() {

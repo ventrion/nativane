@@ -82,8 +82,11 @@ pub(crate) fn run(main: MainThreadMarker, app: &Application, is_over: impl FnMut
     let is_over = RefCell::new(is_over);
     let is_done = Cell::new(false);
     let look = || {
-        // Not from within itself, as with a loop in a handler.
-        if let Ok(mut is_over) = is_over.try_borrow_mut() {
+        // Not from within itself, as with a loop in a handler. And not again: what was so
+        // when the loop was stopped may not be so any more when that has happened.
+        if !is_done.get()
+            && let Ok(mut is_over) = is_over.try_borrow_mut()
+        {
             is_done.set(is_over());
         }
         is_done.get()

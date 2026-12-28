@@ -36,6 +36,8 @@ nativane_appkit::run(|app| {
 | ProgressBar | `NSProgressIndicator` |
 | Separator | `NSBox` of the type separator |
 | ScrollView | `NSScrollView` |
+| Table | `NSTableView` in an `NSScrollView`, with views for the rows in view alone |
+| TableColumn | `NSTableColumn`: its frame is that of its header |
 | NativeHost | `NSView` around the view that [`attach`] puts there |
 
 A TextInput does what every text field of macOS does: Tab and `focus` select its text,
@@ -78,6 +80,7 @@ mod presence;
 mod scale;
 mod scroll;
 mod sys;
+mod table;
 mod text;
 mod window;
 
