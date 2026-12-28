@@ -11,6 +11,9 @@
 // shown.
 const { test, expect } = require('@playwright/test');
 
+// With bars that take room, as on Windows. Playwright hides them.
+test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
+
 // Every test has a page of its own, so they can run next to each other.
 test.describe.configure({ mode: 'parallel' });
 

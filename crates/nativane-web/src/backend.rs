@@ -5,18 +5,19 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use nativane_core::{
-    Action, ActionError, Backend, BackendError, BackendInfo, Capability, CaptureError, Image,
-    InputSink, LayoutMode, MeasureRequest, NodeId, Observed, Op, PropertyId, Rect, Size, Value,
-    WidgetKind,
+    Action, ActionError, Around, Backend, BackendError, BackendInfo, Capability, CaptureError,
+    Image, InputSink, Insets, LayoutMode, MeasureRequest, NodeId, Observed, Op, PropertyId, Rect,
+    ScrollAxis, Size, Value, View, WidgetKind, positions_to_show,
 };
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
-    CssStyleDeclaration, CssStyleSheet, Document, Element, EventInit, HtmlElement,
+    CssStyleDeclaration, CssStyleSheet, Document, Element, EventInit, FocusOptions, HtmlElement,
     HtmlInputElement, KeyboardEvent, KeyboardEventInit, ShadowRoot, ShadowRootInit, ShadowRootMode,
 };
 
 use crate::host::Hosts;
 use crate::input::{Input, Listener};
+use crate::style::Place;
 use crate::{schedule, style};
 
 /// The name in [`BackendInfo`].
@@ -97,6 +98,12 @@ struct Node {
     kind: WidgetKind,
     /// The element that stands for the node in the layout.
     element: HtmlElement,
+    /// Where the elements of the children go: what the ScrollView scrolls, else
+    /// `element`.
+    content: HtmlElement,
+    /// How far a ScrollView was scrolled when it was shown last, see
+    /// [`Page::keep_positions`].
+    position: Cell<f64>,
     /// The one the user operates: the `button` or `input` in `element` for a
     /// Button, TextInput, Checkbox or Toggle, else `element`.
     control: HtmlElement,
@@ -122,6 +129,15 @@ impl Node {
 
     fn is_on(&self, property: PropertyId) -> bool {
         self.properties.get(&property) != Some(&Value::Bool(false))
+    }
+
+    /// The element that scrolls, and the axis, if the node is a ScrollView.
+    fn scroller(&self) -> Option<(HtmlElement, ScrollAxis)> {
+        if self.kind != WidgetKind::ScrollView {
+            return None;
+        }
+        let scroller = self.content.parent_element()?.dyn_into().ok()?;
+        Some((scroller, style::axis(&self.properties)))
     }
 
     /// The element the user sees as the node, which its frame is that of. The
@@ -165,6 +181,49 @@ fn around(document: &Document, control: &HtmlElement) -> Result<HtmlElement, Bac
     let element = create_element(document, "div")?;
     element.append_child(control).map_err(failed)?;
     Ok(element)
+}
+
+/// Shows on which axis a ScrollView scrolls.
+fn set_axis(node: &Node) {
+    let class = match style::axis(&node.properties) {
+        ScrollAxis::Vertical => "nv-vertical",
+        ScrollAxis::Horizontal => "nv-horizontal",
+    };
+    node.element.set_class_name(class);
+}
+
+fn position(scroller: &HtmlElement, axis: ScrollAxis) -> f64 {
+    f64::from(match axis {
+        ScrollAxis::Vertical => scroller.scroll_top(),
+        ScrollAxis::Horizontal => scroller.scroll_left(),
+    })
+}
+
+fn set_position(scroller: &HtmlElement, axis: ScrollAxis, position: f64) {
+    let position = position.round() as i32;
+    match axis {
+        ScrollAxis::Vertical => scroller.set_scroll_top(position),
+        ScrollAxis::Horizontal => scroller.set_scroll_left(position),
+    }
+}
+
+/// Where the browser shows an element, in the viewport.
+fn rect(element: &HtmlElement) -> Rect {
+    let rect = element.get_bounding_client_rect();
+    Rect {
+        x: rect.x(),
+        y: rect.y(),
+        width: rect.width(),
+        height: rect.height(),
+    }
+}
+
+fn relative_to(own: Rect, other: Rect) -> Rect {
+    Rect {
+        x: own.x - other.x,
+        y: own.y - other.y,
+        ..own
+    }
 }
 
 fn set_attribute(element: &Element, name: &str, value: &str) -> Result<(), BackendError> {
@@ -242,6 +301,7 @@ impl Page {
         let document = &self.document;
         let composing = Rc::new(Cell::new(false));
         let mut text = None;
+        let mut content = None;
         let (element, control, class, listeners) = match kind {
             WidgetKind::Window => {
                 let element = create_element(document, "div")?;
@@ -255,6 +315,17 @@ impl Page {
                     _ => "nv-row",
                 };
                 (element.clone(), element, class, Vec::new())
+            }
+            WidgetKind::ScrollView => {
+                let element = create_element(document, "div")?;
+                let scroller = create_element(document, "div")?;
+                scroller.set_class_name("nv-scroller");
+                element.append_child(&scroller).map_err(failed)?;
+                let scrolled = create_element(document, "div")?;
+                scrolled.set_class_name("nv-scrolled");
+                scroller.append_child(&scrolled).map_err(failed)?;
+                content = Some(scrolled);
+                (element.clone(), element, "nv-vertical", Vec::new())
             }
             WidgetKind::NativeHost => {
                 let element = create_element(document, "div")?;
@@ -323,6 +394,8 @@ impl Page {
         let properties = kind.properties().iter();
         Ok(Node {
             kind,
+            content: content.unwrap_or_else(|| element.clone()),
+            position: Cell::new(0.0),
             element,
             control,
             text,
@@ -367,7 +440,7 @@ impl Page {
                 let next = parent_node.children.get(index);
                 let next = next.and_then(|next| nodes.get(next));
                 parent_node
-                    .element
+                    .content
                     .insert_before(element, next.map(|next| next.element.as_ref()))
                     .map_err(failed)?;
                 if let Some(parent_node) = nodes.get_mut(&parent) {
@@ -451,6 +524,17 @@ impl Page {
                     set_title(&self.document, &self.host, node.string(property));
                 }
                 set_name(node)?;
+            }
+            PropertyId::Axis => {
+                set_axis(node);
+                node.position.set(0.0);
+                if let Some((scroller, _)) = node.scroller() {
+                    scroller.set_scroll_top(0);
+                    scroller.set_scroll_left(0);
+                }
+                for child in node.children.iter().filter_map(|child| nodes.get(child)) {
+                    restyle(nodes, child);
+                }
             }
             PropertyId::Text => set_text(node),
             PropertyId::Value => {
@@ -543,24 +627,11 @@ impl Page {
         while let Some(parent) = root.parent {
             root = nodes.get(&parent)?;
         }
-        let rect = |element: &HtmlElement| {
-            let rect = element.get_bounding_client_rect();
-            Rect {
-                x: rect.x(),
-                y: rect.y(),
-                width: rect.width(),
-                height: rect.height(),
-            }
-        };
         let own = rect(seen);
-        let relative_to = |other: Rect| Rect {
-            x: own.x - other.x,
-            y: own.y - other.y,
-            ..own
-        };
         let parent = node.parent.and_then(|parent| nodes.get(&parent));
-        let frame = relative_to(parent.map_or(own, |parent| rect(&parent.element)));
-        let window_frame = relative_to(rect(&root.element));
+        // What a ScrollView scrolls begins where the ScrollView does without that.
+        let frame = relative_to(own, parent.map_or(own, |parent| rect(&parent.content)));
+        let window_frame = relative_to(own, rect(&root.element));
         // A text input scrolls what does not fit; nothing is clipped.
         let overflow = |scroll: i32, client: i32| {
             if node.kind == WidgetKind::TextInput {
@@ -586,6 +657,74 @@ impl Page {
             focused: self.is_focused(&node.control)
                 || node.kind == WidgetKind::NativeHost && self.hosts.is_focused(id),
         })
+    }
+
+    /// Scrolls the ScrollViews around a node until it is in view.
+    fn scroll_to(&self, id: NodeId) {
+        let nodes = self.nodes.borrow();
+        let Some(node) = nodes.get(&id) else {
+            return;
+        };
+        let parent = |node: &&Node| node.parent.and_then(|parent| nodes.get(&parent));
+        let above = std::iter::successors(parent(&node), parent);
+        let views: Vec<_> = above
+            .filter_map(|view| Some((view, view.scroller()?)))
+            .collect();
+        // Only the ScrollViews count. Each frame is relative to the content of the
+        // next one, and that of the last one to anything.
+        let mut frame = rect(node.seen());
+        let mut frames = Vec::new();
+        for (view, _) in &views {
+            frames.push(relative_to(frame, rect(&view.content)));
+            frame = rect(&view.element);
+        }
+        frames.push(frame);
+        let Some((first, rest)) = frames.split_first() else {
+            return;
+        };
+        let around = views.iter().zip(rest).map(|((view, scroller), frame)| {
+            let (scroller, axis) = scroller;
+            let view = View {
+                axis: *axis,
+                position: position(scroller, *axis),
+                insets: insets(view),
+            };
+            Around {
+                frame: *frame,
+                view: Some(view),
+            }
+        });
+        let positions = positions_to_show(*first, around);
+        for ((_, (scroller, axis)), to) in views.iter().zip(positions) {
+            // Not to the nearest pixel, if it is there already.
+            if (to - position(scroller, *axis)).abs() >= 0.5 {
+                set_position(scroller, *axis, to);
+            }
+        }
+    }
+
+    /// A browser forgets the position of what leaves the document or is hidden. Call
+    /// this before a batch that may do so, and
+    /// [`restore_positions`](Self::restore_positions) after it.
+    fn keep_positions(&self) {
+        for node in self.nodes.borrow().values() {
+            if let Some((scroller, axis)) = node.scroller()
+                && is_shown(&node.element)
+            {
+                node.position.set(position(&scroller, axis));
+            }
+        }
+    }
+
+    fn restore_positions(&self) {
+        for node in self.nodes.borrow().values() {
+            if let Some((scroller, axis)) = node.scroller()
+                && is_shown(&node.element)
+                && position(&scroller, axis) != node.position.get()
+            {
+                set_position(&scroller, axis, node.position.get());
+            }
+        }
     }
 
     fn end_composition(&self, node: NodeId) {
@@ -828,10 +967,34 @@ fn restore(style: &CssStyleDeclaration, declaration: &Declaration) {
     );
 }
 
+/// The room that a ScrollView keeps for its bar.
+fn insets(node: &Node) -> Insets {
+    let Some((scroller, axis)) = node.scroller() else {
+        return Insets::default();
+    };
+    let insets = match axis {
+        ScrollAxis::Vertical => {
+            let bar = scroller.offset_width() - scroller.client_width();
+            Insets::new(0.0, bar.into(), 0.0, 0.0)
+        }
+        ScrollAxis::Horizontal => {
+            let bar = scroller.offset_height() - scroller.client_height();
+            Insets::new(0.0, 0.0, bar.into(), 0.0)
+        }
+    };
+    insets.unwrap_or_default()
+}
+
 fn restyle(nodes: &HashMap<NodeId, Node>, node: &Node) {
     let parent = node.parent.and_then(|parent| nodes.get(&parent));
-    let fills_root = parent.is_some_and(|parent| parent.kind == WidgetKind::Window);
-    let css = style::inline_style(node.kind, &node.properties, fills_root);
+    let place = match parent {
+        Some(parent) if parent.kind == WidgetKind::Window => Place::Window,
+        Some(parent) if parent.kind == WidgetKind::ScrollView => {
+            Place::ScrollView(style::axis(&parent.properties))
+        }
+        _ => Place::Container,
+    };
+    let css = style::inline_style(node.kind, &node.properties, place);
     // Set through the object model, which a content security policy allows.
     node.element.style().set_css_text(&css);
 }
@@ -915,7 +1078,11 @@ fn set_name(node: &Node) -> Result<(), BackendError> {
     set_attribute(&node.control, "aria-label", name)?;
     if matches!(
         node.kind,
-        WidgetKind::Label | WidgetKind::Column | WidgetKind::Row | WidgetKind::NativeHost
+        WidgetKind::Label
+            | WidgetKind::Column
+            | WidgetKind::Row
+            | WidgetKind::ScrollView
+            | WidgetKind::NativeHost
     ) {
         let described = !node.string(PropertyId::AccessibleDescription).is_empty();
         let role = if name.is_empty() && !described {
@@ -961,19 +1128,38 @@ impl Backend for WebBackend {
         }
         page.input.holding(|| {
             let focused = page.shadow.active_element();
+            let may_hide = ops.iter().any(|op| {
+                matches!(
+                    op,
+                    Op::Remove { .. }
+                        | Op::Insert { .. }
+                        | Op::Set {
+                            property: PropertyId::Visible,
+                            ..
+                        }
+                )
+            });
+            if may_hide {
+                page.keep_positions();
+            }
             let result = {
                 let mut nodes = page.nodes.borrow_mut();
                 let focused = focused.as_ref();
                 ops.iter()
                     .try_for_each(|op| page.apply_op(&mut nodes, op, focused))
             };
+            if may_hide {
+                page.restore_positions();
+            }
             // A node that moves leaves the document for a moment, and loses
-            // the focus with it.
+            // the focus with it. That scrolls nothing.
             if let Some(focused) = focused.and_then(|e| e.dyn_into::<HtmlElement>().ok())
                 && focused.is_connected()
                 && !page.is_focused(&focused)
             {
-                let _ = focused.focus();
+                let options = FocusOptions::new();
+                options.set_prevent_scroll(true);
+                let _ = focused.focus_with_options(&options);
             }
             // The browser takes the focus from what is hidden or inert, but not
             // from an iframe, which would go on getting what the user types.
@@ -989,6 +1175,11 @@ impl Backend for WebBackend {
     fn measure(&mut self, _: NodeId, _: MeasureRequest) -> Size {
         // The browser lays out.
         Size::default()
+    }
+
+    fn insets(&self, node: NodeId) -> Insets {
+        let nodes = self.page.nodes.borrow();
+        nodes.get(&node).map(insets).unwrap_or_default()
     }
 
     fn observe(&self, node: NodeId) -> Option<Observed> {
@@ -1071,6 +1262,7 @@ impl Backend for WebBackend {
                 }
             }
             (Action::Focus, WidgetKind::NativeHost, _) => page.hosts.give_focus(node)?,
+            (Action::ScrollTo, ..) => page.scroll_to(node),
             // No element stands for a close button.
             (Action::Close, WidgetKind::Window, _) => page.input.close_requested(node),
             _ => return Err(ActionError::Unsupported),

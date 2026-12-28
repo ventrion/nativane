@@ -42,6 +42,7 @@ features = [
     "Element",
     "Event",
     "EventInit",
+    "FocusOptions",
     "EventTarget",
     "HtmlElement",
     "HtmlInputElement",

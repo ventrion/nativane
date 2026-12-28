@@ -1,0 +1,166 @@
+// ScrollViews in the browser: the bars, the focus, the wheel, and what the browser
+// would forget. How they are laid out is compared in compare.spec.js.
+const { test, expect, load, mount, call, set, observe, expectFrame } = require('./helpers');
+
+// With bars that take room, as on Windows. Playwright hides them.
+test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
+
+const button = (index) => ['Button', { name: `b${index}`, text: `Button ${index}`, height: 50 }];
+
+// A view of 300 x 200 with twenty buttons, 1000 high.
+const list = (properties = {}) => [
+  'Window', {},
+  ['Column', { name: 'outer' },
+    ['ScrollView', { name: 'view', width: 300, height: 200, ...properties },
+      ['Column', { name: 'content' }, ...Array.from({ length: 20 }, (_, index) => button(index))]]],
+];
+
+/** The element that scrolls in the first ScrollView. */
+const scroller = (page) => page.locator('.nv-scroller').first();
+const position = (page) => scroller(page).evaluate((node) => node.scrollTop);
+const scroll = (page, top) => scroller(page).evaluate((node, top) => { node.scrollTop = top; }, top);
+
+test('the bar has its room also while there is nothing to scroll', async ({ page }) => {
+  await load(page);
+  await mount(page, ['Window', {}, ['Column', { name: 'outer' },
+    ['ScrollView', { name: 'view', width: 300, height: 200 }, ['Column', { name: 'content' }]]]]);
+  const { frame: [x, y, width, height] } = await observe(page, 'content');
+  expect([x, y, height]).toEqual([0, 0, 200]);
+  expect(width).toBeLessThan(300);
+  await set(page, 'content', 'height', 900);
+  expectFrame(await observe(page, 'content'), [0, 0, width, 900]);
+
+  await set(page, 'content', 'height', 'auto');
+  await set(page, 'view', 'axis', 'horizontal');
+  const sideways = await observe(page, 'content');
+  expectFrame(sideways, [0, 0, 300, 200 - (300 - width)]);
+  await set(page, 'content', 'width', 900);
+  expectFrame(await observe(page, 'content'), [0, 0, 900, sideways.frame[3]]);
+});
+
+test('the frames do not change by scrolling, the places in the window do', async ({ page }) => {
+  await load(page);
+  await mount(page, list());
+  await scroll(page, 420);
+  const shown = await observe(page, 'b9');
+  expect(shown.frame[1]).toBe(450);
+  expect(shown.at[1]).toBe(30);
+  expect(await call(page, 'is_out_of_view', '@b9')).toBe(false);
+  expect(await call(page, 'is_out_of_view', '@b8')).toBe(false);
+  expect(await call(page, 'is_out_of_view', '@b7')).toBe(true);
+  expect(await call(page, 'is_out_of_view', '@view')).toBe(false);
+
+  await call(page, 'scroll_into_view', '@b19');
+  expect(await position(page)).toBe(800);
+  await call(page, 'scroll_into_view', '@b2');
+  expect(await position(page)).toBe(100);
+  expect(await call(page, 'perform', '@b10', 'scroll_to', undefined)).toBe('ok');
+  expect(await position(page)).toBe(350);
+  expect(await call(page, 'perform', '@view', 'scroll_to', undefined)).toContain('does not support');
+});
+
+test('the position stays when the content changes or the view is hidden or moved', async ({ page }) => {
+  await load(page);
+  await mount(page, list());
+  await scroll(page, 400);
+  // What is above the view changes its height; the browser would follow the content.
+  await set(page, 'b0', 'height', 150);
+  expect(await position(page)).toBe(400);
+  await set(page, 'view', 'visible', false);
+  await set(page, 'b1', 'height', 60);
+  await set(page, 'view', 'visible', true);
+  expect(await position(page)).toBe(400);
+  await page.evaluate(async () => {
+    const row = app.create('Row');
+    app.append(ids.outer, row);
+    app.append(row, ids.view);
+    await turns();
+  });
+  expect(await position(page)).toBe(400);
+  await call(page, 'detach', '@view');
+  await call(page, 'append', '@outer', '@view');
+  expect(await position(page)).toBe(400);
+  // As far as it still exists.
+  await page.evaluate(async () => {
+    for (let index = 5; index < 20; index++) app.destroy(ids[`b${index}`]);
+    await turns();
+  });
+  expect(await position(page)).toBe(5 * 50 + 110 - 200);
+});
+
+test('Tab scrolls to what gets the focus, and a node that moves with it does not', async ({ page }) => {
+  await load(page);
+  await mount(page, list());
+  await page.getByRole('button', { name: 'Button 3', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  await expect.poll(() => call(page, 'is_out_of_view', '@b4')).toBe(false);
+  expect((await observe(page, 'b4')).focused).toBe(true);
+  const { at: [, y] } = await observe(page, 'b4');
+  expect(y).toBeLessThanOrEqual(150);
+
+  await call(page, 'focus', '@b19');
+  expect(await position(page)).toBe(800);
+  await scroll(page, 0);
+  await call(page, 'insert', '@content', '@b19', 18);
+  expect((await observe(page, 'b19')).focused).toBe(true);
+  expect(await position(page)).toBe(0);
+});
+
+test('nothing scrolls across the axis', async ({ page }) => {
+  await load(page);
+  await mount(page, ['Window', {}, ['Column', {},
+    ['ScrollView', { name: 'view', width: 300, height: 200 },
+      ['Row', { width: 900 }, ['Column', { width: 800, height: 20 }],
+        ['Button', { name: 'far', text: 'Far', width: 90 }]]]]]);
+  await call(page, 'focus', '@far');
+  expect(await scroller(page).evaluate((node) => node.scrollLeft)).toBe(0);
+  await scroller(page).evaluate((node) => { node.scrollLeft = 100; });
+  expect(await scroller(page).evaluate((node) => node.scrollLeft)).toBe(0);
+  expect((await observe(page, 'far')).at[0]).toBe(800);
+});
+
+test('the wheel over a hosted element goes to it first', async ({ page }) => {
+  await load(page);
+  await mount(page, ['Window', {}, ['Column', {},
+    ['ScrollView', { name: 'view', width: 300, height: 200 },
+      ['Column', { align: 'stretch' }, ['NativeHost', { name: 'host', height: 150 }],
+        ['Column', { name: 'rest', height: 1000 }]]]]]);
+  await page.evaluate(async () => {
+    const inner = document.createElement('div');
+    inner.id = 'inner';
+    inner.style.cssText = 'overflow:auto;';
+    inner.innerHTML = '<div style="height:2000px">inside</div>';
+    app.attach(ids.host, inner);
+    await turns();
+  });
+  await page.mouse.move(100, 50);
+  await page.mouse.wheel(0, 100);
+  const inner = page.locator('#inner');
+  await expect.poll(() => inner.evaluate((node) => node.scrollTop)).toBe(100);
+  expect(await position(page)).toBe(0);
+  await page.mouse.move(100, 180);
+  await page.mouse.wheel(0, 100);
+  await expect.poll(() => position(page)).toBe(100);
+  // It moves with the content and is cut off at the edge.
+  expect((await observe(page, 'host')).at[1]).toBe(-100);
+  const above = await page.evaluate(() => document.elementFromPoint(100, 210)?.localName);
+  expect(above).toBe('nativane-app');
+});
+
+test('a view fills a Window around several containers and leaves room for the rest', async ({ page }) => {
+  await load(page);
+  await page.setViewportSize({ width: 400, height: 300 });
+  await mount(page, ['Window', {}, ['Column', { align: 'stretch' },
+    ['Label', { text: 'Top', height: 20 }],
+    ['Row', { name: 'row', grow: 1, align: 'stretch' },
+      ['Column', { grow: 1, align: 'stretch' },
+        ['ScrollView', { name: 'view', grow: 1 }, ['Column', { name: 'content', height: 5000 }]],
+        ['Column', { name: 'end', height: 30, shrink: 0 }]]]]]);
+  expectFrame(await observe(page, 'row'), [0, 20, 400, 280]);
+  expectFrame(await observe(page, 'view'), [0, 0, 400, 250]);
+  expectFrame(await observe(page, 'end'), [0, 250, 400, 30]);
+  // Without the view, the row is as high as what it has.
+  await set(page, 'view', 'visible', false);
+  await set(page, 'end', 'height', 500);
+  expect((await observe(page, 'row')).frame[3]).toBe(500);
+});

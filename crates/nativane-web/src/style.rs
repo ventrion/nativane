@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::fmt::Write;
 
-use nativane_core::{PropertyId, Value, WidgetKind};
+use nativane_core::{EnumValue, PropertyId, ScrollAxis, Value, WidgetKind};
 
 /// The longest length, in pixels. Larger ones count as this (section 5).
 const MAX_LENGTH: f64 = 33_554_432.0;
@@ -15,6 +15,18 @@ const MAX_LENGTH: f64 = 33_554_432.0;
 /// controls stay, as they are the decoration that is part of their size. The
 /// `:host` rules keep pseudo-elements that the page puts on every element off
 /// the host.
+///
+/// A ScrollView is three elements. The outer one is the item of the layout: the room
+/// of the bar does not count there, as `shrink` counts from the size of the content
+/// box, and the outer one can say how small it gets. In a horizontal one that is
+/// what the grid is for: its column makes the `min-content` width zero, which no
+/// other rule does, and leaves the `max-content` width as it is. The second one
+/// scrolls. `overflow-x: scroll` keeps the room of its bar also while there is
+/// nothing to scroll; `scrollbar-gutter` does that only for a vertical one. The
+/// third one cuts off what sticks out across the axis: the second one could be
+/// scrolled there, by the focus or a script, and the user could not scroll back.
+///
+/// The `:has` rule is the one of section 5 for the containers around a ScrollView.
 ///
 /// The element in a NativeHost gets the frame of the node, and the node the
 /// natural size of the element. Only as an item along the main axis does an
@@ -32,6 +44,17 @@ label { display: block; border: 0; padding: 0; }
     justify-content: flex-start; width: 100%; height: 100%; }
 .nv-column { display: flex; flex-direction: column; flex-wrap: nowrap; }
 .nv-row { display: flex; flex-direction: row; flex-wrap: nowrap; }
+.nv-column, .nv-row, .nv-horizontal { min-height: auto; }
+:is(.nv-column, .nv-row, .nv-horizontal):has(.nv-vertical:not([hidden], [hidden] *)) { min-height: 0; }
+.nv-vertical { display: flex; flex-direction: column; min-height: 0; }
+.nv-horizontal { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; }
+.nv-scroller { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; overflow-anchor: none; }
+.nv-vertical > .nv-scroller { flex-direction: column; overflow: hidden auto;
+    scrollbar-gutter: stable; }
+.nv-horizontal > .nv-scroller { flex-direction: row; overflow: scroll hidden; }
+.nv-scrolled { display: flex; flex: 1 0 auto; align-items: stretch; }
+.nv-vertical > * > .nv-scrolled { flex-direction: column; overflow: clip visible; }
+.nv-horizontal > * > .nv-scrolled { flex-direction: row; overflow: visible clip; }
 .nv-label { overflow-wrap: normal; }
 button, input { font: inherit; letter-spacing: inherit; }
 button { white-space: pre; }
@@ -79,12 +102,30 @@ button { white-space: pre; }
 ::slotted(*) { min-height: 0; flex: 1 1 auto !important; align-self: stretch !important; }
 ";
 
+/// What a node is in, as far as its style depends on that.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Place {
+    /// Anything whose children are ordinary items.
+    Container,
+    /// A Window, which its child fills.
+    Window,
+    /// A ScrollView, whose child fills it and may be larger on this axis.
+    ScrollView(ScrollAxis),
+}
+
+/// The axis of a ScrollView.
+pub(crate) fn axis(properties: &HashMap<PropertyId, Value>) -> ScrollAxis {
+    match properties.get(&PropertyId::Axis) {
+        Some(Value::Enum(EnumValue::ScrollAxis(axis))) => *axis,
+        _ => ScrollAxis::Vertical,
+    }
+}
+
 /// The inline style of a node, with every property of section 5 written out.
-/// `fills_root` is whether it is the child of a Window.
 pub(crate) fn inline_style(
     kind: WidgetKind,
     properties: &HashMap<PropertyId, Value>,
-    fills_root: bool,
+    place: Place,
 ) -> String {
     let mut css = String::new();
     // A Window has no item properties: it fills the element it is mounted in.
@@ -118,7 +159,12 @@ pub(crate) fn inline_style(
         ("max-width", PropertyId::MaxWidth, "none"),
         ("max-height", PropertyId::MaxHeight, "none"),
     ] {
-        let _ = write!(css, "{css_name}:{};", length(property, auto));
+        let length = length(property, auto);
+        // The style sheet says what the automatic minimum is.
+        if length == auto && matches!(css_name, "min-width" | "min-height") {
+            continue;
+        }
+        let _ = write!(css, "{css_name}:{length};");
     }
 
     // A Separator has no length unless it is stretched.
@@ -126,20 +172,25 @@ pub(crate) fn inline_style(
         WidgetKind::Separator => "stretch",
         _ => "auto",
     };
-    let (grow, shrink, align_self) = if fills_root {
-        let auto_height = length(PropertyId::Height, "auto") == "auto";
-        let factor = if auto_height { 1.0 } else { 0.0 };
-        (factor, factor, auto_align)
-    } else {
-        let align_self = match name(PropertyId::AlignSelf) {
-            "auto" => auto_align,
-            other => css_keyword(other),
-        };
-        (
+    let fills = |property| match length(property, "auto").as_str() {
+        "auto" => 1.0,
+        _ => 0.0,
+    };
+    let (grow, shrink, align_self) = match place {
+        Place::Window => {
+            let factor = fills(PropertyId::Height);
+            (factor, factor, auto_align)
+        }
+        Place::ScrollView(ScrollAxis::Vertical) => (fills(PropertyId::Height), 0.0, auto_align),
+        Place::ScrollView(ScrollAxis::Horizontal) => (fills(PropertyId::Width), 0.0, auto_align),
+        Place::Container => (
             number(PropertyId::Grow),
             number(PropertyId::Shrink),
-            align_self,
-        )
+            match name(PropertyId::AlignSelf) {
+                "auto" => auto_align,
+                other => css_keyword(other),
+            },
+        ),
     };
     let _ = write!(
         css,
@@ -169,6 +220,7 @@ pub(crate) fn inline_style(
             let _ = write!(css, "white-space:{white_space};");
         }
         WidgetKind::Window
+        | WidgetKind::ScrollView
         | WidgetKind::Button
         | WidgetKind::TextInput
         | WidgetKind::Checkbox
@@ -205,28 +257,32 @@ mod tests {
         let properties = length
             .map(|length| HashMap::from([(PropertyId::Width, length)]))
             .unwrap_or_default();
-        let css = inline_style(WidgetKind::Label, &properties, false);
+        let css = inline_style(WidgetKind::Label, &properties, Place::Container);
         assert!(css.starts_with("width:33554432px;height:auto;"), "{css}");
     }
 
     #[test]
     fn a_separator_is_stretched_unless_it_says_otherwise() {
-        for fills_root in [false, true] {
-            let css = inline_style(WidgetKind::Separator, &HashMap::new(), fills_root);
+        for place in [
+            Place::Container,
+            Place::Window,
+            Place::ScrollView(ScrollAxis::Vertical),
+        ] {
+            let css = inline_style(WidgetKind::Separator, &HashMap::new(), place);
             assert!(css.contains("align-self:stretch;"), "{css}");
         }
     }
 
     #[test]
     fn the_child_of_a_window_grows_only_without_a_height() {
-        let auto = inline_style(WidgetKind::Column, &HashMap::new(), true);
+        let auto = inline_style(WidgetKind::Column, &HashMap::new(), Place::Window);
         assert!(auto.contains("flex-grow:1;flex-shrink:1;"), "{auto}");
 
         let height = Length::px(10.0).map(Value::Length);
         let properties = height
             .map(|height| HashMap::from([(PropertyId::Height, height)]))
             .unwrap_or_default();
-        let fixed = inline_style(WidgetKind::Column, &properties, true);
+        let fixed = inline_style(WidgetKind::Column, &properties, Place::Window);
         assert!(fixed.contains("flex-grow:0;flex-shrink:0;"), "{fixed}");
     }
 }

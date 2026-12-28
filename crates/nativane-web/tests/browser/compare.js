@@ -25,7 +25,11 @@ const JUSTIFY = { start: 'flex-start', center: 'center', end: 'flex-end', space_
 
 const px = (value) => `${value}px`;
 
-function cssOf(kind, properties) {
+/** Whether a ScrollView that scrolls vertically is shown in the tree, or is it. */
+const isLimp = ([kind, { visible = true, axis = 'vertical' }, ...children]) =>
+  visible && ((kind === 'ScrollView' && axis === 'vertical') || children.some(isLimp));
+
+function cssOf(kind, properties, limp) {
   let css = EVERY_NODE;
   const {
     width, height, min_width, min_height, max_width, max_height,
@@ -36,13 +40,22 @@ function cssOf(kind, properties) {
     css += `display:flex;flex-direction:${kind.toLowerCase()};flex-wrap:nowrap;`;
     css += `gap:${px(gap)};padding:${padding.map(px).join(' ')};`;
     css += `align-items:${ALIGN[align]};justify-content:${JUSTIFY[justify]};`;
+  } else if (kind === 'ScrollView') {
+    // The one column of the grid has no min-content width, and else that of its content.
+    css += properties.axis === 'horizontal'
+      ? 'display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);'
+      : 'display:flex;flex-direction:column;';
   } else {
     css += 'display:block;';
   }
   // A Separator has no length unless it is stretched.
   const own = kind === 'Separator' && align_self === 'auto' ? 'stretch' : ALIGN_SELF[align_self];
   css += `flex-grow:${grow};flex-shrink:${shrink};flex-basis:auto;align-self:${own};`;
-  const sizes = { width, height, 'min-width': min_width, 'min-height': min_height };
+  const sizes = {
+    width, height,
+    'min-width': min_width ?? (properties.axis === 'horizontal' ? 0 : undefined),
+    'min-height': min_height ?? (limp ? 0 : undefined),
+  };
   for (const [name, value] of Object.entries(sizes)) css += `${name}:${value === undefined ? 'auto' : px(value)};`;
   for (const [name, value] of Object.entries({ 'max-width': max_width, 'max-height': max_height })) {
     css += `${name}:${value === undefined ? 'none' : px(value)};`;
@@ -79,9 +92,44 @@ function controlSize(kind, { text = '' }) {
   }
 }
 
-function element([kind, properties, ...children]) {
+// The bar of the headless backend.
+const BAR = document.createElement('style');
+BAR.textContent = '::-webkit-scrollbar { width: 12px; height: 12px; }';
+
+/** What scrolls in a ScrollView, and in it what cuts off the content across the axis. */
+function scroller(view, axis) {
+  const isVertical = axis === 'vertical';
+  const outer = view.appendChild(document.createElement('div'));
+  const direction = `display:flex;flex-direction:${isVertical ? 'column' : 'row'};`;
+  outer.style.cssText = `${EVERY_NODE}${direction}flex:1 1 auto;min-width:0;min-height:0;`
+    + (isVertical ? 'overflow:hidden auto;scrollbar-gutter:stable;' : 'overflow:scroll hidden;');
+  const inner = outer.appendChild(document.createElement('div'));
+  inner.style.cssText = `${EVERY_NODE}${direction}flex:1 0 auto;align-items:stretch;`
+    + `overflow:${isVertical ? 'clip visible' : 'visible clip'};`;
+  return inner;
+}
+
+/** The child of a Window or ScrollView fills it, unless it has a size on its axis. */
+function fill(node, size, shrinks) {
+  const fills = size === undefined ? 1 : 0;
+  node.style.alignSelf = 'auto';
+  node.style.flexGrow = fills;
+  node.style.flexShrink = shrinks ? fills : 0;
+}
+
+function element(tree) {
+  const [kind, properties, ...children] = tree;
   const node = document.createElement('div');
-  node.style.cssText = cssOf(kind, properties);
+  node.style.cssText = cssOf(kind, properties, isLimp(tree));
+  if (kind === 'ScrollView') {
+    const { axis = 'vertical' } = properties;
+    node.inner = scroller(node, axis);
+    for (const child of children) {
+      const content = node.inner.appendChild(element(child));
+      fill(content, axis === 'vertical' ? child[1].height : child[1].width, false);
+    }
+    return node;
+  }
   if (kind === 'Label') {
     const { text = '' } = properties;
     node.textContent = text;
@@ -127,15 +175,11 @@ function area([, , ...children]) {
   const nodes = [box];
   for (const child of children) {
     const node = element(child);
-    // The child of a Window fills it.
-    const fills = child[1].height === undefined ? 1 : 0;
-    node.style.alignSelf = 'auto';
-    node.style.flexGrow = fills;
-    node.style.flexShrink = fills;
+    fill(node, child[1].height, true);
     box.append(node);
     const collect = (of) => {
       nodes.push(of);
-      for (const inner of of.children) if (inner.dataset.node) collect(inner);
+      for (const inner of (of.inner ?? of).children) if (inner.dataset.node) collect(inner);
     };
     mark(node, child);
     collect(node);
@@ -146,8 +190,27 @@ function area([, , ...children]) {
 // Tells the elements of nodes from those of their content.
 function mark(node, [, , ...children]) {
   node.dataset.node = 'true';
-  const inner = [...node.children].slice(node.children.length - children.length);
+  const all = [...(node.inner ?? node).children];
+  const inner = all.slice(all.length - children.length);
   children.forEach((child, index) => mark(inner[index], child));
+}
+
+/**
+ * The contents of the ScrollViews that do not count for the least height of a Window:
+ * those that can be flat, as everything around them can get lower with them.
+ */
+function flat(node, [kind, properties, ...children], isFree = true) {
+  if (!isFree || properties.visible === false) return [];
+  const { axis = 'vertical', align = 'start' } = properties;
+  if (kind === 'ScrollView' && axis === 'vertical') return [node.inner];
+  const all = [...(node.inner ?? node).children].filter((inner) => inner.dataset.node);
+  return children.flatMap((child, index) => {
+    const { height, shrink = 1, align_self = 'auto' } = child[1];
+    const placed = align_self === 'auto' ? align : align_self;
+    const isLoose = kind === 'Window' || kind === 'Root' || kind === 'ScrollView'
+      || (kind === 'Row' ? placed === 'stretch' : shrink > 0);
+    return flat(all[index], child, height === undefined && isLoose);
+  });
 }
 
 /**
@@ -160,7 +223,7 @@ export function compare(trees) {
     return { tree, core: [...core], ...area(tree) };
   });
   const root = document.body.appendChild(document.createElement('div'));
-  root.append(...cases.map((c) => c.box));
+  root.append(BAR, ...cases.map((c) => c.box));
 
   // The sizes of the Windows, each step for all trees, so that the page is laid
   // out only once for it.
@@ -175,6 +238,9 @@ export function compare(trees) {
   step(() => 'max-content', auto, (c, rect) => { c.width = c.tree[1].width ?? rect.width; });
   step(() => 'min-content', auto, (c, rect) => { c.minWidth = rect.width; });
   step((c) => px(c.width), auto, (c, rect) => { c.height = c.tree[1].height ?? rect.height; });
+  const flattened = cases.flatMap((c) => flat(c.box, c.tree));
+  const fixed = flattened.map((content) => content.style.cssText);
+  for (const content of flattened) content.style.cssText += 'flex:none;height:0;';
   step((c) => px(Math.max(c.width, c.minWidth)), auto, (c, rect) => {
     c.minHeight = rect.height;
     // A Window is not smaller than its minimum.
@@ -183,6 +249,7 @@ export function compare(trees) {
       c.height = Math.max(c.height, c.minHeight);
     }
   });
+  flattened.forEach((content, index) => { content.style.cssText = fixed[index]; });
   cases.forEach((c) => {
     c.box.style.width = px(c.width);
     c.box.style.height = px(c.height);
@@ -344,6 +411,11 @@ function node(r, depth, budget) {
     if (kind === 'Button' || kind === 'TextInput') decorate(r, properties);
     return [kind, properties];
   }
+  if (r.chance(0.2)) {
+    if (r.chance(0.4)) properties.axis = 'horizontal';
+    if (budget.nodes-- <= 0 || r.chance(0.05)) return ['ScrollView', properties];
+    return ['ScrollView', properties, node(r, depth + 1, budget)];
+  }
   if (r.chance(0.5)) properties.align = r.of(ALIGNS);
   if (r.chance(0.4)) properties.justify = r.of(JUSTIFIES);
   if (r.chance(0.4)) properties.gap = length(r, 20);
@@ -389,7 +461,9 @@ function* simpler([kind, properties, ...children]) {
   if (!isTop) {
     // One of the children in place of the node.
     for (const child of children) yield child;
-    if (kind !== 'Column' && kind !== 'Row') {
+    if (kind === 'ScrollView') {
+      yield ['Column', omit(properties, 'axis'), ...children];
+    } else if (kind !== 'Column' && kind !== 'Row') {
       if (kind !== 'Label') yield ['Label', omit(properties, 'text')];
       yield ['Column', omit(properties, 'text', 'wrap')];
     }
@@ -601,7 +675,7 @@ export function runResized(seed, count, report) {
 
 /** The tree with empty Columns in place of the leaves, whose sizes the platform decides. */
 function containersOnly([kind, properties, ...children]) {
-  if (['Window', 'Column', 'Row'].includes(kind)) return [kind, properties, ...children.map(containersOnly)];
+  if (['Window', 'Column', 'Row', 'ScrollView'].includes(kind)) return [kind, properties, ...children.map(containersOnly)];
   const { text, wrap, control_padding, control_border, ...item } = properties;
   const [min_width, min_height] = controlSize(kind, properties) ?? [(text ?? '').length, 16];
   return ['Column', { min_width, min_height, ...item }];
@@ -622,6 +696,7 @@ export async function runWeb(seed, count) {
     const element = document.body.appendChild(document.createElement('div'));
     element.style.cssText = `position:absolute;left:0;top:0;width:${px(core[2])};height:${px(core[3])}`;
     const app = new Fixture(element);
+    element.firstElementChild.shadowRoot.append(BAR.cloneNode(true));
     const nodes = [];
     const build = ([kind, properties, ...children]) => {
       const node = app.create(kind);

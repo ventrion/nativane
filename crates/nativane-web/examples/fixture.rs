@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use nativane_core::{
     Action, Align, AlignSelf, Application, EnumValue, EventKind, Insets, Justify, Length, NodeId,
-    PropertyId, Value, ValueType, WidgetKind,
+    PropertyId, ScrollAxis, Value, ValueType, WidgetKind,
 };
 use nativane_web::Mounted;
 use wasm_bindgen::prelude::*;
@@ -144,6 +144,14 @@ impl Fixture {
         Ok(self.app()?.focus(id(node)?)?)
     }
 
+    pub fn scroll_into_view(&self, node: f64) -> Result<(), JsError> {
+        Ok(self.app()?.scroll_into_view(id(node)?)?)
+    }
+
+    pub fn is_out_of_view(&self, node: f64) -> Result<bool, JsError> {
+        Ok(self.app()?.is_out_of_view(id(node)?)?)
+    }
+
     pub fn attach(&self, node: f64, element: &Element) -> Result<(), JsError> {
         Ok(nativane_web::attach(&self.app()?, id(node)?, element)?)
     }
@@ -184,6 +192,7 @@ impl Fixture {
             "set_value" => Action::SetValue(value.unwrap_or_default().into()),
             "submit" => Action::Submit,
             "focus" => Action::Focus,
+            "scroll_to" => Action::ScrollTo,
             "close" => Action::Close,
             _ => return "no such action".to_owned(),
         };
@@ -307,6 +316,8 @@ fn convert(property: PropertyId, value: &JsValue) -> Option<Value> {
             (PropertyId::AlignSelf, "center") => EnumValue::AlignSelf(AlignSelf::Center),
             (PropertyId::AlignSelf, "end") => EnumValue::AlignSelf(AlignSelf::End),
             (PropertyId::AlignSelf, "stretch") => EnumValue::AlignSelf(AlignSelf::Stretch),
+            (PropertyId::Axis, "vertical") => EnumValue::ScrollAxis(ScrollAxis::Vertical),
+            (PropertyId::Axis, "horizontal") => EnumValue::ScrollAxis(ScrollAxis::Horizontal),
             (PropertyId::Justify, "start") => EnumValue::Justify(Justify::Start),
             (PropertyId::Justify, "center") => EnumValue::Justify(Justify::Center),
             (PropertyId::Justify, "end") => EnumValue::Justify(Justify::End),

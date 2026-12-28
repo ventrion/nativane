@@ -3,8 +3,8 @@
 
 use js_sys::{Array, Object, Reflect};
 use nativane_core::{
-    Align, AlignSelf, Application, EnumValue, Insets, Justify, Length, NodeId, PropertyId, Size,
-    Value, ValueType, WidgetKind,
+    Align, AlignSelf, Application, EnumValue, Insets, Justify, Length, NodeId, PropertyId,
+    ScrollAxis, Size, Value, ValueType, WidgetKind,
 };
 use nativane_headless::{Headless, StandIn};
 use wasm_bindgen::prelude::*;
@@ -188,6 +188,8 @@ fn convert(property: PropertyId, value: &JsValue) -> Option<Value> {
             (PropertyId::AlignSelf, "center") => EnumValue::AlignSelf(AlignSelf::Center),
             (PropertyId::AlignSelf, "end") => EnumValue::AlignSelf(AlignSelf::End),
             (PropertyId::AlignSelf, "stretch") => EnumValue::AlignSelf(AlignSelf::Stretch),
+            (PropertyId::Axis, "vertical") => EnumValue::ScrollAxis(ScrollAxis::Vertical),
+            (PropertyId::Axis, "horizontal") => EnumValue::ScrollAxis(ScrollAxis::Horizontal),
             (PropertyId::Justify, "start") => EnumValue::Justify(Justify::Start),
             (PropertyId::Justify, "center") => EnumValue::Justify(Justify::Center),
             (PropertyId::Justify, "end") => EnumValue::Justify(Justify::End),
