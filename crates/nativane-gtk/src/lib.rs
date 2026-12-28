@@ -57,6 +57,7 @@ mod container;
 mod controls;
 mod drawing;
 mod host;
+mod toggle;
 
 use std::cell::RefCell;
 

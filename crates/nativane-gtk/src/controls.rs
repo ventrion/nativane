@@ -10,6 +10,11 @@ use nativane_core::{MeasureRequest, NodeId, PropertyId, Size, Value, WidgetKind}
 use crate::backend::{MAX_SIZE, Shared, Signal};
 use crate::container::{Container, Role};
 use crate::host::Host;
+use crate::toggle::Toggle;
+
+/// The thickness of a Separator, in both directions. GTK gives a line none
+/// along itself.
+const SEPARATOR: i32 = 1;
 
 /// The control of a node, and the container for its children if it takes any.
 pub(crate) fn create(
@@ -91,6 +96,18 @@ pub(crate) fn create(
             check.connect_toggled(move |_| change());
             (check.upcast(), None)
         }
+        WidgetKind::Toggle => {
+            let toggle = Toggle::new();
+            let change = report(Signal::Change);
+            toggle.switch().connect_active_notify(move |_| change());
+            (toggle.upcast(), None)
+        }
+        WidgetKind::Separator => {
+            // Its direction follows that of its container, see `lie_across`.
+            let separator = gtk4::Separator::new(gtk4::Orientation::Horizontal);
+            separator.set_size_request(SEPARATOR, SEPARATOR);
+            (separator.upcast(), None)
+        }
     };
     widget.add_css_class("nativane");
     // Not the window: its title bar is the platform's and follows the locale.
@@ -98,6 +115,17 @@ pub(crate) fn create(
         keep_left_to_right(&widget);
     }
     (widget, children)
+}
+
+/// Turns a Separator across the container of this kind that it is put into:
+/// upright in a Row and flat elsewhere.
+pub(crate) fn lie_across(widget: &gtk4::Widget, container: WidgetKind) {
+    if let Some(separator) = widget.downcast_ref::<gtk4::Separator>() {
+        separator.set_orientation(match container {
+            WidgetKind::Row => gtk4::Orientation::Vertical,
+            _ => gtk4::Orientation::Horizontal,
+        });
+    }
 }
 
 /// GTK mirrors a widget by its own direction, which is that of the locale
@@ -145,6 +173,8 @@ pub(crate) fn text(value: &Value) -> String {
 pub(crate) fn content(widget: &gtk4::Widget) -> Option<Value> {
     if let Some(entry) = widget.downcast_ref::<gtk4::Entry>() {
         Some(Value::String(entry.text().into()))
+    } else if let Some(toggle) = widget.downcast_ref::<Toggle>() {
+        Some(Value::Bool(toggle.switch().is_active()))
     } else {
         let check = widget.downcast_ref::<gtk4::CheckButton>()?;
         Some(Value::Bool(check.is_active()))
@@ -219,6 +249,9 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
             } else if let Some(check) = widget.downcast_ref::<gtk4::CheckButton>() {
                 // No label at all, so that no room is left beside the box.
                 check.set_label((!text.is_empty()).then_some(text.as_str()));
+            } else if let Some(toggle) = widget.downcast_ref::<Toggle>() {
+                toggle.label().set_text(&text);
+                toggle.label().set_visible(!text.is_empty());
             }
             keep_left_to_right(widget);
             name_by_text(widget, &plain);
@@ -254,6 +287,8 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
         PropertyId::Checked => {
             if let Some(check) = widget.downcast_ref::<gtk4::CheckButton>() {
                 check.set_active(is_on);
+            } else if let Some(toggle) = widget.downcast_ref::<Toggle>() {
+                toggle.switch().set_active(is_on);
             }
         }
         _ => {}
@@ -295,6 +330,10 @@ pub(crate) fn take_focus_from(widget: &gtk4::Widget) {
 /// leaves what GTK derives from the control itself, but for the label of a
 /// control that has a `text`, which is named by it.
 pub(crate) fn describe(widget: &gtk4::Widget, label: &str, description: &str, text: Option<&str>) {
+    if let Some(toggle) = widget.downcast_ref::<Toggle>() {
+        describe_toggle(toggle, label, description, text);
+        return;
+    }
     describe_one(widget, label, description);
     // The keyboard focus of an Entry is on the GtkText inside it.
     if let Some(entry) = widget.downcast_ref::<gtk4::Entry>()
@@ -320,6 +359,22 @@ pub(crate) fn describe(widget: &gtk4::Widget, label: &str, description: &str, te
         && let Some(text) = text
     {
         name_by_text(widget, text);
+    }
+}
+
+/// What assistive technology is told of a Toggle is told of its switch, which
+/// its text names unless the application has a label of its own for it.
+fn describe_toggle(toggle: &Toggle, label: &str, description: &str, text: Option<&str>) {
+    let switch = toggle.switch();
+    describe_one(switch.upcast_ref(), label, description);
+    if label.is_empty() {
+        let shown: &gtk4::Accessible = toggle.label().upcast_ref();
+        switch.update_relation(&[accessible::Relation::LabelledBy(&[shown])]);
+    } else {
+        switch.reset_relation(gtk4::AccessibleRelation::LabelledBy);
+    }
+    if let Some(text) = text {
+        name_by_text(toggle.upcast_ref(), text);
     }
 }
 

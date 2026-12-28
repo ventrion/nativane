@@ -13,4 +13,5 @@ mod lifecycle;
 mod native_host;
 mod resize;
 mod support;
+mod toggle;
 mod x11;

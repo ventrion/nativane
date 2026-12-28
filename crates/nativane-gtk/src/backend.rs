@@ -22,6 +22,7 @@ use crate::container::{Container, Role};
 use crate::controls;
 use crate::drawing::{Drawing, is_laid_out};
 use crate::host::Host;
+use crate::toggle::Toggle;
 
 /// The name in [`BackendInfo`].
 const NAME: &str = "gtk4";
@@ -709,6 +710,10 @@ impl Shared {
         self.sink.invalidate_measurements();
     }
 
+    fn kind(&self, node: NodeId) -> Option<WidgetKind> {
+        self.nodes.borrow().get(&node).map(|entry| entry.kind)
+    }
+
     fn widget(&self, node: NodeId) -> Option<gtk4::Widget> {
         let nodes = self.nodes.borrow();
         nodes.get(&node).map(|entry| entry.widget.clone())
@@ -924,6 +929,9 @@ impl Shared {
                     previous.and_then(|before| nodes.get(&before).map(|e| e.widget.clone()))
                 };
                 if let (Some(host), Some(widget)) = (self.host(parent), self.widget(child)) {
+                    if let Some(kind) = self.kind(parent) {
+                        controls::lie_across(&widget, kind);
+                    }
                     widget.insert_after(&host, after.as_ref());
                     self.reallocate(child);
                 }
@@ -1282,6 +1290,7 @@ impl Shared {
         let button = widget.downcast_ref::<gtk4::Button>();
         let check = widget.downcast_ref::<gtk4::CheckButton>();
         let entry = widget.downcast_ref::<gtk4::Entry>();
+        let switch = widget.downcast_ref::<Toggle>().map(Toggle::switch);
         let window = widget.downcast_ref::<gtk4::Window>();
         match action {
             Action::Click if button.is_some() => {
@@ -1293,6 +1302,13 @@ impl Shared {
                 if !widget.activate() {
                     return Err(ActionError::Failed("GTK did not activate it".into()));
                 }
+            }
+            // Not `activate`, which a switch carries out only once it has
+            // moved.
+            Action::Click | Action::Toggle if switch.is_some() => {
+                switch
+                    .into_iter()
+                    .for_each(|switch| switch.set_active(!switch.is_active()));
             }
             Action::SetValue(value) if entry.is_some() => {
                 let allowed = PropertyId::Value.check(value);
@@ -1312,8 +1328,11 @@ impl Shared {
                     self.focus_host(node, host)?;
                 }
             }
-            Action::Focus if button.is_some() || check.is_some() || entry.is_some() => {
-                if !widget.grab_focus() {
+            Action::Focus
+                if button.is_some() || check.is_some() || entry.is_some() || switch.is_some() =>
+            {
+                let control = switch.map_or(&widget, |switch| switch.upcast_ref());
+                if !control.grab_focus() {
                     return Err(ActionError::Failed("GTK did not give it the focus".into()));
                 }
             }
