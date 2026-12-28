@@ -837,10 +837,8 @@ fn a_table_is_shown_with_its_rows_and_takes_keys() {
             (Some("node"), _) if params["rows"] == "500-501" => Ok(table(500)),
             (_, Some("set_value")) => {
                 let keys = &params["value"];
-                assert!(
-                    *keys == json!(["b"]) || *keys == json!(["b", "c"]),
-                    "{keys}"
-                );
+                let taken = [json!(["b"]), json!(["b", "c"]), json!(["-a", "-b"])];
+                assert!(taken.contains(keys), "{keys}");
                 Ok(json!({ "node": table(0) }))
             }
             (_, Some("scroll_to")) => {
@@ -860,11 +858,15 @@ fn a_table_is_shown_with_its_rows_and_takes_keys() {
     let output = place.run(&["node", "files", "--rows", "500-501"]);
     assert!(out(&output).contains("500-501 shown"), "{}", out(&output));
     assert_eq!(code(&place.run(&["node", "files", "--rows", "5-4"])), 2);
+    let help = out(&place.run(&["set-value", "--help"]));
+    assert!(help.contains("set-value files -- -a -b"), "{help}");
     for arguments in [
         &["set-value", "files", "b"][..],
         &["set-value", "files", "b", "c", "--json"],
         &["scroll-to", "files", "--json"],
         &["scroll-to", "files", "--", "-c"],
+        // Keys that look like options go behind `--`, as the help says.
+        &["set-value", "files", "--", "-a", "-b"],
     ] {
         let output = place.run(arguments);
         assert_eq!(code(&output), 0, "{arguments:?}: {}", err(&output));

@@ -72,6 +72,8 @@ impl From<UsageError> for Failure {
             | UsageError::NoSuchRecord { .. }
             // Of the binding for Rust, which has the records.
             | UsageError::EqualKeys(_)
+            | UsageError::EmptyKey
+            | UsageError::ReplacedWhileUpdated(_)
             | UsageError::ChangedKey { .. } => status::VALUE,
             UsageError::InvalidParent { .. }
             | UsageError::SecondChild(_)

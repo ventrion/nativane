@@ -19,6 +19,8 @@ struct records {
     /* It answers with one text less. */
     int is_short;
     int has_failed;
+    /* The same for the keys and for the search. */
+    int is_short_of_keys, has_failed_keys, has_failed_search;
 };
 
 static struct {
@@ -100,7 +102,11 @@ static void keys(void *user_data, size_t first, size_t count, nva_value out)
     CHECK(texts != NULL);
     for (size_t i = 0; i < count; i++)
         texts[i] = records->keys[first + i];
-    CHECK(nva_value_set_strings(out, texts, NULL, count) == NVA_OK);
+    if (records->has_failed_keys)
+        nva_callback_fail("no keys today", NVA_STRLEN);
+    nva_status status =
+        nva_value_set_strings(out, texts, NULL, count - (size_t)records->is_short_of_keys);
+    CHECK(status == (records->is_short_of_keys ? NVA_ERROR_VALUE : NVA_OK));
     free(texts);
 }
 
@@ -109,6 +115,9 @@ static void find(void *user_data, const char *const *wanted, const size_t *lengt
 {
     struct records *records = user_data;
     records->found++;
+    /* What was written before counts for nothing. */
+    if (records->has_failed_search)
+        nva_callback_fail("no search today", NVA_STRLEN);
     for (size_t i = 0; i < count; i++) {
         CHECK(strlen(wanted[i]) == lengths[i] && places[i] == -1);
         for (size_t place = 0; place < records->count; place++)
@@ -336,13 +345,43 @@ static void the_library_finds_keys_itself(void)
     CHECK_TEXT(at.chosen, "r2 r400 ");
     CHECK(shows("500 rows", "in view, r0=r0!|1, r1=r1!|1, *r2=r2!|1"));
     CHECK(at.errors == 0);
+    fill(&at.others, 3);
+    at.others.has_failed_keys = 1;
+    CHECK(show(&at.others) == NVA_OK);
+}
+
+static void failed_keys_leave_the_rows_without_them(void)
+{
+    CHECK_TOLD(1, NVA_ERROR_CALLBACK, "nva_table_set_records");
+    CHECK_TEXT(at.message, "no keys today");
+    CHECK_TEXT(nva_test_rows(at.table), "3 rows, 0-3 in view, =r0!|1, =r1!|1, *=r2!|1");
+    at.others.has_failed_keys = 0;
+    at.others.is_short_of_keys = 1;
+    CHECK(nva_node_reset_records(at.table, 3) == NVA_OK);
+}
+
+static void too_few_keys_are_an_error(void)
+{
+    CHECK_TOLD(1, NVA_ERROR_VALUE, "nva_value_set_strings");
+    CHECK_TEXT(at.message, "3 texts are asked for, not 2");
+    CHECK_TEXT(nva_test_rows(at.table), "3 rows, 0-3 in view, =r0!|1, =r1!|1, *=r2!|1");
+    at.others.is_short_of_keys = 0;
+    at.others.has_failed_search = 1;
+    CHECK(nva_node_reset_records(at.table, 3) == NVA_OK);
+}
+
+static void a_failed_search_selects_nothing(void)
+{
+    CHECK_TOLD(1, NVA_ERROR_CALLBACK, "nva_table_set_records");
+    CHECK_TEXT(at.message, "no search today");
+    CHECK_TEXT(nva_test_rows(at.table), "3 rows, 0-3 in view, r0=r0!|1, r1=r1!|1, r2=r2!|1");
     /* With the node its functions go. */
     CHECK(nva_node_destroy(at.table) == NVA_OK);
 }
 
 static void they_go_with_the_table(void)
 {
-    CHECK(at.records.counts.releases == 1);
+    CHECK(at.records.counts.releases == 1 && at.others.counts.releases == 1);
     CHECK_REFUSED(nva_node_reset_records(at.table, 1), NVA_ERROR_HANDLE);
     CHECK(nva_node_close(at.window) == NVA_OK);
 }
@@ -373,6 +412,8 @@ int main(void)
               the_order_has_changed, the_last_is_in_view, only_two_are_left,
               a_failed_callback_leaves_the_row_empty, too_few_texts_are_an_error,
               a_function_only_computes, others_have_taken_their_place,
-              two_are_selected, the_library_finds_keys_itself, they_go_with_the_table);
+              two_are_selected, the_library_finds_keys_itself,
+              failed_keys_leave_the_rows_without_them, too_few_keys_are_an_error,
+              a_failed_search_selects_nothing, they_go_with_the_table);
     return 0;
 }

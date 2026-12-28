@@ -40,7 +40,9 @@ Exit codes:
 
 const SET_VALUE_HELP: &str = "\
 A value that starts with `-` goes behind `--`, or it may be taken for an option:
-  nativane set-value name -- --help";
+  nativane set-value name -- --help
+So do several keys of a Table if any of them starts with `-`:
+  nativane set-value files -- -a -b";
 
 const TREE_HELP: &str = "\
 A Window that is `sized-by-platform` asks for another width or height than its

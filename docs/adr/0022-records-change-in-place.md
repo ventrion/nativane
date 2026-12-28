@@ -9,7 +9,8 @@ A Table and later a List show many items that change. A state would copy and com
 - **At most 100,000,000 records,** which is the limit of the list view of Windows.
 
 - **In Rust, records are `Copy` and leaked like a state** (ADR 0010), but only their box. A record is dropped as soon as it is replaced or removed, so 100,000 records that `set` replaces do not stay. The last ones do, unless the application sets none. `update` changes a copy of the one record, so its function may use the records itself, and a changed key can be refused.
-- **A key that no record has** is no error: `get` returns nothing, and `update`, `remove` and `scroll_to` do nothing, as the user or another thread may have been faster. Two equal keys are one, and so are a changed key and a place past the end.
+- **A key that no record has** is no error: `get` returns nothing, `update` and `remove` do nothing and return `false`, and `scroll_to` does nothing, as the user or another thread may have been faster. `update` and `remove` return `true` for a key that was there, so a program that cares can tell. The bindings for C++, Python and Go do the same.
+- **Errors** are two equal keys, an empty one, which the core reads as a row without a key, a changed key, a place past the end, and an `update` whose record was replaced while its function ran: the copy that it has would take that change away without a word.
 
 ## Considered options
 

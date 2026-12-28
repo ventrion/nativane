@@ -67,9 +67,15 @@ fn open(all: Vec<File>) -> Scene {
 }
 
 /// The median and the longest time of `run` in milliseconds.
-fn measure(what: &str, mut run: impl FnMut(usize)) {
+fn measure(what: &str, run: impl FnMut(usize)) {
+    measure_after(what, || (), run);
+}
+
+/// The same with something that happens before each run and is not counted.
+fn measure_after(what: &str, mut prepare: impl FnMut(), mut run: impl FnMut(usize)) {
     let mut times: Vec<f64> = (0..RUNS)
         .map(|n| {
+            prepare();
             let start = Instant::now();
             run(n);
             start.elapsed().as_secs_f64() * 1e3
@@ -126,14 +132,17 @@ fn main() {
         files.insert(0, file(COUNT + n as u64));
         run();
     });
-    let sort = |n: usize| {
-        match n % 2 {
-            0 => files.sort_by(|a, b| a.size.cmp(&b.size)),
-            _ => files.sort_by(|a, b| a.name.cmp(&b.name)),
-        }
+    let by_size = || {
+        files.sort_by(|a, b| a.size.cmp(&b.size));
         run();
     };
-    measure("sort by size and by name in turn", sort);
+    let by_name = || {
+        files.sort_by(|a, b| a.name.cmp(&b.name));
+        run();
+    };
+    // Each from the other order, so that there is always something to sort.
+    measure_after("sort by a number", by_name, |_| by_size());
+    measure_after("sort by a text", by_size, |_| by_name());
     measure("scroll by three rows", |n| {
         scene.headless.scroll(scene.table, n as f64 * 60.0);
         run();
@@ -143,12 +152,15 @@ fn main() {
         run();
     });
     let rows = scene.headless.control(scene.table).unwrap().rows.count;
-    measure("select all, or one", |n| {
-        let last = if n % 2 == 0 { rows } else { 1 };
+    let select = |count: usize| {
         #[allow(clippy::single_range_in_vec_init)]
-        scene.headless.select_rows(scene.table, &[0..last]);
+        scene.headless.select_rows(scene.table, &[0..count]);
         run();
-    });
-    measure("sort with all selected", sort);
+    };
+    measure_after("select all, after one", || select(1), |_| select(rows));
+    measure_after("select one, after all", || select(rows), |_| select(1));
+    select(rows);
+    measure_after("sort by a number, all selected", by_name, |_| by_size());
+    measure_after("sort by a text, all selected", by_size, |_| by_name());
     drop(scene.app);
 }

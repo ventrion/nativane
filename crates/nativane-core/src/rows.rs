@@ -43,7 +43,7 @@ pub trait RecordSource {
     /// text stands for one that is missing at the end.
     fn cells(&mut self, app: &Application, rows: Range<usize>, columns: usize) -> Vec<String>;
 
-    /// The keys of the records at `rows`.
+    /// The keys of the records at `rows`: all different, and none empty.
     fn keys(&mut self, app: &Application, rows: Range<usize>) -> Vec<String>;
 
     /// The place of each key, `None` for one that no record has. A source that

@@ -204,6 +204,22 @@ fn actions_name_records_by_their_keys() {
 }
 
 #[test]
+fn several_keys_are_refused_without_multiple() {
+    let scene = scene();
+    let ui = &scene.ui;
+    ui.set(scene.table, PropertyId::Multiple, false);
+    act(ui, "files", r#"set_value=["k1"]"#).unwrap();
+    let error = act(ui, "files", r#"set_value=["k2","k0"]"#).unwrap_err();
+    assert_eq!(
+        error.message,
+        "files: the Table takes one key, as `multiple` is false"
+    );
+    assert_eq!(error.data.unwrap().reason, Some(Refusal::Failed));
+    // And nothing has moved.
+    assert_eq!(short(&scene.rows()), (0, "k0 *k1 k2".into()));
+}
+
+#[test]
 fn reading_costs_only_the_rows_in_view() {
     let scene = scene();
     let before = scene.asked.get();

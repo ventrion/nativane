@@ -405,7 +405,9 @@ ui.list().grow(1).records(tasks, move |task| {
     ui.checkbox()
         .text(task.map(|task| task.title.clone()))
         .checked(task.map(|task| task.is_done))
-        .on_change(move |on| tasks.update(&task.get().key, |task| task.is_done = on))
+        .on_change(move |on| {
+            tasks.update(&task.get().key, |task| task.is_done = on);
+        })
 });
 ```
 
@@ -474,13 +476,14 @@ I propose both, the Table first. **What stays impossible:** rows of nodes that c
 |---|---|
 | `get(key)` | the record, or nothing |
 | `put(record)` | replaces the one with the same key, or adds it at the end |
-| `insert(index, record)`, `update(key, change)`, `remove(key)` | |
+| `insert(index, record)` | |
+| `update(key, change)`, `remove(key)` | return whether there was a record with this key |
 | `sort_by(order)` | in Python `sort(key=...)`, in Go `SortFunc` |
 | `set(items)` | replaces all |
 
 **Why not a state with a list:** a state copies its value for `get` and `update` and compares old and new. With 100,000 records, this happens for one check mark. Records change in place, find a key without a search and need no comparison. There is one way to do it: Table and List take nothing else.
 
-A key is a text and must be unique; two equal ones are an error. In CONTEXT.md, **Record** and **Key** become terms.
+A key is a text, not empty, and must be unique; two equal ones are an error. `update` and `remove` return a bool in every language. An `update` whose record was replaced while the change was made, such as by another `update` of it in there, is an error, as its copy would take the other change away. In CONTEXT.md, **Record** and **Key** become terms.
 
 ### How it behaves
 
@@ -889,7 +892,7 @@ With the two tickets each of 3, 11 and 13, that is 25 tickets. Notifications are
 
 **To measure in 9, 12 and 13:** opening with 100,000 records, memory for each record, one step of the wheel, dragging the bar from top to bottom, one changed record, sorting, also with everything selected. In Rust and in Python, as Python is the slowest, there also with a second thread that computes all the time. The target: open in less than half a second, no step longer than one picture (16 ms).
 
-**Measured in slice 9** in Rust without a screen, with [scripts/measure/records.rs](../../scripts/measure/records.rs) on an Ampere Neoverse-N1, while other work ran. So this is the share of the library, and what a platform takes to draw comes on top. The median of 15 runs with 100,000 records: opening 11 ms, one changed record 0.004 ms, a new one at the front 0.8 ms, scrolling to another place 0.05 ms, selecting all 12 ms. Sorting takes 17 ms, and 36 ms with all selected, which is the one step above the target. A record costs about 200 bytes with its content, and as much once more while all are replaced.
+**Measured in slice 9** in Rust without a screen, with [scripts/measure/records.rs](../../scripts/measure/records.rs) on an Ampere Neoverse-N1, while other work ran. So this is the share of the library, and what a platform takes to draw comes on top. The median of 15 runs with 100,000 records: opening 12 ms, one changed record 0.004 ms, a new one at the front 0.8 ms, scrolling to another place 0.05 ms, selecting all 6 to 11 ms from run to run, selecting one after all 4 ms. Sorting by a number takes 17 ms and by a text 40 to 46 ms, with all selected 33 and about 50 ms. So every sort of all records is above the target. A record costs about 200 bytes with its content, and as much once more while all are replaced.
 
 ## 12. Left out
 

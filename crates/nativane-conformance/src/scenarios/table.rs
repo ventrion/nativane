@@ -263,7 +263,9 @@ fn build(ui: Ui) {
         })
     };
     let rename = |key: &'static str| {
-        Box::new(move || files.update(key, |file| file.name = "Renamed".into()))
+        Box::new(move || {
+            files.update(key, |file| file.name = "Renamed".into());
+        })
     };
     ui.window().id("main").child(
         ui.column()
@@ -276,7 +278,12 @@ fn build(ui: Ui) {
                         "insert",
                         Box::new(move || files.insert(0, file(1000))),
                     ))
-                    .child(button("remove", Box::new(move || files.remove("k1000"))))
+                    .child(button(
+                        "remove",
+                        Box::new(move || {
+                            files.remove("k1000");
+                        }),
+                    ))
                     .child(button(
                         "sort",
                         Box::new(move || files.sort_by(|a, b| b.size.cmp(&a.size))),
@@ -415,7 +422,12 @@ fn build_selection(ui: Ui) {
                         "multi",
                         Box::new(move || is_multiple.set(!is_multiple.get())),
                     ))
-                    .child(button("remove", Box::new(move || files.remove("k1"))))
+                    .child(button(
+                        "remove",
+                        Box::new(move || {
+                            files.remove("k1");
+                        }),
+                    ))
                     .child(button("back", Box::new(move || files.insert(0, file(1)))))
                     .child(button(
                         "sort",

@@ -232,7 +232,12 @@ fn build_rows(ui: Ui) {
                         "add",
                         Box::new(move || fruit.insert(0, (9, "Fig".into()))),
                     ))
-                    .child(button("remove", Box::new(move || fruit.remove("k9"))))
+                    .child(button(
+                        "remove",
+                        Box::new(move || {
+                            fruit.remove("k9");
+                        }),
+                    ))
                     .child(button(
                         "sort",
                         Box::new(move || fruit.sort_by(|a, b| a.1.cmp(&b.1))),

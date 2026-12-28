@@ -104,6 +104,16 @@ pub enum UsageError {
     /// Two records have the same key.
     #[error("two records have the key {0:?}")]
     EqualKeys(String),
+    /// A key is a text that is not empty.
+    #[error("the key of a record cannot be empty")]
+    EmptyKey,
+    /// The record was replaced while a change of a copy of it was made, which would
+    /// take the other change away.
+    #[error(
+        "the record {0:?} was replaced while `update` changed a copy of it: make all of \
+         the change in one `update`"
+    )]
+    ReplacedWhileUpdated(String),
     /// A record that is changed keeps its key.
     #[error("the key of a record cannot change from {from:?} to {to:?}, put another record in")]
     ChangedKey {

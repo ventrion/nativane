@@ -282,6 +282,79 @@ fn a_change_may_change_the_records_itself() {
 }
 
 #[test]
+fn a_change_of_a_record_that_was_replaced_meanwhile_is_refused() {
+    let scene = scene();
+    let files = scene.files;
+    files.update("a", |outer| {
+        files.update("a", |inner| inner.size = 99);
+        outer.size += 1;
+    });
+    files.update("b", |outer| {
+        files.put(file("b", 98));
+        outer.size += 1;
+    });
+    files.update("c", |outer| {
+        files.set([file("a", 99), file("b", 98), file("c", 97), file("d", 1)]);
+        outer.size += 1;
+    });
+    files.update("d", |outer| {
+        files.remove("d");
+        files.put(file("d", 96));
+        outer.size += 1;
+    });
+    assert_eq!(scene.shown(), "a99 b98 c97 d96");
+    let errors: Vec<_> = ["a", "b", "c", "d"]
+        .map(|key| {
+            format!(
+                "Records.update: the record {key:?} was replaced while `update` changed \
+                 a copy of it: make all of the change in one `update`"
+            )
+        })
+        .into();
+    assert_eq!(scene.errors(), errors);
+    // What moves a record or changes another one replaces nothing.
+    files.update("a", |outer| {
+        files.update("b", |file| file.size = 1);
+        files.sort_by(|a, b| a.size.cmp(&b.size));
+        outer.size = 0;
+    });
+    assert_eq!(scene.shown(), "b1 d96 c97 a0");
+    assert_eq!(scene.errors(), [""; 0]);
+}
+
+#[test]
+fn a_key_is_not_empty() {
+    let scene = scene();
+    let files = scene.files;
+    files.put(file("", 1));
+    files.insert(0, file("", 1));
+    files.set([file("x", 1), file("", 1)]);
+    let empty = scene.ui.records([1], |_| String::new());
+    assert_eq!(empty.map(|all| all.len()).get(), 0);
+    let errors = ["put", "insert", "set"]
+        .map(|method| format!("Records.{method}: the key of a record cannot be empty"));
+    let mut errors = errors.to_vec();
+    errors.push("Ui.records: the key of a record cannot be empty".into());
+    assert_eq!(scene.errors(), errors);
+    assert_eq!(scene.shown(), "a4 b3 c2 d1");
+}
+
+#[test]
+fn update_and_remove_say_whether_there_was_a_record() {
+    let scene = scene();
+    let files = scene.files;
+    assert!(files.update("a", |file| file.size = 9));
+    assert!(!files.update("missing", |_| panic!("called")));
+    assert!(files.remove("b"));
+    assert!(!files.remove("b"));
+    assert!(files.update("c", |_| {
+        files.remove("c");
+    }));
+    assert_eq!(scene.shown(), "a9 d1");
+    assert_eq!(scene.errors(), [""; 0]);
+}
+
+#[test]
 fn the_selection_goes_with_the_record() {
     let scene = scene();
     let (ui, files) = (scene.ui, scene.files);

@@ -48,11 +48,19 @@ use crate::ui::Ui;
 /// ```
 ///
 /// The key is a text that belongs to one record alone and stays the same, such as a
-/// path or the number in a database. Two records with the same key are an error.
+/// path or the number in a database. Two records with the same key are an error, and
+/// so is an empty key.
 ///
 /// The functions that make a key, the texts of a row or an order only compute: they
 /// change nothing, like the closure of a [`map`](Self::map). A change from there is
 /// an error.
+///
+/// # Many records at once
+///
+/// [`insert`](Self::insert) and [`remove`](Self::remove) move every record after the
+/// one they are about. So take many records out with one [`set`](Self::set) of those
+/// that stay, and put many in the same way: 2,000 removals at the front of 100,000
+/// records take most of a second.
 ///
 /// # Memory
 ///
@@ -79,6 +87,38 @@ struct Shared<T> {
     items: Rc<RefCell<Items<T>>>,
     /// The Tables that show them. Each ends with what the core has of it.
     tables: RefCell<Vec<Weak<NodeId>>>,
+    /// The keys whose records [`update`](Records::update) changes a copy of just
+    /// now, the innermost last, and whether that record was replaced meanwhile.
+    updating: RefCell<Updating>,
+}
+
+type Updating = Vec<(String, bool)>;
+
+/// One of them. It goes with its call, also if the change panics.
+struct Watch<'a> {
+    updating: &'a RefCell<Updating>,
+    depth: usize,
+}
+
+impl<'a> Watch<'a> {
+    fn new(updating: &'a RefCell<Updating>, key: &str) -> Watch<'a> {
+        let depth = updating.borrow().len();
+        updating.borrow_mut().push((key.to_owned(), false));
+        Watch { updating, depth }
+    }
+
+    fn is_replaced(&self) -> bool {
+        let updating = self.updating.borrow();
+        updating
+            .get(self.depth)
+            .is_some_and(|(_, replaced)| *replaced)
+    }
+}
+
+impl Drop for Watch<'_> {
+    fn drop(&mut self) {
+        self.updating.borrow_mut().truncate(self.depth);
+    }
 }
 
 /// Both have the same length and order.
@@ -102,7 +142,7 @@ impl<T> Items<T> {
         check_number(all.len())?;
         let mut keys = IndexSet::with_capacity(all.len());
         for item in &all {
-            let (place, is_new) = keys.insert_full(key(item));
+            let (place, is_new) = keys.insert_full(named(key(item))?);
             if !is_new {
                 let key = keys.get_index(place).cloned().unwrap_or_default();
                 return Err(UsageError::EqualKeys(key));
@@ -126,6 +166,14 @@ impl<T> Items<T> {
                 place = from;
             }
         }
+    }
+}
+
+/// The key, if a record can have it: an empty one would name none.
+fn named(key: String) -> Result<String, UsageError> {
+    match key.is_empty() {
+        true => Err(UsageError::EmptyKey),
+        false => Ok(key),
     }
 }
 
@@ -169,6 +217,7 @@ impl<T: 'static> Records<T> {
             key: Box::new(key),
             items: Rc::new(RefCell::new(items)),
             tables: RefCell::default(),
+            updating: RefCell::default(),
         })))
     }
 
@@ -208,12 +257,13 @@ impl<T: 'static> Records<T> {
     #[track_caller]
     pub fn put(&self, record: T) {
         self.change("put", |app| {
-            let key = app.compute(|| (self.0.key)(&record));
+            let key = named(app.compute(|| (self.0.key)(&record)))?;
             let (place, count) = self.place(&key);
             if let Some(place) = place {
                 let old = self.commit(app, Change::One(place), |items| {
                     std::mem::replace(&mut items.all[place], record)
                 })?;
+                self.replaced(Some(&key));
                 drop(old);
                 return Ok(());
             }
@@ -232,7 +282,7 @@ impl<T: 'static> Records<T> {
     #[track_caller]
     pub fn insert(&self, index: usize, record: T) {
         self.change("insert", |app| {
-            let key = app.compute(|| (self.0.key)(&record));
+            let key = named(app.compute(|| (self.0.key)(&record)))?;
             let (place, count) = self.place(&key);
             if place.is_some() {
                 return Err(UsageError::EqualKeys(key));
@@ -249,19 +299,26 @@ impl<T: 'static> Records<T> {
     }
 
     /// Changes the record with this key: `change` gets a copy, which then takes its
-    /// place. Does nothing if there is none, or if `change` itself removes it.
+    /// place. Returns whether there was one; `change` is not called if not. Does
+    /// nothing either if `change` itself removes it.
     ///
     /// The key has to stay the same. Another one is an error, which changes nothing.
+    /// So is a record that was replaced meanwhile, as by an `update` of the same one
+    /// within `change`: the copy would take that change away.
     #[track_caller]
-    pub fn update(&self, key: &str, change: impl FnOnce(&mut T))
+    pub fn update(&self, key: &str, change: impl FnOnce(&mut T)) -> bool
     where
         T: Clone,
     {
+        let was_there = self.place(key).0.is_some();
         self.change("update", |app| {
             let Some(mut record) = self.get(key) else {
                 return Ok(());
             };
+            let watch = Watch::new(&self.0.updating, key);
             change(&mut record);
+            let is_replaced = watch.is_replaced();
+            drop(watch);
             let to = app.compute(|| (self.0.key)(&record));
             if to != key {
                 let from = key.to_owned();
@@ -270,17 +327,23 @@ impl<T: 'static> Records<T> {
             let Some(place) = self.place(key).0 else {
                 return Ok(());
             };
+            if is_replaced {
+                return Err(UsageError::ReplacedWhileUpdated(key.to_owned()));
+            }
             let old = self.commit(app, Change::One(place), |items| {
                 std::mem::replace(&mut items.all[place], record)
             })?;
+            self.replaced(Some(key));
             drop(old);
             Ok(())
         });
+        was_there
     }
 
-    /// Takes the record with this key out. Does nothing if there is none.
+    /// Takes the record with this key out, and returns whether there was one.
     #[track_caller]
-    pub fn remove(&self, key: &str) {
+    pub fn remove(&self, key: &str) -> bool {
+        let was_there = self.place(key).0.is_some();
         self.change("remove", |app| {
             let Some(place) = self.place(key).0 else {
                 return Ok(());
@@ -289,9 +352,11 @@ impl<T: 'static> Records<T> {
                 items.keys.shift_remove_index(place);
                 items.all.remove(place)
             })?;
+            self.replaced(Some(key));
             drop(old);
             Ok(())
         });
+        was_there
     }
 
     /// Sorts the records. Those that `order` calls equal keep their order, as in
@@ -325,6 +390,7 @@ impl<T: 'static> Records<T> {
         self.change("set", |app| {
             let new = app.compute(|| Items::new(all, &self.0.key))?;
             let old = self.commit(app, Change::All, |items| std::mem::replace(items, new))?;
+            self.replaced(None);
             drop(old);
             Ok(())
         });
@@ -334,6 +400,14 @@ impl<T: 'static> Records<T> {
     fn place(&self, key: &str) -> (Option<usize>, usize) {
         let items = self.0.items.borrow();
         (items.keys.get_index_of(key), items.all.len())
+    }
+
+    /// Tells the calls of [`update`](Self::update) that are under way that their
+    /// record, or with `None` every record, is not the one they copied.
+    fn replaced(&self, key: Option<&str>) {
+        for (updated, is_replaced) in self.0.updating.borrow_mut().iter_mut() {
+            *is_replaced |= key.is_none_or(|key| key == updated);
+        }
     }
 
     fn compute<R>(&self, read: impl FnOnce() -> R) -> R {
