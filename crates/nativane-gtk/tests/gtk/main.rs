@@ -8,6 +8,7 @@ mod appearance;
 mod dialog;
 mod direction;
 mod drawing;
+mod focus;
 mod input;
 mod layout;
 mod lifecycle;

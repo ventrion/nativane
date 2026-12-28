@@ -1484,16 +1484,18 @@ impl Shared {
             (None, Some(rows)) => Some(rows.clone().upcast()),
             (None, None) => Some(widget.clone()),
         };
-        // What is in a row has the focus itself.
+        // What is in a row has the focus itself, and so has what is in a container. A
+        // ScrollView takes it only if nothing in it does.
         let is_in = |focus: &gtk4::Widget, widget: &gtk4::Widget| {
-            focus == widget || (rows.is_none() && focus.is_ancestor(widget))
+            focus == widget || (rows.is_none() && host.is_none() && focus.is_ancestor(widget))
         };
+        let takes_it = host.is_none() || kind == WidgetKind::ScrollView;
         // The keyboard does not reach what is behind a Dialog, though its
         // window keeps the focus inside it.
         let is_covered = self.top(node).is_some_and(|top| self.is_covered(top));
         let focused = !kind.has_own_window()
             && !is_covered
-            && host.is_none()
+            && takes_it
             && gtk4::prelude::GtkWindowExt::focus(&window)
                 .zip(focusable)
                 .is_some_and(|(focus, widget)| is_in(&focus, &widget));
@@ -1625,7 +1627,7 @@ impl Shared {
             std::iter::successors(parent(&node), parent).collect()
         };
         let mut views = Vec::new();
-        let around = above.into_iter().filter_map(|node| {
+        let around = above.iter().copied().filter_map(|node| {
             let frame = self.nodes.borrow().get(&node)?.frame;
             let view = self.view(node).and_then(|(axis, insets)| {
                 let widget = self.widget(node).and_downcast::<gtk4::ScrolledWindow>()?;
@@ -1644,7 +1646,7 @@ impl Shared {
             });
             Some(Around { frame, view })
         });
-        let around: Vec<Around> = around.collect();
+        let mut around: Vec<Around> = around.collect();
         let Some(mut frame) = self.nodes.borrow().get(&node).map(|entry| entry.frame) else {
             return;
         };
@@ -1655,6 +1657,7 @@ impl Shared {
                 ..part
             };
         }
+        self.cut_to_rows(&above, &mut frame, &mut around);
         let positions = positions_to_show(frame, around);
         for ((view, adjustment, page), position) in views.into_iter().zip(positions) {
             if position == adjustment.value() {
@@ -1669,6 +1672,47 @@ impl Shared {
             adjustment.set_upper(end.max(adjustment.upper()));
             adjustment.set_page_size(page.max(0.0));
             adjustment.set_value(position.min(end - page).max(0.0));
+        }
+    }
+
+    /// Cuts what is to be shown of a node in a row of a List to what the row shows: the
+    /// user cannot scroll to the rest, which would only bring the next row into view.
+    /// `frame` is that of the node and `around` goes from its parent upwards, as `above`
+    /// does.
+    fn cut_to_rows(&self, above: &[NodeId], frame: &mut Rect, around: &mut [Around]) {
+        // What is cut is the node, or the outermost ScrollView in the row, which shows
+        // what is in it: 0 for `frame`, else one more than its place in `around`. `x`
+        // and `y` say where the frame that it is relative to is in the row.
+        let (mut cut, mut x, mut y) = (0, 0.0, 0.0);
+        for index in 0..around.len() {
+            let own = around[index].frame;
+            if around[index].view.is_some() {
+                (cut, x, y) = (index + 1, 0.0, 0.0);
+            }
+            if cut == index + 1 {
+                continue;
+            }
+            let list = above.get(index + 1);
+            if list.is_some_and(|list| self.rows_of(*list).is_some()) {
+                let shown = |start: f64, size: f64, most: f64| {
+                    let from = start.clamp(0.0, most.max(0.0));
+                    (from, (start + size).clamp(0.0, most.max(0.0)) - from)
+                };
+                let part = match cut.checked_sub(1) {
+                    Some(view) => &mut around[view].frame,
+                    None => &mut *frame,
+                };
+                let (left, width) = shown(part.x + x, part.width, own.width);
+                let (top, height) = shown(part.y + y, part.height, own.height);
+                *part = Rect {
+                    x: left - x,
+                    y: top - y,
+                    width,
+                    height,
+                };
+            }
+            x += own.x;
+            y += own.y;
         }
     }
 
@@ -1997,6 +2041,16 @@ impl Backend for GtkBackend {
 
     fn observe(&self, node: NodeId) -> Option<Observed> {
         self.0.busy(|| self.0.observed(node))
+    }
+
+    fn has_focus(&self, node: NodeId) -> bool {
+        // Most nodes are not around it, and then nothing has to be measured.
+        let is_around = self.0.shown_widget(node).is_some_and(|widget| {
+            let window = widget.root().and_downcast::<gtk4::Window>();
+            let focus = window.and_then(|window| gtk4::prelude::GtkWindowExt::focus(&window));
+            focus.is_some_and(|focus| focus == widget || focus.is_ancestor(&widget))
+        });
+        is_around && self.observe(node).is_some_and(|observed| observed.focused)
     }
 
     fn is_current(&self, root: NodeId) -> bool {

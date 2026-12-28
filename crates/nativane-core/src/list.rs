@@ -786,8 +786,11 @@ impl Application {
         let has_focus = |node| {
             let may = self.inner.tree.borrow().node(node).is_ok_and(|node| {
                 let kind = node.kind();
-                // No other kind can have it, nor what no turn has sent yet.
-                node.sent.created && (kind.is_focusable() || kind == WidgetKind::NativeHost)
+                // No other kind can have it, nor what no turn has sent yet. A ScrollView
+                // has it itself where nothing in it takes it.
+                let may_have_it = kind.is_focusable()
+                    || matches!(kind, WidgetKind::NativeHost | WidgetKind::ScrollView);
+                node.sent.created && may_have_it
             });
             let asked = |backend: &mut dyn Backend| backend.has_focus(node);
             may && self.inner.call_backend(asked) == Some(true)

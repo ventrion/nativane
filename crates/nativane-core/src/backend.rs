@@ -162,7 +162,7 @@ pub trait Backend {
     fn observe(&self, node: NodeId) -> Option<Observed>;
 
     /// Whether the control of a node, or what is in a NativeHost, has the focus, as
-    /// [`observe`](Self::observe) says it. The core asks this for many nodes at once, so a
+    /// [`observe`](Self::observe) says it: a ScrollView only if it has it itself. The core asks this for many nodes at once, so a
     /// backend whose `observe` does more should answer it by itself.
     fn has_focus(&self, node: NodeId) -> bool {
         self.observe(node).is_some_and(|observed| observed.focused)

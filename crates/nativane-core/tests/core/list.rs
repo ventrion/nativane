@@ -5,7 +5,9 @@ use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::rc::Rc;
 
-use nativane_core::{Application, NodeId, Op, RowSource, SignalId, UsageError, WidgetKind};
+use nativane_core::{
+    Application, EventKind, NodeId, Op, RowSource, SignalId, UsageError, WidgetKind,
+};
 
 use crate::recording::Harness;
 
@@ -311,6 +313,49 @@ fn what_was_taken_out_of_a_row_stays_without_it() {
     settle(&harness);
     assert_eq!(app.children(column).unwrap(), [list, labels[0]]);
     assert_eq!(harness.platform.len(), 4 + 4);
+}
+
+/// A ScrollView in which nothing takes the focus can be reached with the keyboard.
+#[test]
+fn a_row_whose_scroll_view_has_the_focus_stays() {
+    let harness = Harness::new();
+    let (list, _) = tall(&harness, false, WidgetKind::ScrollView);
+    let row = harness.app.children(list).unwrap()[0];
+    let view = harness.app.children(row).unwrap()[1];
+    harness.platform.focus.set(Some(view));
+    look_at(&harness, list, 5_000..5_040);
+    settle(&harness);
+    assert!(harness.is_alive(view));
+    // Without the focus the row goes as others do.
+    harness.platform.focus.set(None);
+    look_at(&harness, list, 6_000..6_040);
+    settle(&harness);
+    assert!(!harness.is_alive(view));
+}
+
+/// Back before all of the old row is destroyed, its record has a new one, and what the
+/// user still does with the old one is dropped.
+#[test]
+fn a_record_that_comes_back_has_a_new_row_while_the_old_one_waits() {
+    let harness = Harness::new();
+    let (list, _) = tall(&harness, false, WidgetKind::TextInput);
+    let old = harness.app.children(list).unwrap();
+    // The last row is destroyed last.
+    let input = harness.app.children(old[79]).unwrap()[0];
+    let changes = harness.record(input, EventKind::Change);
+    look_at(&harness, list, 5_000..5_040);
+    harness.app.run_turn().unwrap();
+    harness.platform.take_ops();
+    assert!(harness.platform.has(input), "it waits");
+
+    look_at(&harness, list, 0..40);
+    harness.platform.edit(input, "typed");
+    settle(&harness);
+    assert!(!harness.platform.has(input));
+    assert!(changes.borrow().is_empty());
+    let new = harness.app.children(list).unwrap();
+    assert_eq!(new.len(), 80);
+    assert!(new.iter().all(|row| !old.contains(row)));
 }
 
 /// Neither `destroy` nor the end of the application leaves a control for later.

@@ -136,7 +136,19 @@ impl Backend for Tapped {
     }
 
     fn observe(&self, node: NodeId) -> Option<Observed> {
-        self.backend.observe(node)
+        let observed = self.backend.observe(node);
+        // The core asks the shorter question for what is in a row of a List.
+        let focused = observed.as_ref().is_some_and(|observed| observed.focused);
+        assert_eq!(
+            self.backend.has_focus(node),
+            focused,
+            "has_focus of {node:?}"
+        );
+        observed
+    }
+
+    fn has_focus(&self, node: NodeId) -> bool {
+        self.backend.has_focus(node)
     }
 
     fn is_current(&self, root: NodeId) -> bool {

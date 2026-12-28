@@ -424,7 +424,7 @@ impl Backend for RecordingBackend {
             frame: Rect::default(),
             window_frame: Rect::default(),
             content_size: Size::default(),
-            focused: false,
+            focused: self.0.focus.get() == Some(node),
         })
     }
 
