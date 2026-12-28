@@ -1752,6 +1752,11 @@ impl Shared {
                 if !group.is_some_and(RadioGroup::take_focus) {
                     return Err(ActionError::Failed("GTK did not give it the focus".into()));
                 }
+                // GTK tells of no change where the option had the focus already,
+                // as after the window has come up, maybe out of view.
+                if let Some(window) = widget.root().and_downcast::<gtk4::Window>() {
+                    self.show_focus(&window);
+                }
             }
             Action::Focus
                 if button.is_some()
