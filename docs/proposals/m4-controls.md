@@ -123,6 +123,8 @@ All have the groups `common`, `control` and `item`, and no children.
 - **`minimum`, not `min`:** `windows.h` defines `min` as a macro, and `slider.min(0)` would not compile in C++.
 - **A value outside the limits** is no error, because `minimum` and `maximum` are set one after the other. The control shows the nearest one that is allowed.
 - **`change` comes for each move** while the user drags. There is no event for the end of it. A vertical slider is left out.
+- **The wheel** scrolls the view around a Slider and never moves it, which `GtkScale` and the trackbar would do. That holds for every control, see section 2 of the architecture document.
+- **Windows:** the trackbar has whole positions, so the backend answers UI Automation itself, with the number, the limits and the steps. In dark mode and in a contrast theme it draws the channel, and the thumb where that is dim, as the switch of a Toggle has them; Windows asks for each part.
 
 **ProgressBar**
 
