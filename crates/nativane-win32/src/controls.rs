@@ -287,6 +287,14 @@ pub(crate) struct Common<'a> {
     pub dpi: u32,
 }
 
+/// Gives a control the dark look or the normal one, as the theme has it.
+pub(crate) fn dress(handle: HWND, kind: WidgetKind, theme: &Theme) {
+    match kind {
+        WidgetKind::ProgressBar => sys::color_progress(handle, theme.colors.progress()),
+        _ => sys::add_styles(handle, kind == WidgetKind::TextInput, theme.is_dark),
+    }
+}
+
 /// Makes a control. It is not shown yet, and has no size.
 pub(crate) fn create(
     kind: WidgetKind,
@@ -304,7 +312,7 @@ pub(crate) fn create(
         ))
     })?;
     if common.theme.is_dark {
-        sys::add_styles(handle, kind == WidgetKind::TextInput, true);
+        dress(handle, kind, common.theme);
     }
     rescale(kind, handle, common.font, common.dpi);
     if kind == WidgetKind::Label && !look.is_enabled {

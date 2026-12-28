@@ -109,6 +109,8 @@ impl Shared {
             // What a text control tells the window that it was made in. An input
             // method also ends its work as its control leaves a window.
             Message::Notified(control, what) if self.notified(control, what) => {}
+            // A trackbar tells where it was made of each move, too.
+            Message::Scrolled(control) if self.scrolled(control) => {}
             Message::Colors(context, control) => return self.colors(context, control),
             // A button also asks the window that it was made in.
             Message::DrawCheck(control, context, area, state) => {

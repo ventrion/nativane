@@ -295,3 +295,44 @@ fn both_are_160_wide_and_in_the_middle_of_a_higher_frame() {
     assert_eq!(height(narrow), scale);
     assert_eq!(height(thin), height(bar));
 }
+
+#[test]
+fn a_slider_and_a_progress_bar_can_be_seen_light_and_dark() {
+    for is_dark in [false, true] {
+        let ui = if is_dark { Ui::dark() } else { Ui::new() };
+        let slider = ui.node(WidgetKind::Slider, &[]);
+        ui.set(slider, PropertyId::Number, 50.0);
+        let bar = ui.node(WidgetKind::ProgressBar, &[]);
+        ui.set(bar, PropertyId::Number, 50.0);
+        ui.window(&[slider, bar]);
+        ui.settle();
+        move_the_pointer_away();
+
+        // The thumb stands out against what is at the corner, which is the window.
+        let picture = ui.picture(slider);
+        let (height, width) = (picture.len(), picture[0].len());
+        let behind = picture[0][0];
+        let apart = |one: [u8; 3], other: [u8; 3]| {
+            let pairs = one.iter().zip(other);
+            pairs.map(|(one, other)| one.abs_diff(other)).max().unwrap()
+        };
+        let row = &picture[height / 2];
+        let thumb = &row[width / 2 - 3..=width / 2 + 3];
+        assert!(
+            thumb.iter().any(|pixel| apart(*pixel, behind) > 40),
+            "dark {is_dark}: {thumb:?} on {behind:?}"
+        );
+
+        let picture = ui.picture(bar);
+        let (height, width) = (picture.len(), picture[0].len());
+        let row = &picture[height / 2];
+        let (filled, empty) = (row[width / 4], row[width * 3 / 4]);
+        assert!(
+            apart(filled, empty) > 40,
+            "dark {is_dark}: {filled:?}, {empty:?}"
+        );
+        // What is not filled is as dark as the window.
+        let is_dark_too = empty.iter().all(|channel| *channel < 100);
+        assert_eq!(is_dark_too, is_dark, "{empty:?}");
+    }
+}

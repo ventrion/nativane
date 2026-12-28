@@ -251,6 +251,12 @@ pub(crate) struct Colors {
 }
 
 impl Colors {
+    /// Those of a progress bar where its look has no good ones: of what is filled
+    /// and of what is not.
+    pub fn progress(&self) -> Option<(COLORREF, COLORREF)> {
+        self.is_dark.then_some((self.accent, self.field))
+    }
+
     /// Those of the dialogs of Windows, or dark ones, as Windows has none to ask
     /// for.
     pub fn new(is_dark: bool) -> Colors {

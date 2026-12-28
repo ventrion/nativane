@@ -623,8 +623,9 @@ impl Shared {
         let is_dark = is_dark();
         if is_dark != theme.is_dark || Colors::new(is_dark) != theme.colors {
             self.theme.replace(Rc::new(Theme::new(is_dark)));
+            let theme = self.theme();
             for (kind, control) in self.controls() {
-                sys::add_styles(control.handle, kind == WidgetKind::TextInput, is_dark);
+                controls::dress(control.handle, kind, &theme);
             }
             for (_, window) in self.windows() {
                 sys::darken(window, is_dark);

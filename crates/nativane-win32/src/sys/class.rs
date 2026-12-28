@@ -15,7 +15,7 @@ use windows::Win32::System::LibraryLoader::{
 use windows::Win32::System::SystemServices::{SS_LEFT, SS_LEFTNOWORDWRAP, SS_NOPREFIX};
 use windows::Win32::UI::Controls::{
     CDDS_PREPAINT, CDRF_SKIPDEFAULT, NM_CUSTOMDRAW, NMCUSTOMDRAW, NMHDR, PROGRESS_CLASSW, TBS_BOTH,
-    TBS_FIXEDLENGTH, TBS_HORZ, TBS_NOTICKS, TBS_TRANSPARENTBKGND, TRACKBAR_CLASSW,
+    TBS_FIXEDLENGTH, TBS_HORZ, TBS_NOTICKS, TRACKBAR_CLASSW,
 };
 use windows::Win32::UI::Input::Ime::CS_INSERTCHAR;
 use windows::Win32::UI::Input::KeyboardAndMouse::{IsWindowEnabled, VK_RETURN};
@@ -586,8 +586,9 @@ impl Sort {
             // With ticks on both sides the thumb is in the middle, and there
             // are none.
             Sort::Slider => {
-                let style =
-                    TBS_HORZ | TBS_NOTICKS | TBS_BOTH | TBS_FIXEDLENGTH | TBS_TRANSPARENTBKGND;
+                // Its background is that which it asks the window for, as a label
+                // does: with `TBS_TRANSPARENTBKGND` a picture of it is empty.
+                let style = TBS_HORZ | TBS_NOTICKS | TBS_BOTH | TBS_FIXEDLENGTH;
                 (TRACKBAR_CLASSW, style | wm::WS_TABSTOP.0, none)
             }
             Sort::ProgressBar => (PROGRESS_CLASSW, 0, none),

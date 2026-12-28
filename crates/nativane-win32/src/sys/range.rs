@@ -2,17 +2,19 @@
 //! of the Common Controls.
 
 use nativane_core::SliderMove;
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::Controls::{
     ICC_BAR_CLASSES, ICC_PROGRESS_CLASS, INITCOMMONCONTROLSEX, InitCommonControlsEx,
-    PBM_SETMARQUEE, PBM_SETPOS, PBM_SETRANGE32, PBS_MARQUEE, TBM_SETLINESIZE, TBM_SETPAGESIZE,
-    TBM_SETPOS, TBM_SETRANGEMAX, TBM_SETRANGEMIN, TBM_SETTHUMBLENGTH,
+    PBM_SETBARCOLOR, PBM_SETBKCOLOR, PBM_SETMARQUEE, PBM_SETPOS, PBM_SETRANGE32, PBS_MARQUEE,
+    SetWindowTheme, TBM_SETLINESIZE, TBM_SETPAGESIZE, TBM_SETPOS, TBM_SETRANGEMAX, TBM_SETRANGEMIN,
+    TBM_SETTHUMBLENGTH,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, VK_CONTROL, VK_DOWN, VK_END, VK_HOME, VK_LEFT, VK_NEXT, VK_PRIOR, VK_RIGHT, VK_UP,
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging as wm;
+use windows::core::{PCWSTR, w};
 
 use super::class::{Message, tell};
 use super::restyle;
@@ -55,6 +57,19 @@ pub(crate) fn position(slider: HWND) -> u32 {
 
 pub(crate) fn set_position(slider: HWND, position: u32) {
     send(slider, TBM_SETPOS, 1, position as isize);
+}
+
+/// Gives a progress bar these colours, of what is filled and of what is not, or
+/// without them those of its look. The dark look of Windows for it is one for a
+/// light window, and the plain one takes colours.
+pub(crate) fn color_progress(bar: HWND, colors: Option<(COLORREF, COLORREF)>) {
+    let plain = colors.map(|_| w!("")).unwrap_or(PCWSTR::null());
+    // SAFETY: the names are static, or there is none.
+    let _ = unsafe { SetWindowTheme(bar, plain, plain) };
+    if let Some((filled, empty)) = colors {
+        send(bar, PBM_SETBARCOLOR, 0, filled.0 as isize);
+        send(bar, PBM_SETBKCOLOR, 0, empty.0 as isize);
+    }
 }
 
 /// The length of the thumb in physical pixels, which the trackbar does not give
