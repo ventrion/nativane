@@ -656,6 +656,8 @@ fn an_owner_that_gets_the_keyboard_for_a_moment_remembers_its_focus() {
     let scene = Scene::new(Ui::new());
     let ui = &scene.ui;
     handled(ui.app.focus(scene.input));
+    ui.settle();
+    assert!(ui.is_focused(scene.input));
     let dialog = scene.dialog("in front", &[scene.button("ok", false)]);
     ui.settle();
     bring_to_front(ui, dialog);
