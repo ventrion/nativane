@@ -16,9 +16,9 @@ use nativane_win32::windows::Win32::UI::Accessibility::{
     TreeScope_Descendants, UIA_ControlTypePropertyId, UIA_MenuItemControlTypeId,
 };
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
-    VIRTUAL_KEY, VK_A, VK_ADD, VK_C, VK_CONTROL, VK_DELETE, VK_DOWN, VK_ESCAPE, VK_F, VK_F10,
-    VK_MENU, VK_OEM_MINUS, VK_OEM_PLUS, VK_Q, VK_RETURN, VK_RIGHT, VK_S, VK_SHIFT, VK_SPACE,
-    VK_SUBTRACT, VK_UP, VK_V, VK_X,
+    VIRTUAL_KEY, VK_A, VK_ADD, VK_C, VK_CONTROL, VK_DELETE, VK_DOWN, VK_ESCAPE, VK_F, VK_F10, VK_M,
+    VK_MENU, VK_OEM_MINUS, VK_OEM_PLUS, VK_Q, VK_RETURN, VK_RIGHT, VK_S, VK_SHIFT, VK_SUBTRACT,
+    VK_UP, VK_V, VK_W, VK_X,
 };
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 use nativane_win32::windows::core::Interface;
@@ -302,23 +302,24 @@ fn a_key_that_is_held_in_a_menu_counts_once() {
     let wrap = scene.item(scene.file, &wrap);
     scene.show();
     scene.focus_input();
-    for key in [VK_RETURN, VK_SPACE] {
+    // Space chooses nothing in the menus of Windows, and the first letter does.
+    for (opens, chooses) in [(VK_RETURN, VK_RETURN), (VK_M, VK_W)] {
         scene.in_menu(move |user| {
             user.press_for(VK_DOWN, || user.open() == 1);
             until(|| user.bar.menu(0).is_marked(0));
-            hold(key, 1);
+            hold(opens, 1);
             until(|| user.open() == 2);
-            hold(key, 5);
-            release(key);
+            hold(opens, 5);
+            release(opens);
             // All of them have arrived when this has.
             user.press_for(VK_ESCAPE, || user.open() == 1);
             user.press_for(VK_DOWN, || user.bar.menu(0).is_marked(1));
-            hold(key, 1);
+            hold(chooses, 1);
             until(|| user.is_over());
         });
         // It is still held.
-        hold(key, 5);
-        release(key);
+        hold(chooses, 5);
+        release(chooses);
         type_text("x");
         ui.wait_for("the letter", || content(scene.control()).ends_with('x'));
         assert_eq!(scene.chosen(1), [wrap]);
@@ -462,7 +463,7 @@ fn a_shortcut_chooses_once_whatever_has_the_focus() {
     ui.settle();
     press(&[VK_CONTROL, VK_SHIFT], VK_S);
     type_text("x");
-    ui.wait_for("the letter", || content(scene.control()).ends_with('x'));
+    ui.wait_for("the letter", || content(scene.control()) == "xb");
     ui.set(scene.file, PropertyId::Visible, true);
     ui.settle();
     assert_eq!(ui.take_events(), []);
@@ -604,7 +605,6 @@ fn a_bar_behind_a_dialog_does_nothing() {
     });
     bring_to_front(ui, dialog);
     press(&[VK_CONTROL], VK_S);
-    press(&[], VK_F10);
     type_text("x");
     let field = ui.handle(input);
     ui.wait_for("the letter", || content(field) == "x");

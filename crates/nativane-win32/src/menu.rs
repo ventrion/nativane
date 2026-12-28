@@ -11,9 +11,13 @@ use nativane_core::{
     ActionError, BackendError, EnumValue, Key, MenuRole, NodeId, Op, Shortcut, Value, WidgetKind,
 };
 use windows::Win32::Foundation::HWND;
+use windows::Win32::Graphics::Gdi::HDC;
 
 use crate::backend::{Node, Shared, Signal};
-use crate::sys::{self, Composition, Entry, EntryKind, MenuHandle, Popup, Press, Taken};
+use crate::sys::{
+    self, Area, Composition, Entry, EntryKind, EntryState, FontKey, MenuHandle, Popup, Press,
+    Taken, Theme,
+};
 
 /// An entry as a menu has it, and what a screen reader is told of it.
 #[derive(Clone, PartialEq)]
@@ -49,10 +53,13 @@ impl Bar {
 }
 
 impl MenuEntry {
-    pub fn new(kind: WidgetKind) -> Result<MenuEntry, BackendError> {
+    pub fn new(kind: WidgetKind, theme: &Theme) -> Result<MenuEntry, BackendError> {
         let popup = (kind == WidgetKind::Menu).then(Popup::new).transpose();
         let popup = popup
             .map_err(|error| BackendError::new(format!("Windows cannot make a menu: {error}")))?;
+        if let Some(popup) = &popup {
+            sys::color_menu(popup.handle(), theme);
+        }
         Ok(MenuEntry {
             id: None,
             shortcut: None,
@@ -216,7 +223,11 @@ impl Shared {
                 self.refit(parent, || sys::remove_bar(window, bar));
             }
             found => self.refit(parent, || {
-                let new = || Some((sys::add_bar(window)?, Vec::new()));
+                let new = || {
+                    let bar = sys::add_bar(window)?;
+                    sys::color_menu(bar, &self.theme());
+                    Some((bar, Vec::new()))
+                };
                 let Some((handle, has)) = found.or_else(new) else {
                     return;
                 };
@@ -233,6 +244,11 @@ impl Shared {
 
     /// What a Menu, or the bar of a Window, is to show.
     fn lines(&self, parent: NodeId) -> Vec<Line> {
+        let drawn_with = {
+            let nodes = self.nodes.borrow();
+            let dpi = self.surroundings(&nodes, parent).dpi;
+            self.theme().is_dark.then(|| sys::font_key(dpi))
+        };
         let mut edits = Vec::new();
         let mut lines: Vec<Line> = {
             let mut nodes = self.nodes.borrow_mut();
@@ -254,7 +270,7 @@ impl Shared {
                     if is_edit(own.role) {
                         edits.push((node, own.role));
                     }
-                    Some(line(node, id, entry))
+                    Some(line_of(node, id, entry, drawn_with))
                 })
                 .collect()
         };
@@ -316,6 +332,75 @@ impl Shared {
             if names(has, place) != (label.clone(), description.clone()) {
                 self.names.set_entry(menu, place, &label, &description);
             }
+        }
+    }
+
+    /// Has all menus look as they are to look now.
+    pub fn renew_menus(&self) {
+        let theme = self.theme();
+        let menus: Vec<(NodeId, MenuHandle)> = {
+            let nodes = self.nodes.borrow();
+            let menu = |entry: &Node| {
+                let popup = entry.entry.popup.as_ref().map(Popup::handle);
+                popup.or_else(|| Some(entry.window.as_ref()?.bar.as_ref()?.handle))
+            };
+            let menus = nodes.iter();
+            menus
+                .filter_map(|(node, entry)| Some((*node, menu(entry)?)))
+                .collect()
+        };
+        for (node, menu) in menus {
+            sys::color_menu(menu, &theme);
+            self.write_menu(node);
+        }
+    }
+
+    /// The entry with this number, whether it is in the bar, and the scale of the window.
+    fn entry(&self, window: NodeId, id: u32) -> Option<(Entry, bool, u32)> {
+        let item = self.item_ids.borrow().nodes.get(&id).copied()?;
+        let nodes = self.nodes.borrow();
+        let bar = nodes.get(&window)?.window.as_ref()?;
+        let parent = nodes.get(&item)?.parent?;
+        let is_in_bar = parent == window;
+        let lines = match &bar.bar {
+            Some(bar) if is_in_bar => &bar.lines,
+            _ => &nodes.get(&parent)?.entry.lines,
+        };
+        let line = lines.iter().find(|line| line.node == item);
+        // Windows may ask before the entry is noted.
+        let entry = match line {
+            Some(line) => line.entry.clone(),
+            None => line_of(item, id, nodes.get(&item)?, None).entry,
+        };
+        Some((entry, is_in_bar, bar.dpi))
+    }
+
+    pub fn entry_size(&self, window: NodeId, id: u32) -> Option<(i32, i32)> {
+        let (entry, is_in_bar, dpi) = self.entry(window, id)?;
+        let font = &self.fonts(dpi).font;
+        Some(sys::entry_size(&entry, is_in_bar, font, dpi))
+    }
+
+    pub fn draw_entry(
+        &self,
+        window: NodeId,
+        id: u32,
+        context: HDC,
+        area: Area,
+        state: EntryState,
+    ) -> Option<()> {
+        let (entry, is_in_bar, dpi) = self.entry(window, id)?;
+        let (font, theme) = (self.fonts(dpi), self.theme());
+        let font = (&font.font, dpi);
+        sys::draw_entry(context, area, &entry, is_in_bar, state, font, &theme);
+        Some(())
+    }
+
+    /// Windows has drawn the frame of a window, with a light line below a dark bar.
+    pub fn frame_drawn(&self, window: NodeId, handle: HWND) {
+        let theme = self.theme();
+        if theme.is_dark && self.has_bar(window) {
+            sys::draw_below_bar(handle, &theme);
         }
     }
 
@@ -509,7 +594,7 @@ impl Shared {
     }
 }
 
-fn line(node: NodeId, id: u32, entry: &Node) -> Line {
+fn line_of(node: NodeId, id: u32, entry: &Node, drawn_with: Option<FontKey>) -> Line {
     let own = &entry.entry;
     let kind = match (entry.kind, &own.popup) {
         (WidgetKind::Menu, Some(popup)) => EntryKind::Menu(popup.handle()),
@@ -539,6 +624,7 @@ fn line(node: NodeId, id: u32, entry: &Node) -> Line {
             text,
             is_enabled: entry.is_enabled() || kind == EntryKind::Separator,
             // The mark has no effect together with a role.
+            drawn_with,
             is_checked: is_item && own.role == MenuRole::None && entry.is_checked(),
         },
         label,

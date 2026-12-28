@@ -720,7 +720,7 @@ A Window takes any number of Menus besides its one child. Every node of the grou
 - **`checked` is set by the application.** There is no `change`: `click` is enough, and the state goes one way.
 - **In a Table,** a right click selects the row first, so the handler finds it in the selection.
 - **GNOME** puts the general entries [into a menu at the end of the title bar](https://developer.gnome.org/hig/patterns/controls/menus.html). Their page about menus does not mention a menu bar (question 2).
-- **Dark mode on Windows:** I found nothing in the documentation about a dark menu bar. It may stay light, or be drawn by us.
+- **Dark mode on Windows:** the documentation has nothing about a dark menu bar, so the backend draws the entries there, with the documented way for that. In the light look and in contrast themes Windows draws them.
 - Menus are behind the new capability `menus`, which the web lacks (question 3).
 
 ## 7. Clipboard and notifications

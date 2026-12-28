@@ -202,6 +202,16 @@ impl Shared {
                 }
             }
             Message::MenuOpens(menu) => self.menu_opens(menu),
+            Message::MeasureEntry(id, asked) => {
+                let (width, height) = self.entry_size(node, id)?;
+                (asked.itemWidth, asked.itemHeight) = (width as u32, height as u32);
+                return Some(1);
+            }
+            Message::DrawEntry(id, context, area, state) => {
+                self.draw_entry(node, id, context, area, state)?;
+                return Some(1);
+            }
+            Message::FrameDrawn => self.frame_drawn(node, handle),
             Message::KeyInMenu(key) => return Some(self.key_in_menu(node, handle, key).into()),
             Message::Scrolled(control) => {
                 if !self.scrolled(control) {
@@ -714,6 +724,7 @@ impl Shared {
             self.settle_views();
             self.settle_tables();
         });
+        self.renew_menus();
     }
 
     // --------------------------------------------------- the drawing -----

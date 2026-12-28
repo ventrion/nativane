@@ -14,10 +14,10 @@ use windows::Win32::System::LibraryLoader::{
 };
 use windows::Win32::System::SystemServices::{SS_LEFT, SS_LEFTNOWORDWRAP, SS_NOPREFIX};
 use windows::Win32::UI::Controls::{
-    CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW, CDRF_SKIPDEFAULT, LVS_OWNERDATA,
-    LVS_REPORT, LVS_SHOWSELALWAYS, LVS_SINGLESEL, NM_CUSTOMDRAW, NMCUSTOMDRAW, NMHDR,
-    PROGRESS_CLASSW, TBCD_CHANNEL, TBCD_THUMB, TBS_BOTH, TBS_FIXEDLENGTH, TBS_HORZ, TBS_NOTICKS,
-    TRACKBAR_CLASSW, WC_LISTVIEWW,
+    CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW, CDRF_SKIPDEFAULT, DRAWITEMSTRUCT,
+    LVS_OWNERDATA, LVS_REPORT, LVS_SHOWSELALWAYS, LVS_SINGLESEL, MEASUREITEMSTRUCT, NM_CUSTOMDRAW,
+    NMCUSTOMDRAW, NMHDR, ODT_MENU, PROGRESS_CLASSW, TBCD_CHANNEL, TBCD_THUMB, TBS_BOTH,
+    TBS_FIXEDLENGTH, TBS_HORZ, TBS_NOTICKS, TRACKBAR_CLASSW, WC_LISTVIEWW,
 };
 use windows::Win32::UI::Input::Ime::CS_INSERTCHAR;
 use windows::Win32::UI::Input::KeyboardAndMouse::{IsWindowEnabled, VK_RETURN, VK_SPACE};
@@ -29,8 +29,8 @@ use windows::core::{Error, PCWSTR, Result, w};
 
 use super::table::{self, HeaderPart, Notice};
 use super::{
-    Area, CheckState, MenuHandle, Styles, Taken, Way, edit, is_themed, menu, range, select, view,
-    wide,
+    Area, CheckState, EntryState, MenuHandle, Styles, Taken, Way, edit, is_themed, menu, range,
+    select, view, wide,
 };
 
 /// Those of a Message: as a Dialog, but its size is not the user's.
@@ -112,6 +112,12 @@ pub(crate) enum Message<'a> {
     Command(u32),
     /// A menu is about to open.
     MenuOpens(MenuHandle),
+    /// How large this entry of a menu is.
+    MeasureEntry(u32, &'a mut MEASUREITEMSTRUCT),
+    /// This entry of a menu is to be drawn, here.
+    DrawEntry(u32, HDC, Area, EntryState),
+    /// Windows has drawn the frame of the window, and its menu bar.
+    FrameDrawn,
     /// The loop of Windows for the menus of the window begins, or it is over.
     MenuLoop(bool),
     /// A key has gone down in this loop. 1 keeps it from the menu.
@@ -526,6 +532,12 @@ pub(super) unsafe extern "system" fn procedure(
     if let Some(Message::MenuLoop(is_open)) = message_read {
         menu::watch_menu(is_open.then_some(window));
     }
+    if matches!(message, wm::WM_NCPAINT | wm::WM_NCACTIVATE) {
+        // SAFETY: with what this function was called with.
+        let answer = unsafe { wm::DefWindowProcW(window, message, wparam, lparam) };
+        tell(window, Message::FrameDrawn);
+        return answer;
+    }
     match message_read.and_then(|message| tell(window, message)) {
         Some(answer) => LRESULT(answer),
         // SAFETY: with what this function was called with.
@@ -590,6 +602,18 @@ unsafe fn read<'a>(message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Messa
             // Not the menu of its icon.
             wm::WM_INITMENUPOPUP if lparam.0 as u32 >> 16 == 0 => {
                 Message::MenuOpens(wm::HMENU(wparam.0 as *mut _))
+            }
+            wm::WM_MEASUREITEM => {
+                let asked = (lparam.0 as *mut MEASUREITEMSTRUCT).as_mut()?;
+                if asked.CtlType != ODT_MENU {
+                    return None;
+                }
+                Message::MeasureEntry(asked.itemID, asked)
+            }
+            wm::WM_DRAWITEM => {
+                let asked = (lparam.0 as *const DRAWITEMSTRUCT).as_ref()?;
+                let (id, context, area, state) = menu::entry_to_draw(asked)?;
+                Message::DrawEntry(id, context, area, state)
             }
             wm::WM_ENTERMENULOOP => Message::MenuLoop(true),
             wm::WM_EXITMENULOOP => Message::MenuLoop(false),

@@ -40,6 +40,8 @@ nativane_win32::run(|app| {
 | TableColumn | none: its heading is an item in the header of the list view |
 | ScrollView | a window with the scroll bar of Windows, and what it scrolls in it |
 | Separator | `STATIC`, drawn here with the edge that Windows etches, or one dim line where it is dark |
+| Menu | a menu of Windows, `HMENU`: the first ones are in the bar of the window |
+| MenuItem | an entry in it; a Separator in a Menu is one too |
 | NativeHost | a window around the one given to [`attach`]; empty it has the size zero |
 
 The controls have the current look, version 6 of the Common Controls, without a
@@ -63,6 +65,15 @@ them. One in which nothing takes the focus takes it itself. The backend asks the
 control with the focus whether it wants Enter or Escape, as the dialogs of Windows
 do, and presses the primary Button or closes the Dialog itself. It disables the
 windows behind a Dialog, and enables the next one before the Dialog goes.
+
+Menus are as Windows has them: a bar without room breaks into lines, a Separator shows
+wherever it is, and a menu that is open changes at once, but closes when the menu of an
+entry in it goes away. The names of keys are those of the keyboard, such as "Strg". The
+role `quit` is "Exit", with Ctrl+Q. The documentation of Windows has nothing about dark
+menus, so where applications are dark the backend draws the entries. An item has its
+shortcut before a control in a NativeHost gets the key, but for those that the control
+keeps, as nobody can ask it. What an editing role can do there is only known of
+controls that answer the messages of a text field; for others it is enabled.
 
 Windows strings cannot hold the character U+0000; it is shown as U+FFFD.
 

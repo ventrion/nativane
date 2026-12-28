@@ -3,11 +3,18 @@
 use std::cell::Cell;
 
 use nativane_core::{Key, MenuRole, Shortcut};
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    ExcludeClipRect, GetWindowDC, HBRUSH, HDC, MapWindowPoints, ReleaseDC,
+};
 use windows::Win32::System::DataExchange::IsClipboardFormatAvailable;
 use windows::Win32::System::Ole::CF_UNICODETEXT;
 use windows::Win32::System::Threading::GetCurrentThreadId;
-use windows::Win32::UI::Controls::{EM_CANUNDO, EM_GETSEL, EM_SETSEL};
+use windows::Win32::System::WindowsProgramming::MulDiv;
+use windows::Win32::UI::Controls::{
+    DRAWITEMSTRUCT, EM_CANUNDO, EM_GETSEL, EM_SETSEL, ODS_DISABLED, ODS_FLAGS, ODS_GRAYED,
+    ODS_HOTLIGHT, ODS_INACTIVE, ODS_SELECTED, ODT_MENU,
+};
 use windows::Win32::UI::HiDpi::AdjustWindowRectExForDpi;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyNameTextW, GetKeyState, GetKeyboardLayout, MAPVK_VK_TO_VSC, MapVirtualKeyW, ToUnicodeEx,
@@ -19,7 +26,12 @@ use windows::Win32::UI::WindowsAndMessaging as wm;
 use windows::core::PWSTR;
 
 use super::class::{Class, Message, tell};
-use super::{Taken, contains, is_maximized, is_minimized, place_on_screen, wide};
+use super::looks::Theme;
+use super::switch::draw_separator;
+use super::text::{Font, FontKey, draw_line, line_height, text_size};
+use super::{
+    Area, Taken, client_size, contains, is_maximized, is_minimized, place_on_screen, wide,
+};
 
 /// A menu by its handle, which may be that of one that is gone: Windows refuses it.
 pub(crate) type Handle = wm::HMENU;
@@ -62,6 +74,8 @@ pub(crate) struct Entry {
     pub text: String,
     pub is_enabled: bool,
     pub is_checked: bool,
+    /// The font if the backend draws it. Windows asks for its size only once.
+    pub drawn_with: Option<FontKey>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -100,6 +114,9 @@ impl Entry {
         } else {
             info.fMask |= wm::MIIM_STRING;
             info.dwTypeData = PWSTR(text.as_mut_ptr());
+        }
+        if self.drawn_with.is_some() {
+            info.fType |= wm::MFT_OWNERDRAW;
         }
         work(&info)
     }
@@ -233,6 +250,171 @@ pub(crate) fn close_menu_in(window: HWND) {
         if is_open && contains(window, info.hwndMenuOwner) {
             let _ = wm::EndMenu();
         }
+    }
+}
+
+// ------------------------------------------------------------- drawing -----
+
+/// Gives a menu the background of a theme where that is dark, or that of Windows. It has
+/// to be given another one before the theme goes.
+pub(crate) fn color_menu(menu: Handle, theme: &Theme) {
+    let info = wm::MENUINFO {
+        cbSize: size_of::<wm::MENUINFO>() as u32,
+        fMask: wm::MIM_BACKGROUND,
+        hbrBack: if theme.is_dark {
+            theme.brush()
+        } else {
+            HBRUSH::default()
+        },
+        ..Default::default()
+    };
+    // SAFETY: the description says how large it is.
+    let _ = unsafe { wm::SetMenuInfo(menu, &info) };
+}
+
+/// How an entry looks that is to be drawn.
+#[derive(Clone, Copy)]
+pub(crate) struct EntryState {
+    /// The pointer or the keys are on it.
+    is_marked: bool,
+    is_disabled: bool,
+}
+
+/// An entry that Windows asks for, by its number.
+pub(super) fn entry_to_draw(asked: &DRAWITEMSTRUCT) -> Option<(u32, HDC, Area, EntryState)> {
+    if asked.CtlType != ODT_MENU {
+        return None;
+    }
+    let is = |state: ODS_FLAGS| asked.itemState.0 & state.0 != 0;
+    let state = EntryState {
+        is_marked: is(ODS_SELECTED) || is(ODS_HOTLIGHT),
+        is_disabled: is(ODS_GRAYED) || is(ODS_DISABLED) || is(ODS_INACTIVE),
+    };
+    Some((asked.itemID, asked.hDC, asked.rcItem.into(), state))
+}
+
+/// The lengths in an entry of a menu, in logical pixels: before its text, where the mark
+/// is, behind it, where the arrow is, and between it and its keys.
+const BEFORE: i32 = 32;
+const BEHIND: i32 = 28;
+const BETWEEN: i32 = 24;
+
+fn pixels(length: i32, dpi: u32) -> i32 {
+    // SAFETY: takes numbers.
+    unsafe { MulDiv(length, dpi as i32, 96) }
+}
+
+/// The text of an entry and its keys.
+fn parts(entry: &Entry) -> (&str, &str) {
+    entry.text.split_once('\t').unwrap_or((&entry.text, ""))
+}
+
+/// The size of an entry that the backend draws. In the bar, Windows adds a margin.
+pub(crate) fn entry_size(entry: &Entry, is_in_bar: bool, font: &Font, dpi: u32) -> (i32, i32) {
+    let length = |length| pixels(length, dpi);
+    let (text, keys) = parts(entry);
+    let (width, height) = text_size(font, text, None);
+    let height = height.max(line_height(font));
+    if is_in_bar {
+        return (width, height + length(4));
+    }
+    if entry.kind == EntryKind::Separator {
+        return (0, length(9));
+    }
+    let keys = match text_size(font, keys, None).0 {
+        0 => 0,
+        width => width + length(BETWEEN),
+    };
+    let around = length(BEFORE) + length(BEHIND);
+    (width + keys + around, height + length(8))
+}
+
+/// Draws an entry where it is dark, for which the documentation of Windows has nothing.
+pub(crate) fn draw_entry(
+    context: HDC,
+    area: Area,
+    entry: &Entry,
+    is_in_bar: bool,
+    state: EntryState,
+    (font, dpi): (&Font, u32),
+    theme: &Theme,
+) {
+    let length = |length| pixels(length, dpi);
+    let place = RECT {
+        left: area.x,
+        top: area.y,
+        right: area.x + area.width,
+        bottom: area.y + area.height,
+    };
+    if entry.kind == EntryKind::Separator {
+        theme.erase(context, area);
+        draw_separator(context, area, false, theme);
+        return;
+    }
+    let is_marked = state.is_marked && !state.is_disabled;
+    let behind = if is_marked {
+        theme.colors.selected_row()
+    } else {
+        theme.colors.background()
+    };
+    theme.fill(context, place, behind);
+    theme.color(context);
+    if state.is_disabled {
+        theme.color_disabled(context);
+    }
+    let (text, keys) = parts(entry);
+    if is_in_bar {
+        let width = text_size(font, text, None).0;
+        let x = area.x + (area.width - width).max(0) / 2;
+        draw_line(context, font, text, Area { x, width, ..area });
+        return;
+    }
+    let from = |x: i32, to: i32| Area {
+        x: area.x + x,
+        width: to - x,
+        ..area
+    };
+    let end = area.width - length(BEHIND);
+    draw_line(context, font, text, from(length(BEFORE), end));
+    let keys_width = text_size(font, keys, None).0;
+    draw_line(context, font, keys, from(end - keys_width, end));
+    // Signs of the font itself, in the colour of the text.
+    let sign = |sign: &str, middle: i32| {
+        let width = text_size(font, sign, None).0;
+        let start = middle - width / 2;
+        draw_line(context, font, sign, from(start, start + width));
+    };
+    if entry.is_checked {
+        sign("\u{2713}", length(BEFORE) / 2);
+    }
+    if let EntryKind::Menu(_) = entry.kind {
+        sign("\u{203a}", area.width - length(BEHIND) / 2);
+        // Else Windows draws its own arrow over it, which is black.
+        // SAFETY: Windows refuses a context that is none.
+        unsafe {
+            ExcludeClipRect(context, place.left, place.top, place.right, place.bottom);
+        }
+    }
+}
+
+/// Draws over the light line that Windows leaves between a bar and the content.
+pub(crate) fn draw_below_bar(window: HWND, theme: &Theme) {
+    let frame = place_on_screen(window);
+    let mut corner = [POINT::default()];
+    // SAFETY: the slice is there for the call to write into. The context is that of the
+    // window with its frame, and is given back.
+    unsafe {
+        MapWindowPoints(Some(window), None, &mut corner);
+        let (x, y) = (corner[0].x - frame.x, corner[0].y - frame.y);
+        let context = GetWindowDC(Some(window));
+        let line = RECT {
+            left: x,
+            top: y - 1,
+            right: x + client_size(window).0,
+            bottom: y,
+        };
+        theme.fill(context, line, theme.colors.background());
+        ReleaseDC(Some(window), context);
     }
 }
 

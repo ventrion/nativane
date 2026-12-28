@@ -824,7 +824,9 @@ impl Shared {
         let is_dark = is_dark();
         let has_new_look = is_dark != theme.is_dark || Colors::new(is_dark) != theme.colors;
         if has_new_look {
-            self.theme.replace(Rc::new(Theme::new(is_dark)));
+            // The menus have its brush.
+            let _old = self.theme.replace(Rc::new(Theme::new(is_dark)));
+            self.renew_menus();
             let theme = self.theme();
             for (kind, control) in self.controls() {
                 controls::dress(control.handle, kind, &theme);
@@ -843,6 +845,7 @@ impl Shared {
                 self.fonts(control.dpi).font.give_to(control.handle);
             }
             self.renew_messages();
+            self.renew_menus();
             self.settle_all();
         }
         let bars = sys::bar_sizes(96);
@@ -1015,7 +1018,7 @@ impl Shared {
             scroll: Scroll::default(),
             table: Table::default(),
             column: Column::default(),
-            entry: MenuEntry::new(kind)?,
+            entry: MenuEntry::new(kind, &self.theme())?,
             control: None,
             window,
             question: question.transpose()?,

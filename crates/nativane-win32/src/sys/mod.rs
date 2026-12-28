@@ -61,9 +61,10 @@ pub(crate) use looks::{
     Colors, Styles, Theme, add_styles, be_aware_of_the_scale, darken, high_contrast, wants_dark,
 };
 pub(crate) use menu::{
-    Entry, EntryKind, Handle as MenuHandle, Popup, Press, add_bar, bar_height, can_edit,
-    change_entry, clear_bar, close_menu_in, command, draw_bar, edit, grow_when_restored,
-    insert_entry, remove_bar, remove_entry, shown_keys,
+    Entry, EntryKind, EntryState, Handle as MenuHandle, Popup, Press, add_bar, bar_height,
+    can_edit, change_entry, clear_bar, close_menu_in, color_menu, command, draw_bar,
+    draw_below_bar, draw_entry, edit, entry_size, grow_when_restored, insert_entry, remove_bar,
+    remove_entry, shown_keys,
 };
 pub(crate) use names::Names;
 pub(crate) use picture::{Pixels, copy, print, print_minimized};

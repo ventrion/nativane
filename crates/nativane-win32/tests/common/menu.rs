@@ -2,6 +2,7 @@
 
 use nativane_core::{EnumValue, EventKind, MenuRole, NodeId, PropertyId, Value, WidgetKind};
 use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
+use nativane_win32::windows::Win32::Graphics::Gdi::{GetDC, GetPixel, ReleaseDC};
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_F10};
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 use nativane_win32::windows::core::{BOOL, PWSTR};
@@ -125,6 +126,23 @@ impl Scene {
         });
         user.join().unwrap();
         self.ui.settle();
+    }
+}
+
+/// The pixels of a part of the screen, as rows of red, green and blue.
+pub fn screen(area: RECT) -> Vec<Vec<[u8; 3]>> {
+    // SAFETY: the context is that of the screen, and is given back.
+    unsafe {
+        let context = GetDC(None);
+        let pixel = |x, y| {
+            let [red, green, blue, _] = GetPixel(context, x, y).0.to_le_bytes();
+            [red, green, blue]
+        };
+        let rows = (area.top..area.bottom)
+            .map(|y| (area.left..area.right).map(|x| pixel(x, y)).collect())
+            .collect();
+        ReleaseDC(None, context);
+        rows
     }
 }
 
