@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::mem;
 use std::rc::Rc;
 
-use nativane_core::{InputEvent, InputSink, NodeId, Scale, SliderMove, Value};
+use nativane_core::{Answer, InputEvent, InputSink, NodeId, Scale, SliderMove, Value};
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
@@ -26,6 +26,7 @@ pub(crate) struct Input {
 #[derive(Clone)]
 enum Held {
     Click(NodeId),
+    Answer(NodeId, Answer),
     Submit(NodeId),
     /// Enter in a window, with no control that takes the key.
     Enter(NodeId),
@@ -116,6 +117,7 @@ impl Input {
     fn push(&self, held: Held) {
         self.sink.push(match held {
             Held::Click(node) => InputEvent::Click { node },
+            Held::Answer(node, answer) => InputEvent::Answer { node, answer },
             Held::Submit(node) => InputEvent::Submit { node },
             Held::Enter(node) => InputEvent::Enter { node },
             Held::Close(node) => InputEvent::CloseRequested { node },
@@ -191,8 +193,22 @@ impl Input {
     }
 
     pub fn button(self: &Rc<Self>, node: NodeId, button: &EventTarget) -> Vec<Listener> {
+        self.pressed(Held::Click(node), button)
+    }
+
+    /// A button of a Message.
+    pub fn answer(
+        self: &Rc<Self>,
+        node: NodeId,
+        answer: Answer,
+        button: &EventTarget,
+    ) -> Vec<Listener> {
+        self.pressed(Held::Answer(node, answer), button)
+    }
+
+    fn pressed(self: &Rc<Self>, held: Held, button: &EventTarget) -> Vec<Listener> {
         let input = Rc::clone(self);
-        let click = Listener::new(button, "click", move |_| input.report(Held::Click(node)));
+        let click = Listener::new(button, "click", move |_| input.report(held.clone()));
         // A key that is held down does not press it again, nor the button that
         // the focus has gone to meanwhile. The browser would click with each
         // repeat of Enter, and when Space comes up after a repeat.
@@ -357,11 +373,12 @@ fn keeps_enter(event: &Event) -> bool {
     is_button || is_in_slot
 }
 
-/// Whether this is the element of a Window or Dialog.
+/// Whether this is the element of a Window, a Dialog or a Message.
 fn is_root(above: &JsValue) -> bool {
     above.dyn_ref::<Element>().is_some_and(|element| {
         let classes = element.class_name();
-        classes == "nv-window" || classes == "nv-dialog"
+        let own = ["nv-window", "nv-dialog", "nv-dialog nv-message"];
+        own.contains(&classes.as_str())
     })
 }
 

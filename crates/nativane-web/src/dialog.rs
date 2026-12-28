@@ -9,7 +9,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use nativane_core::{NodeId, PropertyId, WidgetKind};
+use nativane_core::{Answer, NodeId, PropertyId, WidgetKind};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 use web_sys::{
@@ -286,6 +286,18 @@ impl Page {
                 waiting.extend(node.children.iter().rev());
                 (node.kind, node.control.clone())
             };
+            if kind == WidgetKind::Message {
+                // Enter there does the same as anywhere else in it.
+                let nodes = self.nodes.borrow();
+                let message = nodes.get(&id).and_then(|node| node.message.as_ref());
+                let button = message.and_then(|message| message.button(Answer::Confirm));
+                let button = button.cloned();
+                drop(nodes);
+                if let Some(button) = button {
+                    let _ = button.focus();
+                }
+                return;
+            }
             if kind == WidgetKind::NativeHost && self.hosts.give_focus(id).is_ok() {
                 return;
             }

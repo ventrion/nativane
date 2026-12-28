@@ -20,6 +20,7 @@ use web_sys::{
 use crate::dialog::{self, Dialogs, HostObserver};
 use crate::host::Hosts;
 use crate::input::{Input, Listener, Range};
+use crate::message::{self, Message};
 use crate::style::Place;
 use crate::{schedule, style};
 
@@ -120,6 +121,8 @@ pub(crate) struct Node {
     pub(crate) control: HtmlElement,
     /// The title in a Dialog.
     heading: Option<HtmlElement>,
+    /// What else is in a Message.
+    pub(crate) message: Option<Message>,
     /// The text next to the `input` of a Checkbox or a Toggle.
     text: Option<HtmlElement>,
     description: Option<Element>,
@@ -298,7 +301,11 @@ fn relative_to(own: Rect, other: Rect) -> Rect {
     }
 }
 
-fn set_attribute(element: &Element, name: &str, value: &str) -> Result<(), BackendError> {
+pub(crate) fn set_attribute(
+    element: &Element,
+    name: &str,
+    value: &str,
+) -> Result<(), BackendError> {
     if value.is_empty() {
         element.remove_attribute(name).map_err(failed)
     } else {
@@ -387,6 +394,7 @@ impl Page {
         let mut content = None;
         let mut range = None;
         let mut heading = None;
+        let mut message = None;
         let (element, control, class, listeners) = match kind {
             WidgetKind::Window => {
                 let element = create_element(document, "div")?;
@@ -404,6 +412,22 @@ impl Page {
                 content = Some(child);
                 let element: HtmlElement = dialog.into();
                 (element.clone(), element, "nv-dialog", listeners)
+            }
+            WidgetKind::Message => {
+                let (dialog, title, _) = dialog::parts(document, id)?;
+                let mut listeners = self.input.keys(id, true, &dialog);
+                let modal = &self.dialogs.modal;
+                listeners.extend(dialog::listeners(&self.input, id, &dialog, modal));
+                let element: HtmlElement = dialog.into();
+                element.set_text_content(None);
+                let (parts, own) = message::fill(document, &self.input, id, &element, &title)?;
+                listeners.extend(own);
+                parts.set_button(PropertyId::Reject, "");
+                parts.set_button(PropertyId::Cancel, "");
+                parts.set_button(PropertyId::Confirm, "OK");
+                heading = Some(title);
+                message = Some(parts);
+                (element.clone(), element, "nv-dialog nv-message", listeners)
             }
             WidgetKind::Column | WidgetKind::Row => {
                 let element = create_element(document, "div")?;
@@ -538,6 +562,7 @@ impl Page {
             range,
             text,
             heading,
+            message,
             description: None,
             parent: None,
             children: Vec::new(),
@@ -715,6 +740,11 @@ impl Page {
                     show_choice(node);
                 }
             }
+            PropertyId::Confirm | PropertyId::Reject | PropertyId::Cancel => {
+                if let Some(message) = &node.message {
+                    message.set_button(property, node.string(property));
+                }
+            }
             PropertyId::Placeholder => {
                 set_attribute(&node.control, "placeholder", node.string(property))?;
             }
@@ -780,9 +810,9 @@ impl Page {
             if let Some(description) = node.description.take() {
                 description.remove();
             }
-            node.control
-                .remove_attribute("aria-describedby")
-                .map_err(failed)?;
+            // A Message is described by its text as it is shown.
+            let own = node.message.as_ref().map(|message| message.text.id());
+            set_attribute(&node.control, "aria-describedby", &own.unwrap_or_default())?;
         } else {
             let description = match &node.description {
                 Some(description) => description.clone(),
@@ -1176,6 +1206,9 @@ fn insets(node: &Node) -> Insets {
 }
 
 fn restyle(nodes: &HashMap<NodeId, Node>, node: &Node) {
+    if node.kind == WidgetKind::Message {
+        return;
+    }
     // The size of a Dialog is that of the box of its child.
     if node.kind == WidgetKind::Dialog {
         let css = style::dialog_style(&node.properties);
@@ -1354,6 +1387,11 @@ fn set_text(node: &Node) {
             }
             node.control.set_text_content(Some(&shown));
         }
+        WidgetKind::Message => {
+            if let Some(message) = &node.message {
+                message.set_text(text);
+            }
+        }
         _ => {
             if let Some(span) = &node.text {
                 span.set_text_content(Some(&shown));
@@ -1525,6 +1563,20 @@ impl Backend for WebBackend {
         let refused = |error: JsValue| ActionError::Failed(failed(error).to_string());
         let input = control.dyn_ref::<HtmlInputElement>();
         match (action, kind, input) {
+            (&Action::Answer(answer), WidgetKind::Message, _) => {
+                let button = {
+                    let nodes = page.nodes.borrow();
+                    let message = nodes.get(&node).and_then(|node| node.message.as_ref());
+                    message.and_then(|message| message.button(answer).cloned())
+                };
+                match button.filter(is_shown) {
+                    Some(button) => button.click(),
+                    None => {
+                        let reason = format!("the button {} is not shown", answer.name());
+                        return Err(ActionError::Failed(reason));
+                    }
+                }
+            }
             (Action::Click, WidgetKind::Button, _)
             | (Action::Click | Action::Toggle, WidgetKind::Checkbox | WidgetKind::Toggle, _) => {
                 control.click()

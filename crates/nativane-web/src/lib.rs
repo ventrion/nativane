@@ -100,6 +100,7 @@ mod backend;
 mod dialog;
 mod host;
 mod input;
+mod message;
 mod schedule;
 mod style;
 

@@ -10,8 +10,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use nativane_core::{
-    Action, Align, AlignSelf, Application, EnumValue, EventKind, Insets, Justify, Length, NodeId,
-    PropertyId, ScrollAxis, Value, ValueType, WidgetKind,
+    Action, Align, AlignSelf, Answer, Application, EnumValue, EventKind, Insets, Justify, Length,
+    NodeId, PropertyId, ScrollAxis, Value, ValueType, WidgetKind,
 };
 use nativane_web::Mounted;
 use wasm_bindgen::prelude::*;
@@ -207,6 +207,14 @@ impl Fixture {
                 Some(number) => Value::F64(number),
                 None => value.as_string().unwrap_or_default().into(),
             }),
+            "answer" => {
+                let name = value.as_string().unwrap_or_default();
+                let answer = Answer::ALL.into_iter().find(|a| a.name() == name);
+                let Some(answer) = answer else {
+                    return "no such answer".to_owned();
+                };
+                Action::Answer(answer)
+            }
             "submit" => Action::Submit,
             "focus" => Action::Focus,
             "scroll_to" => Action::ScrollTo,
