@@ -90,51 +90,101 @@ test('a choice is kept when the options change before it is handled', async ({ p
   expect(await log(page)).toEqual([]);
 });
 
-test('a choice with the pointer or the keyboard is a change', async ({ page }) => {
+// The list of this browser cannot be clicked into without a screen, so the
+// pointer is not tried.
+test('a choice with the keyboard is a change', async ({ page }) => {
   await start(page, '');
-  await paper(page).selectOption('A4');
-  expect(await log(page)).toEqual(['change paper A4']);
-  await paper(page).selectOption('A4');
   // The arrow keys choose in a closed select of this browser.
   await paper(page).press('ArrowDown');
-  expect(await shown(page)).toEqual([1, 'Letter']);
+  expect(await shown(page)).toEqual([0, 'A4']);
+  expect(await log(page)).toEqual(['change paper A4']);
+  await paper(page).press('ArrowDown');
   expect(await log(page)).toEqual(['change paper Letter']);
+  // There is no option after the last one.
+  await paper(page).press('ArrowDown');
+  expect(await log(page)).toEqual([]);
   expect((await observe(page, 'paper')).focused).toBe(true);
   await set(page, 'column', 'enabled', false);
   await expect(paper(page)).toBeDisabled();
 });
 
-// Chromium takes the option that the arrow keys have reached also when its
-// list is left without a choice.
-test('an open list changes nothing until an option is taken', async ({ page }) => {
-  await start(page);
-  const open = async () => {
-    await paper(page).press('Space');
-    await expect.poll(() => paper(page).evaluate((select) => select.matches(':open'))).toBe(true);
-    await page.keyboard.press('ArrowDown');
+// Opens the list and moves to the option after the one that is chosen.
+async function openAndPass(page) {
+  await paper(page).press('Space');
+  await expect.poll(() => isOpen(page)).toBe(true);
+  await page.keyboard.press('ArrowDown');
+}
+
+const isOpen = (page) => paper(page).evaluate((select) => select.matches(':open'));
+
+// Every `change` of the control is a choice. This browser also takes the option
+// passed last when its list is left without one, as on every page.
+test('the browser decides what is a choice', async ({ page }) => {
+  await start(page, 'A4');
+  const leave = {
+    Enter: () => page.keyboard.press('Enter'),
+    Escape: () => page.keyboard.press('Escape'),
+    'a click elsewhere': () => page.mouse.click(600, 400),
+    'a click on the select': () => paper(page).click(),
   };
-  const closed = () =>
-    expect.poll(() => paper(page).evaluate((select) => select.matches(':open'))).toBe(false);
-  await set(page, 'paper', 'value', 'A4');
-  await open();
+  for (const [how, left] of Object.entries(leave)) {
+    await set(page, 'paper', 'value', 'A4');
+    await openAndPass(page);
+    expect(await log(page), how).toEqual([]);
+    await left();
+    await expect.poll(() => isOpen(page), how).toBe(false);
+    expect(await log(page), how).toEqual(['change paper Letter']);
+    expect(await shown(page), how).toEqual([1, 'Letter']);
+  }
+});
+
+test('what the application does while the list is open', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(String(error)));
+  // New options: the list stays and shows them, with nothing chosen.
+  await start(page, 'A4');
+  await openAndPass(page);
+  await set(page, 'paper', 'options', ['Letter', 'Legal']);
+  expect(await isOpen(page)).toBe(true);
+  expect(await shown(page)).toEqual([-1, '']);
   expect(await log(page)).toEqual([]);
-  await page.keyboard.press('Escape');
-  await closed();
-  expect(await shown(page)).toEqual([0, 'A4']);
-  expect(await log(page)).toEqual([]);
-  await open();
-  await page.mouse.click(600, 400);
-  await closed();
-  expect(await shown(page)).toEqual([0, 'A4']);
-  expect(await log(page)).toEqual([]);
-  await open();
   await page.keyboard.press('Enter');
-  await closed();
-  expect(await shown(page)).toEqual([1, 'Letter']);
-  expect(await log(page)).toEqual(['change paper Letter']);
-  // With the list closed again, a key chooses at once.
-  await paper(page).press('ArrowUp');
-  expect(await log(page)).toEqual(['change paper A4']);
+  await expect.poll(() => isOpen(page)).toBe(false);
+  const [, taken] = await shown(page);
+  expect(['Letter', 'Legal']).toContain(taken);
+  expect(await log(page)).toEqual([`change paper ${taken}`]);
+
+  // A hidden one closes its list without a choice.
+  for (const name of ['paper', 'column']) {
+    await start(page, 'A4');
+    await openAndPass(page);
+    await set(page, name, 'visible', false);
+    // With the next picture that the browser draws.
+    await expect.poll(() => page.locator('select:open').count(), name).toBe(0);
+    await set(page, name, 'visible', true);
+    expect(await shown(page), name).toEqual([0, 'A4']);
+    expect(await log(page), name).toEqual([]);
+  }
+
+  // A disabled one closes it too, and this browser takes the option passed.
+  for (const name of ['paper', 'column']) {
+    await start(page, 'A4');
+    await openAndPass(page);
+    await set(page, name, 'enabled', false);
+    await expect.poll(() => isOpen(page), name).toBe(false);
+    expect(await shown(page), name).toEqual([1, 'Letter']);
+    expect(await log(page), name).toEqual(['change paper Letter']);
+  }
+
+  for (const name of ['paper', 'column']) {
+    await start(page, 'A4');
+    await openAndPass(page);
+    await call(page, 'destroy', `@${name}`);
+    await expect(paper(page), name).toHaveCount(0);
+    expect(await log(page), name).toEqual([]);
+    expect(await page.evaluate(() => listenersOfNativane()), name).toBe(0);
+  }
+  expect(errors).toEqual([]);
 });
 
 test('the wheel over a select scrolls the view around it', async ({ page }) => {

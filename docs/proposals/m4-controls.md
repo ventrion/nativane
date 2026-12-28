@@ -194,7 +194,7 @@ ui.RadioGroup().AccessibleLabel("Sides").Options("One", "Both").BindValue(sides)
 - Two equal options, or an empty one, are an error of `options`. `""` means that nothing is chosen.
 - If the options change, the value stays. If none has it, the control is empty.
 - An option is one line, like `value`: the core removes line breaks, and then looks for equal and empty ones.
-- `change` comes when the user has chosen, not for each option that the arrow keys pass while the list is open. The wheel changes nothing ([ADR 0020](../adr/0020-lists-of-texts.md)).
+- `change` comes when the user has chosen, not for each option that the arrow keys pass while the list is open. On the web the browser decides what is a choice, and Chromium on Linux and Windows takes the option passed last also when the list is left without one. The wheel changes nothing ([ADR 0020](../adr/0020-lists-of-texts.md)).
 
 **Options are data, not child nodes.** `.child(ui.option().text("A4"))` for each would be longer, and a list from a signal would need a loop that adds and destroys nodes. What is lost is a control between two options, such as a field after "Other". A form then puts the field below the group.
 

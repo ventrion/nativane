@@ -17,7 +17,7 @@ use web_sys::{
 };
 
 use crate::host::Hosts;
-use crate::input::{self, Input, Listener};
+use crate::input::{Input, Listener};
 use crate::style::Place;
 use crate::{schedule, style};
 
@@ -1094,8 +1094,21 @@ fn set_options(document: &Document, node: &Node) -> Result<(), BackendError> {
 /// Chooses the option that a Select holds as its value, or none.
 fn show_choice(node: &Node) {
     if let Some(select) = node.control.dyn_ref::<HtmlSelectElement>() {
-        input::show(select, &node.choice.borrow());
+        select.set_selected_index(index_of(select, &node.choice.borrow()));
     }
+}
+
+/// The position of an option, or -1, which is that of none.
+fn index_of(select: &HtmlSelectElement, text: &str) -> i32 {
+    let options = select.options();
+    let found = (0..options.length()).find(|&index| {
+        let option = options.item(index);
+        let option = option.and_then(|option| option.dyn_into::<HtmlOptionElement>().ok());
+        option.is_some_and(|option| option.value() == text)
+    });
+    found
+        .and_then(|index| i32::try_from(index).ok())
+        .unwrap_or(-1)
 }
 
 /// Chooses an option as the user does, with the events of a browser. Nothing
@@ -1104,7 +1117,7 @@ fn choose(control: &HtmlElement, text: &str) -> Result<(), JsValue> {
     let Some(select) = control.dyn_ref::<HtmlSelectElement>() else {
         return Ok(());
     };
-    let index = input::index_of(select, text);
+    let index = index_of(select, text);
     if index < 0 || index == select.selected_index() {
         return Ok(());
     }
