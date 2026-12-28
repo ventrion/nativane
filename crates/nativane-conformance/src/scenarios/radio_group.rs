@@ -30,11 +30,20 @@ fn build(ui: Ui) {
     };
     let window = ui.window().id("main");
     let ask = ui.button().id("ask").text("ask").on_click(move || {
-        let empty = ui.radio_group().id("nothing_to_go_to").accessible_label("A");
+        let empty = ui
+            .radio_group()
+            .id("nothing_to_go_to")
+            .accessible_label("A");
         let choice = ui.radio_group().id("choice").accessible_label("B");
         let ok = ui.button().id("ok").text("OK").primary(true);
-        let column = ui.column().child(empty).child(choice.options(["Yes", "No"]));
-        ui.dialog().title("Ask").child(column.child(ok)).open(window);
+        let column = ui
+            .column()
+            .child(empty)
+            .child(choice.options(["Yes", "No"]));
+        ui.dialog()
+            .title("Ask")
+            .child(column.child(ok))
+            .open(window);
     });
     window.child(
         ui.column()
@@ -103,7 +112,9 @@ fn check(ui: &mut Driver) {
     ui.set_value("sides", "Both", &[]);
 
     // Three options are higher than one, as they lie below each other.
-    ui.expect_layout(|at| at.at_least("two options", at.height("sides"), 1.8 * at.height("narrow")));
+    ui.expect_layout(|at| {
+        at.at_least("two options", at.height("sides"), 1.8 * at.height("narrow"))
+    });
 
     // The focus stays with other options.
     ui.focus("sides", &[]);
@@ -125,7 +136,11 @@ fn check(ui: &mut Driver) {
     // As wide as the longest option, chosen or not, and as high as all.
     ui.expect_layout(|at| {
         at.at_least("a long option", at.width("sides"), 200.0);
-        at.at_least("three options", at.height("sides"), 2.5 * at.height("narrow"));
+        at.at_least(
+            "three options",
+            at.height("sides"),
+            2.5 * at.height("narrow"),
+        );
     });
 
     // Back to none, also from what was chosen.

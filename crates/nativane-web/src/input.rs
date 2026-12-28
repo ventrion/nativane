@@ -351,7 +351,10 @@ impl Input {
                 radio::set_tab_stop(&left, None);
             }
         });
-        [change, focus_in, focus_out].into_iter().flatten().collect()
+        [change, focus_in, focus_out]
+            .into_iter()
+            .flatten()
+            .collect()
     }
 
     /// Shows `value`, one that is allowed, and reports it if the Slider

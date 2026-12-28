@@ -43,7 +43,10 @@ fn a_group_without_options_takes_no_focus() {
     let ui = Ui::new();
     let (_, empty) = group(&ui, &[]);
     let refused = focus(&ui, empty);
-    assert!(matches!(refused, Err(ActionError::Failed(_))), "{refused:?}");
+    assert!(
+        matches!(refused, Err(ActionError::Failed(_))),
+        "{refused:?}"
+    );
     assert!(!is_focused(&ui, empty));
 
     ui.set(empty, PropertyId::Options, list(&["One", "Both"]));

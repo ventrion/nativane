@@ -261,7 +261,10 @@ pub(crate) fn create_element(document: &Document, tag: &str) -> Result<HtmlEleme
         .map_err(|_| BackendError::new(format!("\"{tag}\" is no HTML element")))
 }
 
-pub(crate) fn create_input(document: &Document, kind: &str) -> Result<HtmlInputElement, BackendError> {
+pub(crate) fn create_input(
+    document: &Document,
+    kind: &str,
+) -> Result<HtmlInputElement, BackendError> {
     let input: HtmlInputElement = create_element(document, "input")?.unchecked_into();
     input.set_type(kind);
     // The browser must not fill in what an earlier visit of the page held.
@@ -1481,7 +1484,6 @@ fn refresh_enabled(nodes: &HashMap<NodeId, Node>, id: NodeId) {
         waiting.extend(node.children.iter().map(|&child| (child, enabled)));
     }
 }
-
 
 /// The position of an option, or -1, which is that of none.
 fn index_of(select: &HtmlSelectElement, text: &str) -> i32 {

@@ -16,7 +16,9 @@ use gtk4::subclass::prelude::*;
 use gtk4::{accessible, glib};
 use nativane_core::Strings;
 
-use crate::controls::{keep_left_to_right, left_to_right, name_by_text, take_focus_from, without_nul};
+use crate::controls::{
+    keep_left_to_right, left_to_right, name_by_text, take_focus_from, without_nul,
+};
 
 mod imp {
     use std::cell::{Cell, OnceCell, RefCell};

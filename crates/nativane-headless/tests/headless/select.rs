@@ -41,7 +41,8 @@ fn only_an_option_can_be_chosen() {
         let select = select(&ui, kind, &["A4", "Letter"], "A5");
         let changes = Rc::new(RefCell::new(Vec::new()));
         let seen = Rc::clone(&changes);
-        let handler = move |event: &nativane_core::Event| seen.borrow_mut().push(event.value.clone());
+        let handler =
+            move |event: &nativane_core::Event| seen.borrow_mut().push(event.value.clone());
         ui.app
             .set_handler(select, EventKind::Change, handler)
             .unwrap();

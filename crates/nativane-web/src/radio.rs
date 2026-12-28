@@ -34,9 +34,8 @@ pub(crate) fn target(group: &HtmlElement) -> Option<HtmlInputElement> {
 /// one, and enter a group without one from behind at its last.
 pub(crate) fn set_tab_stop(group: &HtmlElement, focused: Option<&Element>) {
     let inputs = inputs(group);
-    let is_focused = |input: &HtmlInputElement| {
-        focused.is_some_and(|focused| input.is_same_node(Some(focused)))
-    };
+    let is_focused =
+        |input: &HtmlInputElement| focused.is_some_and(|focused| input.is_same_node(Some(focused)));
     let stop = inputs.iter().position(is_focused);
     let stop = stop.or_else(|| inputs.iter().position(HtmlInputElement::checked));
     for (index, input) in inputs.iter().enumerate() {

@@ -3,7 +3,9 @@
 
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
-use nativane_core::{Action, ActionError, EventKind, NodeId, PropertyId, Strings, Value, WidgetKind};
+use nativane_core::{
+    Action, ActionError, EventKind, NodeId, PropertyId, Strings, Value, WidgetKind,
+};
 
 use crate::appearance::{has, has_state, relation};
 use crate::support::{Ui, gtk_test, text, wait_until};
@@ -52,13 +54,21 @@ fn scene(options: &[&str], value: &str) -> Scene {
     // By which the user of the tests finds it.
     ui.set(window, PropertyId::Title, "Sides");
     let column = ui.add(window, WidgetKind::Column, &[]);
-    let above = ui.add(column, WidgetKind::Button, &[(PropertyId::Text, text("Above"))]);
+    let above = ui.add(
+        column,
+        WidgetKind::Button,
+        &[(PropertyId::Text, text("Above"))],
+    );
     let set = [
         (PropertyId::Options, list(options)),
         (PropertyId::Value, text(value)),
     ];
     let group = ui.add(column, WidgetKind::RadioGroup, &set);
-    let below = ui.add(column, WidgetKind::Button, &[(PropertyId::Text, text("Below"))]);
+    let below = ui.add(
+        column,
+        WidgetKind::Button,
+        &[(PropertyId::Text, text("Below"))],
+    );
     let set = [
         (PropertyId::Text, text("OK")),
         (PropertyId::Primary, true.into()),
@@ -195,7 +205,9 @@ fn a_click_chooses_once_and_what_the_application_sets_is_shown_in_silence() {
             assert_eq!(ui.take_events(), []);
         }
         // What had nothing chosen can be chosen again.
-        ui.app.perform(group, &Action::SetValue("Two".into())).unwrap();
+        ui.app
+            .perform(group, &Action::SetValue("Two".into()))
+            .unwrap();
         ui.settle();
         assert_eq!(ui.take_events(), [chosen(group, "Two")]);
     });
@@ -227,7 +239,10 @@ fn the_focus_stays_in_a_group_with_other_options() {
         let window = ui.gtk_window(scene.window);
         assert_eq!(gtk4::prelude::GtkWindowExt::focus(&window), None);
         let refused = ui.app.perform(group, &Action::Focus);
-        assert!(matches!(refused, Err(ActionError::Failed(_))), "{refused:?}");
+        assert!(
+            matches!(refused, Err(ActionError::Failed(_))),
+            "{refused:?}"
+        );
     });
 }
 
@@ -256,7 +271,9 @@ fn two_groups_know_nothing_of_each_other() {
         let first = ui.add(column, WidgetKind::RadioGroup, &set);
         let second = ui.add(column, WidgetKind::RadioGroup, &set);
         ui.settle();
-        ui.app.perform(second, &Action::SetValue("Two".into())).unwrap();
+        ui.app
+            .perform(second, &Action::SetValue("Two".into()))
+            .unwrap();
         ui.settle();
         assert_eq!(active(&ui, first), ["One"]);
         assert_eq!(active(&ui, second), ["Two"]);
@@ -277,7 +294,8 @@ fn the_group_has_the_name_and_each_option_its_text_place_and_state() {
         assert_eq!(outer.accessible_role(), gtk4::AccessibleRole::RadioGroup);
         assert!(has(&outer, Label, c"Sides"));
         assert!(has(&outer, Description, c"Of the paper"));
-        for (place, (button, option)) in (1..).zip(buttons(ui, group).iter().zip([c"One", c"Two"])) {
+        for (place, (button, option)) in (1..).zip(buttons(ui, group).iter().zip([c"One", c"Two"]))
+        {
             assert_eq!(button.accessible_role(), gtk4::AccessibleRole::Radio);
             assert!(has(button, Label, option));
             assert_eq!(relation(button.upcast_ref(), PosInSet), Some(place));
