@@ -332,7 +332,7 @@ nva_status nva_node_focus(nva_node node);
 /* Scrolls every ScrollView that a node is in, as far as needed to show the
    node, when all changes made so far are shown. In each ScrollView the last
    call before that counts. Without effect if the node is not shown by then. A
-   Window is in none and has no such function: NVA_ERROR_KIND. */
+   Window, which is never in one, is NVA_ERROR_TREE. */
 nva_status nva_node_scroll_into_view(nva_node node);
 
 /* Closes a Window: its handler for `closed` runs, and then it is destroyed with

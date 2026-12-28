@@ -210,6 +210,7 @@ ONLY_HANDLE(nva_node_detach)
 ONLY_HANDLE(nva_node_destroy)
 ONLY_HANDLE(nva_node_clear)
 ONLY_HANDLE(nva_node_focus)
+ONLY_HANDLE(nva_node_scroll_into_view)
 ONLY_HANDLE(nva_node_close)
 
 /* A child that is valid if the parent is. */
@@ -293,6 +294,7 @@ static const struct target targets[] = {
     {"nva_node_destroy", OF_NODE, KINDS, 0, call_nva_node_destroy},
     {"nva_node_clear", OF_NODE, KINDS, 0, call_nva_node_clear},
     {"nva_node_focus", OF_NODE, KINDS, 0, call_nva_node_focus},
+    {"nva_node_scroll_into_view", OF_NODE, KINDS, 0, call_nva_node_scroll_into_view},
     {"nva_node_close", OF_NODE, KIND_window, 0, call_nva_node_close},
 };
 
@@ -541,6 +543,10 @@ static void no_node_takes_what_makes_no_tree(void)
     struct scene scene = scene_new();
     CHECK(nva_app_on_error(scene.app, count_error, NULL, NULL) == NVA_OK);
     nva_node extra = nva_label_new(scene.app), window = nva_window_new(scene.app);
+    /* Those that take one child are full. The window of the scene is. */
+    for (int kind = 0; kind < KINDS; kind++)
+        if (kinds[kind].children == 1 && kind != KIND_window)
+            CHECK(nva_node_append(scene.nodes[kind], nva_label_new(scene.app)) == NVA_OK);
     char *before = state(&scene);
     for (int kind = 0; kind < KINDS; kind++) {
         /* None takes a Window or itself, and a full one takes nothing. */
@@ -554,6 +560,7 @@ static void no_node_takes_what_makes_no_tree(void)
     CHECK_REFUSED(nva_node_append(scene.nodes[KIND_row], scene.nodes[KIND_column]),
                   NVA_ERROR_TREE);
     CHECK_REFUSED(nva_node_detach(window), NVA_ERROR_TREE);
+    CHECK_REFUSED(nva_node_scroll_into_view(window), NVA_ERROR_TREE);
     CHECK_TEXT(nva_test_describe(scene.nodes[KIND_window]), before);
     free(before);
     CHECK(nva_app_destroy(scene.app) == NVA_OK);

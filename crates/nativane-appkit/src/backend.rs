@@ -16,8 +16,8 @@ use std::sync::Arc;
 
 use nativane_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, Capability, CaptureError,
-    Image, InputEvent, InputSink, LayoutMode, MeasureRequest, NodeId, Observed, Op, PropertyId,
-    Rect, Size, TurnError, Value, WidgetKind,
+    Image, InputEvent, InputSink, Insets, LayoutMode, MeasureRequest, NodeId, Observed, Op,
+    PropertyId, Rect, Size, TurnError, Value, WidgetKind,
 };
 use objc2::MainThreadMarker;
 use objc2::rc::{Retained, autoreleasepool};
@@ -35,6 +35,13 @@ use crate::window::Window;
 
 /// What [`BackendInfo::name`] is.
 pub(crate) const NAME: &str = "appkit";
+
+/// Whether this backend does not have a kind yet. The place of such a node stays
+/// empty: neither it nor what is in it is shown. The API spec has the list, and
+/// only while a milestone is built.
+pub(crate) fn is_unfinished(kind: WidgetKind) -> bool {
+    kind.unfinished().contains(&NAME)
+}
 
 thread_local! {
     /// The backends of this thread, for the menu and for NativeHosts.
@@ -78,6 +85,12 @@ pub(crate) struct Node {
     pub control: Option<Control>,
     /// Of a Window.
     pub window: Option<Window>,
+}
+
+impl Node {
+    fn shows_children(&self) -> bool {
+        self.visible && !is_unfinished(self.kind)
+    }
 }
 
 pub(crate) struct Shared {
@@ -361,7 +374,7 @@ impl Shared {
             }
             around.corner.0 += entry.frame.x;
             around.corner.1 += entry.frame.y;
-            around.is_visible &= entry.visible;
+            around.is_visible &= entry.shows_children();
             around.is_enabled &= entry.enabled;
             above = entry.parent;
         }
@@ -400,7 +413,8 @@ impl Shared {
                 None => (x + entry.frame.x, y + entry.frame.y),
             };
             let children = entry.children.iter();
-            waiting.extend(children.map(|child| (*child, corner, is_visible, is_enabled)));
+            let is_seen = is_visible && !is_unfinished(entry.kind);
+            waiting.extend(children.map(|child| (*child, corner, is_seen, is_enabled)));
             if has_control(entry.kind) {
                 all.push(Wanted {
                     node,
@@ -1173,6 +1187,10 @@ impl Backend for AppKitBackend {
                 control.measure(request, scale, &shared.rulers)
             })
         })
+    }
+
+    fn insets(&self, _: NodeId) -> Insets {
+        Insets::default()
     }
 
     fn observe(&self, node: NodeId) -> Option<Observed> {

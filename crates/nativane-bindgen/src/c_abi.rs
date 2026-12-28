@@ -705,8 +705,8 @@ fn by_hand() -> Vec<Section<'static>> {
                     vec![node()],
                     "Scrolls every ScrollView that a node is in, as far as needed to show the node, \
                      when all changes made so far are shown. In each ScrollView the last call before \
-                     that counts. Without effect if the node is not shown by then. A Window is in \
-                     none and has no such function: NVA_ERROR_KIND.",
+                     that counts. Without effect if the node is not shown by then. A Window, which \
+                     is never in one, is NVA_ERROR_TREE.",
                 ),
                 function(
                     "node_close",

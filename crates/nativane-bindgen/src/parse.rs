@@ -20,6 +20,7 @@ const RESERVED: &[&str] = &[
     "ActionError",
     "Application",
     "ApplicationGone",
+    "Around",
     "Backend",
     "BackendError",
     "BackendInfo",
@@ -61,6 +62,7 @@ const RESERVED: &[&str] = &[
     "Value",
     "ValueType",
     "Vec",
+    "View",
     "WeakApplication",
     "WidgetKind",
 ];

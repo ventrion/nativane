@@ -174,6 +174,29 @@ pub(crate) fn windows(ui: Ui) {
         );
 }
 
+/// A ScrollView with more in it than it shows, and `scroll_into_view`.
+pub(crate) fn scrolling(ui: Ui) {
+    let log = Log::new(ui);
+    let lines: Vec<_> = (0..20)
+        .map(|index| ui.label().id(format!("line{index}")).height(50))
+        .collect();
+    let (first, last) = (lines[0], lines[19]);
+    let end = button(ui, log, "end", move || {
+        last.scroll_into_view();
+    });
+    let start = button(ui, log, "start", move || {
+        first.scroll_into_view();
+    });
+    let view = ui.scroll_view().id("view").height(100);
+    view.child(ui.column().children(lines));
+    ui.window().id("main").child(
+        ui.column()
+            .children([end, start])
+            .child(view)
+            .child(log.label()),
+    );
+}
+
 /// `quit`, which ends the application although a second window is there that
 /// stays when the user asks to close it. The handler hands over work before that,
 /// as in `post`, which would end the program with a failure and must not run.

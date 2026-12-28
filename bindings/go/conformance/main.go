@@ -35,6 +35,8 @@ func run(scenario string) error {
 		return app.Run(children)
 	case "windows":
 		return app.Run(windows)
+	case "scrolling":
+		return app.Run(scrolling)
 	case "quit":
 		return app.Run(quit)
 	case "errors":
@@ -180,6 +182,29 @@ func windows(ui nativane.UI) error {
 			input,
 			log.label(),
 		))
+	return nil
+}
+
+// scrolling has a view with more in it than it shows.
+func scrolling(ui nativane.UI) error {
+	log := newEventLog(ui)
+	lines := ui.Column()
+	label := func(index int) nativane.Label {
+		line := ui.Label().ID(fmt.Sprint("line", index)).Height(50)
+		lines.Child(line)
+		return line
+	}
+	first := label(0)
+	for index := 1; index < 19; index++ {
+		label(index)
+	}
+	last := label(19)
+	ui.Window().ID("main").Child(ui.Column().Children(
+		button(ui, log, "end", func() { last.ScrollIntoView() }),
+		button(ui, log, "start", func() { first.ScrollIntoView() }),
+		ui.ScrollView().ID("view").Height(100).Child(lines),
+		log.label(),
+	))
 	return nil
 }
 

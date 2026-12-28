@@ -28,6 +28,7 @@ unsafe extern "C" fn nva_test_perform(node: u64, action: *const c_char) -> i32 {
             "toggle" => Action::Toggle,
             "submit" => Action::Submit,
             "focus" => Action::Focus,
+            "scroll_to" => Action::ScrollTo,
             "close" => Action::Close,
             text => match text.strip_prefix("type ") {
                 Some(text) => Action::SetValue(text.into()),
@@ -112,6 +113,25 @@ extern "C" fn nva_test_is_focused(node: u64) -> i32 {
     export(c"nva_test_is_focused", node, move || {
         with_node(node, |app, node| {
             Ok(app.core.observe(node)?.is_some_and(|seen| seen.focused))
+        })
+    })
+}
+
+/// Whether the user has to scroll to see anything of a node.
+#[unsafe(no_mangle)]
+extern "C" fn nva_test_is_out_of_view(node: u64) -> i32 {
+    export(c"nva_test_is_out_of_view", node, move || {
+        with_node(node, |app, node| Ok(app.core.is_out_of_view(node)?))
+    })
+}
+
+/// Whether the platform does not have the kind of a node yet.
+#[unsafe(no_mangle)]
+extern "C" fn nva_test_is_unfinished(node: u64) -> i32 {
+    export(c"nva_test_is_unfinished", node, move || {
+        with_node(node, |app, node| {
+            let backend = app.core.backend_info().name;
+            Ok(app.core.kind(node)?.unfinished().contains(&backend))
         })
     })
 }

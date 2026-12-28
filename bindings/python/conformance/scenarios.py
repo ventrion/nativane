@@ -131,6 +131,19 @@ def windows(ui: Ui) -> None:
     main.child(ui.column().children(buttons).child(input).child(log.label()))
 
 
+def scrolling(ui: Ui) -> None:
+    log = Log(ui)
+    lines = [ui.label().id(f"line{index}").height(50) for index in range(20)]
+    buttons = [
+        button(ui, log, "end", lines[-1].scroll_into_view),
+        button(ui, log, "start", lines[0].scroll_into_view),
+    ]
+    view = ui.scroll_view().id("view").height(100).child(ui.column().children(lines))
+    ui.window().id("main").child(
+        ui.column().children(buttons).child(view).child(log.label())
+    )
+
+
 def quit(ui: Ui) -> None:
     log = Log(ui)
 

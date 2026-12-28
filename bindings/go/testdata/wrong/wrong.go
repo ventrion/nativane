@@ -37,6 +37,7 @@ func mistakes(ui nativane.UI) error {
 	ui.Window().Detach()               // wrong
 	label.Focus()                      // wrong
 	label.Close()                      // wrong
+	ui.Window().ScrollIntoView()       // wrong
 
 	// Values.
 	label.Text(1)                          // wrong

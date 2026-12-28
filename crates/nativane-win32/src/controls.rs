@@ -84,6 +84,8 @@ pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
         WidgetKind::TextInput => Some(Sort::TextInput),
         WidgetKind::NativeHost => Some(Sort::Host),
         WidgetKind::Window | WidgetKind::Column | WidgetKind::Row => None,
+        // Not finished.
+        WidgetKind::ScrollView => None,
     }
 }
 

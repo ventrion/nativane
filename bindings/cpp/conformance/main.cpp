@@ -170,6 +170,24 @@ void windows(nativane::ui ui)
                 .child(log.label()));
 }
 
+/// A view with more in it than it shows.
+void scrolling(nativane::ui ui)
+{
+    event_log log(ui);
+    std::vector<nativane::label> lines;
+    for (int index = 0; index < 20; ++index)
+        lines.push_back(ui.label().id("line" + std::to_string(index)).height(50));
+    auto first = lines.front(), last = lines.back();
+    ui.window().id("main").child(
+        ui.column()
+            .children({
+                button(ui, log, "end", [=] { last.scroll_into_view(); }),
+                button(ui, log, "start", [=] { first.scroll_into_view(); }),
+            })
+            .child(ui.scroll_view().id("view").height(100).child(ui.column().children(lines)))
+            .child(log.label()));
+}
+
 /// Ends the application from inside, with a window whose handler would keep it. What
 /// is posted before that must not run.
 void quit(nativane::ui ui)
@@ -451,6 +469,8 @@ int main(int count, char** arguments)
         return app.run(children);
     if (scenario == "windows")
         return app.run(windows);
+    if (scenario == "scrolling")
+        return app.run(scrolling);
     if (scenario == "quit")
         return app.run(quit);
     if (scenario == "errors")

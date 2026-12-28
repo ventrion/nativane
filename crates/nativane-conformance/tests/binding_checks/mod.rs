@@ -55,6 +55,7 @@ pub(crate) const SCENARIOS: &[Scenario] = &[
     },
     scenario("signals", signals),
     scenario("children", children),
+    scenario("scrolling", scrolling),
     Scenario {
         needs: &[Capability::MultipleWindows],
         ..scenario("windows", windows)
@@ -162,6 +163,17 @@ fn quit(ui: &mut Driver) {
     // handler has posted before does not run, as it would end the program with a
     // failure.
     ui.click_to_end("quit");
+}
+
+fn scrolling(ui: &mut Driver) {
+    ui.expect_in_view("line0", true);
+    ui.expect_in_view("line19", false);
+    ui.click("end", &["end.click"]);
+    ui.expect_in_view("line0", false);
+    ui.expect_in_view("line19", true);
+    ui.click("start", &["start.click"]);
+    ui.expect_in_view("line0", true);
+    ui.expect_in_view("line19", false);
 }
 
 fn windows(ui: &mut Driver) {

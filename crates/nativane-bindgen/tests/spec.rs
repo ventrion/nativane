@@ -185,6 +185,7 @@ fn the_spec_holds_the_first_widget_set() {
         ),
         ("Column", &widget, "gap padding align justify", ""),
         ("Row", &widget, "gap padding align justify", ""),
+        ("ScrollView", &widget, "axis", ""),
         ("Label", &widget, "text wrap", ""),
         ("Button", &widget, "text", "click"),
         ("TextInput", &widget, "value placeholder", "change submit"),
@@ -239,6 +240,7 @@ fn the_spec_holds_the_first_widget_set() {
             ("padding", Default::Insets([0.0; 4]), Some(0.0)),
             value("align", "start"),
             value("justify", "start"),
+            value("axis", "vertical"),
             text("text"),
             yes("wrap"),
             text("value"),
@@ -364,7 +366,22 @@ fn the_properties_that_change_a_leafs_size_are_marked() {
     let spec = Spec::parse(include_str!("../../../spec/nativane.toml")).unwrap();
     let marked = spec.properties.iter().filter(|p| p.affects_size);
     let marked: Vec<_> = marked.map(|p| p.name.as_str()).collect();
-    assert_eq!(marked, ["text", "wrap"]);
+    assert_eq!(marked, ["axis", "text", "wrap"]);
+}
+
+#[test]
+fn a_kind_names_the_backends_that_do_not_have_it_yet() {
+    let with = |backend: &str| {
+        let kind = "name = \"Button\"\n";
+        SMALL.replacen(kind, &format!("{kind}unfinished = [\"{backend}\"]\n"), 1)
+    };
+    let spec = Spec::parse(&with("win32")).unwrap();
+    assert_eq!(spec.kinds[0].unfinished, ["win32"]);
+    assert!(Spec::parse(SMALL).unwrap().kinds[0].unfinished.is_empty());
+    assert_eq!(
+        Spec::parse(&with("windows")).unwrap_err().to_string(),
+        "kind \"Button\": unknown backend \"windows\""
+    );
 }
 
 #[test]
@@ -550,7 +567,7 @@ fn a_property_may_not_take_the_name_of_a_fixed_method() {
         .replace("name = \"click\"", "name = \"closed\"");
     let source = rust_binding::generate(&Spec::parse(&full).unwrap()).unwrap();
     let mut fixed = methods(&source, "Button");
-    assert_eq!(fixed.len(), 12, "{fixed:?}");
+    assert_eq!(fixed.len(), 13, "{fixed:?}");
     fixed.retain(|name| name != "gap" && name != "padding");
     let others = ["clone", "eq", "on_submit", "content", "remove_content"];
     fixed.extend(others.map(String::from));
@@ -806,7 +823,7 @@ fn the_binding_has_only_the_methods_that_fit_a_kind() {
     let item = item.replacen("groups = [\"box\"]", "groups = [\"item\"]", 1);
     assert_eq!(
         methods(&item, "Button"),
-        "gap padding on_click detach destroy node_id"
+        "gap padding on_click scroll_into_view detach destroy node_id"
     );
     assert_eq!(
         methods(NATIVANE, "Window"),
@@ -815,6 +832,6 @@ fn the_binding_has_only_the_methods_that_fit_a_kind() {
     );
     assert_eq!(
         methods(NATIVANE, "Ui"),
-        "window column row label button text_input checkbox toggle separator native_host"
+        "window column row scroll_view label button text_input checkbox toggle separator native_host"
     );
 }

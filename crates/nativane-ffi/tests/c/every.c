@@ -3,6 +3,8 @@
    payload. What there is comes from the spec, through every.h; this file only
    knows types. The last test fails for a function that nothing has called. */
 
+#include <time.h>
+
 #include "scene.h"
 
 static struct {
@@ -588,6 +590,53 @@ static void the_tree_takes_the_shape_that_is_asked_for(void)
     CHECK(USE(nva_app_destroy)(app) == NVA_OK);
 }
 
+static struct {
+    nva_app app;
+    nva_node view, first, last;
+    int is_back;
+    time_t begun;
+} scrolled;
+
+/* Runs in every turn until the last node is in view and the first is not, and then
+   the other way round. The platform may show it later than the turn does it. */
+static void look_what_is_in_view(void *user_data)
+{
+    nva_node in = scrolled.is_back ? scrolled.first : scrolled.last;
+    nva_node out = scrolled.is_back ? scrolled.last : scrolled.first;
+    CHECK(time(NULL) - scrolled.begun < 10);
+    if (nva_test_is_unfinished(scrolled.view) ||
+        (!nva_test_is_out_of_view(in) && nva_test_is_out_of_view(out))) {
+        if (scrolled.is_back++) {
+            CHECK(nva_app_quit(scrolled.app) == NVA_OK);
+            return;
+        }
+        CHECK(nva_node_scroll_into_view(scrolled.first) == NVA_OK);
+    }
+    CHECK(nva_app_post(scrolled.app, look_what_is_in_view, user_data, NULL) == NVA_OK);
+}
+
+static void a_node_is_scrolled_into_view(void)
+{
+    nva_app app = scrolled.app = test_app();
+    nva_node window = nva_window_new(app), column = nva_column_new(app);
+    scrolled.view = nva_scroll_view_new(app);
+    CHECK(nva_scroll_view_set_height(scrolled.view, 100) == NVA_OK);
+    CHECK(nva_node_append(window, scrolled.view) == NVA_OK);
+    CHECK(nva_node_append(scrolled.view, column) == NVA_OK);
+    for (int i = 0; i < 20; i++) {
+        nva_node button = nva_button_new(app);
+        CHECK(nva_button_set_height(button, 50) == NVA_OK);
+        CHECK(nva_node_append(column, button) == NVA_OK);
+        if (i == 0)
+            scrolled.first = button;
+        scrolled.last = button;
+    }
+    CHECK(USE(nva_node_scroll_into_view)(scrolled.last) == NVA_OK);
+    scrolled.begun = time(NULL);
+    CHECK(nva_app_post(app, look_what_is_in_view, NULL, NULL) == NVA_OK);
+    CHECK(nva_app_run(app) == NVA_OK);
+}
+
 static void an_error_can_be_asked_for(void)
 {
     CHECK(USE(nva_abi_version)() == NVA_ABI_VERSION);
@@ -634,6 +683,7 @@ int main(void)
     every_kind_property_and_event_works();
     every_property_follows_signals();
     the_tree_takes_the_shape_that_is_asked_for();
+    a_node_is_scrolled_into_view();
     an_error_can_be_asked_for();
     a_callback_can_fail();
     nothing_was_left_out();

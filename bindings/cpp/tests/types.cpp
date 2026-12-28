@@ -75,6 +75,9 @@ void test()
     IMPOSSIBLE(u.ui().label().close());
     POSSIBLE(u.ui().button().focus());
     IMPOSSIBLE(u.ui().label().focus());
+    POSSIBLE(u.ui().label().scroll_into_view());
+    IMPOSSIBLE(u.ui().window().scroll_into_view());
+    IMPOSSIBLE(u.ui().scroll_view().children({u.ui().label(), u.ui().button()}));
 
     // Text.
     POSSIBLE(u.ui().label().text("a"s));

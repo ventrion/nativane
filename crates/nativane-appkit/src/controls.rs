@@ -13,6 +13,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
+use crate::backend::is_unfinished;
 use crate::scale::{MAX_SIZE, Scale};
 use crate::sys::{self, HostView, Listener, TextField, ToggleView};
 use crate::text;
@@ -162,10 +163,11 @@ struct Needs {
 
 /// Whether a kind has a control, and is not only a place for others.
 pub(crate) fn has_control(kind: WidgetKind) -> bool {
-    !matches!(
-        kind,
-        WidgetKind::Window | WidgetKind::Column | WidgetKind::Row
-    )
+    !is_unfinished(kind)
+        && !matches!(
+            kind,
+            WidgetKind::Window | WidgetKind::Column | WidgetKind::Row
+        )
 }
 
 /// A size of AppKit as the core has them.

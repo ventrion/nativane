@@ -178,6 +178,19 @@ steps_core() {
     step cli-client cargo check --locked -p nativane-cli
     step cli-without-mcp cargo check --locked -p nativane-cli --no-default-features
     step generated cargo --locked xtask gen --check
+    # Only the branch of a milestone may have a kind that a platform lacks.
+    if is_for_main; then
+        step finished cargo --locked xtask finished
+    fi
+}
+
+# Whether this is `main`, or is to be merged into it.
+is_for_main() {
+    local name
+    for name in "${GITHUB_BASE_REF:-}" "${GITHUB_REF_NAME:-}" "$(git branch --show-current)"; do
+        [[ $name != main ]] || return 0
+    done
+    return 1
 }
 
 # The GTK container of this checkout. Sets the caller's $image, and $home and

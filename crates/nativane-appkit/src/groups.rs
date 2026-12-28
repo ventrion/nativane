@@ -8,7 +8,7 @@ use objc2_foundation::{NSArray, NSRect, NSString};
 
 use nativane_core::{NodeId, WidgetKind};
 
-use crate::backend::{Node, Shared};
+use crate::backend::{Node, Shared, is_unfinished};
 use crate::sys::{self, Group};
 
 fn is_group(node: &Node) -> bool {
@@ -80,7 +80,10 @@ impl Shared {
                 found.push(group.into());
             } else if let Some(native) = self.native(node) {
                 found.push(native.view().into());
-            } else {
+            } else if !self
+                .with_node(node, |entry| is_unfinished(entry.kind))
+                .unwrap_or(true)
+            {
                 waiting.extend(children(node).into_iter().rev());
             }
         }

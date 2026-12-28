@@ -17,8 +17,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use nativane_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, Capability, CaptureError,
-    Image, InputEvent, InputSink, LayoutMode, MeasureRequest, NodeId, Observed, Op, PropertyId,
-    Rect, Size, TurnError, Value, WidgetKind,
+    Image, InputEvent, InputSink, Insets, LayoutMode, MeasureRequest, NodeId, Observed, Op,
+    PropertyId, Rect, Size, TurnError, Value, WidgetKind,
 };
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -34,6 +34,13 @@ use crate::window::Window;
 
 /// By which other backends are told apart.
 pub(crate) const NAME: &str = "win32";
+
+/// Whether this backend does not have a kind yet. The place of such a node stays
+/// empty: neither it nor what is in it is shown. The API spec has the list, and
+/// only while a milestone is built.
+pub(crate) fn is_unfinished(kind: WidgetKind) -> bool {
+    kind.unfinished().contains(&NAME)
+}
 
 thread_local! {
     /// The backends of this thread, for the loop to find.
@@ -75,6 +82,12 @@ pub(crate) struct Node {
     control: Option<Control>,
     /// Of a Window.
     pub window: Option<Window>,
+}
+
+impl Node {
+    fn shows_children(&self) -> bool {
+        self.visible && !is_unfinished(self.kind)
+    }
 }
 
 pub(crate) struct Shared {
@@ -381,7 +394,7 @@ impl Shared {
             }
             around.corner.0 += entry.frame.x;
             around.corner.1 += entry.frame.y;
-            around.is_visible &= entry.visible;
+            around.is_visible &= entry.shows_children();
             around.is_enabled &= entry.enabled;
             above = entry.parent;
         }
@@ -435,7 +448,8 @@ impl Shared {
                 None => (x + entry.frame.x, y + entry.frame.y),
             };
             let children = entry.children.iter();
-            waiting.extend(children.map(|child| (*child, (left, top), is_visible, is_enabled)));
+            let is_seen = is_visible && !is_unfinished(entry.kind);
+            waiting.extend(children.map(|child| (*child, (left, top), is_seen, is_enabled)));
             let Some(sort) = controls::sort(entry.kind, entry.wraps) else {
                 continue;
             };
@@ -1300,6 +1314,10 @@ impl Backend for Win32Backend {
                 controls::measure(kind, &control, &shared.fonts(control.dpi), request)
             })
         })
+    }
+
+    fn insets(&self, _: NodeId) -> Insets {
+        Insets::default()
     }
 
     fn observe(&self, node: NodeId) -> Option<Observed> {
