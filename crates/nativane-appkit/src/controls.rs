@@ -411,7 +411,7 @@ impl Control {
     pub fn update(&mut self, new: Look) {
         let old = std::mem::replace(&mut self.look, new);
         let new = &self.look;
-        // Each time, as the user moves a Slider without the look knowing of it.
+        // Each time, as the user moves a Slider without the old look knowing of it.
         show_numbers(&self.native, new.range);
         if old == *new {
             return;

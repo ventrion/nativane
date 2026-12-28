@@ -1,13 +1,20 @@
 //! The slider of a Slider and the bar of a ProgressBar.
 
+use std::cell::{Cell, RefCell};
+use std::ffi::c_void;
+
 use nativane_appkit::objc2_app_kit::{
-    NSAccessibility, NSEventModifierFlags, NSEventType, NSProgressIndicator, NSSlider,
+    NSAccessibility, NSEvent, NSEventModifierFlags, NSEventType, NSProgressIndicator, NSSlider,
+    NSView,
 };
 use nativane_core::{Action, ActionError, EventKind, NodeId, PropertyId, Value, WidgetKind};
+use objc2::encode::{Encoding, RefEncode};
 use objc2::rc::Retained;
-use objc2_foundation::{NSNumber, NSPoint, NSString};
+use objc2::runtime::{AnyObject, Imp, Sel};
+use objc2::{ClassType, DefinedClass, MainThreadOnly, define_class, msg_send, sel};
+use objc2_foundation::{NSNumber, NSPoint, NSRect, NSSize, NSString};
 
-use crate::support::{Key, Seen, Ui, handled};
+use crate::support::{Key, Seen, Ui, handled, is_tracking, main_thread};
 
 crate::tests![
     the_keys_move_a_slider_by_steps_by_tenths_and_to_its_limits,
@@ -15,8 +22,13 @@ crate::tests![
     dragging_the_knob_reports_each_value_it_passes,
     a_value_outside_the_limits_is_shown_as_the_nearest_and_not_reported,
     set_value_takes_a_number_to_the_next_step_and_refuses_one_outside,
+    a_slider_keeps_what_the_user_chose_when_something_beside_it_changes,
+    a_drag_ends_where_the_slider_is_disabled_hidden_or_destroyed,
+    a_value_can_be_corrected_during_a_drag,
+    the_wheel_does_not_move_a_slider_but_goes_to_what_it_is_in,
     a_screen_reader_has_the_name_and_value_of_a_slider_and_moves_it,
     a_progress_bar_shows_its_part_or_that_it_goes_on,
+    a_progress_bar_moves_only_while_it_can_be_seen,
     both_are_160_wide_and_keep_the_frame_they_are_given,
 ];
 
@@ -164,6 +176,212 @@ fn set_value_takes_a_number_to_the_next_step_and_refuses_one_outside() {
     assert_eq!(ui.take_events(), []);
 }
 
+fn a_slider_keeps_what_the_user_chose_when_something_beside_it_changes() {
+    let ui = Ui::new();
+    let slider = ui.node(WidgetKind::Slider, &[(PropertyId::Number, 30.0.into())]);
+    ui.set(slider, PropertyId::Grow, 1.0);
+    let beside = ui.text(WidgetKind::Label, "On");
+    let row = ui.app.create(WidgetKind::Row).unwrap();
+    for node in [slider, beside] {
+        ui.app.append(row, node).unwrap();
+    }
+    ui.length(row, PropertyId::Width, 300.0);
+    ui.window(&[row]);
+    ui.listen(slider, EventKind::Change);
+    ui.settle();
+    let choose = |value: f64| ui.app.perform(slider, &Action::SetValue(Value::F64(value)));
+    choose(75.0).unwrap();
+    assert_eq!(ui.events(1), changes(slider, &[75.0]));
+    let width = view(&ui, slider).frame().size.width;
+    ui.set(beside, PropertyId::Text, "Many more words");
+    ui.settle();
+    assert!(view(&ui, slider).frame().size.width < width);
+    assert_eq!(view(&ui, slider).doubleValue(), 75.0);
+    for (property, value) in [
+        (PropertyId::Maximum, 200.0),
+        (PropertyId::Minimum, -50.0),
+        (PropertyId::Step, 5.0),
+    ] {
+        ui.set(slider, property, value);
+        ui.settle();
+        assert_eq!(view(&ui, slider).doubleValue(), 75.0, "{property:?}");
+    }
+    // What the application says still counts, also if it said that before.
+    ui.set(slider, PropertyId::Number, 30.0);
+    ui.settle();
+    assert_eq!(view(&ui, slider).doubleValue(), 30.0);
+    assert_eq!(ui.take_events(), []);
+}
+
+fn a_drag_ends_where_the_slider_is_disabled_hidden_or_destroyed() {
+    for how in ["disabled", "hidden", "destroyed"] {
+        let ui = Ui::new();
+        let (node, window) = slider(&ui, 200.0);
+        ui.wait_for_mouse(window);
+        let middle = ui.middle(node);
+        let at = |from_middle: f64| NSPoint::new(middle.x + from_middle, middle.y);
+        let control = view(&ui, node);
+        let value = || control.doubleValue();
+        ui.mouse(window, NSEventType::LeftMouseDown, at(-92.0));
+        ui.drag(window, at(0.0));
+        let (mut step, mut calls, mut last) = (0, 0, 0.0);
+        ui.wait_for("the end of the drag", || {
+            let is_done = !ui.app.is_turn_requested();
+            if step == 0 && is_done && (45.0..=55.0).contains(&value()) {
+                step = 1;
+                match how {
+                    "disabled" => ui.set(node, PropertyId::Enabled, false),
+                    "hidden" => ui.set(node, PropertyId::Visible, false),
+                    _ => handled(ui.app.destroy(node)),
+                }
+            } else if step == 1
+                && is_done
+                && (!control.isEnabled() || control.isHidden() || ui.appkit.view(node).is_none())
+            {
+                step = 2;
+                last = value();
+                ui.drag(window, at(70.0));
+            } else if step == 2 {
+                // The mouse is moved again and again, for as many times as the
+                // first move took and more.
+                calls += 1;
+                if calls == 30 {
+                    step = 3;
+                    ui.mouse(window, NSEventType::LeftMouseUp, at(70.0));
+                }
+            }
+            step == 3 && !is_tracking()
+        });
+        ui.settle();
+        let seen = values(&ui.take_events());
+        assert_eq!(seen.last(), Some(&last), "{how}: {seen:?}");
+        if how == "destroyed" {
+            continue;
+        }
+        assert_eq!(value(), last, "{how}");
+        assert_eq!(ui.value(node, PropertyId::Number), Value::F64(last));
+        // It works again afterwards.
+        ui.set(node, PropertyId::Enabled, true);
+        ui.set(node, PropertyId::Visible, true);
+        ui.settle();
+        assert_eq!(value(), last, "{how}");
+        let choose = Action::SetValue(Value::F64(10.0));
+        ui.app.perform(node, &choose).unwrap();
+        assert_eq!(ui.events(1), changes(node, &[10.0]));
+    }
+}
+
+fn a_value_can_be_corrected_during_a_drag() {
+    let ui = Ui::new();
+    let (node, window) = slider(&ui, 200.0);
+    let seen = std::rc::Rc::new(RefCell::new(Vec::new()));
+    let (app, own) = (ui.app.clone(), std::rc::Rc::clone(&seen));
+    let handler = move |event: &nativane_core::Event| {
+        if let Some(Value::F64(value)) = event.value {
+            own.borrow_mut().push(value);
+            handled(app.set(node, PropertyId::Number, value.min(50.0)));
+        }
+    };
+    handled(ui.app.set_handler(node, EventKind::Change, handler));
+    ui.wait_for_mouse(window);
+    let middle = ui.middle(node);
+    let at = |from_middle: f64| NSPoint::new(middle.x + from_middle, middle.y);
+    ui.mouse(window, NSEventType::LeftMouseDown, at(-92.0));
+    let mut step = 0;
+    ui.drag(window, at(40.0));
+    ui.wait_for("the end of the drag", || {
+        let is_above = seen.borrow().last().is_some_and(|value| *value > 60.0);
+        if step == 0 && is_above && !ui.app.is_turn_requested() {
+            step = 1;
+            ui.mouse(window, NSEventType::LeftMouseUp, at(40.0));
+        }
+        step == 1 && !is_tracking()
+    });
+    ui.settle();
+    ui.pass();
+    assert_eq!(view(&ui, node).doubleValue(), 50.0, "{seen:?}");
+    assert_eq!(ui.value(node, PropertyId::Number), Value::F64(50.0));
+}
+
+/// An event of the Core Graphics framework.
+#[repr(C)]
+struct CGEvent([u8; 0]);
+
+// SAFETY: the name is that which the framework has for the structure.
+unsafe impl RefEncode for CGEvent {
+    const ENCODING_REF: Encoding = Encoding::Pointer(&Encoding::Struct("__CGEvent", &[]));
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGEventCreateScrollWheelEvent2(
+        source: *const c_void,
+        unit: u32,
+        wheels: u32,
+        first: i32,
+        second: i32,
+        third: i32,
+    ) -> *mut CGEvent;
+    fn CFRelease(object: *const c_void);
+}
+
+/// The units of the events of a trackpad, which are pixels, and of a wheel.
+const UNITS: [u32; 2] = [0, 1];
+
+/// One turn of the wheel towards the user, which is sent to nobody.
+fn wheel(unit: u32) -> Retained<NSEvent> {
+    // SAFETY: makes an event, for one wheel, which is released once.
+    unsafe {
+        let made = CGEventCreateScrollWheelEvent2(std::ptr::null(), unit, 1, -3, 0, 0);
+        let event: Option<Retained<NSEvent>> =
+            msg_send![NSEvent::class(), eventWithCGEvent: made.cast_const()];
+        CFRelease(made.cast());
+        event.unwrap()
+    }
+}
+
+define_class!(
+    /// Counts the turns of the wheel that reach it, as a view that scrolls gets them.
+    /// One of macOS would not scroll while the screen is locked.
+    // SAFETY: `NSView` has no requirements for these methods, and there is no `Drop`.
+    #[unsafe(super = NSView)]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = Cell<u32>]
+    struct Around;
+
+    impl Around {
+        #[unsafe(method(scrollWheel:))]
+        fn scroll_wheel(&self, _: &NSEvent) {
+            self.ivars().set(self.ivars().get() + 1);
+        }
+    }
+);
+
+fn the_wheel_does_not_move_a_slider_but_goes_to_what_it_is_in() {
+    let ui = Ui::new();
+    let (node, window) = slider(&ui, 200.0);
+    ui.set(node, PropertyId::Number, 50.0);
+    handled(ui.app.focus(node));
+    ui.settle();
+    let control = view(&ui, node);
+    let area = NSRect::new(NSPoint::ZERO, NSSize::new(200.0, 100.0));
+    let around = Around::alloc(main_thread()).set_ivars(Cell::new(0));
+    // SAFETY: the initializer of `NSView`.
+    let around: Retained<Around> = unsafe { msg_send![super(around), initWithFrame: area] };
+    let content = ui.native(window).contentView().unwrap();
+    content.addSubview(&around);
+    around.addSubview(&control);
+    for unit in UNITS {
+        control.scrollWheel(&wheel(unit));
+    }
+    ui.wait_for("the wheel", || around.ivars().get() == 2);
+    ui.pass();
+    assert_eq!(control.doubleValue(), 50.0);
+    assert_eq!(ui.take_events(), []);
+    content.addSubview(&control);
+    around.removeFromSuperview();
+}
+
 fn a_screen_reader_has_the_name_and_value_of_a_slider_and_moves_it() {
     let ui = Ui::new();
     let (node, _) = slider(&ui, 200.0);
@@ -207,14 +425,111 @@ fn a_progress_bar_shows_its_part_or_that_it_goes_on() {
     ui.set(bar, PropertyId::Indeterminate, true);
     ui.settle();
     assert!(view.isIndeterminate());
-    for is_visible in [false, true] {
-        ui.set(bar, PropertyId::Visible, is_visible);
-        ui.settle();
-    }
     ui.set(bar, PropertyId::Indeterminate, false);
     ui.set(bar, PropertyId::Maximum, 100.0);
     ui.settle();
     assert_eq!(view.doubleValue(), 0.6);
+}
+
+/// The indicators that AppKit was told to move and not to stop since.
+struct Moving {
+    start: Imp,
+    stop: Imp,
+}
+
+thread_local! {
+    static MOVING: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
+}
+
+type Call = unsafe extern "C-unwind" fn(&AnyObject, Sel, *const AnyObject);
+
+extern "C-unwind" fn started(bar: &AnyObject, _: Sel, _: *const AnyObject) {
+    MOVING.with_borrow_mut(|all| all.push(std::ptr::from_ref(bar) as usize));
+}
+
+extern "C-unwind" fn stopped(bar: &AnyObject, _: Sel, _: *const AnyObject) {
+    MOVING.with_borrow_mut(|all| all.retain(|one| *one != std::ptr::from_ref(bar) as usize));
+}
+
+/// Puts these in the place of what starts and stops an indicator, and returns
+/// what was there.
+///
+/// # Safety
+///
+/// Both have to be functions for these methods.
+unsafe fn exchange(start: Imp, stop: Imp) -> (Imp, Imp) {
+    let method = |name| NSProgressIndicator::class().instance_method(name).unwrap();
+    // SAFETY: by the contract of this function.
+    unsafe {
+        (
+            method(sel!(startAnimation:)).set_implementation(start),
+            method(sel!(stopAnimation:)).set_implementation(stop),
+        )
+    }
+}
+
+impl Moving {
+    /// AppKit does not say whether an indicator moves, so this listens to what it
+    /// is told.
+    fn watch() -> Moving {
+        // SAFETY: both take what the methods take. A function has one size.
+        let (start, stop) = unsafe {
+            exchange(
+                std::mem::transmute::<Call, Imp>(started),
+                std::mem::transmute::<Call, Imp>(stopped),
+            )
+        };
+        Moving { start, stop }
+    }
+
+    fn has(&self, bar: &NSProgressIndicator) -> bool {
+        MOVING.with_borrow(|all| all.contains(&(std::ptr::from_ref(bar) as usize)))
+    }
+}
+
+impl Drop for Moving {
+    fn drop(&mut self) {
+        // SAFETY: what was there before.
+        unsafe { exchange(self.start, self.stop) };
+    }
+}
+
+fn a_progress_bar_moves_only_while_it_can_be_seen() {
+    let moving = Moving::watch();
+    let ui = Ui::new();
+    let [bar, other] = [(); 2].map(|()| {
+        ui.node(
+            WidgetKind::ProgressBar,
+            &[(PropertyId::Indeterminate, true.into())],
+        )
+    });
+    let (window, column) = ui.window(&[bar, other]);
+    ui.settle();
+    let view = |node| ui.view(node).downcast::<NSProgressIndicator>().unwrap();
+    let (first, second) = (view(bar), view(other));
+    let expect = |is_moving: [bool; 2], when: &str| {
+        ui.settle();
+        assert_eq!(
+            [moving.has(&first), moving.has(&second)],
+            is_moving,
+            "{when}"
+        );
+    };
+    expect([true, true], "shown");
+    for (node, both) in [(bar, false), (column, true), (window, true)] {
+        ui.set(node, PropertyId::Visible, false);
+        expect([false, !both], "hidden");
+        ui.set(node, PropertyId::Visible, true);
+        expect([true, true], "shown again");
+    }
+    ui.set(bar, PropertyId::Indeterminate, false);
+    expect([false, true], "no longer indeterminate");
+    ui.set(bar, PropertyId::Indeterminate, true);
+    expect([true, true], "indeterminate again");
+    handled(ui.app.destroy(bar));
+    expect([false, true], "destroyed");
+    drop(ui);
+    assert!(!moving.has(&second), "after the end of the application");
 }
 
 fn both_are_160_wide_and_keep_the_frame_they_are_given() {

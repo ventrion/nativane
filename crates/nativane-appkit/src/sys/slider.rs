@@ -134,7 +134,14 @@ impl SliderView {
     fn take(&self) -> bool {
         let shown = self.ivars();
         let scale = shown.scale.get();
-        let value = scale.shown(self.doubleValue() / scale.factor());
+        // AppKit goes on with a drag whatever happens to the slider meanwhile.
+        let is_operable =
+            self.isEnabled() && !self.isHiddenOrHasHiddenAncestor() && self.window().is_some();
+        let value = if is_operable {
+            scale.shown(self.doubleValue() / scale.factor())
+        } else {
+            shown.value.get()
+        };
         self.setDoubleValue(value * scale.factor());
         #[allow(clippy::float_cmp)]
         let is_new = value != shown.value.replace(value);

@@ -917,6 +917,11 @@ impl Shared {
         if is_edit && self.writing.get() == Some(node) {
             return;
         }
+        // The core does not send it back, and the next change of anything around the
+        // Slider writes its numbers anew.
+        if is_edit && let Some(Native::Slider(slider)) = self.native(node) {
+            self.with_node(node, |entry| entry.range.number = slider.value());
+        }
         // Not for what is typed itself.
         if !(is_edit && matches!(self.native(node), Some(Native::TextInput(_)))) {
             self.accept_composition(node);
@@ -970,9 +975,10 @@ impl Shared {
             Signal::Close => InputEvent::CloseRequested { node },
             // A Slider tells only of a value that it did not show.
             Signal::Change if matches!(self.native(node), Some(Native::Slider(_))) => {
-                let Some(value) = self.native(node).and_then(|native| native.value()) else {
+                let Some(number) = self.with_node(node, |entry| entry.range.number) else {
                     return;
                 };
+                let value = Value::F64(number);
                 InputEvent::Edit { node, value }
             }
             Signal::Change => {
