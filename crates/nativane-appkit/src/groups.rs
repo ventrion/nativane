@@ -4,6 +4,7 @@
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
+use objc2_app_kit::NSView;
 use objc2_foundation::{NSArray, NSRect, NSString};
 
 use nativane_core::{NodeId, WidgetKind};
@@ -29,17 +30,32 @@ impl Shared {
         Some(entry.group.get_or_insert_with(new).clone())
     }
 
-    /// The group that a node is in.
+    /// The group that a node is in. What is in a ScrollView is in that first.
     fn group_around(&self, node: NodeId) -> Option<NodeId> {
         let nodes = self.nodes.borrow();
         let parent = |node: &NodeId| nodes.get(node).and_then(|entry| entry.parent);
         let mut above = std::iter::successors(parent(&node), parent);
-        above.find(|above| nodes.get(above).is_some_and(is_group))
+        above
+            .find(|above| {
+                let entry = nodes.get(above);
+                entry.is_some_and(|entry| is_group(entry) || entry.kind == WidgetKind::ScrollView)
+            })
+            .filter(|above| nodes.get(above).is_some_and(is_group))
+    }
+
+    /// The view that a node is right in: that of a ScrollView, or of its window.
+    fn container(&self, node: NodeId) -> Option<Retained<NSView>> {
+        let view = Self::surroundings(&self.nodes.borrow(), node).view;
+        if let Some(view) = view {
+            return self.view_content(view);
+        }
+        let window = Self::top(&self.nodes.borrow(), node)?;
+        self.with_window(window, |window| window.content.clone())
     }
 
     /// Has the controls of a window say which group they are in.
     pub fn arrange_groups(&self, window: NodeId) {
-        let Some((content, views)) = self.controls_of(window) else {
+        let Some((_, views)) = self.controls_of(window) else {
             return;
         };
         let mut has_groups = false;
@@ -53,7 +69,9 @@ impl Shared {
                 Some(group) => sys::put_into_group(&view, Some(&group)),
                 // Once it has been told, AppKit does not find it itself any more.
                 None if before == Some(true) => {
-                    sys::put_into_group(&view, sys::told_around(&content).as_deref());
+                    let around = self.container(node);
+                    let around = around.and_then(|around| sys::told_around(&around));
+                    sys::put_into_group(&view, around.as_deref());
                 }
                 None => {}
             }
@@ -96,14 +114,19 @@ impl Shared {
         (has_groups == Some(true)).then(|| self.accessible_in(window))
     }
 
-    /// What a group is in: another one, or the window.
+    /// The same for a ScrollView in such a window.
+    pub fn accessible_in_view(&self, view: NodeId) -> Option<Retained<NSArray>> {
+        let window = Self::top(&self.nodes.borrow(), view)?;
+        let has_groups = self.with_window(window, |window| window.has_groups);
+        (has_groups == Some(true)).then(|| self.accessible_in(view))
+    }
+
+    /// What a group is in: another one, a ScrollView or the window.
     pub fn accessible_around(&self, node: NodeId) -> Option<Retained<AnyObject>> {
         if let Some(group) = self.group_around(node).and_then(|above| self.group(above)) {
             return Some(group.into());
         }
-        let window = Self::top(&self.nodes.borrow(), node)?;
-        let content = self.with_window(window, |window| window.content.clone())?;
-        sys::told_around(&content)
+        sys::told_around(&*self.container(node)?)
     }
 
     pub fn group_name(&self, node: NodeId) -> Option<Retained<NSString>> {

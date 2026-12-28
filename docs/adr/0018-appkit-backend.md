@@ -4,10 +4,10 @@ The contract is in sections 3, 5 and 7 of the architecture document. What is sai
 
 ## The controls of a window
 
-**All controls are subviews of the content view, as with Win32 ([ADR 0017](0017-win32-backend.md)). A Column or Row has no view.** The backend adds up the places, and gives each control whether it is visible and enabled.
+**All controls are subviews of the content view, as with Win32 ([ADR 0017](0017-win32-backend.md)). A Column or Row has no view.** Those in a ScrollView are in the view that it scrolls (below). The backend adds up the places, and gives each control whether it is visible and enabled.
 
 - **Clicks:** AppKit looks for what is under the mouse only within the bounds of a view. With a view for each container, a button that sticks out of its Row would be shown, as `overflow: visible` of section 5 wants it, and could not be clicked.
-- **Moving a node** within its window changes the order of the views in one call (`setSubviews`), which leaves alone what stays, so the control keeps the focus. Taken out of one view and put into another, it would lose it.
+- **Moving a node** within its window changes the order of the views in one call (`setSubviews`), which leaves alone what stays, so the control keeps the focus. Taken out of one view and put into another, as with a ScrollView, it loses it, and the backend gives it back.
 - **Disabling:** AppKit hides a view with the one around it, but knows no disabled views, only disabled controls. So the backend has to compute that in any case.
 - **The order of the tree** is that of the views, in which they are drawn and VoiceOver finds them, and of the key view loop, which the backend links itself. AppKit would compute one from the places on the screen.
 - **A TextInput** is a view like the others. The field editor, which has the focus in its place and is shared by all of a window, is a view inside of it while it is edited, so the backend looks for the focus from the inside out.
@@ -61,6 +61,19 @@ The contract is in sections 3, 5 and 7 of the architecture document. What is sai
 
 **A Checkbox is an `NSButton`** (`checkboxWithTitle`). It changes its mark itself, and the core undoes that if the application does not take it over. Its text breaks only at a line break. A narrower one ends with "…" in macOS 26 and is cut off in macOS 15; the inspection says `text_clipped` in both. A third state is switched off.
 
+## ScrollView
+
+**An `NSScrollView`,** with a view of the backend for what it scrolls, which counts from the top. That has the controls side by side, like the content view, and is as long as the content. It draws nothing, so its length costs nothing: a button below 16,000,000 points is drawn and can be clicked.
+
+- **The bars** lie over the content or take room, as the user has set it. That can change while the application runs, as when a mouse is connected (`NSPreferredScrollerStyleDidChangeNotification`): then the backend asks for the layout anew. A test has the process see the other setting.
+- **Springing back:** the user can pull the content beyond its ends for a moment. For the inspection, and for what scrolls to a node, the view is at that end already.
+- **The wheel:** `NSScrollView` keeps every event, so a horizontal view in a vertical one would stop it. The backend gives on what goes along the other axis, and what goes further than the end if there is a ScrollView around. A movement of the fingers stays with the view that it has begun in. A view that overrides `scrollWheel:` has to say that it can scroll beside the main thread's work (`isCompatibleWithResponsiveScrolling`).
+- **Keys** are carried out by the backend, at once and by the same rules as on Windows. `NSScrollView` did nothing with Page Down from a button while the screen was locked. A TextInput gives on `scrollPageDown:` and `scrollPageUp:`. The arrows scroll from a button too, as nothing else in macOS uses them there.
+- **Tab** goes from control to control. The links of `NSScrollView` into itself are not used. After Tab the backend scrolls to what has the focus.
+- **Another parent:** AppKit takes the focus from a control that leaves its view, and ends the edit of a text field. The backend accepts what an input method composes, as a click does, notes the selection, gives the focus back once the control is in its new view, and undoes the scrolling to the caret that AppKit does then. Undo belongs to the field and stays. A Slider hears no more of a drag that has begun before.
+- **A ring of the focus** at the edge of a view is cut off there, as in a browser.
+- **Groups:** a Column with a name in a ScrollView is in that for VoiceOver, and what is in the ScrollView in no group outside of it.
+
 ## Views of the application
 
 **The application gives an `NSView`,** which everything in AppKit is. The contract is in section 6 of the architecture document.
@@ -110,6 +123,7 @@ The tests of the crate, the conformance suite and the examples were also run on 
 ## What was not tried
 
 - VoiceOver itself: only what the controls and groups tell of themselves.
+- Scrolling with the wheel or the fingers on a real screen: an `NSScrollView` does not scroll while the screen is locked. The tests look at which view gets the events.
 - Input methods other than Pinyin, the Japanese one with Latin letters and the Korean one with two sets, and where the window with the words to choose from opens. `tests/composition` types with these three on the runner.
 - A view of SwiftUI (`NSHostingView`) in a NativeHost.
 - A real screen with two pixels for each point. A test adds a virtual one on macOS 15, moves a window there and back and looks at frames and pictures, with `CGVirtualDisplay`, which is private. On the runner with macOS 26 that screen gets no modes and does not come, so two pixels were not tried there.

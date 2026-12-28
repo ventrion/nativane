@@ -31,10 +31,11 @@ nativane_appkit::run(|app| {
 | TextInput | `NSTextField` with one line |
 | Checkbox | `NSButton`, as `checkboxWithTitle` makes it |
 | Toggle | a label and an `NSSwitch` in one view |
-//! | Select | `NSPopUpButton` |
-//! | Slider | `NSSlider` |
-//! | ProgressBar | `NSProgressIndicator` |
+| Select | `NSPopUpButton` |
+| Slider | `NSSlider` |
+| ProgressBar | `NSProgressIndicator` |
 | Separator | `NSBox` of the type separator |
+| ScrollView | `NSScrollView` |
 | NativeHost | `NSView` around the view that [`attach`] puts there |
 
 A TextInput does what every text field of macOS does: Tab and `focus` select its text,
@@ -49,12 +50,15 @@ the reasons.
 
 A logical pixel is a point. The edges of a frame are rounded to the pixels of the
 screen, not its size, so neighbours neither overlap nor drift apart. No window and
-no control is wider or higher than 10,000 points.
+no control is wider or higher than 10,000 points. What a ScrollView scrolls may be
+16,777,216 long.
 
-//! Tab reaches every TextInput, but a Button, Checkbox, Toggle, Slider or Select only
-//! with the setting "Keyboard navigation" of macOS, and Space presses the one that has
-//! the focus. [`focus`](nativane_core::Application::focus)
-works with and without the setting.
+Tab reaches every TextInput, but a Button, Checkbox, Toggle, Slider or Select only
+with the setting "Keyboard navigation" of macOS, and Space presses the one that has
+the focus. [`focus`](nativane_core::Application::focus)
+works with and without the setting. With it, Tab also stops at a ScrollView in which
+nothing takes the focus. Page Up and Down, Home, End and the arrows scroll the ScrollView
+around a control that has no use for them.
 
 With the environment variable `NATIVANE_BACKGROUND=1` the windows open behind those
 of other applications and never take the keyboard from them, for tests and tools.
@@ -72,6 +76,7 @@ mod groups;
 mod host;
 mod presence;
 mod scale;
+mod scroll;
 mod sys;
 mod text;
 mod window;

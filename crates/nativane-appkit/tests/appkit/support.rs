@@ -511,9 +511,14 @@ unsafe extern "C" {
 /// One turn of the wheel, in pixels as a trackpad has them (unit 0) or in lines
 /// (unit 1), towards the user with a negative `amount`. It is sent to nobody.
 pub fn wheel(unit: u32, amount: i32) -> Retained<NSEvent> {
-    // SAFETY: makes an event, for one wheel, which is released once.
+    tilted_wheel(unit, amount, 0)
+}
+
+/// The same with one that also goes to the side, to the right with a negative `aside`.
+pub fn tilted_wheel(unit: u32, amount: i32, aside: i32) -> Retained<NSEvent> {
+    // SAFETY: makes an event, for two wheels, which is released once.
     unsafe {
-        let made = CGEventCreateScrollWheelEvent2(std::ptr::null(), unit, 1, amount, 0, 0);
+        let made = CGEventCreateScrollWheelEvent2(std::ptr::null(), unit, 2, amount, aside, 0);
         let event: Option<Retained<NSEvent>> =
             msg_send![NSEvent::class(), eventWithCGEvent: made.cast_const()];
         CFRelease(made.cast());

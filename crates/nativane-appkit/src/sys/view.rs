@@ -1,0 +1,372 @@
+//! The views of a ScrollView: the one that scrolls, and in it the one with what is
+//! scrolled.
+
+use std::cell::Cell;
+use std::rc::Weak;
+
+use nativane_core::ScrollAxis;
+use objc2::rc::Retained;
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2_app_kit::{
+    NSApplication, NSBezierPath, NSBorderType, NSControlSize, NSEvent, NSEventModifierFlags,
+    NSEventPhase, NSFocusRingType, NSScrollElasticity, NSScrollView, NSScroller, NSScrollerStyle,
+    NSView,
+};
+use objc2_foundation::{NSArray, NSPoint, NSRect, NSSize};
+
+use super::classes::{Listener, guard};
+use crate::backend::Shared;
+
+/// Where a key takes a ScrollView.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Way {
+    /// So many lines forwards, or back if it is negative.
+    Line(f64),
+    /// The same with what is in view.
+    Page(f64),
+    Start,
+    End,
+}
+
+/// What only the view that scrolls has.
+pub(crate) struct Own {
+    axis: Cell<ScrollAxis>,
+    /// Whether what the user scrolls now is for the view around this one.
+    passes_on: Cell<bool>,
+    content: Retained<DocumentView>,
+}
+
+define_class!(
+    /// The view of a ScrollView.
+    // SAFETY: `NSScrollView` has no requirements for these methods, and there is no
+    // `Drop`.
+    #[unsafe(super = NSScrollView)]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = Own]
+    pub(crate) struct ScrollingView;
+
+    impl ScrollingView {
+        /// AppKit scrolls beside the main thread's work also with the method below.
+        #[unsafe(method(isCompatibleWithResponsiveScrolling))]
+        fn is_compatible() -> bool {
+            true
+        }
+
+        /// `NSScrollView` keeps every event, also one along the other axis, and one
+        /// where it has no further to go.
+        #[unsafe(method(scrollWheel:))]
+        fn scroll_wheel(&self, event: &NSEvent) {
+            if guard(|| self.passes_on(event)) {
+                // SAFETY: the view around this one lives longer than the call.
+                if let Some(next) = unsafe { self.nextResponder() } {
+                    next.scrollWheel(event);
+                }
+                return;
+            }
+            // SAFETY: with what this method was called with.
+            unsafe { msg_send![super(self), scrollWheel: event] }
+        }
+
+        /// A key that nothing in the view has taken. `NSScrollView` would scroll with an
+        /// animation, and keep a key also where it has no further to go.
+        #[unsafe(method(keyDown:))]
+        fn key_down(&self, event: &NSEvent) {
+            if !guard(|| self.scroll_by_key(event)) {
+                // SAFETY: with what this method was called with.
+                unsafe { msg_send![super(self), keyDown: event] }
+            }
+        }
+    }
+);
+
+impl ScrollingView {
+    pub fn new(main: MainThreadMarker, listener: &Listener) -> Retained<ScrollingView> {
+        let content = DocumentView::new(main, listener);
+        let this = ScrollingView::alloc(main).set_ivars(Own {
+            axis: Cell::new(ScrollAxis::Vertical),
+            passes_on: Cell::new(false),
+            content: content.clone(),
+        });
+        // SAFETY: the initializer of `NSView`.
+        let this: Retained<ScrollingView> =
+            unsafe { msg_send![super(this), initWithFrame: NSRect::ZERO] };
+        this.setDrawsBackground(false);
+        this.setBorderType(NSBorderType::NoBorder);
+        // A bar that takes room is there also if there is nothing to scroll.
+        this.setAutohidesScrollers(false);
+        this.setAutomaticallyAdjustsContentInsets(false);
+        this.setDocumentView(Some(&content));
+        this.set_axis(ScrollAxis::Vertical);
+        this
+    }
+
+    /// The view with what is scrolled.
+    pub fn content(&self) -> &DocumentView {
+        &self.ivars().content
+    }
+
+    pub fn axis(&self) -> ScrollAxis {
+        self.ivars().axis.get()
+    }
+
+    /// Has it scroll along another axis, from the beginning.
+    pub fn set_axis(&self, axis: ScrollAxis) {
+        self.ivars().axis.set(axis);
+        let is_vertical = axis == ScrollAxis::Vertical;
+        self.setHasVerticalScroller(is_vertical);
+        self.setHasHorizontalScroller(!is_vertical);
+        let elasticity = |is_on| match is_on {
+            true => NSScrollElasticity::Automatic,
+            false => NSScrollElasticity::None,
+        };
+        self.setVerticalScrollElasticity(elasticity(is_vertical));
+        self.setHorizontalScrollElasticity(elasticity(!is_vertical));
+        self.follow_style();
+        self.scroll_to(0.0);
+    }
+
+    /// Takes over whether the user wants bars that take room.
+    pub fn follow_style(&self) {
+        self.setScrollerStyle(NSScroller::preferredScrollerStyle(self.mtm()));
+        self.tile();
+    }
+
+    /// The part of the content that is in view.
+    fn page(&self) -> NSSize {
+        self.contentView().bounds().size
+    }
+
+    /// Gives the content its end on the axis. Across, it is what the view shows.
+    pub fn set_end(&self, end: f64) {
+        self.tile();
+        let page = self.page();
+        let size = match self.axis() {
+            ScrollAxis::Vertical => NSSize::new(page.width, end.max(page.height)),
+            ScrollAxis::Horizontal => NSSize::new(end.max(page.width), page.height),
+        };
+        if self.content().frame().size != size {
+            self.content().setFrameSize(size);
+        }
+        // AppKit leaves it past the end in some cases.
+        let now = self.on_axis(self.contentView().bounds().origin);
+        if now != self.position() {
+            self.scroll_to(self.position());
+        }
+    }
+
+    fn on_axis(&self, place: NSPoint) -> f64 {
+        match self.axis() {
+            ScrollAxis::Vertical => place.y,
+            ScrollAxis::Horizontal => place.x,
+        }
+    }
+
+    fn on_axis_size(&self, size: NSSize) -> f64 {
+        self.on_axis(NSPoint::new(size.width, size.height))
+    }
+
+    /// How far it can be scrolled.
+    pub fn last(&self) -> f64 {
+        let (all, page) = (self.content().frame().size, self.page());
+        (self.on_axis_size(all) - self.on_axis_size(page)).max(0.0)
+    }
+
+    /// How far it is scrolled. While it springs back from beyond an end, it is there
+    /// already.
+    pub fn position(&self) -> f64 {
+        self.on_axis(self.contentView().bounds().origin)
+            .clamp(0.0, self.last())
+    }
+
+    /// Scrolls to a position, as far as it goes, at once.
+    pub fn scroll_to(&self, position: f64) {
+        let position = position.clamp(0.0, self.last());
+        let place = match self.axis() {
+            ScrollAxis::Vertical => NSPoint::new(0.0, position),
+            ScrollAxis::Horizontal => NSPoint::new(position, 0.0),
+        };
+        let clip = self.contentView();
+        if clip.bounds().origin != place {
+            clip.scrollToPoint(place);
+            self.reflectScrolledClipView(&clip);
+        }
+    }
+
+    /// Whether a key is one that scrolls, which it then does.
+    fn scroll_by_key(&self, event: &NSEvent) -> bool {
+        let held = NSEventModifierFlags::Command
+            | NSEventModifierFlags::Control
+            | NSEventModifierFlags::Option
+            | NSEventModifierFlags::Shift;
+        if event.modifierFlags().intersects(held) {
+            return false;
+        }
+        let keys = event.charactersIgnoringModifiers();
+        // The characters that AppKit has for the keys without one.
+        let way = match keys.and_then(|keys| keys.to_string().chars().next()) {
+            Some('\u{f700}') => (ScrollAxis::Vertical, Way::Line(-1.0)),
+            Some('\u{f701}') => (ScrollAxis::Vertical, Way::Line(1.0)),
+            Some('\u{f702}') => (ScrollAxis::Horizontal, Way::Line(-1.0)),
+            Some('\u{f703}') => (ScrollAxis::Horizontal, Way::Line(1.0)),
+            Some('\u{f729}') => (ScrollAxis::Vertical, Way::Start),
+            Some('\u{f72b}') => (ScrollAxis::Vertical, Way::End),
+            Some('\u{f72c}') => (ScrollAxis::Vertical, Way::Page(-1.0)),
+            Some('\u{f72d}') => (ScrollAxis::Vertical, Way::Page(1.0)),
+            _ => return false,
+        };
+        self.go(way.0, way.1);
+        true
+    }
+
+    /// Scrolls this view, or the first around it that scrolls along this axis and has a
+    /// way to go.
+    pub fn go(&self, axis: ScrollAxis, way: Way) {
+        if self.axis() == axis {
+            let (line, page) = (self.verticalLineScroll(), self.on_axis_size(self.page()));
+            let before = self.position();
+            self.scroll_to(match way {
+                Way::Line(count) => before + count * line,
+                // A line of the last page stays in view.
+                Way::Page(count) => before + count * (page - line).max(line),
+                Way::Start => 0.0,
+                Way::End => self.last(),
+            });
+            if self.position() != before {
+                return;
+            }
+        }
+        if let Some(around) = self.around() {
+            around.go(axis, way);
+        }
+    }
+
+    /// The ScrollView that this one is in.
+    fn around(&self) -> Option<Retained<ScrollingView>> {
+        // SAFETY: the returned pointer holds the view.
+        let around = unsafe { self.superview() };
+        around?.enclosingScrollView()?.downcast().ok()
+    }
+
+    /// Whether an event of the wheel or a touchpad is for the view around this one. A
+    /// movement of the fingers stays with the view that it has begun in.
+    fn passes_on(&self, event: &NSEvent) -> bool {
+        let is_going_on = event.momentumPhase() != NSEventPhase::None
+            || !(event.phase() == NSEventPhase::None
+                || event
+                    .phase()
+                    .intersects(NSEventPhase::Began | NSEventPhase::MayBegin));
+        let (x, y) = (event.scrollingDeltaX(), event.scrollingDeltaY());
+        // One that rests on the touchpad does not say yet where it goes.
+        let is_undecided = x == 0.0 && y == 0.0;
+        if !is_going_on && !is_undecided {
+            let is_vertical = self.axis() == ScrollAxis::Vertical;
+            let (along, across) = if is_vertical { (y, x) } else { (x, y) };
+            // A positive number scrolls back.
+            let has_way = match along > 0.0 {
+                true => self.position() > 0.0,
+                false => self.position() < self.last(),
+            };
+            let is_ours = along.abs() >= across.abs() && (has_way || self.around().is_none());
+            self.ivars().passes_on.set(!is_ours);
+        }
+        self.ivars().passes_on.get()
+    }
+}
+
+/// The width of a vertical bar and the height of a horizontal one, if it takes room.
+pub(crate) fn bar_size(main: MainThreadMarker) -> f64 {
+    let style = NSScroller::preferredScrollerStyle(main);
+    if style == NSScrollerStyle::Overlay {
+        return 0.0;
+    }
+    NSScroller::scrollerWidthForControlSize_scrollerStyle(NSControlSize::Regular, style, main)
+}
+
+/// What the view with the content of a ScrollView knows.
+pub(crate) struct Content {
+    shared: Weak<Shared>,
+    /// Whether it takes the focus, so that the keys can scroll it.
+    is_stop: Cell<bool>,
+}
+
+define_class!(
+    /// Everything in a ScrollView. It counts from the top, as the core does.
+    // SAFETY: `NSView` has no requirements for these methods, and there is no `Drop`.
+    #[unsafe(super = NSView)]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = Content]
+    pub(crate) struct DocumentView;
+
+    impl DocumentView {
+        #[unsafe(method(isFlipped))]
+        fn is_flipped(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method(acceptsFirstResponder))]
+        fn accepts_first_responder(&self) -> bool {
+            self.ivars().is_stop.get()
+        }
+
+        /// The ring of the focus is drawn around this, and is to be in view.
+        #[unsafe(method(focusRingMaskBounds))]
+        fn focus_ring_mask_bounds(&self) -> NSRect {
+            self.ring()
+        }
+
+        #[unsafe(method(drawFocusRingMask))]
+        fn draw_focus_ring_mask(&self) {
+            NSBezierPath::fillRect(self.ring());
+        }
+
+        /// What a screen reader finds in it: the groups too, which are no views.
+        #[unsafe(method_id(accessibilityChildren))]
+        fn accessibility_children(&self) -> Option<Retained<NSArray>> {
+            let own = guard(|| {
+                let shared = self.ivars().shared.upgrade()?;
+                shared.accessible_in_view(shared.node_of(self)?)
+            });
+            if own.is_some() {
+                own
+            } else {
+                // SAFETY: with what this method was called with.
+                unsafe { msg_send![super(self), accessibilityChildren] }
+            }
+        }
+    }
+);
+
+impl DocumentView {
+    fn new(main: MainThreadMarker, listener: &Listener) -> Retained<DocumentView> {
+        let this = DocumentView::alloc(main).set_ivars(Content {
+            shared: listener.ivars().clone(),
+            is_stop: Cell::new(false),
+        });
+        // SAFETY: the initializer of `NSView`.
+        let this: Retained<DocumentView> = unsafe { msg_send![super(this), init] };
+        this.setFocusRingType(NSFocusRingType::Exterior);
+        this
+    }
+
+    fn ring(&self) -> NSRect {
+        const WIDTH: f64 = 4.0;
+        let mut ring = self.visibleRect();
+        ring.origin.x += WIDTH;
+        ring.origin.y += WIDTH;
+        ring.size.width = (ring.size.width - 2.0 * WIDTH).max(0.0);
+        ring.size.height = (ring.size.height - 2.0 * WIDTH).max(0.0);
+        ring
+    }
+
+    /// Whether Tab stops here. That is for the setting "Keyboard navigation" alone:
+    /// without it Tab goes to text fields.
+    pub fn set_stop(&self, is_stop: bool) {
+        let has_all_keys =
+            NSApplication::sharedApplication(self.mtm()).isFullKeyboardAccessEnabled();
+        self.ivars().is_stop.set(is_stop && has_all_keys);
+    }
+
+    pub fn is_stop(&self) -> bool {
+        self.ivars().is_stop.get()
+    }
+}
