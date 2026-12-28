@@ -213,7 +213,7 @@ func exampleMessage(ui nativane.UI, window nativane.Window) {
 	// end: Message
 }
 
-func exampleMenu(ui nativane.UI, window nativane.Window, isChanged nativane.State[bool]) {
+func exampleMenu(ui nativane.UI, window nativane.Window, isChanged *nativane.State[bool]) {
 	save := func() { isChanged.Set(false) }
 	// snippet: Menu
 	window.Child(ui.Menu().Text("File").Children(

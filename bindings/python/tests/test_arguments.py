@@ -16,7 +16,8 @@ from nativane import App, Error, InterfaceError, Node, RunError, Signal, State, 
 WRONG: dict[str, Any] = {
     "None": None,
     "a number": 5,
-    "a text": "x",
+    # A shortcut takes this one, too.
+    "a text": "F5",
     "a function without parameters": lambda: "x",
 }
 
