@@ -22,6 +22,8 @@ mod resize;
 #[cfg(target_os = "macos")]
 mod scale;
 #[cfg(target_os = "macos")]
+mod slider;
+#[cfg(target_os = "macos")]
 mod support;
 #[cfg(target_os = "macos")]
 mod text_input;
@@ -66,6 +68,7 @@ fn main() -> std::process::ExitCode {
         native_host::TESTS,
         resize::TESTS,
         scale::TESTS,
+        slider::TESTS,
         text_input::TESTS,
         toggle::TESTS,
     ];

@@ -3,19 +3,22 @@
 
 use std::cell::{Cell, OnceCell};
 
-use nativane_core::{MeasureRequest, Rect, Size, Value, WidgetKind};
+use nativane_core::{
+    MeasureRequest, PropertyId, Rect, Scale as Steps, Size, Value, WidgetKind, progress_shown,
+};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{
     NSAccessibility, NSBezelStyle, NSBox, NSBoxType, NSButton, NSColor, NSControl,
-    NSControlStateValue, NSControlStateValueOff, NSControlStateValueOn, NSLineBreakMode, NSSwitch,
-    NSTextAlignment, NSTextField, NSUserInterfaceLayoutDirection, NSView, NSWritingDirection,
+    NSControlStateValue, NSControlStateValueOff, NSControlStateValueOn, NSLineBreakMode,
+    NSProgressIndicator, NSSwitch, NSTextAlignment, NSTextField, NSUserInterfaceLayoutDirection,
+    NSView, NSWritingDirection,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 use crate::backend::is_unfinished;
 use crate::scale::{MAX_SIZE, Scale};
-use crate::sys::{self, HostView, Listener, TextField, ToggleView};
+use crate::sys::{self, HostView, Listener, SliderView, TextField, ToggleView};
 use crate::text;
 
 /// Higher than any text.
@@ -26,6 +29,9 @@ const INPUT_WIDTH: f64 = 160.0;
 
 /// Between the text of a Toggle and its switch.
 const SPACING: f64 = 8.0;
+
+/// The natural width of a Slider and a ProgressBar.
+const BAR_WIDTH: f64 = 160.0;
 
 /// The thickness of the line of a Separator.
 const LINE: f64 = 1.0;
@@ -38,9 +44,44 @@ pub(crate) struct Look {
     /// Of a Separator: its container puts it upright.
     pub is_upright: bool,
     pub is_enabled: bool,
+    /// Of a Slider or a ProgressBar.
+    pub range: Range,
     pub placeholder: String,
     pub label: String,
     pub description: String,
+}
+
+/// The numbers of a Slider or a ProgressBar.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Range {
+    pub number: f64,
+    pub minimum: f64,
+    pub maximum: f64,
+    pub step: f64,
+    pub indeterminate: bool,
+}
+
+/// The numbers of a node that none were set for: those of the properties.
+impl Default for Range {
+    fn default() -> Range {
+        let number = |property: PropertyId| match property.default_value() {
+            Value::F64(number) => number,
+            _ => 0.0,
+        };
+        Range {
+            number: number(PropertyId::Number),
+            minimum: number(PropertyId::Minimum),
+            maximum: number(PropertyId::Maximum),
+            step: number(PropertyId::Step),
+            indeterminate: false,
+        }
+    }
+}
+
+impl Range {
+    pub fn steps(&self) -> Steps {
+        Steps::new(self.minimum, self.maximum, self.step)
+    }
 }
 
 /// The control itself.
@@ -51,6 +92,8 @@ pub(crate) enum Native {
     Checkbox(Retained<NSButton>),
     Toggle(Retained<ToggleView>),
     Separator(Retained<NSBox>),
+    Slider(Retained<SliderView>),
+    ProgressBar(Retained<NSProgressIndicator>),
     TextInput(Retained<TextField>),
     /// The view of a NativeHost.
     Host(Retained<HostView>),
@@ -64,6 +107,8 @@ impl Native {
             Native::Button(button) | Native::Checkbox(button) => button,
             Native::Toggle(toggle) => toggle,
             Native::Separator(line) => line,
+            Native::Slider(slider) => slider,
+            Native::ProgressBar(bar) => bar,
             Native::TextInput(field) => field,
         }
     }
@@ -79,7 +124,8 @@ impl Native {
 
     pub fn control(&self) -> Option<&NSControl> {
         match self {
-            Native::Host(_) | Native::Separator(_) => None,
+            Native::Host(_) | Native::Separator(_) | Native::ProgressBar(_) => None,
+            Native::Slider(slider) => Some(slider),
             Native::Label(label) => Some(label),
             Native::Button(button) | Native::Checkbox(button) => Some(button),
             Native::Toggle(toggle) => Some(toggle.switch()),
@@ -91,7 +137,11 @@ impl Native {
     pub fn takes_focus(&self) -> bool {
         matches!(
             self,
-            Native::Button(_) | Native::Checkbox(_) | Native::Toggle(_) | Native::TextInput(_)
+            Native::Button(_)
+                | Native::Checkbox(_)
+                | Native::Toggle(_)
+                | Native::Slider(_)
+                | Native::TextInput(_)
         )
     }
 
@@ -102,6 +152,7 @@ impl Native {
             Native::TextInput(field) => Some(Value::String(text::content(field))),
             Native::Checkbox(button) => Some(Value::Bool(is_checked(button))),
             Native::Toggle(toggle) => Some(Value::Bool(is_on(toggle.switch()))),
+            Native::Slider(slider) => Some(Value::F64(slider.value())),
             _ => None,
         }
     }
@@ -146,6 +197,8 @@ pub(crate) struct Control {
     /// The frame that AppKit was given for it.
     pub frame: NSRect,
     pub is_visible: bool,
+    /// Of a ProgressBar that runs: its animation is going.
+    pub runs: bool,
     pub look: Look,
     needs: Needs,
 }
@@ -186,6 +239,8 @@ pub(crate) struct Rulers {
     button: Retained<NSButton>,
     checkbox: Retained<NSButton>,
     input: Retained<TextField>,
+    slider: Retained<SliderView>,
+    progress: Retained<NSProgressIndicator>,
 }
 
 impl Rulers {
@@ -197,6 +252,8 @@ impl Rulers {
             button: new_button(main, None),
             checkbox: new_checkbox(main, None),
             input: new_input(main, None),
+            slider: SliderView::new(main, None),
+            progress: new_progress_bar(main),
         }
     }
 }
@@ -241,6 +298,31 @@ fn new_separator(main: MainThreadMarker) -> Retained<NSBox> {
     let line = NSBox::new(main);
     line.setBoxType(NSBoxType::Separator);
     line
+}
+
+/// A bar that shows how much of something is done, or that it goes on.
+fn new_progress_bar(main: MainThreadMarker) -> Retained<NSProgressIndicator> {
+    let bar = NSProgressIndicator::new(main);
+    bar.setIndeterminate(false);
+    bar.setMinValue(0.0);
+    bar.setMaxValue(1.0);
+    bar.setDisplayedWhenStopped(true);
+    bar.setUserInterfaceLayoutDirection(NSUserInterfaceLayoutDirection::LeftToRight);
+    bar
+}
+
+/// Writes the numbers of a Slider or a ProgressBar into its view.
+fn show_numbers(native: &Native, range: Range) {
+    match native {
+        Native::Slider(slider) => slider.show(range.steps(), range.number),
+        Native::ProgressBar(bar) => {
+            bar.setIndeterminate(range.indeterminate);
+            if !range.indeterminate {
+                bar.setDoubleValue(progress_shown(range.number, range.maximum));
+            }
+        }
+        _ => {}
+    }
 }
 
 fn new_input(main: MainThreadMarker, listener: Option<&Listener>) -> Retained<TextField> {
@@ -288,6 +370,12 @@ impl Control {
             WidgetKind::Checkbox => Native::Checkbox(new_checkbox(main, Some(listener))),
             WidgetKind::Toggle => Native::Toggle(new_toggle(main, Some(listener))),
             WidgetKind::Separator => Native::Separator(new_separator(main)),
+            WidgetKind::Slider => {
+                let slider = SliderView::new(main, Some(listener));
+                prepare(&slider);
+                Native::Slider(slider)
+            }
+            WidgetKind::ProgressBar => Native::ProgressBar(new_progress_bar(main)),
             WidgetKind::TextInput => Native::TextInput(new_input(main, Some(listener))),
             WidgetKind::NativeHost => Native::Host(HostView::new(main)),
             _ => Native::Label(new_label(main)),
@@ -299,11 +387,13 @@ impl Control {
             place: NSRect::ZERO,
             frame: NSRect::ZERO,
             is_visible: false,
+            runs: false,
             look: Look {
                 text: String::new(),
                 wraps: false,
                 is_upright: false,
                 is_enabled: true,
+                range: Range::default(),
                 placeholder: String::new(),
                 label: String::new(),
                 description: String::new(),
@@ -321,6 +411,8 @@ impl Control {
     pub fn update(&mut self, new: Look) {
         let old = std::mem::replace(&mut self.look, new);
         let new = &self.look;
+        // Each time, as the user moves a Slider without the look knowing of it.
+        show_numbers(&self.native, new.range);
         if old == *new {
             return;
         }
@@ -336,7 +428,11 @@ impl Control {
                     toggle.label().setStringValue(&text);
                     toggle.label().setHidden(new.text.is_empty());
                 }
-                Native::TextInput(_) | Native::Host(_) | Native::Separator(_) => {}
+                Native::TextInput(_)
+                | Native::Host(_)
+                | Native::Separator(_)
+                | Native::Slider(_)
+                | Native::ProgressBar(_) => {}
             }
         }
         if let Native::TextInput(input) = &self.native
@@ -384,6 +480,13 @@ impl Control {
                 let help = name(&new.description);
                 toggle.switch().setAccessibilityHelp(help.as_deref());
             }
+        } else if let Native::ProgressBar(bar) = &self.native {
+            if old.label != new.label {
+                bar.setAccessibilityLabel(name(&new.label).as_deref());
+            }
+            if old.description != new.description {
+                bar.setAccessibilityHelp(name(&new.description).as_deref());
+            }
         } else if let Some(cell) = self.native.control().and_then(NSControl::cell) {
             // What a screen reader gets to see of such a control is its cell.
             if old.label != new.label {
@@ -392,6 +495,20 @@ impl Control {
             if old.description != new.description {
                 cell.setAccessibilityHelp(name(&new.description).as_deref());
             }
+        }
+    }
+
+    /// Has a ProgressBar that is indeterminate move while it can be seen, and
+    /// stops it else.
+    pub fn animate(&mut self, is_window_shown: bool) {
+        let Native::ProgressBar(bar) = &self.native else {
+            return;
+        };
+        let is_seen = is_window_shown && self.is_visible && self.inside.is_some();
+        let runs = self.look.range.indeterminate && is_seen;
+        if runs != self.runs {
+            self.runs = runs;
+            sys::animate(bar, runs);
         }
     }
 
@@ -420,6 +537,12 @@ impl Control {
             // AppKit draws the line along the longer side of the box, so a box
             // that is thicker than the line would have it lie the wrong way.
             Native::Separator(_) => shown = line_in(place, self.look.is_upright),
+            // A bar of one height, in the middle of a higher frame.
+            Native::ProgressBar(_) => {
+                let height = self.natural_size(rulers).height.min(place.size.height);
+                shown.origin.y += ((place.size.height - height) / 2.0).floor();
+                shown.size.height = height;
+            }
             Native::Button(button) => {
                 let is_high = place.size.height > self.natural_size(rulers).height + 0.5;
                 button.setBezelStyle(bezel(&self.look, is_high));
@@ -484,6 +607,10 @@ impl Control {
                 width: self.place.size.width,
                 height: self.natural_size(rulers).height,
             },
+            Native::Slider(_) | Native::ProgressBar(_) => Size {
+                width: self.place.size.width,
+                height: self.natural_size(rulers).height,
+            },
             Native::Host(_) | Native::Separator(_) => logical(self.place.size),
             Native::Button(_) | Native::Checkbox(_) | Native::Toggle(_) => {
                 logical(self.natural_size(rulers))
@@ -539,6 +666,12 @@ impl Control {
                     }
                 }
                 Native::Separator(_) => NSSize::new(LINE, LINE),
+                Native::Slider(_) => {
+                    NSSize::new(BAR_WIDTH, rulers.slider.intrinsicContentSize().height)
+                }
+                Native::ProgressBar(_) => {
+                    NSSize::new(BAR_WIDTH, rulers.progress.intrinsicContentSize().height)
+                }
                 Native::Label(_) | Native::Host(_) => NSSize::ZERO,
             };
             NSSize::new(size.width.ceil(), size.height.ceil())
