@@ -172,7 +172,8 @@ fn a_menu_is_dark_where_the_user_wants_that() {
         let mut rest = entry;
         rest.left = entry.right + 5;
         rest.right = rest.left + 50;
-        rest.bottom = outer(handle).bottom - 190;
+        rest.bottom = outer(ui.handle(scene.input)).top;
+        assert!(rest.bottom >= entry.bottom);
         for row in screen(rest) {
             assert_eq!(luminance(row[0]) < 0.1, is_dark, "{row:?}");
         }

@@ -2,7 +2,10 @@
 
 use nativane_core::{EnumValue, EventKind, MenuRole, NodeId, PropertyId, Value, WidgetKind};
 use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
-use nativane_win32::windows::Win32::Graphics::Gdi::{GetDC, GetPixel, ReleaseDC};
+use nativane_win32::windows::Win32::Graphics::Gdi::{
+    BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC,
+    DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC, SRCCOPY, SelectObject,
+};
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_F10};
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 use nativane_win32::windows::core::{BOOL, PWSTR};
@@ -131,19 +134,44 @@ impl Scene {
 
 /// The pixels of a part of the screen, as rows of red, green and blue.
 pub fn screen(area: RECT) -> Vec<Vec<[u8; 3]>> {
-    // SAFETY: the context is that of the screen, and is given back.
+    let (width, height) = (area.right - area.left, area.bottom - area.top);
+    let mut info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: width,
+            // Negative for lines from the top.
+            biHeight: -height,
+            biPlanes: 1,
+            biBitCount: 32,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut bytes = vec![0_u8; (width * height * 4) as usize];
+    // SAFETY: the contexts and the bitmap are given back, and there is room for as many
+    // lines of 32 bits for each pixel as are asked for.
     unsafe {
-        let context = GetDC(None);
-        let pixel = |x, y| {
-            let [red, green, blue, _] = GetPixel(context, x, y).0.to_le_bytes();
-            [red, green, blue]
-        };
-        let rows = (area.top..area.bottom)
-            .map(|y| (area.left..area.right).map(|x| pixel(x, y)).collect())
-            .collect();
-        ReleaseDC(None, context);
-        rows
+        let shown = GetDC(None);
+        let copy = CreateCompatibleDC(Some(shown));
+        let bitmap = CreateCompatibleBitmap(shown, width, height);
+        let before = SelectObject(copy, bitmap.into());
+        let from = Some(shown);
+        BitBlt(
+            copy, 0, 0, width, height, from, area.left, area.top, SRCCOPY,
+        )
+        .unwrap();
+        SelectObject(copy, before);
+        let place = Some(bytes.as_mut_ptr().cast());
+        let lines = height as u32;
+        GetDIBits(shown, bitmap, 0, lines, place, &mut info, DIB_RGB_COLORS);
+        let _ = DeleteObject(bitmap.into());
+        let _ = DeleteDC(copy);
+        ReleaseDC(None, shown);
     }
+    let rows = bytes.chunks_exact(width as usize * 4);
+    let color = |[blue, green, red, _]: &[u8; 4]| [*red, *green, *blue];
+    rows.map(|row| row.as_chunks().0.iter().map(color).collect())
+        .collect()
 }
 
 /// Somebody at the menus of a window, on another thread.

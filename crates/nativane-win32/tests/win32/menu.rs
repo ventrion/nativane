@@ -144,7 +144,14 @@ fn a_maximized_window_keeps_its_size() {
         let _ = unsafe { wm::ShowWindow(handle, wm::SW_RESTORE) };
         ui.settle();
         assert_eq!(client(handle), (300, 200));
+        // The same as the bar goes.
+        // SAFETY: takes a handle.
+        let _ = unsafe { wm::ShowWindow(handle, how) };
+        ui.settle();
         ui.set(scene.file, PropertyId::Visible, false);
+        ui.settle();
+        // SAFETY: takes a handle.
+        let _ = unsafe { wm::ShowWindow(handle, wm::SW_RESTORE) };
         ui.settle();
         assert_eq!(client(handle), (300, 200));
     }

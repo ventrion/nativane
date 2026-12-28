@@ -219,8 +219,10 @@ impl Shared {
             Some((bar, has)) if lines.is_empty() => {
                 sys::close_menu_in(window);
                 self.name_lines(bar, &has, &[]);
-                self.with_window(parent, |window| window.bar = None);
-                self.refit(parent, || sys::remove_bar(window, bar));
+                self.refit(parent, || {
+                    self.with_window(parent, |window| window.bar = None);
+                    sys::remove_bar(window, bar);
+                });
             }
             found => self.refit(parent, || {
                 let new = || {
