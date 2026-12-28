@@ -55,6 +55,7 @@ pub static SCENARIOS: &[Scenario] = &[
     screenshot::SCROLLED,
     scrolling::SCROLLING,
     scrolling::VIEWS,
+    scrolling::KINDS,
     text::LABEL_TEXT,
     text_input::TEXT_INPUT,
     turns::DESTRUCTION,

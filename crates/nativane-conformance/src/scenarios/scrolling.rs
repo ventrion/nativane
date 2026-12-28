@@ -23,6 +23,14 @@ pub const VIEWS: Scenario = Scenario {
     check: check_views,
 };
 
+/// A Toggle and a Separator below more than their view shows.
+pub const KINDS: Scenario = Scenario {
+    name: "scroll_kinds",
+    needs: &[],
+    build: build_kinds,
+    check: check_kinds,
+};
+
 const HEIGHT: i32 = 300;
 const LINE: i32 = 40;
 const LINES: usize = 30;
@@ -264,4 +272,40 @@ fn check_views(ui: &mut Driver) {
     ui.expect("vertical_plain", PropertyId::Axis, ScrollAxis::Horizontal);
     ui.expect("horizontal_plain", PropertyId::Axis, ScrollAxis::Vertical);
     check(ui, "horizontal", "vertical");
+}
+
+fn build_kinds(ui: Ui) {
+    let log = Log::new(ui);
+    let content = ui.column().align(Align::Stretch).children([
+        ui.column().child(ui.label().id("top").text("Top")),
+        ui.column().height(500),
+    ]);
+    content.child(
+        ui.toggle()
+            .id("toggle")
+            .text("Toggle")
+            .on_change(move |is_on| log.event_with("toggle", "change", is_on)),
+    );
+    content.child(ui.separator().id("separator"));
+    ui.window().id("main").child(
+        ui.column()
+            .align(Align::Stretch)
+            .child(ui.scroll_view().height(100).child(content))
+            .child(log.label()),
+    );
+}
+
+fn check_kinds(ui: &mut Driver) {
+    ui.expect_in_view("toggle", false);
+    ui.expect_in_view("separator", false);
+    // An action of a Toggle goes there first.
+    ui.toggle("toggle", &["toggle.change: true"]);
+    ui.expect_in_view("toggle", true);
+    ui.scroll_to("top");
+    ui.expect_in_view("toggle", false);
+    ui.click("toggle", &["toggle.change: false"]);
+    ui.expect_in_view("toggle", true);
+    ui.scroll_to("separator");
+    ui.expect_in_view("separator", true);
+    ui.expect_in_view("top", false);
 }

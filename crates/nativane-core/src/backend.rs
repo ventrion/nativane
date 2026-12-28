@@ -416,8 +416,11 @@ impl Action {
     /// for the backend to say.
     pub(crate) fn check(&self, kind: WidgetKind) -> Result<(), ActionError> {
         let is_there = match self {
-            Action::Click => matches!(kind, WidgetKind::Button | WidgetKind::Checkbox),
-            Action::Toggle => kind == WidgetKind::Checkbox,
+            Action::Click => matches!(
+                kind,
+                WidgetKind::Button | WidgetKind::Checkbox | WidgetKind::Toggle
+            ),
+            Action::Toggle => matches!(kind, WidgetKind::Checkbox | WidgetKind::Toggle),
             Action::SetValue(_) | Action::Submit => kind == WidgetKind::TextInput,
             Action::Focus => kind.is_focusable(),
             Action::ScrollTo => kind.is_item(),

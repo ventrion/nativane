@@ -661,6 +661,44 @@ fn an_action_scrolls_to_its_node_first() {
 }
 
 #[test]
+fn a_toggle_and_a_separator_scroll_as_other_nodes_do() {
+    let ui = Ui::new();
+    let window = ui.window(200., 100.);
+    let column = ui.add(window, WidgetKind::Column, &[stretch()]);
+    let view = ui.add(column, WidgetKind::ScrollView, &[number(Grow, 1.)]);
+    let (content, labels) = lines(&ui, view, 20);
+    let toggle = ui.add(content, WidgetKind::Toggle, &[]);
+    let separator = ui.add(content, WidgetKind::Separator, &[]);
+    // One beside the view, and one that is all that is in a view.
+    let beside = ui.add(column, WidgetKind::Toggle, &[]);
+    let other = ui.add(column, WidgetKind::ScrollView, &[length(Height, 20.)]);
+    let alone = ui.add(other, WidgetKind::Separator, &[]);
+    ui.run();
+    let position = || ui.headless.control(view).unwrap().scrolled;
+    // It lies across the view, which its child fills.
+    assert_eq!(ui.frame(alone), [0., 0., 188., 20.]);
+    assert!(ui.app.is_out_of_view(toggle).unwrap());
+    assert!(ui.app.is_out_of_view(separator).unwrap());
+    assert!(!ui.app.is_out_of_view(beside).unwrap());
+
+    for action in [Action::Toggle, Action::Click] {
+        ui.app.perform(labels[0], &Action::ScrollTo).unwrap();
+        ui.app.perform(toggle, &action).unwrap();
+        assert!(!ui.app.is_out_of_view(toggle).unwrap(), "{action:?}");
+        ui.run();
+    }
+    assert_eq!(
+        ui.app.property(toggle, PropertyId::Checked),
+        Ok(false.into())
+    );
+    let before = position();
+    ui.app.scroll_into_view(separator).unwrap();
+    ui.run();
+    assert!(position() > before);
+    assert!(!ui.app.is_out_of_view(separator).unwrap());
+}
+
+#[test]
 fn the_padding_of_the_content_scrolls_with_it() {
     let ui = Ui::new();
     let window = ui.window(200., 100.);
