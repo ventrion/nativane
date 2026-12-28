@@ -172,7 +172,8 @@ public:
         if (!is_new)
             return false;
         const bool is_settled_end = place == settled_ && place == all_.size();
-        settled_ = is_settled_end ? place + 1 : std::min(settled_, place);
+        // In parentheses, as <windows.h> has a macro `min`.
+        settled_ = is_settled_end ? place + 1 : (std::min)(settled_, place);
         all_.insert(all_.begin() + difference(place), std::move(record));
         order_.insert(order_.begin() + difference(place), &*added);
         return true;
@@ -186,7 +187,7 @@ public:
 
     T take(std::size_t place)
     {
-        settled_ = std::min(settled_, place);
+        settled_ = (std::min)(settled_, place);
         T record = std::move(all_[place]);
         all_.erase(all_.begin() + difference(place));
         const entry* const old = order_[place];
