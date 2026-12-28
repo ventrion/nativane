@@ -19,6 +19,8 @@ pub(crate) struct Shown {
     value: Cell<f64>,
     /// Whether the drag has ended, although the user still holds the mouse.
     has_ended: Cell<bool>,
+    /// Whether the value that AppKit is told of was asked for, and not dragged.
+    is_asked: Cell<bool>,
 }
 
 define_class!(
@@ -100,6 +102,7 @@ impl SliderView {
             scale: Cell::new(Scale::new(0.0, 100.0, 1.0)),
             value: Cell::new(0.0),
             has_ended: Cell::new(false),
+            is_asked: Cell::new(false),
         });
         // SAFETY: the initializer of `NSView`.
         let this: Retained<SliderView> =
@@ -141,14 +144,29 @@ impl SliderView {
 
     /// Ends what the user is dragging, if they are.
     pub fn end_drag(&self) {
-        self.ivars().has_ended.set(true);
+        // AppKit drags within its own `mouseDown:`, so only the event tells whether
+        // the button is held. What has not begun cannot end.
+        let event = NSApplication::sharedApplication(self.mtm()).currentEvent();
+        let is_held = event.is_some_and(|event| {
+            matches!(
+                event.r#type(),
+                NSEventType::LeftMouseDown | NSEventType::LeftMouseDragged | NSEventType::Periodic
+            )
+        });
+        if is_held {
+            self.ivars().has_ended.set(true);
+        }
     }
 
     /// Has it show `value`, one that is allowed, and tell its target if it showed
     /// another. Whether nothing has failed.
     pub fn choose(&self, value: f64) -> bool {
         self.setDoubleValue(value * self.ivars().scale.get().factor());
-        send_action(self)
+        // The event of AppKit can be left from a drag that has ended.
+        let before = self.ivars().is_asked.replace(true);
+        let is_done = send_action(self);
+        self.ivars().is_asked.set(before);
+        is_done
     }
 
     /// Takes what AppKit has put into the slider to an allowed value. Whether
@@ -164,7 +182,8 @@ impl SliderView {
                 NSEventType::LeftMouseDragged | NSEventType::LeftMouseUp
             )
         });
-        let is_operable = !(shown.has_ended.get() && is_dragged)
+        let is_of_an_ended_drag = shown.has_ended.get() && is_dragged && !shown.is_asked.get();
+        let is_operable = !is_of_an_ended_drag
             && self.isEnabled()
             && !self.isHiddenOrHasHiddenAncestor()
             && self.window().is_some();

@@ -23,7 +23,7 @@ use crate::scrolling::Bars;
 use crate::slider::Around;
 use crate::support::{
     BACK_TAB, Front, Key, RETURN, Seen, TAB, Ui, click_event, handled, is_tracking, key_events,
-    wheel,
+    release_the_button, wheel,
 };
 
 crate::tests![
@@ -31,6 +31,7 @@ crate::tests![
     a_user_selects_rows_with_the_mouse,
     a_double_click_submits_the_row,
     a_user_selects_rows_with_the_keyboard,
+    the_menu_selects_all_rows_of_a_table_that_was_never_clicked,
     tab_leaves_a_table_and_comes_back,
     return_submits_once_and_only_a_selection,
     what_the_application_selects_is_no_change,
@@ -381,6 +382,23 @@ fn a_user_selects_rows_with_the_keyboard() {
     ui.press(files.window, NONE, Key("f", 3));
     ui.pass();
     assert_eq!(ui.take_events(), []);
+}
+
+/// The Edit menu sends `selectAll:` while the event of AppKit is the button that chose
+/// the item being let go, as at the end of a drag.
+fn the_menu_selects_all_rows_of_a_table_that_was_never_clicked() {
+    let ui = Ui::new();
+    release_the_button();
+    let files = files(&ui, 4, 300.0, 200.0);
+    let (node, table) = (files.node, files.table(&ui));
+    ui.set(node, PropertyId::Multiple, true);
+    ui.settle();
+    ui.app.focus(node).unwrap();
+    ui.settle();
+    release_the_button();
+    // SAFETY: the sender may be nil.
+    unsafe { table.selectAll(None) };
+    assert_eq!(ui.events(1), [changed(node, &["k0", "k1", "k2", "k3"])]);
 }
 
 fn tab_leaves_a_table_and_comes_back() {
@@ -747,7 +765,9 @@ fn a_drag_of_a_width_ends_when_the_columns_change() {
 }
 
 fn a_drag_over_the_rows_ends_when_the_table_is_disabled_hidden_or_gone() {
-    for how in ["disabled", "hidden", "destroyed", "shorter"] {
+    // With nothing done to the Table, the drag reaches the last row: so it is seen
+    // to go on in the other cases, if they do not stop it.
+    for how in ["kept", "disabled", "hidden", "destroyed", "shorter"] {
         let ui = Ui::new();
         let files = files(&ui, 6, 300.0, 200.0);
         let (node, table) = (files.node, files.table(&ui));
@@ -764,6 +784,7 @@ fn a_drag_over_the_rows_ends_when_the_table_is_disabled_hidden_or_gone() {
             if step == 0 && is_done && selected(&table) == [0, 1, 2] {
                 step = 1;
                 match how {
+                    "kept" => {}
                     "disabled" => ui.set(node, PropertyId::Enabled, false),
                     "hidden" => ui.set(node, PropertyId::Visible, false),
                     "destroyed" => handled(ui.app.destroy(node)),
@@ -783,17 +804,28 @@ fn a_drag_over_the_rows_ends_when_the_table_is_disabled_hidden_or_gone() {
         });
         ui.settle();
         let seen = ui.take_events();
-        let expected = match how {
+        if how == "shorter" {
             // The drag goes on over what is left.
-            "shorter" => {
-                assert_eq!(table.numberOfRows(), 2);
-                continue;
-            }
-            _ => changed(node, &["k0", "k1", "k2"]),
+            assert_eq!(table.numberOfRows(), 2);
+            assert_eq!(selected(&table), [0, 1]);
+            // The application keeps the key of the record that is gone.
+            assert_eq!(
+                ui.value(node, PropertyId::Selection),
+                keys(&["k0", "k1", "k2"]).into()
+            );
+            assert_eq!(seen.last(), Some(&changed(node, &["k0", "k1", "k2"])));
+            continue;
+        }
+        let (expected, rows) = match how {
+            "kept" => (
+                changed(node, &["k0", "k1", "k2", "k3", "k4", "k5"]),
+                vec![0, 1, 2, 3, 4, 5],
+            ),
+            _ => (changed(node, &["k0", "k1", "k2"]), vec![0, 1, 2]),
         };
         assert_eq!(seen.last(), Some(&expected), "{how}");
         if how != "destroyed" {
-            assert_eq!(selected(&table), [0, 1, 2], "{how}");
+            assert_eq!(selected(&table), rows, "{how}");
         }
     }
 }

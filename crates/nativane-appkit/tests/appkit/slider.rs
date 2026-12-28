@@ -12,7 +12,7 @@ use objc2::runtime::{AnyObject, Imp, Sel};
 use objc2::{ClassType, DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_foundation::{NSNumber, NSPoint, NSRect, NSSize, NSString};
 
-use crate::support::{Key, Seen, Ui, handled, is_tracking, main_thread, wheel};
+use crate::support::{Key, Seen, Ui, handled, is_tracking, main_thread, release_the_button, wheel};
 
 crate::tests![
     the_keys_move_a_slider_by_steps_by_tenths_and_to_its_limits,
@@ -23,6 +23,7 @@ crate::tests![
     a_slider_keeps_what_the_user_chose_when_something_beside_it_changes,
     a_drag_ends_where_the_slider_is_disabled_hidden_or_destroyed,
     a_value_can_be_corrected_during_a_drag,
+    a_slider_is_moved_after_a_click_somewhere_else,
     the_wheel_does_not_move_a_slider_but_goes_to_what_it_is_in,
     a_screen_reader_has_the_name_and_value_of_a_slider_and_moves_it,
     a_progress_bar_shows_its_part_or_that_it_goes_on,
@@ -263,10 +264,29 @@ fn a_drag_ends_where_the_slider_is_disabled_hidden_or_destroyed() {
         ui.set(node, PropertyId::Visible, true);
         ui.settle();
         assert_eq!(value(), last, "{how}");
+        // Also while the event of AppKit is the end of a drag.
+        release_the_button();
         let choose = Action::SetValue(Value::F64(10.0));
         ui.app.perform(node, &choose).unwrap();
         assert_eq!(ui.events(1), changes(node, &[10.0]));
     }
+}
+
+/// A screen reader and the inspection move a slider while the event of AppKit is still
+/// the button of an earlier click being let go.
+fn a_slider_is_moved_after_a_click_somewhere_else() {
+    let ui = Ui::new();
+    release_the_button();
+    let (node, _) = slider(&ui, 200.0);
+    release_the_button();
+    let choose = Action::SetValue(Value::F64(10.0));
+    ui.app.perform(node, &choose).unwrap();
+    assert_eq!(ui.events(1), changes(node, &[10.0]));
+    view(&ui, node)
+        .cell()
+        .unwrap()
+        .accessibilityPerformIncrement();
+    assert_eq!(ui.events(1), changes(node, &[11.0]));
 }
 
 fn a_value_can_be_corrected_during_a_drag() {

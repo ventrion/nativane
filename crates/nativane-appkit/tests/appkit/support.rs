@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use block2::RcBlock;
 use nativane_appkit::objc2_app_kit::{
-    NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSView, NSWindow,
+    NSApplication, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSView, NSWindow,
 };
 use nativane_appkit::{AppKit, run_until};
 use nativane_core::{
@@ -23,8 +23,9 @@ use objc2::{
     ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
 };
 use objc2_foundation::{
-    NSArgumentDomain, NSArray, NSDictionary, NSNumber, NSPoint, NSProcessInfo, NSRect, NSRunLoop,
-    NSRunLoopCommonModes, NSSize, NSString, NSTimer, NSUserDefaults,
+    NSArgumentDomain, NSArray, NSDefaultRunLoopMode, NSDictionary, NSNumber, NSPoint,
+    NSProcessInfo, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSTimer,
+    NSUserDefaults,
 };
 
 pub type Test = (&'static str, fn());
@@ -458,6 +459,23 @@ fn post_click(
 ) {
     let event = click_event(window, kind, place, held, count);
     platform().postEvent_atStart(&event, false);
+}
+
+/// Makes the button of the mouse being let go, over no window, the event that AppKit
+/// is at, as it is after a click or while a menu does what was chosen.
+pub fn release_the_button() {
+    post_mouse(0, NSEventType::LeftMouseUp, NSPoint::ZERO);
+    // SAFETY: the mode is a constant of AppKit.
+    let mode = unsafe { NSDefaultRunLoopMode };
+    let event = platform().nextEventMatchingMask_untilDate_inMode_dequeue(
+        NSEventMask::LeftMouseUp,
+        None,
+        mode,
+        true,
+    );
+    assert!(event.is_some(), "the event that was posted");
+    let kind = platform().currentEvent().map(|event| event.r#type());
+    assert_eq!(kind, Some(NSEventType::LeftMouseUp));
 }
 
 /// An event of the button of the mouse, the `count`th in a row.

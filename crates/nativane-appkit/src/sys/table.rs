@@ -17,13 +17,12 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSAccessibilitySortDirection, NSApplication, NSBezierPath, NSBorderType,
-    NSColor, NSControlTextEditingDelegate, NSEvent, NSEventModifierFlags, NSEventPhase,
-    NSEventType, NSGraphicsContext, NSImage, NSLineBreakMode, NSScrollView, NSScroller,
-    NSTableCellView, NSTableColumn, NSTableHeaderView, NSTableRowView, NSTableView,
-    NSTableViewColumnAutoresizingStyle, NSTableViewDataSource, NSTableViewDelegate,
-    NSTableViewStyle, NSTextAlignment, NSTextField, NSUserInterfaceItemIdentification, NSView,
-    NSViewBoundsDidChangeNotification,
+    NSAccessibility, NSAccessibilitySortDirection, NSBezierPath, NSBorderType, NSColor,
+    NSControlTextEditingDelegate, NSEvent, NSEventModifierFlags, NSEventPhase, NSGraphicsContext,
+    NSImage, NSLineBreakMode, NSScrollView, NSScroller, NSTableCellView, NSTableColumn,
+    NSTableHeaderView, NSTableRowView, NSTableView, NSTableViewColumnAutoresizingStyle,
+    NSTableViewDataSource, NSTableViewDelegate, NSTableViewStyle, NSTextAlignment, NSTextField,
+    NSUserInterfaceItemIdentification, NSView, NSViewBoundsDidChangeNotification,
 };
 use objc2_foundation::{
     NSEdgeInsets, NSIndexSet, NSInteger, NSMutableIndexSet, NSNotification, NSNotificationCenter,
@@ -332,7 +331,9 @@ pub(crate) struct Shown {
     headings: RefCell<Vec<Heading>>,
     /// The rows in view that the core was told last.
     reported: RefCell<Range<usize>>,
-    /// Whether a drag over the rows has ended, although the user still holds the mouse.
+    /// Whether AppKit follows the mouse over the rows, within `mouseDown:`.
+    is_tracking: Cell<bool>,
+    /// Whether that drag has ended, although the user still holds the mouse.
     has_ended: Cell<bool>,
 }
 
@@ -349,9 +350,13 @@ define_class!(
     impl TableView {
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
-            self.ivars().has_ended.set(false);
-            // SAFETY: with what this method was called with.
-            unsafe { msg_send![super(self), mouseDown: event] }
+            let shown = self.ivars();
+            shown.is_tracking.set(true);
+            // SAFETY: with what this method was called with. It returns when the button
+            // is let go.
+            let () = unsafe { msg_send![super(self), mouseDown: event] };
+            shown.is_tracking.set(false);
+            shown.has_ended.set(false);
         }
 
         /// `NSTableView` keeps Tab for its cells, of which none can be edited.
@@ -412,6 +417,7 @@ impl TableView {
             rows: RefCell::default(),
             headings: RefCell::default(),
             reported: RefCell::new(0..0),
+            is_tracking: Cell::new(false),
             has_ended: Cell::new(false),
         });
         // SAFETY: the initializer of `NSView`.
@@ -500,8 +506,7 @@ impl TableView {
         }
     }
 
-    /// Shows these columns. Returns whether there are other ones than before, or in
-    /// another order.
+    /// Shows these columns.
     pub fn show_columns(&self, new: Vec<Heading>) {
         let old = self.ivars().headings.borrow().clone();
         if old == new {
@@ -585,7 +590,11 @@ impl TableView {
 
     /// Ends what the user does with the mouse, if they are.
     pub fn end_drag(&self) {
-        self.ivars().has_ended.set(true);
+        // What has not begun cannot end: AppKit asks the same about the rows for
+        // "Select All" of a menu.
+        if self.ivars().is_tracking.get() {
+            self.ivars().has_ended.set(true);
+        }
         if let Some(header) = self.ivars().header.get() {
             header.let_go();
         }
@@ -684,14 +693,7 @@ impl TableView {
     /// Whether the user can select something now.
     fn is_operable(&self) -> bool {
         // AppKit goes on with a drag whatever happens to the table meanwhile.
-        let event = NSApplication::sharedApplication(self.mtm()).currentEvent();
-        let is_dragged = event.is_some_and(|event| {
-            matches!(
-                event.r#type(),
-                NSEventType::LeftMouseDragged | NSEventType::LeftMouseUp
-            )
-        });
-        !(self.ivars().has_ended.get() && is_dragged)
+        !self.ivars().has_ended.get()
             && self.isEnabled()
             && !self.isHiddenOrHasHiddenAncestor()
             && self.window().is_some()
