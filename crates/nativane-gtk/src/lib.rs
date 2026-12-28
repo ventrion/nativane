@@ -24,6 +24,7 @@
 //! | Kind | Control |
 //! |---|---|
 //! | Window | `gtk::Window` with one container for its content |
+//! | Dialog | a modal `gtk::Window`, transient for that of its owner |
 //! | Column, Row | a container with Nativane's layout manager |
 //! | Label | `gtk::Label` |
 //! | Button | `gtk::Button` |
@@ -38,6 +39,11 @@
 //! Tab moves the focus in the order of the tree, not by position as GTK
 //! otherwise does. A window that the user closes stays open and reports the
 //! request.
+//!
+//! A Dialog is in a `gtk::WindowGroup` with its Window, so that it blocks
+//! only that one. Enter is taken on its way to the focus, before GTK toggles
+//! a CheckButton or activates a default widget, and Escape after the controls
+//! have had it. A window manager draws the title of a Dialog, as of a Window.
 //!
 //! GTK allocates whole logical pixels. The edges of a frame are rounded, not
 //! its size, so neighbours neither overlap nor drift apart. A control that
@@ -59,6 +65,7 @@
 mod backend;
 mod container;
 mod controls;
+mod dialog;
 mod drawing;
 mod host;
 mod progress;

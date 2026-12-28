@@ -1,0 +1,331 @@
+//! Dialogs, which are modal windows over their owners, in the order in which they
+//! were opened, and the keys Enter and Escape of a window.
+//!
+//! GTK has no order of its own for this: the modal window that was mapped last
+//! gets the input of its window group. So each Window has a group with its
+//! Dialogs, which leaves other Windows alone, and a Dialog that is shown again
+//! behind later ones has these raised after it.
+
+use gtk4::prelude::*;
+use gtk4::{gdk, glib};
+use nativane_core::{NodeId, WidgetKind};
+
+use crate::backend::{Shared, Signal};
+use crate::host::Host;
+use crate::toggle::Toggle;
+
+/// A Dialog that is open.
+#[derive(Clone, Copy)]
+pub(crate) struct Opened {
+    node: NodeId,
+    owner: NodeId,
+    /// Whether it is on the screen.
+    is_up: bool,
+}
+
+/// The keys that are held down, to tell a key that repeats, which GTK does not.
+#[derive(Default)]
+pub(crate) struct Keys {
+    held: Vec<u32>,
+    /// Whether the last key pressed was down already.
+    is_repeat: bool,
+}
+
+/// What has changed in a Window since its Dialogs were last looked at.
+#[derive(Clone, Copy)]
+pub(crate) struct Change {
+    window: NodeId,
+    /// The position in the order of the first Dialog that has come up.
+    came: Option<usize>,
+    /// Whether one that had the keyboard has gone.
+    took_keyboard: bool,
+}
+
+impl Shared {
+    /// Makes the window of a node modal over that of `owner`. It is shown by
+    /// [`follow_dialogs`](Self::follow_dialogs).
+    pub fn open(&self, node: NodeId, owner: NodeId) {
+        let (Some(dialog), Some(below)) = (self.gtk_window(node), self.gtk_window(owner)) else {
+            return;
+        };
+        // Of a Window and its Dialogs alone, so that other Windows go on.
+        if !below.has_group() {
+            gtk4::WindowGroup::new().add_window(&below);
+        }
+        below.group().add_window(&dialog);
+        dialog.set_transient_for(Some(&below));
+        dialog.set_modal(true);
+        self.opened.borrow_mut().push(Opened {
+            node,
+            owner,
+            is_up: false,
+        });
+    }
+
+    /// A Dialog is about to be destroyed.
+    pub fn forget_dialog(&self, node: NodeId) {
+        let gone = {
+            let mut opened = self.opened.borrow_mut();
+            let index = opened.iter().position(|opened| opened.node == node);
+            index.map(|index| opened.remove(index))
+        };
+        let Some(gone) = gone.filter(|gone| gone.is_up) else {
+            return;
+        };
+        let took_keyboard = self.gtk_window(node).is_some_and(|w| w.is_active());
+        let window = self.window_of(gone.owner);
+        self.note(Change {
+            window,
+            came: None,
+            took_keyboard,
+        });
+    }
+
+    fn note(&self, change: Change) {
+        let mut changes = self.changes.borrow_mut();
+        let known = changes.iter_mut().find(|c| c.window == change.window);
+        match known {
+            Some(known) => {
+                known.came = known.came.into_iter().chain(change.came).min();
+                known.took_keyboard |= change.took_keyboard;
+            }
+            None => changes.push(change),
+        }
+    }
+
+    /// Shows the Dialogs that are to be shown and hides the others, after a
+    /// batch.
+    pub fn follow_dialogs(&self) {
+        let count = self.opened.borrow().len();
+        for index in 0..count {
+            let Some(dialog) = self.opened.borrow().get(index).copied() else {
+                break;
+            };
+            let is_wanted = self.is_wanted(dialog.node) && self.is_up(dialog.owner);
+            if is_wanted == dialog.is_up {
+                continue;
+            }
+            let Some(widget) = self.gtk_window(dialog.node) else {
+                continue;
+            };
+            if let Some(entry) = self.opened.borrow_mut().get_mut(index) {
+                entry.is_up = is_wanted;
+            }
+            let window = self.window_of(dialog.owner);
+            let took_keyboard = !is_wanted && widget.is_active();
+            widget.set_visible(is_wanted);
+            if is_wanted {
+                self.give_first_focus(dialog.node);
+            }
+            self.outdate(dialog.node);
+            self.note(Change {
+                window,
+                came: is_wanted.then_some(index),
+                took_keyboard,
+            });
+        }
+        for change in self.changes.take() {
+            self.order(change);
+        }
+    }
+
+    /// Puts the Dialogs of a Window into their order again.
+    fn order(&self, change: Change) {
+        let up: Vec<(usize, NodeId)> = {
+            let opened = self.opened.borrow();
+            let opened = opened.iter().enumerate();
+            let up = opened.filter(|(_, o)| o.is_up && self.window_of(o.owner) == change.window);
+            up.map(|(index, o)| (index, o.node)).collect()
+        };
+        match change.came {
+            // Each after those that it is in front of.
+            Some(first) => {
+                for (index, node) in up.into_iter().filter(|(index, _)| *index >= first) {
+                    let Some(window) = self.gtk_window(node) else {
+                        continue;
+                    };
+                    // The one that was mapped last has the grab.
+                    if index > first {
+                        window.set_modal(false);
+                        window.set_modal(true);
+                    }
+                    window.present();
+                }
+            }
+            // Back to what is in front now. Not if the user was elsewhere.
+            None if change.took_keyboard => {
+                let front = up.last().map_or(change.window, |(_, node)| *node);
+                if let Some(window) = self.gtk_window(front).filter(|w| w.is_visible()) {
+                    window.present();
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// Whether the application would have a Dialog shown.
+    fn is_wanted(&self, node: NodeId) -> bool {
+        let nodes = self.nodes.borrow();
+        nodes
+            .get(&node)
+            .is_some_and(|entry| entry.has_frame && entry.is_visible)
+    }
+
+    /// Whether a Window or Dialog is on the screen, so that Dialogs over it are.
+    fn is_up(&self, node: NodeId) -> bool {
+        let opened = self.opened.borrow();
+        match opened.iter().find(|opened| opened.node == node) {
+            Some(dialog) => dialog.is_up,
+            // A Window, which is shown with its first frame.
+            None => self.gtk_window(node).is_some_and(|w| w.is_visible()),
+        }
+    }
+
+    /// The Window that a root is over, or is.
+    fn window_of(&self, root: NodeId) -> NodeId {
+        let opened = self.opened.borrow();
+        let owner = |node: &NodeId| opened.iter().find(|o| o.node == *node).map(|o| o.owner);
+        std::iter::successors(Some(root), owner)
+            .last()
+            .unwrap_or(root)
+    }
+
+    /// Whether a Dialog is in front of a root.
+    pub fn is_covered(&self, root: NodeId) -> bool {
+        let window = self.window_of(root);
+        let opened = self.opened.borrow();
+        let mut over = opened.iter().rev();
+        let front = over.find(|o| o.is_up && self.window_of(o.owner) == window);
+        front.is_some_and(|front| front.node != root)
+    }
+
+    fn give_first_focus(&self, dialog: NodeId) {
+        let Some(first) = self.first_in_order(dialog) else {
+            return;
+        };
+        let target = self.sink.initial_focus(first);
+        let widget = self.widget(target);
+        // A NativeHost has it already.
+        if let Some(widget) = widget.filter(|widget| !widget.is::<Host>()) {
+            let toggle = widget.downcast_ref::<Toggle>();
+            let control = toggle.map_or(&widget, |toggle| toggle.switch().upcast_ref());
+            control.grab_focus();
+        }
+    }
+
+    /// The first control below a node that takes the focus, in the order of
+    /// Tab.
+    fn first_in_order(&self, node: NodeId) -> Option<NodeId> {
+        let (kind, widget, children) = {
+            let nodes = self.nodes.borrow();
+            let entry = nodes.get(&node)?;
+            (entry.kind, entry.widget.clone(), entry.children.clone())
+        };
+        // A Dialog is not on the screen yet.
+        if !widget.is::<gtk4::Window>() && !(widget.get_visible() && widget.is_sensitive()) {
+            return None;
+        }
+        if let Some(host) = widget.downcast_ref::<Host>() {
+            let takes_it = host.content().is_some() && self.focus_host(node, host).is_ok();
+            return takes_it.then_some(node);
+        }
+        if kind.is_focusable() {
+            return Some(node);
+        }
+        let mut children = children.into_iter();
+        children.find_map(|child| self.first_in_order(child))
+    }
+
+    /// The node whose control a widget is or is in, unless a list or another
+    /// popover is open around it.
+    fn holder(&self, focus: gtk4::Widget) -> Option<(NodeId, WidgetKind)> {
+        let nodes = self.nodes.borrow();
+        for widget in std::iter::successors(Some(focus), WidgetExt::parent) {
+            if widget.is::<gtk4::Popover>() {
+                return None;
+            }
+            let found = nodes.iter().find(|(_, entry)| entry.widget == widget);
+            if let Some((node, entry)) = found {
+                return Some((*node, entry.kind));
+            }
+        }
+        None
+    }
+
+    /// A key on its way to the control with the focus in the window of `root`.
+    pub fn key_pressed(
+        &self,
+        root: NodeId,
+        window: &gtk4::Window,
+        key: gdk::Key,
+        code: u32,
+        modifiers: gdk::ModifierType,
+    ) -> glib::Propagation {
+        let is_repeat = {
+            let mut keys = self.keys.borrow_mut();
+            keys.is_repeat = keys.held.contains(&code);
+            if !keys.is_repeat {
+                keys.held.push(code);
+            }
+            keys.is_repeat
+        };
+        if !is_enter(key) || has_modifier(modifiers) {
+            return glib::Propagation::Proceed;
+        }
+        let focus = gtk4::prelude::GtkWindowExt::focus(window);
+        if let Some(focus) = &focus
+            && focus.ancestor(gtk4::Popover::static_type()).is_some()
+        {
+            return glib::Propagation::Proceed;
+        }
+        match focus.and_then(|focus| self.holder(focus)) {
+            // It presses itself, and the widget of the application does what it
+            // does.
+            Some((_, WidgetKind::Button | WidgetKind::NativeHost)) => glib::Propagation::Proceed,
+            // It reports `submit`, once for a key that is held down.
+            Some((_, WidgetKind::TextInput)) if !is_repeat => glib::Propagation::Proceed,
+            Some((_, WidgetKind::TextInput)) => glib::Propagation::Stop,
+            // Before GTK, which would toggle a CheckButton.
+            _ => {
+                if !is_repeat {
+                    self.signal(root, Signal::Enter);
+                }
+                glib::Propagation::Stop
+            }
+        }
+    }
+
+    pub fn key_released(&self, code: u32) {
+        self.keys.borrow_mut().held.retain(|held| *held != code);
+    }
+
+    /// A key that no control of a Dialog has taken.
+    pub fn key_left_over(
+        &self,
+        dialog: NodeId,
+        key: gdk::Key,
+        modifiers: gdk::ModifierType,
+    ) -> glib::Propagation {
+        if key != gdk::Key::Escape || has_modifier(modifiers) {
+            return glib::Propagation::Proceed;
+        }
+        if !self.keys.borrow().is_repeat {
+            self.signal(dialog, Signal::Close);
+        }
+        glib::Propagation::Stop
+    }
+}
+
+fn is_enter(key: gdk::Key) -> bool {
+    matches!(
+        key,
+        gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::ISO_Enter
+    )
+}
+
+/// Whether a key is pressed with another one that changes what it means.
+fn has_modifier(modifiers: gdk::ModifierType) -> bool {
+    use gdk::ModifierType as M;
+    modifiers
+        .intersects(M::SHIFT_MASK | M::CONTROL_MASK | M::ALT_MASK | M::SUPER_MASK | M::META_MASK)
+}

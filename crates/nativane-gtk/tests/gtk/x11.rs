@@ -10,7 +10,8 @@ use x11rb::connection::Connection;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
     AtomEnum, CONFIGURE_NOTIFY_EVENT, ChangeWindowAttributesAux, ClientMessageEvent,
-    ConfigureNotifyEvent, ConnectionExt as _, EventMask, InputFocus, MapState, PropMode, Window,
+    ConfigureNotifyEvent, ConfigureWindowAux, ConnectionExt as _, EventMask, InputFocus, MapState,
+    PropMode, Window,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
@@ -20,6 +21,8 @@ use crate::support::wait_until;
 
 pub const TAB: u32 = 0xff09;
 pub const RETURN: u32 = 0xff0d;
+pub const ESCAPE: u32 = 0xff1b;
+pub const SPACE: u32 = 0x20;
 pub const BACKSPACE: u32 = 0xff08;
 pub const LEFT: u32 = 0xff51;
 pub const DEAD_ACUTE: u32 = 0xfe51;
@@ -273,9 +276,10 @@ impl User {
     pub fn point(&self, window: &gtk4::Window, widget: &impl IsA<gtk4::Widget>) {
         let bounds = widget.compute_bounds(window).unwrap();
         let (dx, dy) = window.surface_transform();
+        let [left, top] = self.origin(window);
         let x = f64::from(bounds.x() + bounds.width() / 2.0) + dx;
         let y = f64::from(bounds.y() + bounds.height() / 2.0) + dy;
-        self.send(MOTION, 0, x as i16, y as i16);
+        self.send(MOTION, 0, x as i16 + left, y as i16 + top);
     }
 
     /// Clicks in the middle of a widget.
@@ -283,6 +287,41 @@ impl User {
         self.point(window, widget);
         self.send(BUTTON_PRESS, 1, 0, 0);
         self.send(BUTTON_RELEASE, 1, 0, 0);
+    }
+
+    /// Where on the screen a window is.
+    fn origin(&self, window: &gtk4::Window) -> [i16; 2] {
+        let target = self.find(window);
+        let geometry = self.x.get_geometry(target).unwrap().reply().unwrap();
+        [geometry.x, geometry.y]
+    }
+
+    /// Moves a window beside the others, which no window manager does here.
+    pub fn move_to(&self, window: &gtk4::Window, x: i32, y: i32) {
+        let target = self.find(window);
+        let place = ConfigureWindowAux::new().x(x).y(y);
+        let moved = self.x.configure_window(target, &place).unwrap();
+        moved.check().unwrap();
+    }
+
+    /// Whether the first window lies above the second on the screen.
+    pub fn is_above(&self, upper: &gtk4::Window, lower: &gtk4::Window) -> bool {
+        let (upper, lower) = (self.find(upper), self.find(lower));
+        let tree = self.x.query_tree(self.root).unwrap().reply().unwrap();
+        // From the bottom to the top.
+        let place = |window| tree.children.iter().position(|child| *child == window);
+        place(upper) > place(lower)
+    }
+
+    /// Presses a key and does not let go. Again, it repeats.
+    pub fn hold(&self, symbol: u32) {
+        let code = self.key(symbol).0;
+        self.send(KEY_PRESS, code, 0, 0);
+    }
+
+    pub fn release(&self, symbol: u32) {
+        let code = self.key(symbol).0;
+        self.send(KEY_RELEASE, code, 0, 0);
     }
 
     /// Turns the wheel down by one step, where the pointer is.
