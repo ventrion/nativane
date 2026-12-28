@@ -40,7 +40,7 @@ use crate::message::Question;
 use crate::radio::focus_radio;
 use crate::scale::Scale;
 use crate::scroll::Kept;
-use crate::sys::{self, Group, Listener, Observer, TURNS};
+use crate::sys::{self, Group, Listener, Observer, RowView, TURNS};
 use crate::table::{Column, Table, inside};
 use crate::text;
 use crate::window::Window;
@@ -210,6 +210,9 @@ pub(crate) struct Shared {
 /// The views of nodes.
 type Views = Vec<(NodeId, Retained<NSView>)>;
 
+/// A view, and those that belong right in it, in their order.
+type Container = (Retained<NSView>, Vec<Retained<NSView>>);
+
 type ErrorHandler = Rc<dyn Fn(&TurnError)>;
 
 /// The backend to give to [`Application::new`], on the main thread.
@@ -259,6 +262,12 @@ impl AppKit {
         let shared = self.0.upgrade();
         shared.is_none_or(|shared| shared.has_failed.get()) || app.is_finished()
     }
+}
+
+/// Whether a view is right in that around a row that has left its List.
+fn is_in_left_row(view: &NSView) -> bool {
+    let around = sys::around(view).and_then(|around| around.downcast::<RowView>().ok());
+    around.is_some_and(|around| around.is_left())
 }
 
 pub(crate) fn retain(view: &NSView) -> Retained<NSView> {
@@ -643,7 +652,14 @@ impl Shared {
             let look = wanted.look;
             let is_new = control.is_none();
             let mut control = control.unwrap_or_else(|| {
-                let control = Control::new(self.main, kind, node, look.clone(), &self.listener);
+                let control = Control::new(
+                    self.main,
+                    kind,
+                    node,
+                    look.clone(),
+                    &self.listener,
+                    &self.rulers,
+                );
                 // The same view, but for a Toggle, whose switch tells of the user.
                 // And that with the content of a ScrollView.
                 for view in [control.native.view(), control.native.told()] {
@@ -729,7 +745,10 @@ impl Shared {
     /// order of the tree. It is the order in which they are drawn, in which Tab goes and
     /// in which a screen reader finds them.
     fn arrange(&self, window: NodeId) {
-        for (container, views) in self.containers_of(window) {
+        // What is in a new row before the row itself, which so gets into the window in one
+        // piece.
+        let (containers, items) = self.containers_of(window);
+        for (container, views) in containers.into_iter().rev() {
             let current = container.subviews().to_vec();
             let is_same = current.len() == views.len()
                 && current
@@ -740,6 +759,13 @@ impl Shared {
                 let views: Vec<&NSView> = views.iter().map(|view| &**view).collect();
                 // It leaves alone what is there already, with the focus.
                 container.setSubviews(&NSArray::from_slice(&views));
+            }
+        }
+        for [rows, item] in items {
+            // Beside those that have left the List. No row lies over another one, so their
+            // order says nothing.
+            if sys::around(&item).is_none_or(|around| around != rows) {
+                rows.addSubview(&item);
             }
         }
         self.color_buttons(window);
@@ -762,11 +788,12 @@ impl Shared {
         }
     }
 
-    /// The content view of a window and of each ScrollView and List in it, and the views around
-    /// rows, with the views that belong right in them, in the order of the tree.
-    fn containers_of(&self, window: NodeId) -> Vec<(Retained<NSView>, Vec<Retained<NSView>>)> {
+    /// The content view of a window and of each ScrollView in it, and the views around the
+    /// rows of Lists, with the views that belong right in them, in the order of the tree. And
+    /// the views around rows, each after that of its List.
+    fn containers_of(&self, window: NodeId) -> (Vec<Container>, Vec<[Retained<NSView>; 2]>) {
         let nodes = self.nodes.borrow();
-        let mut all = Vec::new();
+        let (mut all, mut all_items) = (Vec::new(), Vec::new());
         let content = |node: NodeId| {
             let entry = nodes.get(&node)?;
             let native = entry.control.as_ref().map(|control| &control.native);
@@ -791,23 +818,23 @@ impl Shared {
                 if entry.kind == WidgetKind::ScrollView {
                     containers.extend(content(node));
                 } else if entry.kind == WidgetKind::List {
-                    let items = entry.children.iter();
-                    let item = |row| Some(retain(&nodes.get(row)?.item.as_ref()?.view));
-                    let items: Vec<_> = items.filter_map(|row| Some((item(row)?, *row))).collect();
-                    if let Some((content, _)) = content(node) {
-                        all.push((
-                            content,
-                            items.iter().map(|(item, _)| item.clone()).collect(),
-                        ));
+                    let Some((rows, children)) = content(node) else {
+                        continue;
+                    };
+                    for row in children {
+                        let item = nodes.get(&row).and_then(|entry| entry.item.as_ref());
+                        if let Some(item) = item.map(|item| retain(&item.view)) {
+                            all_items.push([rows.clone(), item.clone()]);
+                            containers.push((item, vec![row]));
+                        }
                     }
-                    containers.extend(items.into_iter().map(|(item, row)| (item, vec![row])));
                 } else {
                     waiting.extend(entry.children.iter().rev());
                 }
             }
             all.push((content_view, views));
         }
-        all
+        (all, all_items)
     }
 
     /// The content view of a window, and the views of its nodes in the order of the
@@ -912,7 +939,10 @@ impl Shared {
             if let Native::Select(select) = &control.native {
                 sys::close_menu(select);
             }
-            view.removeFromSuperview();
+            // It goes with the view around its row, if that goes too.
+            if !is_in_left_row(view) {
+                view.removeFromSuperview();
+            }
             control.native.unchain();
             let view = retain(view).into_super().into_super();
             self.dead.borrow_mut().push(view);
@@ -951,6 +981,7 @@ impl Shared {
 
     /// The fonts have changed.
     pub fn measure_again(&self) {
+        self.rulers.forget_sizes();
         for entry in self.nodes.borrow_mut().values_mut() {
             if let Some(control) = &mut entry.control {
                 control.measure_again(&self.rulers);
@@ -1224,6 +1255,10 @@ impl Shared {
         self.settle_views();
         self.settle_lists();
         self.take_sheets_down();
+        // What is in a row goes with it in one piece.
+        let items = batch.destroyed.iter();
+        let items = items.filter_map(|(_, entry)| entry.item.as_ref());
+        items.for_each(|item| item.view.set_left(true));
         // Before a window is chained anew, which leaves out what is gone.
         for (node, entry) in batch.destroyed {
             self.release(node);

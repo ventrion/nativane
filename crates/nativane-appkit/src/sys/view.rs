@@ -346,6 +346,15 @@ define_class!(
             self.ivars().is_stop.get()
         }
 
+        /// `NSScrollView` would have Tab go on from itself, and so to this again.
+        #[unsafe(method(keyDown:))]
+        fn key_down(&self, event: &NSEvent) {
+            if !guard(|| self.is_list() && super::go_with_tab(self, event)) {
+                // SAFETY: with what this method was called with.
+                unsafe { msg_send![super(self), keyDown: event] }
+            }
+        }
+
         /// The ring of the focus is drawn around this, and is to be in view.
         #[unsafe(method(focusRingMaskBounds))]
         fn focus_ring_mask_bounds(&self) -> NSRect {

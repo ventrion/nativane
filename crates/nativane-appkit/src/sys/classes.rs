@@ -138,10 +138,12 @@ define_class!(
 
         #[unsafe(method(sendEvent:))]
         fn send_event(&self, event: &NSEvent) {
-            self.asks(|shared| {
-                shared.note_click(self, event);
-                false
-            });
+            self.asks(|shared| shared.note_click(self, event));
+            // A text field keeps the key if nothing is behind it, and what is in view in a
+            // List has changed since.
+            if guard(|| super::is_tab(event)) {
+                self.order_tab();
+            }
             let press = self.press(event, false);
             if press == Press::Taken || self.asks(|shared| shared.is_key_taken(self, event)) {
                 return;

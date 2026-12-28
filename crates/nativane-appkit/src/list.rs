@@ -67,8 +67,9 @@ impl Shared {
 
     // -------------------------------------------------- the rows -----
 
-    /// Takes the views around rows away that have left their List, with all that is in
-    /// them. The nodes are destroyed later, or get a place elsewhere.
+    /// Hides the views around rows that have left their List, with all that is in them. The
+    /// nodes are destroyed later, or get a place elsewhere. To take a view out of its window
+    /// costs as much as to make it, so that is left for then.
     pub fn leave_lists(&self, rows: &[NodeId]) {
         for row in rows {
             let left = {
@@ -79,17 +80,25 @@ impl Shared {
             let Some(view) = left else {
                 continue;
             };
+            let mut has_host = false;
             for native in self.natives_in(*row) {
+                has_host |= matches!(native, Native::Host(_));
                 native.end_drag();
                 if let Native::Select(select) = &native {
                     sys::close_menu(select);
                 }
             }
-            view.removeFromSuperview();
+            // A view of the application is to know that it is in no window.
+            if has_host {
+                view.removeFromSuperview();
+            } else {
+                view.setHidden(true);
+            }
+            view.set_left(true);
         }
     }
 
-    /// The same for a view with nothing in it any more, as the row is somewhere else now.
+    /// Takes away a view with nothing in it any more, as the row is somewhere else now.
     pub fn drop_empty_items(&self, nodes: impl Iterator<Item = NodeId>) {
         for node in nodes {
             let is_elsewhere = {
@@ -163,7 +172,7 @@ impl Shared {
             let rows = rows.unwrap_or_default();
             // Also around a row without any control.
             rows.iter().for_each(|(row, _)| drop(self.item(*row)));
-            let mut moved = Vec::new();
+            let (mut moved, mut back) = (Vec::new(), Vec::new());
             {
                 let mut nodes = self.nodes.borrow_mut();
                 for (row, place) in rows {
@@ -175,12 +184,17 @@ impl Shared {
                     let end = scale.edge((place + 1) as f64 * height);
                     let new = NSRect::new(NSPoint::new(0.0, top), NSSize::new(width, end - top));
                     item.view.set_place(place);
+                    if item.view.is_left() {
+                        item.view.set_left(false);
+                        back.push(item.view.clone());
+                    }
                     if item.place != new {
                         item.place = new;
                         moved.push((item.view.clone(), new));
                     }
                 }
             }
+            back.iter().for_each(|view| view.setHidden(false));
             for (view, place) in moved {
                 view.setFrame(place);
             }

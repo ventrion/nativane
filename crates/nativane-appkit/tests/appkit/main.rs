@@ -16,6 +16,10 @@ mod layout;
 #[cfg(target_os = "macos")]
 mod lifecycle;
 #[cfg(target_os = "macos")]
+mod list;
+#[cfg(target_os = "macos")]
+mod list_times;
+#[cfg(target_os = "macos")]
 mod looks;
 #[cfg(target_os = "macos")]
 mod menu;
@@ -84,6 +88,8 @@ fn main() -> std::process::ExitCode {
         input::TESTS,
         layout::TESTS,
         lifecycle::TESTS,
+        list::TESTS,
+        list_times::TESTS,
         looks::TESTS,
         menu::TESTS,
         message::TESTS,
@@ -108,6 +114,8 @@ fn main() -> std::process::ExitCode {
             | "the_keys_of_a_menu_reach_an_application_in_front"
             | "pasted_line_breaks_become_spaces"
             | "another_program_can_write_a_text" => "CI",
+            // It measures, which takes a while.
+            "times_of_a_list" => "NATIVANE_MEASURE",
             "a_screen_with_two_pixels_for_a_point_has_half_points" => scale::VIRTUAL_SCREEN,
             _ => return false,
         };

@@ -18,6 +18,8 @@ pub(crate) struct OfRow {
     row: NodeId,
     /// Its place among all rows.
     place: Cell<usize>,
+    /// Whether the row has left its List, and is gone or waits for another place.
+    is_left: Cell<bool>,
 }
 
 define_class!(
@@ -75,6 +77,7 @@ impl RowView {
             shared: listener.ivars().clone(),
             row,
             place: Cell::new(0),
+            is_left: Cell::new(false),
         });
         // SAFETY: the initializer of `NSView`.
         let this: Retained<RowView> = unsafe { msg_send![super(this), init] };
@@ -84,5 +87,13 @@ impl RowView {
 
     pub fn set_place(&self, place: usize) {
         self.ivars().place.set(place);
+    }
+
+    pub fn set_left(&self, is_left: bool) {
+        self.ivars().is_left.set(is_left);
+    }
+
+    pub fn is_left(&self) -> bool {
+        self.ivars().is_left.get()
     }
 }

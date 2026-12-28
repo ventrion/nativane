@@ -20,7 +20,7 @@ mod view;
 use std::ptr::NonNull;
 
 use nativane_core::WidgetKind;
-use objc2::rc::Retained;
+use objc2::rc::{Allocated, Retained};
 use objc2::runtime::AnyObject;
 use objc2::{ClassType, MainThreadMarker, MainThreadOnly, msg_send, sel};
 use objc2_app_kit::{
@@ -34,7 +34,7 @@ use objc2_core_foundation::{
     CFRange, CFString, CFStringTokenizer, CFStringTokenizerTokenType,
     kCFStringTokenizerUnitLineBreak,
 };
-use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{NSCopying as _, NSDictionary, NSPoint, NSRect, NSSize, NSString};
 
 use classes::{Button, TabWindow};
 pub(crate) use classes::{Listener, ProcessListener, new_content_view, open_menu, take_panic};
@@ -108,6 +108,35 @@ pub(crate) fn new_button(
     button.into_super()
 }
 
+/// A button that looks like this one, which AppKit has made. AppKit measures each that it
+/// makes, up to twice, and takes four times as long for it.
+pub(crate) fn button_like(button: &NSButton) -> Retained<NSButton> {
+    // SAFETY: the initializer of `NSButton`, for a class that is one.
+    let new: Retained<NSButton> = unsafe {
+        let new: Allocated<NSButton> = msg_send![button.class(), alloc];
+        msg_send![new, initWithFrame: NSRect::ZERO]
+    };
+    if let Some(cell) = button.cell() {
+        new.setCell(Some(&cell.copy()));
+    }
+    new
+}
+
+/// Has a button tell `listener` of what is done with it: that it is clicked, or that its
+/// mark is another one.
+pub(crate) fn tell_of(button: &NSButton, listener: &Listener, is_mark: bool) {
+    let action = if is_mark {
+        sel!(changed:)
+    } else {
+        sel!(clicked:)
+    };
+    // SAFETY: as for `new_button`.
+    unsafe {
+        button.setTarget(Some(listener));
+        button.setAction(Some(action));
+    }
+}
+
 /// Presses a button as Space does.
 pub(crate) fn click(button: &NSButton) {
     // SAFETY: the sender may be nil.
@@ -160,6 +189,44 @@ impl Key {
     }
 }
 
+/// The character of a key without Command, Control and Option.
+fn character(event: &NSEvent) -> Option<char> {
+    // AppKit refuses the question for other events.
+    if event.r#type() != NSEventType::KeyDown {
+        return None;
+    }
+    event
+        .charactersIgnoringModifiers()?
+        .to_string()
+        .chars()
+        .next()
+}
+
+/// Whether an event is of Tab that goes down, with whatever is held.
+pub(crate) fn is_tab(event: &NSEvent) -> bool {
+    // The other is that with Shift.
+    matches!(character(event), Some('\t' | '\u{19}'))
+}
+
+/// Whether a key is Tab, which then moves the focus from this view, also where AppKit would
+/// do something else with it.
+pub(crate) fn go_with_tab(view: &NSView, event: &NSEvent) -> bool {
+    let held = NSEventModifierFlags::Command
+        | NSEventModifierFlags::Control
+        | NSEventModifierFlags::Option;
+    let Some(window) = view.window() else {
+        return false;
+    };
+    match character(event) {
+        _ if event.modifierFlags().intersects(held) => return false,
+        Some('\t') => window.selectKeyViewFollowingView(view),
+        // With Shift.
+        Some('\u{19}') => window.selectKeyViewPrecedingView(view),
+        _ => return false,
+    }
+    true
+}
+
 /// What a text field is asked to do for a key.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Command {
@@ -207,15 +274,10 @@ pub(crate) fn add_after(content: &NSView, view: &NSView, there: &NSView) {
     content.addSubview_positioned_relativeTo(view, NSWindowOrderingMode::Above, Some(there));
 }
 
-/// A check box that tells `listener` of each change of its mark.
-pub(crate) fn new_checkbox(
-    main: MainThreadMarker,
-    listener: Option<&Listener>,
-) -> Retained<NSButton> {
-    let target = listener.map(|listener| -> &AnyObject { listener });
-    let action = listener.map(|_| sel!(changed:));
-    // SAFETY: as for `new_button`.
-    unsafe { NSButton::checkboxWithTitle_target_action(&NSString::new(), target, action, main) }
+/// A check box, which tells nobody yet.
+pub(crate) fn new_checkbox(main: MainThreadMarker) -> Retained<NSButton> {
+    // SAFETY: there is no target.
+    unsafe { NSButton::checkboxWithTitle_target_action(&NSString::new(), None, None, main) }
 }
 
 /// A switch that tells `listener` of each change of its state.

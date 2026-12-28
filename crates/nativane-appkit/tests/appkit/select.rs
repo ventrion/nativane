@@ -207,7 +207,7 @@ fn a_choice_is_kept_when_the_options_change_before_it_is_handled() {
 /// Opens the menu out of the loop, as a click does, and does something in its loop.
 /// Then waits until the menu is closed.
 #[track_caller]
-fn with_open_menu(ui: &Ui, node: NodeId, work: impl FnOnce() + 'static) {
+pub fn with_open_menu(ui: &Ui, node: NodeId, work: impl FnOnce() + 'static) {
     let button = button(ui, node);
     let has_closed = Rc::new(Cell::new(false));
     let own = Rc::clone(&has_closed);

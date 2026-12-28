@@ -1050,6 +1050,19 @@ GitHub's machines differ: on another one all took twice as long, so a turn 20 ms
 
 **What a store would give on Windows:** of 0.54 ms that a row of three controls takes, 0.31 are for making its four windows and 0.07 for destroying them. So a store would save up to two thirds of a turn, more than with GTK4, but a theme, a font, a subclass and the state of each control would have to be as new.
 
+**Measured on macOS** 27.3, on a MacBook Pro with an M2 and a load of 6 on its 8 processors from other work, with `NATIVANE_MEASURE=1 cargo test --release -p nativane-appkit --test appkit -- times_of_a_list` ([list_times.rs](../../crates/nativane-appkit/tests/appkit/list_times.rs)): the same rows, 24 points high, 40 in view. The columns are those of Windows; the picture is what AppKit does to lay out and draw all that is new, without what the window server does. Opening takes 460 to 570 ms with the first window of the process.
+
+| | Move | Turns | Longest turn | Picture |
+|---|---|---|---|---|
+| a step of the wheel by three rows | 0.1, 0.7 | 2, two in 15 | 17 | 0.7, 25 |
+| Page Down | 0.4, 0.9 | 3 | 17, 20 | 24, 52 |
+| sorting | | 5 | 12, 17 | 24, 29 |
+| the bar to another place | 1.1, 1.4 | 8 | 17, 19 | 23, 28 |
+
+So a turn is at the 16 ms, and not below on a busy Mac. The first version had turns of 31 to 48 ms; what made it faster is in [ADR 0018](../adr/0018-appkit-backend.md#list). **The picture takes longer than the turn:** macOS 27 draws each button and check box with SwiftUI, 0.4 to 0.5 ms for a new one, whoever makes it. As the rows of the margin are drawn before they come into view, a step of the wheel and a page show nothing empty, but the wheel stops for about 40 ms once in seven steps. Rows that are hidden in the margin did not change that, as AppKit lays them out all the same. To put the rows of the margin into the window a few at a time, between two pictures, would spread it; that is not built. No row was empty with the wheel at 1 or 3 steps every 16 ms, though the second needs 26 ms a step, nor with Page Down four times a second. With 10 steps every 16 ms, Page Down 25 times a second, a jump and the bar they are.
+
+**What a store would give on macOS:** a new check box is 0.1 ms to make, 0.14 to measure, 0.05 to put into the window and as much to take out, and 0.4 to 0.5 to draw first. A store would save what is made and part of what is drawn, so more than elsewhere.
+
 **A store of unused controls is not built.** It would save making and destroying, but not measuring with the new text, so a third of what a control costs at most, and the rows of a jump would still be empty for one picture or two. For that each backend would have to put every property, handler and state of a control back to what it was when it was new. It can still come without a change of the API.
 
 **Measured in slice 12** in Python 3.14, without a screen, with [scripts/measure/records.py](../../scripts/measure/records.py) on the same machine while other work ran, next to Rust in the same minute. The median of 15 runs with 100,000 records, in ms. "Busy" is Python next to a second thread that computes all the time.
