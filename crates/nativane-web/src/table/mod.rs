@@ -427,7 +427,9 @@ impl Table {
         state.seen = seen;
         let most = state.most();
         state.top = if !state.is_scaled() {
-            f64::from(seen).min(most)
+            // Not held to what was there when the size was looked at last: the browser
+            // may know a new one already, and place() holds it to that one.
+            f64::from(seen)
         } else if step.abs() < state.reach / state.view / 4.0 {
             (state.top + step).clamp(0.0, most)
         } else {

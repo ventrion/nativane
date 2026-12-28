@@ -437,6 +437,22 @@ test('the keys bring the row into view in a ScrollView, too', async ({ page }) =
   expect(line.y + line.height).toBeLessThanOrEqual(200);
 });
 
+test('a position that the user scrolls to before the Table knows its new size holds', async ({ page }) => {
+  await start(page, { count: 100 });
+  for (const height of [200, 128]) {
+    const [position, end] = await grid(page).evaluate(async (grid, height) => {
+      app.set(ids.table, 'height', height);
+      // The turn, and no picture yet, with which the browser would tell the new size.
+      await new Promise((done) => queueMicrotask(done));
+      grid.scrollTop = 100000;
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      return [grid.scrollTop, grid.scrollHeight - grid.clientHeight];
+    }, height);
+    expect([position, end]).toEqual([end, 100 * ROW + HEADER - height]);
+  }
+  expect((await seen(page)).at(-1)).toBe('File 99');
+});
+
 test('a Table that is hidden or moved keeps its position', async ({ page }) => {
   await start(page, { around: (table) => ['Column', { name: 'column' }, table, ['Column', { name: 'other' }]] });
   // Wider than the Table, so that there is a position sideways, too.
