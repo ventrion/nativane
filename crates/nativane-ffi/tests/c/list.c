@@ -299,6 +299,122 @@ static void a_failed_function_leaves_the_row_empty(void)
     CHECK(at.rows == 2 && nva_test_child(at.list, 1) == 0);
 }
 
+/* ---- An open Dialog that a row has made, whose record goes ---- */
+
+static struct {
+    nva_node dialog, label, input;
+    int texts;
+} asked;
+
+static void text_in_dialog(void *user_data, nva_value out)
+{
+    asked.texts++;
+    text_of_row(user_data, out);
+}
+
+static void delete_the_record(void *user_data, nva_node node)
+{
+    (void)user_data;
+    (void)node;
+    CHECK(strcmp(at.records.all[0].key, "r0") == 0);
+    memmove(at.records.all, at.records.all + 1, --at.records.count * sizeof *at.records.all);
+    CHECK(nva_node_reset_records(at.list, at.records.count) == NVA_OK);
+}
+
+/* All in it depends on the record, and some of it on another signal as well. */
+static void makes_a_dialog(nva_signal record, nva_node parent)
+{
+    nva_signal both[2];
+    (void)parent;
+    both[0] = record;
+    both[1] = at.source;
+    asked.dialog = nva_dialog_new(at.app);
+    asked.label = nva_label_new(at.app);
+    asked.input = nva_text_input_new(at.app);
+    nva_node button = nva_button_new(at.app);
+    nva_node column = nva_column_new(at.app);
+    CHECK(nva_label_bind_text(asked.label, both, 2, text_in_dialog, row_new(&at.records, "r0"),
+                              row_release)
+          == NVA_OK);
+    CHECK(nva_text_input_bind_value(asked.input, &record, 1, text_in_dialog,
+                                    row_new(&at.records, "r0"), row_release)
+          == NVA_OK);
+    CHECK(nva_button_set_text(button, "Delete", NVA_STRLEN) == NVA_OK);
+    CHECK(nva_button_on_click(button, delete_the_record, NULL, NULL) == NVA_OK);
+    CHECK(nva_node_append(column, asked.label) == NVA_OK);
+    CHECK(nva_node_append(column, asked.input) == NVA_OK);
+    CHECK(nva_node_append(column, button) == NVA_OK);
+    CHECK(nva_node_append(asked.dialog, column) == NVA_OK);
+}
+
+static void a_row_makes_a_dialog(void)
+{
+    fill(&at.records, 10);
+    at.records.besides = makes_a_dialog;
+    CHECK(nva_list_set_records(at.list, 10, build, keys, find, &at.records, release) == NVA_OK);
+}
+
+static void it_opens(void)
+{
+    if (!shown_by_now(shows("10 rows, 0-", "in view, 0=r0!")))
+        return;
+    CHECK(nva_node_open(asked.dialog, at.window) == NVA_OK);
+}
+
+static void its_button_deletes_the_record(void)
+{
+    CHECK_TEXT(nva_test_property(asked.label, "text"), "String(\"r0!\")");
+    asked.texts = 0;
+    nva_node column = nva_test_child(asked.dialog, 0);
+    CHECK(nva_test_perform(nva_test_child(column, 2), "click") == NVA_OK);
+}
+
+/* What it shows stays, whatever would have it computed again. */
+static void nothing_is_computed_without_a_record(void)
+{
+    CHECK(at.records.count == 9);
+    CHECK_TEXT(nva_test_property(asked.label, "text"), "String(\"r0!\")");
+    CHECK(nva_source_changed(at.source) == NVA_OK);
+    CHECK(nva_test_perform(asked.input, "type mine") == NVA_OK);
+}
+
+static void the_dialog_can_be_closed(void)
+{
+    CHECK(asked.texts == 0);
+    CHECK_TEXT(nva_test_property(asked.label, "text"), "String(\"r0!\")");
+    CHECK(nva_node_close(asked.dialog) == NVA_OK);
+}
+
+/* A row is one node. */
+static void puts_in_two(nva_signal record, nva_node parent)
+{
+    nva_node first = nva_label_new(at.app), second = nva_label_new(at.app);
+    (void)record;
+    CHECK(nva_node_append(parent, first) == NVA_OK);
+    CHECK_REFUSED(nva_node_append(parent, second), NVA_ERROR_TREE);
+}
+
+static void all_of_it_has_gone(void)
+{
+    if (!shown_by_now(shows("9 rows, 0-9", "in view, 0=r1!")))
+        return;
+    CHECK(at.rows == 2 * 9 && at.errors == 0);
+    fill(&at.others, 3);
+    at.others.besides = puts_in_two;
+    at.others.is_empty = "r0";
+    CHECK(nva_list_set_records(at.list, 3, build, keys, find, &at.others, release) == NVA_OK);
+    CHECK(at.records.counts.releases == 1);
+}
+
+static void the_first_of_two_is_the_row(void)
+{
+    if (!shown_by_now(strstr(nva_test_rows(at.list), ", 1=r1!, 2=r2!") != NULL))
+        return;
+    CHECK_TOLD(1, NVA_ERROR_TREE, "nva_node_append");
+    CHECK_TEXT(nva_test_describe(nva_test_child(at.list, 0)), "Label");
+    CHECK(nva_test_child(at.list, 3) == 0);
+}
+
 /* It builds and reads, and changes nothing. */
 static void does_what_is_not_allowed(nva_signal record, nva_node parent)
 {
@@ -368,7 +484,9 @@ int main(void)
     CHECK(at.records.built == 0);
     RUN_STEPS(at.app, nothing, the_first_rows_have_come, one_has_changed,
               the_user_has_checked_it, the_order_has_changed, the_last_is_in_view,
-              only_two_are_left, a_failed_function_leaves_the_row_empty,
+              only_two_are_left, a_failed_function_leaves_the_row_empty, a_row_makes_a_dialog,
+              it_opens, its_button_deletes_the_record, nothing_is_computed_without_a_record,
+              the_dialog_can_be_closed, all_of_it_has_gone, the_first_of_two_is_the_row,
               refuses_what_a_row_function_must_not_do, the_library_finds_keys_itself,
               the_one_in_the_middle_is_in_view);
     return 0;

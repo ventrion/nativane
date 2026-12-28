@@ -51,7 +51,8 @@ pub trait RowSource {
     /// again, and the row stays empty. The same goes for a panic.
     ///
     /// `record` is a source that changes with the record. It belongs to the core, which
-    /// releases it with the row.
+    /// ends it with the row: what has it among its dependencies keeps its last value and
+    /// never runs again.
     ///
     /// All nodes that this makes go with the row, also one that is in no other, such as a
     /// Dialog, unless that is open by then. Making a source is an error in here,
@@ -431,7 +432,7 @@ impl Application {
             if let Some(node) = row.node.filter(|node| self.parent(*node) == Ok(Some(list))) {
                 let _ = self.destroy(node);
             }
-            let _ = self.drop_signal(row.record);
+            self.end_row(row.record);
         }
     }
 

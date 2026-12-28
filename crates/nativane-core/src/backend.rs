@@ -143,13 +143,14 @@ pub trait Backend {
     /// bar would change the width, the width the height, and the height whether
     /// there is a bar.
     ///
-    /// Asked for a ScrollView that is shown, and with [`LayoutMode::Core`] kept
+    /// Asked for a ScrollView or a List that is shown, and with [`LayoutMode::Core`] kept
     /// like the answers of [`measure`](Self::measure): until its `axis` changes,
     /// or until
     /// [`InputSink::invalidate_measurements`](crate::InputSink::invalidate_measurements)
     /// or
     /// [`InputSink::invalidate_measurement`](crate::InputSink::invalidate_measurement).
-    /// The inspection asks too, to tell what is in view. Zero for any other kind.
+    /// The core and the inspection ask too, to tell what is in view. Zero for any other
+    /// kind.
     fn insets(&self, node: NodeId) -> Insets;
 
     /// What the platform really shows for a node, or `None` if it does not
@@ -493,7 +494,7 @@ pub enum Action {
     Submit,
     /// Give it the keyboard focus.
     Focus,
-    /// Scroll every ScrollView around it, from the inner to the outer ones, no
+    /// Scroll every ScrollView and List around it, from the inner to the outer ones, no
     /// further than needed to show it whole: what is above or left of the view goes
     /// to its start, what is below or right of it to its end. Of a node that is
     /// larger than the view, the view then shows as much as fits, from the edge
@@ -501,15 +502,15 @@ pub enum Action {
     ///
     /// At once, without an animation, and by the frames that the core has sent:
     /// the platform may not have laid them out yet. Only for a node in a
-    /// ScrollView. It causes no input, and a disabled node can be shown too.
+    /// ScrollView or a List. It causes no input, and a disabled node can be shown too.
     ScrollTo,
-    /// Scroll a Table until the record with this key is in view. Only to be given to
-    /// [`Application::perform`](crate::Application::perform), from which the backend
-    /// gets a [`ScrollToRow`](Self::ScrollToRow).
+    /// Scroll a Table or a List until the record with this key is in view. Only to be
+    /// given to [`Application::perform`](crate::Application::perform), from which the
+    /// backend gets a [`ScrollToRow`](Self::ScrollToRow).
     ScrollToKey(String),
-    /// Scroll a Table, no further than needed to show the row at this place whole, at
-    /// once and without an animation. It causes no input but, if the view moves, a
-    /// report of the rows in view. For the backend alone.
+    /// Scroll a Table or a List, no further than needed to show the row at this place
+    /// whole, at once and without an animation. It causes no input but, if the view
+    /// moves, a report of the rows in view. For the backend alone.
     ScrollToRow(usize),
     /// Select these rows of a Table and no other, as the user would: in ascending
     /// order, and no more than one without `multiple`. For the backend alone, which

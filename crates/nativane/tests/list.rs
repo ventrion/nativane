@@ -10,7 +10,7 @@ use std::rc::Rc;
 use nativane::headless::Headless;
 use nativane::headless::fault::{self, Fault};
 use nativane::untyped::{Action, Application, NodeId, PropertyId, Value, WidgetKind};
-use nativane::{App, List, Records, Ui, Window};
+use nativane::{App, Dialog, Label, List, Records, State, Ui, Window};
 
 #[derive(Clone)]
 struct Task {
@@ -369,6 +369,93 @@ fn a_dialog_made_for_a_row_goes_with_it() {
     assert!(scene.app.kind(first).is_ok());
     scene.scroll(20.0 * 500.0);
     assert!(scene.app.kind(first).is_err());
+}
+
+/// A List whose first row has made a Dialog that is open, with a text of its record and one
+/// of a state as well. Returns what says how much of the Dialog there is, too.
+fn with_an_open_dialog() -> (Scene, Dialog, Label, State<u32>, Rc<()>) {
+    let made = Rc::new(Cell::new(None));
+    let to = Rc::clone(&made);
+    let alive = Rc::new(());
+    let guard = Rc::clone(&alive);
+    let scene = scene_with(1_000, Rc::default(), move |ui, tasks, list| {
+        let unit = ui.state(0);
+        list.row_height(20).records(tasks, move |task| {
+            if task.get().key == "0" && to.get().is_none() {
+                let guard = Rc::clone(&guard);
+                let title = task.combine(&unit, move |task: &Task, unit: &u32| {
+                    let _ = &guard;
+                    format!("{} {unit}", task.title)
+                });
+                let label = ui.label().text(title);
+                let dialog = ui.dialog().child(label);
+                to.set(Some((dialog, label, unit)));
+            }
+            ui.label().text(task.map(|task| task.title.clone()))
+        });
+    });
+    let (dialog, label, unit) = made.get().unwrap();
+    dialog.open(scene.window);
+    scene.headless.run().unwrap();
+    (scene, dialog, label, unit, alive)
+}
+
+fn text(scene: &Scene, label: Label) -> Value {
+    let label = label.node_id().unwrap();
+    scene.app.property(label, PropertyId::Text).unwrap()
+}
+
+#[test]
+fn an_open_dialog_keeps_the_last_value_of_the_row_that_made_it() {
+    for goes_with_its_record in [true, false] {
+        let (scene, dialog, label, unit, alive) = with_an_open_dialog();
+        scene
+            .tasks
+            .update("0", |task| task.title = "Changed".into());
+        unit.set(1);
+        scene.headless.run().unwrap();
+        assert_eq!(text(&scene, label), "Changed 1".into());
+        // At once, as a handler does it.
+        unit.set(2);
+        match goes_with_its_record {
+            true => drop(scene.tasks.remove("0")),
+            false => scene.headless.scroll(scene.node(), 20.0 * 500.0),
+        }
+        scene.headless.run().unwrap();
+        assert_eq!(text(&scene, label), "Changed 2".into());
+        // The value of the record stays, and that of the state is followed.
+        scene.tasks.update("0", |task| task.title = "Again".into());
+        unit.set(3);
+        scene.headless.run().unwrap();
+        assert_eq!(text(&scene, label), "Changed 3".into());
+        assert_eq!(Rc::strong_count(&alive), 3);
+        let node = dialog.node_id().unwrap();
+        dialog.close();
+        scene.headless.run().unwrap();
+        assert!(scene.app.kind(node).is_err());
+        assert_eq!(Rc::strong_count(&alive), 2);
+        assert!(scene.errors.borrow().is_empty(), "{:?}", scene.errors);
+    }
+}
+
+#[test]
+fn an_open_dialog_of_a_row_ends_with_its_window_and_with_quit() {
+    for quits in [true, false] {
+        let (scene, dialog, _, _, alive) = with_an_open_dialog();
+        let closed = Rc::new(Cell::new(0));
+        let count = Rc::clone(&closed);
+        dialog.on_closed(move || count.set(count.get() + 1));
+        let (node, list) = (dialog.node_id().unwrap(), scene.node());
+        match quits {
+            true => scene.ui.quit(),
+            false => scene.window.close(),
+        }
+        scene.headless.run().unwrap();
+        assert_eq!(closed.get(), 1);
+        assert!(scene.app.kind(node).is_err() && scene.app.kind(list).is_err());
+        assert_eq!(Rc::strong_count(&alive), 1);
+        assert!(scene.errors.borrow().is_empty(), "{:?}", scene.errors);
+    }
 }
 
 /// Rows that are too high for the number of records, which shows only once there are any.
