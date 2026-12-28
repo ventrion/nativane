@@ -3,6 +3,7 @@
 
 use std::cell::OnceCell;
 
+use nativane_core::WidgetKind;
 use objc2::rc::Retained;
 use objc2::runtime::{ProtocolObject, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly, sel};
@@ -78,13 +79,30 @@ pub(crate) fn show_sheet(window: &NSWindow, over: &NSWindow, sheet: &NSWindow) {
     over.beginSheet_completionHandler(sheet, None);
 }
 
-/// The user wants the application to end. Asks each window to close, as its button
+/// A window has no sheet any more. It gets the level that it had, and stays behind.
+pub(crate) fn sheets_gone(window: &NSWindow) {
+    if is_in_background() {
+        window.setLevel(NSNormalWindowLevel);
+        if window.isVisible() {
+            window.orderBack(None);
+        }
+    }
+}
+
+/// The user wants the application to end. Asks each Window to close, as its button
 /// does, and without one ends the application that runs, which may not have opened
 /// its first. Whether there is neither, so that the process may end at once.
+///
+/// No Dialog is asked: one that is open goes with its Window, one that is not shown
+/// is not what the user means, and one that a handler opens for the question is to
+/// be answered.
 pub(crate) fn may_terminate() -> bool {
     let mut is_free = true;
     for shared in all_backends() {
         for (node, _) in shared.windows() {
+            if shared.with_node(node, |entry| entry.kind) != Some(WidgetKind::Window) {
+                continue;
+            }
             is_free = false;
             shared.signal(node, Signal::Close);
         }

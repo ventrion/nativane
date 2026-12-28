@@ -107,8 +107,9 @@ impl Node {
         self.enabled
     }
 
-    /// Whether a Window or Dialog is there for the user, also behind something else.
-    fn is_shown(&self) -> bool {
+    /// Whether a Window is there for the user, also behind something else, or a Dialog
+    /// is a sheet that is, as long as its Window is: see [`Shared::is_shown`].
+    pub fn is_shown(&self) -> bool {
         let is_up = self.window.as_ref().is_some_and(|window| window.is_up);
         self.is_wanted() && (is_up || self.kind != WidgetKind::Dialog)
     }
@@ -546,8 +547,8 @@ impl Shared {
         let is_bar = |(_, entry): &(&NodeId, &Node)| entry.kind == WidgetKind::ProgressBar;
         let bars: Vec<NodeId> = nodes.iter().filter(is_bar).map(|(node, _)| *node).collect();
         for bar in bars {
-            let window = Self::top(&nodes, bar).and_then(|window| nodes.get(&window));
-            let is_shown = window.is_some_and(Node::is_shown);
+            let window = Self::top(&nodes, bar);
+            let is_shown = window.is_some_and(|window| self.is_shown(&nodes, window));
             if let Some(control) = nodes.get_mut(&bar).and_then(|entry| entry.control.as_mut()) {
                 control.animate(is_shown);
             }
@@ -1225,10 +1226,10 @@ impl Shared {
     fn observed(&self, node: NodeId) -> Option<Observed> {
         let nodes = self.nodes.borrow();
         let entry = nodes.get(&node)?;
-        let top = nodes.get(&Self::top(&nodes, node)?)?;
-        let window = top.window.as_ref()?;
+        let root = Self::top(&nodes, node)?;
+        let window = nodes.get(&root)?.window.as_ref()?;
         let around = Self::surroundings(&nodes, node);
-        let is_shown = top.is_shown() && entry.visible && around.is_visible;
+        let is_shown = self.is_shown(&nodes, root) && entry.visible && around.is_visible;
         if !is_shown {
             return None;
         }
