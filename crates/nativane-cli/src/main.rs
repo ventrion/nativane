@@ -106,7 +106,8 @@ enum Command {
     /// Click a control, or answer a Message
     Click {
         target: String,
-        /// Of a Message, the button: `confirm`, `reject` or `cancel`
+        /// Of a Message, which button
+        #[arg(value_parser = ["confirm", "reject", "cancel"])]
         button: Option<String>,
     },
     /// Replace the content of a control; one of the options for a Select, `true` or `false`
