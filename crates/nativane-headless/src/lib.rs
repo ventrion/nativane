@@ -34,6 +34,7 @@
 //! | ProgressBar | 160 x 8, whatever its numbers |
 //! | Table | a header 24 high and rows of 20 each. Ten of them and the header are its natural height, its visible columns its natural width, 120 for one without a `width`; it can be made as narrow as one likes |
 //! | Separator | 1 x 1, the thickness of its line |
+//! | List | 240 wide and as high as its rows, but no more than ten of them, which the core says; keeps 12 for its bar, at the right |
 //! | ScrollView | keeps 12 for its bar, at the right, or at the bottom if it scrolls horizontally |
 //! | NativeHost | that of the [`StandIn`] it was given with [`Headless::attach`]; empty 0 x 0 |
 //!
