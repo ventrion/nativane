@@ -165,6 +165,22 @@ test('a view fills a Window around several containers and leaves room for the re
   expect((await observe(page, 'row')).frame[3]).toBe(500);
 });
 
+// As the test of the same name without a screen, against the style sheet of the backend.
+test('a view in one that grows changes nothing around that', async ({ page }) => {
+  await load(page);
+  await page.setViewportSize({ width: 200, height: 1000 });
+  await mount(page, ['Window', {}, ['Column', { name: 'column' }, ['Column', { name: 'panel' },
+    ['Column', { height: 16, shrink: 0 }],
+    ['ScrollView', { name: 'view', grow: 1 },
+      ['Column', {}, ['ScrollView', {}, ['Column', { height: 5000 }]]]]]]]);
+  const height = async () => (await observe(page, 'panel')).frame[3];
+  await set(page, 'column', 'height', 50);
+  expect(await height()).toBe(116);
+  // It can be as low as nothing only while it does not grow.
+  await set(page, 'view', 'grow', 0);
+  expect(await height()).toBe(50);
+});
+
 // Two panels in one Column, of which one has much more to show. The numbers are
 // those of the test of the core, without its texts.
 test('views that grow share the room whatever is in them', async ({ page }) => {
