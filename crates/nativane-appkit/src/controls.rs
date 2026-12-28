@@ -3,13 +3,14 @@
 
 use std::cell::{Cell, OnceCell};
 
-use nativane_core::{MeasureRequest, Rect, Size, Value, WidgetKind};
+use nativane_core::{MeasureRequest, Rect, Size, Strings, Value, WidgetKind};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{
     NSAccessibility, NSBezelStyle, NSBox, NSBoxType, NSButton, NSColor, NSControl,
-    NSControlStateValue, NSControlStateValueOff, NSControlStateValueOn, NSLineBreakMode, NSSwitch,
-    NSTextAlignment, NSTextField, NSUserInterfaceLayoutDirection, NSView, NSWritingDirection,
+    NSControlStateValue, NSControlStateValueOff, NSControlStateValueOn, NSLineBreakMode,
+    NSPopUpButton, NSSwitch, NSTextAlignment, NSTextField, NSUserInterfaceLayoutDirection, NSView,
+    NSWritingDirection,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
@@ -41,6 +42,8 @@ pub(crate) struct Look {
     pub placeholder: String,
     pub label: String,
     pub description: String,
+    /// Of a Select.
+    pub options: Strings,
 }
 
 /// The control itself.
@@ -52,6 +55,7 @@ pub(crate) enum Native {
     Toggle(Retained<ToggleView>),
     Separator(Retained<NSBox>),
     TextInput(Retained<TextField>),
+    Select(Retained<NSPopUpButton>),
     /// The view of a NativeHost.
     Host(Retained<HostView>),
 }
@@ -65,6 +69,7 @@ impl Native {
             Native::Toggle(toggle) => toggle,
             Native::Separator(line) => line,
             Native::TextInput(field) => field,
+            Native::Select(select) => select,
         }
     }
 
@@ -84,6 +89,7 @@ impl Native {
             Native::Button(button) | Native::Checkbox(button) => Some(button),
             Native::Toggle(toggle) => Some(toggle.switch()),
             Native::TextInput(field) => Some(field),
+            Native::Select(select) => Some(select),
         }
     }
 
@@ -91,12 +97,16 @@ impl Native {
     pub fn takes_focus(&self) -> bool {
         matches!(
             self,
-            Native::Button(_) | Native::Checkbox(_) | Native::Toggle(_) | Native::TextInput(_)
+            Native::Button(_)
+                | Native::Checkbox(_)
+                | Native::Toggle(_)
+                | Native::TextInput(_)
+                | Native::Select(_)
         )
     }
 
     /// What the user has made of the value: the text of a TextInput, the mark of a
-    /// Checkbox or the state of a Toggle.
+    /// Checkbox or the state of a Toggle. What is chosen in a Select the node has.
     pub fn value(&self) -> Option<Value> {
         match self {
             Native::TextInput(field) => Some(Value::String(text::content(field))),
@@ -106,9 +116,14 @@ impl Native {
         }
     }
 
-    /// Writes a value, if the control has another one.
-    pub fn write(&self, value: &Value) {
+    /// Writes a value, if the control has another one. That of a Select is looked up
+    /// among its options.
+    pub fn write(&self, value: &Value, options: &Strings) {
         match (self, value) {
+            (Native::Select(select), Value::String(value)) => {
+                let option = options.iter().position(|option| option == value);
+                sys::choose(select, option);
+            }
             (Native::TextInput(field), Value::String(new)) => text::write(field, new),
             (Native::Checkbox(button), Value::Bool(is_on)) if is_checked(button) != *is_on => {
                 button.setState(state(*is_on));
@@ -186,6 +201,7 @@ pub(crate) struct Rulers {
     button: Retained<NSButton>,
     checkbox: Retained<NSButton>,
     input: Retained<TextField>,
+    select: Retained<NSPopUpButton>,
 }
 
 impl Rulers {
@@ -197,6 +213,7 @@ impl Rulers {
             button: new_button(main, None),
             checkbox: new_checkbox(main, None),
             input: new_input(main, None),
+            select: new_select(main, None),
         }
     }
 }
@@ -220,6 +237,14 @@ fn new_checkbox(main: MainThreadMarker, listener: Option<&Listener>) -> Retained
     // Only at a line break in the text, like a Button.
     checkbox.setLineBreakMode(NSLineBreakMode::ByClipping);
     checkbox
+}
+
+fn new_select(main: MainThreadMarker, listener: Option<&Listener>) -> Retained<NSPopUpButton> {
+    let select = sys::new_select(main, listener);
+    prepare(&select);
+    select.setAlignment(NSTextAlignment::Left);
+    select.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+    select
 }
 
 /// The label and the switch of a Toggle, in one view.
@@ -289,6 +314,7 @@ impl Control {
             WidgetKind::Toggle => Native::Toggle(new_toggle(main, Some(listener))),
             WidgetKind::Separator => Native::Separator(new_separator(main)),
             WidgetKind::TextInput => Native::TextInput(new_input(main, Some(listener))),
+            WidgetKind::Select => Native::Select(new_select(main, Some(listener))),
             WidgetKind::NativeHost => Native::Host(HostView::new(main)),
             _ => Native::Label(new_label(main)),
         };
@@ -307,6 +333,7 @@ impl Control {
                 placeholder: String::new(),
                 label: String::new(),
                 description: String::new(),
+                options: Strings::default(),
             },
             needs: Needs::default(),
         };
@@ -324,7 +351,7 @@ impl Control {
         if old == *new {
             return;
         }
-        if old.text != new.text || old.wraps != new.wraps {
+        if old.text != new.text || old.wraps != new.wraps || old.options != new.options {
             self.needs = Needs::default();
         }
         if old.text != new.text {
@@ -336,8 +363,18 @@ impl Control {
                     toggle.label().setStringValue(&text);
                     toggle.label().setHidden(new.text.is_empty());
                 }
-                Native::TextInput(_) | Native::Host(_) | Native::Separator(_) => {}
+                Native::TextInput(_)
+                | Native::Select(_)
+                | Native::Host(_)
+                | Native::Separator(_) => {}
             }
+        }
+        if let Native::Select(select) = &self.native
+            && old.options != new.options
+        {
+            // Its items would change under the pointer.
+            sys::close_menu(select);
+            sys::fill_menu(select, &new.options);
         }
         if let Native::TextInput(input) = &self.native
             && old.placeholder != new.placeholder
@@ -424,6 +461,10 @@ impl Control {
                 let is_high = place.size.height > self.natural_size(rulers).height + 0.5;
                 button.setBezelStyle(bezel(&self.look, is_high));
             }
+            Native::Select(select) => {
+                let is_high = place.size.height > self.natural_size(rulers).height + 0.5;
+                select.setBezelStyle(bezel(&self.look, is_high));
+            }
             _ => {}
         }
         let view = self.native.view();
@@ -485,7 +526,7 @@ impl Control {
                 height: self.natural_size(rulers).height,
             },
             Native::Host(_) | Native::Separator(_) => logical(self.place.size),
-            Native::Button(_) | Native::Checkbox(_) | Native::Toggle(_) => {
+            Native::Button(_) | Native::Checkbox(_) | Native::Toggle(_) | Native::Select(_) => {
                 logical(self.natural_size(rulers))
             }
         }
@@ -526,6 +567,11 @@ impl Control {
                 }
                 Native::TextInput(_) => {
                     NSSize::new(INPUT_WIDTH, rulers.input.intrinsicContentSize().height)
+                }
+                // The button is as wide as its widest item, whichever is chosen.
+                Native::Select(_) => {
+                    sys::fill_menu(&rulers.select, &self.look.options);
+                    rulers.select.intrinsicContentSize()
                 }
                 Native::Toggle(toggle) => {
                     let switch = switch_size(toggle.switch());
@@ -626,8 +672,8 @@ fn text_size(label: &NSTextField, width: f64) -> NSSize {
     NSSize::new(size.width.ceil().max(0.0), size.height.ceil().max(0.0))
 }
 
-/// The look for a text and for a frame that is higher than a button is by itself.
-/// The usual button of macOS has one height and one line: it would lie in the middle
+/// The look for a text and for a frame that is higher than a button is by itself, also
+/// than that of a Select. The usual button of macOS has one height and one line: it would lie in the middle
 /// of a higher frame, smaller than its node.
 fn bezel(look: &Look, is_high: bool) -> NSBezelStyle {
     if is_high || look.text.contains(['\n', '\r']) {

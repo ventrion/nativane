@@ -17,7 +17,7 @@ use std::sync::Arc;
 use nativane_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, Capability, CaptureError,
     Image, InputEvent, InputSink, Insets, LayoutMode, MeasureRequest, NodeId, Observed, Op,
-    PropertyId, Rect, Size, TurnError, Value, WidgetKind,
+    PropertyId, Rect, Size, Strings, TurnError, Value, WidgetKind,
 };
 use objc2::MainThreadMarker;
 use objc2::rc::{Retained, autoreleasepool};
@@ -52,8 +52,8 @@ thread_local! {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Signal {
     Click,
-    /// The text of a TextInput, the mark of a Checkbox or the state of a Toggle is
-    /// another one.
+    /// The text of a TextInput, the mark of a Checkbox, the state of a Toggle or the
+    /// option of a Select is another one.
     Change,
     Submit,
     Close,
@@ -77,8 +77,12 @@ pub(crate) struct Node {
     pub is_in_group: bool,
     /// Of a Column or Row with a name, once somebody has asked.
     pub group: Option<Retained<Group>>,
-    /// Of a TextInput, Checkbox or Toggle, as the core knows it.
+    /// Of a TextInput, Checkbox or Toggle, as the core knows it. Of a Select it is what
+    /// the user has chosen as soon as that is so.
     value: Option<Value>,
+    options: Strings,
+    /// Of a Select: the user has chosen the value, and the core does not know yet.
+    is_untold: bool,
     padding: [f64; 4],
     /// Of a kind that has one, if it is or was in a window. It is away while it
     /// follows the state, when AppKit may call code of the application.
@@ -429,6 +433,7 @@ impl Shared {
                         is_enabled,
                         label: entry.label.clone(),
                         description: entry.description.clone(),
+                        options: entry.options.clone(),
                     },
                     place: area(around.scale, corner, entry.frame),
                     is_visible,
@@ -461,7 +466,7 @@ impl Shared {
                     self.objects.borrow_mut().insert(sys::number(view), node);
                 }
                 if let Some(value) = &value {
-                    control.native.write(value);
+                    control.native.write(value, &look.options);
                 }
                 control
             });
@@ -469,7 +474,16 @@ impl Shared {
             let is_same_shape = control.look.text == look.text
                 && control.look.wraps == look.wraps
                 && control.look.is_upright == look.is_upright;
+            let has_new_options = control.look.options != look.options;
             control.update(look);
+            if let Native::Select(select) = &control.native {
+                if has_new_options && let Some(value) = &value {
+                    control.native.write(value, &control.look.options);
+                }
+                if !(wanted.is_visible && control.look.is_enabled) {
+                    sys::close_menu(select);
+                }
+            }
             if control.inside != inside {
                 control.native.view().removeFromSuperview();
                 sys::chain(control.native.keyed(), None);
@@ -576,6 +590,9 @@ impl Shared {
             }
             if let Some(control) = control.native.control() {
                 sys::silence(control);
+            }
+            if let Native::Select(select) = &control.native {
+                sys::close_menu(select);
             }
             view.removeFromSuperview();
             sys::chain(control.native.keyed(), None);
@@ -692,10 +709,12 @@ impl Shared {
             is_in_group: false,
             group: None,
             value: match kind {
-                WidgetKind::TextInput => Some(Value::String(String::new())),
+                WidgetKind::TextInput | WidgetKind::Select => Some(Value::String(String::new())),
                 WidgetKind::Checkbox | WidgetKind::Toggle => Some(Value::Bool(false)),
                 _ => None,
             },
+            options: Strings::default(),
+            is_untold: false,
             padding: [0.0; 4],
             control: None,
             window,
@@ -721,9 +740,11 @@ impl Shared {
             (PropertyId::Placeholder, _) => entry.placeholder = text.to_owned(),
             (PropertyId::Value | PropertyId::Checked, _) => {
                 entry.value = Some(value.clone());
+                entry.is_untold = false;
                 batch.written.push(node);
                 return;
             }
+            (PropertyId::Options, Value::Strings(options)) => entry.options = options.clone(),
             (PropertyId::AccessibleLabel, _) => entry.label = text.to_owned(),
             (PropertyId::AccessibleDescription, _) => entry.description = text.to_owned(),
             (PropertyId::Padding, Value::Insets(p)) => {
@@ -889,8 +910,14 @@ impl Shared {
         if is_edit && self.writing.get() == Some(node) {
             return;
         }
+        let native = self.native(node);
+        if let (true, Some(Native::Select(select))) = (is_edit, &native)
+            && !self.choose(node, sys::chosen(select))
+        {
+            return;
+        }
         // Not for what is typed itself.
-        if !(is_edit && matches!(self.native(node), Some(Native::TextInput(_)))) {
+        if !(is_edit && matches!(native, Some(Native::TextInput(_)))) {
             self.accept_composition(node);
         }
         if self.busy.get() > 0 {
@@ -898,6 +925,39 @@ impl Shared {
         } else {
             self.flush();
             self.push(node, signal);
+        }
+    }
+
+    /// The user has chosen this option of a Select. It is the value from now on, also for
+    /// options that come before the core hears of it. Returns whether it is another one.
+    fn choose(&self, node: NodeId, option: Option<usize>) -> bool {
+        let is_new = self.with_node(node, |entry| {
+            // Those that the control has.
+            let options = &entry.control.as_ref()?.look.options;
+            let value = Some(Value::String(options.get(option?)?.clone()));
+            let is_new = entry.value != value;
+            if is_new {
+                entry.value = value;
+                entry.is_untold = true;
+            }
+            Some(is_new)
+        });
+        is_new.flatten() == Some(true)
+    }
+
+    /// Closes the menus of the Selects in a window.
+    pub fn close_menus_in(&self, window: NodeId) {
+        let selects: Vec<_> = {
+            let nodes = self.nodes.borrow();
+            let selects = nodes.keys().filter(|node| {
+                nodes[node].kind == WidgetKind::Select && Self::top(&nodes, **node) == Some(window)
+            });
+            selects.copied().collect()
+        };
+        for select in selects {
+            if let Some(Native::Select(select)) = self.native(select) {
+                sys::close_menu(&select);
+            }
         }
     }
 
@@ -940,6 +1000,16 @@ impl Shared {
             Signal::Click => InputEvent::Click { node },
             Signal::Submit => InputEvent::Submit { node },
             Signal::Close => InputEvent::CloseRequested { node },
+            Signal::Change if matches!(self.native(node), Some(Native::Select(_))) => {
+                let untold = self.with_node(node, |entry| {
+                    let is_untold = std::mem::take(&mut entry.is_untold);
+                    entry.value.clone().filter(|_| is_untold)
+                });
+                let Some(value) = untold.flatten() else {
+                    return;
+                };
+                InputEvent::Edit { node, value }
+            }
             Signal::Change => {
                 // What the control has by now.
                 let value = self.native(node).and_then(|native| native.value());
@@ -983,10 +1053,12 @@ impl Shared {
 
     /// Has the control of a node show the value that the core knows.
     fn write_value(&self, node: NodeId) {
-        let value = self.with_node(node, |entry| entry.value.clone()).flatten();
-        if let (Some(native), Some(value)) = (self.native(node), value) {
+        let shown = self.with_node(node, |entry| {
+            Some((entry.value.clone()?, entry.options.clone()))
+        });
+        if let (Some(native), Some((value, options))) = (self.native(node), shown.flatten()) {
             let before = self.writing.replace(Some(node));
-            native.write(&value);
+            native.write(&value, &options);
             self.writing.set(before);
         }
     }
@@ -1121,6 +1193,13 @@ impl Shared {
                 if let Value::String(value) = value {
                     text::type_in(&field, value);
                 }
+            }
+            (Action::SetValue(value), _, Some(Native::Select(select))) => {
+                // With the menu open, the user would choose from that.
+                sys::close_menu(&select);
+                let options = self.with_node(node, |entry| entry.options.clone());
+                Native::Select(select.clone()).write(value, &options.unwrap_or_default());
+                send(&select)?;
             }
             (Action::Click | Action::Toggle, _, Some(Native::Toggle(toggle))) => {
                 if !sys::flip(toggle.switch()) {
