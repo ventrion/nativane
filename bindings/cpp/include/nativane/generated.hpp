@@ -83,6 +83,30 @@ enum class sort_order : std::int32_t {
     descending = NVA_SORT_ORDER_DESCENDING,
 };
 
+/// What a MenuItem is for, if every platform has such an item.
+enum class menu_role : std::int32_t {
+    /// Something of the application.
+    none = NVA_MENU_ROLE_NONE,
+    /// Tells about the application, which shows that in its handler.
+    about = NVA_MENU_ROLE_ABOUT,
+    /// Opens the settings of the application, which does that in its handler.
+    settings = NVA_MENU_ROLE_SETTINGS,
+    /// Asks each Window to close.
+    quit = NVA_MENU_ROLE_QUIT,
+    /// Takes back the last edit in the control with the focus.
+    undo = NVA_MENU_ROLE_UNDO,
+    /// Repeats what was taken back.
+    redo = NVA_MENU_ROLE_REDO,
+    /// Moves what is selected to the clipboard.
+    cut = NVA_MENU_ROLE_CUT,
+    /// Copies what is selected to the clipboard.
+    copy = NVA_MENU_ROLE_COPY,
+    /// Puts in what the clipboard has.
+    paste = NVA_MENU_ROLE_PASTE,
+    /// Selects all in the control with the focus.
+    select_all = NVA_MENU_ROLE_SELECT_ALL,
+};
+
 /// A top-level window of the application.
 ///
 /// Made by `ui::window`. This is a handle: copies refer to the same node, and every
@@ -192,8 +216,8 @@ public:
         return *this;
     }
 
-    /// Puts a node into it. It takes only one, so take the present one out first with
-    /// its `destroy` or `detach`.
+    /// Puts a node into it, or adds a `menu` after the others. Besides menus it takes
+    /// only one, so take the present one out first with its `destroy` or `detach`.
     nativane::window child(nativane::child child,
         std::source_location where = std::source_location::current()) const
     {
@@ -1681,7 +1705,7 @@ public:
         return *this;
     }
 
-    /// The user activated the button, or the header of a column.
+    /// The user activated the button, the header of a column or the item of a menu.
     ///
     /// It replaces the handler set before.
     template <class F>
@@ -2152,7 +2176,7 @@ public:
         return *this;
     }
 
-    /// Whether the box is checked.
+    /// Whether the box, the switch or the item of a menu is checked.
     ///
     /// Default: `false`.
     nativane::checkbox checked(const property<bool>& checked,
@@ -2165,7 +2189,7 @@ public:
 
     /// The user changed the node's value.
     ///
-    /// The handler gets `checked`, a `bool`: Whether the box is checked.
+    /// The handler gets `checked`, a `bool`: Whether the box, the switch or the item of a menu is checked.
     /// It replaces the handler set before.
     template <class F>
         requires detail::handler_of<F, bool>
@@ -2387,7 +2411,7 @@ public:
         return *this;
     }
 
-    /// Whether the box is checked.
+    /// Whether the box, the switch or the item of a menu is checked.
     ///
     /// Default: `false`.
     nativane::toggle checked(const property<bool>& checked,
@@ -2400,7 +2424,7 @@ public:
 
     /// The user changed the node's value.
     ///
-    /// The handler gets `checked`, a `bool`: Whether the box is checked.
+    /// The handler gets `checked`, a `bool`: Whether the box, the switch or the item of a menu is checked.
     /// It replaces the handler set before.
     template <class F>
         requires detail::handler_of<F, bool>
@@ -3836,7 +3860,7 @@ public:
         return *this;
     }
 
-    /// The user activated the button, or the header of a column.
+    /// The user activated the button, the header of a column or the item of a menu.
     ///
     /// It replaces the handler set before.
     template <class F>
@@ -4058,6 +4082,281 @@ public:
 private:
     friend class ui;
     explicit separator(nva_node handle) noexcept : nativane::child(handle) {}
+};
+
+/// A list of commands that opens: in the menu bar of a Window, or beside an item of another Menu. A Separator divides its items.
+///
+/// Made by `ui::menu`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class menu : public nativane::child {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::menu id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_menu_set_id, &nva_menu_bind_id,
+            {"menu", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::menu visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_menu_set_visible, &nva_menu_bind_visible,
+            {"menu", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::menu accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_menu_set_accessible_label, &nva_menu_bind_accessible_label,
+            {"menu", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::menu accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_menu_set_accessible_description, &nva_menu_bind_accessible_description,
+            {"menu", "accessible_description", where});
+        return *this;
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    nativane::menu enabled(const property<bool>& enabled,
+        std::source_location where = std::source_location::current()) const
+    {
+        enabled.apply(handle(), &nva_menu_set_enabled, &nva_menu_bind_enabled,
+            {"menu", "enabled", where});
+        return *this;
+    }
+
+    /// Text the node shows.
+    ///
+    /// Default: `""`.
+    nativane::menu text(const property<std::string>& text,
+        std::source_location where = std::source_location::current()) const
+    {
+        text.apply(handle(), &nva_menu_set_text, &nva_menu_bind_text,
+            {"menu", "text", where});
+        return *this;
+    }
+
+    /// Adds a node after its other children. One that is a child already, here or
+    /// elsewhere, is moved.
+    nativane::menu child(nativane::child child,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::append(handle(), child, {"menu", "child", where});
+        return *this;
+    }
+
+    /// Adds several nodes, as `child` does: `children({ok, cancel})`.
+    nativane::menu children(std::initializer_list<nativane::child> children,
+        std::source_location where = std::source_location::current()) const
+    {
+        for (const nativane::child& child : children)
+            detail::append(handle(), child, {"menu", "children", where});
+        return *this;
+    }
+
+    /// The same with a container of nodes, such as a `std::vector<nativane::label>`.
+    template <detail::children R>
+    nativane::menu children(const R& children,
+        std::source_location where = std::source_location::current()) const
+    {
+        for (const nativane::child& child : children)
+            detail::append(handle(), child, {"menu", "children", where});
+        return *this;
+    }
+
+    /// The same as `child`, but the node is at `index` afterwards, counted from 0.
+    nativane::menu insert(std::size_t index, nativane::child child,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::insert(handle(), index, child, {"menu", "insert", where});
+        return *this;
+    }
+
+    /// Destroys all its children.
+    nativane::menu clear(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_clear, {"menu", "clear", where});
+        return *this;
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use `destroy` if
+    /// it is not needed again.
+    void detach(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_detach, {"menu", "detach", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"menu", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit menu(nva_node handle) noexcept : nativane::child(handle) {}
+};
+
+/// A command in a Menu.
+///
+/// Made by `ui::menu_item`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class menu_item : public nativane::child {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::menu_item id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_menu_item_set_id, &nva_menu_item_bind_id,
+            {"menu_item", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::menu_item visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_menu_item_set_visible, &nva_menu_item_bind_visible,
+            {"menu_item", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::menu_item accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_menu_item_set_accessible_label, &nva_menu_item_bind_accessible_label,
+            {"menu_item", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::menu_item accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_menu_item_set_accessible_description, &nva_menu_item_bind_accessible_description,
+            {"menu_item", "accessible_description", where});
+        return *this;
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    nativane::menu_item enabled(const property<bool>& enabled,
+        std::source_location where = std::source_location::current()) const
+    {
+        enabled.apply(handle(), &nva_menu_item_set_enabled, &nva_menu_item_bind_enabled,
+            {"menu_item", "enabled", where});
+        return *this;
+    }
+
+    /// Text the node shows.
+    ///
+    /// Default: `""`.
+    nativane::menu_item text(const property<std::string>& text,
+        std::source_location where = std::source_location::current()) const
+    {
+        text.apply(handle(), &nva_menu_item_set_text, &nva_menu_item_bind_text,
+            {"menu_item", "text", where});
+        return *this;
+    }
+
+    /// Whether the box, the switch or the item of a menu is checked.
+    ///
+    /// Default: `false`.
+    nativane::menu_item checked(const property<bool>& checked,
+        std::source_location where = std::source_location::current()) const
+    {
+        checked.apply(handle(), &nva_menu_item_set_checked, &nva_menu_item_bind_checked,
+            {"menu_item", "checked", where});
+        return *this;
+    }
+
+    /// Keys that choose the item while its menu is closed, such as "Ctrl+S": Ctrl, Alt, Shift, then a letter, a digit, F1 to F12 or a named key such as Delete, Up or Plus. Ctrl is Command on macOS. Empty means none.
+    ///
+    /// Default: `""`.
+    nativane::menu_item shortcut(const property<std::string>& shortcut,
+        std::source_location where = std::source_location::current()) const
+    {
+        shortcut.apply(handle(), &nva_menu_item_set_shortcut, &nva_menu_item_bind_shortcut,
+            {"menu_item", "shortcut", where});
+        return *this;
+    }
+
+    /// What the item is for, if every platform has such an item. It then has the text and the shortcut of the platform where the application sets none.
+    ///
+    /// Default: `menu_role::none`.
+    nativane::menu_item role(const property<nativane::menu_role>& role,
+        std::source_location where = std::source_location::current()) const
+    {
+        role.apply(handle(), &nva_menu_item_set_role, &nva_menu_item_bind_role,
+            {"menu_item", "role", where});
+        return *this;
+    }
+
+    /// The user activated the button, the header of a column or the item of a menu.
+    ///
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F>
+    nativane::menu_item on_click(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_menu_item_on_click, &detail::run_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"menu_item", "on_click", where});
+        return *this;
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use `destroy` if
+    /// it is not needed again.
+    void detach(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_detach, {"menu_item", "detach", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"menu_item", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit menu_item(nva_node handle) noexcept : nativane::child(handle) {}
 };
 
 /// Hosts one platform widget supplied by the application.
@@ -4452,6 +4751,24 @@ public:
     nativane::separator separator(std::source_location where = std::source_location::current()) const
     {
         return nativane::separator(make(&nva_separator_new, {"ui", "separator", where}));
+    }
+
+    /// Makes a `menu`. A list of commands that opens: in the menu bar of a Window, or beside an item of another Menu. A Separator divides its items.
+    ///
+    /// It is not shown until it is the child of another node. One that never is
+    /// stays, with its handlers, until it is destroyed or the application ends.
+    nativane::menu menu(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::menu(make(&nva_menu_new, {"ui", "menu", where}));
+    }
+
+    /// Makes a `menu_item`. A command in a Menu.
+    ///
+    /// It is not shown until it is the child of another node. One that never is
+    /// stays, with its handlers, until it is destroyed or the application ends.
+    nativane::menu_item menu_item(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::menu_item(make(&nva_menu_item_new, {"ui", "menu_item", where}));
     }
 
     /// Makes a `native_host`. Hosts one platform widget supplied by the application.

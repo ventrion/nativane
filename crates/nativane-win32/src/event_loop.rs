@@ -167,7 +167,9 @@ fn is_key_handled(message: &sys::Taken, backends: &[std::rc::Rc<Shared>]) -> boo
     let Some(shared) = backends.iter().find(|shared| shared.has_window(window)) else {
         return false;
     };
-    if shared.is_key_handled(message, target, window) {
+    if shared.shortcut_pressed(message, target, window)
+        || shared.is_key_handled(message, target, window)
+    {
         return true;
     }
     if let Some(key) = message.scroll_key()

@@ -9,7 +9,8 @@ use std::sync::Arc;
 use crate::application::{Application, Inner, Moment};
 use crate::turn::Work;
 use crate::{
-    Answer, EventKind, EventSignature, NodeId, Size, TurnError, UsageError, Value, WidgetKind,
+    Answer, EventKind, EventSignature, MenuRole, NodeId, Shortcut, Size, TurnError, UsageError,
+    Value, WidgetKind,
 };
 
 /// What a handler is told.
@@ -251,6 +252,25 @@ impl InputSink {
             WidgetKind::NativeHost => Ok(()),
             kind => Err(UsageError::NotAHost(kind)),
         }
+    }
+
+    /// The items in the Menus of a window that the user can operate at this moment, with
+    /// their shortcuts, in the order in which they are tried: each shortcut is there once.
+    /// For a backend that has to find out what a pressed key means. Empty while a Dialog
+    /// or a Message is in front of the window.
+    ///
+    /// `of_role` says which shortcut the platform has for an item with this role, where
+    /// the application has set none. For those keys that the control with the focus takes
+    /// itself, as it does `Ctrl+C`, it is `None`. Ask [`WidgetKind::keeps`] before one of
+    /// them is chosen.
+    pub fn shortcuts(
+        &self,
+        root: NodeId,
+        of_role: impl Fn(MenuRole) -> Option<Shortcut>,
+    ) -> Vec<(NodeId, Shortcut)> {
+        self.application().map_or(Vec::new(), |app| {
+            app.inner.tree.borrow().shortcuts(root, of_role)
+        })
     }
 
     /// Which control gets the focus when a Dialog comes up, given `first`, the first

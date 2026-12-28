@@ -4,7 +4,9 @@
 //! The scenario `every`: a node of each kind with each property and event, and
 //! one for each value of an enum.
 
-use nativane::{Align, AlignSelf, Insets, Justify, Length, ScrollAxis, SortOrder, TextAlign, Ui};
+use nativane::{
+    Align, AlignSelf, Insets, Justify, Length, MenuRole, ScrollAxis, SortOrder, TextAlign, Ui,
+};
 use nativane_conformance::Log;
 
 pub(crate) fn every(ui: Ui) {
@@ -18,6 +20,47 @@ pub(crate) fn every(ui: Ui) {
         .width(105)
         .height(106)
         .on_close_requested(move || log.event("window", "close_requested"))
+        .child(
+            ui.menu()
+                .id("menu")
+                .accessible_label("accessible_label of Menu é🙂")
+                .accessible_description("accessible_description of Menu é🙂")
+                .text("text of Menu é🙂")
+                .child(
+                    ui.menu_item()
+                        .id("menu_item")
+                        .accessible_label("accessible_label of MenuItem é🙂")
+                        .accessible_description("accessible_description of MenuItem é🙂")
+                        .text("text of MenuItem é🙂")
+                        .checked(true)
+                        .shortcut("Ctrl+Shift+S")
+                        .role(MenuRole::About)
+                        .on_click(move || log.event("menu_item", "click")),
+                )
+                .child(ui.menu_item().id("menu_item_visible").visible(false))
+                .child(ui.menu_item().id("menu_item_enabled").enabled(false))
+                .child(
+                    ui.menu_item()
+                        .id("role_none")
+                        .role(MenuRole::About)
+                        .role(MenuRole::None),
+                )
+                .child(ui.menu_item().id("role_about").role(MenuRole::About))
+                .child(ui.menu_item().id("role_settings").role(MenuRole::Settings))
+                .child(ui.menu_item().id("role_quit").role(MenuRole::Quit))
+                .child(ui.menu_item().id("role_undo").role(MenuRole::Undo))
+                .child(ui.menu_item().id("role_redo").role(MenuRole::Redo))
+                .child(ui.menu_item().id("role_cut").role(MenuRole::Cut))
+                .child(ui.menu_item().id("role_copy").role(MenuRole::Copy))
+                .child(ui.menu_item().id("role_paste").role(MenuRole::Paste))
+                .child(
+                    ui.menu_item()
+                        .id("role_select_all")
+                        .role(MenuRole::SelectAll),
+                ),
+        )
+        .child(ui.menu().id("menu_visible").visible(false))
+        .child(ui.menu().id("menu_enabled").enabled(false))
         .child(all);
     all.child(
         ui.column()

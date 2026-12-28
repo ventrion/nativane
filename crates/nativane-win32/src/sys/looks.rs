@@ -446,6 +446,11 @@ impl Theme {
         }
     }
 
+    /// That of the background, which lives as long as the theme.
+    pub(super) fn brush(&self) -> HBRUSH {
+        self.brush
+    }
+
     /// Fills an area with the background, and has a text on it look disabled.
     pub fn prepare_disabled(&self, context: HDC, area: Area) {
         self.erase(context, area);

@@ -21,9 +21,9 @@ The kinds of node are {{kind_names}}. A `NativeHost` takes a widget of the platf
 Do not search for these, they do not exist yet:
 
 - No other controls: no tree view, tabs, image or text field with several lines, and no list of many entries with controls in each. A list is a Column with a Row for each entry, and many records of texts are a Table. For the rest, put a widget of the platform into a NativeHost.
-- No menus, messages, file dialogs, tooltips, timers or drag and drop. No way to read or set how far a ScrollView is scrolled, only to scroll to a node.
+- No context menus, file dialogs, tooltips, timers or drag and drop. No way to read or set how far a ScrollView is scrolled, only to scroll to a node.
 - No styling: no fonts, colors or borders. Controls look as the platform draws them.
-- The browser has only Rust. Applications in C++, Python and Go run on Linux, Windows and macOS.
+- The browser has only Rust, and shows no Menus: the same program runs without them there. Applications in C++, Python and Go run on Linux, Windows and macOS.
 - Nothing is published in a registry: depend on a checkout or the repository, `https://github.com/ventrion/nativane`.
 
 ## How an application is written
@@ -88,6 +88,7 @@ What is not obvious about the actions:
 | `overflow` | A node sticks out of its parent: remove a fixed size of the parent, or give the child less. |
 | `zero_size` | Give the node content or a size; a NativeHost needs a widget and `grow`, or a width and a height; a ScrollView needs `grow` or `min_height` where the others leave it nothing. |
 | `duplicate_id` | Give each node its own id. |
+| `duplicate_shortcut` | Give each MenuItem of a Window its own `shortcut`. |
 | `missing_accessible_name` | Set `text`, or `accessible_label`. |
 | `frame_mismatch` | The platform did not give a node the frame of the layout: report it. |
 

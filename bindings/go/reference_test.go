@@ -213,6 +213,38 @@ func exampleMessage(ui nativane.UI, window nativane.Window) {
 	// end: Message
 }
 
+func exampleMenu(ui nativane.UI, window nativane.Window, isChanged *nativane.State[bool]) {
+	save := func() { isChanged.Set(false) }
+	// snippet: Menu
+	window.Child(ui.Menu().Text("File").Children(
+		ui.MenuItem().Text("Save").Shortcut("Ctrl+S").BindEnabled(isChanged).OnClick(save),
+		ui.Separator(),
+		// Asks each window to close, as its button does.
+		ui.MenuItem().Role(nativane.MenuRoleQuit),
+	))
+	window.Child(ui.Menu().Text("Edit").Children(
+		ui.MenuItem().Role(nativane.MenuRoleUndo),
+		ui.MenuItem().Role(nativane.MenuRoleRedo),
+		ui.Separator(),
+		ui.MenuItem().Role(nativane.MenuRoleCut),
+		ui.MenuItem().Role(nativane.MenuRoleCopy),
+		ui.MenuItem().Role(nativane.MenuRolePaste),
+	))
+	// end: Menu
+}
+
+func exampleMenuItem(ui nativane.UI) nativane.MenuItem {
+	// snippet: MenuItem
+	wraps := nativane.NewState(ui, true)
+	item := ui.MenuItem().
+		Text("Wrap lines").
+		BindChecked(wraps).
+		// BindChecked shows a mark and nothing else: the handler changes it.
+		OnClick(func() { wraps.Set(!wraps.Get()) })
+	// end: MenuItem
+	return item
+}
+
 func exampleSelect(ui nativane.UI) nativane.Child {
 	// snippet: Select
 	paper := nativane.NewState(ui, "A4")
@@ -370,6 +402,8 @@ func TestReferenceKinds(t *testing.T) {
 		below := ui.Window()
 		below.Child(exampleDialog(ui, below))
 		exampleMessage(ui, below)
+		exampleMenu(ui, below, nativane.NewState(ui, true))
+		below.Child(ui.Menu().Child(exampleMenuItem(ui)))
 		window(ui,
 			exampleColumn(ui), exampleRow(ui), exampleScrollView(ui), exampleLabel(ui),
 			exampleButton(ui), exampleTextInput(ui), exampleCheckbox(ui), exampleToggle(ui),

@@ -74,6 +74,21 @@ pub fn wait_until(what: &str, mut condition: impl FnMut() -> bool) {
     tick.remove();
 }
 
+/// Counts the keys that go down in a window or a popover, repeats as well. While a menu
+/// is open, GTK gives them to its popover, and not to the window.
+pub fn key_presses(window: &impl IsA<gtk4::Widget>) -> Rc<Cell<usize>> {
+    let count = Rc::new(Cell::new(0));
+    let keys = gtk4::EventControllerKey::new();
+    keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    let counted = Rc::clone(&count);
+    keys.connect_key_pressed(move |_, _, _, _| {
+        counted.set(counted.get() + 1);
+        glib::Propagation::Proceed
+    });
+    window.add_controller(keys);
+    count
+}
+
 /// What a test watches and tampers with.
 #[derive(Default)]
 pub struct Tap {
@@ -251,7 +266,12 @@ impl Ui {
     }
 
     pub fn content(&self, window: NodeId) -> gtk4::Widget {
-        self.gtk_window(window).child().unwrap()
+        let child = self.gtk_window(window).child().unwrap();
+        // Below the menu bar of a Window.
+        match child.downcast_ref::<gtk4::Box>() {
+            Some(place) => place.last_child().unwrap(),
+            None => child,
+        }
     }
 
     /// Runs turns, and GTK until it has laid out and drawn every window.

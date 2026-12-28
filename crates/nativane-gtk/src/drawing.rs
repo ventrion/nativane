@@ -245,12 +245,8 @@ impl Shared {
     /// What GTK has drawn of the content area of a window, unless something has
     /// changed since, and its size. `None` if the window is not on the screen.
     fn drawn_content(&self, window: NodeId) -> Option<(Option<gsk::RenderNode>, (i32, i32))> {
-        let (widget, content) = {
-            let nodes = self.nodes.borrow();
-            let widget = nodes.get(&window)?.widget.clone();
-            let content = widget.downcast_ref::<gtk4::Window>()?.child()?;
-            (widget, content)
-        };
+        let widget = self.widget(window)?;
+        let content = self.content_area(window)?;
         // Without a surface on the screen, GTK has skipped the layout.
         let surface = widget.native()?.surface()?;
         if !surface.is_mapped() {

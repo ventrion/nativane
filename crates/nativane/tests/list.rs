@@ -821,3 +821,82 @@ fn many_nodes_come_in_pieces_those_in_view_first() {
     assert_eq!(places(), (1_990..2_020).collect::<Vec<_>>());
     assert_eq!(scene.app.is_current(window), Ok(true));
 }
+
+/// Which item of the bar a key chooses is up to the control in the row, not to the List
+/// around it. The handler of one takes the row with the focus away.
+#[test]
+fn a_shortcut_comes_after_the_control_in_a_row() {
+    let chosen: Rc<RefCell<Vec<String>>> = Rc::default();
+    let seen = Rc::clone(&chosen);
+    let scene = scene_with(100, Rc::new(()), move |ui, tasks, list| {
+        list.row_height(20).records(tasks, move |_| {
+            let choice = ui.select().options(["One", "Two"]).value("One");
+            ui.row()
+                .child(ui.checkbox().text("Done"))
+                .child(ui.text_input())
+                .child(ui.slider())
+                .child(choice)
+        });
+    });
+    let (ui, tasks) = (scene.ui, scene.tasks);
+    let item = |keys: &'static str| {
+        let (seen, next) = (Rc::clone(&seen), Cell::new(0));
+        ui.menu_item().text(keys).shortcut(keys).on_click(move || {
+            seen.borrow_mut().push(keys.to_owned());
+            if keys == "Ctrl+Alt+R" {
+                tasks.remove(&next.replace(next.get() + 1).to_string());
+            }
+        })
+    };
+    let menu = ui.menu().text("Go");
+    let all = [
+        "Ctrl+Home",
+        "Ctrl+PageDown",
+        "Alt+Down",
+        "Delete",
+        "Ctrl+Alt+R",
+    ];
+    scene.window.child(
+        all.into_iter()
+            .fold(menu, |menu, keys| menu.child(item(keys))),
+    );
+    scene.headless.run().unwrap();
+
+    // Those that are left for the items, with the focus on a node.
+    let left = |node: NodeId| -> Vec<String> {
+        scene.app.perform(node, &Action::Focus).unwrap();
+        for keys in &all[..4] {
+            let window = scene.window.node_id().unwrap();
+            let keys = keys.parse().unwrap();
+            scene.headless.press_shortcut(window, keys);
+        }
+        scene.headless.run().unwrap();
+        assert!(scene.has_focus(node));
+        chosen.take()
+    };
+    let row = scene.app.children(scene.node()).unwrap()[0];
+    let [check, input, slider, choice] = scene.app.children(row).unwrap()[..] else {
+        panic!("another row");
+    };
+    assert_eq!(left(scene.node()), ["Alt+Down", "Delete"]);
+    assert_eq!(left(check), all[..4]);
+    assert_eq!(left(input), ["Ctrl+PageDown"]);
+    assert_eq!(left(slider), ["Alt+Down", "Delete"]);
+    assert_eq!(left(choice), ["Delete"]);
+
+    // The row goes with its focus, and the next key does its work without one.
+    let remove = || {
+        let keys = "Ctrl+Alt+R".parse().unwrap();
+        let window = scene.window.node_id().unwrap();
+        assert!(scene.headless.press_shortcut(window, keys));
+        scene.headless.run().unwrap();
+        assert_eq!(chosen.take(), ["Ctrl+Alt+R"]);
+    };
+    remove();
+    assert!(scene.app.kind(choice).is_err());
+    remove();
+    let first = scene.app.children(scene.node()).unwrap()[0];
+    assert_eq!(scene.count_and_height().0, 98);
+    let check = scene.app.children(first).unwrap()[0];
+    assert_eq!(left(check), all[..4]);
+}

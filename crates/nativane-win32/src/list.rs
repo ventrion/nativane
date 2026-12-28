@@ -464,11 +464,11 @@ impl Shared {
         let is_inside = focus != control && sys::contains(control, focus);
         let enters = sys::is_shift_held() && focus != control;
         let is_container = is_inside || enters && sys::tab_stop_in(control, false).is_some();
-        sys::set_stop(control, !is_container && self.is_operable(list));
+        sys::set_stop(control, !is_container && self.takes_focus(list));
     }
 
     /// Whether neither a node nor what it is in is disabled.
-    fn is_operable(&self, node: NodeId) -> bool {
+    fn takes_focus(&self, node: NodeId) -> bool {
         let nodes = self.nodes.borrow();
         let is_enabled = nodes.get(&node).is_some_and(Node::is_enabled);
         is_enabled && self.surroundings(&nodes, node).is_enabled

@@ -15,6 +15,7 @@ mod lifecycle;
 mod list;
 mod list_times;
 mod looks;
+mod menu;
 mod message;
 mod native_host;
 mod radio_group;

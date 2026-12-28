@@ -313,15 +313,17 @@ impl Platform {
                     }
                     above = controls[&node].parent;
                 }
-                let control = controls.get_mut(&parent).unwrap();
-                let max = match control.kind.children() {
+                let is_item = |node: &NodeId| controls[node].kind.is_item();
+                let above = &controls[&parent];
+                let has_place = match above.kind.children() {
                     // The rows, which only the core puts into it.
-                    Children::None if control.kind == WidgetKind::List => usize::MAX,
-                    Children::None => 0,
-                    Children::One => 1,
-                    Children::Any => usize::MAX,
+                    Children::None => above.kind == WidgetKind::List,
+                    // Its Menus come besides.
+                    Children::One => !is_item(&child) || !above.children.iter().any(is_item),
+                    Children::Any => true,
                 };
-                if index > control.children.len() || control.children.len() >= max {
+                let control = controls.get_mut(&parent).unwrap();
+                if index > control.children.len() || !has_place {
                     return Err(format!("{parent:?} takes no child at {index}"));
                 }
                 control.children.insert(index, child);

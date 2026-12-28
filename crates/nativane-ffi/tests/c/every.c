@@ -60,9 +60,30 @@ static void f64_arrives(nva_node node, const char *name, nva_status (*set)(nva_n
     }
 }
 
+/* The one text that does not take any other. */
+static int is_shortcut(const char *name)
+{
+    return strcmp(name, "shortcut") == 0;
+}
+
+static void shortcut_arrives(nva_node node, const char *name,
+                             nva_status (*set)(nva_node, const char *, size_t))
+{
+    CHECK(set(node, "shift+ctrl+s", NVA_STRLEN) == NVA_OK);
+    CHECK_PROPERTY(node, name, "String(\"Ctrl+Shift+S\")");
+    CHECK(set(node, NULL, 0) == NVA_OK);
+    CHECK_PROPERTY(node, name, "String(\"\")");
+    CHECK(set(node, "F12", 2) == NVA_OK);
+    CHECK_PROPERTY(node, name, "String(\"F1\")");
+}
+
 static void string_arrives(nva_node node, const char *name,
                            nva_status (*set)(nva_node, const char *, size_t))
 {
+    if (is_shortcut(name)) {
+        shortcut_arrives(node, name, set);
+        return;
+    }
     /* A Message always has the button that confirms. */
     const char *empty = strcmp(name, "confirm") == 0 ? "String(\"OK\")" : "String(\"\")";
     CHECK(set(node, "Gr\303\274\303\237e \360\237\221\213", NVA_STRLEN) == NVA_OK);
@@ -447,10 +468,15 @@ static int has_normal_texts(struct run *run)
 {
 #define IGNORE(...)
 #define STRING(kind, property) \
-    CHECK(nva_##kind##_set_##property(run->scene.nodes[KIND_##kind], #property, NVA_STRLEN) == NVA_OK);
+    CHECK(nva_##kind##_set_##property(run->scene.nodes[KIND_##kind],                   \
+                                      is_shortcut(#property) ? "F5" : #property, NVA_STRLEN) \
+          == NVA_OK);
     EVERY_PROPERTY(IGNORE, IGNORE, STRING, IGNORE, IGNORE, IGNORE, IGNORE)
 #undef IGNORE
 #undef STRING
+    /* With most roles, an item does something else than to tell of a click. */
+    nva_node item = run->scene.nodes[KIND_menu_item];
+    CHECK(USE(nva_menu_item_set_role)(item, NVA_MENU_ROLE_NONE) == NVA_OK);
     return 1;
 }
 
@@ -624,7 +650,8 @@ static void compute_value(void *user_data, nva_value out)
         CHECK(USE(nva_value_set_f64)(out, doubled + 0.5) == NVA_OK);
         break;
     case STRING:
-        snprintf(text, sizeof text, "%d and more", doubled);
+        snprintf(text, sizeof text, is_shortcut(bound->property) ? "F%d and " : "%d and more",
+                 doubled + is_shortcut(bound->property));
         CHECK(USE(nva_value_set_string)(out, text, strlen(text) - 5) == NVA_OK);
         /* It is copied. */
         memset(text, 'x', sizeof text);
@@ -660,7 +687,10 @@ static void check_bound(const struct bound *bound, int doubled)
         snprintf(expected, sizeof expected, "F64(%.1f)", doubled + 0.5);
         break;
     case STRING:
-        snprintf(expected, sizeof expected, "String(\"%d and\")", doubled);
+        if (is_shortcut(bound->property))
+            snprintf(expected, sizeof expected, "String(\"F%d\")", doubled + 1);
+        else
+            snprintf(expected, sizeof expected, "String(\"%d and\")", doubled);
         break;
     case LENGTH:
         snprintf(expected, sizeof expected, "Length(Length(%s))", doubled ? "None" : "Some(40.0)");

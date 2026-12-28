@@ -4,6 +4,8 @@
 //! A node that is not shown reports nothing, and a defect is reported once, at
 //! the node where it can be corrected.
 
+use std::collections::BTreeMap;
+
 use nativane_core::{PropertyId, Rect, WidgetKind};
 
 use crate::protocol::{Defect, Issue, Pixels, Side};
@@ -22,10 +24,17 @@ pub(crate) fn find(snapshot: &mut Snapshot) {
             let own = [size(entry), name(entry), mismatch(entry)];
             found.extend(own.into_iter().flatten().map(|issue| (index, issue)));
             overflows(snapshot, index, &mut found);
+        } else if is_of_menu(entry.kind) && entry.visible {
+            // It is outside the content and has no frame.
+            found.extend(name(entry).map(|issue| (index, issue)));
         }
     }
+    shortcuts(snapshot, &mut found);
     for (id, nodes) in snapshot.duplicates() {
-        let is_shown = |index: &&usize| snapshot.entries[**index].observed.is_some();
+        let is_shown = |index: &&usize| {
+            let entry = &snapshot.entries[**index];
+            entry.observed.is_some() || is_of_menu(entry.kind) && entry.visible
+        };
         if let Some(&first) = nodes.iter().find(is_shown) {
             let paths: Vec<_> = nodes.iter().map(|index| snapshot.path(*index)).collect();
             let message = format!(
@@ -39,6 +48,38 @@ pub(crate) fn find(snapshot: &mut Snapshot) {
     for (index, issue) in found {
         snapshot.entries[index].issues.push(issue);
     }
+}
+
+/// Several items of a window that can be operated and have the same shortcut: the first
+/// alone is chosen with it.
+fn shortcuts(snapshot: &Snapshot, found: &mut Vec<(usize, Issue)>) {
+    let mut items: BTreeMap<(usize, &str), Vec<usize>> = BTreeMap::new();
+    for (index, entry) in snapshot.entries.iter().enumerate() {
+        let is_item = entry.kind == WidgetKind::MenuItem && entry.visible && entry.enabled;
+        let shortcut = entry.text(PropertyId::Shortcut);
+        if is_item && !shortcut.is_empty() {
+            let same = items.entry((snapshot.root(index), shortcut)).or_default();
+            same.push(index);
+        }
+    }
+    for ((_, shortcut), items) in items {
+        let [first, _, ..] = items[..] else {
+            continue;
+        };
+        let paths: Vec<_> = items.iter().map(|index| snapshot.path(*index)).collect();
+        let message = format!(
+            "{} items have the shortcut {shortcut}, which chooses only the first: give each its \
+             own ({}).",
+            paths.len(),
+            paths.join(", ")
+        );
+        let defect = Defect::DuplicateShortcut { paths };
+        found.push((first, issue(defect, message)));
+    }
+}
+
+fn is_of_menu(kind: WidgetKind) -> bool {
+    matches!(kind, WidgetKind::Menu | WidgetKind::MenuItem)
 }
 
 fn issue(defect: Defect, message: String) -> Issue {
@@ -159,7 +200,8 @@ fn size(entry: &Entry) -> Option<Issue> {
 
 fn name(entry: &Entry) -> Option<Issue> {
     let is_blank = |property| entry.text(property).trim().is_empty();
-    let is_nameless = is_control(entry.kind)
+    let has_role = entry.properties.contains_key("role");
+    let is_nameless = (is_control(entry.kind) || is_of_menu(entry.kind) && !has_role)
         && is_blank(PropertyId::Text)
         && is_blank(PropertyId::AccessibleLabel);
     let advice = match entry.kind {

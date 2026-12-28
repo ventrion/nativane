@@ -12,6 +12,7 @@ use common::{support, user};
 mod dialog;
 mod list;
 mod looks;
+mod menu;
 mod message;
 mod radio_group;
 mod resize;

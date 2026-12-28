@@ -277,6 +277,12 @@ The selection of a Table is a list of keys, also without `Multiple`, so it survi
 
 The Table does not sort: the application does, in `OnClick` of the [TableColumn](#tablecolumn), and `Sort` of the column shows the arrow. `table.ScrollTo(key)` brings a row into view.
 
+## Menus and shortcuts
+
+The [Menus](#menu) of a Window are its menu bar; on macOS they are in the bar of the screen while the window is in front. A Window takes any number of them besides its one child. A [MenuItem](#menuitem) with a `role` such as "quit" or "copy" has the text and the shortcut of the platform, and does its work without a handler; only the roles "about" and "settings" need one. The guidelines of GNOME want no menu bar but a button in the title bar; Nativane shows a bar there too for now.
+
+A shortcut is a text such as `"Ctrl+Shift+S"`: `Ctrl` (Command on macOS), `Alt` and `Shift`, then a letter, a digit, `Plus`, `Minus`, `F1` to `F12`, `Delete`, `Enter`, an arrow (`Up`, `Down`, `Left`, `Right`), `Home`, `End`, `PageUp` or `PageDown`. A letter, a digit, `Plus` and `Minus` need `Ctrl`. Those of text fields, such as `Ctrl+C`, and `Ctrl+Q` belong to the roles and are an error here. The control with the focus comes first, so `Delete` deletes a character while the user types in a TextInput. On the web there are no menus and no shortcuts, and the same program runs without them.
+
 ## Other goroutines
 
 Only `ui.Post` and `ui.Quit` work on another goroutine; `Set` changes nothing there and `Get` returns the zero value. `Post` runs a function on the goroutine of the application, in its next turn. A handler that waits, for a channel for example, stops the whole interface. However much is posted, the window goes on to react, but the functions run later and later. So report at most as often as the screen changes, about 60 times in a second, and the last state instead of every step.
@@ -385,7 +391,7 @@ Any `NSView` that is in no other view will do. Its natural size is what AppKit k
 
 ## Node kinds
 
-The kinds are `Window`, `Dialog`, `Message`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `NativeHost`. Each method returns the handle.
+The kinds are `Window`, `Dialog`, `Message`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `NativeHost`. Each method returns the handle.
 
 ### Window
 
@@ -628,7 +634,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 
 | Event | The handler | When |
 |---|---|---|
-| `OnClick(handler)` | `func()` | The user activated the button, or the header of a column. |
+| `OnClick(handler)` | `func()` | The user activated the button, the header of a column or the item of a menu. |
 
 [Other methods](#other-methods): `Focus()`, `ScrollIntoView()`, `Detach()`, `Destroy()`.
 
@@ -685,13 +691,13 @@ A box the user can check, with a label.
 | Property | Default | What it is |
 |---|---|---|
 | `Text(value string)`<br>`BindText(value Signal[string])` | `""` | Text the node shows. |
-| `Checked(value bool)`<br>`BindChecked(value Signal[bool])` | `false` | Whether the box is checked. |
+| `Checked(value bool)`<br>`BindChecked(value Signal[bool])` | `false` | Whether the box, the switch or the item of a menu is checked. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
 | Event | The handler | When |
 |---|---|---|
-| `OnChange(handler)` | `func(checked bool)` | The user changed the node's value. The handler gets `checked`: Whether the box is checked. |
+| `OnChange(handler)` | `func(checked bool)` | The user changed the node's value. The handler gets `checked`: Whether the box, the switch or the item of a menu is checked. |
 
 [Other methods](#other-methods): `Focus()`, `ScrollIntoView()`, `Detach()`, `Destroy()`.
 
@@ -713,13 +719,13 @@ A switch that is on or off, with a label.
 | Property | Default | What it is |
 |---|---|---|
 | `Text(value string)`<br>`BindText(value Signal[string])` | `""` | Text the node shows. |
-| `Checked(value bool)`<br>`BindChecked(value Signal[bool])` | `false` | Whether the box is checked. |
+| `Checked(value bool)`<br>`BindChecked(value Signal[bool])` | `false` | Whether the box, the switch or the item of a menu is checked. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
 | Event | The handler | When |
 |---|---|---|
-| `OnChange(handler)` | `func(checked bool)` | The user changed the node's value. The handler gets `checked`: Whether the box is checked. |
+| `OnChange(handler)` | `func(checked bool)` | The user changed the node's value. The handler gets `checked`: Whether the box, the switch or the item of a menu is checked. |
 
 [Other methods](#other-methods): `Focus()`, `ScrollIntoView()`, `Detach()`, `Destroy()`.
 
@@ -910,7 +916,7 @@ Shared properties: [common](#shared-common).
 
 | Event | The handler | When |
 |---|---|---|
-| `OnClick(handler)` | `func()` | The user activated the button, or the header of a column. |
+| `OnClick(handler)` | `func()` | The user activated the button, the header of a column or the item of a menu. |
 
 [Other methods](#other-methods): `Detach()`, `Destroy()`.
 
@@ -944,6 +950,67 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 
 ```go
 line := ui.Separator().ID("line")
+```
+
+### Menu
+
+A list of commands that opens: in the menu bar of a Window, or beside an item of another Menu. A Separator divides its items.
+
+`ui.Menu()` makes one, a `nativane.Menu`. It takes any number of children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `Text(value string)`<br>`BindText(value Signal[string])` | `""` | Text the node shows. |
+
+Shared properties: [common](#shared-common), [control](#shared-control).
+
+[Other methods](#other-methods): `Child(node)`, `Children(first, second)`, `Insert(index, node)`, `Clear()`, `Detach()`, `Destroy()`.
+
+```go
+window.Child(ui.Menu().Text("File").Children(
+	ui.MenuItem().Text("Save").Shortcut("Ctrl+S").BindEnabled(isChanged).OnClick(save),
+	ui.Separator(),
+	// Asks each window to close, as its button does.
+	ui.MenuItem().Role(nativane.MenuRoleQuit),
+))
+window.Child(ui.Menu().Text("Edit").Children(
+	ui.MenuItem().Role(nativane.MenuRoleUndo),
+	ui.MenuItem().Role(nativane.MenuRoleRedo),
+	ui.Separator(),
+	ui.MenuItem().Role(nativane.MenuRoleCut),
+	ui.MenuItem().Role(nativane.MenuRoleCopy),
+	ui.MenuItem().Role(nativane.MenuRolePaste),
+))
+```
+
+### MenuItem
+
+A command in a Menu.
+
+`ui.MenuItem()` makes one, a `nativane.MenuItem`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `Text(value string)`<br>`BindText(value Signal[string])` | `""` | Text the node shows. |
+| `Checked(value bool)`<br>`BindChecked(value Signal[bool])` | `false` | Whether the box, the switch or the item of a menu is checked. |
+| `Shortcut(value string)`<br>`BindShortcut(value Signal[string])` | `""` | Keys that choose the item while its menu is closed, such as "Ctrl+S": Ctrl, Alt, Shift, then a letter, a digit, F1 to F12 or a named key such as Delete, Up or Plus. Ctrl is Command on macOS. Empty means none. |
+| `Role(value MenuRole)`<br>`BindRole(value Signal[MenuRole])` | `MenuRoleNone` | What the item is for, if every platform has such an item. It then has the text and the shortcut of the platform where the application sets none. |
+
+Shared properties: [common](#shared-common), [control](#shared-control).
+
+| Event | The handler | When |
+|---|---|---|
+| `OnClick(handler)` | `func()` | The user activated the button, the header of a column or the item of a menu. |
+
+[Other methods](#other-methods): `Detach()`, `Destroy()`.
+
+```go
+wraps := nativane.NewState(ui, true)
+item := ui.MenuItem().
+	Text("Wrap lines").
+	BindChecked(wraps).
+	// BindChecked shows a mark and nothing else: the handler changes it.
+	OnClick(func() { wraps.Set(!wraps.Get()) })
 ```
 
 ### NativeHost
@@ -990,7 +1057,7 @@ Every kind except `Window` and `Dialog` and `Message` and `TableColumn` has thes
 
 ### Shared: item
 
-How a node takes part in its container's layout. Every kind except `Window` and `Dialog` and `Message` and `TableColumn` has these.
+How a node takes part in its container's layout. Every kind except `Window` and `Dialog` and `Message` and `TableColumn` and `Menu` and `MenuItem` has these.
 
 | Property | Default | What it is |
 |---|---|---|
@@ -1008,18 +1075,18 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 
 | Method | Kinds | What it does |
 |---|---|---|
-| `Child(node)` | Window, Dialog, Column, Row, ScrollView, Table | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window, a Dialog and a ScrollView take one only. |
-| `Children(first, second)` | Column, Row, Table | Adds several nodes, as `child` does. |
-| `Insert(index, node)` | Column, Row, Table | The same as `child`, but the node is at `index` afterwards, counted from 0. |
-| `Clear()` | Column, Row, Table | Destroys all children. |
+| `Child(node)` | Window, Dialog, Column, Row, ScrollView, Table, Menu | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window, a Dialog and a ScrollView take one only. |
+| `Children(first, second)` | Column, Row, Table, Menu | Adds several nodes, as `child` does. |
+| `Insert(index, node)` | Column, Row, Table, Menu | The same as `child`, but the node is at `index` afterwards, counted from 0. |
+| `Clear()` | Column, Row, Table, Menu | Destroys all children. |
 | `Focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, RadioGroup, Table, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
 | `ScrollIntoView()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
 | `Open(window)` | Dialog, Message | Shows it over a Window or a Dialog, its owner, and returns at once. While it is shown, the user cannot operate the windows that it is in front of; handlers, posted work and other windows go on. It is open until it is closed or, for a Message, answered, and goes with its owner. Opening it again is an error: make a new one. |
 | `nativane.TableRecords(table, records, function)` | Table | Shows these records, each as a row, in place of those that it has. The function returns the texts of one, in the order of the columns. It is called again when the record has changed. Selection and position stay. |
 | `ScrollTo(key)` | Table | Scrolls to the record with this key, as far as needed to show its row, when all changes made so far are shown. Without effect if there is no such record then. |
 | `Close()` | Window, Dialog | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. The Dialogs over it are closed before it, and a Message over it goes without an answer. It does not ask `close_requested`. |
-| `Detach()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
-| `Destroy()` | Message, Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
+| `Detach()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
+| `Destroy()` | Message, Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
 | `gtk.Content(host, widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `gtk.RemoveContent(host)` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
 
@@ -1087,3 +1154,20 @@ What the arrow in the header of a TableColumn says about the order of the rows.
 | `nativane.SortOrderNone` | No arrow: the rows are not sorted by this column. |
 | `nativane.SortOrderAscending` | The smallest first. |
 | `nativane.SortOrderDescending` | The largest first. |
+
+### MenuRole
+
+What a MenuItem is for, if every platform has such an item.
+
+| Value | What it means |
+|---|---|
+| `nativane.MenuRoleNone` | Something of the application. |
+| `nativane.MenuRoleAbout` | Tells about the application, which shows that in its handler. |
+| `nativane.MenuRoleSettings` | Opens the settings of the application, which does that in its handler. |
+| `nativane.MenuRoleQuit` | Asks each Window to close. |
+| `nativane.MenuRoleUndo` | Takes back the last edit in the control with the focus. |
+| `nativane.MenuRoleRedo` | Repeats what was taken back. |
+| `nativane.MenuRoleCut` | Moves what is selected to the clipboard. |
+| `nativane.MenuRoleCopy` | Copies what is selected to the clipboard. |
+| `nativane.MenuRolePaste` | Puts in what the clipboard has. |
+| `nativane.MenuRoleSelectAll` | Selects all in the control with the focus. |

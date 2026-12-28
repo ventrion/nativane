@@ -18,6 +18,8 @@ mod lifecycle;
 #[cfg(target_os = "macos")]
 mod looks;
 #[cfg(target_os = "macos")]
+mod menu;
+#[cfg(target_os = "macos")]
 mod message;
 #[cfg(target_os = "macos")]
 mod native_host;
@@ -49,6 +51,7 @@ fn main() {}
 fn main() -> std::process::ExitCode {
     use libtest_mimic::{Arguments, Trial};
 
+    support::use_a_clipboard_of_its_own();
     if let Some(name) = std::env::var_os(support::CHILD) {
         // A function that does not return ends the process.
         let (_alive, end) = std::sync::mpsc::channel::<()>();
@@ -60,7 +63,10 @@ fn main() -> std::process::ExitCode {
             }
         });
         let name = name.to_str().unwrap();
-        let mut all = lifecycle::CHILDREN.iter().chain(scale::CHILDREN);
+        let mut all = lifecycle::CHILDREN
+            .iter()
+            .chain(scale::CHILDREN)
+            .chain(menu::CHILDREN);
         let (_, run) = all.find(|(found, _)| *found == name).expect("a function");
         objc2::rc::autoreleasepool(|_| run());
         println!("{}", support::DONE);
@@ -79,6 +85,7 @@ fn main() -> std::process::ExitCode {
         layout::TESTS,
         lifecycle::TESTS,
         looks::TESTS,
+        menu::TESTS,
         message::TESTS,
         native_host::TESTS,
         radio_group::TESTS,
@@ -98,6 +105,7 @@ fn main() -> std::process::ExitCode {
         let needs = match name {
             "an_application_of_a_user_comes_to_the_front"
             | "the_edit_menu_has_the_keys_for_the_clipboard"
+            | "the_keys_of_a_menu_reach_an_application_in_front"
             | "pasted_line_breaks_become_spaces"
             | "another_program_can_write_a_text" => "CI",
             "a_screen_with_two_pixels_for_a_point_has_half_points" => scale::VIRTUAL_SCREEN,

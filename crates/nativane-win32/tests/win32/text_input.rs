@@ -303,7 +303,7 @@ fn undo_takes_back_what_the_user_did_alone() {
     assert_eq!(ui.events(1), [change(input, "written!")]);
 }
 
-fn copy(text: &str) {
+pub fn copy(text: &str) {
     let text: Vec<u16> = text.encode_utf16().chain([0]).collect();
     // SAFETY: the memory is as large as the text, and belongs to the clipboard once
     // it has it. The clipboard is closed.

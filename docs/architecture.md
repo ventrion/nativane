@@ -36,15 +36,15 @@ The objective is the same behaviour on every platform, not the same pixels.
 
 `spec/nativane.toml` defines widget kinds, properties (type, default, doc), events (payload, doc), enums and capabilities. `cargo xtask gen` turns it into code. The generated enums are exhaustive on purpose, so that a new kind fails to compile in every backend until it is handled. Generated files are committed, carry a header naming the generator, and are never edited by hand. `cargo xtask gen --check` fails when they are out of date.
 
-Value types: `bool`, `f64`, `string` (UTF-8), `strings` (a list of texts, [ADR 0021](adr/0021-lists-of-texts.md)), `length` (`auto` or a finite number of logical pixels, not negative), `insets` (four finite `f64`: top, right, bottom, left), and spec-defined enums. There are no string-typed enums and no free-form attributes. All numbers are finite, an `f64` or `insets` property may set a smallest value (`min`), one of `strings` may demand that its texts are all different and none is empty (`distinct`), and an event that reports a user edit names the property it updates, whose new value it carries.
+Value types: `bool`, `f64`, `string` (UTF-8), `strings` (a list of texts, [ADR 0021](adr/0021-lists-of-texts.md)), `shortcut` (a `string` that the core checks and stores in one form, see [Menus](#menus)), `length` (`auto` or a finite number of logical pixels, not negative), `insets` (four finite `f64`: top, right, bottom, left), and spec-defined enums. There are no string-typed enums and no free-form attributes. All numbers are finite, an `f64` or `insets` property may set a smallest value (`min`), one of `strings` may demand that its texts are all different and none is empty (`distinct`), and an event that reports a user edit names the property it updates, whose new value it carries.
 
-Capabilities: `multiple_windows`, `screenshot`, `native_host`.
+Capabilities: `multiple_windows`, `screenshot`, `native_host`, `menus`.
 
 A capability and a value of an enum have a `code`, their number in the C ABI (section 8), which never changes once it was released.
 
 A kind is marked `focusable` if its control can take the keyboard focus: Button, TextInput, Checkbox, Toggle, Slider, Select, RadioGroup, Table and NativeHost. A NativeHost passes it on to the widget it contains (section 6).
 
-A kind with `only_in` can be in that kind alone, which then takes nothing else: a TableColumn is only in a Table, and a Table has only TableColumns. Anything else is an error of the insertion.
+A kind with `only_in` can be only in the kinds that it names, and is never a root: a TableColumn in a Table, a Menu in a Window or a Menu, a MenuItem in a Menu. A kind with `takes` has no other children than those: a Table has TableColumns, a Menu has MenuItems, Menus and Separators. Anything else is an error of the insertion.
 
 A property is defined once, under one name, and the kinds that have it refer to it. So `width` and `height` are the same properties on a Window and on every other kind. A property or kind whose name a binding could not use for a method, because it is a keyword (`type`) or one of its fixed methods (`focus`, section 10), is refused.
 
@@ -54,11 +54,11 @@ While a milestone is built, a kind may name the backends that do not have it yet
 
 ### First widget set
 
-Every kind has the properties `id` ("", meaning none), `visible` (true), `accessible_label` (""), `accessible_description` (""). Every kind except Window, Dialog, Message and TableColumn also has `enabled` (true) and the item properties of section 5.
+Every kind has the properties `id` ("", meaning none), `visible` (true), `accessible_label` (""), `accessible_description` (""). Every kind except Window, Dialog, Message and TableColumn also has `enabled` (true), and all of these but Menu and MenuItem the item properties of section 5.
 
 | Kind | Children | Properties (default) | Events |
 |---|---|---|---|
-| Window | exactly one | `title` (""), `width`, `height` (initial content size, auto) | `close_requested`, `closed` |
+| Window | exactly one, and any number of Menus | `title` (""), `width`, `height` (initial content size, auto) | `close_requested`, `closed` |
 | Dialog | exactly one | as Window | as Window |
 | Message | none | `title` (""), `text` (""), `confirm` ("OK"), `reject` (""), `cancel` ("") | `confirm`, `reject`, `cancel` |
 | Column, Row | any | `gap` (0), `padding` (0), `align` (start), `justify` (start) | |
@@ -76,6 +76,8 @@ Every kind has the properties `id` ("", meaning none), `visible` (true), `access
 | List | none of its own: the core puts the rows in | `row_height` (auto) | |
 | TableColumn | none | `text` (""), `width` (auto), `grow` (0), `text_align` (start; or center, end), `sort` (none; or ascending, descending) | `click` |
 | Separator | none | | |
+| Menu | MenuItem, Menu, Separator | `text` ("") | |
+| MenuItem | none | `text` (""), `checked` (false), `shortcut` (none), `role` (none; or about, settings, quit, undo, redo, cut, copy, paste, select_all) | `click` |
 | NativeHost | none (hosts one platform widget) | | |
 
 A Toggle is a switch that is on or off, for a setting that holds at once. Its text is at the left and the switch at the right end of its frame, as settings look everywhere, whatever the platform does; `natural` is what both need next to each other. The two are one node, with one frame, one focus and one name for a screen reader, and a click on the text switches too. In a frame that is too narrow for both, the switch keeps its place and the text is cut off before it, the way the platform cuts one: with an ellipsis on GTK4, at the edge elsewhere. The inspection then reports `text_clipped`.
@@ -157,6 +159,46 @@ The core finds the button. The backend reports `Submit` for a TextInput, as alwa
 
 Window behaviour, which also holds for a Dialog: with no `close_requested` handler the window closes. With one it stays open, and the handler decides by calling close. Events never carry a return value. The application ends when its last window closes.
 
+### Menus
+
+The Menus of a Window are its menu bar, in their order among its children ([ADR 0026](adr/0026-menus-belong-to-a-window.md)). They can be added before or after the content, which is still at most one child. A Menu in a Menu opens beside its entry. A Menu, also what is in it, has no frame and takes no part in the layout.
+
+- **The bar belongs to the window, not to the content.** `width` and `height` of the Window, its smallest size, the frames and `resize` are about the content without the bar. When a bar comes or goes while the window is open, or gets another height, as with another font of the desktop, the content keeps its size and the window changes, as far as the platform lets it. There is a bar while a Menu of the Window is visible. A platform may keep the window at least as wide as its bar. On macOS the bar is that of the screen, and shows the Menus of the Window in front.
+- **The focus stays with the content.** What had it before a menu was opened has it again when the menu closes, and the editing roles act on it meanwhile. It counts as the control with the focus all the time, for `observe` too, so its row in a List stays. A pointer that only crosses the bar takes nothing from it: GTK 4.14 to 4.16 would give the bar the focus by themselves.
+- **An item is chosen** with the pointer, the keys of the platform or its shortcut, and `click` comes once. An item without a handler does nothing. What is disabled, itself or with a Menu around it, hidden, or in a window behind a Dialog or a Message, does nothing either. On macOS, where the bar stays when a Dialog is in front, its editing roles go on for the text field in the Dialog.
+- **Texts are shown as they are:** no letter is underlined, a `_` or `&` is itself, and a line break is a space.
+- **`checked`** shows a mark while it is true. Only the application sets it: `click` tells that the item was chosen, and changes nothing by itself. It has no effect together with a `role`.
+- **A Separator** in a Menu divides its items. One that has nothing before or after it, or follows another one, looks as the platform has it: GTK4 shows none there. One that is left at an edge, or behind another one, because macOS has moved an item with a role elsewhere is not shown. Its item properties and `enabled` have no effect in a Menu.
+- **Changes show at once,** also in a Menu that is open. The platform may close it then.
+
+**Roles.** An item with a `role` has the text and the shortcut that the platform has for it, and one that the application sets takes their place.
+
+- `about` and `settings` are for the application to handle, like any item. On macOS they have their place in the menu of the application, and so has `quit`. If several items have one of these three, the first in the order of the tree is there.
+- `quit` asks each Window of the application to close, in the order of their creation, as its close button does: with `close_requested` the handler decides. So the application goes on if one stays.
+- `undo`, `redo`, `cut`, `copy`, `paste` and `select_all` do that in the control with the focus, and are disabled where the platform knows that they can do nothing. What they change comes as `change` of that control. `redo` is always disabled on Windows, whose text field takes back one edit and repeats none.
+- `quit` and these six do their work and nothing else: a handler for `click` is not called.
+
+**The editing keys always work** in the text field with the focus, such as Ctrl+C and Ctrl+Z (Command on macOS), whatever the bar has: also if there is no item for them, or it is disabled or hidden, and in a Dialog. The platforms do that by themselves except macOS, where these keys work through the menu alone. The backend sends them to the field there when no item takes them.
+
+**A shortcut** is a text: `Ctrl`, `Alt` and `Shift` and then a key, with `+` in between. `Ctrl` is Command on macOS, and `Alt` is Option; the Control key of a Mac cannot be used. The key is a letter from A to Z, a digit, `Plus`, `Minus`, `F1` to `F12`, `Delete` (on macOS both keys of that name), `Enter`, `Up`, `Down`, `Left`, `Right`, `Home`, `End`, `PageUp` or `PageDown`. The case, and the order of the modifiers, do not matter; the node has it in one form, `Ctrl+Alt+Shift+S`. `""` is none. These are errors of the value:
+
+- an unknown name, a modifier twice, none or two keys, a space;
+- a letter, a digit, `Plus` or `Minus` without `Ctrl`; `Enter`, an arrow, `Home`, `End`, `PageUp` or `PageDown` without `Ctrl` or `Alt`. These keys belong to typing and to the controls;
+- `Plus` or `Minus` with `Shift`, which only some keyboards need for them;
+- what a role or a text field has: `Ctrl` with A, C, V, X, Y, Z, Q or a comma, and `Ctrl+Shift` with A or Z;
+- what platforms have for menus and windows: `F10`, `Shift+F10`, `Alt+F4`.
+
+**When it works.** In the window with the keyboard, whatever has the focus in it, and whether its Menu is open or not:
+
+- **The control with the focus comes first,** with the same keys on all platforms and whatever else is held with them: a TextInput keeps `Delete`, the arrows, `Home` and `End`. A Table, a List, a ScrollView, a Slider and a Select keep the arrows, `Home`, `End`, `PageUp` and `PageDown` unless `Alt` is held, a List and a ScrollView only where they have the focus themselves and not a control in them, and a Select also keeps `Alt` with `Up` and `Down`, which open its list on Windows. A RadioGroup keeps the arrows unless `Alt` is held. A NativeHost keeps all of these and `Enter`, and its widget gets every other key first where the platform allows that. So `Delete` deletes a character while the user types in a TextInput, and a record while a Table has the focus.
+- An input method that composes keeps its keys. What types a character in a TextInput does that, such as AltGr and a letter on Windows, which is `Ctrl` and `Alt` there.
+- **A key that is held down counts once.** That holds for a shortcut, and for an Enter or a Space on an entry of an open menu: it chooses no second time, and nothing in the menu that it has opened.
+- **The letter counts, not the place of the key,** as the platform finds it for the layout of the keyboard: `Ctrl+W` is the key with the W, also on a French one. Where a digit needs Shift, so does the shortcut, as it does elsewhere on that platform. `Plus` never asks for it: `Ctrl+Plus` is also chosen with the key that types `=` without Shift on a US keyboard. The number pad counts like the other keys.
+- Of several items with the same one, the first in the order of the tree that can be operated is chosen. The inspection reports `duplicate_shortcut`.
+- What the system takes for itself never arrives.
+
+**Without the capability `menus`,** as on the web, all of it can be described and is not shown: there is no error, no shortcut works, and an action on an item is `unsupported`. An application that needs another way for its user asks for the capability: `ui.application()` and then `backend_info().capabilities` in Rust, `nva_app_has` in C.
+
 ## 3. Core and backend
 
 The core owns the tree and every property value. A backend is a mirror: it never decides state, and nothing reads state back from a platform control except through an input event. `observe` and `capture` look at the control for inspection and platform layout only.
@@ -194,7 +236,7 @@ pub enum Op {
 pub enum InputEvent {
     Edit { node: NodeId, value: Value },           // the property is the one in EventSignature
     SelectRows { node: NodeId, rows: Arc<[Range<usize>]> }, // of a Table
-    Click { node: NodeId },
+    Click { node: NodeId },                        // of a MenuItem not for the editing roles, which the backend carries out
     Submit { node: NodeId },                       // of a Table: a double click
     Enter { node: NodeId },                        // in a root where no control takes the key, or in a Table
     CloseRequested { node: NodeId },               // for a Message Escape; the core knows what that answers
@@ -202,14 +244,14 @@ pub enum InputEvent {
 }
 ```
 
-`Application::new` builds the backend and gives it an `InputSink` with these functions: `push(InputEvent)`, `run_turn()`, `is_finished()`, for core layout `resize(root, size)`, `invalidate_measurements()` and `invalidate_measurement(node)` (section 5), for native hosting `check_host(node)` and `belongs_to(application)` (section 6), `drawn()` for a platform that draws later, and `rows_in_view(table, rows)` (see [Rows](#rows)). The documentation of these types in `nativane-core` is part of the contract and has the details.
+`Application::new` builds the backend and gives it an `InputSink` with these functions: `push(InputEvent)`, `run_turn()`, `is_finished()`, for core layout `resize(root, size)`, `invalidate_measurements()` and `invalidate_measurement(node)` (section 5), for native hosting `check_host(node)` and `belongs_to(application)` (section 6), `drawn()` for a platform that draws later, `rows_in_view(table, rows)` (see [Rows](#rows)), and `shortcuts(root, of_role)`: the items of a window that can be operated now, with their shortcuts, for a key that was pressed (see [Menus](#menus)). The documentation of these types in `nativane-core` is part of the contract and has the details.
 
 1. **Order.** A node is created before it is used, children are destroyed before their parent, and ops in a batch apply in order. After `Create`, the backend assumes the spec defaults; only differing values are sent.
 2. **Input goes through a queue.** Platform callbacks push an `InputEvent` into the sink the backend received at construction, which requests a turn. They never call into application code directly.
 3. **User edits.** For a value the user changed, the core stores the value from the input event, does not send it back as an op, and then emits `change`. So a backend that keeps a copy of the value takes the edit over itself, or it would write the older value the next time it writes the control for another reason. A TextInput has one line, and so has an option of a Select or a RadioGroup, so the core removes line breaks (CR and LF) from `value`, `placeholder` and `options`, whether the application, the user or an action sets them. If an edit held some, the core does send the value without them back, the control applies it by rule 5, and `change` carries it, if it differs from what the core had. A browser turns a pasted inner line break into a space before the core sees it, while GTK gives the break to the core, which removes it. The text field of macOS makes spaces of those that are pasted, like the browser. The control of Windows would drop everything after the first one, so the Win32 backend removes them as it pastes.
 4. **No echo.** Setting a property from the application never emits `change`. Backends must block or filter the platform signal their own `apply` causes.
 5. **Text editing.** The backend applies `value` to a text control only when it differs from the control's content, and keeps the caret and an ongoing input-method composition intact when it does not. When it writes a different value, a caret that was at the end of the old content goes to the end of the new one. Any other caret stays as many characters (code points) from the start as it was, or goes to the end of a new content that is shorter than that. CR and LF before the caret do not count, as the core has removed them from what it writes. A selection collapses to the caret. This holds for the control that has the focus. Without the focus the caret may go to the end, because in some browsers setting a selection takes the focus.
-6. **Errors, not panics.** A stale handle, wrong kind, invalid parent or owner, second child of a Window, a cycle or a tree that gets too deep returns an error and changes nothing.
+6. **Errors, not panics.** A stale handle, wrong kind, invalid parent or owner, second child of a Window that is no Menu, a cycle or a tree that gets too deep returns an error and changes nothing.
 7. **One UI thread.** Everything runs on the thread that created the application. Another thread may only end it with `quit`, or hand it work: `post(callback)` runs the callback in the next turn, or in a later one if there is much to do (see [Turn](#turn)), and `post_after_turn(callback)`, for tools such as the inspection, right after a turn, so that it may run turns itself. `follow_turns(callback)` does the same after every turn until the callback says that it is done, for a tool that has to wait without holding up the platform's loop; those posted after it wait for that, so their order stays. While such a callback runs or waits for the next turn, the others do not request a turn, so that it can tell whether the application has settled. A request that was already on its way may still arrive and costs one more turn.
 
 ### What a backend does
@@ -221,6 +263,7 @@ It must:
 - return from the function of `turn_requester` without running the turn, and never lose a request. The core calls it from any thread, and not again before the requested turn has started;
 - write every spec default explicitly at `Create` where the platform's own differs;
 - for a Table, show what the last `SetRows` says: that many rows, the texts of those that it holds, the others empty, and those selected that it names, which the control takes over like any value. It reports the rows in view with `rows_in_view`, and pushes `SelectRows` with all rows that are selected when the user has changed that ([Rows](#rows));
+- take Menus among the children of a Window: `Insert` counts all children, also in a Window, and in any order with the content. A backend without `menus` keeps their place and shows nothing;
 - take a node that still has a parent away from it at `Destroy`; there is no `Remove` for it;
 - keep the control and its state, with the whole subtree, between `Remove` and `Insert`: that is how a node moves;
 - leave the window open when the user asks to close it, and push `CloseRequested`;
@@ -477,7 +520,7 @@ A test compares random trees in both and shows each case (`crates/nativane-web/t
 
 ### Roots
 
-A root is a Window, or a node made one with `add_root`. It has a content area: a `display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start` box without padding. The child of a Window, or a root that is no Window, is the only item in it and fills it: its `grow`, `shrink` and `align_self` have no effect, and it is laid out with `align-self: auto` and `flex-grow` and `flex-shrink` 1 if its `height` is auto and 0 if not. Its `width`, `height` and limits apply, so it may be smaller than the area, at the top left, or overflow it.
+A root is a Window, or a node made one with `add_root`. It has a content area: a `display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start` box without padding. The child of a Window that is no Menu, or a root that is no Window, is the only item in it and fills it: its `grow`, `shrink` and `align_self` have no effect, and it is laid out with `align-self: auto` and `flex-grow` and `flex-shrink` 1 if its `height` is auto and 0 if not. Its `width`, `height` and limits apply, so it may be smaller than the area, at the top left, or overflow it.
 
 The `width` and `height` of a Window are the initial content size; `auto` means the natural size of the content, the height at the chosen width. The first frame settles the size, so it stays open while the Window is invisible, and a size the backend reports for a Window before it has no effect. From then on the platform decides the size. Changing `width` or `height` later requests that size again (`auto`: the natural one). A root that is no Window opens with the size the backend has reported for it, also if that was before `add_root`, or else with its natural size.
 
@@ -555,7 +598,7 @@ In a ScrollView, `frame` does not change by scrolling, and `window_frame` is whe
 
 A NativeHost with a widget also has `content`, the platform's name of its type, such as `GtkDrawingArea` or `my-element`.
 
-`visible` and `enabled` include the ancestors. `properties` has the node's own values that differ from the default, and always the one the user edits. Frames are those the platform really shows (`observe`), not those the core asked for, rounded to hundredths, and `null` for a node that is not shown.
+`visible` and `enabled` include the ancestors. `properties` has the node's own values that differ from the default, and always the one the user edits. Frames are those the platform really shows (`observe`), not those the core asked for, rounded to hundredths, and `null` for a node that is not shown, and for a Menu and what is in it.
 
 **Drawing.** An answer tells of what the platform shows after the last turn. A Table that still lacks texts of rows in view, or a List that lacks the rows, does not show it yet, so the answer waits for them too, and is `outdated` if they do not come in time. A platform such as GTK lays out and draws only with its next picture, so the answer waits for that: `tree` and `issues` for the picture of every window, `node`, `action` and `screenshot` for that of the window with the node. This holds from the first request on. Several requests can wait at once, and each answers with the application as it is by then: after a change by another request, or by the application, it waits for the picture of that, and if its node is gone, it says so. An application that changes something for every picture is answered with one of the next pictures, together with the tree of the turn that the picture shows.
 
@@ -566,6 +609,8 @@ A picture may not come, because the window is minimized or on another workspace.
 **Rows.** A Table has the member `rows`: `count`, how many it has; `first`, the place of the first one in view, counted from 0; and `shown`, those in view, each with its `key`, its `cells`, one text for each column, also for one that is not visible, and `selected`: `true` if it is. They are what the backend was last sent, and in view is what it reports. `node` with `rows: "500-599"` tells of those rows instead, wherever the view is, at most 1000, read from the application at once; a range that reaches past the end is cut. Another form is -32602, and a node that is no Table is `unsupported`. A TableColumn has the frame of its header. A Table needs an `accessible_label`, and columns that are wider than it are no `overflow`, as the user can scroll to them.
 
 A List has the same member, but its rows are nodes, so `shown` has the `key` of each and its path as `node`, and no `cells`. A row for which there is no node has no path. All rows that exist are among the `children`, also those around the view, which are `out_of_view`; an action on a node in one scrolls there first. A row that is far away is no node and cannot be a target: `scroll_to` with its key brings it. `node` with `rows` tells the keys of others.
+
+**Menus.** The command prints a Menu in one line, with the number of its items without Separators, and `node main/menu[0]` prints these. `click` on a MenuItem chooses it as the user does, while its Menu is closed. A MenuItem with neither `text`, `role` nor `accessible_label`, and a Menu without a `text` or `accessible_label`, is a `missing_accessible_name`.
 
 **Actions.** `click`, `set_value` (with `value`), `toggle`, `submit`, `focus`, `scroll_to`, `close`, `resize` (with `value`). They go through the platform control so that the real signal path is tested. `set_value` takes a string for a TextInput, a Select and a RadioGroup, and a number for a Slider; a value of another type is -32602. For a Select or a RadioGroup it is the text of an option, and any other, also `""`, is refused as `failed`: the user cannot choose it either. The properties of a node have `options` as a list, and the command shows the first twelve of them. For a Table `set_value` is the keys of the rows to select, a list of strings, or one string for one key, and an empty list selects none. A key that no record has, and more than one without `multiple`, are `failed`, and nothing changes. `submit` is `failed` while no row is selected. `click` on a TableColumn is a click on its header, `failed` if the application does not hear it. A Slider takes a number as a user could choose it: one outside the limits is refused, with the limits in the message, and one in between goes to the nearest allowed one. `change` is sent if that moves what is shown.
 
@@ -605,6 +650,7 @@ The errors also reach the platform's loop. It has those of the turns that it run
 | `text_clipped` | the content of a Label, Button, TextInput, Checkbox, Toggle, Select or RadioGroup is more than one pixel larger than its frame |
 | `overflow` | a node sticks out of its parent by more than one pixel; once for each parent and side, at the child that sticks out furthest. A node that `zero_size` reports is left out, and so is what sticks out of a ScrollView along its axis, where the user can scroll to it |
 | `zero_size` | a control (Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, a RadioGroup with options), a Label with a text, a NativeHost or a ScrollView with something in it is less than one pixel wide or high; `text_clipped` is then left out. The message for a NativeHost says if nothing is attached |
+| `duplicate_shortcut` | several items of a Window that can be operated have the same `shortcut`; at the first one, with the paths of all |
 | `duplicate_id` | several nodes have the same id; at the first one shown, with the paths of all, also of invisible ones |
 | `missing_accessible_name` | a control has neither `text` nor `accessible_label`; a placeholder or value is not a name |
 | `frame_mismatch` | with core layout, a number of the frame differs by more than one pixel from the one the core has computed |
@@ -856,7 +902,7 @@ The suite is the crate `nativane-conformance`. A scenario has a name, the capabi
 
 A new entry of the spec fails the suite until a scenario covers it. On a backend that does not have a kind yet (`unfinished`, section 2), the scenarios with that kind are left out, and what only this kind has need not be covered. Coverage is compared when all scenarios have run and passed. On a backend without a capability the scenarios that need it do not count, so an entry that is covered only by those is missing there. The action `focus` of a NativeHost counts only with `native_host`, as it needs a widget.
 
-**Effects.** Inspection reports the properties that the core holds, not what the control shows. A check of a property therefore also checks an effect of it, such as a frame, the focus or an event. The suite makes sure of it: when all scenarios have passed on the headless backend, it breaks that backend for each covered property of each kind in turn, in two ways: it ignores the property, or it applies it only as it creates the control and ignores every later change. Either way at least one scenario that has read the property must fail. So a property needs a scenario that changes it; all properties can change at runtime. For each covered value of an enum it also breaks the backend so that it ignores a change to this value, which some scenario that has read it must notice. This backend does the layout itself, like the web, so that neither a right frame nor a `frame_mismatch` of the core gives the defect away. A property without an effect that inspection shows on the headless backend is in the list `NO_EFFECT` with the reason, and fails if a scenario notices it after all. An event needs no such test: it is covered only by a line in the `Log` that its handler has written.
+**Effects.** Inspection reports the properties that the core holds, not what the control shows. A check of a property therefore also checks an effect of it, such as a frame, the focus or an event. The suite makes sure of it: when all scenarios have passed on the headless backend, it breaks that backend for each covered property of each kind in turn, in two ways: it ignores the property, or it applies it only as it creates the control and ignores every later change. Either way at least one scenario that has read the property must fail. So a property needs a scenario that changes it; all properties can change at runtime. For each covered value of an enum it also breaks the backend so that it ignores a change to this value, which some scenario that has read it must notice. This backend does the layout itself, like the web, so that neither a right frame nor a `frame_mismatch` of the core gives the defect away. A property without an effect that inspection shows on the headless backend is in the list `NO_EFFECT` with the reason, for both ways or only for the first, and fails if a scenario notices it after all. An event needs no such test: it is covered only by a line in the `Log` that its handler has written.
 
 **Window size.** A platform that shows one window inside something else, such as a page, decides its size (section 5). So the suite compares `width` and `height` of a Window only in a scenario that needs `multiple_windows`, and the action `resize` counts only with it.
 

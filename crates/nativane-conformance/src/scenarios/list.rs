@@ -7,7 +7,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use nativane::untyped::PropertyId;
+use nativane::untyped::{Capability, PropertyId};
 use nativane::{Align, AlignSelf, Length, Records, Ui};
 use nativane_inspect::protocol::{ActionKind, Refusal};
 
@@ -53,6 +53,13 @@ pub const LIST_REST: Scenario = Scenario {
     needs: &[],
     build: build_rest,
     check: check_rest,
+};
+
+pub const LIST_MENUS: Scenario = Scenario {
+    name: "list_menus",
+    needs: &[Capability::Menus],
+    build: build_menus,
+    check: check_menus,
 };
 
 #[derive(Clone)]
@@ -586,4 +593,62 @@ fn check_rest(ui: &mut Driver) {
             ui.expect("built", PropertyId::Text, built.as_str());
         }
     }
+}
+
+// ------------------------------------------------------------ menus -----
+
+/// Items of the menu bar that take rows away, also the one with the focus.
+fn build_menus(ui: Ui) {
+    let log = Log::new(ui);
+    let tasks = tasks(ui, 200);
+    let list = ui.list().id("tasks").accessible_label("Tasks");
+    let list = list
+        .row_height(30)
+        .height(200)
+        .width(300)
+        .records(tasks, move |task| {
+            let key = task.get().key;
+            ui.checkbox().id(format!("done-{key}")).text(key)
+        });
+    let item = move |id: &'static str, run: Box<dyn Fn()>| {
+        ui.menu_item().id(id).text(id).on_click(move || {
+            log.event(id, "click");
+            run();
+        })
+    };
+    let next = Cell::new(0);
+    let remove = move || {
+        tasks.remove(&format!("k{}", next.replace(next.get() + 1)));
+    };
+    let far = move || {
+        list.scroll_to("k150");
+    };
+    let menu = ui
+        .menu()
+        .id("edit")
+        .text("Tasks")
+        .child(item("remove", Box::new(remove)).shortcut("Delete"))
+        .child(item("far", Box::new(far)).shortcut("Ctrl+End"));
+    ui.window()
+        .id("main")
+        .child(menu)
+        .child(ui.column().child(list).child(log.label()));
+}
+
+fn check_menus(ui: &mut Driver) {
+    ui.focus("done-k0", &[]);
+    // An item that is chosen takes no focus.
+    ui.click("far", &["far.click"]);
+    ui.expect_in_view("done-k150", true);
+    ui.expect_focused("done-k0", true);
+    ui.expect_gone("done-k9");
+    ui.click("remove", &["remove.click"]);
+    ui.expect_gone("done-k0");
+    ui.scroll_to_key("tasks", "k1");
+    ui.expect_view("tasks", 0, &["k1", "k2", "k3"]);
+    // Without a focus the item does the same.
+    ui.click("remove", &["remove.click"]);
+    ui.expect_view("tasks", 0, &["k2", "k3"]);
+    ui.focus("done-k2", &[]);
+    ui.expect_focused("done-k2", true);
 }

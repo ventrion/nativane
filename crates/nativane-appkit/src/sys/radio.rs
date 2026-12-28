@@ -14,7 +14,7 @@ use super::Listener;
 /// A radio button that tells `listener` of each click.
 pub(crate) fn new_radio(main: MainThreadMarker, listener: Option<&Listener>) -> Retained<NSButton> {
     let target = listener.map(|listener| -> &objc2::runtime::AnyObject { listener });
-    let action = listener.map(|_| sel!(chosen:));
+    let action = listener.map(|_| sel!(optionChosen:));
     // SAFETY: the method takes the sender. The button does not hold its target, and
     // the backend takes that away from it before it drops the listener.
     unsafe { NSButton::radioButtonWithTitle_target_action(&NSString::new(), target, action, main) }

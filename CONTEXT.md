@@ -46,6 +46,22 @@ _Avoid_: Field, header
 The widget kind of a line across its container, between what comes before it and after it.
 _Avoid_: Divider, rule, spacer
 
+**Menu**:
+The widget kind of a list of commands that opens. Those of a Window are its menu bar.
+_Avoid_: Menu strip, submenu (it is a Menu in a Menu)
+
+**MenuItem**:
+The widget kind of one command in a Menu.
+_Avoid_: Command, menu entry, action (which is something the inspection performs)
+
+**Shortcut**:
+The keys that choose a MenuItem while its Menu is closed, such as `Ctrl+S`.
+_Avoid_: Accelerator, key equivalent, hotkey
+
+**Role**:
+What a MenuItem is for, if it is one that every platform has, such as "Quit" or "Copy".
+_Avoid_: Standard item, stock item
+
 **Slider**:
 The widget kind of a handle on a line that the user moves to choose a number.
 _Avoid_: Scale, range, trackbar (the names of single platforms)

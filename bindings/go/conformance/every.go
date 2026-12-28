@@ -17,6 +17,47 @@ func every(ui nativane.UI) error {
 		Width(105).
 		Height(106).
 		OnCloseRequested(func() { log.event("window", "close_requested") }).
+		Child(ui.Menu().ID("menu").
+			AccessibleLabel("accessible_label of Menu é🙂").
+			AccessibleDescription("accessible_description of Menu é🙂").
+			Text("text of Menu é🙂").
+			Child(ui.MenuItem().ID("menu_item").
+				AccessibleLabel("accessible_label of MenuItem é🙂").
+				AccessibleDescription("accessible_description of MenuItem é🙂").
+				Text("text of MenuItem é🙂").
+				Checked(true).
+				Shortcut("Ctrl+Shift+S").
+				Role(nativane.MenuRoleAbout).
+				OnClick(func() { log.event("menu_item", "click") })).
+			Child(ui.MenuItem().ID("menu_item_visible").
+				Visible(false)).
+			Child(ui.MenuItem().ID("menu_item_enabled").
+				Enabled(false)).
+			Child(ui.MenuItem().ID("role_none").
+				Role(nativane.MenuRoleAbout).
+				Role(nativane.MenuRoleNone)).
+			Child(ui.MenuItem().ID("role_about").
+				Role(nativane.MenuRoleAbout)).
+			Child(ui.MenuItem().ID("role_settings").
+				Role(nativane.MenuRoleSettings)).
+			Child(ui.MenuItem().ID("role_quit").
+				Role(nativane.MenuRoleQuit)).
+			Child(ui.MenuItem().ID("role_undo").
+				Role(nativane.MenuRoleUndo)).
+			Child(ui.MenuItem().ID("role_redo").
+				Role(nativane.MenuRoleRedo)).
+			Child(ui.MenuItem().ID("role_cut").
+				Role(nativane.MenuRoleCut)).
+			Child(ui.MenuItem().ID("role_copy").
+				Role(nativane.MenuRoleCopy)).
+			Child(ui.MenuItem().ID("role_paste").
+				Role(nativane.MenuRolePaste)).
+			Child(ui.MenuItem().ID("role_select_all").
+				Role(nativane.MenuRoleSelectAll))).
+		Child(ui.Menu().ID("menu_visible").
+			Visible(false)).
+		Child(ui.Menu().ID("menu_enabled").
+			Enabled(false)).
 		Child(all)
 	all.Child(ui.Column().ID("column").
 		AccessibleLabel("accessible_label of Column é🙂").

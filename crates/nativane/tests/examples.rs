@@ -228,6 +228,7 @@ fn the_sign_up_has_its_two_defects() {
             let kind = match found.issue.defect {
                 Defect::TextClipped { .. } => "text_clipped",
                 Defect::DuplicateId { .. } => "duplicate_id",
+                Defect::DuplicateShortcut { .. } => "duplicate_shortcut",
                 _ => "another",
             };
             (found.id, kind)

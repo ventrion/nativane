@@ -48,6 +48,7 @@ mod composing {
             is_down: bool,
         ) -> *mut AnyObject;
         fn CGEventPost(place: u32, event: &AnyObject);
+        fn CGEventSetFlags(event: &AnyObject, flags: u64);
     }
 
     const PINYIN: &str = "com.apple.inputmethod.SCIM.ITABC";
@@ -166,11 +167,24 @@ mod composing {
         }
 
         fn press(key: u16) {
+            Self::press_with(key, 0);
+        }
+
+        fn press_with_command(key: u16) {
+            // `kCGEventFlagMaskCommand`.
+            Self::press_with(key, 1 << 20);
+        }
+
+        fn press_with(key: u16, held: u64) {
             for is_down in [true, false] {
                 // SAFETY: gives a new event, and puts it where those of the keyboard are.
                 unsafe {
                     let event = CGEventCreateKeyboardEvent(std::ptr::null(), key, is_down);
-                    CGEventPost(0, &Retained::from_raw(event).unwrap());
+                    let event = Retained::from_raw(event).unwrap();
+                    if held != 0 {
+                        CGEventSetFlags(&event, held);
+                    }
+                    CGEventPost(0, &event);
                 }
             }
         }
@@ -255,6 +269,8 @@ mod composing {
         println!("japanese: ok");
         korean(&desk);
         println!("korean: ok");
+        menu(&desk);
+        println!("menu: ok");
         let mut desk = desk;
         dialog(&mut desk);
         println!("dialog: ok");
@@ -300,6 +316,34 @@ mod composing {
         desk.expect_told(&["Return"]);
         Desk::press(escape);
         desk.expect_told(&["closed"]);
+    }
+
+    /// The keys that are pressed while an input method composes are its own.
+    fn menu(desk: &Desk) {
+        let [n, i, s, enter] = [45, 34, 1, 36];
+        let save = desk.app.create(WidgetKind::MenuItem).unwrap();
+        desk.app.set(save, PropertyId::Shortcut, "Ctrl+S").unwrap();
+        let told = Rc::clone(&desk.told);
+        let note = move |_: &Event| told.borrow_mut().push("saved".into());
+        desk.app.set_handler(save, EventKind::Click, note).unwrap();
+        let file = desk.app.create(WidgetKind::Menu).unwrap();
+        desk.app.set(file, PropertyId::Text, "File").unwrap();
+        desk.app.append(file, save).unwrap();
+        desk.app.append(desk.window, file).unwrap();
+        desk.clear();
+        desk.switch(PINYIN, n, |shown| shown == "[n]");
+        desk.type_until(n, "[n]");
+        Desk::press_with_command(s);
+        desk.type_until(i, "[ni]");
+        desk.expect_told(&[]);
+        desk.type_until(enter, "ni");
+        desk.expect_told(&["ni"]);
+        // Without a composition they are the application's.
+        Desk::press_with_command(s);
+        desk.expect_told(&["saved"]);
+        desk.app.destroy(file).unwrap();
+        desk.settle_and(|_| ());
+        desk.clear();
     }
 
     fn chinese(desk: &Desk) {

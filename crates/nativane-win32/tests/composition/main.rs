@@ -27,8 +27,8 @@ use nativane_win32::windows::Win32::UI::Input::Ime::{
     ImmGetOpenStatus, ImmReleaseContext, ImmSetConversionStatus, ImmSetOpenStatus,
 };
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyboardLayout, VIRTUAL_KEY, VK_ESCAPE, VK_G, VK_I, VK_K, VK_N, VK_R, VK_RETURN, VK_S,
-    VK_SPACE,
+    GetKeyboardLayout, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_G, VK_I, VK_K, VK_N, VK_R, VK_RETURN,
+    VK_S, VK_SPACE,
 };
 use nativane_win32::windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use nativane_win32::windows::Win32::UI::TextServices::{
@@ -451,6 +451,37 @@ fn a_composition_keeps_enter_and_escape_in_a_dialog() {
     assert_eq!(ui.events(1), [(input, EventKind::Submit, None)]);
     press(&[], VK_ESCAPE);
     assert_eq!(ui.events(1), [(dialog, EventKind::Closed, None)]);
+}
+
+/// The keys that are pressed while an input method composes are its own.
+#[test]
+fn a_composition_keeps_its_keys_from_a_menu() {
+    let ui = Ui::new();
+    let (window, _, input) = form(&ui, "");
+    let menu = ui.text(WidgetKind::Menu, "File");
+    let item = |keys: &str| {
+        let item = ui.text(WidgetKind::MenuItem, keys);
+        ui.set(item, PropertyId::Shortcut, keys);
+        ui.listen(item, EventKind::Click);
+        ui.app.append(menu, item).unwrap();
+        item
+    };
+    let save = item("Ctrl+S");
+    ui.app.append(window, menu).unwrap();
+    ui.settle();
+    let Some(typist) = Typist::new(&ui, input, PINYIN) else {
+        return;
+    };
+    typist.press(VK_N, "the composition", || !typist.composed().is_empty());
+    press(&[VK_CONTROL], VK_S);
+    typist.press(VK_I, "the second letter", || typist.composed().len() > 1);
+    typist.press(VK_SPACE, "the word", || {
+        !content(typist.control()).is_empty()
+    });
+    assert_eq!(ui.take_events(), []);
+    // Without a composition they are the application's.
+    press(&[VK_CONTROL], VK_S);
+    assert_eq!(ui.events(1), [(save, EventKind::Click, None)]);
 }
 
 /// A field stays where Windows shows what is composed as its ScrollView moves it, and

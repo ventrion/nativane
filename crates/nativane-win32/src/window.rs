@@ -10,6 +10,7 @@ use windows::Win32::UI::WindowsAndMessaging::{MINMAXINFO, SWP_NOSIZE, WINDOWPOS}
 use crate::backend::{Shared, Signal, all_backends};
 use crate::controls;
 use crate::event_loop::{COVER, FLUSH, LOOK, TURN};
+use crate::menu::Bar;
 use crate::scale::{MAX_SIZE, Scale};
 use crate::sys::{self, Area, CheckState, Class, Message, Pixels, SliderPart};
 
@@ -27,6 +28,8 @@ pub(crate) struct Window {
     reported: Option<(i32, i32)>,
     /// The size asked for last.
     asked: (i32, i32),
+    /// Whether the size that the core was told last is that of a maximized window.
+    is_filled: bool,
     /// Whether somebody waits for the window to be drawn.
     is_awaited: bool,
     /// What gets the focus when the window gets the keyboard again. While it has
@@ -37,6 +40,10 @@ pub(crate) struct Window {
     pub is_up: bool,
     /// Whether it is disabled because a Dialog is in front of it.
     pub is_covered: bool,
+    /// Of a Window with Menus to show.
+    pub bar: Option<Bar>,
+    /// Whether the bar changes, and with it the size, which does not count then.
+    pub is_refitted: bool,
 }
 
 impl Window {
@@ -49,10 +56,13 @@ impl Window {
             may_be_small: false,
             reported: None,
             asked: (0, 0),
+            is_filled: false,
             is_awaited: false,
             focus: None,
             is_up: false,
             is_covered: false,
+            bar: None,
+            is_refitted: false,
         }
     }
 
@@ -63,29 +73,6 @@ impl Window {
 
     pub fn size(&self) -> (i32, i32) {
         self.reported.unwrap_or(self.asked)
-    }
-
-    /// The size of the window with its frame.
-    fn outer(&self, (width, height): (i32, i32)) -> (i32, i32) {
-        let around = sys::decoration(self.class, self.dpi);
-        (width + around.0, height + around.1)
-    }
-
-    /// The least width and the least height that the window may have when it gets
-    /// this width, all with its frame. The core has computed the minimum height
-    /// for a width up to `holds_to`; at a greater one the content may need less,
-    /// and the core tells afterwards.
-    fn least(&self, width: i32, holds_to: i32) -> (i32, i32) {
-        let scale = Scale::of(self.dpi);
-        let min = (
-            scale.up(self.min_size.width),
-            scale.up(self.min_size.height),
-        );
-        let platform = sys::least_window(self.dpi);
-        let least_width = self.outer(min).0.max(platform.0);
-        let is_free = width.max(least_width) > self.outer((holds_to, 0)).0;
-        let least_height = if is_free { 0 } else { min.1 };
-        (least_width, self.outer((0, least_height)).1.max(platform.1))
     }
 }
 
@@ -230,8 +217,20 @@ impl Shared {
                 return Some(1);
             }
             Message::Rescaled(dpi, place) => {
+                // A window that fills the screen, or is minimized, goes where Windows says.
+                let is_free = !sys::is_minimized(handle) && !sys::is_maximized(handle);
+                let content = self.with_window(node, |window| {
+                    let has_bar = window.bar.is_some() && is_free;
+                    let (from, (width, height)) = (Scale::of(window.dpi), window.size());
+                    has_bar.then(|| (from.logical(width), from.logical(height)))
+                });
                 self.rescale(node, dpi);
-                let size = (place.width, place.height);
+                // The bar may need other lines now than were foreseen.
+                let to = Scale::of(dpi);
+                let content = content.flatten();
+                let content = content.map(|(width, height)| (to.edge(width), to.edge(height)));
+                let size = content.and_then(|size| self.outer(node, size));
+                let size = size.unwrap_or((place.width, place.height));
                 sys::size_window(handle, Some((place.x, place.y)), size);
                 // Also if the size is the one it had.
                 self.sized(node);
@@ -257,6 +256,23 @@ impl Shared {
                 return None;
             }
             Message::Focused => self.restore_focus(node),
+            Message::Command(id) => {
+                if !self.commanded(node, id) {
+                    return None;
+                }
+            }
+            Message::MenuOpens(menu) => self.menu_opens(menu),
+            Message::MeasureEntry(id, asked) => {
+                let (width, height) = self.entry_size(node, id)?;
+                (asked.itemWidth, asked.itemHeight) = (width as u32, height as u32);
+                return Some(1);
+            }
+            Message::DrawEntry(id, context, area, state) => {
+                self.draw_entry(node, id, context, area, state)?;
+                return Some(1);
+            }
+            Message::FrameDrawn => self.frame_drawn(node, handle),
+            Message::KeyInMenu(key) => return Some(self.key_in_menu(node, handle, key).into()),
             Message::Scrolled(control) => {
                 if !self.scrolled(control) {
                     return None;
@@ -436,6 +452,116 @@ impl Shared {
         nodes.get_mut(&node)?.window.as_mut().map(work)
     }
 
+    /// What is around the content area of a window that is so wide with its frame: that
+    /// and its menu bar.
+    fn around(&self, node: NodeId, width: i32) -> Option<(i32, i32)> {
+        let found = self.with_window(node, |window| {
+            (
+                window.handle,
+                window.class,
+                window.dpi,
+                window.bar.is_some(),
+            )
+        });
+        let (handle, class, dpi, has_bar) = found?;
+        let (sides, height) = sys::decoration(class, dpi);
+        let bar = has_bar.then(|| sys::bar_height(handle, class, dpi, width));
+        Some((sides, height + bar.unwrap_or_default()))
+    }
+
+    /// The size of a window with its frame and its menu bar.
+    fn outer(&self, node: NodeId, (width, height): (i32, i32)) -> Option<(i32, i32)> {
+        let (class, dpi) = self.with_window(node, |window| (window.class, window.dpi))?;
+        let width = width + sys::decoration(class, dpi).0;
+        Some((width, height + self.around(node, width)?.1))
+    }
+
+    /// The least width and the least height that the window may have when it gets
+    /// this width, all with its frame. The core has computed the minimum height
+    /// for a width up to `holds_to`; at a greater one the content may need less,
+    /// and the core tells afterwards.
+    fn least(&self, node: NodeId, width: i32, holds_to: i32) -> Option<(i32, i32)> {
+        let found = self.with_window(node, |window| (window.class, window.dpi, window.min_size));
+        let (class, dpi, min) = found?;
+        let scale = Scale::of(dpi);
+        let sides = sys::decoration(class, dpi).0;
+        let platform = sys::least_window(dpi);
+        let least_width = (scale.up(min.width) + sides).max(platform.0);
+        let width = width.max(least_width);
+        let is_free = width > holds_to + sides;
+        let least_height = if is_free { 0 } else { scale.up(min.height) };
+        let height = least_height + self.around(node, width)?.1;
+        Some((least_width, height.max(platform.1)))
+    }
+
+    /// Changes the menu bar of a window. The content keeps its size, and the window gets
+    /// another one, as far as Windows lets it.
+    pub fn refit(&self, node: NodeId, change: impl FnOnce()) {
+        let found = self.with_window(node, |window| {
+            window.is_refitted = true;
+            (window.handle, window.size())
+        });
+        let Some((handle, content)) = found else {
+            return;
+        };
+        let is_free = !sys::is_minimized(handle) && !sys::is_maximized(handle);
+        // Windows says then how high one line is.
+        let bar = |shared: &Self| match is_free {
+            true => 0,
+            false => shared.around(node, 0).unwrap_or_default().1,
+        };
+        let before = bar(self);
+        change();
+        self.with_window(node, |window| window.is_refitted = false);
+        if !self.nodes.borrow().get(&node).is_some_and(|e| e.has_frame) {
+            return;
+        }
+        if !is_free {
+            sys::grow_when_restored(handle, bar(self) - before);
+        } else if let Some(size) = self.outer(node, content) {
+            sys::size_window(handle, None, size);
+        }
+        self.sized(node);
+    }
+
+    /// A larger font of the menus makes the bars higher, and Windows takes the lines from
+    /// what is below. The windows get them instead.
+    pub fn keep_contents(&self) {
+        let now = sys::menu_font();
+        let before = self.menu_font.replace(now);
+        if before == now {
+            return;
+        }
+        for (node, handle) in self.windows() {
+            let found = self.with_window(node, |window| {
+                let size = (window.size(), window.is_filled);
+                window.bar.is_some().then_some((size, window.dpi))
+            });
+            let has_frame = self.nodes.borrow().get(&node).is_some_and(|e| e.has_frame);
+            let Some(((content, is_filled), dpi)) = found.flatten().filter(|_| has_frame) else {
+                continue;
+            };
+            // For a window that is not sized for its content: how many lines the bar has
+            // then, Windows does not say.
+            let higher = Scale::of(dpi).edge(f64::from(now.1 - before.1));
+            if sys::is_minimized(handle) || sys::is_maximized(handle) {
+                sys::grow_when_restored(handle, higher);
+                continue;
+            }
+            // One that is being restored has another content than it was told last.
+            let size = if is_filled {
+                let place = sys::place_on_screen(handle);
+                Some((place.width, place.height + higher))
+            } else {
+                self.outer(node, content)
+            };
+            if let Some(size) = size {
+                sys::size_window(handle, None, size);
+                self.sized(node);
+            }
+        }
+    }
+
     /// The width of the content area up to which the minimum height of a window
     /// holds. `None` before the window has its first frame.
     fn holds_to(&self, node: NodeId) -> Option<i32> {
@@ -459,6 +585,7 @@ impl Shared {
         if let Some((handle, is_visible)) = found {
             if !is_visible {
                 self.close_lists_in(node);
+                sys::close_menu_in(handle);
             }
             sys::show(handle, is_visible, false);
         }
@@ -480,10 +607,13 @@ impl Shared {
                 // that it had.
                 window.reported = None;
                 let is_shown = entry.visible && entry.kind == WidgetKind::Window;
-                Some((window.handle, window.outer(window.asked), is_shown))
+                Some((window.handle, window.asked, is_shown))
             })
         };
         let Some((handle, size, is_visible)) = found else {
+            return;
+        };
+        let Some(size) = self.outer(node, size) else {
             return;
         };
         if is_first {
@@ -508,14 +638,18 @@ impl Shared {
 
     /// Tells the core the size that a window has, if it is another one.
     fn sized(&self, node: NodeId) {
-        let Some(handle) = self.with_window(node, |window| window.handle) else {
+        let found = self.with_window(node, |window| (window.handle, window.is_refitted));
+        let Some((handle, false)) = found else {
             return;
         };
+        // Windows may tell of the higher bar before it tells of the new font.
+        self.keep_contents();
         // Its content is as large as before, and nobody sees it.
         if sys::is_minimized(handle) {
             return;
         }
         let size = sys::client_size(handle);
+        let is_filled = sys::is_maximized(handle);
         let Some(holds_to) = self.holds_to(node) else {
             return;
         };
@@ -527,6 +661,7 @@ impl Shared {
             let Some(window) = &mut entry.window else {
                 return;
             };
+            window.is_filled = is_filled;
             if window.reported.replace(size) == Some(size) {
                 return;
             }
@@ -575,9 +710,9 @@ impl Shared {
                     size.0.max(scale.up(window.min_size.width)),
                     size.1.max(scale.up(window.min_size.height)),
                 );
-                (needed != size).then(|| window.outer(needed))
+                (needed != size).then_some(needed)
             });
-            if let Some(size) = needed.flatten() {
+            if let Some(size) = needed.flatten().and_then(|size| self.outer(node, size)) {
                 sys::size_window(handle, None, size);
             }
         }
@@ -592,7 +727,7 @@ impl Shared {
             return None;
         }
         if !place.flags.contains(SWP_NOSIZE) {
-            let least = self.with_window(node, |window| window.least(place.cx, holds_to))?;
+            let least = self.least(node, place.cx, holds_to)?;
             place.cx = place.cx.max(least.0);
             place.cy = place.cy.max(least.1);
         }
@@ -605,7 +740,7 @@ impl Shared {
             return;
         };
         let (width, height) = (frame.right - frame.left, frame.bottom - frame.top);
-        let least = self.with_window(node, |window| window.least(width, holds_to));
+        let least = self.least(node, width, holds_to);
         let Some(least) = least else {
             return;
         };
@@ -626,7 +761,7 @@ impl Shared {
     /// as the height depends on it.
     fn limit_user(&self, node: NodeId, limits: &mut MINMAXINFO) -> Option<()> {
         self.holds_to(node)?;
-        let least = self.with_window(node, |window| window.least(0, 0))?;
+        let least = self.least(node, 0, 0)?;
         limits.ptMinTrackSize.x = limits.ptMinTrackSize.x.max(least.0);
         Some(())
     }
@@ -642,9 +777,12 @@ impl Shared {
             };
             let current = window.size();
             let size = (wanted(width, current.0), wanted(height, current.1));
-            (window.handle, window.outer(size))
+            (window.handle, size)
         });
         let Some((handle, size)) = found else {
+            return;
+        };
+        let Some(size) = self.outer(node, size) else {
             return;
         };
         // Such a window has no border to drag.
@@ -655,14 +793,27 @@ impl Shared {
 
     /// The size with its frame at another scale, for the content area to keep its
     /// logical size.
+    ///
+    /// `None` for a window that fills the screen or is minimized: its size is not that
+    /// of its content.
     fn size_at(&self, node: NodeId, dpi: u32) -> Option<(i32, i32)> {
+        let handle = self.with_window(node, |window| window.handle)?;
+        if sys::is_minimized(handle) || sys::is_maximized(handle) {
+            return None;
+        }
+        let width = self.with_window(node, |window| {
+            window.size().0 + sys::decoration(window.class, window.dpi).0
+        })?;
+        let bar = self.around(node, width)?.1;
         self.with_window(node, |window| {
             let (width, height) = window.size();
             let (from, to) = (Scale::of(window.dpi), Scale::of(dpi));
             let around = sys::decoration(window.class, dpi);
+            // Windows says nothing of a bar at another scale.
+            let bar = from.logical(bar - sys::decoration(window.class, window.dpi).1);
             (
                 to.edge(from.logical(width)) + around.0,
-                to.edge(from.logical(height)) + around.1,
+                to.edge(from.logical(height)) + around.1 + to.edge(bar),
             )
         })
     }
@@ -688,6 +839,7 @@ impl Shared {
         if let Err(error) = settled {
             self.report(nativane_core::TurnError::Apply(error));
         }
+        self.renew_menus();
     }
 
     // --------------------------------------------------- the drawing -----

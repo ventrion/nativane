@@ -12,9 +12,10 @@ use objc2_foundation::{NSCopying, NSIntersectionRect, NSPoint, NSRect, NSSize, N
 
 use crate::backend::Shared;
 use crate::controls::logical;
-use crate::presence;
+use crate::menu::Menus;
 use crate::scale::{MAX_SIZE, Scale};
 use crate::sys::{self, Listener};
+use crate::{menu_bar, presence};
 
 /// The space around the title in a Dialog, at its sides and above it. Below it is
 /// what the application puts there.
@@ -58,6 +59,8 @@ pub(crate) struct Window {
     name: Option<Retained<NSString>>,
     /// Of a Dialog or a Message: whether it is on the screen.
     pub is_up: bool,
+    /// What a Window has in the menu bar.
+    pub menus: Menus,
 }
 
 impl Window {
@@ -103,6 +106,7 @@ impl Window {
             around,
             name: None,
             is_up: false,
+            menus: Menus::default(),
             min_size: Size::default(),
             may_be_small: false,
             reported: None,
@@ -258,6 +262,7 @@ impl Shared {
             return;
         };
         if !is_visible {
+            menu_bar::outdate();
             self.close_menus_in(node);
             native.orderOut(None);
             return;
@@ -274,6 +279,7 @@ impl Shared {
             let next = native.cascadeTopLeftFromPoint(place);
             self.next_place.set(Some(next));
         }
+        self.is_in_front(node);
         presence::show(self.main, &native, is_very_first);
         self.color_buttons(node);
         self.color_sheets(node);

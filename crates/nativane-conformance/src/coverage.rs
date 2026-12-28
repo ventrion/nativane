@@ -12,16 +12,17 @@
 use std::collections::BTreeSet;
 
 use nativane::untyped::{
-    Align, AlignSelf, Capability, EnumId, EnumValue, EventKind, Justify, PropertyId, ScrollAxis,
-    SortOrder, TextAlign, Value, ValueType, WidgetKind,
+    Align, AlignSelf, Capability, EnumId, EnumValue, EventKind, Justify, MenuRole, PropertyId,
+    ScrollAxis, SortOrder, TextAlign, Value, ValueType, WidgetKind,
 };
 use nativane_inspect::protocol::ActionKind;
 
 /// Properties of which the inspection shows nothing but the value that the core
 /// has, and why. With any other, a scenario that reads it has to fail if the
 /// backend ignores it. A name is that of a property for all kinds, or of one
-/// kind, such as `Label.text`. An entry with an effect that a scenario notices
-/// fails the test.
+/// kind, such as `Label.text`. With `without` before it, it is only about a
+/// backend that never had the value: that one ignores changes is noticed. An
+/// entry with an effect that a scenario notices fails the test.
 const NO_EFFECT: &[(&str, &str)] = &[
     (
         "id",
@@ -84,6 +85,43 @@ const NO_EFFECT: &[(&str, &str)] = &[
         "the core says what can be selected, and the inspection does not see how \
          the control lets the user select",
     ),
+    (
+        "shortcut",
+        "the inspection presses no keys, so the tests of each platform do",
+    ),
+    (
+        "without Menu.enabled",
+        "the core refuses what cannot be operated by itself, and no frame shows it",
+    ),
+    (
+        "without Menu.visible",
+        "the core refuses what cannot be operated by itself, and no frame shows it",
+    ),
+    (
+        "without MenuItem.enabled",
+        "the core refuses what cannot be operated by itself, and no frame shows it",
+    ),
+    (
+        "without MenuItem.visible",
+        "the core refuses what cannot be operated by itself, and no frame shows it",
+    ),
+    (
+        "role",
+        "the core does what `quit` means; the text of the platform and the editing are for \
+         the tests of each platform",
+    ),
+    (
+        "MenuItem.checked",
+        "the inspection does not see a menu, so not the mark either",
+    ),
+    (
+        "MenuItem.text",
+        "the inspection does not see a menu, and no size depends on it",
+    ),
+    (
+        "Menu.text",
+        "the inspection does not see a menu, and no size depends on it",
+    ),
     ("placeholder", "it changes no size, and it is no name"),
     (
         "accessible_label",
@@ -92,9 +130,12 @@ const NO_EFFECT: &[(&str, &str)] = &[
 ];
 
 /// Why it cannot be noticed that a backend ignores this property, such as
-/// `Window.title`, if it is on the list.
-pub fn no_effect(name: &str) -> Option<&'static str> {
-    let is_meant = |entry: &str| entry == name || name.split('.').nth(1) == Some(entry);
+/// `Window.title`, if it is on the list. The defect is `without` or `only at first`.
+pub fn no_effect(defect: &str, name: &str) -> Option<&'static str> {
+    let is_meant = |entry: &str| {
+        let of_defect = entry.strip_prefix(defect).and_then(|e| e.strip_prefix(' '));
+        entry == name || name.split('.').nth(1) == Some(entry) || of_defect == Some(name)
+    };
     let entry = NO_EFFECT.iter().find(|(entry, _)| is_meant(entry));
     entry.map(|(_, reason)| *reason)
 }
@@ -182,12 +223,15 @@ pub fn is_unfinished(kind: WidgetKind, backend: &str) -> bool {
 /// the capabilities that it does not have, and the kinds that it does not have
 /// yet.
 fn spec(backend: &str, capabilities: &[String]) -> (BTreeSet<String>, BTreeSet<String>) {
-    let is_there = |kind: &&WidgetKind| !is_unfinished(**kind, backend);
+    let has = |capability: Capability| capabilities.iter().any(|name| name == capability.name());
+    let is_there = |kind: &&WidgetKind| {
+        let is_of_menus = matches!(kind, WidgetKind::Menu | WidgetKind::MenuItem);
+        !is_unfinished(**kind, backend) && (!is_of_menus || has(Capability::Menus))
+    };
     let mut entries = of_kinds(WidgetKind::ALL.iter().filter(is_there));
     let unfinished = WidgetKind::ALL.iter().filter(|kind| !is_there(kind));
     let mut impossible = of_kinds(unfinished);
     impossible.0.retain(|entry| !entries.0.contains(entry));
-    let has = |capability: Capability| capabilities.iter().any(|name| name == capability.name());
     for kind in WidgetKind::ALL.iter().filter(|kind| kind.is_focusable()) {
         // A NativeHost takes the focus only with something in it.
         let can = *kind != WidgetKind::NativeHost || has(Capability::NativeHost);
@@ -260,6 +304,10 @@ pub fn enum_values(property: PropertyId) -> Vec<EnumValue> {
             let values = TextAlign::ALL.iter().copied();
             values.map(EnumValue::TextAlign).collect()
         }
+        EnumId::MenuRole => MenuRole::ALL
+            .iter()
+            .map(|value| EnumValue::MenuRole(*value))
+            .collect(),
         EnumId::SortOrder => {
             let values = SortOrder::ALL.iter().copied();
             values.map(EnumValue::SortOrder).collect()
