@@ -418,7 +418,8 @@ nva_status nva_node_update_record(nva_node node, size_t index);
 
 /* Scrolls a Table, as far as needed to show the record with this key, when all
    changes made so far are shown. The last call before that counts. Without
-   effect if there is no such record then, or the Table is not shown. */
+   effect if there is no such record then, or the Table is not shown. A platform
+   that has not laid the Table out scrolls with its next picture. */
 nva_status nva_node_scroll_to(nva_node node, const char *key, size_t key_len);
 
 /* ---- Signals -------------------------------------------------------------- */

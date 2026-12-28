@@ -728,6 +728,34 @@ fn a_row_is_scrolled_to_no_further_than_needed() {
 }
 
 #[test]
+fn a_table_that_has_its_size_scrolls_in_the_turn() {
+    gtk_test(|| {
+        let scene = scene(1_000);
+        let app = &scene.ui.app;
+        let row = f64::from(scene.rows()[0].height());
+        let page = scene.view().vadjustment().unwrap().page_size();
+        // One turn and no picture: GTK has not laid anything out since.
+        let scroll = |key: &str| {
+            app.scroll_to_record(scene.table, key).unwrap();
+            app.run_turn().unwrap();
+            let (rows, view) = app.table_rows(scene.table).unwrap();
+            let is_key = |place| rows.get(place).is_some_and(|row| row.key == key);
+            assert!(view.clone().any(is_key), "{key}: {view:?}");
+            scene.position()
+        };
+        assert_eq!(scroll("n500"), 501.0 * row - page);
+        assert_eq!(scroll("n100"), 100.0 * row);
+        // A record that comes with the same turn.
+        scene.names.all.borrow_mut().push("new".into());
+        app.reset_records(scene.table, 1_001).unwrap();
+        assert_eq!(scroll("new"), 1001.0 * row - page);
+        // The picture that follows changes nothing.
+        scene.ui.settle();
+        assert_eq!(scene.position(), 1001.0 * row - page);
+    });
+}
+
+#[test]
 fn a_row_is_shown_before_gtk_has_laid_it_out() {
     gtk_test(|| {
         let ui = Ui::new();

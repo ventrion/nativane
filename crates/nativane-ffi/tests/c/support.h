@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "nativane.h"
 
@@ -93,10 +94,34 @@ struct steps {
     size_t count, next;
 };
 
+/* Set by a step that looks again in the next turn. */
+static int step_runs_again;
+
+/* For a step that looks at what the platform shows, which may be later than the
+   turn does it: says whether it is there. If not, the step runs again, and has to
+   return. Gives up after 10 s. */
+static inline int shown_by_now(int is_there)
+{
+    static time_t begun;
+    step_runs_again = !is_there;
+    if (is_there) {
+        begun = 0;
+    } else if (begun == 0) {
+        begun = time(NULL);
+    } else {
+        CHECK(time(NULL) - begun < 10);
+    }
+    return is_there;
+}
+
 static inline void run_next_step(void *user_data)
 {
     struct steps *steps = user_data;
     steps->steps[steps->next++]();
+    if (step_runs_again) {
+        step_runs_again = 0;
+        steps->next--;
+    }
     if (steps->next < steps->count)
         CHECK(nva_app_post(steps->app, run_next_step, steps, NULL) == NVA_OK);
 }

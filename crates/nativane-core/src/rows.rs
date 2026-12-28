@@ -387,7 +387,8 @@ impl Application {
     /// Scrolls a Table, no further than needed to show the record with this key, at the
     /// end of the current or next turn, after a [`focus`](Self::focus). The last call
     /// for a Table before that counts. Without effect if there is no such record, or
-    /// the Table is not shown by then.
+    /// the Table is not shown by then. A platform that has not laid the Table out
+    /// scrolls with its next picture.
     pub fn scroll_to_record(&self, table: NodeId, key: &str) -> Result<(), UsageError> {
         self.with_rows(table, |_| ())?;
         let mut waiting = self.inner.scroll_rows.borrow_mut();

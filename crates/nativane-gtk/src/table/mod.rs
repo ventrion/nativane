@@ -72,8 +72,9 @@ mod imp {
         pub texts: Rc<Texts>,
         /// In their order, invisible ones too.
         pub columns: RefCell<Vec<Column>>,
-        /// The row to scroll to once GTK knows where it is.
-        pub wanted: Cell<Option<usize>>,
+        /// The row to scroll to once GTK knows where it is, and the size at which that
+        /// has been done already.
+        pub wanted: Cell<Option<(usize, Option<(i32, i32)>)>>,
         /// The rows in view that were told last.
         pub told: RefCell<Option<Range<usize>>>,
         /// Set while the control is written, so that nothing is heard of it.
@@ -122,17 +123,7 @@ mod imp {
         }
 
         fn size_allocate(&self, width: i32, height: i32, _: i32) {
-            self.is_allocating.set(true);
-            self.obj().set_widths(width, height);
-            self.obj().allocate_inside(width, height);
-            // Now GTK knows where the row is.
-            let can_scroll = self.view.vadjustment().is_some_and(|a| a.page_size() > 0.0);
-            if let Some(row) = self.wanted.take().filter(|_| can_scroll) {
-                self.obj().scroll(row);
-                self.obj().allocate_inside(width, height);
-            }
-            self.is_allocating.set(false);
-            self.obj().tell_view();
+            self.obj().lay_out(width, height);
         }
 
         fn focus(&self, direction: gtk4::DirectionType) -> bool {
@@ -302,13 +293,42 @@ impl Table {
         }
     }
 
-    /// Brings a row into view, no further than needed, with the next picture.
+    /// Brings a row into view, no further than needed: at once if GTK has given the
+    /// Table its size, else with the next picture.
     pub(crate) fn scroll_to(&self, row: usize) {
         // One that is hidden keeps its place.
-        if self.is_visible() {
-            self.imp().wanted.set(Some(row));
-            self.queue_allocate();
+        if !self.is_visible() {
+            return;
         }
+        let imp = self.imp();
+        imp.wanted.set(Some((row, None)));
+        self.queue_allocate();
+        let (width, height) = (self.width(), self.height());
+        if width > 0 && height > 0 {
+            self.lay_out(width, height);
+            // GTK lays out again with its next picture. Should the Table have another
+            // size by then, as after a change of the same turn, it scrolls again.
+            imp.wanted.set(Some((row, Some((width, height)))));
+        }
+    }
+
+    /// Lays out what is inside, and tells which rows are in view.
+    fn lay_out(&self, width: i32, height: i32) {
+        let imp = self.imp();
+        imp.is_allocating.set(true);
+        self.set_widths(width, height);
+        self.allocate_inside(width, height);
+        // Now GTK knows where the row is.
+        let can_scroll = imp.view.vadjustment().is_some_and(|a| a.page_size() > 0.0);
+        let wanted = imp.wanted.take().filter(|_| can_scroll);
+        if let Some((row, done_at)) = wanted
+            && done_at != Some((width, height))
+        {
+            self.scroll(row);
+            self.allocate_inside(width, height);
+        }
+        imp.is_allocating.set(false);
+        self.tell_view();
     }
 
     fn scroll(&self, row: usize) {
