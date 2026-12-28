@@ -85,14 +85,13 @@ fn build(ui: Ui) {
                     .child(ask)
                     .child(log.label()),
             )
+            // Of one option, to measure the others against.
             .child(
-                ui.column().width(60).align(nativane::Align::Stretch).child(
-                    ui.radio_group()
-                        .id("narrow")
-                        .accessible_label("Narrow")
-                        .options([LONG])
-                        .value(LONG),
-                ),
+                ui.radio_group()
+                    .id("one")
+                    .accessible_label("Single")
+                    .options(["One"])
+                    .value("One"),
             ),
     );
 }
@@ -112,9 +111,7 @@ fn check(ui: &mut Driver) {
     ui.set_value("sides", "Both", &[]);
 
     // Three options are higher than one, as they lie below each other.
-    ui.expect_layout(|at| {
-        at.at_least("two options", at.height("sides"), 1.8 * at.height("narrow"))
-    });
+    ui.expect_layout(|at| at.at_least("two options", at.height("sides"), 1.8 * at.height("one")));
 
     // The focus stays with other options.
     ui.focus("sides", &[]);
@@ -136,11 +133,7 @@ fn check(ui: &mut Driver) {
     // As wide as the longest option, chosen or not, and as high as all.
     ui.expect_layout(|at| {
         at.at_least("a long option", at.width("sides"), 200.0);
-        at.at_least(
-            "three options",
-            at.height("sides"),
-            2.5 * at.height("narrow"),
-        );
+        at.at_least("three options", at.height("sides"), 2.5 * at.height("one"));
     });
 
     // Back to none, also from what was chosen.
@@ -168,9 +161,8 @@ fn check(ui: &mut Driver) {
     ui.expect_refused("sides", ActionKind::Focus, Refusal::Failed);
     ui.expect_layout(|at| at.equal("an empty one", at.height("sides"), 0.0));
     ui.expect_refused("sides", ActionKind::Click, Refusal::Unsupported);
-    ui.expect_layout(|at| at.equal("a narrow one", at.width("narrow"), 60.0));
 
     ui.click("ask", &[]);
     ui.expect_focused("choice", true);
-    ui.expect_issues(&["narrow: text_clipped"]);
+    ui.expect_issues(&[]);
 }

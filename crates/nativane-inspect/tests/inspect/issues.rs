@@ -69,6 +69,26 @@ fn text_clipped() {
     }
 }
 
+/// Its options are not nodes, so the group says it for them. What a platform
+/// does with them is its own, so no scenario for all of them has this case.
+#[test]
+fn a_radio_group_narrower_than_an_option_is_clipped() {
+    let (ui, column, _) = one(WidgetKind::Label, "");
+    let group = ui.add(column, WidgetKind::RadioGroup, "", "");
+    let options: nativane_core::Strings = ["A long option"].into_iter().collect();
+    ui.set(group, PropertyId::Options, options);
+    ui.set(group, PropertyId::AccessibleLabel, "Sides");
+    ui.headless.run().unwrap();
+    assert_eq!(types(&ui.issues()), Vec::<&str>::new());
+    ui.set(
+        group,
+        PropertyId::Width,
+        nativane_core::Length::px(40.0).unwrap(),
+    );
+    ui.headless.run().unwrap();
+    assert_eq!(types(&ui.issues()), ["text_clipped"]);
+}
+
 /// A text that wraps can do with the width of its longest word, which says
 /// nothing about what to change if the text is only too high.
 #[test]
