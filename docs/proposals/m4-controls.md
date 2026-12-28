@@ -991,23 +991,53 @@ All in ms. With the 0.13 ms for a control of GTK4, a turn of 64 nodes adds about
 
 | | 25 in view: turns | Longest turn | 40 in view: turns | Longest turn |
 |---|---|---|---|---|
-| a step of the wheel by three rows, one in five or in eight | 1 | 6.6, 8.6 | 2 | 6.6, 6.6 |
-| Page Down | 2 | 10, 12 | 3 | 14, 16 |
-| sorting | 4 | 14, 15 | 5 | 19, 20 |
-| the bar to another place | 5 | 21, 23 | 8 | 32, 38 |
+| a step of the wheel by three rows, one in five or in eight | 1 | 6.5, 8.0 | 2 | 6.2, 6.2 |
+| Page Down | 2 | 9, 10 | 3 | 10, 12 |
+| sorting | 4 | 10, 11 | 5 | 12, 12 |
+| the bar to another place | 7 | 14, 15 | 10 | 18, 20 |
 
 | Seen in the pictures | 25 in view: with empty rows | One after the other | 40 in view | One after the other |
 |---|---|---|---|---|
-| the wheel, 1 or 3 steps every 16 ms | 0 of 270 | | 0 of 229 | |
-| the wheel, 10 steps every 16 ms | 81 of 90 | 20 | 90 of 90 | 90 |
-| Page Down, 4 or 25 times a second | 0 of 204 | | 0 of 241 | |
-| the bar to another place, every 250 ms | 24 of 74, 15 jumps | 2 | 30 of 90, 15 jumps | 2 |
-| the bar from top to bottom in 1.6 s | 75 of 78 | 36 | all | 79 |
+| the wheel, 1 or 3 steps every 16 ms | 0 of 282 | | 0 of 248 | |
+| the wheel, 10 steps every 16 ms | 80 of 86 | 21 | 83 of 84 | 83 |
+| Page Down, 4 or 25 times a second | 0 of 207 | | 0 of 241 | |
+| the bar to another place, every 250 ms | 20 of 71, 15 jumps | 2 | 30 of 102, 15 jumps | 2 |
+| the bar from top to bottom in 1.6 s | 78 of 80 | 54 | all | 82 |
 
-Times in ms. A picture takes at most 12 ms to draw. So the wheel and Page Down never show an empty row and keep to 16 ms. **A jump does not:** the rows that it shows are empty for two pictures, 33 ms, and its first turn is too long. Building 64 nodes is about 8 ms of that turn; the rest is that all rows of the place before are destroyed at once, up to 200 with 40 in view, at about 0.03 ms for a node. Two things would help, and neither is built:
+Times in ms. A picture takes about 13 ms to draw at most. So the wheel with 1 or 3 steps for each picture and Page Down show no empty row, and all but a jump keep to 16 ms. The rows that a jump shows are empty for two pictures, 33 ms.
 
-- **To destroy in pieces,** as rows are built in pieces, in the core alone. Then no turn is longer than with Page Down, and the two pictures with empty rows stay.
-- **A store of unused controls** in the backend. It saves making and destroying, but not measuring with the new text, so by the numbers above about a third of what a control costs. A turn of 64 nodes would be about 5 ms instead of 8, so 100 nodes would fit into it: 25 rows of three controls in one picture, 40 in two. The first turn of a jump would lose most of its 23 ms.
+**What a jump cost before,** with 40 rows in view, its longest turn, the median and the longest of 15 runs:
+
+| | Longest turn | Turns |
+|---|---|---|
+| as the List was built first | 32, 38 | 8 |
+| GTK does not allocate the rows that stay anew for each one that goes | 33, 38 | 8 |
+| and the core asks only the controls that can have it for the focus | 26, 30 | 8 |
+| and rows go in pieces, as it is now | 18, 20 | 10 |
+| with a `has_focus` of the backend of its own, tried and not in there yet | 12, 15 | 10 |
+
+All rows of the place before went in the first turn, up to 200 with 40 in view. Two things took longer than thought: to ask 800 nodes whether they have the focus, for which GTK measured each of them, and to destroy their controls. Now the rows leave the List at once, with all that the application has given them, and at most 64 controls, and the rest of a row, are destroyed with each turn, as many as it builds. So they do not pile up while the bar is dragged. A backend may answer `has_focus` by itself, as the web does; GTK has none of its own so far, and measures all the same.
+
+**Measured in the browser** with the same List in headless Chromium, with `scripts/measure/run.sh list-web` ([scripts/measure/list-web.js](../../scripts/measure/list-web.js)) on the same machine, with a load of 2 to 3 on its 4 processors. The work is that of the thread of the page until nothing is left to do, in several turns with pictures between them, with style and layout; 3 ms of each is there without a change. The median and the longest of 15 runs, in ms. Opening takes 110 ms from the start of the page's script.
+
+| | 25 in view: work | Longest turn | 40 in view: work | Longest turn |
+|---|---|---|---|---|
+| a step of the wheel by three rows, where it builds any | 4, 12 | at most 7 | 5, 43 | at most 15 |
+| Page Down | 20, 28 | 9, 10 | 32, 67 | 12, 28 |
+| sorting, with the sort itself | 29, 57 | 13, 39 | 52, 91 | 14, 58 |
+| the bar to another place | 38, 81 | 10, 19 | 59, 81 | 12, 13 |
+
+| Pictures with empty rows | 25 in view | 40 in view |
+|---|---|---|
+| the wheel, 3 or 9 rows a picture | 0 of 600 | 0 of 600 |
+| the wheel, 30 rows a picture | 0 of 300 | 299 of 300 |
+| a page every third picture, 20 a second | 0 of 300 | 7 of 300, at most 5 one after the other |
+| the bar to another place, every 250 ms | 15 of 225, 15 jumps | 21 of 225, 15 jumps |
+| the bar, 1000 rows a picture | all | all |
+
+So a jump shows empty rows for one picture, or two with 40 in view: the first turn runs before the browser draws, but builds only 16 of these rows. Two thirds of the time went where nobody had looked: in the browser each question for the position lays out the page if something has changed, so it is asked before a batch and after it, but not within; the styles of a node were written again with each of its properties; and all of the rows that go were measured for the focus.
+
+**A store of unused controls is not built.** It would save making and destroying, but not measuring with the new text, so a third of what a control costs at most, and the rows of a jump would still be empty for one picture or two. For that each backend would have to put every property, handler and state of a control back to what it was when it was new. It can still come without a change of the API.
 
 **Measured in slice 12** in Python 3.14, without a screen, with [scripts/measure/records.py](../../scripts/measure/records.py) on the same machine while other work ran, next to Rust in the same minute. The median of 15 runs with 100,000 records, in ms. "Busy" is Python next to a second thread that computes all the time.
 
