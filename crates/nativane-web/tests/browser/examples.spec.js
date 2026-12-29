@@ -55,6 +55,30 @@ test('the sign up has its two defects', async ({ page }) => {
   expect(found).toEqual(['intro: text_clipped', 'terms: duplicate_id']);
 });
 
+// Without menus and files, the buttons do what is left.
+test('the contacts are edited with the buttons', async ({ page }, info) => {
+  await page.goto('/');
+  await start(page, 'contacts');
+  await expect(page.getByText('3 people')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Open…' })).toBeHidden();
+  const name = page.getByRole('textbox', { name: 'Name', exact: true });
+  await expect(name).toBeDisabled();
+  await page.getByRole('button', { name: 'New' }).click();
+  await expect(name).toBeFocused();
+  await page.keyboard.type('Alan Turing');
+  await expect(page.getByText('4 people')).toBeVisible();
+  await expect(page.getByRole('gridcell', { name: 'Alan Turing' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Phones' }).click();
+  await page.getByRole('button', { name: 'Add a number' }).click();
+  await page.getByRole('textbox', { name: 'Phone number' }).fill('+44 161 275 6000');
+  await page.screenshot({ path: info.outputPath('contacts.png'), clip: { x: 0, y: 0, width: 720, height: 420 } });
+  await page.getByRole('button', { name: 'Remove' }).click();
+  await expect(page.getByRole('textbox', { name: 'Phone number' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByText('3 people')).toBeVisible();
+});
+
 // As often as the variable NATIVANE_TRIES says.
 test('the first answer after the start and after an action is right', async ({ page }) => {
   const tries = Number(process.env.NATIVANE_TRIES ?? 4);
