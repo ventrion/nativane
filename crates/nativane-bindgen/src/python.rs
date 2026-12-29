@@ -17,8 +17,9 @@ pub(crate) const HEADER: &str = "\
 /// The width of a line, as formatters of Python have it.
 const WIDTH: usize = 88;
 
-/// The kind that shows records.
+/// The kinds that show records: each as texts, or each as a row of nodes.
 const TABLE: &str = "Table";
+const LIST: &str = "List";
 
 /// Classes that the package exports, or that the generated code uses.
 const TYPES: &[&str] = &[
@@ -41,6 +42,7 @@ const TYPES: &[&str] = &[
     "Records",
     "RunError",
     "ShowsRecords",
+    "ShowsRows",
     "Signal",
     "State",
     "TakesChild",
@@ -207,7 +209,7 @@ pub fn generate_widgets(spec: &Spec) -> String {
          from ._library import library\n\
          from ._node import (\n    Child,\n    Closable,\n    Destroyable,\n    Focusable,\n    Openable,\n    TakesChild,\n    \
          TakesChildren,\n    create,\n    set_handler,\n    set_property,\n)\n\
-         from ._records import ShowsRecords\n\
+         from ._records import ShowsRecords, ShowsRows\n\
          from ._signal import Signal\n\
          from ._ui import UiBase\n\
          from ._values import BOOL, F64, INSETS, LENGTH, STRING, STRINGS, Insets, Length, Texts, enum_type\n\n\
@@ -280,6 +282,9 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind, functions: &[&Function<'_>
     }
     if kind.name == TABLE {
         bases.push("ShowsRecords");
+    }
+    if kind.name == LIST {
+        bases.push("ShowsRows");
     }
     if kind.focusable {
         bases.push("Focusable");

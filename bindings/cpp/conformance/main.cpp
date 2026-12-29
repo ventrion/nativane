@@ -220,6 +220,46 @@ void records(nativane::ui ui)
             .child(log.label()));
 }
 
+/// A List of records, with the name as the key. The row of each has two Labels and a
+/// Button that doubles the size; further buttons change the records, and a Label counts
+/// them.
+void list(nativane::ui ui)
+{
+    struct file {
+        std::string name;
+        int size;
+    };
+    event_log log(ui);
+    auto files = ui.records({file{"b", 2}, file{"a", 3}, file{"c", 1}}, &file::name);
+    auto list = ui.list().id("files").accessible_label("Files").row_height(30).height(200)
+                    .width(300)
+                    .records(files, [=](nativane::signal<file> item) {
+                        const std::string name = item.get().name;
+                        const std::string twice = "double-" + name;
+                        return ui.row()
+                            .child(ui.label().id("name-" + name).text(
+                                item.map([](const file& f) { return f.name; })))
+                            .child(ui.label().id("size-" + name).text(item.map(
+                                [](const file& f) { return std::to_string(f.size) + " kB"; })))
+                            .child(ui.button().id(twice).text("Double").on_click([=] {
+                                log.event(twice, "click");
+                                files.update(item.get().name, [](file& f) { f.size *= 2; });
+                            }));
+                    });
+    auto count = files.map(
+        [](const std::vector<file>& all) { return std::to_string(all.size()) + " files"; });
+    ui.window().child(
+        ui.column()
+            .child(list)
+            .child(ui.label().id("count").text(count))
+            .children({
+                button(ui, log, "sort", [=] { files.sort_by(&file::name); }),
+                button(ui, log, "add", [=] { files.put({"d", 0}); }),
+                button(ui, log, "remove", [=] { files.remove("a"); }),
+            })
+            .child(log.label()));
+}
+
 /// A view with more in it than it shows.
 void scrolling(nativane::ui ui)
 {
@@ -521,6 +561,8 @@ int main(int count, char** arguments)
         return app.run(windows);
     if (scenario == "records")
         return app.run(records);
+    if (scenario == "list")
+        return app.run(list);
     if (scenario == "scrolling")
         return app.run(scrolling);
     if (scenario == "quit")

@@ -70,8 +70,15 @@ public:
 
     /// Calls `handler` for each error that arises after the interface was built,
     /// for example to write it to a log: wrong calls, exceptions out of handlers,
-    /// and failures of the platform. Without a handler they go to stderr. So do
-    /// those that `handler` itself makes, and those after the end.
+    /// and failures of the platform. It may set states and open a `message`.
+    ///
+    /// An error that arises while a signal, a row of a list, the texts of a table or
+    /// a key or order of records is made waits until that is done, as the handler
+    /// could not set a state before. It gets it in the next turn, or before the next
+    /// error that arises otherwise. The order of errors stays.
+    ///
+    /// Without a handler they go to stderr. So do those that `handler` itself makes,
+    /// also in what it computes, those after the end, and those that still wait then.
     template <class F>
         requires detail::handler_of<F, const error&>
     app& on_error(F&& handler)

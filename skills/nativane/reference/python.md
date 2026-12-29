@@ -277,6 +277,44 @@ The selection of a Table is a list of keys, also without `multiple`, so it survi
 
 The Table does not sort: the application does, in `on_click` of the [TableColumn](#tablecolumn), and `sort` of the column shows the arrow. `table.scroll_to(key)` brings a row into view.
 
+A [List](#list) shows the same records as rows of nodes: the function of `list.records(tasks, row)` builds the row of one record and returns its node, which may have others in it. It gets a `Signal[T]` of the record, which changes with it. It runs once each time a row is built, for those in view and some around them, and again for one that comes back after scrolling. It changes nothing: `ui.state` and changes of records are errors there. What it makes, such as handlers and signals with all that they capture, goes with the row. If it fails, the row stays empty and the error goes where those of handlers go.
+
+```python
+tasks = ui.records(read_tasks(), key=lambda task: task.key)
+open_ = tasks.map(
+    lambda tasks: f"{sum(not task.is_done for task in tasks)} open"
+)
+
+# The row is built once. What may change is bound to the signal of the
+# record.
+def row(task: Signal[Task]) -> Row:
+    def check(is_done: bool) -> None:
+        tasks.update(
+            task.get().key, lambda task: replace(task, is_done=is_done)
+        )
+
+    return (
+        ui.row()
+        .child(
+            ui.checkbox()
+            .text(task.map(lambda task: task.title))
+            .checked(task.map(lambda task: task.is_done))
+            .on_change(check)
+        )
+        .child(
+            ui.button()
+            .text("Remove")
+            .on_click(lambda: tasks.remove(task.get().key))
+        )
+    )
+
+rows = ui.list().row_height(30).height(200).records(tasks, row)
+
+tasks.put(Task("3", "Water the plants"))
+tasks.sort(key=lambda task: task.title)
+rows.scroll_to("3")
+```
+
 ## Menus and shortcuts
 
 The [Menus](#menu) of a Window are its menu bar; on macOS they are in the bar of the screen while the window is in front. A Window takes any number of them besides its one child. A [MenuItem](#menuitem) with a `role` such as "quit" or "copy" has the text and the shortcut of the platform, and does its work without a handler; only the roles "about" and "settings" need one. The guidelines of GNOME want no menu bar but a button in the title bar; Nativane shows a bar there too for now.
@@ -353,7 +391,7 @@ On macOS it is a view of AppKit, made with PyObjC (`pyobjc-framework-Cocoa`): `u
 
 ## Node kinds
 
-The kinds are `Window`, `Dialog`, `Message`, `OpenDialog`, `SaveDialog`, `Column`, `Row`, `Grid`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `NativeHost`. Signatures are without `self`, and each method returns the node.
+The kinds are `Window`, `Dialog`, `Message`, `OpenDialog`, `SaveDialog`, `Column`, `Row`, `Grid`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `List`, `NativeHost`. Signatures are without `self`, and each method returns the node.
 
 ### Window
 
@@ -1150,6 +1188,36 @@ item = (
 )
 ```
 
+### List
+
+Shows many records as rows of nodes, which a function of the application builds: only those in view and some around them. All rows are equally high.
+
+`ui.list()` makes one, a `List`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `row_height(row_height: float \| Length \| Signal[float \| Length])` | `Length.AUTO` | Height of each row in logical pixels; `auto` is that of the first row that the List makes, at the width that it has then, and stays so. A row that needs more is cut off, and its own size has no effect. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `records(records, function)`, `scroll_to(key)`, `detach()`, `destroy()`.
+
+```python
+tasks = ui.records(read_tasks(), key=lambda task: task.key)
+
+# Builds the row of one record, whose signal it gets. `ui.state` is an error in
+# there: what has to last belongs into the record.
+def row(task: Signal[Task]) -> Checkbox:
+    return (
+        ui.checkbox()
+        .text(task.map(lambda task: task.title))
+        .checked(task.map(lambda task: task.is_done))
+        .on_change(lambda on: tasks.put(replace(task.get(), is_done=on)))
+    )
+
+rows = ui.list().id("tasks").accessible_label("Tasks").grow(1).records(tasks, row)
+```
+
 ### NativeHost
 
 Hosts one platform widget supplied by the application.
@@ -1225,14 +1293,15 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 | `children([first, second])` | Column, Row, Grid, Table, Menu | Adds several nodes, as `child` does. |
 | `insert(index, node)` | Column, Row, Grid, Table, Menu | The same as `child`, but the node is at `index` afterwards, counted from 0. |
 | `clear()` | Column, Row, Grid, Table, Menu | Destroys all children. |
-| `focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, RadioGroup, Table, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
-| `scroll_into_view()` | Column, Row, Grid, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
+| `focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, RadioGroup, Table, List, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
+| `scroll_into_view()` | Column, Row, Grid, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, List, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
 | `open(window)` | Dialog, Message, OpenDialog, SaveDialog | Shows it over a Window or a Dialog, its owner, and returns at once. While it is shown, the user cannot operate the windows that it is in front of; handlers, posted work and other windows go on. It is open until it is closed or, for a Message, answered, and goes with its owner. Opening it again is an error: make a new one. |
 | `records(records, function)` | Table | Shows these records, each as a row, in place of those that it has. The function returns the texts of one, in the order of the columns. It is called again when the record has changed. Selection and position stay. |
-| `scroll_to(key)` | Table | Scrolls to the record with this key, as far as needed to show its row, when all changes made so far are shown. Without effect if there is no such record then. |
+| `records(records, function)` | List | Shows these records, each as a row of nodes, in place of those that it has. The function builds the row of one from the signal of its record and returns its node. It runs for the rows in view and some around them, and what it makes goes with the row. |
+| `scroll_to(key)` | Table, List | Scrolls to the record with this key, as far as needed to show its row, when all changes made so far are shown. Without effect if there is no such record then. |
 | `close()` | Window, Dialog | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. The Dialogs over it are closed before it, and a Message over it goes without an answer. It does not ask `close_requested`. |
-| `detach()` | Column, Row, Grid, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
-| `destroy()` | Message, OpenDialog, SaveDialog, Column, Row, Grid, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
+| `detach()` | Column, Row, Grid, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, List, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
+| `destroy()` | Message, OpenDialog, SaveDialog, Column, Row, Grid, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, List, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
 | `content(widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `remove_content()` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
 

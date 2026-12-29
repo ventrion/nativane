@@ -29,12 +29,6 @@ struct file {
     friend bool operator==(const file&, const file&) = default;
 };
 
-/// Whether the application has no screen, so that all is there after a turn.
-bool is_headless(nativane::ui ui)
-{
-    return nva_app_has(ui.handle(), NVA_CAPABILITY_NATIVE_HOST) == 0;
-}
-
 /// An application with a table of files, `a` to `d`, whose errors go to `told`.
 struct scene {
     nativane::ui ui;
@@ -320,22 +314,24 @@ void what_only_computes_changes_nothing()
         auto count = at.ui.state(0);
         const std::string refused
             = ": nothing can be changed while a signal, a text of a row or an order is computed\n";
+        auto tried = std::make_shared<bool>(false);
         return steps{
             [=] {
                 files.sort_by([=](const file& f) {
                     // Reading is allowed.
                     if (f.name == "b" && count.get() == 0 && files.get("b") == f
-                        && at.told->empty()) {
+                        && !std::exchange(*tried, true)) {
                         CHECK(!files.remove("a"));
                         count.set(1);
                     }
                     return f.size;
                 });
-                CHECK_EQUAL(at.errors(), "records.remove" + refused + "state.set" + refused);
                 CHECK(count.get() == 0);
             },
             [=] {
                 CHECK_SHOWN(at.shown(), "d1 c2 b3 a4");
+                // They have come when the order was made.
+                CHECK_EQUAL(at.errors(), "records.remove" + refused + "state.set" + refused);
                 at.table.records(files, [=](const file& f) {
                     files.set({});
                     return std::array{f.name, std::string("!")};
@@ -346,14 +342,16 @@ void what_only_computes_changes_nothing()
                 std::string four;
                 for (int i = 0; i < 4; ++i)
                     four += "records.set" + refused;
+                if (!shown_by_now(at.told->size() >= 4))
+                    return;
                 CHECK_EQUAL(at.errors(), four);
                 auto sum = files.map([=](const std::vector<file>& all) {
                     files.sort_by(&file::name);
                     return all.size();
                 });
                 CHECK(sum.get() == 4);
-                CHECK_EQUAL(at.errors(), "records.sort_by" + refused);
             },
+            [=] { CHECK_EQUAL(at.errors(), "records.sort_by" + refused); },
         };
     });
 }
@@ -625,6 +623,8 @@ void another_number_of_texts_is_an_error()
             },
             [=] {
                 CHECK_SHOWN(at.shown(), "aa  cc dd");
+                if (!shown_by_now(!at.told->empty()))
+                    return;
                 CHECK_EQUAL(at.errors(),
                     "table.records: the function has to return a text for each column, of which "
                     "there are 2, not 1 as for the record \"b\"\n");
@@ -675,11 +675,15 @@ void exceptions_leave_the_method_or_reach_the_error_handler()
             },
             [=] {
                 CHECK_SHOWN(at.shown(), " b3 c2 d1");
+                if (!shown_by_now(!at.told->empty()))
+                    return;
                 CHECK_EQUAL(at.errors(), "table.records: no row\n");
                 files.sort_by(&file::size);
             },
             [=] {
                 CHECK_SHOWN(at.shown(), "   ");
+                if (!shown_by_now(!at.told->empty()))
+                    return;
                 CHECK_EQUAL(at.errors(), "table.records: no row\n");
                 *breaks = false;
                 files.sort_by(&file::name);

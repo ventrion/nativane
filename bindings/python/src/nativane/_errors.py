@@ -165,6 +165,10 @@ class Given:
         self.call = call
         self._function = function
 
+    @property
+    def function(self) -> Callable[..., object]:
+        return self._function
+
     def run(self, *arguments: object) -> object:
         # `Call` finds its place through the frame of this method.
         return self._function(*arguments)

@@ -22,7 +22,7 @@ from ._node import (
     set_handler,
     set_property,
 )
-from ._records import ShowsRecords
+from ._records import ShowsRecords, ShowsRows
 from ._signal import Signal
 from ._ui import UiBase
 from ._values import BOOL, F64, INSETS, LENGTH, STRING, STRINGS, Insets, Length, Texts, enum_type
@@ -37,6 +37,7 @@ __all__ = [
     "Grid",
     "Justify",
     "Label",
+    "List",
     "Menu",
     "MenuItem",
     "MenuRole",
@@ -5585,6 +5586,257 @@ class MenuItem(Child):
         return self
 
 
+class List(ShowsRows, Focusable, Child):
+    """Shows many records as rows of nodes, which a function of the application builds:
+    only those in view and some around them. All rows are equally high.
+
+    Made by ``Ui.list``. This is a handle: every method changes the node at once, while
+    the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> List:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self, "id", STRING, library.nva_list_set_id, library.nva_list_bind_id, id
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> List:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_list_set_visible,
+            library.nva_list_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> List:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_list_set_accessible_label,
+            library.nva_list_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> List:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_list_set_accessible_description,
+            library.nva_list_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def enabled(self, enabled: bool | Signal[bool]) -> List:
+        """Whether the user can operate the node.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "enabled",
+            BOOL,
+            library.nva_list_set_enabled,
+            library.nva_list_bind_enabled,
+            enabled,
+        )
+        return self
+
+    def width(self, width: float | Length | Signal[float | Length]) -> List:
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "width",
+            LENGTH,
+            library.nva_list_set_width,
+            library.nva_list_bind_width,
+            width,
+        )
+        return self
+
+    def height(self, height: float | Length | Signal[float | Length]) -> List:
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "height",
+            LENGTH,
+            library.nva_list_set_height,
+            library.nva_list_bind_height,
+            height,
+        )
+        return self
+
+    def min_width(self, min_width: float | Length | Signal[float | Length]) -> List:
+        """Smallest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_width",
+            LENGTH,
+            library.nva_list_set_min_width,
+            library.nva_list_bind_min_width,
+            min_width,
+        )
+        return self
+
+    def min_height(self, min_height: float | Length | Signal[float | Length]) -> List:
+        """Smallest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_height",
+            LENGTH,
+            library.nva_list_set_min_height,
+            library.nva_list_bind_min_height,
+            min_height,
+        )
+        return self
+
+    def max_width(self, max_width: float | Length | Signal[float | Length]) -> List:
+        """Largest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_width",
+            LENGTH,
+            library.nva_list_set_max_width,
+            library.nva_list_bind_max_width,
+            max_width,
+        )
+        return self
+
+    def max_height(self, max_height: float | Length | Signal[float | Length]) -> List:
+        """Largest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_height",
+            LENGTH,
+            library.nva_list_set_max_height,
+            library.nva_list_bind_max_height,
+            max_height,
+        )
+        return self
+
+    def grow(self, grow: float | Signal[float]) -> List:
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
+
+        Default: ``0``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "grow",
+            F64,
+            library.nva_list_set_grow,
+            library.nva_list_bind_grow,
+            grow,
+        )
+        return self
+
+    def shrink(self, shrink: float | Signal[float]) -> List:
+        """How readily the node gives up size when space is short.
+
+        Default: ``1``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "shrink",
+            F64,
+            library.nva_list_set_shrink,
+            library.nva_list_bind_shrink,
+            shrink,
+        )
+        return self
+
+    def align_self(self, align_self: AlignSelf | Signal[AlignSelf]) -> List:
+        """Placement on the cross axis, overriding the container's ``align``.
+
+        Default: ``AlignSelf.AUTO``.
+        """
+        set_property(
+            self,
+            "align_self",
+            _ALIGN_SELF,
+            library.nva_list_set_align_self,
+            library.nva_list_bind_align_self,
+            align_self,
+        )
+        return self
+
+    def column_span(self, column_span: float | Signal[float]) -> List:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_list_set_column_span,
+            library.nva_list_bind_column_span,
+            column_span,
+        )
+        return self
+
+    def row_height(self, row_height: float | Length | Signal[float | Length]) -> List:
+        """Height of each row in logical pixels; ``auto`` is that of the first row that
+        the List makes, at the width that it has then, and stays so. A row that needs
+        more is cut off, and its own size has no effect.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "row_height",
+            LENGTH,
+            library.nva_list_set_row_height,
+            library.nva_list_bind_row_height,
+            row_height,
+        )
+        return self
+
+
 class NativeHost(HostContent, Focusable, Child):
     """Hosts one platform widget supplied by the application.
 
@@ -6028,6 +6280,16 @@ class Ui(UiBase):
         with its handlers, until it is destroyed or the application ends.
         """
         return MenuItem(self, create(self, "menu_item", library.nva_menu_item_new))
+
+    def list(self) -> List:
+        """Makes a ``List``. Shows many records as rows of nodes, which a function of
+        the application builds: only those in view and some around them. All rows are
+        equally high.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return List(self, create(self, "list", library.nva_list_new))
 
     def native_host(self) -> NativeHost:
         """Makes a ``NativeHost``. Hosts one platform widget supplied by the

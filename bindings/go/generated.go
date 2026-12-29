@@ -6138,6 +6138,298 @@ func (n MenuItem) Destroy() {
 	n.change(C.nativane_go_node_fn(C.nva_node_destroy), "MenuItem", "Destroy")
 }
 
+// List makes a node of the kind [List]: shows many records as rows of nodes, which a function of the application builds: only those in view and some around them. All rows are equally high.
+//
+// It is not shown until it is the child of another node. One that never is stays,
+// with its handlers, until it is destroyed or the application ends.
+func (ui UI) List() List {
+	return List{item{ui.make(C.nativane_go_make_fn(C.nva_list_new), "List")}}
+}
+
+// List is a handle of a node: shows many records as rows of nodes, which a function of the application builds: only those in view and some around them. All rows are equally high.
+//
+// [UI.List] makes it. Copies stand for the same node, and every method changes it at
+// once, while the interface is built and later.
+type List struct{ item }
+
+// ID sets a property: application-chosen name of the node for tests and agents; empty means none.
+//
+// Default: "".
+func (n List) ID(value string) List {
+	n.setString(C.nativane_go_string_fn(C.nva_list_set_id), "List", "ID", value)
+	return n
+}
+
+// BindID has the property of [List.ID] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindID(value Signal[string]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_id), "List", "BindID", value, passString)
+	return n
+}
+
+// Visible sets a property: whether the node is shown; an invisible node takes no space.
+//
+// Default: true.
+func (n List) Visible(value bool) List {
+	n.setBool(C.nativane_go_bool_fn(C.nva_list_set_visible), "List", "Visible", value)
+	return n
+}
+
+// BindVisible has the property of [List.Visible] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindVisible(value Signal[bool]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_visible), "List", "BindVisible", value, passBool)
+	return n
+}
+
+// AccessibleLabel sets a property: name of the node for assistive technology.
+//
+// Default: "".
+func (n List) AccessibleLabel(value string) List {
+	n.setString(C.nativane_go_string_fn(C.nva_list_set_accessible_label), "List", "AccessibleLabel", value)
+	return n
+}
+
+// BindAccessibleLabel has the property of [List.AccessibleLabel] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindAccessibleLabel(value Signal[string]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_accessible_label), "List", "BindAccessibleLabel", value, passString)
+	return n
+}
+
+// AccessibleDescription sets a property: longer description of the node for assistive technology.
+//
+// Default: "".
+func (n List) AccessibleDescription(value string) List {
+	n.setString(C.nativane_go_string_fn(C.nva_list_set_accessible_description), "List", "AccessibleDescription", value)
+	return n
+}
+
+// BindAccessibleDescription has the property of [List.AccessibleDescription] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindAccessibleDescription(value Signal[string]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_accessible_description), "List", "BindAccessibleDescription", value, passString)
+	return n
+}
+
+// Enabled sets a property: whether the user can operate the node.
+//
+// Default: true.
+func (n List) Enabled(value bool) List {
+	n.setBool(C.nativane_go_bool_fn(C.nva_list_set_enabled), "List", "Enabled", value)
+	return n
+}
+
+// BindEnabled has the property of [List.Enabled] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindEnabled(value Signal[bool]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_enabled), "List", "BindEnabled", value, passBool)
+	return n
+}
+
+// Width sets a property: width in logical pixels; for a Window or Dialog, the initial content width.
+//
+// Default: [Auto].
+func (n List) Width(value Length) List {
+	n.setNumber(C.nativane_go_number_fn(C.nva_list_set_width), "List", "Width", float64(value))
+	return n
+}
+
+// BindWidth has the property of [List.Width] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindWidth(value Signal[Length]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_width), "List", "BindWidth", value, passLength)
+	return n
+}
+
+// Height sets a property: height in logical pixels; for a Window or Dialog, the initial content height.
+//
+// Default: [Auto].
+func (n List) Height(value Length) List {
+	n.setNumber(C.nativane_go_number_fn(C.nva_list_set_height), "List", "Height", float64(value))
+	return n
+}
+
+// BindHeight has the property of [List.Height] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindHeight(value Signal[Length]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_height), "List", "BindHeight", value, passLength)
+	return n
+}
+
+// MinWidth sets a property: smallest width the layout may give the node.
+//
+// Default: [Auto].
+func (n List) MinWidth(value Length) List {
+	n.setNumber(C.nativane_go_number_fn(C.nva_list_set_min_width), "List", "MinWidth", float64(value))
+	return n
+}
+
+// BindMinWidth has the property of [List.MinWidth] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindMinWidth(value Signal[Length]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_min_width), "List", "BindMinWidth", value, passLength)
+	return n
+}
+
+// MinHeight sets a property: smallest height the layout may give the node.
+//
+// Default: [Auto].
+func (n List) MinHeight(value Length) List {
+	n.setNumber(C.nativane_go_number_fn(C.nva_list_set_min_height), "List", "MinHeight", float64(value))
+	return n
+}
+
+// BindMinHeight has the property of [List.MinHeight] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindMinHeight(value Signal[Length]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_min_height), "List", "BindMinHeight", value, passLength)
+	return n
+}
+
+// MaxWidth sets a property: largest width the layout may give the node.
+//
+// Default: [Auto].
+func (n List) MaxWidth(value Length) List {
+	n.setNumber(C.nativane_go_number_fn(C.nva_list_set_max_width), "List", "MaxWidth", float64(value))
+	return n
+}
+
+// BindMaxWidth has the property of [List.MaxWidth] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindMaxWidth(value Signal[Length]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_max_width), "List", "BindMaxWidth", value, passLength)
+	return n
+}
+
+// MaxHeight sets a property: largest height the layout may give the node.
+//
+// Default: [Auto].
+func (n List) MaxHeight(value Length) List {
+	n.setNumber(C.nativane_go_number_fn(C.nva_list_set_max_height), "List", "MaxHeight", float64(value))
+	return n
+}
+
+// BindMaxHeight has the property of [List.MaxHeight] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindMaxHeight(value Signal[Length]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_max_height), "List", "BindMaxHeight", value, passLength)
+	return n
+}
+
+// Grow sets a property: share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+//
+// Default: 0. Smallest: 0.
+func (n List) Grow(value float64) List {
+	n.setNumber(C.nativane_go_number_fn(C.nva_list_set_grow), "List", "Grow", value)
+	return n
+}
+
+// BindGrow has the property of [List.Grow] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindGrow(value Signal[float64]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_grow), "List", "BindGrow", value, passF64)
+	return n
+}
+
+// Shrink sets a property: how readily the node gives up size when space is short.
+//
+// Default: 1. Smallest: 0.
+func (n List) Shrink(value float64) List {
+	n.setNumber(C.nativane_go_number_fn(C.nva_list_set_shrink), "List", "Shrink", value)
+	return n
+}
+
+// BindShrink has the property of [List.Shrink] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindShrink(value Signal[float64]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_shrink), "List", "BindShrink", value, passF64)
+	return n
+}
+
+// AlignSelf sets a property: placement on the cross axis, overriding the container's `align`.
+//
+// Default: [AlignSelfAuto].
+func (n List) AlignSelf(value AlignSelf) List {
+	n.setEnum(C.nativane_go_enum_fn(C.nva_list_set_align_self), "List", "AlignSelf", int32(value))
+	return n
+}
+
+// BindAlignSelf has the property of [List.AlignSelf] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindAlignSelf(value Signal[AlignSelf]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_align_self), "List", "BindAlignSelf", value, passEnum)
+	return n
+}
+
+// ColumnSpan sets a property: how many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+//
+// Default: 1. Smallest: 1.
+func (n List) ColumnSpan(value float64) List {
+	n.setNumber(C.nativane_go_number_fn(C.nva_list_set_column_span), "List", "ColumnSpan", value)
+	return n
+}
+
+// BindColumnSpan has the property of [List.ColumnSpan] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindColumnSpan(value Signal[float64]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_column_span), "List", "BindColumnSpan", value, passF64)
+	return n
+}
+
+// RowHeight sets a property: height of each row in logical pixels; `auto` is that of the first row that the List makes, at the width that it has then, and stays so. A row that needs more is cut off, and its own size has no effect.
+//
+// Default: [Auto].
+func (n List) RowHeight(value Length) List {
+	n.setNumber(C.nativane_go_number_fn(C.nva_list_set_row_height), "List", "RowHeight", float64(value))
+	return n
+}
+
+// BindRowHeight has the property of [List.RowHeight] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindRowHeight(value Signal[Length]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_row_height), "List", "BindRowHeight", value, passLength)
+	return n
+}
+
+// Focus gives it the keyboard focus, when all changes made so far are shown. The last
+// call before that counts. Without effect if it is not shown or not enabled by then.
+func (n List) Focus() List {
+	n.change(C.nativane_go_node_fn(C.nva_node_focus), "List", "Focus")
+	return n
+}
+
+// ScrollIntoView scrolls every [ScrollView] that it is in, as far as needed to show it,
+// when all changes made so far are shown. In each ScrollView the last call before that
+// counts. Without effect if it is not shown by then.
+func (n List) ScrollIntoView() List {
+	n.change(C.nativane_go_node_fn(C.nva_node_scroll_into_view), "List", "ScrollIntoView")
+	return n
+}
+
+// ScrollTo scrolls to the record with this key, no further than needed to show its row,
+// when all changes made so far are shown. So it can be called right after the record was
+// put in. The last call before that counts. Without effect if there is no such record
+// then, or the List is not shown. [ListRecords] says which records it has.
+func (n List) ScrollTo(key string) List {
+	n.setString(C.nativane_go_string_fn(C.nva_node_scroll_to), "List", "ScrollTo", key)
+	return n
+}
+
+// Detach takes it out of its parent. It keeps its state and can be a child again.
+//
+// Until then it is alive, with its handlers and what they hold: use [List.Destroy]
+// if it is not needed again.
+func (n List) Detach() {
+	n.change(C.nativane_go_node_fn(C.nva_node_detach), "List", "Detach")
+}
+
+// Destroy destroys it with all that is in it. Its handlers are released, and using it
+// again is an error.
+func (n List) Destroy() {
+	n.change(C.nativane_go_node_fn(C.nva_node_destroy), "List", "Destroy")
+}
+
 // NativeHost makes a node of the kind [NativeHost]: hosts one platform widget supplied by the application.
 //
 // It is not shown until it is the child of another node. One that never is stays,

@@ -23,7 +23,7 @@
 // # How it works
 //
 // The [UI] makes the nodes. It has a method for each kind. [NewState] makes the
-// values that change, and [NewRecords] the many items that a [Table] shows.
+// values that change, and [NewRecords] the many items that a [Table] or a [List] shows.
 //
 // A node is a handle with a method for each property. label.Text("a") sets the
 // text, whether the interface is being built or a handler runs an hour later. Each

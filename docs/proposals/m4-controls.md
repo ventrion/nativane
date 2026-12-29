@@ -1083,6 +1083,16 @@ So a turn is at the 16 ms, and not below on a busy Mac. The first version had tu
 
 So in Python too, opening is far below half a second, and what touches one record or scrolls far below a picture. A turn needs the global interpreter lock once for the texts and once for the keys of a range, and only now and then waits for the other thread. What touches all 100,000 takes several pictures: a sort 0.1 s, which Python itself needs, and all selected 0.1 s, for 100,000 keys that go to the library and come back as `str`. The places of the keys are only looked for when somebody asks for one, so a new record at the front is no more work than moving two lists.
 
+**Measured for the List in the bindings:** a jump in Python 3.14, without a screen, with [scripts/measure/list.py](../../scripts/measure/list.py), next to Rust with [list.rs](../../scripts/measure/list.rs) on the same machine in the same minutes, while other work ran (a load of 8 on 4 processors). 100,000 records and rows of a check box, a Label and a Button, four nodes with their Row. Three runs of 15 jumps each; the table has the lowest and the highest of the three medians, in ms.
+
+| a jump | Rust | Python |
+|---|---|---|
+| 15 in view, 45 rows built: all there | 2.1 to 5.5 | 7.0 to 13 |
+| 40 in view, 120 rows built: the longest turn | 1.7 to 6.0 | 4.5 to 5.9 |
+| 40 in view, 120 rows built: all there | 8 to 16 | 21 to 27 |
+
+So a row costs about 0.1 ms more in Python. A turn builds 64 nodes, 16 such rows, in either language, and with the 6 to 8 ms that GTK4 adds for its controls the median of the longest turn stays below 16 ms.
+
 ## 12. Left out
 
 | | Why |

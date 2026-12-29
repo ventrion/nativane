@@ -49,17 +49,26 @@ def described(node: Node) -> str:
     return text.decode()
 
 
-def click_child(node: Node, index: int) -> None:
+def click_child(node: Node, index: int, action: str = "click") -> None:
     """Does what a user does who clicks on what has no handle here, such as the header
-    of a column of a Table. The effect is there after the next turn."""
+    of a column of a Table or a row of a List. The effect is there after the next
+    turn."""
     child = _function(
         "nva_test_child", ctypes.c_uint64, ctypes.c_uint64, ctypes.c_size_t
     )
     act = _function(
         "nva_test_perform", ctypes.c_int32, ctypes.c_uint64, ctypes.c_char_p
     )
-    status = act(child(node.node_id, index), b"click")
-    assert status == 0, f"click is refused: {library.nva_last_error_message()}"
+    status = act(child(node.node_id, index), action.encode())
+    assert status == 0, f"{action} is refused: {library.nva_last_error_message()}"
+
+
+def has_child(node: Node, index: int) -> bool:
+    """Whether there is a child there, such as the row of a List."""
+    child = _function(
+        "nva_test_child", ctypes.c_uint64, ctypes.c_uint64, ctypes.c_size_t
+    )
+    return bool(child(node.node_id, index))
 
 
 def rows(table: Node) -> str:

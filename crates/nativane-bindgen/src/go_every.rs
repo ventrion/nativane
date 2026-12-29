@@ -16,7 +16,7 @@ pub fn generate(spec: &Spec) -> String {
          // of an enum.\n\
          func every(ui nativane.UI) error {{\n\tlog := newEventLog(ui)\n\tall := ui.Column()\n"
     );
-    for node in &every(spec) {
+    for (number, node) in every(spec).iter().enumerate() {
         let mut made = call_chain(node);
         // `TableRecords` is a function, and returns the Table.
         if let Some(columns) = node.columns_of_records() {
@@ -24,13 +24,28 @@ pub fn generate(spec: &Spec) -> String {
             let cells = vec!["key"; columns].join(", ");
             let _ = write!(
                 out,
-                "\ttable := {made}\n\
-                 \trecords := nativane.NewRecords(ui, []string{{{keys}}}, \
+                "\ttable{number} := {made}\n\
+                 \trecords{number} := nativane.NewRecords(ui, []string{{{keys}}}, \
                  func(key string) string {{ return key }})\n\
-                 \tnativane.TableRecords(table, records, func(key string) []string {{\n\
+                 \tnativane.TableRecords(table{number}, records{number}, \
+                 func(key string) []string {{\n\
                  \t\treturn []string{{{cells}}}\n\t}})\n"
             );
-            made = "table".into();
+            made = format!("table{number}");
+        }
+        // So is `ListRecords`.
+        if node.has_rows_of_records() {
+            let keys = crate::samples::list(&RECORD_KEYS.map(String::from), text);
+            let _ = write!(
+                out,
+                "\tlist{number} := {made}\n\
+                 \trows{number} := nativane.NewRecords(ui, []string{{{keys}}}, \
+                 func(key string) string {{ return key }})\n\
+                 \tnativane.ListRecords(list{number}, rows{number}, \
+                 func(key nativane.Signal[string]) nativane.Child {{\n\
+                 \t\treturn ui.Label().BindText(key)\n\t}})\n"
+            );
+            made = format!("list{number}");
         }
         let _ = match (node.id == WINDOW, node.is_window) {
             (true, _) => writeln!(out, "\t{made}.\n\t\tChild(all)"),

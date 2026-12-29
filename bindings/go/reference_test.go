@@ -407,6 +407,33 @@ func exampleSortedTable(ui nativane.UI) nativane.Child {
 	})
 }
 
+type Task struct {
+	Key    string
+	Title  string
+	IsDone bool
+}
+
+func readTasks() []Task {
+	return []Task{{Key: "1", Title: "Buy milk"}, {Key: "2", Title: "Call Ada"}}
+}
+
+func exampleList(ui nativane.UI) nativane.Child {
+	// snippet: List
+	tasks := nativane.NewRecords(ui, readTasks(), func(t Task) string { return t.Key })
+
+	list := ui.List().Grow(1)
+	nativane.ListRecords(list, tasks, func(task nativane.Signal[Task]) nativane.Child {
+		return ui.Checkbox().
+			BindText(nativane.Map(task, func(t Task) string { return t.Title })).
+			BindChecked(nativane.Map(task, func(t Task) bool { return t.IsDone })).
+			OnChange(func(isDone bool) {
+				tasks.Update(task.Get().Key, func(t *Task) { t.IsDone = isDone })
+			})
+	})
+	// end: List
+	return list
+}
+
 func exampleSeparator(ui nativane.UI) nativane.Child {
 	// snippet: Separator
 	line := ui.Separator().ID("line")
@@ -479,6 +506,7 @@ func TestReferenceKinds(t *testing.T) {
 			exampleColumn(ui), exampleRow(ui), exampleGrid(ui), exampleScrollView(ui), exampleLabel(ui),
 			exampleButton(ui), exampleTextInput(ui), exampleCheckbox(ui), exampleToggle(ui),
 			exampleSlider(ui), exampleProgressBar(ui), exampleSelect(ui), exampleRadioGroup(ui), exampleTable(ui), exampleSortedTable(ui),
+			exampleList(ui),
 			exampleSeparator(ui),
 			exampleStates(ui), exampleChildren(ui),
 		)
@@ -545,6 +573,43 @@ func TestReferenceRecords(t *testing.T) {
 			},
 			func() { equal(t, strings.Join(opened, " "), "src/main.rs") },
 		}
+	})
+}
+
+func TestReferenceListRecords(t *testing.T) {
+	run(t, func(ui nativane.UI) []func() {
+		// snippet: list-records
+		tasks := nativane.NewRecords(ui, readTasks(), func(t Task) string { return t.Key })
+		open := nativane.MapRecords(tasks, func(tasks []Task) string {
+			count := 0
+			for _, t := range tasks {
+				if !t.IsDone {
+					count++
+				}
+			}
+			return fmt.Sprint(count, " open")
+		})
+
+		list := ui.List().RowHeight(30).Height(200)
+		// The row is built once. What may change is bound to the signal of the record.
+		nativane.ListRecords(list, tasks, func(task nativane.Signal[Task]) nativane.Child {
+			return ui.Row().Children(
+				ui.Checkbox().
+					BindText(nativane.Map(task, func(t Task) string { return t.Title })).
+					BindChecked(nativane.Map(task, func(t Task) bool { return t.IsDone })).
+					OnChange(func(isDone bool) {
+						tasks.Update(task.Get().Key, func(t *Task) { t.IsDone = isDone })
+					}),
+				ui.Button().Text("Remove").OnClick(func() { tasks.Remove(task.Get().Key) }),
+			)
+		})
+
+		tasks.Put(Task{Key: "3", Title: "Water the plants"})
+		tasks.SortFunc(func(a, b Task) int { return cmp.Compare(a.Title, b.Title) })
+		list.ScrollTo("3")
+		// end: list-records
+		window(ui, list, ui.Label().BindText(open))
+		return nil
 	})
 }
 

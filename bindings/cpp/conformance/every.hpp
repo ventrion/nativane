@@ -332,6 +332,23 @@ inline void every(nativane::ui ui)
         .shrink(14)
         .align_self(nativane::align_self::start)
         .column_span(23));
+    all.child(ui.list().id("list")
+        .accessible_label("accessible_label of List é🙂")
+        .accessible_description("accessible_description of List é🙂")
+        .width(105)
+        .height(106)
+        .min_width(107)
+        .min_height(108)
+        .max_width(109)
+        .max_height(110)
+        .grow(13)
+        .shrink(14)
+        .align_self(nativane::align_self::start)
+        .column_span(23)
+        .row_height(139)
+        .records(
+            ui.records(std::vector<std::string>{"a", "b"}, [](const std::string& key) { return key; }),
+            [=](const nativane::signal<std::string>& key) { return ui.label().text(key); }));
     all.child(ui.native_host().id("native_host")
         .accessible_label("accessible_label of NativeHost é🙂")
         .accessible_description("accessible_description of NativeHost é🙂")
@@ -409,6 +426,16 @@ inline void every(nativane::ui ui)
         .visible(false));
     all.child(ui.separator().id("separator_enabled")
         .enabled(false));
+    all.child(ui.list().id("list_visible")
+        .visible(false)
+        .records(
+            ui.records(std::vector<std::string>{"a", "b"}, [](const std::string& key) { return key; }),
+            [=](const nativane::signal<std::string>& key) { return ui.label().text(key); }));
+    all.child(ui.list().id("list_enabled")
+        .enabled(false)
+        .records(
+            ui.records(std::vector<std::string>{"a", "b"}, [](const std::string& key) { return key; }),
+            [=](const nativane::signal<std::string>& key) { return ui.label().text(key); }));
     all.child(ui.native_host().id("native_host_visible")
         .visible(false));
     all.child(ui.native_host().id("native_host_enabled")

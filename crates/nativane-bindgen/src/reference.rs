@@ -55,6 +55,7 @@ const NOTE: &str = "<!-- Generated from the API of Nativane. Do not edit. -->";
 const NATIVE_HOST: &str = "NativeHost";
 /// The kind that shows records.
 const TABLE: &str = "Table";
+const LIST: &str = "List";
 
 /// Why the skill cannot be generated.
 #[derive(Debug, Error)]
@@ -97,17 +98,12 @@ pub fn generate(
 ) -> Result<Vec<(&'static str, String)>, ReferenceError> {
     let languages: [Option<&dyn Spelling>; 5] =
         [None, Some(&Rust), Some(&Cpp), Some(&Python), Some(&Go)];
-    // Rust is the only one that has it.
-    let without_list = spec.without_list();
     FILES
         .into_iter()
         .zip(languages)
         .map(|((template, path), language)| {
-            let has_list = !path.ends_with("cpp.md")
-                && !path.ends_with("python.md")
-                && !path.ends_with("go.md");
             let page = Page {
-                spec: if has_list { spec } else { &without_list },
+                spec,
                 read,
                 template,
                 language,
@@ -513,6 +509,13 @@ const METHODS: &[(&str, &str)] = &[
          the texts of one, in the order of the columns. It is called again when the record has \
          changed. Selection and position stay.",
     ),
+    // `records` of a List, whose function builds a row of nodes.
+    (
+        "rows",
+        "Shows these records, each as a row of nodes, in place of those that it has. The \
+         function builds the row of one from the signal of its record and returns its node. It \
+         runs for the rows in view and some around them, and what it makes goes with the row.",
+    ),
     (
         "scroll_to",
         "Scrolls to the record with this key, as far as needed to show its row, when all changes \
@@ -558,7 +561,9 @@ fn methods_of(kind: &Kind) -> Vec<&'static str> {
             "open" => kind.owned,
             "close" => is_closable,
             "scroll_into_view" => kind.is_item(),
-            "records" | "scroll_to" => kind.name == TABLE || kind.name == "List",
+            "records" => kind.name == TABLE,
+            "rows" => kind.name == LIST,
+            "scroll_to" => kind.name == TABLE || kind.name == LIST,
             "detach" => kind.is_child(),
             "destroy" => kind.is_destroyed(),
             _ => is_host,
@@ -626,6 +631,7 @@ impl Spelling for Rust {
             "scroll_into_view" => "scroll_into_view()",
             "open" => "open(window)",
             "records" => "records(records, |record| texts)",
+            "rows" => "records(records, |record| node)",
             "scroll_to" => "scroll_to(key)",
             "close" => "close()",
             "detach" => "detach()",
@@ -680,6 +686,7 @@ impl Spelling for Cpp {
             "scroll_into_view" => "scroll_into_view()",
             "open" => "open(window)",
             "records" => "records(records, function)",
+            "rows" => "records(records, function)",
             "scroll_to" => "scroll_to(key)",
             "close" => "close()",
             "detach" => "detach()",
@@ -728,6 +735,7 @@ impl Spelling for Python {
             "scroll_into_view" => "scroll_into_view()",
             "open" => "open(window)",
             "records" => "records(records, function)",
+            "rows" => "records(records, function)",
             "scroll_to" => "scroll_to(key)",
             "close" => "close()",
             "detach" => "detach()",
@@ -782,6 +790,7 @@ impl Spelling for Go {
             "scroll_into_view" => "ScrollIntoView()",
             "open" => "Open(window)",
             "records" => "nativane.TableRecords(table, records, function)",
+            "rows" => "nativane.ListRecords(list, records, function)",
             "scroll_to" => "ScrollTo(key)",
             "close" => "Close()",
             "detach" => "Detach()",
