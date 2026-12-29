@@ -22,7 +22,7 @@ use crate::common::looks::contrast;
 use crate::common::radio::radio_group;
 use crate::common::tabs::{Page, arrows, chosen, count, middle_of_tab, tab_rect, tabs};
 use crate::common::text_area::{area, first_line, lines};
-use crate::support::{Seen, Ui, client, content, outer, select};
+use crate::support::{Seen, Ui, client, content, outer, select, send};
 use crate::user::{bring_to_front, click_at, middle, press, turn_wheel_over, type_text};
 
 /// Tabs between two buttons, in a window that has the keyboard.
@@ -487,6 +487,36 @@ fn a_page_in_a_page_and_in_a_view_works_like_any_other() {
     ui.settle();
     assert!(ui.app.observe(pages[1].input).unwrap().is_some());
     assert_eq!(ui.take_events(), []);
+}
+
+/// The page can be larger than the view, which the Tabs then cover from edge to edge.
+#[test]
+fn shift_tab_brings_the_row_of_tabs_into_view() {
+    let ui = Ui::new();
+    let (node, pages) = tabs(&ui, &["One", "Two"]);
+    ui.length(node, PropertyId::Height, 400.0);
+    let view = ui.node(
+        WidgetKind::ScrollView,
+        &[(PropertyId::Axis, ScrollAxis::Vertical.into())],
+    );
+    ui.length(view, PropertyId::Height, 100.0);
+    ui.app.append(view, node).unwrap();
+    let (window, _) = ui.window(&[view]);
+    ui.length(window, PropertyId::Width, 500.0);
+    ui.settle();
+    bring_to_front(&ui, window);
+    ui.app.perform(pages[0].input, &Action::Focus).unwrap();
+    ui.settle();
+    let top = || ui.observe(node).window_frame.y;
+    let start = top();
+    let down = usize::try_from(wm::SB_PAGEDOWN.0).unwrap();
+    send(ui.handle(view), wm::WM_VSCROLL, down, 0);
+    ui.settle();
+    assert!(top() < start - 50.0, "{} from {start}", top());
+    press(&[VK_SHIFT], VK_TAB);
+    ui.wait_for("the row", || ui.is_focused(node));
+    ui.settle();
+    assert_eq!(top(), start);
 }
 
 /// The control of the Tabs and the window of their page are held at the edge of the view
