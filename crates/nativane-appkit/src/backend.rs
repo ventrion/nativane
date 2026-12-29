@@ -966,6 +966,10 @@ impl Shared {
                 view.removeFromSuperview();
             }
             control.native.unchain();
+            if let Native::Image(image) = &control.native {
+                // Its picture may be large, and nobody sees it any more.
+                image.set_file(None);
+            }
             let view = retain(view).into_super().into_super();
             self.dead.borrow_mut().push(view);
         }

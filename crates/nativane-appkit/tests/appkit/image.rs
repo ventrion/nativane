@@ -1,6 +1,5 @@
 //! The picture of an Image: where its pixels are, and files that are large or damaged.
 
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 use nativane_appkit::objc2_app_kit::{
@@ -199,7 +198,9 @@ fn a_picture_is_as_sharp_as_the_screen() {
     let ui = Ui::new();
     let board = grey(80, 40, |x, y| if (x + y) % 2 == 0 { 0 } else { 255 });
     let node = image(&ui, &board);
-    let (window, _) = ui.window(&[node]);
+    // AppKit draws a line at the top of the content of a window.
+    let above = ui.text(WidgetKind::Label, "Above");
+    let (window, _) = ui.window(&[above, node]);
     ui.settle();
     let scale = ui.native(window).backingScaleFactor();
     ui.length(node, PropertyId::Width, 80.0 / scale);
@@ -223,14 +224,19 @@ fn a_picture_is_as_sharp_as_the_screen() {
     }
 }
 
-/// The memory of the process, in bytes.
+unsafe extern "C" {
+    fn proc_pid_rusage(process: i32, kind: i32, usage: *mut [u64; 12]) -> i32;
+}
+
+/// The memory of the process, in bytes, as the Activity Monitor shows it.
 fn memory() -> usize {
-    let process = std::process::id().to_string();
-    let answer = Command::new("ps")
-        .args(["-o", "rss=", "-p", &process])
-        .output();
-    let answer = String::from_utf8(answer.unwrap().stdout).unwrap();
-    answer.trim().parse::<usize>().unwrap() * 1024
+    // `rusage_info_v0`: 16 bytes, and then the numbers.
+    let mut usage = [0; 12];
+    // SAFETY: the call writes a structure of this size.
+    let answer = unsafe { proc_pid_rusage(std::process::id() as i32, 0, &mut usage) };
+    assert_eq!(answer, 0);
+    // `ri_phys_footprint`.
+    usage[9] as usize
 }
 
 /// While a large picture is decoded, the loop goes on, and the window is not current.
@@ -276,8 +282,8 @@ fn a_large_picture_does_not_hold_up_the_interface() {
         ui.app.destroy(node).unwrap();
     }
     ui.settle();
-    let left = memory().saturating_sub(before);
-    assert!(left < picture / 4, "{left} of {picture} is left");
+    // AppKit lets go of what it has drawn when it draws the window again.
+    ui.wait_for("the memory", || memory() < before + picture / 4);
 }
 
 fn a_damaged_file_shows_nothing_and_takes_no_room() {

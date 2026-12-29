@@ -17,7 +17,7 @@ use objc2_core_graphics::{
     CGInterpolationQuality, kCGColorSpaceSRGB,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
-use objc2_image_io::{CGImageSource, CGImageSourceStatus, kCGImageSourceShouldCache};
+use objc2_image_io::{CGImageSource, kCGImageSourceShouldCache};
 
 /// A picture that is decoded and upright.
 pub(crate) type Picture = CFRetained<CGImage>;
@@ -47,15 +47,12 @@ pub(crate) fn decode(header: ImageFile, file: &Bytes) -> Option<Picture> {
         // What it decodes goes right into the pixels below, and is not kept.
         let options = CFDictionary::from_slices(&[kCGImageSourceShouldCache], &[never]);
         let source = CGImageSource::with_data(&CFData::from_bytes(file), Some(options.as_opaque()));
-        let source = source?;
-        if source.status_at_index(0) != CGImageSourceStatus::StatusComplete {
-            return None;
-        }
-        source.image_at_index(0, Some(options.as_opaque()))?
+        source?.image_at_index(0, Some(options.as_opaque()))?
     };
     if (CGImage::width(Some(&image)), CGImage::height(Some(&image))) != (width, height) {
         return None;
     }
+    let image = decoded(&image)?;
     let space = color_space(&image)?;
     let mut pixels = room(row * height)?;
     {
@@ -81,6 +78,31 @@ pub(crate) fn decode(header: ImageFile, file: &Bytes) -> Option<Picture> {
     }
     let (width, height) = header.shown();
     image_of(pixels, width as usize, height as usize, &space)
+}
+
+/// A picture with the pixels that this one gets from its file. `None` if there are none:
+/// only here Image I/O says that it cannot decode them.
+fn decoded(image: &CGImage) -> Option<Picture> {
+    let provider = CGImage::data_provider(Some(image));
+    let pixels = CGDataProvider::data(provider.as_deref())?;
+    let provider = CGDataProvider::with_cf_data(Some(&pixels));
+    let image = Some(image);
+    // SAFETY: the pixels are those that the picture has described itself, in the same way.
+    unsafe {
+        CGImage::new(
+            CGImage::width(image),
+            CGImage::height(image),
+            CGImage::bits_per_component(image),
+            CGImage::bits_per_pixel(image),
+            CGImage::bytes_per_row(image),
+            CGImage::color_space(image).as_deref(),
+            CGImage::bitmap_info(image),
+            provider.as_deref(),
+            CGImage::decode(image),
+            false,
+            CGImage::rendering_intent(image),
+        )
+    }
 }
 
 /// The colours in which the pixels are stored: those of the file, if they are red, green
@@ -215,12 +237,22 @@ impl ImageView {
         let (x, width) = edge(place.origin.x, place.size.width);
         let (y, height) = edge(place.origin.y, place.size.height);
         let place = NSRect::new(NSPoint::new(x, y), NSSize::new(width, height));
+        let size = (
+            CGImage::width(Some(&picture)),
+            CGImage::height(Some(&picture)),
+        );
+        // AppKit would smooth also what is as large as in the file.
+        let quality = if (width, height) == (size.0 as f64, size.1 as f64) {
+            CGInterpolationQuality::None
+        } else {
+            CGInterpolationQuality::High
+        };
         let place = self.convertRectFromBacking(place);
 
         let context = NSGraphicsContext::currentContext()?.CGContext();
         CGContext::save_g_state(Some(&context));
         CGContext::clip_to_rect(Some(&context), bounds);
-        CGContext::set_interpolation_quality(Some(&context), CGInterpolationQuality::High);
+        CGContext::set_interpolation_quality(Some(&context), quality);
         CGContext::draw_image(Some(&context), place, Some(&picture));
         CGContext::restore_g_state(Some(&context));
         Some(())
