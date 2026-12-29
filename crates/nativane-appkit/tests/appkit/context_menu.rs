@@ -72,6 +72,8 @@ thread_local! {
     static REAL: RefCell<Option<Retained<NSMenu>>> = const { RefCell::new(None) };
     /// How many clicks a text field has got.
     static OF_FIELDS: Cell<usize> = const { Cell::new(0) };
+    /// The number of the last window that has got the mouse.
+    static REACHED: Cell<isize> = const { Cell::new(0) };
 }
 
 type PopUp = extern "C-unwind" fn(*const AnyClass, Sel, &NSMenu, &NSEvent, &NSView);
@@ -200,6 +202,14 @@ impl Scene {
     }
 
     fn right_click_at(&self, window: NodeId, place: NSPoint) {
+        let native = self.ui.native(window);
+        // One below a sheet does not get it, and that of a sheet is not awaited.
+        if native.attachedSheet().is_none()
+            && native.sheetParent().is_none()
+            && REACHED.replace(native.windowNumber()) != native.windowNumber()
+        {
+            self.ui.wait_for_mouse(window);
+        }
         for kind in [NSEventType::RightMouseDown, NSEventType::RightMouseUp] {
             self.ui.mouse(window, kind, place);
         }
@@ -218,6 +228,7 @@ impl Scene {
 
     #[track_caller]
     fn expect_none(&self) {
+        self.ui.wait_for_the_mouse();
         self.ui.pass();
         self.ui.settle();
         self.ui.pass();

@@ -284,8 +284,8 @@ fn a_large_picture_does_not_hold_up_the_interface() {
     let most = most.saturating_sub(before);
     assert!(held_up * 4 < all, "held up for {held_up:?} of {all:?}");
     assert!(longest * 2 < all, "a wait of {longest:?} of {all:?}");
-    // What AppKit needs to draw goes a moment later.
-    ui.wait_for("the memory for one", || memory() < before + picture * 5 / 4);
+    // What AppKit needs to draw goes a moment later, but on macOS 26 not all of it.
+    ui.wait_for("the memory for one", || memory() < before + picture * 3 / 2);
     assert!(most < picture * 5 / 2, "{most} for {picture}");
     assert_eq!(ui.app.image_error(images[0]).unwrap(), None);
     expect_colors(&ui, images[0], [(0.5, 0.5)], [[0; 3]]);
