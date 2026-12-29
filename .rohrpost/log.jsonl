@@ -388,3 +388,6 @@
 {"id":"01MB1JGMFY221TM4NB9M48FZ3K","ts":"2026-12-29T18:55:29.278Z","ticket":"27ehw4","op":"set","actor":"runner/claude@m4","set":{"status":"in_progress","assignee":"runner/claude@m4"}}
 {"id":"01MB1MKBGDH6NYMKQXHVCP86VS","ts":"2026-12-29T19:31:55.533Z","ticket":"knys7z","op":"set","actor":"runner/claude@m4","set":{"status":"done"},"reason":"all() in Rust, C++ and Python, All() in Go; a refusal no longer says that the platform failed"}
 {"id":"01MB1N3ACTYJT6AGJYYZNJTS0S","ts":"2026-12-29T19:40:38.682Z","ticket":"27ehw4","op":"set","actor":"runner/claude@m4","set":{"status":"done"},"reason":"Windows uses an Escape for nothing while the dialog reads its folder, before it is on the screen; the test now waits until it is"}
+{"id":"01MB1N43T78DG5H9D0B8NBA3FG","ts":"2026-12-29T19:41:04.711Z","ticket":"7rn00n","op":"set","actor":"runner/claude@m4","set":{"status":"in_progress","assignee":"runner/claude@m4"}}
+{"id":"01MB1N43TNWDKZPHZMNYMT1ADZ","ts":"2026-12-29T19:41:04.726Z","ticket":"x3bj9r","op":"set","actor":"runner/claude@m4","set":{"status":"in_progress","assignee":"runner/claude@m4"}}
+{"id":"01MB1N43V6TX3RPPPRDF530EHB","ts":"2026-12-29T19:41:04.742Z","ticket":"xczvj2","op":"set","actor":"runner/claude@m4","set":{"status":"in_progress","assignee":"runner/claude@m4"}}
