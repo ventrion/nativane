@@ -289,7 +289,9 @@ def answered(system, directory, pid):
         if answer is None:
             return False
         [root] = json.loads(answer)["result"]["roots"]
-        frame = root["children"][0]["frame"]
+        # A menu has no size of its own.
+        content = next(node for node in root["children"] if node["kind"] != "Menu")
+        frame = content["frame"]
         assert "outdated" not in root and frame[2] > 0 and frame[3] > 0, root
         return True
     return False
