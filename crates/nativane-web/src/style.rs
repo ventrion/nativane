@@ -121,6 +121,10 @@ button, select { white-space: pre; }
 .nv-slider > input, .nv-progress-bar > progress { min-width: 0; min-height: 0; width: auto;
     contain: inline-size; contain-intrinsic-inline-size: 160px; }
 .nv-slider > input { flex: 1 1 auto; }
+.nv-image { position: relative; overflow: clip; }
+.nv-image > div { width: 100%; }
+.nv-image > img { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.nv-image > img[hidden] { display: none; }
 .nv-checkbox { display: flex; flex-direction: row; align-items: center; gap: 6px; white-space: pre; }
 .nv-checkbox > input { flex: none; }
 .nv-radio-group { display: flex; flex-direction: column; white-space: pre; }
@@ -440,6 +444,7 @@ pub(crate) fn inline_style(
         | WidgetKind::Toggle
         | WidgetKind::Slider
         | WidgetKind::ProgressBar
+        | WidgetKind::Image
         | WidgetKind::Select
         | WidgetKind::RadioGroup
         | WidgetKind::Separator

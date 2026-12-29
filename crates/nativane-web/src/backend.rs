@@ -7,8 +7,8 @@ use std::rc::Rc;
 use nativane_core::{
     Action, ActionError, Align, Around, Backend, BackendError, BackendInfo, Capability,
     CaptureError, EnumValue, Image, InputSink, Insets, LayoutMode, MeasureRequest, NodeId,
-    Observed, Op, PropertyId, Rect, Scale, ScrollAxis, Size, Value, View, WidgetKind, grid,
-    positions_to_show, progress_shown,
+    Observed, Op, Pictures, PropertyId, Rect, Scale, ScrollAxis, Size, Value, View, WidgetKind,
+    grid, positions_to_show, progress_shown,
 };
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
@@ -19,6 +19,7 @@ use web_sys::{
 
 use crate::dialog::{self, Dialogs, SizeObserver};
 use crate::host::Hosts;
+use crate::image::{Address, ImageView};
 use crate::input::{Input, Listener, Range};
 use crate::list::List;
 use crate::message::{self, Message};
@@ -68,6 +69,8 @@ pub(crate) struct Page {
     descriptions: Element,
     pub(crate) nodes: RefCell<HashMap<NodeId, Node>>,
     pub(crate) input: Rc<Input>,
+    /// The files that Images show.
+    pictures: Pictures<Address>,
     pub hosts: Hosts,
     pub(crate) dialogs: Dialogs,
     /// The Tables that the batch under way has changed.
@@ -151,6 +154,7 @@ pub(crate) struct Node {
     choice: Rc<RefCell<String>>,
     /// Of a Slider.
     range: Option<Rc<Cell<Range>>>,
+    image: Option<ImageView>,
     pub(crate) table: Option<Rc<Table>>,
     list: Option<Rc<List>>,
     column: Option<Rc<Column>>,
@@ -403,6 +407,7 @@ impl Page {
             descriptions,
             nodes: RefCell::default(),
             input: Input::new(sink),
+            pictures: Pictures::default(),
             dialogs: Dialogs::default(),
             unsettled: RefCell::default(),
             unsettled_lists: RefCell::default(),
@@ -449,6 +454,7 @@ impl Page {
         let mut text = None;
         let mut content = None;
         let mut range = None;
+        let mut image = None;
         let mut heading = None;
         let mut message = None;
         let mut table = None;
@@ -598,6 +604,11 @@ impl Page {
                 let element = around(document, &progress)?;
                 (element, progress, "nv-progress-bar", Vec::new())
             }
+            WidgetKind::Image => {
+                let element = create_element(document, "div")?;
+                image = Some(ImageView::new(document, &element, self.input.sink())?);
+                (element.clone(), element, "nv-image", Vec::new())
+            }
             WidgetKind::Table => {
                 let (made, element, listeners) = Table::new(document, id, &self.input)?;
                 content = Some(made.headers.clone());
@@ -640,6 +651,7 @@ impl Page {
             element,
             control,
             range,
+            image,
             text,
             heading,
             message,
@@ -974,6 +986,20 @@ impl Page {
             PropertyId::Checked => {
                 if let Some(input) = node.control.dyn_ref::<HtmlInputElement>() {
                     input.set_checked(node.properties.get(&property) == Some(&Value::Bool(true)));
+                }
+            }
+            PropertyId::Data => {
+                if let (Some(image), Some(Value::Bytes(file))) =
+                    (&node.image, node.properties.get(&property))
+                {
+                    image.set_file(&self.pictures, file)?;
+                }
+            }
+            PropertyId::Fit => {
+                if let (Some(image), Some(&Value::Enum(EnumValue::ImageFit(fit)))) =
+                    (&node.image, node.properties.get(&property))
+                {
+                    image.set_fit(fit)?;
                 }
             }
             PropertyId::Options if node.kind == WidgetKind::RadioGroup => {
@@ -1837,6 +1863,11 @@ fn set_name(node: &Node) -> Result<(), BackendError> {
         _ => label,
     };
     set_attribute(&node.control, "aria-label", name)?;
+    // Without a name it is decoration, which screen readers pass over.
+    if node.kind == WidgetKind::Image {
+        let role = if name.is_empty() { "" } else { "img" };
+        set_attribute(&node.control, "role", role)?;
+    }
     // A Dialog is named by its title as it is shown.
     if let Some(heading) = &node.heading {
         let is_titled = name.is_empty() && !node.string(PropertyId::Title).is_empty();
@@ -1999,9 +2030,19 @@ impl Backend for WebBackend {
         })
     }
 
-    // The browser lays out before it answers `observe`.
+    fn is_broken(&self, node: NodeId) -> bool {
+        let nodes = self.page.nodes.borrow();
+        let image = nodes.get(&node).and_then(|node| node.image.as_ref());
+        image.is_some_and(ImageView::is_broken)
+    }
+
+    // The browser lays out before it answers `observe`, but decodes a picture when
+    // it likes to. There is one window, so it is about all Images, also those that
+    // are hidden: the browser decodes them too. Each calls `drawn` when it is done.
     fn is_current(&self, _: NodeId) -> bool {
-        true
+        let nodes = self.page.nodes.borrow();
+        let mut images = nodes.values().filter_map(|node| node.image.as_ref());
+        !images.any(ImageView::is_decoding)
     }
 
     fn request_drawing(&mut self, _: NodeId) {}
