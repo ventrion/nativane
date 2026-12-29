@@ -2,7 +2,7 @@
 //! and the focus go, and what UI Automation knows.
 
 use nativane_core::{
-    Action, ActionError, EventKind, NodeId, PropertyId, ScrollAxis, Value, WidgetKind,
+    Action, ActionError, Align, EventKind, NodeId, PropertyId, ScrollAxis, Value, WidgetKind,
 };
 use nativane_win32::windows::Win32::Foundation::HWND;
 use nativane_win32::windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
@@ -17,8 +17,11 @@ use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 
 use crate::common::layout::rescale;
+use crate::common::list;
 use crate::common::looks::contrast;
+use crate::common::radio::radio_group;
 use crate::common::tabs::{Page, arrows, chosen, count, middle_of_tab, tab_rect, tabs};
+use crate::common::text_area::{area, first_line, lines};
 use crate::support::{Seen, Ui, client, content, outer, select};
 use crate::user::{bring_to_front, click_at, press, turn_wheel_over, type_text};
 
@@ -149,6 +152,10 @@ fn what_is_on_a_page_has_the_colour_that_windows_gives_it() {
         add(WidgetKind::Toggle, "Some words"),
         scene.pages[0].label,
     ];
+    let slider = ui.app.create(WidgetKind::Slider).unwrap();
+    ui.app.append(column, slider).unwrap();
+    let group = radio_group(ui, &["Some words"], "");
+    ui.app.append(column, group).unwrap();
     let view = ui.app.create(WidgetKind::ScrollView).unwrap();
     ui.length(view, PropertyId::Height, 40.0);
     let inner = ui.text(WidgetKind::Label, "Some words");
@@ -158,7 +165,7 @@ fn what_is_on_a_page_has_the_colour_that_windows_gives_it() {
     crate::user::move_the_pointer_away();
     let page = ui.picture(scene.pages[0].tab);
     let ground = page[page.len() - 2][page[0].len() - 2];
-    for node in others.into_iter().chain([inner, view]) {
+    for node in others.into_iter().chain([inner, view, slider, group]) {
         let picture = ui.picture(node);
         let (own, _) = contrast(&picture, 1..picture[0].len() - 20);
         assert_eq!(own, ground, "{node:?}");
@@ -480,6 +487,163 @@ fn a_page_in_a_page_and_in_a_view_works_like_any_other() {
     ui.settle();
     assert!(ui.app.observe(pages[1].input).unwrap().is_some());
     assert_eq!(ui.take_events(), []);
+}
+
+/// The control of the Tabs and the window of their page are held at the edge of the view
+/// while they are out of it, and have to fit each other once they come in.
+#[test]
+fn tabs_that_the_user_scrolls_into_view_have_their_row_and_their_page() {
+    let ui = Ui::new();
+    let view = ui.node(
+        WidgetKind::ScrollView,
+        &[(PropertyId::Axis, ScrollAxis::Vertical.into())],
+    );
+    ui.length(view, PropertyId::Height, 120.0);
+    let column = ui.app.create(WidgetKind::Column).unwrap();
+    let space = |height| {
+        let space = ui.app.create(WidgetKind::Column).unwrap();
+        ui.length(space, PropertyId::Height, height);
+        ui.app.append(column, space).unwrap();
+    };
+    space(200.0);
+    let (node, pages) = tabs(&ui, &["One", "Two"]);
+    ui.app.append(column, node).unwrap();
+    space(300.0);
+    ui.app.append(view, column).unwrap();
+    let (window, _) = ui.window(&[view]);
+    ui.settle();
+    bring_to_front(&ui, window);
+    let control = ui.handle(node);
+    let place = || ui.observe(node).window_frame.y;
+    assert!(place() > 120.0, "{}", place());
+    // No turn of the application runs from here on.
+    while place() > 20.0 {
+        let before = place();
+        turn_wheel_over(ui.handle(view));
+        ui.wait_for("the view scrolls", || place() < before);
+    }
+    // SAFETY: takes a point.
+    let under = |place| unsafe { wm::WindowFromPoint(place) };
+    let row = middle_of_tab(control, 1);
+    assert_eq!(under(row), control, "the row of tabs");
+    let page = outer(ui.handle(pages[0].tab));
+    let on_page = |y| nativane_win32::windows::Win32::Foundation::POINT {
+        x: (page.left + page.right) / 2,
+        y,
+    };
+    for y in [page.top, page.bottom - 1] {
+        assert_ne!(under(on_page(y)), control, "{y} on the page {page:?}");
+    }
+    assert_eq!(under(on_page(page.bottom)), control, "the edge below it");
+    click_at(row);
+    let change = (node, EventKind::Change, Some("Two".into()));
+    assert_eq!(ui.events(1), [change]);
+}
+
+/// As with a text field of one line.
+#[test]
+fn page_up_and_down_in_the_row_of_tabs_scroll_the_view_around_it() {
+    let ui = Ui::new();
+    let view = ui.node(
+        WidgetKind::ScrollView,
+        &[(PropertyId::Axis, ScrollAxis::Vertical.into())],
+    );
+    ui.length(view, PropertyId::Height, 100.0);
+    let (node, _) = tabs(&ui, &["One", "Two"]);
+    let space = ui.app.create(WidgetKind::Column).unwrap();
+    ui.length(space, PropertyId::Height, 400.0);
+    let column = ui.app.create(WidgetKind::Column).unwrap();
+    ui.app.append(column, node).unwrap();
+    ui.app.append(column, space).unwrap();
+    ui.app.append(view, column).unwrap();
+    let (window, _) = ui.window(&[view]);
+    ui.settle();
+    bring_to_front(&ui, window);
+    ui.app.perform(node, &Action::Focus).unwrap();
+    ui.settle();
+    let place = || ui.observe(node).window_frame.y;
+    let before = place();
+    press(&[], VK_NEXT);
+    ui.wait_for("the view scrolls down", || place() < before);
+    press(&[], VK_PRIOR);
+    ui.wait_for("the view scrolls up", || place() == before);
+    assert!(ui.is_focused(node));
+    assert_eq!(ui.take_events(), []);
+}
+
+/// A field with several lines uses Page Up and Down itself, but not with Ctrl.
+#[test]
+fn a_text_area_on_a_page_leaves_the_keys_for_the_pages_alone() {
+    let scene = Scene::new(&["A", "B"]);
+    let ui = &scene.ui;
+    let text = lines(30);
+    let notes = area(ui, &text);
+    ui.length(notes, PropertyId::Height, 60.0);
+    let column = ui.app.parent(scene.pages[0].label).unwrap().unwrap();
+    ui.app.append(column, notes).unwrap();
+    ui.settle();
+    for (held, key) in [
+        (&[VK_CONTROL][..], VK_TAB),
+        (&[VK_CONTROL, VK_SHIFT], VK_TAB),
+        (&[VK_CONTROL], VK_NEXT),
+        (&[VK_CONTROL], VK_PRIOR),
+    ] {
+        ui.set(scene.tabs, PropertyId::Value, "A");
+        ui.settle();
+        scene.focus(notes);
+        scene.press_and_choose(1, "B", || press(held, key));
+        assert!(ui.is_focused(scene.tabs));
+        // Neither typed nor scrolled.
+        assert_eq!(ui.value(notes, PropertyId::Value), text.as_str().into());
+        assert_eq!(first_line(ui, notes), 0, "{key:?}");
+    }
+    ui.set(scene.tabs, PropertyId::Value, "A");
+    ui.settle();
+    scene.focus(notes);
+    press(&[], VK_NEXT);
+    ui.wait_for("the text scrolls", || first_line(ui, notes) > 0);
+    assert_eq!(ui.take_events(), []);
+}
+
+#[test]
+fn tabs_in_the_rows_of_a_list_work_like_any_other() {
+    let ui = Ui::new();
+    let scene = list::scene(&ui, 50, 90.0, WidgetKind::Tabs, Align::Start);
+    bring_to_front(&ui, scene.window);
+    let node = scene.row(1).other;
+    ui.listen(node, EventKind::Change);
+    click_at(middle_of_tab(ui.handle(node), 1));
+    let change = |node| (node, EventKind::Change, Some(Value::from("Two")));
+    assert_eq!(ui.events(1), [change(node)]);
+    // The same in a row that has come into view since.
+    scene.scroll_to(&ui, 30);
+    let node = scene.row(30).other;
+    ui.listen(node, EventKind::Change);
+    let tabs = ui.app.children(node).unwrap();
+    assert!(ui.app.observe(tabs[0]).unwrap().is_some());
+    assert_eq!(ui.app.observe(tabs[1]), Ok(None));
+    click_at(middle_of_tab(ui.handle(node), 1));
+    assert_eq!(ui.events(1), [change(node)]);
+    assert!(ui.app.observe(tabs[1]).unwrap().is_some());
+    assert_eq!(ui.app.observe(tabs[0]), Ok(None));
+}
+
+/// A control tells what the user does to the window that it was made in.
+#[test]
+fn a_field_that_has_left_its_page_still_tells_what_is_typed_after_that_is_gone() {
+    let scene = Scene::new(&["One", "Two"]);
+    let ui = &scene.ui;
+    let input = scene.pages[0].input;
+    ui.app.append(scene.column, input).unwrap();
+    ui.settle();
+    ui.app.destroy(scene.pages[0].tab).unwrap();
+    ui.settle();
+    scene.focus(input);
+    type_text("typed");
+    ui.wait_for("the text", || {
+        ui.value(input, PropertyId::Value) == "typed".into()
+    });
+    assert_eq!(scene.shown(), Some(1));
 }
 
 #[test]

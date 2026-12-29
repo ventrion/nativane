@@ -127,6 +127,10 @@ fn check(ui: &mut Driver) {
 
     ui.set_value("name", "typed", &[]);
     ui.focus("name", &[]);
+    // One node has it, not the page and the Tabs around it as well.
+    ui.expect_focused("name", true);
+    ui.expect_focused("general", false);
+    ui.expect_focused("settings", false);
     ui.set_value("settings", "Server", &["settings.change: Server"]);
     ui.expect_shown("name", false);
     ui.expect_shown("address", true);

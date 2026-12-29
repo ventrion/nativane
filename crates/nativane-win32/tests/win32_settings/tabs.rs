@@ -116,4 +116,25 @@ fn tabs_have_the_colours_of_a_contrast_theme() {
     );
     let page = ui.picture(shown.pages[0].tab);
     assert_eq!(page[page.len() - 1][page[0].len() - 1], ground);
+    ui.choose_contrast(false);
+    check(&ui, &shown, true);
+}
+
+/// A page is not of the colour of the window there.
+#[test]
+fn a_light_page_has_its_own_colour_again_after_a_contrast_theme() {
+    let ui = Ui::new();
+    let shown = shown(&ui);
+    let ground = || {
+        let page = ui.picture(shown.pages[0].tab);
+        page[page.len() - 1][page[0].len() - 1]
+    };
+    let before = ground();
+    for _ in 0..2 {
+        ui.choose_contrast(true);
+        assert_ne!(ground(), before);
+        ui.choose_contrast(false);
+        check(&ui, &shown, false);
+        assert_eq!(ground(), before);
+    }
 }

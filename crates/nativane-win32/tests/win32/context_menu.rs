@@ -949,3 +949,27 @@ fn the_menu_of_tabs_opens_on_a_tab_and_on_the_page_that_is_shown() {
     scene.expect_menu(&["Second"]);
     assert_eq!(ui.take_events(), []);
 }
+
+/// What the page cuts off is beside the Tabs, where nobody sees it.
+#[test]
+fn what_a_page_cuts_off_opens_no_menu_beside_the_tabs() {
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let (node, pages) = tabs(ui, &["One"]);
+    ui.app.append(scene.column, node).unwrap();
+    ui.length(node, PropertyId::Width, 60.0);
+    ui.length(pages[0].input, PropertyId::Width, 300.0);
+    scene.give(scene.column, "Column");
+    scene.give(pages[0].label, "Label");
+    scene.show();
+    ui.length(pages[0].label, PropertyId::Width, 300.0);
+    ui.settle();
+    let place = outer(ui.handle(pages[0].label));
+    let edge = outer(ui.handle(node)).right;
+    assert!(place.right > edge + 20, "{place:?} up to {edge}");
+    let y = (place.top + place.bottom) / 2;
+    right_click_at(POINT { x: edge + 10, y });
+    scene.expect_menu(&["Column"]);
+    right_click_at(POINT { x: edge - 20, y });
+    scene.expect_menu(&["Label"]);
+}
