@@ -1,0 +1,410 @@
+//! An OpenDialog and a SaveDialog as panels of AppKit. A process of macOS draws them and gets
+//! what the user does, so there is no input here but `cancel:`. The answers are tested with the
+//! panels that AppKit can draw in the application itself, see [`choose_in_panels`].
+
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
+use nativane_appkit::objc2_app_kit::{
+    NSOpenPanel, NSOpenSavePanelDelegate as _, NSSavePanel, NSWindow,
+};
+use nativane_core::{Action, EventKind, NodeId, PropertyId, Value, WidgetKind};
+use objc2::rc::Retained;
+use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
+use objc2::{ClassType, sel};
+use objc2_foundation::{NSArgumentDomain, NSDictionary, NSNumber, NSString, NSURL, NSUserDefaults};
+
+use crate::support::{Ui, handled, in_its_own_process};
+
+crate::tests![
+    a_panel_is_a_sheet_with_the_properties,
+    the_user_cancels,
+    a_panel_offers_and_names_files_by_their_extensions,
+    a_panel_goes_without_an_answer,
+    a_panel_keeps_its_place_among_the_sheets,
+    what_the_user_chooses_arrives,
+];
+
+pub const CHILDREN: &[crate::support::Test] = &[("choose_in_panels", choose_in_panels)];
+
+struct Scene {
+    ui: Ui,
+    window: NodeId,
+}
+
+impl Scene {
+    fn new() -> Scene {
+        let ui = Ui::new();
+        let field = ui.node(WidgetKind::TextInput, &[]);
+        let (window, _) = ui.window(&[field]);
+        ui.settle();
+        Scene { ui, window }
+    }
+
+    fn open(&self, kind: WidgetKind, set: &[(PropertyId, Value)]) -> NodeId {
+        let node = self.ui.node(kind, set);
+        self.ui.listen(node, EventKind::Confirm);
+        self.ui.listen(node, EventKind::Cancel);
+        handled(self.ui.app.open(node, self.window));
+        self.ui.settle();
+        node
+    }
+
+    /// The panel over a window, which is that of the scene or a sheet.
+    #[track_caller]
+    fn panel(&self, over: &NSWindow) -> Retained<NSSavePanel> {
+        let sheet = over.attachedSheet().expect("a sheet");
+        let class = sheet.class().name().to_string_lossy();
+        assert!(class.contains("Panel"), "{class}");
+        // SAFETY: the panels that draw themselves do not say that they are of the class, whose
+        // methods they have.
+        unsafe { Retained::cast_unchecked(sheet) }
+    }
+
+    /// The paths with which a dialog is confirmed.
+    #[track_caller]
+    fn confirmed(&self, node: NodeId) -> Vec<String> {
+        let events = self.ui.events(1);
+        let [(answered, EventKind::Confirm, Some(value))] = &events[..] else {
+            panic!("{events:?}");
+        };
+        assert_eq!(*answered, node);
+        match value {
+            Value::Strings(paths) => paths.iter().map(|path| plain(path)).collect(),
+            Value::String(path) => vec![plain(path)],
+            _ => panic!("{value:?}"),
+        }
+    }
+
+    fn below(&self) -> Retained<NSWindow> {
+        self.ui.native(self.window)
+    }
+}
+
+fn as_open(panel: Retained<NSSavePanel>) -> Retained<NSOpenPanel> {
+    // SAFETY: as above, for an OpenDialog.
+    unsafe { Retained::cast_unchecked(panel) }
+}
+
+fn texts(all: &[&str]) -> Value {
+    let all: Vec<_> = all.iter().map(ToString::to_string).collect();
+    Value::Strings(all.into())
+}
+
+fn a_panel_is_a_sheet_with_the_properties() {
+    let scene = Scene::new();
+    for is_folder in [false, true] {
+        for is_multiple in [false, true] {
+            let set = [
+                (PropertyId::Title, "Which one?".into()),
+                (PropertyId::Folder, is_folder.into()),
+                (PropertyId::Multiple, is_multiple.into()),
+            ];
+            let node = scene.open(WidgetKind::OpenDialog, &set);
+            let panel = scene.panel(&scene.below());
+            assert_eq!(panel.message().to_string(), "Which one?");
+            let open = as_open(panel);
+            assert_eq!(open.canChooseFiles(), !is_folder);
+            assert_eq!(open.canChooseDirectories(), is_folder);
+            assert_eq!(open.allowsMultipleSelection(), is_multiple);
+            handled(scene.ui.app.destroy(node));
+            scene.ui.settle();
+            assert_eq!(scene.below().attachedSheet(), None);
+            assert!(!open.isVisible());
+        }
+    }
+    let name = (PropertyId::FileName, "notes é.txt".into());
+    scene.open(WidgetKind::SaveDialog, &[name]);
+    let panel = scene.panel(&scene.below());
+    assert_eq!(panel.nameFieldStringValue().to_string(), "notes é.txt");
+    assert_eq!(scene.ui.take_events(), []);
+}
+
+fn the_user_cancels() {
+    let scene = Scene::new();
+    for kind in [WidgetKind::OpenDialog, WidgetKind::SaveDialog] {
+        let node = scene.open(kind, &[]);
+        let panel = scene.panel(&scene.below());
+        // SAFETY: the sender may be nil.
+        unsafe { panel.cancel(None) };
+        assert_eq!(scene.ui.events(1), [(node, EventKind::Cancel, None)]);
+        assert!(scene.ui.app.kind(node).is_err());
+        assert_eq!(scene.below().attachedSheet(), None);
+    }
+}
+
+fn a_panel_offers_and_names_files_by_their_extensions() {
+    let scene = Scene::new();
+    let folder = Folder::new("offer");
+    let set = [(PropertyId::Extensions, texts(&["txt", "md"]))];
+    let node = scene.open(WidgetKind::OpenDialog, &set);
+    let panel = scene.panel(&scene.below());
+    // SAFETY: the backend holds it as long as the panel.
+    let delegate = unsafe { panel.delegate() }.expect("a delegate");
+    let is_offered = |name: &str| {
+        let url = NSURL::fileURLWithPath(&NSString::from_str(&folder.path(name)));
+        // SAFETY: the panel is the one that asks.
+        unsafe { delegate.panel_shouldEnableURL(&panel, &url) }
+    };
+    let offered = [
+        "a.txt", "A.TXT", "b.md", "a.png", "a.text", "txt", "inner", "v1.2",
+    ];
+    let offered = offered.map(|name| (name, is_offered(name)));
+    let expected = [
+        ("a.txt", true),
+        ("A.TXT", true),
+        ("b.md", true),
+        ("a.png", false),
+        // Plain text for macOS, too.
+        ("a.text", false),
+        ("txt", false),
+        // Folders, to go into them.
+        ("inner", true),
+        ("v1.2", true),
+    ];
+    assert_eq!(offered, expected);
+    handled(scene.ui.app.destroy(node));
+
+    let set = [(PropertyId::Extensions, texts(&["jpg", "png"]))];
+    scene.open(WidgetKind::SaveDialog, &set);
+    let panel = scene.panel(&scene.below());
+    // SAFETY: the backend holds it as long as the panel.
+    let delegate = unsafe { panel.delegate() }.expect("a delegate");
+    let name = |typed: &str, is_confirmed| {
+        let typed = NSString::from_str(typed);
+        // SAFETY: the panel is the one that asks.
+        let name =
+            unsafe { delegate.panel_userEnteredFilename_confirmed(&panel, &typed, is_confirmed) };
+        name.unwrap().to_string()
+    };
+    assert_eq!(name("photo", true), "photo.jpg");
+    assert_eq!(name("photo.", true), "photo.jpg");
+    assert_eq!(name("photo", false), "photo");
+    assert_eq!(name("photo.png", true), "photo.png");
+    assert_eq!(name("photo.txt", true), "photo.txt");
+}
+
+fn a_panel_goes_without_an_answer() {
+    let scene = Scene::new();
+    let node = scene.open(WidgetKind::OpenDialog, &[]);
+    scene.ui.set(node, PropertyId::Visible, false);
+    scene.ui.settle();
+    assert_eq!(scene.below().attachedSheet(), None);
+    // What has changed meanwhile counts for the new one.
+    scene.ui.set(node, PropertyId::Title, "Again");
+    scene.ui.set(node, PropertyId::Visible, true);
+    scene.ui.settle();
+    let panel = scene.panel(&scene.below());
+    assert_eq!(panel.message().to_string(), "Again");
+
+    let path = Action::SetValue("/a.txt".into());
+    scene.ui.app.perform(node, &path).unwrap();
+    let confirmed = (node, EventKind::Confirm, Some(texts(&["/a.txt"])));
+    assert_eq!(scene.ui.events(1), [confirmed]);
+    assert!(!panel.isVisible());
+
+    type End = fn(&Scene);
+    let ends: [End; 2] = [
+        |scene| scene.ui.app.close(scene.window).unwrap(),
+        |scene| scene.ui.app.quit(),
+    ];
+    for end in ends {
+        let scene = Scene::new();
+        scene.open(WidgetKind::SaveDialog, &[]);
+        let panel = scene.panel(&scene.below());
+        end(&scene);
+        // The loop ends with the application.
+        scene.ui.wait_for("the end", || false);
+        assert!(scene.ui.app.is_finished());
+        assert!(!panel.isVisible());
+        assert_eq!(scene.ui.take_events(), []);
+    }
+}
+
+fn a_panel_keeps_its_place_among_the_sheets() {
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let below = ui.node(WidgetKind::Dialog, &[]);
+    handled(ui.app.open(below, scene.window));
+    let node = scene.open(WidgetKind::OpenDialog, &[]);
+    let panel = scene.panel(&ui.native(below));
+
+    // A Message comes in front of it.
+    let message = scene.open(WidgetKind::Message, &[]);
+    assert_eq!(ui.native(message).sheetParent().as_deref(), Some(&***panel));
+
+    // The Dialog below goes, and a new panel is put up in its place.
+    handled(ui.app.destroy(below));
+    ui.settle();
+    assert!(!panel.isVisible());
+    let panel = scene.panel(&scene.below());
+    assert_eq!(ui.native(message).sheetParent().as_deref(), Some(&***panel));
+    handled(ui.app.destroy(message));
+    ui.settle();
+    assert_eq!(panel.attachedSheet(), None);
+    assert_eq!(ui.take_events(), []);
+    // SAFETY: the sender may be nil.
+    unsafe { panel.cancel(None) };
+    assert_eq!(ui.events(1), [(node, EventKind::Cancel, None)]);
+}
+
+/// In a process of its own, as it changes AppKit for all of it.
+fn what_the_user_chooses_arrives() {
+    in_its_own_process("choose_in_panels", true);
+}
+
+/// AppKit still has the panels that draw themselves in the application, and takes them if this
+/// setting says so. They have the methods with which a program can press their buttons. They
+/// also store what the user has chosen last, which nobody wants from a test.
+fn use_panels_of_this_process() {
+    extern "C-unwind" fn store(_: *const AnyObject, _: Sel) {}
+    let name = NSString::from_str("NSUseRemoteSavePanel");
+    let no = NSNumber::new_bool(false);
+    let settings = NSDictionary::<NSString, AnyObject>::from_slices(&[&*name], &[&no]);
+    let class: *const AnyClass = NSUserDefaults::class();
+    // SAFETY: the domain is that of the arguments of this process and is written nowhere. A
+    // method that does nothing can be called with more arguments than it reads.
+    unsafe {
+        NSUserDefaults::standardUserDefaults()
+            .setVolatileDomain_forName(&settings, NSArgumentDomain);
+        let nothing = std::mem::transmute::<extern "C-unwind" fn(*const AnyObject, Sel), Imp>(
+            store as extern "C-unwind" fn(*const AnyObject, Sel),
+        );
+        for (method, types) in [
+            (sel!(setObject:forKey:), c"v@:@@"),
+            (sel!(setObject:forKey:inDomain:), c"v@:@@@"),
+        ] {
+            objc2::ffi::class_replaceMethod(class.cast_mut(), method, nothing, types.as_ptr());
+        }
+    }
+}
+
+thread_local! {
+    /// What an NSOpenPanel has selected when it comes up.
+    static SELECTED: RefCell<PathBuf> = RefCell::default();
+}
+
+/// Has every new NSOpenPanel begin with a file or a folder selected, as if the user had clicked
+/// it. A panel takes this only before it is shown.
+fn select_in_new_panels() {
+    type OpenPanel = extern "C-unwind" fn(*const AnyClass, Sel) -> *mut NSOpenPanel;
+    static ORIGINAL: OnceLock<OpenPanel> = OnceLock::new();
+    extern "C-unwind" fn open_panel(class: *const AnyClass, method: Sel) -> *mut NSOpenPanel {
+        let panel = ORIGINAL
+            .get()
+            .map_or(std::ptr::null_mut(), |make| make(class, method));
+        let path = SELECTED.with_borrow(|path| NSString::from_str(path.to_str().unwrap()));
+        // SAFETY: what the original has returned, a panel or nil.
+        if let Some(panel) = unsafe { panel.as_ref() } {
+            panel.setDirectoryURL(Some(&NSURL::fileURLWithPath(&path)));
+        }
+        panel
+    }
+    let class = NSOpenPanel::class();
+    let original = class
+        .class_method(sel!(openPanel))
+        .unwrap()
+        .implementation();
+    // SAFETY: the method has this signature, and this is for the process alone.
+    unsafe {
+        let original = std::mem::transmute::<Imp, OpenPanel>(original);
+        assert!(ORIGINAL.set(original).is_ok());
+        let new = std::mem::transmute::<OpenPanel, Imp>(open_panel);
+        let class = std::ptr::from_ref(class.metaclass()).cast_mut();
+        objc2::ffi::class_replaceMethod(class, sel!(openPanel), new, c"@@:".as_ptr());
+    }
+}
+
+fn choose_in_panels() {
+    use_panels_of_this_process();
+    select_in_new_panels();
+    let scene = Scene::new();
+    let folder = Folder::new("choose");
+    let directory = NSURL::fileURLWithPath(&NSString::from_str(folder.0.to_str().unwrap()));
+    // Presses the button that confirms.
+    let confirm = |panel: &NSSavePanel| {
+        // SAFETY: the sender may be nil.
+        unsafe { panel.ok(None) };
+    };
+    for (is_folder, name) in [(false, "a.txt"), (true, "inner")] {
+        for is_multiple in [false, true] {
+            let set = [
+                (PropertyId::Folder, is_folder.into()),
+                (PropertyId::Multiple, is_multiple.into()),
+                (PropertyId::Extensions, texts(&["txt"])),
+            ];
+            let path = folder.path(name);
+            SELECTED.set(path.clone().into());
+            let node = scene.open(WidgetKind::OpenDialog, &set);
+            let panel = scene.panel(&scene.below());
+            let open = as_open(panel.clone());
+            scene.ui.wait_for("the panel has found it", || {
+                let urls = open.URLs().to_vec();
+                urls.iter()
+                    .any(|url| plain(&url.path().unwrap().to_string()) == path)
+            });
+            confirm(&panel);
+            assert_eq!(scene.confirmed(node), [path]);
+            assert_eq!(scene.below().attachedSheet(), None);
+        }
+    }
+
+    let set = [(PropertyId::Extensions, texts(&["jpg"]))];
+    for (typed, expected) in [("photo", "photo.jpg"), ("a.png", "a.png")] {
+        let node = scene.open(WidgetKind::SaveDialog, &set);
+        let panel = scene.panel(&scene.below());
+        panel.setDirectoryURL(Some(&directory));
+        panel.setNameFieldStringValue(&NSString::from_str(typed));
+        confirm(&panel);
+        assert_eq!(scene.confirmed(node), [folder.path(expected)]);
+    }
+
+    // There is such a file with the extension, so macOS asks. Then the application takes the
+    // dialog back.
+    std::fs::write(folder.path("there.jpg"), "").unwrap();
+    let node = scene.open(WidgetKind::SaveDialog, &set);
+    let panel = scene.panel(&scene.below());
+    panel.setDirectoryURL(Some(&directory));
+    panel.setNameFieldStringValue(&NSString::from_str("there"));
+    confirm(&panel);
+    scene
+        .ui
+        .wait_for("the question of macOS", || panel.attachedSheet().is_some());
+    let question = panel.attachedSheet().unwrap();
+    assert_eq!(scene.ui.take_events(), []);
+    handled(scene.ui.app.destroy(node));
+    scene.ui.settle();
+    assert_eq!(scene.below().attachedSheet(), None);
+    assert!(!panel.isVisible() && !question.isVisible());
+    assert_eq!(scene.ui.take_events(), []);
+}
+
+/// The folder for temporary files has two names, and macOS gives now one and now the other.
+fn plain(path: &str) -> String {
+    path.strip_prefix("/private").unwrap_or(path).into()
+}
+
+/// A folder with files and folders, which goes with this.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str) -> Folder {
+        let path = std::env::temp_dir().join(format!("nativane-{name}-{}", std::process::id()));
+        for folder in ["inner", "v1.2"] {
+            std::fs::create_dir_all(path.join(folder)).unwrap();
+        }
+        std::fs::write(path.join("a.txt"), "").unwrap();
+        Folder(plain(path.to_str().unwrap()).into())
+    }
+
+    fn path(&self, name: &str) -> String {
+        self.0.join(name).to_str().unwrap().into()
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}

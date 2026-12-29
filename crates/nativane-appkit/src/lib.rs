@@ -27,6 +27,7 @@ nativane_appkit::run(|app| {
 | Window | `NSWindow` with a title bar |
 | Dialog | a sheet of the one that is in front of its window, or of that, with its `title` in bold above its child |
 | Message | a sheet like a Dialog, built like an `NSAlert`: the icon of the application, its `title` in bold, its `text`, and its buttons as `NSButton` |
+| OpenDialog, SaveDialog | `NSOpenPanel`, `NSSavePanel`: a sheet like a Dialog, with its `title` as the message in it |
 | Column, Row, Grid | none: the controls in it are in the content view of the window |
 | Label | `NSTextField`, not editable |
 | Button | `NSButton` |
@@ -75,6 +76,10 @@ the window when the first one goes. A primary Button has the key equivalent Retu
 which gives it its colour, in the window that has the keyboard only. It never answers
 to it, as the core says which Button Return presses.
 
+A dialog for files offers the files with one of its `extensions` and all folders, and adds
+the first one to a name without any before macOS asks whether to replace a file. A process
+of macOS draws the panel.
+
 Menus are as macOS has them: `about`, `settings` and `quit` are in the menu of the
 application. "Edit" and "Window" of macOS stay, "Edit" behind the first Menu, unless a Menu
 has an item with the role `copy`. A program with a bar of its own gets it back while no
@@ -93,6 +98,7 @@ mod backend;
 mod controls;
 mod dialog;
 mod event_loop;
+mod files;
 mod groups;
 mod host;
 mod keys;

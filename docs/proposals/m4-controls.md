@@ -633,7 +633,7 @@ All four are of the group `common` and have the method `open(window)`.
 
 **Decided while the Message was built:** the button that confirms is always there, with an empty text as "OK", so that every question can be answered. `destroy` takes a question back, as it has no `close`. Nothing can be opened over a Message.
 
-**On Windows** the call for a file dialog returns only when that is closed, and runs a loop of its own. The backend makes it from its loop, after the turn, never inside one. Turns then go on with a timer, as while a border is dragged (ADR 0017). `quit` has to close the dialog first; Windows has [a call](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifiledialog-close) for that.
+**On Windows** the call for a file dialog returns only when that is closed, and runs a loop of its own. The backend makes it on a thread of its own for each dialog, so turns go on as always and the dialogs over two Windows can be answered in any order (ADR 0027). `quit` has to close the dialog; Windows has [a call](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifiledialog-close) for that.
 
 **File dialogs** return paths as text. A path that is not valid UTF-8, which Linux allows, cannot be returned; the user gets a message. They are behind the new capability `file_dialogs`, which the web lacks: a browser gives [a name and contents, never a path](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/input/file).
 

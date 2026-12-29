@@ -62,15 +62,15 @@ pub(crate) fn show(main: MainThreadMarker, window: &NSWindow, is_first: bool) {
     }
 }
 
-/// Shows a window as a sheet of `over`, which is `window` or a sheet over that. It gets
-/// the keyboard if that has it. Returns when it has moved into its place.
-pub(crate) fn show_sheet(window: &NSWindow, over: &NSWindow, sheet: &NSWindow) {
+/// Shows something as a sheet of a window, or of a sheet over that: `begin` does it. It gets
+/// the keyboard if the window has it. Returns when it has moved into its place.
+pub(crate) fn show_sheet(window: &NSWindow, begin: impl FnOnce()) {
     if is_in_background() {
         // AppKit brings the window to the front of its level for a sheet, which gets the
         // same one.
         window.setLevel(NSNormalWindowLevel - 1);
     }
-    over.beginSheet_completionHandler(sheet, None);
+    begin();
 }
 
 /// A window has no sheet any more. It gets the level that it had, and stays behind.

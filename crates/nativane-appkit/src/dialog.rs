@@ -63,6 +63,7 @@ impl Shared {
             // without a slide.
             for (node, sheet) in sheets.up.split_off(kept) {
                 self.close_menus_in(node);
+                self.forget_panel(node);
                 sys::end_sheet(&sheet);
                 if !wanted.contains(&node) {
                     self.with_window(node, |window| window.is_up = false);
@@ -98,14 +99,16 @@ impl Shared {
             };
             self.sheets.replace(all);
             for node in wanted.into_iter().skip(sheets.up.len()) {
-                let Some(sheet) = self.window(node) else {
-                    continue;
-                };
                 let (below, over) = match sheets.up.last() {
                     Some((node, over)) => (*node, over.clone()),
                     None => (window, sheets.native.clone()),
                 };
                 self.close_menus_in(below);
+                let Some(sheet) = self.window(node) else {
+                    let panel = self.show_panel(node, &sheets.native, &over);
+                    sheets.up.extend(panel.map(|panel| (node, panel)));
+                    continue;
+                };
                 let is_new = self.with_window(node, |window| {
                     window.was_shown = true;
                     !std::mem::replace(&mut window.is_up, true)
@@ -113,7 +116,9 @@ impl Shared {
                 if is_new == Some(true) {
                     self.give_first_focus(node, &sheet);
                 }
-                presence::show_sheet(&sheets.native, &over, &sheet);
+                presence::show_sheet(&sheets.native, || {
+                    over.beginSheet_completionHandler(&sheet, None);
+                });
                 self.color_buttons(node);
                 sheets.up.push((node, sheet));
                 // AppKit may not give it the size that was asked for.
