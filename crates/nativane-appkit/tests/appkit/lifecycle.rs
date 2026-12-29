@@ -29,6 +29,7 @@ crate::tests![
     quit_in_the_menu_asks_every_window,
     a_window_is_shown_and_hidden,
     a_dropped_application_leaves_nothing,
+    a_window_destroyed_outside_the_loop_is_closed_by_run,
     a_flood_of_posted_work_holds_up_neither_input_nor_drawing,
     a_request_of_another_thread_wakes_the_loop,
     who_stops_the_loop_closes_the_windows,
@@ -504,6 +505,20 @@ fn a_closed_window_is_off_the_screen_when_run_returns() {
     ui.app.close(window).unwrap();
     nativane_appkit::run_application(&ui.app, &ui.appkit).unwrap();
     wait_without_a_loop("the window is gone", || !is_on_screen(number));
+}
+
+/// The last Window is gone when `destroy` returns, so `run` has nothing to wait for. Its
+/// window of macOS is closed by the next turn, which `run` has to run all the same.
+fn a_window_destroyed_outside_the_loop_is_closed_by_run() {
+    let ui = Ui::new();
+    let (window, _) = ui.window(&[]);
+    ui.length(window, PropertyId::Height, 100.0);
+    ui.settle();
+    let native = ui.native(window);
+    assert!(native.isVisible());
+    handled(ui.app.destroy(window));
+    nativane_appkit::run_application(&ui.app, &ui.appkit).unwrap();
+    assert!(!native.isVisible());
 }
 
 /// Turns may follow each other for long without an event, after which AppKit empties
