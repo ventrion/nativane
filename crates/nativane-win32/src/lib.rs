@@ -68,7 +68,9 @@ and Down, Home and End scroll the ScrollView around a control that has no use fo
 them. One in which nothing takes the focus takes it itself. The backend asks the
 control with the focus whether it wants Enter or Escape, as the dialogs of Windows
 do, and presses the primary Button or closes the Dialog itself. It disables the
-windows behind a Dialog, and enables the next one before the Dialog goes.
+windows behind a Dialog, and enables the next one before the Dialog goes. Ctrl with
+Tab, Page Up or Page Down shows another page of the Tabs that the focus is in, as in
+the property sheets of Windows.
 
 Menus are as Windows has them: a bar without room breaks into lines, a Separator shows
 wherever it is, and a menu that is open changes at once, but closes when the menu of an

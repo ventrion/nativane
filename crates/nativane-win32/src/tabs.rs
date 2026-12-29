@@ -380,7 +380,7 @@ impl Shared {
         });
         if let (Some(texts), Some(dpi)) = (texts, self.control(node).map(|control| control.dpi)) {
             let fonts = self.fonts(dpi);
-            sys::draw_tabs(control, context, &texts, &fonts.font, &self.theme());
+            sys::draw_tabs(control, context, &texts, &fonts.font, &self.theme(), dpi);
         }
     }
 

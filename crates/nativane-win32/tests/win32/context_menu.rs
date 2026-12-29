@@ -21,6 +21,7 @@ use crate::common::list::{Records, list_of};
 use crate::common::menu::{Scene, User, titled};
 use crate::common::resize::until;
 use crate::common::table::{cell_area, files, header, heading_area, middle_of, selected};
+use crate::common::tabs::{middle_of_tab, tabs};
 use crate::support::{handled, is_in_menu, outer, post, select, selection, thread};
 use crate::user::{
     bring_to_front, click, hold, middle, move_pointer, press, press_button, release, right_click_at,
@@ -864,4 +865,31 @@ fn what_is_held_of_the_keys_for_a_menu_reaches_a_widget_and_without_shift_a_cont
     ui.settle();
     held(&[], VK_APPS, "the menu key");
     held(&[VK_SHIFT], VK_F10, "Shift+F10");
+}
+
+/// The tabs and the page belong to the Tabs. What is on a page that is not shown has the
+/// same place as what is on the other, and opens nothing.
+#[test]
+fn the_menu_of_tabs_opens_on_a_tab_and_on_the_page_that_is_shown() {
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let (node, pages) = tabs(ui, &["One", "Two"]);
+    ui.app.append(scene.column, node).unwrap();
+    scene.give(node, "Close");
+    scene.give(pages[1].label, "Second");
+    scene.show();
+    right_click_at(middle_of_tab(ui.handle(node), 1));
+    scene.expect_menu(&["Close"]);
+    scene.right_click(pages[0].label);
+    scene.expect_menu(&["Close"]);
+    ui.app.perform(node, &Action::Focus).unwrap();
+    ui.settle();
+    press(&[], VK_APPS);
+    scene.expect_menu(&["Close"]);
+    assert!(ui.is_focused(node));
+    ui.set(node, PropertyId::Value, "Two");
+    ui.settle();
+    scene.right_click(pages[1].label);
+    scene.expect_menu(&["Second"]);
+    assert_eq!(ui.take_events(), []);
 }

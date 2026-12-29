@@ -108,6 +108,20 @@ With our own window all rules of the Dialog hold without another line, and dark 
 
 **`GetWindowSubclass` is missing** by name in the version of `comctl32.dll` with which a program without a manifest starts, although its three neighbours are there. A program that names it does not start.
 
+## Tabs
+
+**Tabs are a tab control (`SysTabControl32`) and a window for each page beside it.** The control knows no pages: it draws the frame around the place of one, and tells which tab was chosen. The window of a page is a view that does not scroll. It cuts off what sticks out, is what UI Automation knows as the page, with its name, and shows or hides all that is on it at once.
+
+- **The control has a hole where the page is** (`SetWindowRgn`). It is before its pages in the order of Tab, so it lies over them, and would draw and take the clicks there. To put the pages into the control instead has them drawn over it, but the dialogs of Windows go either into a control with Tab or stop at it, not both.
+- **The colour of a page** is not that of a window where Windows has a theme for tabs. The backend asks the theme by having it draw a page, and uses the answer for all that is on one: Labels, the background of the buttons, ScrollViews, the rows of a List. In a contrast theme and in dark mode both are the same.
+- **Dark mode:** the tab control has no dark look, so the backend draws all of it, with the two buttons that scroll the tabs (`msctls_updown32`).
+- **A tab that is disabled** Windows does not know either. The backend writes its text over the one that Windows has drawn, takes no click there, and passes over it with the keys, which it handles itself.
+- **Ctrl with Tab, Page Up and Page Down** show another page from inside one, as in the property sheets of Windows, unless the control with the focus asks for all keys. In a Table Ctrl with Page Up and Page Down is its own.
+- **A tool that uses UI Automation** chooses a tab with a message to the control, which tells of it as if the user had. If the tab is disabled, the backend chooses the old one again.
+- **The space around the texts** does not follow the scale by itself (`TCM_SETPADDING`).
+- **The size of the row** and the edges around the page are what the control answers to `TCM_ADJUSTRECT`. How wide all tabs are follows from their places.
+- **The control scrolls to a tab only when it is chosen anew,** so after a change of the tabs or of its width the backend chooses none and then the same one again, if that is not in view.
+
 ## ScrollView
 
 **A window of the backend with a scroll bar of Windows** (`WS_VSCROLL` or `WS_HSCROLL`) and with the style `WS_EX_CONTROLPARENT`, so that Tab goes into it. What it scrolls is in it, side by side as in a window, because Windows cuts that off at its edge. It has the procedure of a Window, so what its controls ask and tell, such as their colours and clicks, is answered there in the same way. Text fields, trackbars and check boxes tell the hidden window that they were made in, wherever they are.

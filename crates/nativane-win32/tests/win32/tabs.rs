@@ -20,7 +20,7 @@ use crate::common::layout::rescale;
 use crate::common::looks::contrast;
 use crate::common::tabs::{Page, arrows, chosen, count, middle_of_tab, tab_rect, tabs};
 use crate::support::{Seen, Ui, client, content, outer, select};
-use crate::user::{bring_to_front, click, click_at, press, turn_wheel_over, type_text};
+use crate::user::{bring_to_front, click_at, press, turn_wheel_over, type_text};
 
 /// Tabs between two buttons, in a window that has the keyboard.
 struct Scene {
@@ -235,7 +235,7 @@ fn a_shortcut_of_the_application_comes_before_the_keys_for_the_pages() {
     let ui = &scene.ui;
     let menu = ui.text(WidgetKind::Menu, "Go");
     let item = ui.text(WidgetKind::MenuItem, "Down");
-    ui.set(item, PropertyId::Shortcut, "Primary+PageDown");
+    ui.set(item, PropertyId::Shortcut, "Ctrl+PageDown");
     ui.listen(item, EventKind::Click);
     ui.app.append(menu, item).unwrap();
     ui.app.insert(scene.window, menu, 0).unwrap();
@@ -461,15 +461,15 @@ fn a_page_in_a_page_and_in_a_view_works_like_any_other() {
     let outer_column = ui.app.parent(scene.pages[0].label).unwrap().unwrap();
     ui.app.append(outer_column, view).unwrap();
     ui.settle();
+    // The wheel over a page scrolls the view around it, and the tabs with it.
+    let before = outer(ui.handle(inner)).top;
+    turn_wheel_over(ui.handle(pages[0].tab));
+    ui.wait_for("the view scrolls", || outer(ui.handle(inner)).top < before);
     ui.app.perform(inner, &Action::Focus).unwrap();
     ui.settle();
     press(&[], VK_RIGHT);
     let change = |node, name: &str| (node, EventKind::Change, Some(Value::from(name)));
     assert_eq!(ui.events(1), [change(inner, "Two")]);
-    // The wheel scrolls the view, and the tabs with it.
-    let before = outer(ui.handle(inner)).top;
-    turn_wheel_over(ui.handle(inner));
-    ui.wait_for("the view scrolls", || outer(ui.handle(inner)).top < before);
     ui.app.perform(pages[1].input, &Action::Focus).unwrap();
     ui.settle();
     ui.set(scene.tabs, PropertyId::Value, "B");
@@ -492,7 +492,7 @@ fn a_dialog_gives_its_first_focus_to_the_tabs_in_it() {
     ui.app.open(dialog, scene.window).unwrap();
     ui.wait_for("the focus", || ui.is_focused(scene.tabs));
     assert_eq!(scene.shown(), Some(1));
-    click(ui.handle(scene.pages[1].input), 1);
+    press(&[], VK_TAB);
     ui.wait_for("the text field", || ui.is_focused(scene.pages[1].input));
 }
 

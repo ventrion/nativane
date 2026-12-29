@@ -342,7 +342,14 @@ fn draw_label(context: HDC, area: Area, text: &str, font: &Font, has_focus: bool
 
 /// Draws the control where it is dark, as Windows has no dark tabs, and else over what it
 /// has drawn those tabs that are disabled, which it does not know.
-pub(crate) fn draw_tabs(tabs: HWND, context: HDC, texts: &[TabText], font: &Font, theme: &Theme) {
+pub(crate) fn draw_tabs(
+    tabs: HWND,
+    context: HDC,
+    texts: &[TabText],
+    font: &Font,
+    theme: &Theme,
+    dpi: u32,
+) {
     let chosen = chosen_tab(tabs);
     let is_enabled = super::is_enabled(tabs);
     let has_focus = shows_focus(tabs);
@@ -355,8 +362,17 @@ pub(crate) fn draw_tabs(tabs: HWND, context: HDC, texts: &[TabText], font: &Font
     }
     for (place, text, area) in areas.filter(|(_, text, _)| !text.is_enabled || !is_enabled) {
         const EDGE: i32 = 3;
+        /// How much further up Windows writes the text of the chosen one.
+        const RAISED: i32 = 2;
         let inner = within(area, EDGE);
         let is_chosen = chosen == Some(place);
+        // Windows has the space above the texts only there, and not below them.
+        let space = Scale::of(dpi).up(PADDING.1) / 2;
+        let lower = space - if is_chosen { RAISED } else { 0 };
+        let line = Area {
+            y: inner.y + lower,
+            ..inner
+        };
         let state = if is_chosen { TIS_SELECTED } else { TIS_NORMAL };
         // SAFETY: the theme is open, the rectangles live until the calls return, and the
         // context gets back what it had.
@@ -378,7 +394,7 @@ pub(crate) fn draw_tabs(tabs: HWND, context: HDC, texts: &[TabText], font: &Font
             theme.fill(context, rect(inner), theme.colors.background());
         }
         theme.color_disabled(context);
-        draw_label(context, inner, &text.text, font, has_focus && is_chosen);
+        draw_label(context, line, &text.text, font, has_focus && is_chosen);
     }
 }
 
