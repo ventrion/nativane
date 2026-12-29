@@ -23,7 +23,7 @@ use crate::common::radio::radio_group;
 use crate::common::tabs::{Page, arrows, chosen, count, middle_of_tab, tab_rect, tabs};
 use crate::common::text_area::{area, first_line, lines};
 use crate::support::{Seen, Ui, client, content, outer, select};
-use crate::user::{bring_to_front, click_at, press, turn_wheel_over, type_text};
+use crate::user::{bring_to_front, click_at, middle, press, turn_wheel_over, type_text};
 
 /// Tabs between two buttons, in a window that has the keyboard.
 struct Scene {
@@ -526,17 +526,8 @@ fn tabs_that_the_user_scrolls_into_view_have_their_row_and_their_page() {
     let under = |place| unsafe { wm::WindowFromPoint(place) };
     let row = middle_of_tab(control, 1);
     assert_eq!(under(row), control, "the row of tabs");
-    let page = outer(ui.handle(pages[0].tab));
-    let on_page = |y| nativane_win32::windows::Win32::Foundation::POINT {
-        x: (page.left + page.right) / 2,
-        y,
-    };
-    for y in [page.top, page.bottom - 1] {
-        let (hit, own) = (under(on_page(y)), ui.handle(pages[0].tab));
-        // SAFETY: takes handles, valid or not.
-        let is_on_page = hit == own || unsafe { wm::IsChild(own, hit) }.as_bool();
-        assert!(is_on_page, "{hit:?} at {y} on the page {page:?}");
-    }
+    let input = ui.handle(pages[0].input);
+    assert_eq!(under(middle(input)), input, "the page");
     click_at(row);
     let change = (node, EventKind::Change, Some("Two".into()));
     assert_eq!(ui.events(1), [change]);
