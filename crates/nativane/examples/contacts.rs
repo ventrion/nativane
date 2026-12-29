@@ -10,6 +10,13 @@ use nativane::{
 /// An application cannot ask Nativane whether the user can choose files.
 const HAS_FILES: bool = !cfg!(target_arch = "wasm32");
 
+/// Drawn by `portraits/make.py`.
+const PORTRAITS: [&[u8]; 3] = [
+    include_bytes!("portraits/blue.png"),
+    include_bytes!("portraits/green.png"),
+    include_bytes!("portraits/plum.png"),
+];
+
 #[derive(Clone, Default, PartialEq)]
 struct Person {
     key: String,
@@ -19,6 +26,8 @@ struct Person {
     reach_by: String,
     is_favorite: bool,
     notes: String,
+    /// Which of the portraits.
+    portrait: usize,
     phones: Vec<Phone>,
 }
 
@@ -105,6 +114,8 @@ fn build(ui: Ui) {
         }
         book.choose(Vec::new());
     };
+    let address = person.map(|person| [&*person.name, &person.city, &person.country].join("\n"));
+    let copy = move || book.ui.copy_text(address.get());
     let open = move || book.leave(Then::Open);
     let save = move || book.save(Then::Stay);
 
@@ -163,6 +174,11 @@ fn build(ui: Ui) {
             button("delete", "Delete")
                 .enabled(&is_chosen)
                 .on_click(delete),
+        )
+        .child(
+            button("copy", "Copy address")
+                .enabled(&is_chosen)
+                .on_click(copy),
         )
         .child(ui.label().id("count").grow(1).text(&count))
         .child(button("open", "Open…").visible(HAS_FILES).on_click(open))
@@ -257,6 +273,12 @@ fn details(book: Book, person: &Signal<Person>, name: TextInput) -> impl Child {
         .text("Favorite")
         .checked(person.map(|person| person.is_favorite))
         .on_change(move |is_on| book.edit(|person| person.is_favorite = is_on));
+    let picture = ui
+        .image()
+        .id("picture")
+        .accessible_label(person.map(|person| format!("Picture of {}", person.name)))
+        .data(person.map(|person| PORTRAITS[person.portrait % PORTRAITS.len()]))
+        .width(48);
     let label = |text| ui.label().text(text);
     ui.grid()
         .columns(2)
@@ -271,7 +293,8 @@ fn details(book: Book, person: &Signal<Person>, name: TextInput) -> impl Child {
         .child(country)
         .child(label("Reach by"))
         .child(reach_by)
-        .child(favorite.column_span(2))
+        .child(picture)
+        .child(favorite)
 }
 
 /// The second page: a row for each number.
@@ -340,8 +363,10 @@ impl Book {
     }
 
     fn person(self, name: &str, city: &str, country: &str) -> Person {
+        let key = self.new_key();
         Person {
-            key: self.new_key(),
+            portrait: key.parse().unwrap_or_default(),
+            key,
             name: name.into(),
             city: city.into(),
             country: country.into(),
@@ -464,6 +489,7 @@ const VALUES: char = '\u{1f}';
 fn to_text(people: &[Person]) -> String {
     let person = |person: &Person| {
         let favorite = if person.is_favorite { "yes" } else { "" };
+        let portrait = person.portrait.to_string();
         let mut values = vec![
             person.name.as_str(),
             &person.city,
@@ -471,6 +497,7 @@ fn to_text(people: &[Person]) -> String {
             &person.reach_by,
             favorite,
             &person.notes,
+            &portrait,
         ];
         values.extend(person.phones.iter().map(|phone| phone.number.as_str()));
         values.join(&VALUES.to_string())
@@ -488,6 +515,7 @@ fn from_text(book: Book, text: &str) -> Vec<Person> {
         person.reach_by = next();
         person.is_favorite = next() == "yes";
         person.notes = next();
+        person.portrait = next().parse().unwrap_or_default();
         person.phones = values
             .map(|number| Phone {
                 key: book.new_key(),

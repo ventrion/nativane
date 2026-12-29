@@ -56,7 +56,8 @@ test('the sign up has its two defects', async ({ page }) => {
 });
 
 // Without menus and files, the buttons do what is left.
-test('the contacts are edited with the buttons', async ({ page }, info) => {
+test('the contacts are edited with the buttons', async ({ page, context }, info) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.setViewportSize({ width: 720, height: 420 });
   await page.goto('/');
   await start(page, 'contacts');
@@ -67,6 +68,11 @@ test('the contacts are edited with the buttons', async ({ page }, info) => {
   await expect(name).toBeDisabled();
   await page.getByRole('gridcell', { name: 'Ada Lovelace' }).click();
   await expect(name).toHaveValue('Ada Lovelace');
+  await expect(page.getByRole('img', { name: 'Picture of Ada Lovelace' })).toBeVisible();
+  await page.getByRole('button', { name: 'Copy address' }).click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe('Ada Lovelace\nLondon\nUnited Kingdom');
   await page.screenshot({ path: info.outputPath('contacts.png') });
   await page.getByRole('button', { name: 'New' }).click();
   await expect(name).toBeFocused();

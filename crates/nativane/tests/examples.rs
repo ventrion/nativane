@@ -344,6 +344,20 @@ fn the_contacts_are_edited_saved_and_opened_again() {
     book.act("people", ActionKind::SetValue, select(&ada));
     assert_eq!(book.value("name"), "Ada Lovelace");
     assert_eq!(book.value("country"), "United Kingdom");
+    let label = book
+        .node("picture")
+        .properties
+        .get("accessible_label")
+        .cloned();
+    assert_eq!(
+        label,
+        Some(PropertyValue::String("Picture of Ada Lovelace".into()))
+    );
+    // Not where the clipboard may be somebody's own. What is in it shows the
+    // test of the browser.
+    if cfg!(target_os = "linux") || std::env::var_os("CI").is_some() {
+        book.act("copy", ActionKind::Click, None);
+    }
 
     book.act("city", ActionKind::SetValue, text("Paris"));
     book.act("country", ActionKind::SetValue, text("Germany"));
