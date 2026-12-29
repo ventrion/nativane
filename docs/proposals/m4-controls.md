@@ -285,7 +285,7 @@ ui.Tabs().Grow(1).Children(
 | Kind | GTK4 | Win32 | AppKit | Web |
 |---|---|---|---|---|
 | ScrollView | `GtkScrolledWindow` | a window of ours with the scroll bars of Windows | `NSScrollView` | `overflow: auto` |
-| Tabs | `GtkNotebook` | tab control | `NSTabView` | ours, with `role="tablist"` |
+| Tabs | `GtkNotebook` | tab control | `NSSegmentedControl` over an `NSTabView` without tabs, as its own tabs cannot be cut off or scrolled | ours, with `role="tablist"` |
 | Grid | layout only | layout only | layout only | `display: grid` |
 
 ### ScrollView
@@ -295,6 +295,7 @@ ui.Tabs().Grow(1).Children(
 - In CSS this is `overflow: auto` with `flex: 1 0 auto` on the child. Taffy knows a container that scrolls, too.
 - **What is around it gives way too:** every node with a vertical ScrollView in it has the smallest height 0 where none is set. CSS alone does not do that, and a list in a Column in a Column would make both as high as all of it. This was found when the slice was built ([ADR 0019](../adr/0019-containers-that-scroll.md)).
 - The smallest size along the axis is 0, [as in CSS](https://www.w3.org/TR/css-flexbox-1/#min-size-auto). So a ScrollView shrinks where a Column would push the window larger. Without a `height` or `grow` it is as high as its content.
+- **One that fills its container** along its axis, with `grow` or `stretch`, is not measured by its content: its natural size there is 100 pixels, which the container shares out or stretches. Otherwise a long list would take the room of what is next to it. This was found later; section 5 of the architecture document has the rules.
 - **The room of the scroll bar** is always kept free where bars take room, as on Windows. Otherwise the bar changes the width, the width changes the height, and the height decides whether there is a bar. In CSS this is [`scrollbar-gutter: stable`](https://developer.mozilla.org/en-US/docs/Web/CSS/scrollbar-gutter), and for a horizontal bar, which that does not cover, `overflow-x: scroll`. Bars that lie over the content, as mostly on macOS and GTK, take none.
 - The core asks the backend for this room with a new method, `insets(node)`: what a control keeps for itself at each edge. Tabs need the same for their row of tabs.
 
@@ -317,6 +318,7 @@ ui.Tabs().Grow(1).Children(
 ### Tabs
 
 - **`value` names the page shown:** the `key` of a Tab, or its `text` if it has none. A key is needed only where the text changes, as in "Inbox (3)". With `value` empty or without a match, the first page is shown. Most programs never touch `value`.
+- **The row of tabs:** by nature the Tabs are at least as wide as all tabs. Where they are narrower, the platform decides what the user sees of them: it scrolls them, or on macOS shortens their texts and then shifts the row.
 - **Pages keep their nodes** and their state while another is shown. Nodes on a hidden page count as not shown: no frame, no issues, no actions.
 - **The size** is that of the largest page, so the window does not jump. For that, hidden pages are laid out too, at the width of the one that is shown. This is an exception to section 5 of the architecture document, by which nothing invisible is measured. In CSS all pages lie in the one cell of a grid, the hidden ones with [`visibility: hidden`](https://developer.mozilla.org/en-US/docs/Web/CSS/visibility): that keeps the room, but takes no focus and is not read aloud. A page with `display: none` would have no size.
 - **The core finds the page** and sends the backend its node, not `value` ([ADR 0029](../adr/0029-hidden-pages-of-tabs-are-laid-out.md)). Of two Tabs with one name only the first can be shown. A Table or List asks for records only once its page is shown.
@@ -632,7 +634,7 @@ All four are of the group `common` and have the method `open(window)`.
 
 | Kind | GTK4 | Win32 | AppKit | Web |
 |---|---|---|---|---|
-| Message | [`GtkAlertDialog`](https://docs.gtk.org/gtk4/class.AlertDialog.html) | a window of ours, built like a task dialog ([ADR 0017](../adr/0017-win32-backend.md)) | a sheet of ours, built like an alert ([ADR 0018](../adr/0018-appkit-backend.md)) | [`<dialog>`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/dialog), ours |
+| Message | a window of ours that looks like GTK's, as a [`GtkAlertDialog`](https://docs.gtk.org/gtk4/class.AlertDialog.html) gives no access to its buttons ([ADR 0024](../adr/0024-windows-with-an-owner.md)) | a window of ours, built like a task dialog ([ADR 0017](../adr/0017-win32-backend.md)) | a sheet of ours, built like an alert ([ADR 0018](../adr/0018-appkit-backend.md)) | [`<dialog>`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/dialog), ours |
 | OpenDialog, SaveDialog | [`GtkFileDialog`](https://docs.gtk.org/gtk4/class.FileDialog.html) | `IFileOpenDialog`, `IFileSaveDialog` | [`NSOpenPanel`](https://developer.apple.com/documentation/appkit/nsopenpanel), `NSSavePanel` | none |
 | Dialog | `GtkWindow`, modal | a window with an owner that is disabled | a [sheet](https://developer.apple.com/documentation/appkit/nswindow/beginsheet(_:completionhandler:)) | `<dialog>`, `showModal()` |
 
@@ -801,9 +803,9 @@ They belong to a milestone for packaging, which makes these three things.
 main Window "Files" 0,0 640x480
   main/menu[0] Menu "File" (5 items)
   files Table selection=["src/main.rs"] 100000 rows, 0-13 shown 0,24 640x400
-    files/table_column[0] TableColumn "Name" sort=ascending
     row "src/lib.rs": "lib.rs", "4 kB"
     row "src/main.rs": "main.rs", "12 kB"  selected
+    files/table_column[0] TableColumn "Name" sort=ascending
 ```
 
 - **Rows of a Table are no nodes.** The Table has the member `rows` with the number, the first one in view, and the key and texts of those in view. `node files --rows 500-599` reads others, at most 1000 at once and both ends included, without scrolling; the core asks for them in a turn. While a row in view has no texts yet, the window counts as outdated, so an answer waits for them. Rows of a List are nodes, those that exist; its `rows` name the key and the path of each in view, and an answer waits until all of these are built.
@@ -826,11 +828,11 @@ nva_status nva_select_set_options(nva_node node, const char *const *texts,
 nva_status nva_image_set_data(nva_node node, const void *data, size_t size);
 
 /* The texts of `count` rows from `first` on, row by row, in one call of nva_value_set_strings. */
-typedef void (*nva_cells_fn)(void *context, size_t first, size_t count, size_t columns, nva_value out);
+typedef void (*nva_cells_fn)(void *user_data, size_t first, size_t count, size_t columns, nva_value out);
 /* Their keys, in the same way. */
-typedef void (*nva_keys_fn)(void *context, size_t first, size_t count, nva_value out);
+typedef void (*nva_keys_fn)(void *user_data, size_t first, size_t count, nva_value out);
 /* Writes the place of each key to `places`; those that are gone keep their -1. */
-typedef void (*nva_find_fn)(void *context, const char *const *keys, const size_t *lengths,
+typedef void (*nva_find_fn)(void *user_data, const char *const *keys, const size_t *lengths,
                             size_t count, int64_t *places);
 nva_status nva_table_set_records(nva_node table, size_t count, nva_cells_fn cells, nva_keys_fn keys,
                                  nva_find_fn find, void *user_data, nva_release_fn release);
@@ -841,12 +843,12 @@ nva_status nva_node_update_record(nva_node node, size_t index);
 
 /* Builds the row `index` and appends it to `parent`. `record` is a signal of the library that
    changes with the record. The index counts only during the call. */
-typedef void (*nva_list_row_fn)(void *context, size_t index, nva_signal record, nva_node parent);
+typedef void (*nva_list_row_fn)(void *user_data, size_t index, nva_signal record, nva_node parent);
 nva_status nva_list_set_records(nva_node list, size_t count, nva_list_row_fn row, nva_keys_fn keys,
                                 nva_find_fn find, void *user_data, nva_release_fn release);
 ```
 
-- **More functions:** `nva_list_set_records`, `nva_node_open`, `nva_node_scroll_into_view`, `nva_node_scroll_to`, `nva_node_set_context_menu`, `nva_app_copy_text`, `nva_app_paste_text`, and `nva_value_set_strings`, `nva_value_set_bytes` for bound properties. Numbers and shortcuts use the types there are.
+- **More functions:** `nva_list_set_records`, `nva_node_open`, `nva_node_scroll_into_view`, `nva_node_scroll_to`, `nva_node_set_context_menu`, `nva_node_remove_context_menu`, `nva_app_copy_text`, `nva_app_paste_text`, and `nva_value_set_strings`, `nva_value_set_bytes` for bound properties. Numbers and shortcuts use the types there are.
 - **The records stay in the program.** The library knows their number and asks in a turn, with one call for a range: for texts only in view and margin, for keys also where the user selects beyond that. So 100,000 records cost no more than 280 do. The type for records is written by hand in each binding, like signals.
 - **The selected keys** are looked up again only after `nva_node_reset_records`, in one call of `find`. This grows with the selection: after Ctrl+A, each sorting looks up 100,000 keys. `find` may be NULL; the library then asks for all keys and searches itself. This is for programs in C.
 - Another number of texts than asked for is an error, `NVA_ERROR_VALUE`.
