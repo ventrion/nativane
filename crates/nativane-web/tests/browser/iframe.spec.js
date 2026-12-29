@@ -180,7 +180,18 @@ for (const [kind, sandbox] of kinds) {
     await start(page, { sandbox });
     const { field, button, heading, scroll } = inside(page);
     const at = await button.boundingBox();
+    await page.evaluate(() => {
+      window.moved = 0;
+      addEventListener('pointermove', () => moved++, true);
+    });
     await set(page, 'host', 'enabled', false);
+    // The browser gives the pointer to the iframe, in a process of its own, until it has
+    // drawn the page without it. The page sees it then.
+    let x = 5;
+    await expect.poll(async () => {
+      await page.mouse.move(at.x + (x = 11 - x), at.y + 5);
+      return page.evaluate(() => moved);
+    }).toBeGreaterThan(0);
     await page.mouse.click(at.x + 5, at.y + 5);
     await page.mouse.wheel(0, 300);
     await drawn(page);
