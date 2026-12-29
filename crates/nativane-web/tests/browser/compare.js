@@ -10,7 +10,10 @@
 import init, { core_layout, core_resized } from '/pkg/compare.js';
 import initFixture, { Fixture } from '/pkg/fixture.js';
 
-export const load = () => Promise.all([init(), initFixture()]);
+export const load = async () => {
+  checkBars();
+  await Promise.all([init(), initFixture()]);
+};
 
 // LayoutUnit of Chromium is 1/64 px, and every level may be off by one.
 const TOLERANCE = 0.1;
@@ -193,6 +196,23 @@ function controlSize(kind, { text = '', options = [] }) {
 // The bar of the headless backend.
 const BAR = document.createElement('style');
 BAR.textContent = '::-webkit-scrollbar { width: 12px; height: 12px; }';
+
+/**
+ * Throws unless a bar takes the room here that it takes in the core. With the bars hidden,
+ * as Playwright has Chromium do, a horizontal ScrollView keeps no room at all, while a
+ * vertical one keeps its gutter, and nearly every tree with a horizontal one differs.
+ */
+function checkBars() {
+  const box = document.body.appendChild(document.createElement('div'));
+  const scroller = document.createElement('div');
+  scroller.style.cssText = 'width:50px;height:50px;overflow:scroll hidden';
+  box.append(BAR.cloneNode(true), scroller);
+  const room = scroller.offsetHeight - scroller.clientHeight;
+  box.remove();
+  if (room !== 12) {
+    throw new Error(`a bar takes ${room} px here and not 12: launch without --hide-scrollbars`);
+  }
+}
 
 /** What scrolls in a ScrollView, and in it what cuts off the content across the axis. */
 function scroller(view, axis, fills) {
@@ -906,6 +926,9 @@ TABS.textContent = `.nv-tabs > .nv-tab-row > div { height: ${px(TAB_ROW)}; }
   .nv-tabs > .nv-tab-row button { padding: 0 8px; ${FONT} }
   .nv-tabs > .nv-pages { border-width: 0 ${px(TABS_FRAME)} ${px(TABS_FRAME)}; }`;
 
+const isSideways = ([kind, { axis }, ...children]) =>
+  (kind === 'ScrollView' && axis === 'horizontal') || children.some(isSideways);
+
 /** For each node in the order of the tree, whether it is on a page of Tabs that is not shown. */
 function onHiddenPage([kind, , ...children], isHidden = false) {
   const shown = children.findIndex(([, { visible = true }]) => visible);
@@ -956,5 +979,6 @@ export async function runWeb(seed, count) {
       failed ??= describe(tree, { core: [...difference.core, null], chromium: [...difference.chromium, null] });
     }
   }
-  return { compared: cases.length, failed };
+  const sideways = cases.filter(({ tree }) => isSideways(tree)).length;
+  return { compared: cases.length, sideways, failed };
 }
