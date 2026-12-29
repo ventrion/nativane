@@ -5,6 +5,11 @@
 //! gets the input of its window group. So each Window has a group with its
 //! Dialogs, which leaves other Windows alone, and a Dialog that is shown again
 //! behind later ones has these raised after it.
+//!
+//! A dialog for files that a portal shows is no window of GTK, and what GTK does
+//! instead reaches only the windows without a group, which are none of ours. So
+//! the backend itself keeps the pointer and the keys from what is covered,
+//! whatever is in front of it.
 
 use gtk4::prelude::*;
 use gtk4::{gdk, glib};
@@ -89,10 +94,6 @@ impl Shared {
         let Some(below) = self.gtk_window(owner) else {
             return;
         };
-        // Of a Window and its Dialogs alone, so that other Windows go on.
-        if !below.has_group() {
-            gtk4::WindowGroup::new().add_window(&below);
-        }
         // GTK makes that of an OpenDialog or a SaveDialog when it is shown.
         if let Some(dialog) = self.gtk_window(node) {
             below.group().add_window(&dialog);
@@ -169,16 +170,15 @@ impl Shared {
                     self.hide_files(dialog.node);
                 }
             }
-            let Some(widget) = widget else {
-                // GTK gives the keyboard to its own dialog and back.
-                continue;
-            };
-            let took_keyboard = !is_wanted && widget.is_active();
-            widget.set_visible(is_wanted);
-            if is_wanted {
-                self.give_first_focus(dialog.node);
+            // GTK gives the keyboard to its own dialog and back.
+            let took_keyboard = !is_wanted && widget.as_ref().is_some_and(|w| w.is_active());
+            if let Some(widget) = widget {
+                widget.set_visible(is_wanted);
+                if is_wanted {
+                    self.give_first_focus(dialog.node);
+                }
+                self.outdate(dialog.node);
             }
-            self.outdate(dialog.node);
             self.note(Change {
                 window,
                 came: is_wanted.then_some(index),
@@ -198,6 +198,12 @@ impl Shared {
             let up = opened.filter(|(_, o)| o.is_up && self.window_of(o.owner) == change.window);
             up.map(|(index, o)| (index, o.node)).collect()
         };
+        for node in up.iter().map(|(_, node)| *node).chain([change.window]) {
+            let content = self.gtk_window(node).and_then(|window| window.child());
+            if let Some(content) = content {
+                content.set_can_target(!self.is_covered(node));
+            }
+        }
         match change.came {
             // Each after those that it is in front of.
             Some(first) => {
@@ -345,6 +351,10 @@ impl Shared {
         modifiers: gdk::ModifierType,
     ) -> glib::Propagation {
         self.clicks.end();
+        // Where GTK does not see to it, see above.
+        if self.is_covered(root) {
+            return glib::Propagation::Stop;
+        }
         let (is_repeat, is_taken) = {
             let mut keys = self.keys.borrow_mut();
             (keys.press(code, event.time()), keys.is_taken)

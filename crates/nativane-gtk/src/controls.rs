@@ -123,6 +123,10 @@ pub(crate) fn create(
                 gtk4::Window::new()
             };
             window.set_title(Some(""));
+            if kind == WidgetKind::Window {
+                // Of it and its Dialogs alone, so that other Windows go on.
+                gtk4::WindowGroup::new().add_window(&window);
+            }
             listen_to_keys(&shared, node, kind, &window);
             click::watch(&shared, node, &window);
             let content = container(true);

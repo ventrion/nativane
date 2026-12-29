@@ -56,8 +56,8 @@
 //! Button and no button of a Message.
 //!
 //! A `gtk::FileDialog` adds no extension to a name without one, and asks before a
-//! file is replaced. Where a portal shows it, it is a window of another process: the
-//! desktop decides whether the other Windows can be operated meanwhile.
+//! file is replaced. Where a portal shows it, it is a window of another process, and the
+//! backend keeps the pointer and the keys from the window behind it.
 //!
 //! Menus are as GTK has them: a line only between two entries, and one more
 //! after a click on an entry with a box, which an item gets when the application

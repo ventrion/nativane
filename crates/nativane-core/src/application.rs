@@ -709,6 +709,10 @@ impl Application {
             if paths.is_empty() || paths.iter().any(String::is_empty) {
                 return failed("a path is missing; \"close\" chooses nothing");
             }
+            // No platform has one, and C would read another path, the part before it.
+            if paths.iter().any(|path| path.contains('\0')) {
+                return failed("a path cannot contain NUL");
+            }
             if paths.len() > 1 && !several {
                 return failed("only one can be chosen, as \"multiple\" is false");
             }
@@ -775,7 +779,6 @@ pub fn is_application_id(id: &str) -> bool {
 }
 
 impl Inner {
-    /// Adds work to the current turn, or requests one.
     /// An answer to an OpenDialog or a SaveDialog that does not come from the platform.
     fn answer_files(&self, node: NodeId, files: Files) {
         self.enqueue(Work::Input {
@@ -785,6 +788,7 @@ impl Inner {
         });
     }
 
+    /// Adds work to the current turn, or requests one.
     pub fn enqueue(&self, work: Work) {
         self.queue.borrow_mut().push_back(work);
         self.request_turn();

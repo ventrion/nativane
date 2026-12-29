@@ -1,6 +1,12 @@
 //! An OpenDialog and a SaveDialog with the dialog that GTK has by itself, as there is no
 //! portal in the container of the checks.
 
+// The interface through which its dialog tells what it was asked for. GTK advises
+// applications against it, and has no other.
+#![allow(deprecated)]
+
+use std::path::{Path, PathBuf};
+
 use gtk4::prelude::*;
 use nativane_core::{Action, EventKind, NodeId, PropertyId, Value, WidgetKind};
 
@@ -79,6 +85,30 @@ impl Scene {
     }
 }
 
+/// A directory with a folder and two files, which goes with this.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str) -> Folder {
+        let path = std::env::temp_dir().join(format!("nativane-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(path.join("inner")).unwrap();
+        for file in ["a.txt", "b.png"] {
+            std::fs::write(path.join(file), "").unwrap();
+        }
+        Folder(path)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn chooser(dialog: &gtk4::Window) -> gtk4::FileChooser {
+    dialog.clone().downcast().unwrap()
+}
+
 fn extensions(all: &[&str]) -> (PropertyId, Value) {
     let all: Vec<_> = all.iter().map(ToString::to_string).collect();
     (PropertyId::Extensions, Value::Strings(all.into()))
@@ -118,6 +148,118 @@ fn escape_cancels_every_form_of_the_dialog() {
 }
 
 #[test]
+fn what_the_user_chooses_arrives_in_every_form() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let folder = Folder::new("choose");
+        for (is_folder, name) in [(false, "a.txt"), (true, "inner")] {
+            for multiple in [false, true] {
+                let set = [
+                    (PropertyId::Folder, is_folder.into()),
+                    (PropertyId::Multiple, multiple.into()),
+                    extensions(&["txt", "md"]),
+                ];
+                let node = scene.open(WidgetKind::OpenDialog, &set);
+                let dialog = scene.dialog();
+                let chooser = chooser(&dialog);
+                let action = match is_folder {
+                    true => gtk4::FileChooserAction::SelectFolder,
+                    false => gtk4::FileChooserAction::Open,
+                };
+                assert_eq!(chooser.action(), action);
+                assert_eq!(chooser.selects_multiple(), multiple);
+                let filter = chooser.filter().and_then(|filter| filter.name());
+                let expected = (!is_folder).then_some("*.txt, *.md");
+                assert_eq!(filter.as_deref(), expected);
+                let path = folder.0.join(name);
+                let file = gtk4::gio::File::for_path(&path);
+                chooser.set_file(&file).unwrap();
+                // It reads the folder first.
+                wait_until("the choice", || {
+                    chooser.file().and_then(|file| file.path()).as_ref() == Some(&path)
+                });
+                let paths = vec![path.to_str().unwrap().to_owned()];
+                let answer = scene.answer_with(&dialog, RETURN);
+                let paths = Value::Strings(paths.into());
+                assert_eq!(answer, (node, EventKind::Confirm, Some(paths)));
+                wait_until("the dialog to go", || scene.dialogs().is_empty());
+            }
+        }
+    });
+}
+
+/// Where a portal shows the dialog, it is a window of another process, and GTK keeps the
+/// user from nothing of the application. A dialog of GTK that is not modal stands in for it.
+#[test]
+fn a_dialog_of_another_process_keeps_the_user_from_its_owner_alone() {
+    gtk_test(|| {
+        let ui = Ui::new();
+        let owner = ui.window(300., 200.);
+        let column = ui.add(owner, WidgetKind::Column, &[]);
+        let name = ui.add(column, WidgetKind::TextInput, &[]);
+        let checkbox = ui.add(column, WidgetKind::Checkbox, &[]);
+        let other = ui.window(200., 100.);
+        let elsewhere = ui.add(other, WidgetKind::TextInput, &[]);
+        ui.settle();
+        let scene = Scene { ui, window: owner };
+        let ui = &scene.ui;
+        let node = scene.open(WidgetKind::OpenDialog, &[]);
+        let dialog = scene.dialog();
+        dialog.set_modal(false);
+
+        let [below, beside] = [owner, other].map(|window| ui.gtk_window(window));
+        let user = User::at(&dialog);
+        user.move_to(&dialog, 700, 0);
+        user.move_to(&beside, 0, 500);
+        let type_and_click = |typed: &str| {
+            let user = User::at(&below);
+            user.type_text(typed);
+            user.click(&below, &ui.widget::<gtk4::Widget>(checkbox));
+        };
+        type_and_click("no");
+        // It is handled after them.
+        let user = User::at(&beside);
+        user.type_text("yes");
+        wait_until("the other window", || {
+            ui.value(elsewhere, PropertyId::Value) == text("yes")
+        });
+        assert_eq!(ui.value(name, PropertyId::Value), text(""));
+        assert_eq!(ui.value(checkbox, PropertyId::Checked), false.into());
+
+        ui.app.destroy(node).unwrap();
+        wait_until("the dialog to go", || scene.dialogs().is_empty());
+        type_and_click("now");
+        wait_until("the owner again", || {
+            ui.value(checkbox, PropertyId::Checked) == true.into()
+        });
+        assert_eq!(ui.value(name, PropertyId::Value), text("now"));
+    });
+}
+
+#[test]
+fn a_dialog_that_is_shown_again_stays_behind_a_later_message() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let ui = &scene.ui;
+        let node = scene.open(WidgetKind::OpenDialog, &[]);
+        scene.dialog();
+        ui.set(node, PropertyId::Visible, false);
+        wait_until("the dialog to go", || scene.dialogs().is_empty());
+        let message = scene.open(WidgetKind::Message, &[]);
+        let front = scene.dialog();
+        ui.set(node, PropertyId::Visible, true);
+        wait_until("both", || scene.dialogs().len() == 2);
+        ui.settle();
+        let mut dialogs = scene.dialogs();
+        dialogs.retain(|dialog| *dialog != front);
+        let user = User::at(&front);
+        assert!(user.is_above(&front, &dialogs[0]));
+        user.press(RETURN);
+        assert_eq!(scene.answer(), (message, EventKind::Confirm, None));
+    });
+}
+
+#[test]
 fn a_save_dialog_gives_the_full_path_of_the_name() {
     gtk_test(|| {
         let scene = Scene::new();
@@ -131,7 +273,7 @@ fn a_save_dialog_gives_the_full_path_of_the_name() {
         };
         assert!(path.starts_with('/'), "{path}");
         assert!(path.ends_with("/nobody has this é.txt"), "{path}");
-        assert!(!std::path::Path::new(&path).exists());
+        assert!(!Path::new(&path).exists());
     });
 }
 

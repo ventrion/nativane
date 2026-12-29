@@ -12,7 +12,7 @@ pub enum UsageError {
     #[error("node {0:?} does not exist (any more)")]
     StaleNode(NodeId),
     /// The kind does not have the property.
-    #[error("a {} has no property \"{}\"", kind.name(), property.name())]
+    #[error("{} has no property \"{}\"", kind.with_article(), property.name())]
     NoSuchProperty {
         /// The node's kind.
         kind: WidgetKind,
@@ -23,7 +23,7 @@ pub enum UsageError {
     #[error(transparent)]
     InvalidValue(#[from] InvalidValue),
     /// The kind does not emit the event.
-    #[error("a {} has no event \"{}\"", kind.name(), event.name())]
+    #[error("{} has no event \"{}\"", kind.with_article(), event.name())]
     NoSuchEvent {
         /// The node's kind.
         kind: WidgetKind,
@@ -31,7 +31,7 @@ pub enum UsageError {
         event: EventKind,
     },
     /// The parent takes no children, or the child is always a root.
-    #[error("a {} cannot be a child of a {}", child.name(), parent.name())]
+    #[error("{} cannot be a child of {}", child.with_article(), parent.with_article())]
     InvalidParent {
         /// The kind of the intended parent.
         parent: WidgetKind,
@@ -39,7 +39,7 @@ pub enum UsageError {
         child: WidgetKind,
     },
     /// The parent takes one child and has it.
-    #[error("a {} takes only one child", .0.name())]
+    #[error("{} takes only one child", .0.with_article())]
     SecondChild(WidgetKind),
     /// The node would become its own ancestor.
     #[error("a node cannot be inserted into itself or its own subtree")]
@@ -64,19 +64,19 @@ pub enum UsageError {
     #[error("the node has a parent, so it cannot be a root")]
     HasParent,
     /// This kind has a window of its own, and so is never in another node.
-    #[error("a {} has a window of its own and is in no other node", .0.name())]
+    #[error("{} has a window of its own and is in no other node", .0.with_article())]
     AlwaysRoot(WidgetKind),
     /// This kind is shown only in certain others.
-    #[error("a {} cannot be a root", .0.name())]
+    #[error("{} cannot be a root", .0.with_article())]
     NeverRoot(WidgetKind),
     /// This kind is shown by [`open`](crate::Application::open) alone.
-    #[error("a {} is shown by opening it over a window", .0.name())]
+    #[error("{} is shown by opening it over a window", .0.with_article())]
     NeedsOwner(WidgetKind),
     /// Only a Dialog and a Message are opened over a window.
-    #[error("a {} cannot be opened", .0.name())]
+    #[error("{} cannot be opened", .0.with_article())]
     NotOpened(WidgetKind),
     /// They are opened over a Window or a Dialog.
-    #[error("nothing can be opened over a {}", .0.name())]
+    #[error("nothing can be opened over {}", .0.with_article())]
     InvalidOwner(WidgetKind),
     /// They can only be over one that is open itself.
     #[error("the {} over which it is to be opened is not open", .0.name())]
@@ -88,10 +88,10 @@ pub enum UsageError {
     #[error("the {} is closing", .0.name())]
     Closing(WidgetKind),
     /// The control of this kind never takes the keyboard focus.
-    #[error("a {} cannot take the keyboard focus", .0.name())]
+    #[error("{} cannot take the keyboard focus", .0.with_article())]
     NotFocusable(WidgetKind),
     /// Only a NativeHost holds a platform widget.
-    #[error("a {} cannot host a platform widget", .0.name())]
+    #[error("{} cannot host a platform widget", .0.with_article())]
     NotAHost(WidgetKind),
     /// A NativeHost cannot hold this platform widget, for the reason given.
     #[error("the widget cannot be hosted: {0}")]
@@ -117,7 +117,7 @@ pub enum UsageError {
     #[error("signal {0:?} belongs to a row of a List, which changes and releases it")]
     SignalOfRow(SignalId),
     /// This kind shows no records.
-    #[error("a {} takes no records", .0.name())]
+    #[error("{} takes no records", .0.with_article())]
     TakesNoRecords(WidgetKind),
     /// A Table or List takes at most [`MAX_RECORDS`](crate::MAX_RECORDS).
     #[error("a Table or List takes at most {} records, not {}", crate::MAX_RECORDS, .0)]
@@ -233,7 +233,7 @@ pub enum TurnError {
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
 pub enum InputError {
     /// Nodes of this kind do not have such input.
-    #[error("a {} does not have the input {event:?}", kind.name())]
+    #[error("{} does not have the input {event:?}", kind.with_article())]
     WrongKind {
         /// The input.
         event: InputEvent,

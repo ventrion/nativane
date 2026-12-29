@@ -230,6 +230,9 @@ fn an_action_that_no_user_could_do_is_refused_and_leaves_the_dialog_open() {
     failed(WidgetKind::OpenDialog, texts(&[]));
     failed(WidgetKind::OpenDialog, "".into());
     failed(WidgetKind::OpenDialog, Value::Bool(true));
+    failed(WidgetKind::OpenDialog, "/a\0b".into());
+    failed(WidgetKind::OpenDialog, texts(&["/a\0b"]));
+    failed(WidgetKind::SaveDialog, "/a\0b".into());
     failed(WidgetKind::SaveDialog, texts(&["/a"]));
     failed(WidgetKind::SaveDialog, "".into());
     let resize = Action::Resize {

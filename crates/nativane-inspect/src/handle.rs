@@ -548,7 +548,8 @@ impl Pending {
                             format!("{target}: no rows can be read now"),
                         ),
                         false => {
-                            let message = format!("{target}: a {} has no rows", node.kind);
+                            let kind = kind.with_article();
+                            let message = format!("{target}: {kind} has no rows");
                             refused(Refusal::Unsupported, message)
                         }
                     });
@@ -648,9 +649,9 @@ fn act(app: &Application, params: ActionParams) -> Result<(NodeId, Action), Erro
         };
         if let Some(wanted) = wanted.filter(|wanted| *wanted != sent) {
             let message = format!(
-                "{}: \"value\" for a {} must be {wanted}, not {sent}",
+                "{}: \"value\" for {} must be {wanted}, not {sent}",
                 params.target,
-                kind.name()
+                kind.with_article()
             );
             return Err(Error::new(codes::INVALID_PARAMS, message));
         }
@@ -670,9 +671,9 @@ fn answer(
         (entry.node, entry.kind)
     };
     if kind != WidgetKind::Message {
-        let kind = kind.name();
+        let kind = kind.with_article();
         let message =
-            format!("{target}: \"click\" takes a \"value\" only for a Message, not for a {kind}");
+            format!("{target}: \"click\" takes a \"value\" only for a Message, not for {kind}");
         return Err(Error::new(codes::INVALID_PARAMS, message));
     }
     let there = app.answers(node).unwrap_or_default();
@@ -725,9 +726,9 @@ fn perform(
             }
             _ if reason == Refusal::Unsupported && matches!(action, Action::ScrollToKey(_)) => {
                 format!(
-                    "{}: a {} has no records to scroll to",
+                    "{}: {} has no records to scroll to",
                     target,
-                    kind.name()
+                    kind.with_article()
                 )
             }
             _ => match error {
@@ -771,8 +772,8 @@ fn no_resize(app: &Application, kind: WidgetKind) -> String {
         return message.into();
     }
     format!(
-        "only a Window or Dialog can be resized, not a {}",
-        kind.name()
+        "only a Window or Dialog can be resized, not {}",
+        kind.with_article()
     )
 }
 

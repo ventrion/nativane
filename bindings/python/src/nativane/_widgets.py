@@ -5858,9 +5858,9 @@ class Ui(UiBase):
         return Message(self, create(self, "message", library.nva_message_new))
 
     def open_dialog(self) -> OpenDialog:
-        """Makes a ``OpenDialog``. The platform's dialog in which the user chooses files
-        or folders that there are, over a window that cannot be operated meanwhile. The
-        first answer destroys it, after its handler.
+        """Makes an ``OpenDialog``. The platform's dialog in which the user chooses
+        files or folders that there are, over a window that cannot be operated
+        meanwhile. The first answer destroys it, after its handler.
 
         It is not shown until its method ``open``. One that never is stays, with its
         handlers, until it is destroyed or the application ends.

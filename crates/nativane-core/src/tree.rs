@@ -754,6 +754,16 @@ impl Tree {
 }
 
 impl WidgetKind {
+    /// The name with its article, for a message: "a Window", "an OpenDialog".
+    pub fn with_article(self) -> String {
+        let name = self.name();
+        let article = match name.starts_with(['A', 'E', 'I', 'O', 'U']) {
+            true => "an",
+            false => "a",
+        };
+        format!("{article} {name}")
+    }
+
     /// Whether it is a window with content of the application: a Window or a Dialog.
     /// It has a title, a size that the application asks for, and closes, and others are
     /// opened over it.

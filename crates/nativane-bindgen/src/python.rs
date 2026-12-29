@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 
 use crate::c_abi::{self, Body, CType, Function};
-use crate::rust::snake;
+use crate::rust::{article, snake};
 use crate::rust_binding::NOT_USED;
 use crate::{Children, Default, Enum, Kind, KindEvent, Property, Spec, Type};
 
@@ -476,7 +476,10 @@ fn ui(out: &mut String, spec: &Spec) {
         docstring(
             out,
             8,
-            &[&format!("Makes a ``{name}``. {}", rst(&kind.doc)), shown],
+            &[
+                &format!("Makes {} ``{name}``. {}", article(name), rst(&kind.doc)),
+                shown,
+            ],
         );
         let _ = writeln!(
             out,

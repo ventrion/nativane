@@ -863,7 +863,7 @@ nva_status nva_message_on_cancel(nva_node node, nva_event_fn handler,
    are, over a window that cannot be operated meanwhile. The first answer
    destroys it, after its handler. */
 
-/* Makes a OpenDialog. Returns 0 if it fails. */
+/* Makes an OpenDialog. Returns 0 if it fails. */
 nva_node nva_open_dialog_new(nva_app app);
 
 /* Application-chosen name of the node for tests and agents; empty means none.
