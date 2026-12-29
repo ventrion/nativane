@@ -78,7 +78,7 @@ On Linux, pkg-config finds an installed library as `nativane`, and `nativane-gtk
 
 On Windows, a program has the library next to it or in a directory of `PATH`. Text is UTF-8 there too: the target `nativane::nativane` compiles with `/utf-8`. `add_executable(notes WIN32 main.cpp)` with `target_link_options(notes PRIVATE /ENTRY:mainCRTStartup)` makes a program without a console, where printed errors are lost.
 
-On macOS, CMake gives the program an rpath to the library, so it runs from `build`. For others, put `libnativane_ffi.dylib` next to the program, set `INSTALL_RPATH` to `@executable_path` for the target and use `cmake --install`. `run` has to be called on the first thread of the process, as from `main`; on another it is an error. Command and Q asks every window to close, as the user does with its button. A program that is no application bundle has a place in the Dock and a menu bar too, with the name of its file; `NATIVANE_BACKGROUND=1` keeps its windows behind those of others, for tests.
+On macOS, CMake gives the program an rpath to the library, so it runs from `build`. For others, put `libnativane_ffi.dylib` next to the program, set `INSTALL_RPATH` to `@executable_path` for the target and use `cmake --install`. `run` has to be called on the first thread of the process, as from `main`; on another it is an error. Command and Q asks every window to close, as the user does with its button. A program that is no application bundle has a place in the Dock and a menu bar too, with the name of its file; `NATIVANE_BACKGROUND=1` keeps its windows behind those of others and gives the application a clipboard of its own, so that it neither reads nor changes that of the user, for tests.
 
 ## A whole application
 

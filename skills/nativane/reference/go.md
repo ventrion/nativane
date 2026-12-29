@@ -48,7 +48,7 @@ go run .
 
 For a program that you give to others, build the library with `cargo build --release -p nativane-ffi` and put it next to the program, with `-Wl,-rpath,\$ORIGIN` in `CGO_LDFLAGS`, on macOS with `-Wl,-rpath,@executable_path`; Windows needs neither. `-ldflags -H=windowsgui` makes a program for Windows without a console, where printed errors are lost.
 
-On macOS, call `Run` from `main`: only the first thread of the process may have windows, which importing the package keeps for the goroutine of `main`. On another goroutine `Run` returns an error, also in a test, which hands the call to `TestMain`. Command and Q asks every window to close, as the user does with its button. `NATIVANE_BACKGROUND=1` keeps the windows behind those of others, for tests.
+On macOS, call `Run` from `main`: only the first thread of the process may have windows, which importing the package keeps for the goroutine of `main`. On another goroutine `Run` returns an error, also in a test, which hands the call to `TestMain`. Command and Q asks every window to close, as the user does with its button. `NATIVANE_BACKGROUND=1` keeps the windows behind those of others and gives the application a clipboard of its own, so that it neither reads nor changes that of the user, for tests.
 
 ## A whole application
 

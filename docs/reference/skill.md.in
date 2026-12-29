@@ -61,7 +61,7 @@ The command `nativane` looks at a running application and operates it as a user 
 
 {{snippet scripts/reference-setup.sh command}}
 
-Start the application with the variable `NATIVANE_INSPECT=1`, as your reference shows (in Rust, with the feature `inspect`), in the background or in another terminal. It needs a display; on a machine without one, run it under `xvfb-run`. On macOS, `NATIVANE_BACKGROUND=1` keeps its windows behind those of the user. Then ask for the tree and the issues. This is a first try at a list of tasks:
+Start the application with the variable `NATIVANE_INSPECT=1`, as your reference shows (in Rust, with the feature `inspect`), in the background or in another terminal. It needs a display; on a machine without one, run it under `xvfb-run`. On macOS, `NATIVANE_BACKGROUND=1` keeps its windows behind those of the user and gives it a clipboard of its own. Then ask for the tree and the issues. This is a first try at a list of tasks:
 
 {{file docs/reference/session/find.txt}}
 
