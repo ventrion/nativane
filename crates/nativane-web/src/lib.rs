@@ -112,6 +112,7 @@ mod schedule;
 mod scroll;
 mod style;
 mod table;
+mod tabs;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;

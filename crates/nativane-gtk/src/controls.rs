@@ -21,6 +21,7 @@ use crate::select::Select;
 use crate::separator::Separator;
 use crate::slider::Slider;
 use crate::table::{Column, Heard, Table};
+use crate::tabs::Tabs;
 use crate::toggle::Toggle;
 
 /// The natural width of a Slider and of a ProgressBar, in logical pixels, as
@@ -154,12 +155,11 @@ pub(crate) fn create(
             (window.upcast(), Some(content))
         }
         WidgetKind::List => (list::create(shared.clone(), node).upcast(), None),
-        // Not built yet: the place stays empty.
-        WidgetKind::Tabs | WidgetKind::Tab => {
+        WidgetKind::Tabs => (Tabs::new(report(Signal::Change)).upcast(), None),
+        WidgetKind::Tab => {
             let widget = container(false);
-            widget.set_opacity(0.0);
-            widget.set_can_focus(false);
-            widget.set_can_target(false);
+            // What sticks out of a page is cut off.
+            widget.set_overflow(gtk4::Overflow::Hidden);
             (widget.clone().upcast(), Some(widget))
         }
         WidgetKind::Column | WidgetKind::Row | WidgetKind::Grid => {
@@ -612,6 +612,10 @@ pub(crate) fn describe(widget: &gtk4::Widget, label: &str, description: &str, te
         describe_one(table.view().upcast_ref(), label, description);
         return;
     }
+    if let Some(tabs) = widget.downcast_ref::<Tabs>() {
+        tabs.describe(label, description);
+        return;
+    }
     if let Some(rows) = list::rows_of(widget) {
         describe_one(rows.upcast_ref(), label, description);
         return;
@@ -732,6 +736,13 @@ pub(crate) fn measure(widget: &gtk4::Widget, request: MeasureRequest) -> Size {
         return Size {
             width: if is_least { 0 } else { width }.into(),
             height: height.into(),
+        };
+    }
+    if let Some(tabs) = widget.downcast_ref::<Tabs>() {
+        // Only the row of tabs, the core knows the pages.
+        return Size {
+            width: tabs.row_width().into(),
+            height: 0.0,
         };
     }
     let is_bar = widget.is::<Slider>() || widget.is::<Progress>();

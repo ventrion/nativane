@@ -34,6 +34,7 @@ use crate::radio::RadioGroup;
 use crate::select::{self, Select};
 use crate::slider::Slider;
 use crate::table::{self, Column, Table};
+use crate::tabs::{self, Tabs};
 use crate::toggle::Toggle;
 
 /// The name in [`BackendInfo`].
@@ -102,6 +103,8 @@ pub(crate) struct Node {
     known: Option<Value>,
     /// The same for the selected rows of a Table.
     known_rows: Arc<[Range<usize>]>,
+    /// The same for the page of Tabs.
+    known_page: Option<NodeId>,
     /// For a Window, the size of the content area last given to the core.
     reported: Option<(i32, i32)>,
     /// For a Window, whether GTK has drawn it.
@@ -739,12 +742,21 @@ impl Shared {
     }
 
     fn push(&self, node: NodeId, signal: Signal) {
+        let page = self.page_of(node);
         let event = {
             let mut nodes = self.nodes.borrow_mut();
             let Some(entry) = nodes.get_mut(&node) else {
                 return;
             };
             match signal {
+                Signal::Change if entry.kind == WidgetKind::Tabs => {
+                    let page = page.filter(|page| entry.known_page != Some(*page));
+                    let Some(page) = page else {
+                        return;
+                    };
+                    entry.known_page = Some(page);
+                    InputEvent::ShowPage { node, page }
+                }
                 Signal::Change if entry.kind == WidgetKind::Table => {
                     let table = entry.widget.downcast_ref::<Table>();
                     let rows = table.map(Table::selected).unwrap_or_default();
@@ -1089,6 +1101,10 @@ impl Shared {
                 if let Some((table, column)) = self.in_table(parent, child) {
                     table.insert(index, &column);
                 }
+                if let (Some(tabs), Some(page)) = (self.tabs(parent), self.widget(child)) {
+                    tabs.insert(&page, index);
+                    self.dress_tab(child);
+                }
                 if let (Some(rows), Some(widget)) = (self.rows_of(parent), self.widget(child)) {
                     controls::lie_across(&widget, WidgetKind::List);
                     rows.insert(&widget, after.as_ref());
@@ -1151,8 +1167,14 @@ impl Shared {
                     list.show(rows);
                 }
             }
-            // Its pages are not shown yet.
-            Op::ShowPage { .. } => {}
+            Op::ShowPage { node, page } => {
+                if let Some(entry) = self.nodes.borrow_mut().get_mut(&node) {
+                    entry.known_page = page;
+                }
+                if let Some(tabs) = self.tabs(node) {
+                    tabs.show(page.and_then(|page| self.widget(page)));
+                }
+            }
             Op::SetClickable { node, is_clickable } => {
                 if let Some(column) = self.widget(node).and_downcast::<Column>() {
                     column.set_clickable(is_clickable);
@@ -1165,6 +1187,42 @@ impl Shared {
     fn in_table(&self, parent: NodeId, child: NodeId) -> Option<(Table, Column)> {
         let table = self.widget(parent).and_downcast::<Table>();
         table.zip(self.widget(child).and_downcast::<Column>())
+    }
+
+    /// The control of a node, if it is Tabs.
+    fn tabs(&self, node: NodeId) -> Option<Tabs> {
+        self.widget(node).and_downcast::<Tabs>()
+    }
+
+    /// The control that a Tab is in.
+    fn tabs_around(&self, tab: NodeId) -> Option<Tabs> {
+        let parent = self.nodes.borrow().get(&tab)?.parent;
+        self.tabs(parent?)
+    }
+
+    /// The Tab whose page is shown by Tabs.
+    fn page_of(&self, node: NodeId) -> Option<NodeId> {
+        let page = self.tabs(node)?.page()?;
+        let nodes = self.nodes.borrow();
+        let mut tabs = nodes.get(&node)?.children.iter().copied();
+        tabs.find(|tab| nodes.get(tab).is_some_and(|tab| tab.widget == page))
+    }
+
+    /// Writes what the tab of a Tab shows and says.
+    fn dress_tab(&self, tab: NodeId) {
+        let dress = {
+            let nodes = self.nodes.borrow();
+            nodes.get(&tab).map(|entry| {
+                let text = entry.text.clone().unwrap_or_default();
+                let names = (entry.label.clone(), entry.description.clone());
+                (entry.widget.clone(), text, names)
+            })
+        };
+        if let (Some(tabs), Some((page, text, (label, description)))) =
+            (self.tabs_around(tab), dress)
+        {
+            tabs.dress(&page, &text, &label, &description);
+        }
     }
 
     /// What holds the rows of a node, if it is a List.
@@ -1229,6 +1287,7 @@ impl Shared {
             description: String::new(),
             text: None,
             known_rows: Arc::default(),
+            known_page: None,
             reported: None,
             drawing: kind.has_own_window().then(Drawing::default),
         };
@@ -1266,6 +1325,18 @@ impl Shared {
             (entry.widget.clone(), entry.kind)
         };
         if self.set_entry(node, property, value) {
+            return;
+        }
+        if kind == WidgetKind::Tab {
+            // Its text and its names are those of its tab.
+            if matches!(property, PropertyId::Visible | PropertyId::Enabled) {
+                let write = || self.write(node, &widget, property, value);
+                match self.tabs_around(node) {
+                    Some(tabs) => tabs.change(write),
+                    None => write(),
+                }
+            }
+            self.dress_tab(node);
             return;
         }
         // Shown by `follow_dialogs`.
@@ -1363,6 +1434,9 @@ impl Shared {
         };
         if let Some((table, column)) = self.in_table(parent, child) {
             table.remove(&column);
+        }
+        if let Some(tabs) = self.tabs(parent) {
+            tabs.remove(&widget);
         }
         list::take_out(&widget);
         match self.rows_of(parent) {
@@ -1522,7 +1596,9 @@ impl Shared {
                 entry.host.clone(),
                 parent.and_then(|parent| match &parent.host {
                     Some(host) => Some(host.clone().upcast()),
-                    None if parent.kind == WidgetKind::Table => Some(parent.widget.clone()),
+                    None if matches!(parent.kind, WidgetKind::Table | WidgetKind::Tabs) => {
+                        Some(parent.widget.clone())
+                    }
                     None => list::rows_of(&parent.widget).map(|rows| rows.upcast()),
                 }),
                 entry.padding,
@@ -1536,15 +1612,18 @@ impl Shared {
         let content = self.content_area(self.top(node)?)?;
         // Not what is still to be taken out of a NativeHost.
         let rows = list::rows_of(&widget);
+        let tabs = widget.downcast_ref::<Tabs>();
         let focusable = match (widget.downcast_ref::<Host>(), &rows) {
             (Some(host), _) => host.shown(),
+            _ if tabs.is_some() => tabs.map(|tabs| tabs.notebook().clone().upcast()),
             (None, Some(rows)) => Some(rows.clone().upcast()),
             (None, None) => Some(widget.clone()),
         };
-        // What is in a row has the focus itself, and so has what is in a container. A
+        // What is in a row or a page has the focus itself, and so has what is in a container. A
         // ScrollView takes it only if nothing in it does.
         let is_in = |focus: &gtk4::Widget, widget: &gtk4::Widget| {
-            focus == widget || (rows.is_none() && host.is_none() && focus.is_ancestor(widget))
+            let holds_nodes = rows.is_some() || host.is_some() || tabs.is_some();
+            focus == widget || (!holds_nodes && focus.is_ancestor(widget))
         };
         let takes_it = host.is_none() || kind == WidgetKind::ScrollView;
         // The keyboard does not reach what is behind a Dialog, though its
@@ -1615,10 +1694,10 @@ impl Shared {
                 }
             }
             Some(_) => self.extent(&children, &widget, padding),
-            // Scrolls its content.
+            // Scrolls its content, or has pages that cut theirs off.
             None if matches!(
                 kind,
-                WidgetKind::TextInput | WidgetKind::Table | WidgetKind::List
+                WidgetKind::TextInput | WidgetKind::Table | WidgetKind::List | WidgetKind::Tabs
             ) =>
             {
                 Size {
@@ -1772,6 +1851,16 @@ impl Shared {
             WidgetKind::NativeHost | WidgetKind::RadioGroup => {
                 self.widget(node).and_then(|outer| bounds(&focus, &outer))
             }
+            // Its tabs have it, and the page may be larger than the view.
+            WidgetKind::Tabs => self.tabs(node).and_then(|tabs| {
+                let row = tabs.row_bounds()?;
+                Some(Rect {
+                    x: row.x().into(),
+                    y: row.y().into(),
+                    width: row.width().into(),
+                    height: row.height().into(),
+                })
+            }),
             // Has it itself if nothing in it takes it.
             WidgetKind::ScrollView => return,
             // In its menu bar.
@@ -1804,7 +1893,22 @@ impl Shared {
         let table = widget.downcast_ref::<Table>();
         let column = widget.downcast_ref::<Column>();
         let rows = list::rows_of(&widget);
+        let tabs = widget.downcast_ref::<Tabs>();
         match action {
+            // The core has refused one that is not there or is disabled.
+            &Action::ShowPage(page) if tabs.is_some() => {
+                if let Some((tabs, page)) = tabs.zip(self.widget(page)) {
+                    tabs.choose(&page);
+                }
+            }
+            Action::Focus if tabs.is_some() => {
+                if !tabs.is_some_and(Tabs::has_pages) {
+                    return Err(ActionError::Failed("the Tabs have no page".into()));
+                }
+                if !tabs.is_some_and(|tabs| tabs.notebook().grab_focus()) {
+                    return Err(ActionError::Failed("GTK did not give it the focus".into()));
+                }
+            }
             Action::Click if self.kind(node) == Some(WidgetKind::MenuItem) => {
                 self.choose(node)?;
             }
@@ -2097,8 +2201,14 @@ impl Backend for GtkBackend {
                 // can no longer reach it.
                 let is_in_it =
                     focus.root().and_downcast::<gtk4::Window>().as_ref() == Some(&window);
-                if is_in_it && focus.is_mapped() && focus.is_sensitive() {
+                if !is_in_it || !focus.is_sensitive() {
+                    continue;
+                }
+                if focus.is_mapped() {
                     gtk4::prelude::GtkWindowExt::set_focus(&window, Some(&focus));
+                } else if let Some(tabs) = tabs::hiding(&focus) {
+                    // On a page that has moved, and is no longer the one that is shown.
+                    tabs.notebook().grab_focus();
                 }
             }
         });
@@ -2120,6 +2230,9 @@ impl Backend for GtkBackend {
     }
 
     fn insets(&self, node: NodeId) -> Insets {
+        if let Some(tabs) = self.0.tabs(node) {
+            return self.0.busy(|| tabs.insets());
+        }
         let view = self.0.busy(|| self.0.view(node));
         view.map_or_else(Insets::default, |(_, insets)| insets)
     }
