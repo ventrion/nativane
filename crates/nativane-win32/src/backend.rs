@@ -14,6 +14,7 @@ use std::io::Write as _;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::thread::JoinHandle;
 
 use nativane_core::{
     Action, ActionError, Answer, Application, Backend, BackendError, BackendInfo, Capability,
@@ -30,6 +31,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::controls::{self, Control, FontSet, Look, Range};
 use crate::dialog::Opened;
 use crate::event_loop::{FLUSH, Requests};
+use crate::files::FileDialog;
 use crate::host::Content;
 use crate::list::{Item, List, Part, is_row};
 use crate::menu::{ItemIds, MenuEntry};
@@ -37,7 +39,8 @@ use crate::message::Question;
 use crate::scale::{MAX_SIZE, Scale};
 use crate::scroll::{Port, Scroll};
 use crate::sys::{
-    self, Area, Class, Colors, Composition, FontKey, Move, Names, Popup, Sort, Styles, Theme,
+    self, Area, Class, Colors, Composition, FontKey, Move, Names, OpenFiles, Popup, Sort, Styles,
+    Theme,
 };
 use crate::table::{Column, Table};
 use crate::window::Window;
@@ -120,13 +123,22 @@ pub(crate) struct Node {
     pub window: Option<Window>,
     /// Of a Message.
     pub question: Option<Question>,
+    /// Of an OpenDialog or a SaveDialog.
+    pub files: Option<FileDialog>,
 }
 
 impl Node {
-    /// Whether the application would have a Window, Dialog or Message on the screen. The
-    /// core has no frame for the last.
+    /// Whether the application would have what is a window of its own on the screen. The
+    /// core has no frame for what is only answered.
     pub fn is_wanted(&self) -> bool {
-        self.visible && (self.has_frame || self.question.is_some())
+        self.visible && (self.has_frame || self.kind.is_answered())
+    }
+
+    /// Whether a Dialog, or what is opened like one, is on the screen.
+    pub fn is_up(&self) -> bool {
+        let files = self.files.as_ref();
+        self.window.as_ref().is_some_and(|window| window.is_up)
+            || files.is_some_and(|files| files.shown.is_some())
     }
 
     pub fn is_enabled(&self) -> bool {
@@ -154,6 +166,8 @@ pub(crate) struct Shared {
     pub nodes: RefCell<HashMap<NodeId, Node>>,
     /// The Dialogs that are open, in this order.
     pub opened: RefCell<Vec<Opened>>,
+    /// The threads of dialogs for files that are closing.
+    pub leaving: RefCell<Vec<JoinHandle<()>>>,
     /// The nodes of the controls and windows, by the number of the handle.
     handles: RefCell<HashMap<isize, NodeId>>,
     /// The windows in the Lists that are no control of a node, in the same way.
@@ -288,6 +302,7 @@ impl Win32Backend {
             hub,
             nodes: RefCell::default(),
             opened: RefCell::default(),
+            leaving: RefCell::default(),
             handles: RefCell::default(),
             parts: RefCell::default(),
             kept_rows: RefCell::default(),
@@ -328,6 +343,7 @@ impl Drop for Win32Backend {
         // First, so that nobody finds what is taken apart. Without the variable,
         // the thread is ending.
         let _ = BACKENDS.try_with(|all| all.borrow_mut().remove(&shared.id));
+        shared.end_files();
         shared.release_all();
         // The controls go with the window that they are in.
         for node in shared.nodes.take().into_values() {
@@ -436,6 +452,8 @@ struct Batch {
     /// Windows that are shown or hidden.
     toggled: Vec<NodeId>,
     destroyed: Vec<HWND>,
+    /// The dialogs of Windows for files whose nodes are destroyed.
+    files: Vec<OpenFiles>,
     /// Menus, and Windows with Menus, that have other entries than they show.
     menus: HashSet<NodeId>,
     /// Those of Menus that are destroyed. They go once nothing shows them.
@@ -1063,8 +1081,6 @@ impl Shared {
                 batch.inserted.push(child);
                 batch.changed.insert(child);
             }
-            // Not built yet: without `file_dialogs`, the core cancels it in this turn.
-            Op::Open { node, .. } if self.is_file_dialog(node) => {}
             Op::Open { node, owner } => {
                 batch.opened.push((node, owner));
                 batch.asked.insert(node);
@@ -1084,6 +1100,9 @@ impl Shared {
                 let entry = self.nodes.borrow_mut().remove(&node);
                 if let Some(entry) = entry {
                     self.forget_names(&entry);
+                    batch
+                        .files
+                        .extend(entry.files.and_then(|files| files.shown));
                     // All that is in it goes with it, at once.
                     batch.destroyed.extend(entry.item.map(|item| item.handle));
                     batch.popups.extend(self.forget_entry(entry.entry));
@@ -1132,13 +1151,6 @@ impl Shared {
             }
         }
         Ok(())
-    }
-
-    fn is_file_dialog(&self, node: NodeId) -> bool {
-        let nodes = self.nodes.borrow();
-        nodes
-            .get(&node)
-            .is_some_and(|entry| entry.kind.is_file_dialog())
     }
 
     fn create(&self, node: NodeId, kind: WidgetKind) -> Result<(), BackendError> {
@@ -1192,6 +1204,7 @@ impl Shared {
             control: None,
             window,
             question: question.transpose()?,
+            files: kind.is_file_dialog().then(|| FileDialog::new(kind)),
         };
         self.nodes.borrow_mut().insert(node, entry);
         Ok(())
@@ -1213,6 +1226,11 @@ impl Shared {
                     // Its name: see `name_message`.
                     batch.asked.insert(node);
                 }
+            }
+            if let Some(files) = &mut entry.files
+                && files.set(property, value)
+            {
+                return;
             }
             match (property, value) {
                 (PropertyId::Visible, _) => entry.visible = is_on,
@@ -1335,7 +1353,7 @@ impl Shared {
             self.write_menu(parent);
         }
         drop(batch.popups);
-        self.hide_dialogs(&batch.destroyed);
+        self.hide_dialogs(&batch.destroyed, batch.files);
         self.keep_row_windows(&mut batch.destroyed);
         for handle in batch.destroyed {
             sys::destroy(handle);
@@ -1791,6 +1809,7 @@ impl Shared {
             for host in self.resized.take() {
                 self.sink.invalidate_measurement(host);
             }
+            self.take_answers();
         }
     }
 
@@ -2208,6 +2227,7 @@ impl Backend for Win32Backend {
                 Capability::Screenshot,
                 Capability::NativeHost,
                 Capability::Menus,
+                Capability::FileDialogs,
             ],
             layout: LayoutMode::Core,
         }

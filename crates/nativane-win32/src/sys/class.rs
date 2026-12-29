@@ -701,6 +701,9 @@ const ITEM_CLASS: PCWSTR = w!("Nativane.ListRow");
 const RING_CLASS: PCWSTR = w!("Nativane.ListFocus");
 pub(super) const RELAY_CLASS: PCWSTR = w!("Nativane.Relay");
 
+/// A window that no user sees, for messages from other threads, see [`super::files`].
+pub(super) const FILES_CLASS: PCWSTR = w!("Nativane.Files");
+
 /// Registers the classes of the windows, once per process.
 pub(super) fn register() -> Result<()> {
     static RESULT: OnceLock<Result<()>> = OnceLock::new();
@@ -733,6 +736,11 @@ pub(super) fn register() -> Result<()> {
             }
             class.lpfnWndProc = Some(super::host::relay_procedure);
             class.lpszClassName = RELAY_CLASS;
+            if wm::RegisterClassExW(&class) == 0 {
+                return Err(Error::from_thread());
+            }
+            class.lpfnWndProc = Some(super::files::procedure);
+            class.lpszClassName = FILES_CLASS;
             if wm::RegisterClassExW(&class) == 0 {
                 return Err(Error::from_thread());
             }
@@ -775,6 +783,29 @@ pub(crate) fn create_window(class: Class) -> Result<HWND> {
     // SAFETY: the message has no pointers.
     unsafe { wm::SendMessageW(window, wm::WM_CHANGEUISTATE, Some(WPARAM(cues)), None) };
     Ok(window)
+}
+
+/// Makes a window of a class that only gets messages.
+pub(super) fn create_message_window(class: PCWSTR) -> Result<HWND> {
+    register()?;
+    let parent = Some(wm::HWND_MESSAGE);
+    // SAFETY: the class is registered, and its name and the title are static.
+    unsafe {
+        wm::CreateWindowExW(
+            Default::default(),
+            class,
+            w!(""),
+            Default::default(),
+            0,
+            0,
+            0,
+            0,
+            parent,
+            None,
+            Some(module()),
+            None,
+        )
+    }
 }
 
 /// What a control is for Windows.
