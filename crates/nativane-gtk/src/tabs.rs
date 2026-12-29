@@ -66,6 +66,9 @@ mod imp {
 
         fn focus(&self, direction: gtk4::DirectionType) -> bool {
             use gtk4::DirectionType::{Left, Right};
+            if !self.obj().has_pages() {
+                return false;
+            }
             let is_on_tabs = self.notebook.is_focus();
             match direction {
                 Left | Right if is_on_tabs => {
@@ -243,8 +246,13 @@ impl Tabs {
         if self.page() != page {
             self.leave_page();
         }
+        let is_empty = page.is_none();
         self.imp().page.replace(page);
         self.change(|| {});
+        if is_empty && self.notebook().is_focus() {
+            let window = self.root().and_downcast::<gtk4::Window>();
+            window.inspect(|w| gtk4::prelude::GtkWindowExt::set_focus(w, None::<&gtk4::Widget>));
+        }
     }
 
     /// The focus of the page that goes is that of the tabs. Before GTK hands it on.

@@ -16,6 +16,7 @@ use nativane_core::{NodeId, Op, WidgetKind};
 use crate::backend::{Shared, find};
 use crate::menu::GROUP;
 use crate::table::Table;
+use crate::tabs;
 
 /// Names the controllers of a node that has one.
 const NAME: &str = "nativane-context-menu";
@@ -358,6 +359,17 @@ impl Shared {
     pub fn keep_given_focus(&self) {
         if let Some(open) = self.menus.open.borrow().as_ref() {
             open.had_focus.set(false);
+        }
+    }
+
+    /// The focus that comes back when the menu closes may be on a page that has gone
+    /// meanwhile: then it is that of its Tabs, as without a menu.
+    pub fn follow_page(&self) {
+        if let Some(open) = self.menus.open.borrow().as_ref()
+            && let Some(before) = open.before.upgrade()
+            && let Some(tabs) = tabs::hiding(&before)
+        {
+            open.before.set(Some(tabs.notebook().upcast_ref()));
         }
     }
 

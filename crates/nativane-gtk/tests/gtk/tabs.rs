@@ -423,6 +423,52 @@ fn the_focus_of_a_page_goes_to_the_tabs_only_when_another_one_is_shown() {
 }
 
 #[test]
+fn the_tabs_keep_their_focus_whichever_page_is_shown_as_long_as_there_is_one() {
+    gtk_test(|| {
+        let scene = scene(&["One", "Two", "Three"]);
+        let ui = &scene.ui;
+        let user = scene.user();
+        let [first, second, third] = [0, 1, 2].map(|page: usize| scene.pages[page].0);
+        scene.focus(scene.tabs);
+        ui.set(scene.tabs, PropertyId::Value, "Two");
+        ui.settle();
+        assert!(scene.is_focused(scene.tabs));
+        // The keys go on from the page that is shown.
+        user.press(RIGHT);
+        scene.assert_chosen(2, "Three");
+        user.press(LEFT);
+        scene.assert_chosen(1, "Two");
+        user.press(TAB);
+        scene.wait_focused("what is on the page", scene.pages[1].1);
+        scene.focus(scene.tabs);
+        ui.app.destroy(second).unwrap();
+        ui.settle();
+        assert!(scene.is_focused(scene.tabs), "the page is gone");
+        ui.app.insert(scene.tabs, first, 1).unwrap();
+        ui.settle();
+        assert!(scene.is_focused(scene.tabs), "the page has moved");
+        ui.set(third, PropertyId::Visible, false);
+        ui.settle();
+        assert!(scene.is_focused(scene.tabs), "the page is hidden");
+        // Without a page they take none, neither from the application nor from the user.
+        ui.set(first, PropertyId::Visible, false);
+        ui.settle();
+        let window = ui.gtk_window(scene.window);
+        assert_eq!(gtk4::prelude::GtkWindowExt::focus(&window), None);
+        scene.focus(scene.above);
+        user.press(TAB);
+        scene.wait_focused("the button below", scene.below);
+        user.shift_press(TAB);
+        scene.wait_focused("the button above", scene.above);
+        ui.set(first, PropertyId::Visible, true);
+        ui.settle();
+        user.press(TAB);
+        scene.wait_focused("the tabs", scene.tabs);
+        assert_eq!(ui.take_events(), []);
+    });
+}
+
+#[test]
 fn what_the_user_has_typed_stays_on_its_page() {
     gtk_test(|| {
         let scene = scene(&["One", "Two"]);

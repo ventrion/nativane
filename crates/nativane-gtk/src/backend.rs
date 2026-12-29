@@ -1188,6 +1188,7 @@ impl Shared {
                 }
                 if let Some(tabs) = self.tabs(node) {
                     tabs.show(page.and_then(|page| self.widget(page)));
+                    self.follow_page();
                 }
             }
             Op::SetContextMenu { node, menu } => {
@@ -1937,6 +1938,7 @@ impl Shared {
             &Action::ShowPage(page) if tabs.is_some() => {
                 if let Some((tabs, page)) = tabs.zip(self.widget(page)) {
                     tabs.choose(&page);
+                    self.follow_page();
                 }
             }
             Action::Focus if tabs.is_some() => {
