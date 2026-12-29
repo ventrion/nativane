@@ -107,9 +107,13 @@ fn offer_selection(view: &gtk4::TextView) {
         view.buffer()
             .remove_selection_clipboard(&view.primary_clipboard());
     });
+    let ours = selection.clone();
     view.connect_unrealize(move |view| {
-        // GTK takes it away again, right after this.
         let primary = view.primary_clipboard();
+        if primary.content().as_ref() == Some(ours.upcast_ref()) {
+            let _ = primary.set_content(gdk::ContentProvider::NONE);
+        }
+        // GTK takes it away again, right after this.
         view.buffer().add_selection_clipboard(&primary);
     });
     let weak = view.downgrade();

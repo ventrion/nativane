@@ -356,5 +356,11 @@ fn what_is_selected_in_a_text_area_is_the_primary_clipboard() {
         wait_until("the selection", || primary.content().is_some());
         user.press(END);
         wait_until("no selection", || primary.content().is_none());
+
+        // Nor after the control has gone.
+        user.chord(&[CONTROL], u32::from('a'));
+        wait_until("the selection", || primary.content().is_some());
+        scene.ui.app.destroy(scene.control.unwrap()).unwrap();
+        wait_until("nothing", || primary.content().is_none());
     });
 }
