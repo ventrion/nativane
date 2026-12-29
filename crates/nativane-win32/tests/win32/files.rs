@@ -107,8 +107,15 @@ impl Scene {
 
     #[track_caller]
     fn wait_until_it_is_gone(&self) {
-        self.ui
-            .wait_for("the dialog is gone", || dialogs().is_empty());
+        let since = Instant::now();
+        let mut is_told = false;
+        self.ui.wait_for("the dialog is gone", || {
+            if since.elapsed() > Duration::from_secs(5) && !is_told {
+                is_told = true;
+                dialogs().into_iter().for_each(tell);
+            }
+            dialogs().is_empty()
+        });
     }
 
     /// The user is back in the text field.
@@ -130,6 +137,28 @@ impl Scene {
 fn front() -> HWND {
     // SAFETY: takes nothing.
     unsafe { wm::GetForegroundWindow() }
+}
+
+/// Whether there is a window that a thread with a dialog has, from its beginning on.
+fn is_a_thread_there() -> bool {
+    // SAFETY: takes names.
+    unsafe { wm::FindWindowW(w!("Nativane.Files"), None) }.is_ok()
+}
+
+/// Says all of a window that is on the screen and should not be.
+fn tell(window: HWND) {
+    // SAFETY: take a handle.
+    let (thread, owner) = unsafe {
+        let thread = wm::GetWindowThreadProcessId(window, None);
+        (thread, wm::GetWindow(window, wm::GW_OWNER))
+    };
+    let owner = owner.map(|owner| (owner, class_of(owner), is_enabled(owner)));
+    println!(
+        "left: {window:?} {:?} at {:?}, enabled {}, thread {thread}, over {owner:?}",
+        content(window),
+        crate::support::outer(window),
+        is_enabled(window)
+    );
 }
 
 fn is_enabled(window: HWND) -> bool {
@@ -367,14 +396,24 @@ fn a_dialog_goes_with_its_node_and_its_owner_at_any_moment() {
             drop(scene);
             assert!(since.elapsed() < Duration::from_millis(1900), "it hangs");
             assert_eq!(dialogs(), []);
-            // SAFETY: takes names.
-            let left = unsafe {
-                let class = w!("Nativane.Files");
-                wm::FindWindowExW(Some(wm::HWND_MESSAGE), None, class, None)
-            };
-            assert!(left.is_err(), "a thread is left");
+            assert!(!is_a_thread_there(), "a thread is left");
         }
     }
+}
+
+/// Windows would have the owner disabled again by a dialog that is still on its way.
+#[test]
+fn the_owner_is_enabled_once_the_dialog_is_taken_back() {
+    let scene = Scene::new();
+    let owner = scene.ui.handle(scene.window);
+    let node = scene.open(WidgetKind::SaveDialog, &[]);
+    scene.ui.wait_for("the thread", is_a_thread_there);
+    handled(scene.ui.app.destroy(node));
+    scene.ui.settle();
+    scene.ui.wait_for("the thread is gone", || {
+        assert!(is_enabled(owner));
+        !is_a_thread_there()
+    });
 }
 
 #[test]

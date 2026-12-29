@@ -701,7 +701,8 @@ const ITEM_CLASS: PCWSTR = w!("Nativane.ListRow");
 const RING_CLASS: PCWSTR = w!("Nativane.ListFocus");
 pub(super) const RELAY_CLASS: PCWSTR = w!("Nativane.Relay");
 
-/// A window that no user sees, for messages from other threads, see [`super::files`].
+/// A window that no user sees, between a dialog of another thread and its owner, see
+/// [`super::files`].
 pub(super) const FILES_CLASS: PCWSTR = w!("Nativane.Files");
 
 /// Registers the classes of the windows, once per process.
@@ -785,22 +786,23 @@ pub(crate) fn create_window(class: Class) -> Result<HWND> {
     Ok(window)
 }
 
-/// Makes a window of a class that only gets messages.
-pub(super) fn create_message_window(class: PCWSTR) -> Result<HWND> {
+/// Makes a window of a class over another one, which may be of another thread, in the middle
+/// of it. It is never shown.
+pub(super) fn create_window_over(class: PCWSTR, owner: HWND) -> Result<HWND> {
     register()?;
-    let parent = Some(wm::HWND_MESSAGE);
+    let (x, y) = super::place_over(owner, (0, 0));
     // SAFETY: the class is registered, and its name and the title are static.
     unsafe {
         wm::CreateWindowExW(
             Default::default(),
             class,
             w!(""),
-            Default::default(),
+            wm::WS_POPUP,
+            x,
+            y,
             0,
             0,
-            0,
-            0,
-            parent,
+            Some(owner),
             None,
             Some(module()),
             None,

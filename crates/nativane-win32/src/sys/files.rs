@@ -4,10 +4,14 @@
 //! its thread until then. On the thread of the interface it would keep the turns waiting,
 //! and a second dialog over another window would keep the answer of the first. So each has
 //! a thread of its own, and nothing but what is in [`Link`] passes between the two.
+//!
+//! A dialog disables its owner when it comes up and enables it when it goes. That is at any
+//! moment for the thread of the interface, which may have another idea by then. So between the
+//! two is a window that nobody sees, the [`Stopper`], which also takes the message to close.
 
 use std::cell::RefCell;
 use std::os::windows::io::AsRawHandle;
-use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -18,7 +22,6 @@ use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoCreateInstance,
     CoInitializeEx, CoTaskMemFree, CoUninitialize,
 };
-use windows::Win32::System::Ole::IOleWindow;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
@@ -31,7 +34,7 @@ use windows::Win32::UI::WindowsAndMessaging as wm;
 use windows::core::{BOOL, HRESULT, HSTRING, Interface, PCWSTR, Ref, Result};
 use windows_core::implement;
 
-use super::class::{FILES_CLASS, create_message_window};
+use super::class::{FILES_CLASS, create_window_over};
 use super::looks::be_aware_of_the_scale;
 
 /// Has a dialog closed, on its thread.
@@ -61,9 +64,8 @@ pub(crate) struct OpenFiles {
 /// What the thread of a dialog and that of the interface know of each other.
 #[derive(Default)]
 struct Link {
-    /// The thread of the dialog, and its window, once they are there.
+    /// The thread of the dialog, once it runs.
     thread: AtomicU32,
-    dialog: AtomicIsize,
     stop: Mutex<Stop>,
     answer: Mutex<Option<Files>>,
 }
@@ -72,7 +74,7 @@ struct Link {
 #[derive(Default)]
 struct Stop {
     is_asked: bool,
-    /// A window of the thread of the dialog that takes [`STOP`], as long as it can.
+    /// The window over which the dialog is, see [`Stopper`], as long as it is there.
     window: Option<isize>,
 }
 
@@ -112,8 +114,10 @@ impl OpenFiles {
 
     /// Its window, once it is there.
     pub fn window(&self) -> Option<HWND> {
-        let window = self.link.dialog.load(Ordering::SeqCst);
-        (window != 0).then(|| window_of(window))
+        let thread = self.link.thread.load(Ordering::SeqCst);
+        // Without a number, Windows would name those of the calling thread.
+        let dialog = (thread != 0).then(|| dialog_of(thread)).flatten();
+        dialog.filter(|dialog| super::is_visible(*dialog))
     }
 
     /// What the user has chosen, once.
@@ -135,14 +139,49 @@ impl OpenFiles {
     pub fn stop(self) -> Option<JoinHandle<()>> {
         let mut stop = lock(&self.link.stop);
         stop.is_asked = true;
-        if let Some(window) = stop.window {
-            // SAFETY: the window lives as long as its number is there.
-            let _ =
-                unsafe { wm::PostMessageW(Some(window_of(window)), STOP, WPARAM(0), LPARAM(0)) };
-        }
+        stop.send();
         drop(stop);
         self.thread
     }
+}
+
+impl Stop {
+    fn send(&self) {
+        if let Some(window) = self.window {
+            let window = Some(window_of(window));
+            // SAFETY: the window lives as long as its number is there.
+            let _ = unsafe { wm::PostMessageW(window, STOP, WPARAM(0), LPARAM(0)) };
+        }
+    }
+}
+
+/// The dialog for files of a thread, on the screen or not: what it asks is over it.
+fn dialog_of(thread: u32) -> Option<HWND> {
+    let dialogs = dialogs_of(thread);
+    // SAFETY: takes a handle, valid or not.
+    let owner = |dialog: &HWND| unsafe { wm::GetWindow(*dialog, wm::GW_OWNER) };
+    let is_lowest = |dialog: &&HWND| !owner(dialog).is_ok_and(|owner| dialogs.contains(&owner));
+    dialogs.iter().find(is_lowest).copied()
+}
+
+/// The windows of a thread that are dialogs: that for files, and what it asks.
+fn dialogs_of(thread: u32) -> Vec<HWND> {
+    unsafe extern "system" fn note(window: HWND, found: LPARAM) -> BOOL {
+        let mut class = [0_u16; 16];
+        // SAFETY: takes a handle, and a buffer at whose end it cuts the name off.
+        let length = unsafe { wm::GetClassNameW(window, &mut class) };
+        let name = &class[..usize::try_from(length).unwrap_or(0)];
+        // The class of all dialogs.
+        if String::from_utf16_lossy(name) == "#32770" {
+            // SAFETY: the list below, which is there until the call has returned.
+            unsafe { (*(found.0 as *mut Vec<HWND>)).push(window) };
+        }
+        true.into()
+    }
+    let mut found = Vec::new();
+    // SAFETY: the function gets the list that it expects, which nothing else uses meanwhile.
+    let _ = unsafe { wm::EnumThreadWindows(thread, Some(note), LPARAM(&raw mut found as isize)) };
+    found
 }
 
 /// Gives the answer when it goes.
@@ -191,14 +230,9 @@ pub(crate) fn wait_for(threads: Vec<JoinHandle<()>>, limit: Duration) {
 
 // ----------------------------------------------- the thread of the dialog -----
 
-/// The dialog of this thread, for [`procedure`].
-struct Current {
-    dialog: IFileDialog,
-    link: Arc<Link>,
-}
-
 thread_local! {
-    static CURRENT: RefCell<Option<Current>> = const { RefCell::new(None) };
+    /// The dialog of this thread, for [`procedure`].
+    static CURRENT: RefCell<Option<IFileDialog>> = const { RefCell::new(None) };
 }
 
 /// COM on this thread, for as long as this lives.
@@ -220,18 +254,15 @@ impl Drop for Apartment {
     }
 }
 
-/// The window that takes [`STOP`], and all that it needs, for as long as this lives.
+/// The window between a dialog and its owner, for as long as this lives: the dialog is over
+/// it, it is over the owner, and nobody sees it. It takes [`STOP`].
 struct Stopper<'a>(&'a Link, HWND);
 
 impl Stopper<'_> {
     /// `None` if the dialog is not wanted any more.
-    fn new<'a>(dialog: &IFileDialog, link: &'a Arc<Link>) -> Result<Option<Stopper<'a>>> {
-        let window = create_message_window(FILES_CLASS)?;
-        let current = Current {
-            dialog: dialog.clone(),
-            link: Arc::clone(link),
-        };
-        CURRENT.set(Some(current));
+    fn new<'a>(dialog: &IFileDialog, owner: HWND, link: &'a Link) -> Result<Option<Stopper<'a>>> {
+        let window = create_window_over(FILES_CLASS, owner)?;
+        CURRENT.set(Some(dialog.clone()));
         let stopper = Stopper(link, window);
         let mut stop = lock(&link.stop);
         stop.window = Some(window.0 as isize);
@@ -244,7 +275,6 @@ impl Stopper<'_> {
 impl Drop for Stopper<'_> {
     fn drop(&mut self) {
         lock(&self.0.stop).window = None;
-        self.0.dialog.store(0, Ordering::SeqCst);
         CURRENT.set(None);
         super::destroy(self.1);
     }
@@ -262,14 +292,13 @@ fn show(wish: &Wish, owner: HWND, link: &Arc<Link>) -> Result<Files> {
     let dialog: IFileDialog = unsafe { CoCreateInstance(class, None, CLSCTX_INPROC_SERVER) }?;
     wish.apply(&dialog)?;
     let events: IFileDialogEvents = Events(Arc::clone(link)).into();
-    let Some(_stopper) = Stopper::new(&dialog, link)? else {
+    let Some(stopper) = Stopper::new(&dialog, owner, link)? else {
         return Ok(Files::Cancelled);
     };
-    // SAFETY: the dialog and its events belong to this thread. The owner may be of another
-    // one, or gone, which Windows finds out.
+    // SAFETY: the dialog, its events and the window belong to this thread.
     let shown = unsafe {
         let cookie = dialog.Advise(&events)?;
-        let shown = dialog.Show(Some(owner));
+        let shown = dialog.Show(Some(stopper.1));
         let _ = dialog.Unadvise(cookie);
         shown
     };
@@ -371,25 +400,16 @@ fn text_of(item: &IShellItem, form: SIGDN) -> Result<Vec<u16>> {
     }
 }
 
-/// Learns the window of the dialog, and closes one that came up too late.
+/// Closes a dialog that comes up although it is not wanted any more.
 #[implement(IFileDialogEvents)]
 struct Events(Arc<Link>);
 
 impl Events {
-    /// While the dialog opens, and later again.
-    fn note(&self, dialog: Ref<IFileDialog>) {
-        let window = dialog.ok().and_then(|dialog| dialog.cast::<IOleWindow>());
-        // SAFETY: the dialog belongs to this thread, and calls this.
-        let window = window.and_then(|window| unsafe { window.GetWindow() });
-        if let Ok(window) = window {
-            self.0.dialog.store(window.0 as isize, Ordering::SeqCst);
-        }
+    /// While the dialog opens, when it cannot be closed yet, and later again.
+    fn note(&self) {
         let stop = lock(&self.0.stop);
-        if let Some(window) = stop.window.filter(|_| stop.is_asked) {
-            // Once it is open: it cannot be closed before.
-            // SAFETY: the window lives as long as its number is there.
-            let _ =
-                unsafe { wm::PostMessageW(Some(window_of(window)), STOP, WPARAM(0), LPARAM(0)) };
+        if stop.is_asked {
+            stop.send();
         }
     }
 }
@@ -403,12 +423,13 @@ impl IFileDialogEvents_Impl for Events_Impl {
         Ok(())
     }
 
-    fn OnFolderChange(&self, dialog: Ref<IFileDialog>) -> Result<()> {
-        self.note(dialog);
+    fn OnFolderChange(&self, _: Ref<IFileDialog>) -> Result<()> {
+        self.note();
         Ok(())
     }
 
     fn OnSelectionChange(&self, _: Ref<IFileDialog>) -> Result<()> {
+        self.note();
         Ok(())
     }
 
@@ -420,8 +441,8 @@ impl IFileDialogEvents_Impl for Events_Impl {
         Ok(FDESVR_DEFAULT)
     }
 
-    fn OnTypeChange(&self, dialog: Ref<IFileDialog>) -> Result<()> {
-        self.note(dialog);
+    fn OnTypeChange(&self, _: Ref<IFileDialog>) -> Result<()> {
+        self.note();
         Ok(())
     }
 
@@ -444,13 +465,9 @@ pub(super) unsafe extern "system" fn procedure(
 ) -> LRESULT {
     if message == STOP {
         // Nothing is borrowed while Windows is called, which may come back here.
-        let current = CURRENT.with_borrow(|current| {
-            let current = current.as_ref()?;
-            let window = current.link.dialog.load(Ordering::SeqCst);
-            Some((current.dialog.clone(), window_of(window)))
-        });
-        if let Some((dialog, window)) = current.filter(|(_, window)| !window.is_invalid()) {
-            close(&dialog, window);
+        let dialog = CURRENT.with_borrow(Clone::clone);
+        if let Some((dialog, open)) = dialog.zip(dialog_of(this_thread())) {
+            close(&dialog, open);
         }
         return LRESULT(0);
     }
@@ -462,31 +479,17 @@ pub(super) unsafe extern "system" fn procedure(
 /// whether to replace a file: each of them has a loop of its own, and as long as one runs, the
 /// dialog cannot return.
 fn close(dialog: &IFileDialog, window: HWND) {
-    // SAFETY: the windows are those of this thread, `end_question` gets the number that it
-    // expects, and the dialog belongs to this thread.
+    // SAFETY: the windows and the dialog are those of this thread. The message is that of the
+    // button to cancel, in case that `Close` comes too early; it is lost with the window.
     unsafe {
         let _ = wm::EndMenu();
-        let number = LPARAM(window.0 as isize);
-        let _ = wm::EnumThreadWindows(GetCurrentThreadId(), Some(end_question), number);
-        if dialog.Close(cancelled()).is_err() {
-            let _ = wm::PostMessageW(Some(window), wm::WM_CLOSE, WPARAM(0), LPARAM(0));
+        for question in dialogs_of(this_thread()) {
+            if question != window && super::is_visible(question) {
+                let _ = wm::EndDialog(question, wm::IDCANCEL.0 as isize);
+            }
         }
+        let _ = dialog.Close(cancelled());
+        let cancel = WPARAM(wm::IDCANCEL.0 as usize);
+        let _ = wm::PostMessageW(Some(window), wm::WM_COMMAND, cancel, LPARAM(0));
     }
-}
-
-/// Ends a window that is a dialog, unless it is the one with this number.
-unsafe extern "system" fn end_question(window: HWND, dialog: LPARAM) -> BOOL {
-    let mut class = [0_u16; 16];
-    // SAFETY: the window is there, as Windows has just named it, and is of this thread. The
-    // name is cut off where the buffer ends.
-    unsafe {
-        let length = wm::GetClassNameW(window, &mut class);
-        let name = &class[..usize::try_from(length).unwrap_or(0)];
-        // The class of all dialogs.
-        let is_question = String::from_utf16_lossy(name) == "#32770";
-        if window.0 as isize != dialog.0 && is_question && wm::IsWindowVisible(window).as_bool() {
-            let _ = wm::EndDialog(window, wm::IDCANCEL.0 as isize);
-        }
-    }
-    true.into()
 }
