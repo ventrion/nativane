@@ -357,7 +357,10 @@ fn a_tab_without_a_name_is_reported_and_what_is_on_a_hidden_page_is_not() {
     ui.set(hidden, PropertyId::AccessibleLabel, "Two");
     assert_eq!(ui.issues(), []);
     ui.set(tabs, PropertyId::Value, "hidden");
-    assert_eq!(ui.issues(), [nameless("main/column[0]/tabs[0]/tab[1]/text_input[0]")]);
+    assert_eq!(
+        ui.issues(),
+        [nameless("main/column[0]/tabs[0]/tab[1]/text_input[0]")]
+    );
 }
 
 #[test]

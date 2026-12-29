@@ -258,16 +258,17 @@ impl Tabs {
     }
 
     /// Gives the focus to the tabs if they lack it because the page that `focused` is on,
-    /// which had it, has moved and is no longer shown. Returns whether it is on such a page.
+    /// which had it, has moved and is no longer shown. Returns whether that is so.
     pub fn take_focus_of(&self, focused: &HtmlElement) -> bool {
         let entries = self.entries.borrow();
         let hidden = entries.iter().find(|entry| {
             entry.page.contains(Some(focused)) && self.shown.get() != Some(entry.node)
         });
         // It has no box if the application hides it, too.
-        let is_hidden_only_here = hidden.is_some() && focused.get_client_rects().length() > 0;
+        let is_hidden_only_here =
+            hidden.is_some() && focused.get_client_rects().length() > 0 && is_shown(&self.row);
         drop(entries);
-        if is_hidden_only_here && is_shown(&self.row) {
+        if is_hidden_only_here {
             self.focus();
         }
         is_hidden_only_here
