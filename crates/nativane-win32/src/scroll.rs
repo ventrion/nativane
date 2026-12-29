@@ -123,8 +123,12 @@ impl Shared {
         Some(Port::new(area, scale, &entry.scroll))
     }
 
-    /// What a ScrollView keeps for its bar, also while there is nothing to scroll.
+    /// What a ScrollView keeps for its bar, also while there is nothing to scroll, and Tabs
+    /// for the row of tabs.
     pub fn insets(&self, view: NodeId) -> Insets {
+        if let Some(insets) = self.tabs_insets(view) {
+            return insets;
+        }
         let nodes = self.nodes.borrow();
         let Some(entry) = nodes.get(&view) else {
             return Insets::default();
@@ -268,7 +272,9 @@ impl Shared {
                         });
                     }
                     (control.place, control.is_beyond) = (place, is_beyond);
-                } else {
+                }
+                // The pages of Tabs are beside their control, not in it.
+                if entry.control.is_none() || entry.kind == WidgetKind::Tabs {
                     let (x, y) = (corner.0 + entry.frame.x, corner.1 + entry.frame.y);
                     waiting.extend(of(&entry.children, (x, y)));
                 }
@@ -402,7 +408,8 @@ impl Shared {
             | WidgetKind::Checkbox
             | WidgetKind::Toggle
             | WidgetKind::RadioGroup => !is_arrow,
-            WidgetKind::TextInput => matches!(key.way, Way::Page(_)),
+            // The arrows, Home and End are their own.
+            WidgetKind::TextInput | WidgetKind::Tabs => matches!(key.way, Way::Page(_)),
             _ => false,
         };
         if !is_free {
@@ -509,6 +516,22 @@ impl Shared {
             Some(WidgetKind::NativeHost | WidgetKind::RadioGroup) => {
                 self.show_within(node, control, focus);
             }
+            // Its tabs have it, and the page may be larger than the view.
+            Some(WidgetKind::Tabs) => {
+                let width = self
+                    .nodes
+                    .borrow()
+                    .get(&node)
+                    .map(|entry| entry.frame.width);
+                let row = width.zip(self.tabs_insets(node));
+                let row = row.map(|(width, insets)| Rect {
+                    x: 0.0,
+                    y: 0.0,
+                    width,
+                    height: insets.top(),
+                });
+                self.show_part(node, row);
+            }
             _ => self.show_part(node, None),
         }
     }
@@ -566,7 +589,9 @@ impl Shared {
             .filter_map(|node| {
                 let (kind, is_row) = {
                     let nodes = self.nodes.borrow();
-                    (nodes.get(&node)?.kind, is_row(&nodes, node))
+                    let kind = nodes.get(&node)?.kind;
+                    // A page is cut off as a row is.
+                    (kind, is_row(&nodes, node) || kind == WidgetKind::Tab)
                 };
                 let is_view = scrolls(kind) || kind == WidgetKind::Table;
                 let (area, _) = self.places(node).filter(|_| is_view || is_row)?;

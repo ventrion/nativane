@@ -12,6 +12,7 @@ use nativane_win32::windows::Win32::UI::Accessibility::UIA_ImageControlTypeId;
 use crate::common::layout::rescale;
 use crate::common::list::scene;
 use crate::common::scrolling::list;
+use crate::common::tabs::tabs;
 use crate::slider::with_a_tool;
 use crate::support::Ui;
 use crate::user::{bring_to_front, turn_wheel_over};
@@ -138,6 +139,34 @@ fn a_picture_lies_in_its_frame_as_fit_says() {
         (0.98, 0.98),
     ];
     expect_colors(&ui, node, places, [RED, GREEN, BLUE, nothing, nothing]);
+}
+
+/// Windows gives a page of Tabs another colour than a window, also behind what a
+/// picture leaves free.
+#[test]
+fn a_picture_on_a_page_has_the_colour_of_the_page_behind_it() {
+    let ui = Ui::new();
+    let (tabs, pages) = tabs(&ui, &["One"]);
+    let node = image(&ui, PNG);
+    ui.length(node, PropertyId::Width, 100.0);
+    ui.length(node, PropertyId::Height, 100.0);
+    let column = ui.app.parent(pages[0].label).unwrap().unwrap();
+    ui.app.append(column, node).unwrap();
+    let (window, _) = ui.window(&[tabs]);
+    ui.length(window, PropertyId::Height, 400.0);
+    ui.settle();
+    let page = ui.picture(pages[0].tab);
+    let ground = page[page.len() - 2][page[0].len() - 2];
+    assert_ne!(ground, background(&ui, window));
+    let picture = ui.picture(node);
+    let at = |x: f64, y: f64| {
+        let row = &picture[(y * picture.len() as f64) as usize];
+        row[(x * row.len() as f64) as usize]
+    };
+    // Above the picture, its transparent quarter, and below it.
+    let free = [at(0.5, 0.1), at(0.75, 0.625), at(0.5, 0.9)];
+    assert_eq!(free, [ground; 3]);
+    expect_colors(&ui, node, [(0.25, 0.375), (0.75, 0.375)], [RED, GREEN]);
 }
 
 #[test]

@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use block2::RcBlock;
 use nativane_appkit::objc2_app_kit::{
-    NSApplication, NSButton, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSPasteboard,
-    NSView, NSWindow,
+    NSApplication, NSControl, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType,
+    NSPasteboard, NSView, NSWindow,
 };
 use nativane_appkit::{AppKit, run_until};
 use nativane_core::{
@@ -473,6 +473,11 @@ impl Ui {
         (0..times).for_each(|_| native.sendEvent(&down));
     }
 
+    /// Whether the user has the setting "Keyboard navigation".
+    pub fn has_keyboard_navigation(&self) -> bool {
+        platform().isFullKeyboardAccessEnabled()
+    }
+
     /// The pixels of a node, as rows of red, green and blue.
     #[track_caller]
     pub fn picture(&self, node: NodeId) -> Vec<Vec<[u8; 3]>> {
@@ -665,12 +670,13 @@ fn own_of(view: *mut AnyObject) -> (Imp, Imp) {
 pub struct Buttons(());
 
 impl Buttons {
-    pub fn new(button: &NSButton) -> Buttons {
+    pub fn new(button: &NSControl) -> Buttons {
         extern "C-unwind" fn can_become_key_view(view: *mut AnyObject, name: Sel) -> Bool {
             if HAS_NAVIGATION.load(Ordering::Relaxed) {
                 // SAFETY: the method is that of a class of buttons.
-                let button = unsafe { &*view.cast::<NSButton>() };
-                return Bool::new(!button.isHiddenOrHasHiddenAncestor() && button.isEnabled());
+                let button = unsafe { &*view.cast::<NSControl>() };
+                let is_there = !button.isHiddenOrHasHiddenAncestor() && button.isEnabled();
+                return Bool::new(is_there && button.acceptsFirstResponder());
             }
             // SAFETY: the method that was there before, with what this was called with.
             unsafe {

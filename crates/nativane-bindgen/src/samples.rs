@@ -211,7 +211,7 @@ fn values_of_enums(spec: &Spec, nodes: &mut Vec<SampleNode>) {
     }
 }
 
-/// The other ways to write a value: `auto` for a length, which is set after a
+/// A second page of Tabs, and the other ways to write a value: `auto` for a length, which is set after a
 /// number, and one number for insets.
 fn other_forms(spec: &Spec, nodes: &mut Vec<SampleNode>) {
     let is_item = |kind: &&Kind| !is_window(kind);
@@ -230,6 +230,12 @@ fn other_forms(spec: &Spec, nodes: &mut Vec<SampleNode>) {
             })
             .collect();
         nodes.push(node("length_auto".into(), kind, sets, Vec::new()));
+    }
+    // Another page of Tabs, for the user to choose.
+    if let Some(kind) = first_kind_with(spec, "key") {
+        let sets = vec![("key".into(), Sample::Text("other \u{e9}".into()))];
+        let id = format!("{}_other", crate::rust::snake(&kind.name));
+        nodes.push(node(id, kind, sets, Vec::new()));
     }
     if let Some(kind) = spec
         .kinds

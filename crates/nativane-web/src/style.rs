@@ -42,6 +42,12 @@ const MAX_LENGTH: f64 = 33_554_432.0;
 /// says or as a ScrollView that fills its container; what scrolls lies over that. Each row
 /// is in an `nv-item`, whose height counts and not that of the row, once it is known.
 ///
+/// Tabs are a row of tabs and all pages in one place. The row is in a grid of one column,
+/// which has no `min-content` width, like a horizontal ScrollView. That of the pages is
+/// `100%` wide and not `1fr`, or the widest page would not count for the smallest width.
+/// A page that is not shown is there for the layout, and what the page around has put into it
+/// cannot make itself visible again through `opacity`.
+///
 /// The element in a NativeHost gets the frame of the node, and the node the
 /// natural size of the element. Only as an item along the main axis does an
 /// element grow and shrink away from a size that its own style sheet gives it,
@@ -62,7 +68,7 @@ label { display: block; border: 0; padding: 0; }
     align-content: start; }
 .nv-box { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: flex-start; }
 .nv-column, .nv-row, .nv-horizontal, .nv-layout { min-height: auto; }
-:is(.nv-column, .nv-row, .nv-horizontal, .nv-content):has(:is(.nv-vertical:not(.nv-fills), .nv-table, .nv-list:not(.nv-fills)):not(.nv-vertical.nv-fills *, .nv-list.nv-fills *, [hidden], [hidden] *)) {
+:is(.nv-column, .nv-row, .nv-horizontal, .nv-content, .nv-tabs):has(:is(.nv-vertical:not(.nv-fills), .nv-table, .nv-list:not(.nv-fills)):not(.nv-vertical.nv-fills *, .nv-list.nv-fills *, [hidden], [hidden] *)) {
     min-height: 0; }
 .nv-vertical { display: flex; flex-direction: column; min-height: 0; }
 .nv-horizontal { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; }
@@ -215,6 +221,29 @@ button, select { white-space: pre; }
     overflow: hidden; }
 .nv-known > .nv-item > * { height: 100% !important; min-height: 0 !important;
     max-height: none !important; }
+.nv-tabs { display: flex; flex-direction: column; min-height: auto; overflow: clip; }
+.nv-tab-row { display: grid; grid-template: auto / minmax(0, 1fr); flex: none; }
+.nv-tab-row > div { display: flex; position: relative; overflow: auto hidden; scrollbar-width: none;
+    background: light-dark(#0000000a, #ffffff0f); }
+.nv-tab-row button { flex: none; appearance: none; border: 0; padding: 6px 14px;
+    background: transparent; color: inherit; outline-offset: -2px; }
+.nv-tab-row button:hover { background: light-dark(#0000000f, #ffffff14); }
+.nv-tab-row button[aria-selected=true] { background: Canvas;
+    box-shadow: inset 0 -2px light-dark(#0067d8, #99c8ff); }
+.nv-tab-row button:is(:disabled, [aria-disabled]) { background: transparent; color: GrayText; }
+.nv-tab-row button[aria-selected=true]:is(:disabled, [aria-disabled]) {
+    box-shadow: inset 0 -2px GrayText; }
+@media (forced-colors: active) {
+    .nv-tab-row button[aria-selected=true] { forced-color-adjust: none; background: Highlight;
+        color: HighlightText; }
+    .nv-tab-row button[aria-selected=true]:is(:disabled, [aria-disabled]) {
+        background: GrayText; color: Canvas; }
+}
+.nv-pages { flex: 1 1 auto; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / 100%;
+    border: 1px solid light-dark(#0003, #fff3); }
+.nv-tab { grid-area: 1 / 1; display: flex; flex-direction: column; flex-wrap: nowrap;
+    align-items: stretch; min-height: 0; overflow: clip; }
+.nv-tab:not(.nv-shown) { visibility: hidden; opacity: 0; }
 .nv-separator { display: flex; flex-direction: column; justify-content: center; }
 .nv-separator::before { content: ''; flex: none; min-width: 1px; height: 1px;
     background: light-dark(#0003, #fff3); }
@@ -441,6 +470,8 @@ pub(crate) fn inline_style(
         | WidgetKind::Message
         | WidgetKind::ScrollView
         | WidgetKind::Table
+        | WidgetKind::Tabs
+        | WidgetKind::Tab
         | WidgetKind::List
         | WidgetKind::TableColumn
         | WidgetKind::Button

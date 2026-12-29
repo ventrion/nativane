@@ -21,6 +21,7 @@ use crate::common::list::{Records, list_of};
 use crate::common::menu::{Scene, User, titled};
 use crate::common::resize::until;
 use crate::common::table::{cell_area, files, header, heading_area, middle_of, selected};
+use crate::common::tabs::{middle_of_tab, tabs};
 use crate::support::{handled, is_in_menu, outer, post, select, selection, thread};
 use crate::user::{
     bring_to_front, click, click_at, hold, middle, move_pointer, press, press_button, release,
@@ -930,6 +931,57 @@ fn what_is_held_of_the_keys_for_a_menu_reaches_a_widget_and_without_shift_a_cont
     ui.settle();
     held(&[], VK_APPS, "the menu key");
     held(&[VK_SHIFT], VK_F10, "Shift+F10");
+}
+
+/// The tabs and the page belong to the Tabs. What is on a page that is not shown has the
+/// same place as what is on the other, and opens nothing.
+#[test]
+fn the_menu_of_tabs_opens_on_a_tab_and_on_the_page_that_is_shown() {
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let (node, pages) = tabs(ui, &["One", "Two"]);
+    ui.app.append(scene.column, node).unwrap();
+    scene.give(node, "Close");
+    scene.give(pages[1].label, "Second");
+    scene.show();
+    right_click_at(middle_of_tab(ui.handle(node), 1));
+    scene.expect_menu(&["Close"]);
+    scene.right_click(pages[0].label);
+    scene.expect_menu(&["Close"]);
+    ui.app.perform(node, &Action::Focus).unwrap();
+    ui.settle();
+    press(&[], VK_APPS);
+    scene.expect_menu(&["Close"]);
+    assert!(ui.is_focused(node));
+    ui.set(node, PropertyId::Value, "Two");
+    ui.settle();
+    scene.right_click(pages[1].label);
+    scene.expect_menu(&["Second"]);
+    assert_eq!(ui.take_events(), []);
+}
+
+/// What the page cuts off is beside the Tabs, where nobody sees it.
+#[test]
+fn what_a_page_cuts_off_opens_no_menu_beside_the_tabs() {
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let (node, pages) = tabs(ui, &["One"]);
+    ui.app.append(scene.column, node).unwrap();
+    ui.length(node, PropertyId::Width, 60.0);
+    ui.length(pages[0].input, PropertyId::Width, 300.0);
+    scene.give(scene.column, "Column");
+    scene.give(pages[0].label, "Label");
+    scene.show();
+    ui.length(pages[0].label, PropertyId::Width, 300.0);
+    ui.settle();
+    let place = outer(ui.handle(pages[0].label));
+    let edge = outer(ui.handle(node)).right;
+    assert!(place.right > edge + 20, "{place:?} up to {edge}");
+    let y = (place.top + place.bottom) / 2;
+    right_click_at(POINT { x: edge + 10, y });
+    scene.expect_menu(&["Column"]);
+    right_click_at(POINT { x: edge - 20, y });
+    scene.expect_menu(&["Label"]);
 }
 
 #[test]

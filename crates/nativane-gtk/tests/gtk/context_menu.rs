@@ -975,3 +975,88 @@ fn a_grid_and_what_is_in_it_have_menus_of_their_own() {
         expect(grid);
     });
 }
+
+/// The tabs, the page and the keys belong to the Tabs, whose menu opens there.
+#[test]
+fn the_menu_of_tabs_opens_on_a_tab_on_a_page_and_with_the_key() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let ui = &scene.ui;
+        let tabs = ui.add(scene.column, WidgetKind::Tabs, &[]);
+        let pages = ["One", "Two"].map(|name| {
+            let tab = ui.add(tabs, WidgetKind::Tab, &[titled(name)]);
+            (tab, ui.add(tab, WidgetKind::Label, &[titled(name)]))
+        });
+        ui.listen(tabs, EventKind::Change);
+        let (_, item) = scene.give(tabs, "Close");
+        let user = scene.user();
+        let page: gtk4::Widget = ui.widget(pages[1].0);
+        let notebook = ui.widget::<gtk4::Widget>(tabs).first_child();
+        let notebook = notebook.and_downcast::<gtk4::Notebook>().unwrap();
+        let tab = notebook.tab_label(&page).unwrap();
+        for place in [tab, ui.widget(pages[0].1)] {
+            user.right_click(&scene.gtk(), &place);
+            scene.wait_for_menu(tabs);
+            user.press(RETURN);
+            scene.expect_clicks(&[item]);
+            scene.wait_for_no_menu(tabs);
+        }
+        scene.focus_on(tabs);
+        user.press(MENU);
+        scene.wait_for_menu(tabs);
+        user.press(ESCAPE);
+        scene.wait_for_no_menu(tabs);
+        assert!(scene.has_focus(tabs));
+        // No click has chosen the other page.
+        assert_eq!(ui.app.shown_page(tabs), Ok(Some(pages[0].0)));
+        assert_eq!(ui.take_events(), []);
+    });
+}
+
+/// While a menu is open, the application shows another page: the focus was on the one that
+/// goes, wherever the menu belongs to.
+#[test]
+fn the_tabs_have_the_focus_of_a_page_that_goes_while_a_menu_is_open() {
+    gtk_test(|| {
+        for place in ["the window", "the Tabs", "the page"] {
+            let scene = Scene::new();
+            let ui = &scene.ui;
+            let tabs = ui.add(scene.column, WidgetKind::Tabs, &[]);
+            let pages = ["One", "Two"].map(|name| {
+                let tab = ui.add(tabs, WidgetKind::Tab, &[titled(name)]);
+                let page = ui.add(tab, WidgetKind::Column, &[]);
+                let label = ui.add(page, WidgetKind::Label, &[titled(name)]);
+                (page, label, ui.add(page, WidgetKind::TextInput, &[]))
+            });
+            let (page, label, input) = pages[0];
+            let owner = match place {
+                "the window" => scene.column,
+                "the Tabs" => tabs,
+                _ => page,
+            };
+            let clicked = match place {
+                "the window" => scene.button,
+                _ => label,
+            };
+            scene.give(owner, "Close");
+            let user = scene.user();
+            for (before, after) in [(input, tabs), (scene.input, scene.input)] {
+                ui.set(tabs, PropertyId::Value, "One");
+                scene.focus_on(before);
+                scene.right_click(&user, clicked);
+                scene.wait_for_menu(owner);
+                ui.set(tabs, PropertyId::Value, "Two");
+                ui.settle();
+                assert!(
+                    scene.has_focus(after),
+                    "{place}, {before:?}, the menu is open"
+                );
+                if scene.open_at(owner).is_some() {
+                    user.press(ESCAPE);
+                }
+                scene.wait_for_no_menu(owner);
+                assert!(scene.has_focus(after), "{place}, {before:?}");
+            }
+        }
+    });
+}

@@ -20,7 +20,7 @@ use nativane_core::{BackendError, ListRows, NodeId, Rect};
 use wasm_bindgen::JsCast;
 use web_sys::{Document, Element, Event, FocusEvent, HtmlElement, KeyboardEvent};
 
-use crate::backend::{create_element, element_around, failed, focused_element, is_shown};
+use crate::backend::{create_element, element_around, failed, focused_element, has_box, is_shown};
 use crate::dialog::SizeObserver;
 use crate::input::{Input, Listener};
 use crate::scroll::Scroll;
@@ -336,14 +336,14 @@ impl List {
     /// Notes how far the user has scrolled before it may be moved or hidden, or gets other
     /// rows: the position is one among those so far.
     pub fn keep(&self) {
-        if is_shown(&self.view) {
+        if has_box(&self.view) {
             self.state.borrow_mut().scroll.absorb(&self.view);
         }
     }
 
     /// Takes the position up that a browser forgets of what was hidden or moved.
     pub fn restore(&self) {
-        if is_shown(&self.view) {
+        if has_box(&self.view) {
             let mut state = self.state.borrow_mut();
             state.scroll.measure(&self.view, 0.0);
             state.scroll.place(&self.view);

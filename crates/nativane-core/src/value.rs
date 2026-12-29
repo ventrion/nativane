@@ -190,14 +190,14 @@ impl PropertyId {
 
     /// Whether a text of it is one line, but for the value of a TextArea.
     fn is_one_line(self) -> bool {
-        use PropertyId::{Cancel, Confirm, FileName, Options, Placeholder, Reject, Value};
+        use PropertyId::{Cancel, Confirm, FileName, Key, Options, Placeholder, Reject, Value};
         let is_button = matches!(self, Confirm | Reject | Cancel);
-        is_button || matches!(self, Value | Placeholder | Options | FileName)
+        is_button || matches!(self, Value | Placeholder | Options | FileName | Key)
     }
 
     /// The value as a node of this kind stores it, whoever sets it. A TextArea has
     /// `\n` for each line break, however it was written. A TextInput has one
-    /// line, and so have an option and a button of a Message, so CR and LF go from
+    /// line, and so have an option, a key and a button of a Message, so CR and LF go from
     /// them. A Message always has the button that confirms, so that it can be
     /// answered: without a text of its own it is called as by default. A shortcut is
     /// written in one way.

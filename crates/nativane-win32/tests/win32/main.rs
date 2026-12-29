@@ -27,6 +27,7 @@ mod scrolling;
 mod select;
 mod slider;
 mod table;
+mod tabs;
 mod text_area;
 mod text_input;
 mod toggle;

@@ -42,6 +42,8 @@ nativane_appkit::run(|app| {
 | Image | a view in which the backend draws what Image I/O has decoded |
 | Separator | `NSBox` of the type separator |
 | ScrollView | `NSScrollView` |
+| Tabs | `NSSegmentedControl` over the edge of an `NSTabView` without tabs, which draws the box around the page |
+| Tab | `NSView` with what is on the page, beside the view of its Tabs |
 | List | `NSScrollView`, with a view around each row that there is |
 | Table | `NSTableView` in an `NSScrollView`, with views for the rows in view alone |
 | TableColumn | `NSTableColumn`: its frame is that of its header |
@@ -68,8 +70,8 @@ screen, not its size, so neighbours neither overlap nor drift apart. No window a
 no control is wider or higher than 10,000 points. What a ScrollView scrolls may be
 16,777,216 long, and the rows of a List 33,554,432.
 
-Tab reaches every TextInput, TextArea, Table and List, but a Button, Checkbox, Toggle, Slider, Select
-or RadioGroup only with the setting "Keyboard navigation" of macOS, and Space presses
+Tab reaches every TextInput, TextArea, Table and List, but a Button, Checkbox, Toggle, Slider, Select,
+RadioGroup or the row of tabs only with the setting "Keyboard navigation" of macOS, and Space presses
 the one that has the focus, or chooses the option of a RadioGroup that has it. Return
 does so too, but not in a RadioGroup, which is the backend's doing: elsewhere on macOS
 it presses the default button. [`focus`](nativane_core::Application::focus)
@@ -126,6 +128,7 @@ mod scale;
 mod scroll;
 mod sys;
 mod table;
+mod tabs;
 mod text;
 mod window;
 

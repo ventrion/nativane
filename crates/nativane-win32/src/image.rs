@@ -130,7 +130,7 @@ impl Shared {
             };
             (picture, place)
         });
-        sys::draw_image(context, area, shown, &self.theme(), &mut scaled);
+        sys::draw_image(context, area, shown, &self.theme_of(node), &mut scaled);
         if let Some(entry) = self.nodes.borrow_mut().get_mut(&node) {
             entry.image.scaled = scaled;
         }

@@ -269,6 +269,11 @@ impl Snapshot {
         let in_context_menu = in_context_menu.map(|_| InContextMenu::Entry);
         let children = app.children(node).unwrap_or_default();
         let segments = segments(app, &children);
+        // The Tab of a hidden page is there, and what is on the page is not.
+        let tabs = app.parent(node).ok().flatten();
+        let page = tabs.filter(|_| kind == WidgetKind::Tab);
+        let page = page.and_then(|tabs| app.shown_page(tabs).ok());
+        let visible = visible && page.is_none_or(|page| page == Some(node));
         for (child, segment) in children.into_iter().zip(segments) {
             let below = Above {
                 path: format!("{}/{segment}", above.path),

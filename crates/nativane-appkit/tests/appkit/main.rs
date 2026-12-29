@@ -50,6 +50,8 @@ mod support;
 #[cfg(target_os = "macos")]
 mod table;
 #[cfg(target_os = "macos")]
+mod tabs;
+#[cfg(target_os = "macos")]
 mod text_area;
 #[cfg(target_os = "macos")]
 mod text_input;
@@ -114,6 +116,7 @@ fn main() -> std::process::ExitCode {
         select::TESTS,
         slider::TESTS,
         table::TESTS,
+        tabs::TESTS,
         text_area::TESTS,
         text_input::TESTS,
         toggle::TESTS,

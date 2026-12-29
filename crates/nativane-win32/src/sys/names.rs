@@ -15,7 +15,7 @@ use windows::Win32::UI::Accessibility::{
     CAccPropServices, FullDescription_Property_GUID, IAccPropServices, PROPID_ACC_DESCRIPTION,
     PROPID_ACC_NAME, PROPID_ACC_ROLE, PROPID_ACC_VALUE, PositionInSet_Property_GUID,
     ROLE_SYSTEM_BORDER, ROLE_SYSTEM_GRAPHIC, ROLE_SYSTEM_GROUPING, ROLE_SYSTEM_LIST,
-    ROLE_SYSTEM_LISTITEM, SizeOfSet_Property_GUID,
+    ROLE_SYSTEM_LISTITEM, ROLE_SYSTEM_PROPERTYPAGE, SizeOfSet_Property_GUID,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, EVENT_OBJECT_VALUECHANGE, OBJID_CLIENT, OBJID_WINDOW,
@@ -180,13 +180,17 @@ impl Names {
     }
 
     fn set_number(&self, window: HWND, property: GUID, number: i32) {
+        self.set_number_of(window, CHILDID_SELF, property, number);
+    }
+
+    fn set_number_of(&self, window: HWND, child: u32, property: GUID, number: i32) {
         let Some(services) = &self.services else {
             return;
         };
         let (object, value) = (OBJID_CLIENT.0 as u32, VARIANT::from(number));
         // SAFETY: the value lives until the call returns. Windows refuses a handle
         // that is none.
-        let _ = unsafe { services.SetHwndProp(window, object, CHILDID_SELF, property, &value) };
+        let _ = unsafe { services.SetHwndProp(window, object, child, property, &value) };
     }
 
     /// Takes everything back, which Windows wants before a control goes.
@@ -213,6 +217,31 @@ impl Names {
         self.set_child(header, child, &[PROPID_ACC_NAME], name);
         let properties = [PROPID_ACC_DESCRIPTION, FullDescription_Property_GUID];
         self.set_child(header, child, &properties, description);
+    }
+
+    /// The same for a tab, and which one of how many it is.
+    pub fn set_tab(&self, tabs: HWND, place: usize, name: &str, description: &str, count: usize) {
+        self.set_heading(tabs, place, name, description);
+        let child = place as u32 + 1;
+        let number = |number: usize| i32::try_from(number).unwrap_or(i32::MAX);
+        self.set_number_of(tabs, child, PositionInSet_Property_GUID, number(place + 1));
+        self.set_number_of(tabs, child, SizeOfSet_Property_GUID, number(count));
+    }
+
+    /// Takes back what [`Names::set_tab`] has said of the tab at this place.
+    pub fn forget_tab(&self, tabs: HWND, place: usize) {
+        self.set_heading(tabs, place, "", "");
+        if let Some(services) = &self.services {
+            let all = [PositionInSet_Property_GUID, SizeOfSet_Property_GUID];
+            let object = OBJID_CLIENT.0 as u32;
+            // SAFETY: Windows refuses a handle that is none.
+            let _ = unsafe { services.ClearHwndProps(tabs, object, place as u32 + 1, &all) };
+        }
+    }
+
+    /// Says that a window is the page of a tab.
+    pub fn set_page(&self, window: HWND) {
+        self.set_number(window, PROPID_ACC_ROLE, ROLE_SYSTEM_PROPERTYPAGE as i32);
     }
 
     /// The same for the entry at this place in a menu.

@@ -30,6 +30,10 @@ const NO_EFFECT: &[(&str, &str)] = &[
     ),
     ("title", "the inspection does not see the title bar"),
     (
+        "Tab.key",
+        "the core finds the page, and the backend is sent the node and not its name",
+    ),
+    (
         "accessible_description",
         "the inspection does not see what assistive technology is told",
     ),

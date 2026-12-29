@@ -195,6 +195,7 @@ fn is_key_handled(message: &sys::Taken, backends: &[std::rc::Rc<Shared>]) -> boo
         return false;
     };
     if shared.shortcut_pressed(message, target, window)
+        || shared.page_key_pressed(message, target)
         || shared.is_key_handled(message, target, window)
     {
         return true;

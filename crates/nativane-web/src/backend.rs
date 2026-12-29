@@ -25,6 +25,7 @@ use crate::list::List;
 use crate::message::{self, Message};
 use crate::style::Place;
 use crate::table::{Column, Table};
+use crate::tabs::{self, Tabs};
 use crate::text::{self, TextField};
 use crate::{radio, schedule, style};
 
@@ -121,7 +122,8 @@ pub(crate) struct Node {
     pub(crate) kind: WidgetKind,
     /// The element that stands for the node in the layout.
     pub(crate) element: HtmlElement,
-    /// Where the elements of the children go: what the ScrollView scrolls, else
+    /// Where the elements of the children go: what the ScrollView scrolls, or what holds
+    /// the pages of Tabs, else
     /// `element`.
     content: HtmlElement,
     /// How far a ScrollView was scrolled when it was shown last, see
@@ -132,7 +134,8 @@ pub(crate) struct Node {
     /// The one the user operates: the `button`, `input`, `textarea`, `select` or
     /// `progress` in `element` for a Button, TextInput, TextArea, Checkbox, Toggle,
     /// Slider, ProgressBar or Select, else `element`, which for a RadioGroup
-    /// holds one `input` for each option.
+    /// holds one `input` for each option. For Tabs the row with the tabs, and for a Tab
+    /// its button in it.
     pub(crate) control: HtmlElement,
     /// The title in a Dialog.
     heading: Option<HtmlElement>,
@@ -159,11 +162,12 @@ pub(crate) struct Node {
     range: Option<Rc<Cell<Range>>>,
     image: Option<ImageView>,
     pub(crate) table: Option<Rc<Table>>,
+    tabs: Option<Rc<Tabs>>,
     list: Option<Rc<List>>,
     column: Option<Rc<Column>>,
     /// Removed from the control when the node is dropped.
     _listeners: Vec<Listener>,
-    /// Of a Table or a List.
+    /// Of a Table, a List or Tabs.
     _size: Option<SizeObserver>,
 }
 
@@ -177,6 +181,16 @@ impl Node {
 
     pub(crate) fn is_on(&self, property: PropertyId) -> bool {
         self.properties.get(&property) != Some(&Value::Bool(false))
+    }
+
+    /// What takes the focus of the node: in a RadioGroup the option, and in Tabs the tab,
+    /// that Tab goes to, if there is one.
+    pub(crate) fn focus_target(&self) -> Option<HtmlElement> {
+        match (self.kind, &self.tabs) {
+            (WidgetKind::RadioGroup, _) => radio::target(&self.control).map(HtmlElement::from),
+            (_, Some(tabs)) => tabs.target(),
+            _ => Some(self.control.clone()),
+        }
     }
 
     /// The element that scrolls, and the axis, if the node is a ScrollView.
@@ -462,6 +476,7 @@ impl Page {
         let mut heading = None;
         let mut message = None;
         let mut table = None;
+        let mut tabs = None;
         let mut list = None;
         let mut column = None;
         let (element, control, class, listeners) = match kind {
@@ -503,6 +518,17 @@ impl Page {
                 heading = Some(title);
                 message = Some(parts);
                 (element.clone(), element, "nv-dialog nv-message", listeners)
+            }
+            WidgetKind::Tabs => {
+                let (made, element, listeners) = Tabs::new(document, id, &self.input)?;
+                content = Some(made.pages.clone());
+                let row = made.row.clone();
+                tabs = Some(made);
+                (element, row, "nv-tabs", listeners)
+            }
+            WidgetKind::Tab => {
+                let (element, button) = tabs::page(document, id)?;
+                (element, button, "nv-tab", Vec::new())
             }
             WidgetKind::Column | WidgetKind::Row | WidgetKind::Grid => {
                 let element = create_element(document, "div")?;
@@ -677,11 +703,13 @@ impl Page {
             is_unstyled: Cell::new(true),
             choice,
             _listeners: listeners,
-            _size: match &list {
-                Some(list) => List::follow_size(list),
-                None => table.as_ref().and_then(Table::follow_size),
+            _size: match (&list, &tabs) {
+                (Some(list), _) => List::follow_size(list),
+                (_, Some(tabs)) => Tabs::follow_size(tabs),
+                _ => table.as_ref().and_then(Table::follow_size),
             },
             table,
+            tabs,
             list,
             column,
         };
@@ -736,6 +764,9 @@ impl Page {
                         .content
                         .insert_before(element, next.map(|next| next.as_ref()))
                         .map_err(failed)?;
+                }
+                if let (Some(tabs), Some(page)) = (&parent_node.tabs, nodes.get(&child)) {
+                    tabs.insert(child, index, &page.element, &page.control)?;
                 }
                 if let Some(child) = nodes.get_mut(&child) {
                     child.cell = cell;
@@ -792,6 +823,12 @@ impl Page {
                         end_compositions(nodes, row);
                     }
                     self.unsettled_lists.borrow_mut().push(Rc::clone(list));
+                }
+            }
+            Op::ShowPage { node, page } => {
+                let state = nodes.get(&node).ok_or_else(|| unknown(node))?;
+                if let Some(tabs) = &state.tabs {
+                    tabs.show(page);
                 }
             }
             // A browser has no menus.
@@ -853,6 +890,9 @@ impl Page {
             parent.children.retain(|&sibling| sibling != child);
             if parent.kind == WidgetKind::Grid {
                 parent.is_unstyled.set(true);
+            }
+            if let Some(tabs) = &parent.tabs {
+                tabs.remove(child);
             }
         }
         // The element leaves its cell of a Grid, which goes.
@@ -934,6 +974,10 @@ impl Page {
             }
             PropertyId::Visible => {
                 node.element.set_hidden(!node.is_on(property));
+                if node.kind == WidgetKind::Tab {
+                    node.control.set_hidden(!node.is_on(property));
+                    row_changed(nodes, node);
+                }
                 cells_changed(nodes, id);
                 if let Some(table) = &node.table {
                     table.end_drag();
@@ -966,7 +1010,10 @@ impl Page {
             }
             // The column has taken its own.
             PropertyId::Text if node.column.is_some() => {}
-            PropertyId::Text => set_text(node),
+            PropertyId::Text => {
+                set_text(node);
+                row_changed(nodes, node);
+            }
             PropertyId::Value => {
                 // Writing the content it has would move the caret and end a
                 // composition.
@@ -1060,6 +1107,8 @@ impl Page {
             PropertyId::Selection | PropertyId::RowHeight => {}
             // Of a TableColumn, which has taken it.
             PropertyId::TextAlign | PropertyId::Sort | PropertyId::Shortcut | PropertyId::Role => {}
+            // The core finds the page.
+            PropertyId::Key => {}
             // Of dialogs that a page does not have.
             PropertyId::Extensions | PropertyId::Folder | PropertyId::FileName => {}
             PropertyId::Align => {
@@ -1195,8 +1244,8 @@ impl Page {
         // What a ScrollView scrolls begins where the ScrollView does without that.
         let frame = match parent.map(|parent| (parent, &parent.list)) {
             Some((_, Some(list))) => list.frame_of(id, own),
-            // The headers move when it scrolls sideways.
-            Some((parent, _)) if parent.kind == WidgetKind::Table => {
+            // The headers move when it scrolls sideways. The pages come after the row of tabs.
+            Some((parent, _)) if matches!(parent.kind, WidgetKind::Table | WidgetKind::Tabs) => {
                 relative_to(own, rect(&parent.element))
             }
             Some((parent, _)) => relative_to(own, rect(&parent.content)),
@@ -1204,10 +1253,15 @@ impl Page {
         };
         let window_frame = relative_to(own, rect(&root.content));
         // A text field, a Table and a List scroll what does not fit; nothing is clipped.
+        // What sticks out of a page does so out of the Tab.
         let overflow = |scroll: i32, client: i32| {
             if matches!(
                 node.kind,
-                WidgetKind::TextInput | WidgetKind::TextArea | WidgetKind::Table | WidgetKind::List
+                WidgetKind::TextInput
+                    | WidgetKind::TextArea
+                    | WidgetKind::Table
+                    | WidgetKind::List
+                    | WidgetKind::Tabs
             ) {
                 0.0
             } else {
@@ -1317,7 +1371,7 @@ impl Page {
     pub(crate) fn keep_positions(&self) {
         for node in self.nodes.borrow().values() {
             if let Some((scroller, axis)) = node.scroller()
-                && is_shown(&node.element)
+                && has_box(&node.element)
             {
                 node.position.set(position(&scroller, axis));
             }
@@ -1337,7 +1391,7 @@ impl Page {
         let unsettled = self.unsettled_lists.borrow();
         for node in self.nodes.borrow().values() {
             if let Some((scroller, axis)) = node.scroller()
-                && is_shown(&node.element)
+                && has_box(&node.element)
                 && position(&scroller, axis) != node.position.get()
             {
                 set_position(&scroller, axis, node.position.get());
@@ -1368,10 +1422,13 @@ impl Page {
     /// options. A Dialog has it itself while nothing in it can.
     fn holds_focus(&self, node: &Node) -> bool {
         let scroller = node.scroller();
-        !node.kind.is_window()
+        // The tab of a page is one of the Tabs.
+        !matches!(node.kind, WidgetKind::Tab)
+            && !node.kind.is_window()
             && (self.is_focused(&node.control)
                 || scroller.is_some_and(|(element, _)| self.is_focused(&element))
-                || node.kind == WidgetKind::RadioGroup && self.has_focus_inside(&node.control))
+                || matches!(node.kind, WidgetKind::RadioGroup | WidgetKind::Tabs)
+                    && self.has_focus_inside(&node.control))
     }
 
     fn is_focused(&self, element: &HtmlElement) -> bool {
@@ -1380,10 +1437,16 @@ impl Page {
     }
 }
 
+/// Whether the browser lays the element out, also if it is not visible, as on a page of Tabs
+/// that is not shown. Such an element keeps how far it is scrolled.
+pub(crate) fn has_box(element: &HtmlElement) -> bool {
+    element.is_connected() && element.get_client_rects().length() > 0
+}
+
 /// Whether the browser shows the element: it has a box, and neither it nor the
 /// page around the application has made it invisible.
 pub(crate) fn is_shown(element: &HtmlElement) -> bool {
-    if !element.is_connected() || element.get_client_rects().length() == 0 {
+    if !has_box(element) {
         return false;
     }
     let style = web_sys::window().and_then(|window| window.get_computed_style(element).ok()?);
@@ -1575,8 +1638,12 @@ fn restore(style: &CssStyleDeclaration, declaration: &Declaration) {
     );
 }
 
-/// The room that a ScrollView or a List keeps for its bar.
+/// The room that a ScrollView or a List keeps for its bar, and Tabs for what is around
+/// their pages.
 fn insets(node: &Node) -> Insets {
+    if let Some(tabs) = &node.tabs {
+        return tabs.insets();
+    }
     let list = node.list.as_ref();
     let list = list.map(|list| (list.view.clone(), ScrollAxis::Vertical));
     let Some((scroller, axis)) = list.or_else(|| node.scroller()) else {
@@ -1602,6 +1669,14 @@ fn cells_changed(nodes: &HashMap<NodeId, Node>, child: NodeId) {
         && parent.kind == WidgetKind::Grid
     {
         parent.is_unstyled.set(true);
+    }
+}
+
+/// Has the Tabs around a Tab look where their tabs are now.
+fn row_changed(nodes: &HashMap<NodeId, Node>, node: &Node) {
+    let parent = node.parent.and_then(|parent| nodes.get(&parent));
+    if let Some(tabs) = parent.and_then(|parent| parent.tabs.as_ref()) {
+        tabs.unsettle();
     }
 }
 
@@ -1665,7 +1740,7 @@ fn restyle(nodes: &HashMap<NodeId, Node>, node: &Node) {
         parent.properties.get(&PropertyId::Align) == Some(&Align::Stretch.into())
     });
     let place = match parent {
-        Some(parent) if parent.kind.is_window() => Place::Window,
+        Some(parent) if parent.kind.is_window() || parent.kind == WidgetKind::Tab => Place::Window,
         Some(parent) if parent.kind == WidgetKind::ScrollView => {
             Place::ScrollView(style::axis(&parent.properties))
         }
@@ -1676,8 +1751,8 @@ fn restyle(nodes: &HashMap<NodeId, Node>, node: &Node) {
         },
         _ => Place::Column { stretches },
     };
-    // Its Table says how wide it is.
-    if node.kind == WidgetKind::TableColumn {
+    // Its Table says how wide it is, and a page has the place that the Tabs have for all.
+    if matches!(node.kind, WidgetKind::TableColumn | WidgetKind::Tab) {
         return;
     }
     if matches!(node.kind, WidgetKind::ScrollView | WidgetKind::List) {
@@ -1719,8 +1794,18 @@ fn refresh_enabled(nodes: &HashMap<NodeId, Node>, id: NodeId) {
                 input.set_disabled(!enabled);
             }
         }
+        if node.kind == WidgetKind::Tab {
+            // The arrows pass over it, but the focus stays on it if it is the one shown.
+            let is_open = node.is_on(PropertyId::Enabled);
+            let _ = if is_open {
+                node.control.remove_attribute("aria-disabled")
+            } else {
+                node.control.set_attribute("aria-disabled", "true")
+            };
+        }
         let attribute = match node.kind {
-            WidgetKind::Button
+            WidgetKind::Tab
+            | WidgetKind::Button
             | WidgetKind::TextInput
             | WidgetKind::TextArea
             | WidgetKind::Checkbox
@@ -1730,6 +1815,8 @@ fn refresh_enabled(nodes: &HashMap<NodeId, Node>, id: NodeId) {
             WidgetKind::NativeHost => Some("inert"),
             _ => None,
         };
+        // The tabs all go with the Tabs.
+        let is_usable = enabled || above && node.kind == WidgetKind::Tab;
         if let Some(attribute) = attribute {
             // The browser takes the focus from a disabled input only when it
             // renders. Until then a composition would go on in it.
@@ -1738,7 +1825,7 @@ fn refresh_enabled(nodes: &HashMap<NodeId, Node>, id: NodeId) {
                 let _ = node.control.blur();
             }
             // Fails only for a value that is no boolean.
-            let _ = if enabled {
+            let _ = if is_usable {
                 node.control.remove_attribute(attribute)
             } else {
                 node.control.set_attribute(attribute, "")
@@ -1814,7 +1901,7 @@ fn set_text(node: &Node) {
             }
             node.element.set_text_content(Some(&shown));
         }
-        WidgetKind::Button => {
+        WidgetKind::Button | WidgetKind::Tab => {
             if text.is_empty() {
                 shown.push(ZERO_WIDTH_SPACE);
             }
@@ -1891,7 +1978,7 @@ impl WebBackend {
 
 /// Gives an element the focus without scrolling to it, for what the program
 /// itself moves.
-fn focus_quietly(element: &HtmlElement) -> Result<(), JsValue> {
+pub(crate) fn focus_quietly(element: &HtmlElement) -> Result<(), JsValue> {
     let options = FocusOptions::new();
     options.set_prevent_scroll(true);
     element.focus_with_options(&options)
@@ -1929,6 +2016,12 @@ impl Backend for WebBackend {
                 let group = groups.find(|node| node.control.contains(Some(focused)));
                 group.map(|node| node.control.clone())
             });
+            // The Tabs whose row of tabs it is in, which may show another page then.
+            let row = focused.as_ref().and_then(|focused| {
+                let nodes = page.nodes.borrow();
+                let mut tabs = nodes.values().filter_map(|node| node.tabs.as_ref());
+                tabs.find(|tabs| tabs.row.contains(Some(focused))).cloned()
+            });
             let may_hide = ops.iter().any(|op| {
                 matches!(
                     op,
@@ -1955,26 +2048,44 @@ impl Backend for WebBackend {
                 page.restore_positions();
             }
             page.settle_tables();
+            let nodes = page.nodes.borrow();
+            let tabs = nodes.values().filter_map(|node| node.tabs.as_ref());
+            tabs.for_each(|tabs| tabs.settle());
+            drop(nodes);
             // A node that moves leaves the document for a moment, and loses
             // the focus with it. That scrolls nothing.
             let focused = focused.and_then(|e| e.dyn_into::<HtmlElement>().ok());
             // A RadioGroup has it on the chosen option, which may be a new one.
-            let focused = match group {
-                Some(group) => radio::chosen(&group)
+            let focused = match (group, &row) {
+                (Some(group), _) => radio::chosen(&group)
                     .map(HtmlElement::from)
                     .filter(|chosen| chosen.is_connected())
                     .or_else(|| focused.filter(|old| old.is_connected()))
                     .or_else(|| radio::target(&group).map(HtmlElement::from)),
-                None => focused,
+                // The Tabs keep it as long as they can take it, at the tab of their page.
+                (None, Some(tabs)) => tabs.target(),
+                (None, None) => focused,
+            };
+            // Not from where a RadioGroup with other options or the Tabs around have moved it.
+            let is_free = match page.shadow.active_element() {
+                Some(active) => row.as_ref().is_some_and(|t| t.row.contains(Some(&active))),
+                None => true,
             };
             if let Some(focused) = focused
                 && focused.is_connected()
-                // Not from where a RadioGroup with other options has moved it.
-                && page.shadow.active_element().is_none()
-                // Only a Table and a List have it, which are no control that the browser disables.
-                && !focused.has_attribute("aria-disabled")
+                && is_free
+                // A Table and a List have it, which are no control that the browser disables.
+                // So has the tab of a page that is disabled, which the Tabs may well show.
+                && (row.is_some() || !focused.has_attribute("aria-disabled"))
             {
-                let _ = focus_quietly(&focused);
+                // Or it has moved with its page, which is no longer shown.
+                let nodes = page.nodes.borrow();
+                let mut tabs = nodes.values().filter_map(|node| node.tabs.clone());
+                let is_taken = tabs.any(|tabs| tabs.take_focus_of(&focused));
+                drop(nodes);
+                if !is_taken {
+                    let _ = focus_quietly(&focused);
+                }
             }
             page.follow_dialogs();
             // The browser takes the focus from what is hidden or inert, but not
@@ -2036,7 +2147,7 @@ impl Backend for WebBackend {
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError> {
         let page = &self.page;
         // Not borrowed while the element acts: listeners of the page run.
-        let (kind, control, composing, range, table, list) = {
+        let (kind, control, composing, range, table, list, tabs) = {
             let nodes = page.nodes.borrow();
             let state = nodes.get(&node).ok_or(ActionError::StaleNode(node))?;
             let range = state.range.clone();
@@ -2047,6 +2158,7 @@ impl Backend for WebBackend {
                 range,
                 state.table.clone(),
                 state.list.clone(),
+                state.tabs.clone(),
             )
         };
         if matches!(action, Action::ScrollTo) {
@@ -2079,6 +2191,19 @@ impl Backend for WebBackend {
             }
             // The core has refused one that does not react.
             (Action::Click, WidgetKind::TableColumn, _) => control.click(),
+            // The core has refused one that is not there or is disabled.
+            (Action::ShowPage(page), WidgetKind::Tabs, _) => {
+                tabs.iter().for_each(|tabs| tabs.choose(*page));
+            }
+            (Action::Focus, WidgetKind::Tabs, _) => {
+                let Some(target) = tabs.and_then(|tabs| tabs.target()) else {
+                    return Err(ActionError::Failed("the Tabs have no page".into()));
+                };
+                target.focus().map_err(refused)?;
+                if !page.is_focused(&target) {
+                    return Err(ActionError::Failed("it did not take the focus".to_owned()));
+                }
+            }
             (Action::SelectRows(rows), WidgetKind::Table, _) => {
                 table.iter().for_each(|table| table.choose(rows.to_vec()));
             }

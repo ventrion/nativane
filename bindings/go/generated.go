@@ -2343,6 +2343,481 @@ func (n ScrollView) Destroy() {
 	n.change(C.nativane_go_node_fn(C.nva_node_destroy), "ScrollView", "Destroy")
 }
 
+// Tabs makes a node of the kind [Tabs]: shows one of several pages, and a row of tabs with which the user chooses another. Without a `value` that names one, it is the first.
+//
+// It is not shown until it is the child of another node. One that never is stays,
+// with its handlers, until it is destroyed or the application ends.
+func (ui UI) Tabs() Tabs {
+	return Tabs{item{ui.make(C.nativane_go_make_fn(C.nva_tabs_new), "Tabs")}}
+}
+
+// Tabs is a handle of a node: shows one of several pages, and a row of tabs with which the user chooses another. Without a `value` that names one, it is the first.
+//
+// [UI.Tabs] makes it. Copies stand for the same node, and every method changes it at
+// once, while the interface is built and later.
+type Tabs struct{ item }
+
+// ID sets a property: application-chosen name of the node for tests and agents; empty means none.
+//
+// Default: "".
+func (n Tabs) ID(value string) Tabs {
+	n.setString(C.nativane_go_string_fn(C.nva_tabs_set_id), "Tabs", "ID", value)
+	return n
+}
+
+// BindID has the property of [Tabs.ID] follow a signal, until that is called or
+// another signal is bound.
+func (n Tabs) BindID(value Signal[string]) Tabs {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_tabs_bind_id), "Tabs", "BindID", value, passString)
+	return n
+}
+
+// Visible sets a property: whether the node is shown; an invisible node takes no space.
+//
+// Default: true.
+func (n Tabs) Visible(value bool) Tabs {
+	n.setBool(C.nativane_go_bool_fn(C.nva_tabs_set_visible), "Tabs", "Visible", value)
+	return n
+}
+
+// BindVisible has the property of [Tabs.Visible] follow a signal, until that is called or
+// another signal is bound.
+func (n Tabs) BindVisible(value Signal[bool]) Tabs {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_tabs_bind_visible), "Tabs", "BindVisible", value, passBool)
+	return n
+}
+
+// AccessibleLabel sets a property: name of the node for assistive technology.
+//
+// Default: "".
+func (n Tabs) AccessibleLabel(value string) Tabs {
+	n.setString(C.nativane_go_string_fn(C.nva_tabs_set_accessible_label), "Tabs", "AccessibleLabel", value)
+	return n
+}
+
+// BindAccessibleLabel has the property of [Tabs.AccessibleLabel] follow a signal, until that is called or
+// another signal is bound.
+func (n Tabs) BindAccessibleLabel(value Signal[string]) Tabs {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_tabs_bind_accessible_label), "Tabs", "BindAccessibleLabel", value, passString)
+	return n
+}
+
+// AccessibleDescription sets a property: longer description of the node for assistive technology.
+//
+// Default: "".
+func (n Tabs) AccessibleDescription(value string) Tabs {
+	n.setString(C.nativane_go_string_fn(C.nva_tabs_set_accessible_description), "Tabs", "AccessibleDescription", value)
+	return n
+}
+
+// BindAccessibleDescription has the property of [Tabs.AccessibleDescription] follow a signal, until that is called or
+// another signal is bound.
+func (n Tabs) BindAccessibleDescription(value Signal[string]) Tabs {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_tabs_bind_accessible_description), "Tabs", "BindAccessibleDescription", value, passString)
+	return n
+}
+
+// Enabled sets a property: whether the user can operate the node.
+//
+// Default: true.
+func (n Tabs) Enabled(value bool) Tabs {
+	n.setBool(C.nativane_go_bool_fn(C.nva_tabs_set_enabled), "Tabs", "Enabled", value)
+	return n
+}
+
+// BindEnabled has the property of [Tabs.Enabled] follow a signal, until that is called or
+// another signal is bound.
+func (n Tabs) BindEnabled(value Signal[bool]) Tabs {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_tabs_bind_enabled), "Tabs", "BindEnabled", value, passBool)
+	return n
+}
+
+// Width sets a property: width in logical pixels; for a Window or Dialog, the initial content width.
+//
+// Default: [Auto].
+func (n Tabs) Width(value Length) Tabs {
+	n.setNumber(C.nativane_go_number_fn(C.nva_tabs_set_width), "Tabs", "Width", float64(value))
+	return n
+}
+
+// BindWidth has the property of [Tabs.Width] follow a signal, until that is called or
+// another signal is bound.
+func (n Tabs) BindWidth(value Signal[Length]) Tabs {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_tabs_bind_width), "Tabs", "BindWidth", value, passLength)
+	return n
+}
+
+// Height sets a property: height in logical pixels; for a Window or Dialog, the initial content height.
+//
+// Default: [Auto].
+func (n Tabs) Height(value Length) Tabs {
+	n.setNumber(C.nativane_go_number_fn(C.nva_tabs_set_height), "Tabs", "Height", float64(value))
+	return n
+}
+
+// BindHeight has the property of [Tabs.Height] follow a signal, until that is called or
+// another signal is bound.
+func (n Tabs) BindHeight(value Signal[Length]) Tabs {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_tabs_bind_height), "Tabs", "BindHeight", value, passLength)
+	return n
+}
+
+// MinWidth sets a property: smallest width the layout may give the node.
+//
+// Default: [Auto].
+func (n Tabs) MinWidth(value Length) Tabs {
+	n.setNumber(C.nativane_go_number_fn(C.nva_tabs_set_min_width), "Tabs", "MinWidth", float64(value))
+	return n
+}
+
+// BindMinWidth has the property of [Tabs.MinWidth] follow a signal, until that is called or
+// another signal is bound.
+func (n Tabs) BindMinWidth(value Signal[Length]) Tabs {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_tabs_bind_min_width), "Tabs", "BindMinWidth", value, passLength)
+	return n
+}
+
+// MinHeight sets a property: smallest height the layout may give the node.
+//
+// Default: [Auto].
+func (n Tabs) MinHeight(value Length) Tabs {
+	n.setNumber(C.nativane_go_number_fn(C.nva_tabs_set_min_height), "Tabs", "MinHeight", float64(value))
+	return n
+}
+
+// BindMinHeight has the property of [Tabs.MinHeight] follow a signal, until that is called or
+// another signal is bound.
+func (n Tabs) BindMinHeight(value Signal[Length]) Tabs {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_tabs_bind_min_height), "Tabs", "BindMinHeight", value, passLength)
+	return n
+}
+
+// MaxWidth sets a property: largest width the layout may give the node.
+//
+// Default: [Auto].
+func (n Tabs) MaxWidth(value Length) Tabs {
+	n.setNumber(C.nativane_go_number_fn(C.nva_tabs_set_max_width), "Tabs", "MaxWidth", float64(value))
+	return n
+}
+
+// BindMaxWidth has the property of [Tabs.MaxWidth] follow a signal, until that is called or
+// another signal is bound.
+func (n Tabs) BindMaxWidth(value Signal[Length]) Tabs {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_tabs_bind_max_width), "Tabs", "BindMaxWidth", value, passLength)
+	return n
+}
+
+// MaxHeight sets a property: largest height the layout may give the node.
+//
+// Default: [Auto].
+func (n Tabs) MaxHeight(value Length) Tabs {
+	n.setNumber(C.nativane_go_number_fn(C.nva_tabs_set_max_height), "Tabs", "MaxHeight", float64(value))
+	return n
+}
+
+// BindMaxHeight has the property of [Tabs.MaxHeight] follow a signal, until that is called or
+// another signal is bound.
+func (n Tabs) BindMaxHeight(value Signal[Length]) Tabs {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_tabs_bind_max_height), "Tabs", "BindMaxHeight", value, passLength)
+	return n
+}
+
+// Grow sets a property: share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+//
+// Default: 0. Smallest: 0.
+func (n Tabs) Grow(value float64) Tabs {
+	n.setNumber(C.nativane_go_number_fn(C.nva_tabs_set_grow), "Tabs", "Grow", value)
+	return n
+}
+
+// BindGrow has the property of [Tabs.Grow] follow a signal, until that is called or
+// another signal is bound.
+func (n Tabs) BindGrow(value Signal[float64]) Tabs {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_tabs_bind_grow), "Tabs", "BindGrow", value, passF64)
+	return n
+}
+
+// Shrink sets a property: how readily the node gives up size when space is short.
+//
+// Default: 1. Smallest: 0.
+func (n Tabs) Shrink(value float64) Tabs {
+	n.setNumber(C.nativane_go_number_fn(C.nva_tabs_set_shrink), "Tabs", "Shrink", value)
+	return n
+}
+
+// BindShrink has the property of [Tabs.Shrink] follow a signal, until that is called or
+// another signal is bound.
+func (n Tabs) BindShrink(value Signal[float64]) Tabs {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_tabs_bind_shrink), "Tabs", "BindShrink", value, passF64)
+	return n
+}
+
+// AlignSelf sets a property: placement on the cross axis, overriding the container's `align`.
+//
+// Default: [AlignSelfAuto].
+func (n Tabs) AlignSelf(value AlignSelf) Tabs {
+	n.setEnum(C.nativane_go_enum_fn(C.nva_tabs_set_align_self), "Tabs", "AlignSelf", int32(value))
+	return n
+}
+
+// BindAlignSelf has the property of [Tabs.AlignSelf] follow a signal, until that is called or
+// another signal is bound.
+func (n Tabs) BindAlignSelf(value Signal[AlignSelf]) Tabs {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_tabs_bind_align_self), "Tabs", "BindAlignSelf", value, passEnum)
+	return n
+}
+
+// ColumnSpan sets a property: how many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+//
+// Default: 1. Smallest: 1.
+func (n Tabs) ColumnSpan(value float64) Tabs {
+	n.setNumber(C.nativane_go_number_fn(C.nva_tabs_set_column_span), "Tabs", "ColumnSpan", value)
+	return n
+}
+
+// BindColumnSpan has the property of [Tabs.ColumnSpan] follow a signal, until that is called or
+// another signal is bound.
+func (n Tabs) BindColumnSpan(value Signal[float64]) Tabs {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_tabs_bind_column_span), "Tabs", "BindColumnSpan", value, passF64)
+	return n
+}
+
+// Value sets a property: what the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+//
+// Default: "".
+func (n Tabs) Value(value string) Tabs {
+	n.setString(C.nativane_go_string_fn(C.nva_tabs_set_value), "Tabs", "Value", value)
+	return n
+}
+
+// BindValue has the property of [Tabs.Value] follow a signal, until that is called or
+// another signal is bound.
+func (n Tabs) BindValue(value Signal[string]) Tabs {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_tabs_bind_value), "Tabs", "BindValue", value, passString)
+	return n
+}
+
+// OnChange sets the handler of an event: the user changed the node's value. The handler gets value: what the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+//
+// It replaces the handler set before.
+func (n Tabs) OnChange(handler func(value string)) Tabs {
+	n.onStringEvent(C.nativane_go_string_event_fn(C.nva_tabs_on_change), "Tabs", "OnChange", handler)
+	return n
+}
+
+// Child adds a node after its other children. One that is a child already, here or
+// elsewhere, is moved.
+func (n Tabs) Child(child Child) Tabs {
+	n.append("Tabs", "Child", child)
+	return n
+}
+
+// Children adds several nodes of any kinds, as [Tabs.Child] does. Those of a slice are
+// added with nodes..., which has to be a []Child.
+func (n Tabs) Children(children ...Child) Tabs {
+	n.append("Tabs", "Children", children...)
+	return n
+}
+
+// Insert does the same as [Tabs.Child], but the node is at index afterwards, counted
+// from 0.
+func (n Tabs) Insert(index int, child Child) Tabs {
+	n.insert("Tabs", "Insert", index, child)
+	return n
+}
+
+// Clear destroys all its children.
+func (n Tabs) Clear() Tabs {
+	n.change(C.nativane_go_node_fn(C.nva_node_clear), "Tabs", "Clear")
+	return n
+}
+
+// Focus gives it the keyboard focus, when all changes made so far are shown. The last
+// call before that counts. Without effect if it is not shown or not enabled by then.
+func (n Tabs) Focus() Tabs {
+	n.change(C.nativane_go_node_fn(C.nva_node_focus), "Tabs", "Focus")
+	return n
+}
+
+// ScrollIntoView scrolls every [ScrollView] that it is in, as far as needed to show it,
+// when all changes made so far are shown. In each ScrollView the last call before that
+// counts. Without effect if it is not shown by then.
+func (n Tabs) ScrollIntoView() Tabs {
+	n.change(C.nativane_go_node_fn(C.nva_node_scroll_into_view), "Tabs", "ScrollIntoView")
+	return n
+}
+
+// ContextMenu opens this Menu when the user asks for one here, as with the right button.
+// Where several nodes at one place have one, it is that of the innermost. A Menu that
+// is in a Window or belongs to another node is an error.
+//
+// It goes with this node, and the one that this had so far is destroyed. A shortcut in
+// it is shown and does nothing: give it to an item of the bar.
+func (n Tabs) ContextMenu(menu Menu) Tabs {
+	n.contextMenu("Tabs", "ContextMenu", menu.node)
+	return n
+}
+
+// RemoveContextMenu destroys the Menu that ContextMenu has set.
+func (n Tabs) RemoveContextMenu() Tabs {
+	n.change(C.nativane_go_node_fn(C.nva_node_remove_context_menu), "Tabs", "RemoveContextMenu")
+	return n
+}
+
+// Detach takes it out of its parent. It keeps its state and can be a child again.
+//
+// Until then it is alive, with its handlers and what they hold: use [Tabs.Destroy]
+// if it is not needed again.
+func (n Tabs) Detach() {
+	n.change(C.nativane_go_node_fn(C.nva_node_detach), "Tabs", "Detach")
+}
+
+// Destroy destroys it with all that is in it. Its handlers are released, and using it
+// again is an error.
+func (n Tabs) Destroy() {
+	n.change(C.nativane_go_node_fn(C.nva_node_destroy), "Tabs", "Destroy")
+}
+
+// Tab makes a node of the kind [Tab]: a page of Tabs, with the text of its tab.
+//
+// It is not shown until it is the child of another node. One that never is stays,
+// with its handlers, until it is destroyed or the application ends.
+func (ui UI) Tab() Tab {
+	return Tab{item{ui.make(C.nativane_go_make_fn(C.nva_tab_new), "Tab")}}
+}
+
+// Tab is a handle of a node: a page of Tabs, with the text of its tab.
+//
+// [UI.Tab] makes it. Copies stand for the same node, and every method changes it at
+// once, while the interface is built and later.
+type Tab struct{ item }
+
+// ID sets a property: application-chosen name of the node for tests and agents; empty means none.
+//
+// Default: "".
+func (n Tab) ID(value string) Tab {
+	n.setString(C.nativane_go_string_fn(C.nva_tab_set_id), "Tab", "ID", value)
+	return n
+}
+
+// BindID has the property of [Tab.ID] follow a signal, until that is called or
+// another signal is bound.
+func (n Tab) BindID(value Signal[string]) Tab {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_tab_bind_id), "Tab", "BindID", value, passString)
+	return n
+}
+
+// Visible sets a property: whether the node is shown; an invisible node takes no space.
+//
+// Default: true.
+func (n Tab) Visible(value bool) Tab {
+	n.setBool(C.nativane_go_bool_fn(C.nva_tab_set_visible), "Tab", "Visible", value)
+	return n
+}
+
+// BindVisible has the property of [Tab.Visible] follow a signal, until that is called or
+// another signal is bound.
+func (n Tab) BindVisible(value Signal[bool]) Tab {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_tab_bind_visible), "Tab", "BindVisible", value, passBool)
+	return n
+}
+
+// AccessibleLabel sets a property: name of the node for assistive technology.
+//
+// Default: "".
+func (n Tab) AccessibleLabel(value string) Tab {
+	n.setString(C.nativane_go_string_fn(C.nva_tab_set_accessible_label), "Tab", "AccessibleLabel", value)
+	return n
+}
+
+// BindAccessibleLabel has the property of [Tab.AccessibleLabel] follow a signal, until that is called or
+// another signal is bound.
+func (n Tab) BindAccessibleLabel(value Signal[string]) Tab {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_tab_bind_accessible_label), "Tab", "BindAccessibleLabel", value, passString)
+	return n
+}
+
+// AccessibleDescription sets a property: longer description of the node for assistive technology.
+//
+// Default: "".
+func (n Tab) AccessibleDescription(value string) Tab {
+	n.setString(C.nativane_go_string_fn(C.nva_tab_set_accessible_description), "Tab", "AccessibleDescription", value)
+	return n
+}
+
+// BindAccessibleDescription has the property of [Tab.AccessibleDescription] follow a signal, until that is called or
+// another signal is bound.
+func (n Tab) BindAccessibleDescription(value Signal[string]) Tab {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_tab_bind_accessible_description), "Tab", "BindAccessibleDescription", value, passString)
+	return n
+}
+
+// Enabled sets a property: whether the user can operate the node.
+//
+// Default: true.
+func (n Tab) Enabled(value bool) Tab {
+	n.setBool(C.nativane_go_bool_fn(C.nva_tab_set_enabled), "Tab", "Enabled", value)
+	return n
+}
+
+// BindEnabled has the property of [Tab.Enabled] follow a signal, until that is called or
+// another signal is bound.
+func (n Tab) BindEnabled(value Signal[bool]) Tab {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_tab_bind_enabled), "Tab", "BindEnabled", value, passBool)
+	return n
+}
+
+// Text sets a property: text the node shows.
+//
+// Default: "".
+func (n Tab) Text(value string) Tab {
+	n.setString(C.nativane_go_string_fn(C.nva_tab_set_text), "Tab", "Text", value)
+	return n
+}
+
+// BindText has the property of [Tab.Text] follow a signal, until that is called or
+// another signal is bound.
+func (n Tab) BindText(value Signal[string]) Tab {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_tab_bind_text), "Tab", "BindText", value, passString)
+	return n
+}
+
+// Key sets a property: what the `value` of the Tabs calls this page; empty means its `text`. It is one line: the core removes line breaks (CR and LF).
+//
+// Default: "".
+func (n Tab) Key(value string) Tab {
+	n.setString(C.nativane_go_string_fn(C.nva_tab_set_key), "Tab", "Key", value)
+	return n
+}
+
+// BindKey has the property of [Tab.Key] follow a signal, until that is called or
+// another signal is bound.
+func (n Tab) BindKey(value Signal[string]) Tab {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_tab_bind_key), "Tab", "BindKey", value, passString)
+	return n
+}
+
+// Child puts a node into it. It takes only one, so take the present one out first with
+// its method Destroy or Detach.
+func (n Tab) Child(child Child) Tab {
+	n.append("Tab", "Child", child)
+	return n
+}
+
+// Detach takes it out of its parent. It keeps its state and can be a child again.
+//
+// Until then it is alive, with its handlers and what they hold: use [Tab.Destroy]
+// if it is not needed again.
+func (n Tab) Detach() {
+	n.change(C.nativane_go_node_fn(C.nva_node_detach), "Tab", "Detach")
+}
+
+// Destroy destroys it with all that is in it. Its handlers are released, and using it
+// again is an error.
+func (n Tab) Destroy() {
+	n.change(C.nativane_go_node_fn(C.nva_node_destroy), "Tab", "Destroy")
+}
+
 // Label makes a node of the kind [Label]: a piece of read-only text.
 //
 // It is not shown until it is the child of another node. One that never is stays,
@@ -3213,7 +3688,7 @@ func (n TextInput) BindColumnSpan(value Signal[float64]) TextInput {
 	return n
 }
 
-// Value sets a property: what the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+// Value sets a property: what the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
 //
 // Default: "".
 func (n TextInput) Value(value string) TextInput {
@@ -3243,7 +3718,7 @@ func (n TextInput) BindPlaceholder(value Signal[string]) TextInput {
 	return n
 }
 
-// OnChange sets the handler of an event: the user changed the node's value. The handler gets value: what the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+// OnChange sets the handler of an event: the user changed the node's value. The handler gets value: what the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
 //
 // It replaces the handler set before.
 func (n TextInput) OnChange(handler func(value string)) TextInput {
@@ -3544,7 +4019,7 @@ func (n TextArea) BindColumnSpan(value Signal[float64]) TextArea {
 	return n
 }
 
-// Value sets a property: what the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+// Value sets a property: what the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
 //
 // Default: "".
 func (n TextArea) Value(value string) TextArea {
@@ -3574,7 +4049,7 @@ func (n TextArea) BindWrap(value Signal[bool]) TextArea {
 	return n
 }
 
-// OnChange sets the handler of an event: the user changed the node's value. The handler gets value: what the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+// OnChange sets the handler of an event: the user changed the node's value. The handler gets value: what the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
 //
 // It replaces the handler set before.
 func (n TextArea) OnChange(handler func(value string)) TextArea {
@@ -5512,7 +5987,7 @@ func (n Select) BindOptions(value Signal[[]string]) Select {
 	return n
 }
 
-// Value sets a property: what the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+// Value sets a property: what the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
 //
 // Default: "".
 func (n Select) Value(value string) Select {
@@ -5527,7 +6002,7 @@ func (n Select) BindValue(value Signal[string]) Select {
 	return n
 }
 
-// OnChange sets the handler of an event: the user changed the node's value. The handler gets value: what the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+// OnChange sets the handler of an event: the user changed the node's value. The handler gets value: what the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
 //
 // It replaces the handler set before.
 func (n Select) OnChange(handler func(value string)) Select {
@@ -5835,7 +6310,7 @@ func (n RadioGroup) BindOptions(value Signal[[]string]) RadioGroup {
 	return n
 }
 
-// Value sets a property: what the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+// Value sets a property: what the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
 //
 // Default: "".
 func (n RadioGroup) Value(value string) RadioGroup {
@@ -5850,7 +6325,7 @@ func (n RadioGroup) BindValue(value Signal[string]) RadioGroup {
 	return n
 }
 
-// OnChange sets the handler of an event: the user changed the node's value. The handler gets value: what the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+// OnChange sets the handler of an event: the user changed the node's value. The handler gets value: what the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
 //
 // It replaces the handler set before.
 func (n RadioGroup) OnChange(handler func(value string)) RadioGroup {

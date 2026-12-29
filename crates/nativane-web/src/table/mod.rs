@@ -26,7 +26,7 @@ use std::sync::Arc;
 use nativane_core::{BackendError, NodeId, TableRows, column_widths};
 use web_sys::{CssStyleDeclaration, Document, HtmlElement};
 
-use crate::backend::{create_element, failed, is_shown};
+use crate::backend::{create_element, failed, has_box};
 use crate::input::{Input, Listener};
 use crate::scroll::Scroll;
 pub(crate) use column::Column;
@@ -261,7 +261,7 @@ impl Table {
 
     /// Notes how far the user has scrolled before it may be moved or hidden.
     pub fn keep(&self) {
-        if is_shown(&self.grid) {
+        if has_box(&self.grid) {
             self.absorb();
             self.state.borrow_mut().left = self.grid.scroll_left();
         }
@@ -269,7 +269,7 @@ impl Table {
 
     /// Takes the position up that a browser forgets of what was hidden or moved.
     pub fn restore(&self) {
-        if is_shown(&self.grid) {
+        if has_box(&self.grid) {
             self.measure();
             self.place();
             self.render();

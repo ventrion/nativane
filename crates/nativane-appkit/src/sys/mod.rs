@@ -16,6 +16,7 @@ mod screen;
 mod select;
 mod slider;
 mod table;
+mod tabs;
 mod text;
 mod toggle;
 mod view;
@@ -57,6 +58,7 @@ pub(crate) use screen::{composed, draw_part, is_drawn_elsewhere};
 pub(crate) use select::{choose, chosen, close_menu, fill as fill_menu, new_select};
 pub(crate) use slider::SliderView;
 pub(crate) use table::{Heading, TableFrame};
+pub(crate) use tabs::{PageView, TabLook, TabsView, tabs_insets};
 pub(crate) use text::{TextField, accept_marked, begin_anew, marked, selected, units};
 pub(crate) use toggle::{ToggleView, flip};
 pub(crate) use view::{ScrollingView, Way, bar_size};
@@ -169,8 +171,12 @@ pub(crate) enum Key {
     Return,
     Escape,
     Space,
-    /// An arrow key, and whether it leads forward: down or to the right.
-    Arrow(bool),
+    /// An arrow key up or down, and whether it leads forward: down.
+    Upright(bool),
+    /// An arrow key to the side, and whether it leads forward: to the right.
+    Sideways(bool),
+    /// Home or End, and whether it is End.
+    Edge(bool),
 }
 
 impl Key {
@@ -187,9 +193,12 @@ impl Key {
             "\r" | "\u{3}" => Some(Key::Return),
             "\u{1b}" => Some(Key::Escape),
             " " => Some(Key::Space),
-            // Up and left, down and right.
-            "\u{f700}" | "\u{f702}" => Some(Key::Arrow(false)),
-            "\u{f701}" | "\u{f703}" => Some(Key::Arrow(true)),
+            "\u{f700}" => Some(Key::Upright(false)),
+            "\u{f701}" => Some(Key::Upright(true)),
+            "\u{f702}" => Some(Key::Sideways(false)),
+            "\u{f703}" => Some(Key::Sideways(true)),
+            "\u{f729}" => Some(Key::Edge(false)),
+            "\u{f72b}" => Some(Key::Edge(true)),
             _ => None,
         }
     }

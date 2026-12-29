@@ -99,6 +99,35 @@ func exampleScrollView(ui nativane.UI) nativane.Child {
 	return column
 }
 
+func exampleTabs(ui nativane.UI) nativane.Child {
+	// snippet: Tabs
+	server := ui.Column().Padding(16).Gap(8)
+	general := ui.Column().Padding(16).Child(ui.Checkbox().Text("Start at login"))
+	page := nativane.NewState(ui, "general")
+	// Which page is shown. Without a value it is the first, and the user
+	// chooses: an application needs this only to know or to change the page.
+	settings := ui.Tabs().ID("settings").BindValue(page).OnChange(page.Set).Children(
+		ui.Tab().Text("General").Key("general").Child(general),
+		ui.Tab().Text("Server").Key("server").Child(server),
+	)
+	// Shows the other page. What is on the first one stays as it is.
+	page.Set("server")
+	// end: Tabs
+	return settings
+}
+
+func exampleTab(ui nativane.UI) nativane.Child {
+	// snippet: Tab
+	unread := nativane.NewState(ui, 3)
+	text := nativane.Map(unread, func(count int) string { return fmt.Sprintf("Inbox (%d)", count) })
+	// The key stays the same while the text changes. Without one, the text is the key.
+	inbox := ui.Tab().Key("inbox").BindText(text).Child(ui.ScrollView().Child(ui.Column()))
+	sent := ui.Tab().Text("Sent").Child(ui.Column())
+	mail := ui.Tabs().Value("Sent").Children(inbox, sent)
+	// end: Tab
+	return mail
+}
+
 func exampleLabel(ui nativane.UI) nativane.Child {
 	// snippet: Label
 	files := nativane.NewState(ui, 3)
@@ -539,7 +568,8 @@ func TestReferenceKinds(t *testing.T) {
 		exampleMenu(ui, below, nativane.NewState(ui, true))
 		below.Child(ui.Menu().Child(exampleMenuItem(ui)))
 		window(ui,
-			exampleColumn(ui), exampleRow(ui), exampleGrid(ui), exampleScrollView(ui), exampleLabel(ui),
+			exampleColumn(ui), exampleRow(ui), exampleGrid(ui), exampleScrollView(ui), exampleTabs(ui),
+			exampleTab(ui), exampleLabel(ui),
 			exampleButton(ui), exampleTextInput(ui), exampleTextArea(ui), exampleCheckbox(ui), exampleToggle(ui),
 			exampleSlider(ui), exampleProgressBar(ui), exampleImage(ui), exampleSelect(ui), exampleRadioGroup(ui), exampleTable(ui), exampleSortedTable(ui),
 			exampleList(ui),
