@@ -47,8 +47,8 @@ use windows::Win32::UI::WindowsAndMessaging as wm;
 use windows::core::PCWSTR;
 
 pub(crate) use area::{
-    Scrolled, copy_selection, draw_border, draw_dark_lines, put_caret, scroll_back, scrolled,
-    value as area_value, write as write_area,
+    Scrolled, copy_selection, draw_border, draw_dark_lines, is_changing, put_caret, scroll_back,
+    scrolled, value as area_value, write as write_area,
 };
 pub(crate) use automation::Numbers;
 use check::is_themed;

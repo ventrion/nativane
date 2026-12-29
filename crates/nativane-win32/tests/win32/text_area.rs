@@ -108,7 +108,7 @@ fn a_value_of_the_application_keeps_the_caret_and_ends_undo() {
     let (ui, _, area) = focused("one\ntwo");
     let control = ui.handle(area);
     // The same: not even the selection goes.
-    select(control, 6, 2);
+    select(control, 2, 6);
     ui.set(area, PropertyId::Value, "one\r\ntwo");
     ui.settle();
     assert_eq!(selection(control), (2, 6));
@@ -357,6 +357,7 @@ fn it_has_the_size_of_four_lines_and_then_that_of_its_frame() {
     for dpi in [96, 192] {
         if dpi != 96 {
             rescale(&ui, window, dpi);
+            ui.settle();
         }
         let natural = ui.observe(area).frame;
         assert_eq!(natural.width, ui.observe(input).frame.width);
@@ -401,6 +402,7 @@ fn another_scale_keeps_the_text_the_caret_and_the_place() {
     select(ui.handle(area), 20, 20);
     scroll_to_line(&ui, area, 74);
     rescale(&ui, window, 192);
+    ui.settle();
     assert_eq!(shown(&ui, area), lines(300));
     assert_eq!(selection(ui.handle(area)), (20, 20));
     assert_eq!(first_line(&ui, area), 74);

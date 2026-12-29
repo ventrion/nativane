@@ -900,7 +900,7 @@ impl Shared {
     ) -> Result<(Control, sys::Scrolled), BackendError> {
         let old = had.handle;
         // Else it would go on in a control that is gone.
-        if self.composition(node) != Composition::None {
+        if self.composition(node) == Composition::Beside {
             sys::end_composition(old);
         }
         let kind = WidgetKind::TextArea;
@@ -924,6 +924,10 @@ impl Shared {
             {
                 window.focus = Some(handle);
             }
+        }
+        // The new one has the letter. Windows would take it out here, and type it later.
+        if self.composition(node) == Composition::Within {
+            sys::drop_composition(old);
         }
         self.set_composition(node, Composition::None);
         self.names.forget(old);
@@ -1642,6 +1646,7 @@ impl Shared {
             return self.select_notified(node, control, what);
         }
         match (kind, what) {
+            (WidgetKind::TextArea, EN_CHANGE) if sys::is_changing(control) => {}
             (WidgetKind::Button, BN_CLICKED) => self.signal(node, Signal::Click),
             (WidgetKind::Checkbox | WidgetKind::Toggle, BN_CLICKED)
             | (WidgetKind::TextInput | WidgetKind::TextArea, EN_CHANGE) => {

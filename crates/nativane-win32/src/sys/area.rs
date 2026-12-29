@@ -11,7 +11,7 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::UI::Controls::{
     EM_GETFIRSTVISIBLELINE, EM_GETLINECOUNT, EM_GETRECT, EM_LINEFROMCHAR, EM_LINEINDEX,
-    EM_LINELENGTH, EM_LINESCROLL, EM_POSFROMCHAR, EM_REPLACESEL, EM_SETSEL,
+    EM_LINELENGTH, EM_LINESCROLL, EM_POSFROMCHAR, EM_REPLACESEL, EM_SETSEL, EM_UNDO,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass};
@@ -140,6 +140,10 @@ fn lines(control: HWND) -> (usize, usize) {
 
 /// Where the bar at the bottom is, and how far it goes. Both are 0 where there is none.
 fn sideways(control: HWND) -> (i32, i32) {
+    // Windows has numbers for a bar that is not there, too.
+    if style(control) & wm::WS_HSCROLL.0 == 0 {
+        return (0, 0);
+    }
     let mut info = wm::SCROLLINFO {
         cbSize: size_of::<wm::SCROLLINFO>() as u32,
         fMask: wm::SIF_POS | wm::SIF_PAGE | wm::SIF_RANGE,
@@ -178,12 +182,15 @@ pub(crate) fn scroll_back(control: HWND, to: Scrolled) {
     }
 }
 
+fn style(control: HWND) -> u32 {
+    // SAFETY: takes a handle, valid or not.
+    unsafe { wm::GetWindowLongPtrW(control, wm::GWL_STYLE) as u32 }
+}
+
 /// Runs what would have the control paint in between, and has it paint once. That it is
 /// shown is a part of what Windows changes for this, so not with one that is hidden.
 fn painted_once(control: HWND, work: impl FnOnce()) {
-    // SAFETY: takes a handle, valid or not.
-    let style = unsafe { wm::GetWindowLongPtrW(control, wm::GWL_STYLE) } as u32;
-    if style & wm::WS_VISIBLE.0 == 0 {
+    if style(control) & wm::WS_VISIBLE.0 == 0 {
         return work();
     }
     send(control, wm::WM_SETREDRAW, 0, 0);
@@ -332,6 +339,43 @@ fn turn_wheel(control: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Op
     Some(LRESULT(0))
 }
 
+thread_local! {
+    /// The control in which something is being done, and whether it has told of a change.
+    static CHANGING: Cell<Option<(isize, bool)>> = const { Cell::new(None) };
+}
+
+/// Whether a control that tells of a change will do so again when all of it is done.
+pub(crate) fn is_changing(control: HWND) -> bool {
+    let own = control.0 as isize;
+    let is_so = CHANGING.get().is_some_and(|(changing, _)| changing == own);
+    if is_so {
+        CHANGING.set(Some((own, true)));
+    }
+    is_so
+}
+
+/// Has a control tell once of what is one change for the user. With several lines it does
+/// so twice when something is typed over a selection, first without either.
+fn told_once(control: HWND, work: impl FnOnce() -> LRESULT) -> LRESULT {
+    let own = control.0 as isize;
+    if CHANGING.get().is_some_and(|(changing, _)| changing == own) {
+        return work();
+    }
+    let before = CHANGING.replace(Some((own, false)));
+    let answer = work();
+    if CHANGING.replace(before) == Some((own, true)) {
+        tell_of_change(control);
+    }
+    answer
+}
+
+fn tell_of_change(control: HWND) {
+    let what = WPARAM((wm::EN_CHANGE as usize) << 16);
+    let from = Some(LPARAM(control.0 as isize));
+    // SAFETY: the message has the handle of the control, as Windows gives it.
+    unsafe { wm::SendMessageW(super::parent(control), wm::WM_COMMAND, Some(what), from) };
+}
+
 /// Has a message with a text get one with the line breaks of the control.
 ///
 /// # Safety
@@ -371,6 +415,16 @@ pub(super) unsafe extern "system" fn area_procedure(
     id: usize,
     _: usize,
 ) -> LRESULT {
+    let work = || received(control, message, wparam, lparam, id);
+    match message {
+        wm::WM_CHAR | wm::WM_PASTE | wm::WM_UNDO | EM_UNDO | EM_REPLACESEL => {
+            told_once(control, work)
+        }
+        _ => work(),
+    }
+}
+
+fn received(control: HWND, message: u32, wparam: WPARAM, lparam: LPARAM, id: usize) -> LRESULT {
     const ENTER: usize = VK_RETURN.0 as usize;
     /// What Ctrl makes with A, with Enter and with Backspace.
     const ALL: usize = 0x01;
@@ -412,9 +466,7 @@ pub(super) unsafe extern "system" fn area_procedure(
             );
             if message == wm::WM_SETTEXT {
                 // Windows does so only for a control with one line.
-                let what = WPARAM((wm::EN_CHANGE as usize) << 16);
-                let from = Some(LPARAM(control.0 as isize));
-                wm::SendMessageW(super::parent(control), wm::WM_COMMAND, Some(what), from);
+                tell_of_change(control);
             }
             return answer;
         },

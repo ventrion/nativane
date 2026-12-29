@@ -31,6 +31,12 @@ pub fn scroll_to_line(ui: &Ui, area: NodeId, line: isize) {
 
 /// Whether the bar of one side has anywhere to go.
 pub fn can_scroll(ui: &Ui, area: NodeId, bar: wm::SCROLLBAR_CONSTANTS) -> bool {
+    // SAFETY: takes a handle, valid or not.
+    let style = unsafe { wm::GetWindowLongPtrW(ui.handle(area), wm::GWL_STYLE) } as u32;
+    let is_there = match bar {
+        wm::SB_HORZ => style & wm::WS_HSCROLL.0 != 0,
+        _ => style & wm::WS_VSCROLL.0 != 0,
+    };
     let mut info = wm::SCROLLINFO {
         cbSize: size_of::<wm::SCROLLINFO>() as u32,
         fMask: wm::SIF_PAGE | wm::SIF_RANGE,
@@ -38,5 +44,5 @@ pub fn can_scroll(ui: &Ui, area: NodeId, bar: wm::SCROLLBAR_CONSTANTS) -> bool {
     };
     // SAFETY: `info` says how large it is, and is there for the call to write into.
     let found = unsafe { wm::GetScrollInfo(ui.handle(area), bar, &mut info) };
-    found.is_ok() && info.nMax >= info.nPage as i32
+    is_there && found.is_ok() && info.nMax >= info.nPage as i32
 }
