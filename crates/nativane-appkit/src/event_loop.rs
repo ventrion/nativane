@@ -109,9 +109,12 @@ pub(crate) fn run(main: MainThreadMarker, app: &Application, is_over: impl FnMut
             end_loop(&platform);
         }
     };
+    // A window that was destroyed before this call, outside of any loop, is still to
+    // be closed: by a turn, which the loop runs.
+    let mut is_owed = app.is_finished() && app.is_turn_requested();
     let panic = autoreleasepool(|_| {
         let panic = Observer::during(main, LAST, &stop, || {
-            while !look() {
+            while std::mem::take(&mut is_owed) || !look() {
                 has_ended_it.set(false);
                 platform.run();
                 if let Some(panic) = sys::take_panic() {

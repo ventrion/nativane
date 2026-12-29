@@ -35,15 +35,21 @@ impl App {
     /// Calls `handler` for each wrong call made after the interface was built,
     /// for example to write it to a log. Without a handler they go to stderr,
     /// or to the console of the browser. So do those that `handler` itself
-    /// makes.
+    /// makes, also in what it has computed, so that it does not call itself
+    /// again and again.
     ///
-    /// The handler may set a state, which it gets through a slot that it
-    /// shares with the function that builds the interface. The set is refused
-    /// if the error arose inside [`map`](crate::Signal::map) or
-    /// [`combine`](crate::Signal::combine), and the refusal goes to stderr.
+    /// The handler may set states, which it gets through a slot that it shares
+    /// with the function that builds the interface, and open a
+    /// [`Message`](crate::Message), whatever the error is. So it does not run
+    /// while something is computed: an error that comes from a function that
+    /// computes a signal, builds a row of a List, makes the texts of a row of a
+    /// Table, or a key or an order of records waits until that is done, and so
+    /// does the one of a List with too many rows. The handler gets it in the
+    /// next turn, or before the next error that arises otherwise, so errors
+    /// keep their order.
     ///
-    /// The handler is dropped when the application ends. The errors of calls
-    /// made after that go to stderr.
+    /// The handler is dropped when the application ends. An error that still
+    /// waits then, and those of calls made after that, go to stderr.
     ///
     /// Errors made while the interface is built are returned by
     /// [`run`](Self::run) instead.

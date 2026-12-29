@@ -2,7 +2,7 @@
 //!
 //! They are sheets with a place in the order of the others, see [`crate::dialog`].
 
-use nativane_core::{InputEvent, NodeId, PropertyId, Value, WidgetKind};
+use nativane_core::{Files, InputEvent, NodeId, PropertyId, Value, WidgetKind};
 use objc2::rc::Retained;
 use objc2_app_kit::{NSModalResponse, NSWindow};
 
@@ -18,6 +18,8 @@ pub(crate) struct FileDialog {
     shown: Option<(u64, Panel)>,
     /// How the user has ended it, until the core knows.
     response: Option<NSModalResponse>,
+    /// AppKit has made no panel for it, and the core does not know yet.
+    is_missing: bool,
 }
 
 impl FileDialog {
@@ -29,6 +31,7 @@ impl FileDialog {
             },
             shown: None,
             response: None,
+            is_missing: false,
         }
     }
 
@@ -57,7 +60,8 @@ impl Shared {
     }
 
     /// Shows the panel of a node as a sheet of `over`, which is `window` or a sheet over that.
-    /// `None` for a node of another kind.
+    /// `None` for a node of another kind, and if AppKit makes no panel: the core then hears
+    /// that the dialog cannot be shown, and takes it back.
     pub fn show_panel(
         &self,
         node: NodeId,
@@ -69,7 +73,15 @@ impl Shared {
         let wish = self.with_files(node, |files| files.wish.clone())?;
         // With nothing borrowed, as the loop may run in it.
         let panel = Panel::new(self.main, &wish);
-        self.with_files(node, |files| files.shown = Some((number, panel.clone())))?;
+        self.with_files(node, |files| {
+            files.is_missing = panel.is_none();
+            files.shown = panel.clone().map(|panel| (number, panel));
+        })?;
+        let Some(panel) = panel else {
+            // Not now: what arrives while the ops are applied does not count.
+            self.requests.ask();
+            return None;
+        };
         let own = self.own.clone();
         let ended = move |response| {
             if let Some(shared) = own.upgrade() {
@@ -101,24 +113,34 @@ impl Shared {
     pub fn forget_panel(&self, node: NodeId) {
         let gone = self.with_files(node, |files| {
             files.response = None;
+            files.is_missing = false;
             files.shown.take()
         });
         drop(gone);
     }
 
-    /// Hands over what the user has chosen in the panels.
+    /// Hands over what the user has chosen in the panels, and which dialogs have none.
     pub fn take_answers(&self) {
-        let answers: Vec<_> = {
+        let (answers, missing): (Vec<_>, Vec<_>) = {
             let mut nodes = self.nodes.borrow_mut();
             let answered = nodes.iter_mut().filter_map(|(node, entry)| {
                 let files = entry.files.as_mut()?;
                 let response = files.response.take()?;
                 Some((*node, files.shown.as_ref()?.1.clone(), response))
             });
-            answered.collect()
+            let answers = answered.collect();
+            let missing = nodes.iter_mut().filter_map(|(node, entry)| {
+                let files = entry.files.as_mut()?;
+                std::mem::take(&mut files.is_missing).then_some(*node)
+            });
+            (answers, missing.collect())
         };
         for (node, panel, response) in answers {
             let files = panel.answer(response);
+            self.sink.push(InputEvent::Files { node, files });
+        }
+        for node in missing {
+            let files = Files::Failed("AppKit has made no panel".into());
             self.sink.push(InputEvent::Files { node, files });
         }
     }

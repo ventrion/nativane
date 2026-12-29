@@ -30,6 +30,10 @@ name = "interface"
 required-features = ["headless"]
 
 [[test]]
+name = "handler"
+required-features = ["headless"]
+
+[[test]]
 name = "sender"
 required-features = ["headless"]
 
