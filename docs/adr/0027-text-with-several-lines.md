@@ -11,9 +11,12 @@ The contract is in sections 2 and 3 of the architecture document. TextArea is th
 - **The control of Windows gets CR LF from whoever writes into it:** the backend, a paste, a screen reader or another tool. It shows a line feed alone as no line at all, while the text would already equal that of the core, so that nothing would be sent back. The backend corrects the messages that carry a text, and gives the core `\n`.
 - **A signal keeps what it was given,** also with CR LF. State goes one way.
 
+- **On macOS a paste gets `\n` before it is in the control,** so that it can be undone. Control or Option with Return would insert U+2028 there; they begin a line like Return.
+- **Nothing is replaced while the user types on macOS,** neither quotes nor dashes, words or links. In a TextInput the settings of the user decide, but there they are asked for one line; a text of a TextArea may as well be a configuration or a message with code, and the other platforms do none of it.
+
 ## A new value
 
-**The control is told only of what differs.** On GTK4 the backend finds the beginning and the end that both texts have and replaces what is between them. Replacing all has GTK lay out every line again, and it forgets where the text was scrolled to; so it keeps the lines in view by itself, unless the first of them is replaced. A browser replaces all, and is told the position again. So does Windows, where the backend looks for the first line in view in the new text.
+**The control is told only of what differs.** On GTK4 the backend finds the beginning and the end that both texts have and replaces what is between them. Replacing all has GTK lay out every line again, and it forgets where the text was scrolled to; so it keeps the lines in view by itself, unless the first of them is replaced. A browser replaces all, and is told the position again. So does Windows, where the backend looks for the first line in view in the new text. On macOS only what differs is replaced too, and the backend does the same, as AppKit keeps the distance from the top. It has AppKit lay out the text with the older of its two ways (TextKit 1): the newer one guesses how high the lines are that were not in view yet, so that no place in the text is where it seems to be.
 
 **Undo ends there.** A browser forgets its steps when a program writes the text, and so does `gtk_text_buffer_set_text`, as they are about a text that is no longer there. A handler that rewrites what is typed therefore takes the undo away. It is the same in a TextInput on every platform.
 

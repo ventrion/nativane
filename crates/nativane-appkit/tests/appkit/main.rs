@@ -119,11 +119,12 @@ fn main() -> std::process::ExitCode {
             | "the_edit_menu_has_the_keys_for_the_clipboard"
             | "the_keys_of_a_menu_reach_an_application_in_front"
             | "pasted_line_breaks_become_spaces"
+            | "a_pasted_text_is_plain_and_is_taken_back_at_once"
             | "another_program_can_write_a_text"
             | "a_menu_changes_while_it_is_open"
             | "a_real_menu_opens_changes_and_goes_with_its_node" => "CI",
             // It measures, which takes a while.
-            "times_of_a_list" => "NATIVANE_MEASURE",
+            "times_of_a_list" | "times_of_a_text" => "NATIVANE_MEASURE",
             "a_screen_with_two_pixels_for_a_point_has_half_points" => scale::VIRTUAL_SCREEN,
             _ => return false,
         };

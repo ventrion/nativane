@@ -4,17 +4,17 @@ use std::cell::{Cell, OnceCell};
 use std::rc::Weak;
 
 use objc2::rc::Retained;
-use objc2::runtime::AnyObject;
+use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSBezierPath, NSBorderType, NSClipView, NSColor, NSControlSize,
     NSEvent, NSFocusRingType, NSFont, NSLayoutManager, NSMutableParagraphStyle, NSPasteboard,
     NSPasteboardType, NSPasteboardTypeString, NSResponder, NSScrollView, NSScroller,
-    NSStandardKeyBindingResponding as _, NSTextAlignment, NSTextContainer, NSTextInputTraitType,
-    NSTextView, NSWritingDirection,
+    NSStandardKeyBindingResponding as _, NSTextAlignment, NSTextContainer, NSTextDelegate,
+    NSTextInputTraitType, NSTextView, NSTextViewDelegate, NSWritingDirection,
 };
 use objc2_foundation::{
-    NSObjectProtocol as _, NSPoint, NSRange, NSRect, NSSize, NSString, NSUndoManager,
+    NSObjectProtocol, NSPoint, NSRange, NSRect, NSSize, NSString, NSUndoManager,
 };
 
 use super::classes::{Listener, guard};
@@ -52,12 +52,6 @@ define_class!(
     pub(crate) struct AreaView;
 
     impl AreaView {
-        #[unsafe(method_id(undoManager))]
-        fn undo_manager(&self) -> Option<Retained<NSUndoManager>> {
-            let own = &self.ivars().undo;
-            Some(own.get_or_init(|| NSUndoManager::new(self.mtm())).clone())
-        }
-
         /// The user has changed the text.
         #[unsafe(method(didChangeText))]
         fn did_change_text(&self) {
@@ -89,6 +83,19 @@ define_class!(
             // SAFETY: with what this method was called with.
             let () = unsafe { msg_send![super(self), unmarkText] };
             self.tell_change();
+        }
+
+        /// What is composed belongs to the text once the user or the application goes
+        /// elsewhere. AppKit does that for a field of one line alone.
+        #[unsafe(method(resignFirstResponder))]
+        fn resign_first_responder(&self) -> bool {
+            guard(|| {
+                if marked(self).is_some() {
+                    super::text::accept_marked(self);
+                }
+            });
+            // SAFETY: with what this method was called with.
+            unsafe { msg_send![super(self), resignFirstResponder] }
         }
 
         /// AppKit would insert another character with Control or Option.
@@ -178,6 +185,22 @@ define_class!(
             NSBezierPath::fillRect(super::view::ring(self));
         }
     }
+
+    // SAFETY: the protocol has no requirements.
+    unsafe impl NSObjectProtocol for AreaView {}
+
+    // SAFETY: as above.
+    unsafe impl NSTextDelegate for AreaView {}
+
+    // SAFETY: the method has the signature of the protocol.
+    unsafe impl NSTextViewDelegate for AreaView {
+        /// AppKit asks nobody else for it as the user chooses Undo.
+        #[unsafe(method_id(undoManagerForTextView:))]
+        fn undo_manager_for_text_view(&self, _: &NSTextView) -> Option<Retained<NSUndoManager>> {
+            let own = &self.ivars().undo;
+            Some(own.get_or_init(|| NSUndoManager::new(self.mtm())).clone())
+        }
+    }
 );
 
 impl AreaView {
@@ -196,6 +219,8 @@ impl AreaView {
         // newer versions guesses the height of what was not in view yet, and the text would
         // not stay where it is.
         let _ = this.manager();
+        // It does not hold its delegate.
+        this.setDelegate(Some(ProtocolObject::from_ref(&*this)));
         this.setRichText(false);
         this.setImportsGraphics(false);
         this.setUsesFontPanel(false);

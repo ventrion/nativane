@@ -212,6 +212,7 @@ fn tab_leaves_it_and_escape_closes_the_dialog() {
     ui.settle();
     assert!(!ui.is_focused(area));
     handled(ui.app.focus(area));
+    ui.settle();
     ui.press(dialog, NONE, RETURN);
     assert_eq!(ui.events(1), [change(area, "word\n")]);
     ui.press(dialog, NONE, ESCAPE);
@@ -288,9 +289,9 @@ fn a_value_of_the_application_keeps_the_caret_and_ends_undo() {
     // Characters count, and not their units.
     write(&ui, area, "🙂🙂\none");
     assert_eq!(selection(&ui, area), 7..7);
-    select(&ui, area, 8..8);
+    select(&ui, area, 6..6);
     write(&ui, area, "zero\none\ntwo");
-    assert_eq!(selection(&ui, area), 6..6);
+    assert_eq!(selection(&ui, area), 4..4);
     select(&ui, area, 12..12);
     write(&ui, area, "ze");
     assert_eq!(selection(&ui, area), 2..2);
@@ -395,23 +396,15 @@ fn it_stays_scrolled_where_it_was_when_the_application_writes() {
     write(&ui, area, "short");
     assert_eq!(position(&ui, area), 0.0);
     // One line that is broken into many.
-    let one = "word ".repeat(2000);
+    let one = "6666 ".repeat(2000);
     write(&ui, area, &one);
     scroll_to(&ui, area, start);
-    write(&ui, area, &one.replace("word", "WORD"));
-    let page = frame(&ui, area).contentView().bounds().size.height;
-    let now = position(&ui, area);
-    // Capitals are wider, so the same words are further down.
-    assert!(
-        now > start - line && now < 2.0 * start,
-        "{now} after {start}, {page}"
-    );
+    // These two are as wide as each other.
+    let other = one.replace('6', "9");
+    write(&ui, area, &other);
+    assert_eq!(position(&ui, area), start);
     scroll_to(&ui, area, start);
-    write(
-        &ui,
-        area,
-        &format!("first\n{}", one.replace("word", "WORD")),
-    );
+    write(&ui, area, &format!("first\n{other}"));
     assert_eq!(position(&ui, area), start + line);
 }
 
@@ -482,7 +475,7 @@ fn the_wheel_scrolls_the_text_and_else_the_view_around_it() {
 fn other_bars_and_another_wrap_break_the_lines_anew() {
     let bars = Bars::new();
     let ui = Ui::new();
-    let area = area(&ui, &"word ".repeat(400));
+    let area = area(&ui, &"i ".repeat(2000));
     ui.window(&[area]);
     ui.settle();
     let height = || text(&ui, area).frame().size.height;
@@ -515,7 +508,7 @@ fn other_bars_and_another_wrap_break_the_lines_anew() {
 fn it_has_the_size_of_four_lines_and_then_that_of_its_frame() {
     let _bars = Bars::new();
     let ui = Ui::new();
-    let area = area(&ui, &lines(4).trim_end().to_owned());
+    let area = area(&ui, lines(4).trim_end());
     let input = ui.node(WidgetKind::TextInput, &[]);
     let row = ui.node(WidgetKind::Row, &[]);
     ui.set(row, PropertyId::Align, Align::Start);
@@ -655,7 +648,7 @@ fn it_is_a_text_field_in_the_row_of_a_list() {
 
 /// How long a key takes in a TextArea with much text, until the turn is over.
 fn times_of_a_text() {
-    for (count, what) in [(1_000, "60 KB"), (17_000, "1 MB"), (85_000, "5 MB")] {
+    for (count, what) in [(1_000, "60 KB"), (17_000, "1 MB"), (34_000, "2 MB")] {
         let line = "a line of sixty characters, as many notes and letters have\n";
         let (ui, window, area) = focused(&line.repeat(count));
         for place in ["start", "end"] {

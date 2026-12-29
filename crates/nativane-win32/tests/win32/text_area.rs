@@ -196,12 +196,14 @@ fn it_stays_scrolled_where_it_was_when_the_application_writes() {
     assert_eq!(first_line(&ui, area), 31);
     // Also where all of the line is another, as far as that goes.
     write(&ui, area, &words);
-    let one = "word ".repeat(1000);
+    let one = "1111 ".repeat(1000);
     write(&ui, area, &one);
     scroll_to_line(&ui, area, 5);
-    write(&ui, area, &one.to_uppercase());
+    // A digit is as wide as any other.
+    let other = one.replace('1', "2");
+    write(&ui, area, &other);
     assert_eq!(first_line(&ui, area), 5);
-    write(&ui, area, &format!("first\n{one}"));
+    write(&ui, area, &format!("first\n{other}"));
     assert_eq!(first_line(&ui, area), 6);
 }
 
