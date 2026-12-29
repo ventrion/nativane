@@ -121,7 +121,8 @@ fn offer_selection(view: &gtk4::TextView) {
         };
         let primary = view.primary_clipboard();
         let is_ours = primary.content().as_ref() == Some(selection.upcast_ref());
-        match (buffer.has_selection(), is_ours) {
+        // Not `has_selection`, which GTK sets only after this handler of `mark-set`.
+        match (buffer.selection_bounds().is_some(), is_ours) {
             // For those who keep what is selected.
             (true, true) => selection.content_changed(),
             (true, false) => {
@@ -239,7 +240,7 @@ impl ContentProviderImpl for TextImpl {
             Source::Selection(buffer) => buffer.upgrade(),
             Source::Copied(_) => None,
         };
-        if let Some(buffer) = buffer.filter(|buffer| buffer.has_selection()) {
+        if let Some(buffer) = buffer.filter(|buffer| buffer.selection_bounds().is_some()) {
             let caret = buffer.iter_at_mark(&buffer.get_insert());
             buffer.move_mark(&buffer.selection_bound(), &caret);
         }

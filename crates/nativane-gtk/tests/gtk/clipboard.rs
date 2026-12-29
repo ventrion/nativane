@@ -9,7 +9,7 @@ use gtk4::{gdk, gio, glib};
 use nativane_core::{NodeId, PropertyId, Value, WidgetKind};
 
 use crate::support::{Ui, gtk_test, take_warnings, wait_until};
-use crate::x11::{CONTROL, END, User};
+use crate::x11::{CONTROL, DOWN, END, HOME, LEFT, RETURN, RIGHT, User};
 
 struct Scene {
     ui: Ui,
@@ -53,14 +53,7 @@ impl Scene {
 
     /// What the other program reads.
     fn read(&self) -> Option<String> {
-        let found: Rc<RefCell<Option<Option<glib::GString>>>> = Rc::default();
-        let note = Rc::clone(&found);
-        self.other
-            .read_text_async(gio::Cancellable::NONE, move |text| {
-                *note.borrow_mut() = Some(text.ok().flatten());
-            });
-        wait_until("the other program", || found.borrow().is_some());
-        found.take().flatten().map(String::from)
+        read(&self.other)
     }
 
     /// The other program puts something there, and this one hears of it.
@@ -73,6 +66,16 @@ impl Scene {
     fn give_text(&self, text: &str) {
         self.give(Some(&gdk::ContentProvider::for_value(&text.to_value())));
     }
+}
+
+fn read(clipboard: &gdk::Clipboard) -> Option<String> {
+    let found: Rc<RefCell<Option<Option<glib::GString>>>> = Rc::default();
+    let note = Rc::clone(&found);
+    clipboard.read_text_async(gio::Cancellable::NONE, move |text| {
+        *note.borrow_mut() = Some(text.ok().flatten());
+    });
+    wait_until("the text of a clipboard", || found.borrow().is_some());
+    found.take().flatten().map(String::from)
 }
 
 #[test]
@@ -261,6 +264,152 @@ fn selected(text: &str) -> (Scene, User) {
     (scene, user)
 }
 
+/// The view of GTK in a TextArea.
+fn view_of(ui: &Ui, area: NodeId) -> gtk4::TextView {
+    let widget: gtk4::Widget = ui.widget(area);
+    let scrolled = widget.first_child().and_downcast::<gtk4::ScrolledWindow>();
+    let view = scrolled.unwrap().child().and_downcast::<gtk4::TextView>();
+    view.unwrap()
+}
+
+/// A window with these controls, each with its value, and the user in front of it.
+fn controls<const N: usize>(wanted: [(WidgetKind, &str); N]) -> (Ui, User, [NodeId; N]) {
+    let ui = Ui::new();
+    let window = ui.window(300., 300.);
+    ui.set(window, PropertyId::Title, "Selection");
+    let column = ui.add(window, WidgetKind::Column, &[]);
+    let nodes = wanted.map(|(kind, value)| {
+        let node = ui.add(column, kind, &[]);
+        ui.set(node, PropertyId::Value, value);
+        node
+    });
+    ui.settle();
+    let user = User::at(&ui.gtk_window(window));
+    (ui, user, nodes)
+}
+
+fn primary() -> gdk::Clipboard {
+    gdk::Display::default().unwrap().primary_clipboard()
+}
+
+#[test]
+fn a_selection_in_a_second_text_area_takes_the_primary_clipboard_over() {
+    gtk_test(|| {
+        let area = WidgetKind::TextArea;
+        let (ui, user, areas) = controls([(area, "first"), (area, "second")]);
+        let [first, second] = areas.map(|area| view_of(&ui, area));
+        for view in [&first, &second] {
+            view.grab_focus();
+            user.chord(&[CONTROL], u32::from('a'));
+            wait_until("the selection", || view.buffer().has_selection());
+        }
+        ui.settle();
+        assert_eq!(read(&primary()).as_deref(), Some("second"));
+        assert!(!first.buffer().has_selection());
+        assert!(second.buffer().has_selection());
+    });
+}
+
+#[test]
+fn a_text_input_keeps_what_is_selected_in_it_after_a_text_area() {
+    gtk_test(|| {
+        let wanted = [
+            (WidgetKind::TextArea, "area"),
+            (WidgetKind::TextInput, "input"),
+        ];
+        let (ui, user, [area, input]) = controls(wanted);
+        let view = view_of(&ui, area);
+        view.grab_focus();
+        user.chord(&[CONTROL], u32::from('a'));
+        wait_until("the selection", || view.buffer().has_selection());
+
+        let entry: gtk4::Entry = ui.widget(input);
+        let window = entry.root().and_downcast::<gtk4::Window>().unwrap();
+        user.click(&window, &entry);
+        wait_until("the focus", || {
+            entry.delegate().is_some_and(|text| text.has_focus())
+        });
+        user.chord(&[CONTROL], u32::from('a'));
+        wait_until("the selection", || !view.buffer().has_selection());
+        ui.settle();
+        assert_eq!(entry.selection_bounds(), Some((0, 5)));
+        assert_eq!(read(&primary()).as_deref(), Some("input"));
+    });
+}
+
+#[test]
+fn what_another_program_selects_stays_its_own() {
+    gtk_test(|| {
+        let (scene, _user) = selected("one two");
+        let view = view_of(&scene.ui, scene.control.unwrap());
+        wait_until("the selection", || primary().content().is_some());
+
+        // Else the other program may only then hear that we have selected something, and
+        // take that for news after its own.
+        let other = scene.other.display().primary_clipboard();
+        wait_until("the news", || !other.is_local());
+        assert_eq!(read(&other).as_deref(), Some("one two"));
+        other.set_text("elsewhere");
+        wait_until("no selection", || !view.buffer().has_selection());
+        scene.ui.settle();
+        assert!(!primary().is_local(), "taken back");
+        assert_eq!(read(&primary()).as_deref(), Some("elsewhere"));
+        assert_eq!(read(&other).as_deref(), Some("elsewhere"));
+    });
+}
+
+#[test]
+fn one_character_more_or_less_selected_is_offered_or_not() {
+    gtk_test(|| {
+        let (ui, user, [area]) = controls([(WidgetKind::TextArea, "one two")]);
+        view_of(&ui, area).grab_focus();
+        user.chord(&[CONTROL], HOME);
+        ui.settle();
+        user.shift_press(RIGHT);
+        wait_until("the first character", || primary().content().is_some());
+        assert_eq!(read(&primary()).as_deref(), Some("o"));
+        user.shift_press(LEFT);
+        wait_until("nothing", || primary().content().is_none());
+    });
+}
+
+#[test]
+fn copy_and_cut_in_the_menu_of_a_text_area_give_a_long_text() {
+    gtk_test(|| {
+        let (scene, user) = selected(&pages());
+        let view = view_of(&scene.ui, scene.control.unwrap());
+        // The view is as long as the text, so the click is on what shows it.
+        let shown: gtk4::Widget = scene.ui.widget(scene.control.unwrap());
+        let window = view.root().and_downcast::<gtk4::Window>().unwrap();
+        let menu = || {
+            let mut children = std::iter::successors(view.first_child(), WidgetExt::next_sibling);
+            children.any(|child| child.is::<gtk4::PopoverMenu>() && child.is_mapped())
+        };
+        let own = gdk::Display::default().unwrap().clipboard();
+        // The menu begins with Cut and Copy, and its first entry has the focus.
+        for down in [true, false] {
+            own.set_text("before");
+            let before = own.content();
+            scene.ui.settle();
+            user.right_click(&window, &shown);
+            wait_until("the menu of GTK", menu);
+            if down {
+                user.press(DOWN);
+            }
+            user.press(RETURN);
+            wait_until("the copy", || own.content() != before);
+            read_elsewhere("clipboard");
+            wait_until("the menu to close", || !menu());
+        }
+        let area = scene.control.unwrap();
+        wait_until("the cut", || {
+            scene.ui.value(area, PropertyId::Value) == Value::String(String::new().into())
+        });
+        // As in the test of the keys, and the warning of a menu after another.
+        take_warnings();
+    });
+}
+
 /// Copies or cuts with the keyboard and waits for the clipboard to have it.
 fn press_for_clipboard(user: &User, key: char) {
     let own = gdk::Display::default().unwrap().clipboard();
@@ -357,10 +506,18 @@ fn what_is_selected_in_a_text_area_is_the_primary_clipboard() {
         user.press(END);
         wait_until("no selection", || primary.content().is_none());
 
-        // Nor after the control has gone.
+        // Nor after the control has gone. The other program has read the selection, so
+        // the display knows that it is ours, and nothing is under way that could take it
+        // from us: it is gone as the control goes, before any event is handled.
         user.chord(&[CONTROL], u32::from('a'));
         wait_until("the selection", || primary.content().is_some());
+        let theirs = scene.other.display().primary_clipboard();
+        wait_until("the news", || !theirs.is_local());
+        assert_eq!(read(&theirs).as_deref(), Some("one two"));
+        scene.ui.settle();
+        assert!(primary.content().is_some());
         scene.ui.app.destroy(scene.control.unwrap()).unwrap();
-        wait_until("nothing", || primary.content().is_none());
+        scene.ui.app.run_turn().unwrap();
+        assert!(primary.content().is_none());
     });
 }
