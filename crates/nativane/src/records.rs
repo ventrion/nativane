@@ -203,7 +203,7 @@ impl<T: 'static> Records<T> {
     ) -> Records<T> {
         let app = ui.upgrade();
         let items = match &app {
-            Ok(app) => app.compute(|| Items::new(all, &key)),
+            Ok(app) => app.compute(|| ui.computing(|| Items::new(all, &key))),
             Err(_) => Items::new(all, &key),
         };
         let made = app.and_then(|app| app.create_source());
@@ -259,7 +259,7 @@ impl<T: 'static> Records<T> {
     #[track_caller]
     pub fn put(&self, record: T) {
         self.change("put", |app| {
-            let key = named(app.compute(|| (self.0.key)(&record)))?;
+            let key = named(self.compute_in(app, || (self.0.key)(&record)))?;
             let (place, count) = self.place(&key);
             if let Some(place) = place {
                 let old = self.commit(app, Change::One(place), |items| {
@@ -284,7 +284,7 @@ impl<T: 'static> Records<T> {
     #[track_caller]
     pub fn insert(&self, index: usize, record: T) {
         self.change("insert", |app| {
-            let key = named(app.compute(|| (self.0.key)(&record)))?;
+            let key = named(self.compute_in(app, || (self.0.key)(&record)))?;
             let (place, count) = self.place(&key);
             if place.is_some() {
                 return Err(UsageError::EqualKeys(key));
@@ -321,7 +321,7 @@ impl<T: 'static> Records<T> {
             change(&mut record);
             let is_replaced = watch.is_replaced();
             drop(watch);
-            let to = app.compute(|| (self.0.key)(&record));
+            let to = self.compute_in(app, || (self.0.key)(&record));
             if to != key {
                 let from = key.to_owned();
                 return Err(UsageError::ChangedKey { from, to });
@@ -368,7 +368,7 @@ impl<T: 'static> Records<T> {
     #[track_caller]
     pub fn sort_by(&self, mut order: impl FnMut(&T, &T) -> std::cmp::Ordering) {
         self.change("sort_by", |app| {
-            let places = app.compute(|| {
+            let places = self.compute_in(app, || {
                 let all = &self.0.items.borrow().all;
                 let mut places: Vec<usize> = (0..all.len()).collect();
                 places.sort_by(|&a, &b| order(&all[a], &all[b]));
@@ -390,7 +390,7 @@ impl<T: 'static> Records<T> {
     pub fn set(&self, records: impl IntoIterator<Item = T>) {
         let all: Vec<T> = records.into_iter().collect();
         self.change("set", |app| {
-            let new = app.compute(|| Items::new(all, &self.0.key))?;
+            let new = self.compute_in(app, || Items::new(all, &self.0.key))?;
             self.check(app, new.all.len())?;
             let old = self.commit(app, Change::All, |items| std::mem::replace(items, new))?;
             self.replaced(None);
@@ -423,10 +423,16 @@ impl<T: 'static> Records<T> {
 
     fn compute<R>(&self, read: impl FnOnce() -> R) -> R {
         match self.0.ui.application() {
-            Some(app) => app.compute(read),
+            Some(app) => self.compute_in(&app, read),
             // Then no change is possible anyway.
             None => read(),
         }
+    }
+
+    /// Runs a function of the application that only computes: nothing can be changed
+    /// meanwhile, and the handler for errors waits.
+    fn compute_in<R>(&self, app: &Application, read: impl FnOnce() -> R) -> R {
+        app.compute(|| self.0.ui.computing(read))
     }
 
     #[track_caller]
@@ -495,6 +501,37 @@ where
     C: Child,
 {
     fn build(&mut self, app: &Application, list: NodeId, place: usize, record: SignalId) -> bool {
+        let ui = self.records.0.ui;
+        ui.computing(|| self.build_row(app, list, place, record))
+    }
+
+    fn keys(&mut self, _: &Application, rows: Range<usize>) -> Vec<String> {
+        self.records.keys(rows)
+    }
+
+    fn find(&mut self, _: &Application, keys: &[String]) -> Option<Vec<Option<usize>>> {
+        Some(self.records.find(keys))
+    }
+
+    fn refused(&mut self, _: &Application, error: UsageError) {
+        let ui = self.records.0.ui;
+        ui.computing(|| ui.report(self.call.error(error)));
+    }
+}
+
+impl<T, F, C> ListRows<T, F>
+where
+    T: Clone,
+    F: FnMut(Signal<T>) -> C,
+    C: Child,
+{
+    fn build_row(
+        &mut self,
+        app: &Application,
+        list: NodeId,
+        place: usize,
+        record: SignalId,
+    ) -> bool {
         let (first, key) = {
             let items = self.records.0.items.borrow();
             let (first, key) = (items.all.get(place), items.keys.get_index(place));
@@ -523,18 +560,6 @@ where
             ui.report(self.call.error(error));
         }
         is_done
-    }
-
-    fn keys(&mut self, _: &Application, rows: Range<usize>) -> Vec<String> {
-        self.records.keys(rows)
-    }
-
-    fn find(&mut self, _: &Application, keys: &[String]) -> Option<Vec<Option<usize>>> {
-        Some(self.records.find(keys))
-    }
-
-    fn refused(&mut self, _: &Application, error: UsageError) {
-        self.records.0.ui.report(self.call.error(error));
     }
 }
 
@@ -578,9 +603,12 @@ where
         let items = self.records.0.items.borrow();
         let shown = items.all.get(rows).unwrap_or_default();
         let mut texts = Vec::with_capacity(shown.len() * columns);
+        let ui = self.records.0.ui;
         for item in shown {
             let end = texts.len() + columns;
-            texts.extend((self.cells)(item).into_iter().take(columns).map(Into::into));
+            ui.computing(|| {
+                texts.extend((self.cells)(item).into_iter().take(columns).map(Into::into));
+            });
             texts.resize(end, String::new());
         }
         texts

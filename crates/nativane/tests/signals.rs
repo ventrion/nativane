@@ -282,6 +282,9 @@ fn a_derived_closure_sets_nothing() {
         other.update(|value| *value += 1);
         *n
     });
+    // The handler hears of them in the next turn, see `handler.rs`.
+    assert_eq!(harness.errors(), [""; 0]);
+    harness.turn();
     let lines: Vec<_> = harness
         .errors
         .borrow()
@@ -294,6 +297,7 @@ fn a_derived_closure_sets_nothing() {
     assert_eq!(harness.errors(), expected);
     source.set(2);
     assert_eq!((derived.get(), other.get()), (2, 1));
+    harness.turn();
     assert_eq!(harness.errors(), expected);
     other.set(5);
     assert_eq!(other.get(), 5);
