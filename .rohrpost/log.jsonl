@@ -386,3 +386,4 @@
 {"id":"01MB1JGMEWKZHG5H49XWCP6RYQ","ts":"2026-12-29T18:55:29.244Z","ticket":"m25y9c","op":"set","actor":"runner/claude@m4","set":{"status":"done"},"reason":"the test now waits until the button knows that the pointer has left it; no press was lost"}
 {"id":"01MB1JGMFDFPR477W4Q5WCAKG1","ts":"2026-12-29T18:55:29.261Z","ticket":"63ppd8","op":"set","actor":"runner/claude@m4","set":{"status":"done"},"reason":"no fault of the layout: Playwright hid the scroll bars; the comparison now refuses to run like that"}
 {"id":"01MB1JGMFY221TM4NB9M48FZ3K","ts":"2026-12-29T18:55:29.278Z","ticket":"27ehw4","op":"set","actor":"runner/claude@m4","set":{"status":"in_progress","assignee":"runner/claude@m4"}}
+{"id":"01MB1MKBGDH6NYMKQXHVCP86VS","ts":"2026-12-29T19:31:55.533Z","ticket":"knys7z","op":"set","actor":"runner/claude@m4","set":{"status":"done"},"reason":"all() in Rust, C++ and Python, All() in Go; a refusal no longer says that the platform failed"}
