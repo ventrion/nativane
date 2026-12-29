@@ -14,7 +14,7 @@ The contract is in sections 2 and 3 of the architecture document. TextArea is th
 
 **The control is told only of what differs.** On GTK4 the backend finds the beginning and the end that both texts have and replaces what is between them. Replacing all has GTK lay out every line again, and it forgets where the text was scrolled to; so it keeps the lines in view by itself, unless the first of them is replaced. A browser replaces all, and is told the position again.
 
-**Undo ends there.** A browser forgets its steps when a program writes the text, and so does `gtk_text_buffer_set_text`, as they are about a text that is no longer there. A handler that rewrites what is typed therefore takes the undo away. The `GtkEntry` of a TextInput differs: an undo after a value of the program leaves it empty, which nobody has written. That is no model to follow.
+**Undo ends there.** A browser forgets its steps when a program writes the text, and so does `gtk_text_buffer_set_text`, as they are about a text that is no longer there. A handler that rewrites what is typed therefore takes the undo away. It is the same in a TextInput on every platform.
 
 ## The keys
 
