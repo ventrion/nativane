@@ -18,6 +18,7 @@ async function buttons(page, text = link) {
       app.copy_text('first');
       app.copy_text('second');
       app.paste_text();
+      app.paste_text();
     });
     await turns();
   }, text);
@@ -43,10 +44,38 @@ test.describe('with the permission', () => {
     await logged(page, [`pasted "${link}"`]);
   });
 
-  test('a paste gets what was copied right before it', async ({ page }) => {
+  test('each paste gets what was copied right before it', async ({ page }) => {
     await buttons(page);
     await click(page, 'Both');
-    await logged(page, ['pasted "second"']);
+    await logged(page, ['pasted "second"', 'pasted "second"']);
+  });
+
+  test('no paste asks the browser before it has written the copy', async ({ page }) => {
+    await buttons(page);
+    // A browser that writes only when the test lets it.
+    await page.evaluate(async () => {
+      await navigator.clipboard.writeText('old');
+      const write = navigator.clipboard.writeText.bind(navigator.clipboard);
+      const read = navigator.clipboard.readText.bind(navigator.clipboard);
+      window.reads = 0;
+      window.held = [];
+      navigator.clipboard.writeText = (text) => new Promise((resolve) => {
+        window.held.push(() => write(text).then(resolve));
+      });
+      navigator.clipboard.readText = () => {
+        window.reads += 1;
+        return read();
+      };
+    });
+    await click(page, 'Both');
+    await page.waitForFunction(() => window.held.length === 2);
+    // What would not wait has asked by then.
+    await page.evaluate(() => turns());
+    expect(await page.evaluate(() => window.reads)).toBe(0);
+    await page.evaluate(async () => {
+      for (const go of window.held) await go();
+    });
+    await logged(page, ['pasted "second"', 'pasted "second"']);
   });
 
   test('line breaks and characters of all kinds arrive', async ({ page }) => {

@@ -2,7 +2,6 @@
 //! it: only a secure page has it, and only soon after the user has done something.
 
 use std::cell::RefCell;
-use std::rc::Rc;
 
 use js_sys::futures::{JsFuture, spawn_local};
 use js_sys::{Promise, Reflect};
@@ -15,8 +14,8 @@ const MISSING: &str = "the browser has no clipboard for this page: it needs http
 
 #[derive(Default)]
 pub(crate) struct Clipboard {
-    /// The last text on its way to the clipboard, for which a question waits.
-    last_copy: Rc<RefCell<Option<Promise>>>,
+    /// The last text on its way to the clipboard, for which every question after it waits.
+    last_copy: RefCell<Option<Promise>>,
 }
 
 impl Clipboard {
@@ -40,7 +39,8 @@ impl Clipboard {
             request.fail(MISSING);
             return;
         };
-        let last_copy = self.last_copy.take();
+        // Stays for the next question, which may be asked before the browser has written it.
+        let last_copy = self.last_copy.borrow().clone();
         spawn_local(async move {
             if let Some(written) = last_copy {
                 // It has told of its error itself.
