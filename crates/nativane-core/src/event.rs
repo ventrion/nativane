@@ -273,6 +273,20 @@ impl InputSink {
         })
     }
 
+    /// The context menu that opens when the user asks for one at a node, with the node that
+    /// has it: the node itself, or the nearest one around it. A node that is disabled, or in
+    /// something disabled, is passed over, and so is a Menu that is hidden or disabled or
+    /// has no visible entry. `None` if none is left, or while a Dialog or a Message is in
+    /// front of the window.
+    ///
+    /// The answer is about the tree as it is at this moment. Where the request for the menu
+    /// also changes something, as a right click selects the row of a Table, the backend lets
+    /// a turn handle that before it asks.
+    pub fn context_menu_at(&self, node: NodeId) -> Option<(NodeId, NodeId)> {
+        self.application()
+            .and_then(|app| app.inner.tree.borrow().context_menu_at(node))
+    }
+
     /// Which control gets the focus when a Dialog comes up, given `first`, the first
     /// control in it that takes the focus, in the platform's own order of Tab.
     ///

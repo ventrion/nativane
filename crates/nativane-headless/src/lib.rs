@@ -156,6 +156,9 @@ struct Control {
     /// What a Dialog was opened over.
     owner: Option<NodeId>,
     children: Vec<NodeId>,
+    context_menu: Option<NodeId>,
+    /// The node whose context menu it is.
+    menu_of: Option<NodeId>,
     properties: Properties,
     frame: Rect,
     /// Whether a `SetFrame` has arrived.
@@ -627,6 +630,7 @@ impl Headless {
             | Op::SetRows { node, .. }
             | Op::SetListRows { node, .. }
             | Op::SetClickable { node, .. }
+            | Op::SetContextMenu { node, .. }
             | Op::SetFrame { node, .. }
             | Op::SetMinSize { node, .. } => node,
             Op::Insert { child, .. } | Op::Remove { child, .. } => child,
@@ -661,6 +665,8 @@ impl Headless {
                     parent: None,
                     owner: None,
                     children: Vec::new(),
+                    context_menu: None,
+                    menu_of: None,
                     properties: properties.map(|p| (*p, p.default_value())).collect(),
                     frame: Rect::default(),
                     has_frame: false,
@@ -717,6 +723,17 @@ impl Headless {
             Op::SetClickable { node, is_clickable } => {
                 if let Some(control) = controls.get_mut(&node) {
                     control.is_clickable = is_clickable;
+                }
+            }
+            Op::SetContextMenu { node, menu } => {
+                let old = controls.get_mut(&node).map(|control| control.context_menu);
+                for (menu, of) in [(old.flatten(), None), (menu, Some(node))] {
+                    if let Some(menu) = menu.and_then(|menu| controls.get_mut(&menu)) {
+                        menu.menu_of = of;
+                    }
+                }
+                if let Some(control) = controls.get_mut(&node) {
+                    control.context_menu = menu;
                 }
             }
             Op::Remove { child, .. } => unlink(&mut controls, child),
@@ -780,6 +797,7 @@ impl Headless {
                 require(is_at_home, "the kind of the child cannot be there")?;
                 require(!below.kind.has_own_window(), "a window has no parent")?;
                 require(below.parent.is_none(), "the child has a parent")?;
+                require(below.menu_of.is_none(), "it is a context menu")?;
                 let mut path = path_to_top(&controls, parent);
                 let is_cycle = path.any(|above| std::ptr::eq(above, below));
                 require(!is_cycle, "the child contains the parent")?;
@@ -820,6 +838,18 @@ impl Headless {
                 let is_column = find(node)?.kind == WidgetKind::TableColumn;
                 require(is_column, "it is no TableColumn")
             }
+            Op::SetContextMenu { node, menu } => {
+                let control = find(node)?;
+                require(control.kind.is_item(), "the kind has no context menu")?;
+                let Some(menu) = menu else {
+                    return require(control.context_menu.is_some(), "the node has none");
+                };
+                let below = find(menu)?;
+                require(below.kind == WidgetKind::Menu, "it is no Menu")?;
+                require(control.context_menu.is_none(), "the node has another one")?;
+                let is_free = below.parent.is_none() && below.menu_of.is_none();
+                require(is_free, "the Menu is somewhere else")
+            }
             Op::Remove { parent, child } => {
                 let below = find(child)?;
                 find(parent)?;
@@ -828,6 +858,9 @@ impl Headless {
             Op::Destroy { node } => {
                 let is_empty = find(node)?.children.is_empty();
                 require(is_empty, "the node still has children")?;
+                let control = find(node)?;
+                let is_apart = control.context_menu.is_none() && control.menu_of.is_none();
+                require(is_apart, "the node has a context menu, or is one")?;
                 let is_owner = controls.values().any(|c| c.owner == Some(node));
                 require(!is_owner, "a Dialog is still open over the node")
             }
@@ -1038,6 +1071,26 @@ impl Headless {
         }
     }
 
+    /// The user asks for a context menu with the right button on a node, of a Table on the
+    /// row at this place, or beside the rows. If there is a menu to open, the row is selected
+    /// first unless it is. Returns the Menu that opens; an error if a turn before that fails.
+    pub fn right_click(
+        &self,
+        node: NodeId,
+        row: Option<usize>,
+    ) -> Result<Option<NodeId>, TurnError> {
+        let menu = || self.0.sink.context_menu_at(node).map(|(_, menu)| menu);
+        let control = self.control(node).filter(|control| control.enabled);
+        if let (Some(row), Some(control), Some(_)) = (row, control, menu()) {
+            let mut selected = control.rows.selected.iter();
+            if !selected.any(|range| range.contains(&row)) {
+                self.select_rows(node, std::slice::from_ref(&(row..row + 1)));
+                self.run()?;
+            }
+        }
+        Ok(menu())
+    }
+
     /// The user presses the keys of a shortcut in a window. The control with the focus
     /// comes first. Whether an item was chosen.
     pub fn press_shortcut(&self, root: NodeId, keys: Shortcut) -> bool {
@@ -1135,12 +1188,12 @@ fn unlink(controls: &mut HashMap<NodeId, Control>, child: NodeId) {
     }
 }
 
-/// The node, its parent and so on.
+/// The node, its parent and so on. A context menu is followed by the node that has it.
 fn path_to_top(
     controls: &HashMap<NodeId, Control>,
     node: NodeId,
 ) -> impl Iterator<Item = &Control> {
-    let parent = |control: &&Control| control.parent.and_then(|parent| controls.get(&parent));
+    let parent = |control: &&Control| controls.get(&control.parent.or(control.menu_of)?);
     std::iter::successors(controls.get(&node), parent)
 }
 

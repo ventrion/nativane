@@ -497,6 +497,18 @@ const METHODS: &[(&str, &str)] = &[
          counts.",
     ),
     (
+        "context_menu",
+        "Opens this Menu when the user asks for one here: with the right button, with Ctrl and a \
+         click on macOS, or with the key for it on Windows and Linux. Of several nodes at one \
+         place the innermost one with a menu counts. The Menu is no child, but goes with the \
+         node, and with another one in its place. A right click in a Table selects the row \
+         first, so the handler of an item finds it in the selection.",
+    ),
+    (
+        "remove_context_menu",
+        "Destroys the Menu that `context_menu` has set.",
+    ),
+    (
         "open",
         "Shows it over a Window or a Dialog, its owner, and returns at once. While it is \
          shown, the user cannot operate the windows that it is in front of; handlers, posted \
@@ -560,7 +572,7 @@ fn methods_of(kind: &Kind) -> Vec<&'static str> {
             "focus" => kind.focusable,
             "open" => kind.owned,
             "close" => is_closable,
-            "scroll_into_view" => kind.is_item(),
+            "scroll_into_view" | "context_menu" | "remove_context_menu" => kind.is_item(),
             "records" => kind.name == TABLE,
             "rows" => kind.name == LIST,
             "scroll_to" => kind.name == TABLE || kind.name == LIST,
@@ -629,6 +641,8 @@ impl Spelling for Rust {
             "clear" => "clear()",
             "focus" => "focus()",
             "scroll_into_view" => "scroll_into_view()",
+            "context_menu" => "context_menu(menu)",
+            "remove_context_menu" => "remove_context_menu()",
             "open" => "open(window)",
             "records" => "records(records, |record| texts)",
             "rows" => "records(records, |record| node)",
@@ -684,6 +698,8 @@ impl Spelling for Cpp {
             "clear" => "clear()",
             "focus" => "focus()",
             "scroll_into_view" => "scroll_into_view()",
+            "context_menu" => "context_menu(menu)",
+            "remove_context_menu" => "remove_context_menu()",
             "open" => "open(window)",
             "records" => "records(records, function)",
             "rows" => "records(records, function)",
@@ -733,6 +749,8 @@ impl Spelling for Python {
             "clear" => "clear()",
             "focus" => "focus()",
             "scroll_into_view" => "scroll_into_view()",
+            "context_menu" => "context_menu(menu)",
+            "remove_context_menu" => "remove_context_menu()",
             "open" => "open(window)",
             "records" => "records(records, function)",
             "rows" => "records(records, function)",
@@ -788,6 +806,8 @@ impl Spelling for Go {
             "clear" => "Clear()",
             "focus" => "Focus()",
             "scroll_into_view" => "ScrollIntoView()",
+            "context_menu" => "ContextMenu(menu)",
+            "remove_context_menu" => "RemoveContextMenu()",
             "open" => "Open(window)",
             "records" => "nativane.TableRecords(table, records, function)",
             "rows" => "nativane.ListRecords(list, records, function)",

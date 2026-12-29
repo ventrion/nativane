@@ -50,7 +50,7 @@ A property is defined once, under one name, and the kinds that have it refer to 
 
 A property may be `spelled` differently in the API than it is named in the spec ([ADR 0020](adr/0020-properties-spelled-differently.md)): the number of a Slider is named `number` and spelled `value`, next to the `value` of a TextInput, which is a string. Everything that an application or a client of the inspection sees says `value`, with the type of the kind; only the spec and the identifiers of the core say `number`. No kind has two properties with one spelling.
 
-While a milestone is built, a kind may name the backends that do not have it yet: `unfinished = ["win32"]`. Such a backend leaves the place of the node empty, with the size that the layout gives it, and shows nothing of what is in it. The suites of section 9 leave the kind out there. `cargo xtask finished` fails as long as there is one, and `scripts/check.sh core` runs it for `main`. On other branches that part only prints the kinds.
+While a milestone is built, a kind may name the backends that do not have it yet: `unfinished = ["win32"]`. Such a backend leaves the place of the node empty, with the size that the layout gives it, and shows nothing of what is in it. The suites of section 9 leave the kind out there. The table `[context_menu]` names those that open no context menus yet in the same way. `cargo xtask finished` fails as long as there is one, and `scripts/check.sh core` runs it for `main`. On other branches that part only prints the kinds.
 
 ### First widget set
 
@@ -198,6 +198,16 @@ The Menus of a Window are its menu bar, in their order among its children ([ADR 
 - Of several items with the same one, the first in the order of the tree that can be operated is chosen. The inspection reports `duplicate_shortcut`.
 - What the system takes for itself never arrives.
 
+**Context menus.** `context_menu(menu)` gives a node a Menu that opens at the node itself. Every kind that takes part in a layout has it, a container too; a Window, a Dialog, a Message, a TableColumn, a Menu and a MenuItem have none, so a menu for a whole window belongs to its content.
+
+- **Belonging.** The Menu is no child of the node: it is not among its children, has no `parent` and takes no place. It is destroyed with the node, and when another one takes its place; `remove_context_menu` destroys it too, and `detach` of the Menu keeps it. A Menu that has a parent or belongs to another node is refused, and so is the context menu of a node as a child. It needs no `text`.
+- **Opening.** The user asks for it with the right button, with Ctrl and a click on macOS, with the menu key or `Shift+F10` for the control with the focus on Windows and Linux, and with a long press where the platform has that. The Menu of the innermost node there opens. A node that is disabled, itself or by what is around it, is passed over, and so is a Menu that is hidden, disabled or without a visible entry: then that of the node around it opens, or none.
+- **In a Table** a right click on a row that is not selected selects it alone, and the menu opens after the `change` and what its handler does. One on a selected row keeps the selection, and so does one beside the rows or on a header. On a scroll bar it does what it does elsewhere on the platform. Where no menu opens, the click does what the platform does with it. A List selects nothing: its rows are nodes, whose own menus open before that of the List.
+- **A TextInput** has the menu of the platform for its text. With a context menu of its own it shows that instead, and gets the focus first, so that the editing roles act on it. The menu of a node around it does not open there. A right click gives the focus to no other control but a Table.
+- **The widget in a NativeHost** gets the click and the key first. The menu opens if it does nothing with them.
+- **What the bar and its items do** holds here too: the focus, held keys, roles, disabled and hidden items, changes while it is open. `about`, `settings` and `quit` stay in it on macOS. It closes when its node is destroyed, hidden or taken away.
+- **A shortcut** in it is shown and chooses nothing, whether the menu is open or closed. An item of the bar with the same one does that.
+
 **Without the capability `menus`,** as on the web, all of it can be described and is not shown: there is no error, no shortcut works, and an action on an item is `unsupported`. An application that needs another way for its user asks for the capability: `ui.application()` and then `backend_info().capabilities` in Rust, `nva_app_has` in C.
 
 ## 3. Core and backend
@@ -232,6 +242,7 @@ pub enum Op {
     SetRows { node: NodeId, rows: TableRows },     // of a Table: all that it is to show
     SetListRows { node: NodeId, rows: ListRows },  // of a List: number, height, place of each child
     SetClickable { node: NodeId, is_clickable: bool }, // whether the header reacts
+    SetContextMenu { node: NodeId, menu: Option<NodeId> }, // None before another one, and before a Destroy of either
 }
 
 pub enum InputEvent {
@@ -245,7 +256,7 @@ pub enum InputEvent {
 }
 ```
 
-`Application::new` builds the backend and gives it an `InputSink` with these functions: `push(InputEvent)`, `run_turn()`, `is_finished()`, for core layout `resize(root, size)`, `invalidate_measurements()` and `invalidate_measurement(node)` (section 5), for native hosting `check_host(node)` and `belongs_to(application)` (section 6), `drawn()` for a platform that draws later, `rows_in_view(table, rows)` (see [Rows](#rows)), and `shortcuts(root, of_role)`: the items of a window that can be operated now, with their shortcuts, for a key that was pressed (see [Menus](#menus)). The documentation of these types in `nativane-core` is part of the contract and has the details.
+`Application::new` builds the backend and gives it an `InputSink` with these functions: `push(InputEvent)`, `run_turn()`, `is_finished()`, for core layout `resize(root, size)`, `invalidate_measurements()` and `invalidate_measurement(node)` (section 5), for native hosting `check_host(node)` and `belongs_to(application)` (section 6), `drawn()` for a platform that draws later, `rows_in_view(table, rows)` (see [Rows](#rows)), and `shortcuts(root, of_role)`: the items of a window that can be operated now, with their shortcuts, for a key that was pressed, and `context_menu_at(node)`: which context menu opens at a node, and whose it is (see [Menus](#menus)). The documentation of these types in `nativane-core` is part of the contract and has the details.
 
 1. **Order.** A node is created before it is used, children are destroyed before their parent, and ops in a batch apply in order. After `Create`, the backend assumes the spec defaults; only differing values are sent.
 2. **Input goes through a queue.** Platform callbacks push an `InputEvent` into the sink the backend received at construction, which requests a turn. They never call into application code directly.
@@ -623,7 +634,7 @@ A picture may not come, because the window is minimized or on another workspace.
 
 A List has the same member, but its rows are nodes, so `shown` has the `key` of each and its path as `node`, and no `cells`. A row for which there is no node has no path. All rows that exist are among the `children`, also those around the view, which are `out_of_view`; an action on a node in one scrolls there first. A row that is far away is no node and cannot be a target: `scroll_to` with its key brings it. `node` with `rows` tells the keys of others.
 
-**Menus.** The command prints a Menu in one line, with the number of its items without Separators, and `node main/menu[0]` prints these. `click` on a MenuItem chooses it as the user does, while its Menu is closed. A MenuItem with neither `text`, `role` nor `accessible_label`, and a Menu without a `text` or `accessible_label`, is a `missing_accessible_name`.
+**Menus.** A node with a context menu has the member `context_menu`: that Menu as a node, which is none of its `children`. Its path is that of the node and `menu[0]`, such as `main/table[0]/menu[0]/menu_item[0]`. Its shortcuts are never a `duplicate_shortcut`, and it needs no name itself. The command prints a Menu in one line, with the number of its items without Separators, and `node main/menu[0]` prints these. `click` on a MenuItem chooses it as the user does, while its Menu is closed. A MenuItem with neither `text`, `role` nor `accessible_label`, and a Menu without a `text` or `accessible_label`, is a `missing_accessible_name`.
 
 **Actions.** `click`, `set_value` (with `value`), `toggle`, `submit`, `focus`, `scroll_to`, `close`, `resize` (with `value`). They go through the platform control so that the real signal path is tested. `set_value` takes a string for a TextInput, a Select and a RadioGroup, and a number for a Slider; a value of another type is -32602. For a Select or a RadioGroup it is the text of an option, and any other, also `""`, is refused as `failed`: the user cannot choose it either. The properties of a node have `options` as a list, and the command shows the first twelve of them. For a Table `set_value` is the keys of the rows to select, a list of strings, or one string for one key, and an empty list selects none. A key that no record has, and more than one without `multiple`, are `failed`, and nothing changes. `submit` is `failed` while no row is selected. `click` on a TableColumn is a click on its header, `failed` if the application does not hear it. A Slider takes a number as a user could choose it: one outside the limits is refused, with the limits in the message, and one in between goes to the nearest allowed one. `change` is sent if that moves what is shown.
 
@@ -930,7 +941,7 @@ A second test of the crate, `bindings`, tells whether a binding does what that o
 **Connecting a language** takes a program with these interfaces:
 
 - `every`, written by a generator of the binding from the spec: one node of each kind, each property set through its method, each event with a handler, each value of each enum. A kind that can only be in another one, such as TableColumn, is in the node of that one, and a Table gets records. The nodes and the values come from `nativane_bindgen::samples`, from which the driver derives what it expects, so that both agree. `nativane_bindgen::rust_every` is the generator for Rust, `cpp_every` that for C++, and `go_every` that for Go.
-- The others, written by hand like those in Rust: `signals`, `children`, `records`, in which a Table shows records that are sorted by a click on a header and changed by buttons, `list`, in which a List shows them as rows of controls, `windows`, `scrolling`, `quit`, `errors`, `no_window`, `later_errors`, `content`, `post`, `flood`, in which a handler posts work for many turns, and then threads post more than the application gets done until it quits, and `failing_handler`, in which a handler raises or panics and the error handler gets it. Only the program in Rust is without the last, as a handler there returns nothing.
+- The others, written by hand like those in Rust: `signals`, `children`, `records`, in which a Table shows records that are sorted by a click on a header and changed by buttons, `list`, in which a List shows them as rows of controls, `windows`, `scrolling`, `context_menu`, `quit`, `errors`, `no_window`, `later_errors`, `content`, `post`, `flood`, in which a handler posts work for many turns, and then threads post more than the application gets done until it quits, and `failing_handler`, in which a handler raises or panics and the error handler gets it. Only the program in Rust is without the last, as a handler there returns nothing.
 
 Then run the test with its command line, against the library with the backend that the test is built for:
 

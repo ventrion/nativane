@@ -5,6 +5,10 @@
 
 use crate::{Insets, Length, Strings, Value, ValueType};
 
+/// The names of the backends that open no context menus yet. There are some only
+/// while a milestone is built.
+pub const WITHOUT_CONTEXT_MENUS: &[&str] = &[];
+
 /// How a container places its children on the cross axis.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Align {

@@ -410,6 +410,10 @@ impl Shared {
                 let column = self.with_table(node, |table| Some(table.shown.get(place)?.node));
                 return Some(self.is_clickable(column.flatten()?).into());
             }
+            Message::KeepsRows => {
+                let has_menu = self.sink.context_menu_at(node).is_some();
+                return Some(has_menu.into());
+            }
             Message::DrawHeader(context, area, part) => {
                 let theme = self.theme();
                 if !theme.is_dark {

@@ -765,6 +765,8 @@ impl Page {
                     self.unsettled_lists.borrow_mut().push(Rc::clone(list));
                 }
             }
+            // A browser has no menus.
+            Op::SetContextMenu { .. } => {}
             Op::SetClickable { node, is_clickable } => {
                 let state = nodes.get(&node).ok_or_else(|| unknown(node))?;
                 if let Some(column) = &state.column {

@@ -15,6 +15,7 @@ from ._node import (
     Closable,
     Destroyable,
     Focusable,
+    HasContextMenu,
     Openable,
     TakesChild,
     TakesChildren,
@@ -643,7 +644,7 @@ class Message(Openable, Destroyable):
         return self
 
 
-class Column(TakesChildren, Child):
+class Column(TakesChildren, HasContextMenu, Child):
     """Lays out its children from top to bottom.
 
     Made by ``Ui.column``. This is a handle: every method changes the node at once,
@@ -942,7 +943,7 @@ class Column(TakesChildren, Child):
         return self
 
 
-class Row(TakesChildren, Child):
+class Row(TakesChildren, HasContextMenu, Child):
     """Lays out its children from left to right.
 
     Made by ``Ui.row``. This is a handle: every method changes the node at once, while
@@ -1226,7 +1227,7 @@ class Row(TakesChildren, Child):
         return self
 
 
-class Grid(TakesChildren, Child):
+class Grid(TakesChildren, HasContextMenu, Child):
     """Lays out its children in rows and columns, which they fill row by row. A column
     that has a child with ``grow`` takes the rest of the width.
 
@@ -1516,7 +1517,7 @@ class Grid(TakesChildren, Child):
         return self
 
 
-class ScrollView(TakesChild, Child):
+class ScrollView(TakesChild, HasContextMenu, Child):
     """Shows one child, which may be larger than the view, and lets the user scroll it.
 
     Made by ``Ui.scroll_view``. This is a handle: every method changes the node at once,
@@ -1769,7 +1770,7 @@ class ScrollView(TakesChild, Child):
         return self
 
 
-class Label(Child):
+class Label(HasContextMenu, Child):
     """A piece of read-only text.
 
     Made by ``Ui.label``. This is a handle: every method changes the node at once, while
@@ -2032,7 +2033,7 @@ class Label(Child):
         return self
 
 
-class Button(Focusable, Child):
+class Button(Focusable, HasContextMenu, Child):
     """A push button.
 
     Made by ``Ui.button``. This is a handle: every method changes the node at once,
@@ -2309,7 +2310,7 @@ class Button(Focusable, Child):
         return self
 
 
-class TextInput(Focusable, Child):
+class TextInput(Focusable, HasContextMenu, Child):
     """A single-line text field.
 
     Made by ``Ui.text_input``. This is a handle: every method changes the node at once,
@@ -2605,7 +2606,7 @@ class TextInput(Focusable, Child):
         return self
 
 
-class Checkbox(Focusable, Child):
+class Checkbox(Focusable, HasContextMenu, Child):
     """A box the user can check, with a label.
 
     Made by ``Ui.checkbox``. This is a handle: every method changes the node at once,
@@ -2884,7 +2885,7 @@ class Checkbox(Focusable, Child):
         return self
 
 
-class Toggle(Focusable, Child):
+class Toggle(Focusable, HasContextMenu, Child):
     """A switch that is on or off, with a label.
 
     Made by ``Ui.toggle``. This is a handle: every method changes the node at once,
@@ -3163,7 +3164,7 @@ class Toggle(Focusable, Child):
         return self
 
 
-class Slider(Focusable, Child):
+class Slider(Focusable, HasContextMenu, Child):
     """A handle on a line that the user moves to choose a number.
 
     Made by ``Ui.slider``. This is a handle: every method changes the node at once,
@@ -3474,7 +3475,7 @@ class Slider(Focusable, Child):
         return self
 
 
-class ProgressBar(Child):
+class ProgressBar(HasContextMenu, Child):
     """A bar that shows how far some work is.
 
     Made by ``Ui.progress_bar``. This is a handle: every method changes the node at
@@ -3759,7 +3760,7 @@ class ProgressBar(Child):
         return self
 
 
-class Select(Focusable, Child):
+class Select(Focusable, HasContextMenu, Child):
     """Shows one of several options and lets the user choose another from a list.
 
     Made by ``Ui.select``. This is a handle: every method changes the node at once,
@@ -4041,7 +4042,7 @@ class Select(Focusable, Child):
         return self
 
 
-class RadioGroup(Focusable, Child):
+class RadioGroup(Focusable, HasContextMenu, Child):
     """Shows several options one below the other, each with a radio button, of which the
     user chooses one.
 
@@ -4328,7 +4329,7 @@ class RadioGroup(Focusable, Child):
         return self
 
 
-class Table(TakesChildren, ShowsRecords, Focusable, Child):
+class Table(TakesChildren, ShowsRecords, Focusable, HasContextMenu, Child):
     """Shows the texts of many records as rows, which can be selected, below the headers
     of its columns.
 
@@ -4771,7 +4772,7 @@ class TableColumn(Child):
         return self
 
 
-class Separator(Child):
+class Separator(HasContextMenu, Child):
     """A line across its container, between what comes before and after it.
 
     Made by ``Ui.separator``. This is a handle: every method changes the node at once,
@@ -5265,7 +5266,7 @@ class MenuItem(Child):
         return self
 
 
-class List(ShowsRows, Focusable, Child):
+class List(ShowsRows, Focusable, HasContextMenu, Child):
     """Shows many records as rows of nodes, which a function of the application builds:
     only those in view and some around them. All rows are equally high.
 
@@ -5516,7 +5517,7 @@ class List(ShowsRows, Focusable, Child):
         return self
 
 
-class NativeHost(HostContent, Focusable, Child):
+class NativeHost(HostContent, Focusable, HasContextMenu, Child):
     """Hosts one platform widget supplied by the application.
 
     Made by ``Ui.native_host``. This is a handle: every method changes the node at once,

@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use crate::application::{Inner, OnDrop};
 use crate::rows::Answers;
-use crate::tree::{Obstacle, Tree};
+use crate::tree::{Node, Obstacle, Tree};
 use crate::turn::Work;
 use crate::{
     Application, Backend, LayoutMode, MAX_LENGTH, MAX_RECORDS, NodeId, PropertyId, SignalId,
@@ -261,10 +261,7 @@ impl Tree {
         state.rows.sort_by_key(|row| row.place);
         let mut order: Vec<NodeId> = state.rows.iter().filter_map(|row| row.node).collect();
         // Not one that the application has taken out.
-        order.retain(|node| {
-            self.node(*node)
-                .is_ok_and(|node| node.parent() == Some(list))
-        });
+        order.retain(|node| self.parent(*node) == Ok(Some(list)));
         if self.node(list).is_ok_and(|node| node.children != order)
             && let Ok(children) = self.children_mut(list)
         {
@@ -430,7 +427,8 @@ impl Application {
         for row in rows {
             for node in row.loose {
                 // It may be somewhere by now, or open: then it goes with that.
-                if self.parent(node) == Ok(None) && !self.roots().contains(&node) {
+                let is_placed = self.inner.tree.borrow().node(node).map(Node::is_placed);
+                if is_placed == Ok(false) && !self.roots().contains(&node) {
                     let _ = self.destroy_of_row(list, node);
                 }
             }
@@ -664,7 +662,7 @@ impl Application {
             let is_loose = |node: &NodeId| {
                 Some(*node) != built.row
                     && !tree.roots().contains(node)
-                    && tree.node(*node).is_ok_and(|node| node.parent().is_none())
+                    && tree.node(*node).is_ok_and(|node| !node.is_placed())
             };
             built.made.iter().copied().filter(is_loose).collect()
         };

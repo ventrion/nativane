@@ -120,7 +120,7 @@ mod suite {
             let mut covered = match covered {
                 Ok(covered) => covered,
                 Err(kind) => {
-                    let reason = format!("the backend has no {} yet", kind.name());
+                    let reason = format!("the backend has no {kind} yet");
                     return Ok(Completion::ignored_with(reason));
                 }
             };

@@ -403,6 +403,10 @@ pub struct Node {
     pub rows: Option<Rows>,
     /// What is wrong with the node.
     pub issues: Vec<Issue>,
+    /// The Menu that opens at the node when the user asks for it there, as with the right
+    /// button. It is none of the `children`. Left out if there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_menu: Option<Box<Node>>,
     /// The nodes in it, in order.
     pub children: Vec<Node>,
     /// True if the platform has not drawn the window of the node since the last
