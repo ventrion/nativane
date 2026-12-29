@@ -15,6 +15,7 @@ use nativane_core::NodeId;
 use crate::backend::{Shared, find, round};
 use crate::container::Container;
 use crate::host::Host;
+use crate::image::ImageView;
 
 /// How many pictures a window may take to get the size it was asked for. After
 /// that the size it has is the one the platform wants.
@@ -161,8 +162,16 @@ impl Shared {
         }
     }
 
-    /// Whether GTK's widgets do not follow the content of a NativeHost yet.
+    /// Whether GTK's widgets do not follow the content of a NativeHost yet, or an
+    /// Image still waits for its picture.
     fn has_unsettled(&self, window: NodeId) -> bool {
+        let is_decoding = self.decoding.borrow().iter().any(|node| {
+            let view = self.widget(*node).and_downcast::<ImageView>();
+            view.is_some_and(|view| view.is_decoding()) && self.top(*node) == Some(window)
+        });
+        if is_decoding {
+            return true;
+        }
         let unsettled = self.unsettled.borrow();
         let mut hosts = unsettled.iter().map(|(node, _)| *node);
         hosts.any(|node| self.top(node) == Some(window))

@@ -13,6 +13,7 @@ use crate::backend::{MAX_SIZE, Shared, Signal};
 use crate::click;
 use crate::container::{Container, Role};
 use crate::host::Host;
+use crate::image::{self, ImageView};
 use crate::list;
 use crate::message::{self, Message};
 use crate::progress::Progress;
@@ -247,6 +248,7 @@ pub(crate) fn create(
             (Slider::new(change).upcast(), None)
         }
         WidgetKind::ProgressBar => (Progress::new().upcast(), None),
+        WidgetKind::Image => (ImageView::new().upcast(), None),
         // Its direction follows that of its container, see `lie_across`.
         WidgetKind::Separator => (Separator::new().upcast(), None),
         // In no window: GTK makes what is shown of them, see `crate::menu`.
@@ -533,6 +535,13 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
                 progress.set_property_of_node(property, value);
             }
         }
+        PropertyId::Fit => {
+            if let (Some(view), &Value::Enum(EnumValue::ImageFit(fit))) =
+                (widget.downcast_ref::<ImageView>(), value)
+            {
+                view.set_fit(fit);
+            }
+        }
         PropertyId::Multiple => {
             if let Some(table) = widget.downcast_ref::<Table>() {
                 table.set_multiple(is_on);
@@ -615,6 +624,9 @@ pub(crate) fn describe(widget: &gtk4::Widget, label: &str, description: &str, te
     if let Some(progress) = widget.downcast_ref::<Progress>() {
         describe_one(progress.bar().upcast_ref(), label, description);
         return;
+    }
+    if let Some(view) = widget.downcast_ref::<ImageView>() {
+        view.set_named(!label.is_empty());
     }
     describe_one(widget, label, description);
     // The keyboard focus of an Entry is on the GtkText inside it.
@@ -725,6 +737,9 @@ pub(crate) fn measure(widget: &gtk4::Widget, request: MeasureRequest) -> Size {
             width: if is_least { 0 } else { width }.into(),
             height: height.into(),
         };
+    }
+    if let Some(view) = widget.downcast_ref::<ImageView>() {
+        return image::measure(view, request);
     }
     let is_bar = widget.is::<Slider>() || widget.is::<Progress>();
     let (width, height) = match request {

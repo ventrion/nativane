@@ -17,7 +17,7 @@ use gtk4::{gdk, glib, graphene};
 use nativane_core::{
     Action, ActionError, Answer, Application, Around, Backend, BackendError, BackendInfo,
     Capability, CaptureError, EnumValue, Image, InputEvent, InputSink, Insets, LayoutMode,
-    MeasureRequest, NodeId, Observed, Op, PropertyId, Rect, ScrollAxis, Size, TurnError,
+    MeasureRequest, NodeId, Observed, Op, Pictures, PropertyId, Rect, ScrollAxis, Size, TurnError,
     UsageError, Value, View, WidgetKind, cut_to_row, positions_to_show,
 };
 
@@ -27,6 +27,7 @@ use crate::controls;
 use crate::dialog::{Change, Keys, Opened};
 use crate::drawing::{Drawing, is_laid_out};
 use crate::host::Host;
+use crate::image::{self, Decoded, ImageView};
 use crate::list::{self, Rows};
 use crate::menu::Menus;
 use crate::message::Message;
@@ -115,6 +116,11 @@ pub(crate) struct Shared {
     /// The controls of NativeHosts that were given a widget before the turn
     /// that creates them.
     prepared: RefCell<HashMap<NodeId, Host>>,
+    /// What GTK has made of the files that Images show.
+    pub pictures: Pictures<Decoded>,
+    /// The Images that wait for a thread that decodes. Some may have another file
+    /// by now, or be gone.
+    pub decoding: RefCell<Vec<NodeId>>,
     /// How many methods of [`Backend`] are running, `perform` not counted, and
     /// how many NativeHosts are being settled.
     busy: Cell<u32>,
@@ -224,6 +230,8 @@ impl GtkBackend {
             sink,
             nodes: RefCell::default(),
             prepared: RefCell::default(),
+            pictures: Pictures::default(),
+            decoding: RefCell::default(),
             busy: Cell::new(0),
             awaited_focus: RefCell::default(),
             unsettled: RefCell::default(),
@@ -1257,7 +1265,33 @@ impl Shared {
         self.nodes.borrow_mut().insert(node, entry);
     }
 
+    /// The file of an Image is decoded, or cannot be.
+    pub fn picture_arrived(&self, node: NodeId) {
+        self.decoding.borrow_mut().retain(|other| *other != node);
+        let Some(view) = self.widget(node).and_downcast::<ImageView>() else {
+            return;
+        };
+        if view.is_broken() {
+            // It has had the size that the header says.
+            self.sink.invalidate_measurement(node);
+        }
+        view.queue_draw();
+        if let Some(window) = self.top(node) {
+            self.outdate(window);
+        }
+        self.draw_if_wanted(node);
+    }
+
     fn set(self: &Rc<Self>, node: NodeId, property: PropertyId, value: &Value) {
+        if let Value::Bytes(file) = value {
+            if let Some(view) = self.widget(node).and_downcast::<ImageView>() {
+                image::set_file(self, node, &view, file);
+                if view.is_decoding() {
+                    self.decoding.borrow_mut().push(node);
+                }
+            }
+            return;
+        }
         let (widget, kind) = {
             let mut nodes = self.nodes.borrow_mut();
             let Some(entry) = nodes.get_mut(&node) else {
@@ -2167,6 +2201,11 @@ impl Backend for GtkBackend {
             focus.is_some_and(|focus| focus == widget || focus.is_ancestor(&widget))
         });
         is_around && self.observe(node).is_some_and(|observed| observed.focused)
+    }
+
+    fn is_broken(&self, node: NodeId) -> bool {
+        let view = self.0.widget(node).and_downcast::<ImageView>();
+        view.is_some_and(|view| view.is_broken())
     }
 
     fn is_current(&self, root: NodeId) -> bool {

@@ -34,6 +34,7 @@
 //! | Toggle | a `gtk::Label` and a `gtk::Switch` in a box |
 //! | Slider | `gtk::Scale` |
 //! | ProgressBar | a `gtk::ProgressBar` in a box |
+//! | Image | a widget of its own that draws a `gdk::Texture` |
 //! | RadioGroup | a vertical `gtk::Box` of `gtk::CheckButton`s in one group, one for each option |
 //! | Select | a `gtk::DropDown` with a `gtk::StringList`, in a box |
 //! | Table | a `gtk::ColumnView` in a `gtk::ScrolledWindow`, with cells that draw their text themselves |
@@ -87,6 +88,7 @@ mod controls;
 mod dialog;
 mod drawing;
 mod host;
+mod image;
 mod list;
 mod menu;
 mod message;

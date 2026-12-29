@@ -166,6 +166,10 @@ impl Backend for Tapped {
         self.backend.has_focus(node)
     }
 
+    fn is_broken(&self, node: NodeId) -> bool {
+        self.backend.is_broken(node)
+    }
+
     fn is_current(&self, root: NodeId) -> bool {
         self.backend.is_current(root)
     }
