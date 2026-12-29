@@ -14,6 +14,18 @@ _Avoid_: Element, component, view
 The type of a node (Button, Column, ...), defined in the API spec.
 _Avoid_: Class, control type
 
+**Dialog**:
+The widget kind of a small window over another one, with what the application puts into it, which the user cannot go behind until it is closed.
+_Avoid_: Modal, popup, sheet
+
+**Message**:
+The widget kind of a question to the user, or something to tell, in the platform's own form, with up to three buttons.
+_Avoid_: Alert, message box, alert dialog
+
+**ScrollView**:
+The widget kind that shows a part of its one child, and scrolls to the rest, in one direction.
+_Avoid_: Scroll area, scroller, viewport (which is the part that is seen)
+
 **Select**:
 The widget kind that shows one of several options and lets the user choose another from a list.
 _Avoid_: Combo box, drop-down, pop-up button, picker
@@ -51,8 +63,8 @@ The widget kind that shows the texts of many records as rows, which the user can
 _Avoid_: List view, grid, tree view
 
 **List**:
-A control that shows records as rows of nodes, all equally high, which a function of the application builds. Only those in view and some around them exist.
-_Avoid_: list view, virtual list, repeater
+The widget kind that shows records as rows of nodes, all equally high, which a function of the application builds. Only those in view and some around them exist.
+_Avoid_: List view, virtual list, repeater
 
 **TableColumn**:
 A column of a Table, with its header. It is a child of the Table and of nothing else.
@@ -169,7 +181,7 @@ The text by which the application names a record, of which no two in a list have
 _Avoid_: Index, id (which names a node), position
 
 **Row**:
-What a Table shows of one record. It is no node.
+What a Table or a List shows of one record. That of a Table is no node; that of a List is the node that the application builds for it, with what is in it.
 _Avoid_: Item, line, entry
 
 **Sender**:

@@ -217,7 +217,7 @@ column = (
 
 ## Rows that come and go
 
-A list is a column that gets a row for each entry, made in a handler and removed with `destroy`. Keep the data of all rows in one state, with an id for each, as `Tasks` above; what removes a row changes the state and destroys the row.
+A few entries are a column that gets a row for each, made in a handler and removed with `destroy`; for many there are [records](#many-records). Keep the data of all rows in one state, with an id for each, as `Tasks` above; what removes a row changes the state and destroys the row.
 
 ```python
 list_ = ui.column().gap(4)
@@ -374,7 +374,7 @@ quit_ = ui.button().text("Quit").on_click(ui.quit)
 
 ## Widgets of the platform
 
-What no kind of node offers, such as a slider or a drawing, is a widget of the platform in a `NativeHost`.
+What no kind of node offers, such as a drawing or a video, is a widget of the platform in a `NativeHost`.
 
 On Linux it is one of GTK, made with PyGObject. Import `Gtk` from `nativane.gtk`, which asks for the right version. The example is under [NativeHost](#nativehost).
 

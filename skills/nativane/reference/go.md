@@ -218,7 +218,7 @@ column := ui.Column().Children(
 
 ## Rows that come and go
 
-A list is a column that gets a row for each entry, made in a handler and removed with `Destroy`. Keep the data of all rows in one state, with an id for each, as `tasks` above; what removes a row changes the state and destroys the row.
+A few entries are a column that gets a row for each, made in a handler and removed with `Destroy`; for many there are [records](#many-records). Keep the data of all rows in one state, with an id for each, as `tasks` above; what removes a row changes the state and destroys the row.
 
 ```go
 list := ui.Column().Gap(4)
@@ -370,7 +370,7 @@ quit := ui.Button().Text("Quit").OnClick(ui.Quit)
 
 ## Widgets of the platform
 
-What no kind of node offers, such as a slider or a drawing, is a widget of the platform in a `NativeHost`.
+What no kind of node offers, such as a drawing or a video, is a widget of the platform in a `NativeHost`.
 
 On Linux it is one of GTK, with the package `github.com/ventrion/nativane/bindings/go/gtk`. `gtk.Content(host, widget)` takes the address of a `GtkWidget`, so it works with any binding of GTK4 for Go and with cgo. The example is under [NativeHost](#nativehost).
 

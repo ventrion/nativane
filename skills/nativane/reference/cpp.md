@@ -250,7 +250,7 @@ auto column = ui.column()
 
 ## Rows that come and go
 
-A list is a column that gets a row for each entry, made in a handler and removed with `destroy`. Keep the data of all rows in one state, with an id for each, as `tasks_by_number` above; what removes a row changes the state and destroys the row.
+A few entries are a column that gets a row for each, made in a handler and removed with `destroy`; for many there are [records](#many-records). Keep the data of all rows in one state, with an id for each, as `tasks_by_number` above; what removes a row changes the state and destroys the row.
 
 ```cpp
 auto list = ui.column().gap(4);
@@ -395,7 +395,7 @@ auto quit = ui.button().text("Quit").on_click([=] { ui.quit(); });
 
 ## Widgets of the platform
 
-What no kind of node offers, such as a slider or a drawing, is a widget of the platform in a `native_host`.
+What no kind of node offers, such as a drawing or a video, is a widget of the platform in a `native_host`.
 
 On Linux it is one of GTK. Include `<nativane/gtk.hpp>`, find the component with `find_package(nativane REQUIRED COMPONENTS gtk)` and link `nativane::gtk`. `content` takes a `GtkWidget *`; with gtkmm, pass `widget.gobj()`. The example is under [NativeHost](#nativehost).
 

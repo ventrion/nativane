@@ -28,6 +28,7 @@
 //! | Message | such a window of our own, which looks like GTK's message dialog |
 //! | OpenDialog, SaveDialog | a `gtk::FileDialog`: the dialog of the desktop through a portal, or else GTK's own |
 //! | Column, Row, Grid | a container with Nativane's layout manager |
+//! | ScrollView | a `gtk::ScrolledWindow` with such a container |
 //! | Label | `gtk::Label` |
 //! | Button | `gtk::Button` |
 //! | TextInput | `gtk::Entry` |
