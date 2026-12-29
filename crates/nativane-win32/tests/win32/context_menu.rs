@@ -899,11 +899,46 @@ fn neither_a_context_menu_nor_the_bar_opens_behind_a_dialog_for_files() {
     // SAFETY: takes a handle and numbers.
     unsafe { wm::SetWindowPos(dialog, None, 0, below, 0, 0, flags) }.unwrap();
     let bar = scene.bar().middle(Some(scene.handle()), 0);
+    let state = |when: &str| {
+        let mut info = wm::GUITHREADINFO {
+            cbSize: size_of::<wm::GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: take a handle, and a place for the answer that says how large it is.
+        unsafe {
+            let thread = wm::GetWindowThreadProcessId(dialog, None);
+            wm::GetGUIThreadInfo(thread, &mut info).unwrap();
+        }
+        let class = |window: HWND| {
+            let mut class = [0; 80];
+            // SAFETY: takes a handle and a place for the answer.
+            let length = unsafe { wm::GetClassNameW(window, &mut class) };
+            String::from_utf16_lossy(&class[..length as usize])
+        };
+        // SAFETY: takes nothing.
+        let front = unsafe { wm::GetForegroundWindow() };
+        println!(
+            "DBG {when}: dialog {dialog:?} enabled {}, front {front:?}, active {:?} {}, focus {:?} {}, flags {:?}",
+            is_enabled(dialog),
+            info.hwndActive,
+            class(info.hwndActive),
+            info.hwndFocus,
+            class(info.hwndFocus),
+            info.flags
+        );
+    };
     scene.expect_no_menu(|| {
+        state("moved");
         right_click_at(scene.place(button));
+        ui.settle();
+        state("right");
         click_at(bar);
+        ui.settle();
+        state("left");
         // It arrives after the clicks, in the dialog.
         press(&[], VK_ESCAPE);
+        ui.settle();
+        state("escape");
         assert_eq!(ui.events(1), [(node, EventKind::Cancel, None)]);
     });
     scene.show();

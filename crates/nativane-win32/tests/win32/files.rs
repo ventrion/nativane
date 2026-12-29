@@ -760,7 +760,16 @@ fn a_path_longer_than_260_characters_arrives() {
         ui.wait_for("the folder is open", || content(field).is_empty());
     }
     scene.enter(dialog, "deep.txt");
-    scene.expect(node, EventKind::Confirm, Some(texts(&[&path])));
+    let events = ui.events(1);
+    let [(chooser, EventKind::Confirm, Some(Value::Strings(paths)))] = &events[..] else {
+        panic!("{events:?}");
+    };
+    assert_eq!((*chooser, paths.len()), (node, 1));
+    // Windows gives such a path with the short names of its folders, which fits.
+    let given = paths[0].as_str();
+    assert!(given.len() < 260 && given.contains('~'), "{given}");
+    let long = |path: &str| std::fs::canonicalize(path).unwrap();
+    assert_eq!(long(given), long(&path));
 }
 
 fn is_on_screen(window: HWND) -> bool {
