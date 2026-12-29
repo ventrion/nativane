@@ -112,7 +112,9 @@ macro_rules! items {
             let max_width = node!("max_width", 0, 20);
             max_width.width(280).max_width(length(230.0));
             let max_height = node!("max_height", 20, 0);
-            max_height.height(52 + $traits.higher).max_height(length(44.0 + higher));
+            max_height
+                .height(52 + $traits.higher)
+                .max_height(length(44.0 + higher));
             let aligned = node!("align_self", 20, 20);
             aligned.align_self($changed.map(|&is_changed| match is_changed {
                 true => AlignSelf::End,
@@ -177,7 +179,11 @@ fn check(ui: &mut Driver, traits: Traits) {
                 at.at_least(&format!("space below {id}"), 40.0, at.height(id));
             }
             at.equal("width below the maximum", at.width("max_width"), 280.0);
-            at.equal("height below the maximum", at.height("max_height"), 52.0 + higher);
+            at.equal(
+                "height below the maximum",
+                at.height("max_height"),
+                52.0 + higher,
+            );
             // Both give up the same: what a control has as border and padding
             // counts as much as the rest of it.
             at.equal("what it keeps of its width", 220.0, at.width("shrink"));
@@ -218,9 +224,17 @@ fn check(ui: &mut Driver, traits: Traits) {
         at.equal("width", at.width("width"), 250.0);
         at.equal("height", at.height("height"), 48.0 + higher);
         at.equal("width with a minimum", at.width("min_width"), 250.0);
-        at.equal("height with a minimum", at.height("min_height"), 48.0 + higher);
+        at.equal(
+            "height with a minimum",
+            at.height("min_height"),
+            48.0 + higher,
+        );
         at.equal("width with a maximum", at.width("max_width"), 230.0);
-        at.equal("height with a maximum", at.height("max_height"), 44.0 + higher);
+        at.equal(
+            "height with a maximum",
+            at.height("max_height"),
+            44.0 + higher,
+        );
         at.equal("width when grown", at.width("grow"), 300.0);
         at.equal("width that does not shrink", at.width("shrink"), 300.0);
         at.equal("what is left", at.width("other"), 140.0);

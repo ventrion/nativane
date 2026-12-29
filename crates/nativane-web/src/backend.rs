@@ -1781,10 +1781,8 @@ fn refresh_enabled(nodes: &HashMap<NodeId, Node>, id: NodeId) {
             };
         }
         let attribute = match node.kind {
-            // With all other tabs.
-            WidgetKind::Tab if above => None,
-            WidgetKind::Tab => Some("disabled"),
-            WidgetKind::Button
+            WidgetKind::Tab
+            | WidgetKind::Button
             | WidgetKind::TextInput
             | WidgetKind::Checkbox
             | WidgetKind::Toggle
@@ -1793,6 +1791,8 @@ fn refresh_enabled(nodes: &HashMap<NodeId, Node>, id: NodeId) {
             WidgetKind::NativeHost => Some("inert"),
             _ => None,
         };
+        // The tabs all go with the Tabs.
+        let is_usable = enabled || above && node.kind == WidgetKind::Tab;
         if let Some(attribute) = attribute {
             // The browser takes the focus from a disabled input only when it
             // renders. Until then a composition would go on in it.
@@ -1801,7 +1801,7 @@ fn refresh_enabled(nodes: &HashMap<NodeId, Node>, id: NodeId) {
                 let _ = node.control.blur();
             }
             // Fails only for a value that is no boolean.
-            let _ = if enabled {
+            let _ = if is_usable {
                 node.control.remove_attribute(attribute)
             } else {
                 node.control.set_attribute(attribute, "")

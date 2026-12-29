@@ -393,11 +393,7 @@ fn a_long_row_of_tabs_makes_them_wider_only_where_there_is_room() {
     ui.set(pages[2].0, PropertyId::Text, "3");
     ui.run();
     assert_eq!(ui.size(tabs)[0], row - 10.0 * 8.0);
-    ui.set(
-        tabs,
-        PropertyId::Width,
-        Value::Length(px(50.0)),
-    );
+    ui.set(tabs, PropertyId::Width, Value::Length(px(50.0)));
     ui.run();
     assert_eq!(ui.size(tabs)[0], 50.0);
 }
