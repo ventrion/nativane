@@ -9,7 +9,9 @@ use block2::RcBlock;
 use nativane_core::Files;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
+use objc2::{
+    ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send,
+};
 use objc2_app_kit::{
     NSModalResponse, NSModalResponseAbort, NSModalResponseOK, NSOpenPanel, NSOpenSavePanelDelegate,
     NSSavePanel, NSWindow, NSWorkspace,
@@ -97,6 +99,21 @@ impl PanelDelegate {
     }
 }
 
+// The bindings of objc2-app-kit take these two as never nil, and panic.
+
+/// `+[NSOpenPanel openPanel]`.
+fn open_panel(_main: MainThreadMarker) -> Option<Retained<NSOpenPanel>> {
+    // SAFETY: the method takes nothing and returns a panel or nil, on the main thread, of
+    // which there is the marker.
+    unsafe { msg_send![NSOpenPanel::class(), openPanel] }
+}
+
+/// `+[NSSavePanel savePanel]`.
+fn save_panel(_main: MainThreadMarker) -> Option<Retained<NSSavePanel>> {
+    // SAFETY: as above.
+    unsafe { msg_send![NSSavePanel::class(), savePanel] }
+}
+
 /// What a symbolic link or an alias of the Finder leads to, as far as that shows without
 /// asking the user or mounting anything. Else the URL itself.
 fn target(url: &NSURL) -> Retained<NSURL> {
@@ -125,16 +142,23 @@ pub(crate) struct Panel {
 }
 
 impl Panel {
-    pub fn new(main: MainThreadMarker, wish: &Wish) -> Panel {
-        let open = (!wish.is_save).then(|| NSOpenPanel::openPanel(main));
+    /// `None` if AppKit does not give one, which it has done on a Mac with a locked screen.
+    pub fn new(main: MainThreadMarker, wish: &Wish) -> Option<Panel> {
+        let open = if wish.is_save {
+            None
+        } else {
+            Some(open_panel(main)?)
+        };
         if let Some(open) = &open {
             open.setAllowsMultipleSelection(wish.is_multiple);
             open.setCanChooseFiles(!wish.is_for_folders);
             open.setCanChooseDirectories(wish.is_for_folders);
             open.setCanCreateDirectories(wish.is_for_folders);
         }
-        let native = open.clone().map(Retained::into_super);
-        let native = native.unwrap_or_else(|| NSSavePanel::savePanel(main));
+        let native = match &open {
+            Some(open) => Retained::into_super(open.clone()),
+            None => save_panel(main)?,
+        };
         if !wish.title.is_empty() {
             // A sheet has no title bar.
             native.setMessage(Some(&NSString::from_str(&wish.title)));
@@ -149,11 +173,11 @@ impl Panel {
             // together, and the panel only knows it weakly.
             unsafe { native.setDelegate(Some(ProtocolObject::from_ref(&**delegate))) };
         }
-        Panel {
+        Some(Panel {
             native,
             open,
             _delegate: delegate,
-        }
+        })
     }
 
     pub fn window(&self) -> Retained<NSWindow> {
