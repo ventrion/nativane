@@ -26,6 +26,7 @@ pub const SPACE: u32 = 0x20;
 pub const DOWN: u32 = 0xff54;
 pub const RIGHT: u32 = 0xff53;
 pub const ALT: u32 = 0xffe9;
+pub const F7: u32 = 0xffc4;
 pub const F10: u32 = 0xffc7;
 pub const DELETE: u32 = 0xffff;
 pub const BACKSPACE: u32 = 0xff08;

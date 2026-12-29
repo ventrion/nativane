@@ -9,7 +9,7 @@ use nativane_core::{Action, EventKind, NodeId, PropertyId, Value, WidgetKind};
 
 use crate::support::{Ui, gtk_test, key_presses, px, text, wait_until};
 use crate::x11::{
-    CONTROL, DEAD_ACUTE, DOWN, END, ESCAPE, HOME, LEFT, PAGE_DOWN, RETURN, TAB, UP, User,
+    CONTROL, DEAD_ACUTE, DOWN, END, ESCAPE, F7, HOME, LEFT, PAGE_DOWN, RETURN, SHIFT, TAB, UP, User,
 };
 
 /// A window with a title, which the simulated user needs, a column and a TextArea.
@@ -274,6 +274,43 @@ fn a_composition_survives_changes_around_it_and_ends_with_a_new_value() {
     });
 }
 
+/// The Enter that ends a composition is not the item's that has the same keys.
+#[test]
+fn an_input_method_that_composes_keeps_enter() {
+    gtk_test(|| {
+        let scene = Scene::new("");
+        let ui = &scene.ui;
+        let menu = ui.add(scene.window, WidgetKind::Menu, &[]);
+        let keys = [(PropertyId::Shortcut, text("Ctrl+Shift+Enter"))];
+        let send = ui.add(menu, WidgetKind::MenuItem, &keys);
+        ui.listen(send, EventKind::Click);
+        ui.settle();
+        scene.put_caret(0);
+        let preedit = Rc::new(RefCell::new(String::new()));
+        let seen = Rc::clone(&preedit);
+        let view = scene.view();
+        view.connect_preedit_changed(move |_, now| *seen.borrow_mut() = now.to_owned());
+        let user = scene.user();
+        // The number of a character, for as long as Ctrl and Shift are held.
+        user.while_held(CONTROL, || {
+            user.while_held(SHIFT, || {
+                user.press(u32::from('u'));
+                wait_until("the composition", || !preedit.borrow().is_empty());
+                user.press(u32::from('e'));
+                user.press(u32::from('9'));
+                user.press(RETURN);
+                scene.wait_for("é");
+            });
+        });
+        assert_eq!(scene.changes(), ["é"]);
+        user.chord(&[CONTROL, SHIFT], RETURN);
+        wait_until("the item", || {
+            !ui.app.is_turn_requested() && ui.take_events() == [(send, EventKind::Click, None)]
+        });
+        assert_eq!(scene.shown(), "é");
+    });
+}
+
 /// Tab leaves it on both sides. Page Down, Home and End are the text's, and come before
 /// a shortcut, as do all that move the caret.
 #[test]
@@ -308,6 +345,8 @@ fn tab_leaves_it_and_the_keys_of_the_text_stay() {
             item(keys);
         });
         let send = item("Ctrl+Enter");
+        // GTK would hide the caret with it.
+        let check = item("F7");
         scene.put_caret(0);
         ui.settle();
         let user = scene.user();
@@ -330,6 +369,11 @@ fn tab_leaves_it_and_the_keys_of_the_text_stay() {
         wait_until("the item", || {
             !ui.app.is_turn_requested() && ui.take_events() == [(send, EventKind::Click, None)]
         });
+        user.press(F7);
+        wait_until("the item", || {
+            !ui.app.is_turn_requested() && ui.take_events() == [(check, EventKind::Click, None)]
+        });
+        assert!(scene.view().is_cursor_visible());
         assert_eq!(scene.shown(), lines(100));
 
         let has_focus = |node| ui.gtk.widget(node).unwrap().has_focus();

@@ -440,10 +440,10 @@ impl Input {
         })
     }
 
-    /// Its keys are all the browser's.
+    /// Its keys are the browser's, but for those at the ends of the text.
     pub fn text_area(self: &Rc<Self>, node: NodeId, area: &HtmlTextAreaElement) -> Vec<Listener> {
         let edit = self.edits(node, TextField::Area(area.clone()));
-        [edit, text::keep_wheel(area)]
+        [edit, text::keep_wheel(area), text::keep_paging(area)]
             .into_iter()
             .flatten()
             .collect()

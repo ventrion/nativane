@@ -90,6 +90,62 @@ test('the caret and the place stay while a handler writes in capitals', async ({
   expect(await place(page)).toEqual([0, 0]);
 });
 
+// Where the caret can go no further, a browser would scroll what is around the text. The
+// scroll position of the view is not looked at after a key that moves the caret: a browser
+// brings that to the middle.
+test('Page Up and Page Down stay with the text, also at its ends', async ({ page }) => {
+  // Else the browser scrolls in many small steps.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await load(page);
+  await mount(page, ['Window', { height: 200 }, ['ScrollView', { grow: 1 },
+    ['Column', {},
+      ['Label', { text: 'Above', height: 100 }],
+      ['TextArea', { name: 'notes', accessible_label: 'Notes', width: 200 }],
+      ['Label', { text: 'Below', height: 1000 }],
+    ]]]);
+  await notes(page).focus();
+  const view = page.locator('.nv-scroller');
+  const start = 50;
+  // Two pictures: a scroll that a key caused has begun by then.
+  const settled = () => page.evaluate(() => new Promise((done) => {
+    requestAnimationFrame(() => requestAnimationFrame(done));
+  }));
+  const press = async (key, from) => {
+    await view.evaluate((e, top) => { e.scrollTop = top; }, start);
+    await notes(page).evaluate((e, range) => e.setSelectionRange(...range), from);
+    await settled();
+    await page.keyboard.press(key);
+    await settled();
+    return caret(page);
+  };
+  const scrolled = () => view.evaluate((e) => e.scrollTop);
+  for (const value of ['', 'one line', 'one\ntwo\nthree']) {
+    await set(page, 'notes', 'value', value);
+    const end = value.length;
+    expect(await press('PageDown', [0, 0])).toEqual([end, end]);
+    expect(await press('PageUp', [end, end])).toEqual([0, 0]);
+    for (const [key, from, to] of [
+      ['PageDown', [end, end], [end, end]],
+      ['PageUp', [0, 0], [0, 0]],
+      ['Shift+PageDown', [end, end], [end, end]],
+      ['Shift+PageUp', [0, 0], [0, 0]],
+      ['PageDown', [0, end, 'forward'], [end, end]],
+      ['PageUp', [0, end, 'backward'], [0, 0]],
+      ['Shift+PageDown', [0, end, 'forward'], [0, end]],
+      ['Shift+PageUp', [0, end, 'backward'], [0, end]],
+    ]) {
+      expect([key, from, await press(key, from), await scrolled()])
+        .toEqual([key, from, to, start]);
+    }
+  }
+  // The caret is at the end already, and the text can still be scrolled to it.
+  await set(page, 'notes', 'value', lines(100));
+  const end = lines(100).length;
+  await notes(page).evaluate((e) => { e.scrollTop = 0; });
+  await press('PageDown', [end, end]);
+  await expect.poll(async () => (await place(page))[1]).toBeGreaterThan(0);
+});
+
 test('it stays scrolled when it is hidden or moved', async ({ page }) => {
   await start(page, { value: lines(300) });
   await notes(page).evaluate((e) => { e.scrollTop = 555; });

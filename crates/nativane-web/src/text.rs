@@ -3,7 +3,9 @@
 
 use nativane_core::BackendError;
 use wasm_bindgen::JsCast;
-use web_sys::{Document, HtmlElement, HtmlInputElement, HtmlTextAreaElement, WheelEvent};
+use web_sys::{
+    Document, HtmlElement, HtmlInputElement, HtmlTextAreaElement, KeyboardEvent, WheelEvent,
+};
 
 use crate::backend::{create_element, create_input, failed};
 use crate::input::Listener;
@@ -162,6 +164,36 @@ pub(crate) fn keep_wheel(area: &HtmlTextAreaElement) -> Option<Listener> {
         let mut scrolling = moved.filter(|(.., most)| *most > 0).peekable();
         if scrolling.peek().is_some() && scrolling.all(is_at_end) {
             event.prevent_default();
+        }
+    })
+}
+
+/// A browser scrolls what is around the text for a Page Up or Page Down that can neither
+/// move the caret nor scroll the text any more. With Shift it does not.
+pub(crate) fn keep_paging(area: &HtmlTextAreaElement) -> Option<Listener> {
+    let paged = area.clone();
+    Listener::new(area, "keydown", move |event| {
+        let Some(key) = event.dyn_ref::<KeyboardEvent>() else {
+            return;
+        };
+        if key.shift_key() || key.ctrl_key() || key.alt_key() || key.meta_key() {
+            return;
+        }
+        let selection = [paged.selection_start(), paged.selection_end()];
+        let [Ok(Some(start)), Ok(Some(end))] = selection else {
+            return;
+        };
+        let most = paged.scroll_height() - paged.client_height();
+        let edge = match key.key().as_str() {
+            "PageUp" if start == 0 && paged.scroll_top() <= 0 => 0,
+            // The browser rounds the position.
+            "PageDown" if end == paged.text_length() && paged.scroll_top() >= most - 1 => end,
+            _ => return,
+        };
+        event.prevent_default();
+        // What was selected is no longer, as with any key that moves the caret.
+        if start != end {
+            let _ = paged.set_selection_range(edge, edge);
         }
     })
 }
