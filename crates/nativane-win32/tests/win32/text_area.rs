@@ -507,7 +507,7 @@ fn the_editing_roles_act_on_it() {
     // Windows makes one step of a cut and a paste at the same place, so not after that.
     click(undo).unwrap();
     assert_eq!(ui.events(1), [change(area, "one\ntwo")]);
-    select(ui.handle(area), 8, 8);
+    select(ui.handle(area), 7, 7);
     click(paste).unwrap();
     assert_eq!(ui.events(1), [change(area, "one\ntwone\ntwoo")]);
 }
