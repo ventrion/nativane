@@ -24,8 +24,7 @@ pub(crate) fn find(snapshot: &mut Snapshot) {
             let own = [size(entry), name(entry), mismatch(entry)];
             found.extend(own.into_iter().flatten().map(|issue| (index, issue)));
             overflows(snapshot, index, &mut found);
-        } else if is_of_menu(entry.kind) && entry.visible {
-            // It is outside the content and has no frame.
+        } else if has_no_frame(entry) {
             found.extend(name(entry).map(|issue| (index, issue)));
         }
     }
@@ -33,7 +32,7 @@ pub(crate) fn find(snapshot: &mut Snapshot) {
     for (id, nodes) in snapshot.duplicates() {
         let is_shown = |index: &&usize| {
             let entry = &snapshot.entries[**index];
-            entry.observed.is_some() || is_of_menu(entry.kind) && entry.visible
+            entry.observed.is_some() || has_no_frame(entry)
         };
         if let Some(&first) = nodes.iter().find(is_shown) {
             let paths: Vec<_> = nodes.iter().map(|index| snapshot.path(*index)).collect();
@@ -48,6 +47,12 @@ pub(crate) fn find(snapshot: &mut Snapshot) {
     for (index, issue) in found {
         snapshot.entries[index].issues.push(issue);
     }
+}
+
+/// Whether a node without a frame can be seen all the same: what is of a menu is outside the
+/// content, and of a Tab whose page is not shown there is the tab.
+fn has_no_frame(entry: &Entry) -> bool {
+    entry.visible && (is_of_menu(entry.kind) || entry.kind == WidgetKind::Tab)
 }
 
 /// Several items of a window that can be operated and have the same shortcut: the first
@@ -213,7 +218,9 @@ fn name(entry: &Entry) -> Option<Issue> {
     // Nothing shows the text of the Menu itself, which opens at another node.
     let is_shown = entry.place_in_context_menu != Some(InContextMenu::Itself);
     let is_nameless = is_shown
-        && (is_control(entry.kind) || is_of_menu(entry.kind) && !has_role)
+        && (is_control(entry.kind)
+            || entry.kind == WidgetKind::Tab
+            || is_of_menu(entry.kind) && !has_role)
         && is_blank(PropertyId::Text)
         && is_blank(PropertyId::AccessibleLabel);
     let advice = match entry.kind {

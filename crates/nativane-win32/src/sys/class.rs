@@ -17,7 +17,7 @@ use windows::Win32::UI::Controls::{
     CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_NOTIFYITEMDRAW, CDRF_SKIPDEFAULT, DRAWITEMSTRUCT,
     LVS_OWNERDATA, LVS_REPORT, LVS_SHOWSELALWAYS, LVS_SINGLESEL, MEASUREITEMSTRUCT, NM_CUSTOMDRAW,
     NMCUSTOMDRAW, NMHDR, ODT_MENU, PROGRESS_CLASSW, TBCD_CHANNEL, TBCD_THUMB, TBS_BOTH,
-    TBS_FIXEDLENGTH, TBS_HORZ, TBS_NOTICKS, TRACKBAR_CLASSW, WC_LISTVIEWW,
+    TBS_FIXEDLENGTH, TBS_HORZ, TBS_NOTICKS, TRACKBAR_CLASSW, WC_LISTVIEWW, WC_TABCONTROLW,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{IsWindowEnabled, VK_RETURN, VK_SPACE};
 use windows::Win32::UI::Shell::{
@@ -28,8 +28,8 @@ use windows::core::{Error, PCWSTR, Result, w};
 
 use super::table::{self, HeaderPart, Notice};
 use super::{
-    Area, CheckState, EntryState, MenuHandle, Styles, Taken, Way, area, edit, is_themed, menu,
-    radio, range, select, view, wide,
+    Area, CheckState, EntryState, MenuHandle, Styles, TabWay, Taken, Way, area, edit, is_themed,
+    menu, radio, range, select, tabs, view, wide,
 };
 
 /// Those of a Message: as a Dialog, but its size is not the user's.
@@ -154,6 +154,18 @@ pub(crate) enum Message<'a> {
     IsClickable(usize),
     /// A part of the header of a Table is to be drawn, here.
     DrawHeader(HDC, Area, HeaderPart),
+    /// The user has chosen another tab in the control of Tabs.
+    PageChosen(HWND),
+    /// Whether the user cannot choose this tab. 1 is no.
+    IsTabClosed(usize),
+    /// A key was pressed in the row of tabs.
+    TabKey(TabWay),
+    /// Whether the control of Tabs is drawn here, whole. 1 is yes.
+    IsDrawnHere,
+    /// It is to be drawn, or only what Windows does not draw.
+    DrawTabs(HDC),
+    /// The buttons that scroll the tabs are to be drawn.
+    DrawTabArrows(HWND, HDC),
     /// The background is to be drawn.
     Erase(HDC),
     /// A control asks for the colours of its text and background.
@@ -618,6 +630,7 @@ unsafe fn read<'a>(message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Messa
             }
             wm::WM_CTLCOLORLISTBOX => Message::ListColors(context),
             wm::WM_NOTIFY if let Some(notice) = table::notice(lparam) => notice,
+            wm::WM_NOTIFY if let Some(tabs) = tabs::chosen_in(lparam) => Message::PageChosen(tabs),
             wm::WM_NOTIFY if is_drawn_in_parts(lparam) => {
                 let draw = (lparam.0 as *const NMCUSTOMDRAW).as_ref()?;
                 let state = CheckState::of(draw.uItemState);
@@ -685,6 +698,7 @@ const GROUP_CLASS: PCWSTR = w!("Nativane.RadioGroup");
 const LIST_CLASS: PCWSTR = w!("Nativane.List");
 const ITEM_CLASS: PCWSTR = w!("Nativane.ListRow");
 const RING_CLASS: PCWSTR = w!("Nativane.ListFocus");
+const PAGE_CLASS: PCWSTR = w!("Nativane.Page");
 pub(super) const RELAY_CLASS: PCWSTR = w!("Nativane.Relay");
 
 /// A window that no user sees, between a dialog of another thread and its owner, see
@@ -709,7 +723,8 @@ pub(super) fn register() -> Result<()> {
             if wm::RegisterClassExW(&class) == 0 {
                 return Err(Error::from_thread());
             }
-            let others = [VIEW_CLASS, GROUP_CLASS, LIST_CLASS, ITEM_CLASS, RING_CLASS];
+            let views = [VIEW_CLASS, LIST_CLASS, ITEM_CLASS, RING_CLASS];
+            let others = views.into_iter().chain([GROUP_CLASS, PAGE_CLASS]);
             for name in others {
                 class.lpszClassName = name;
                 if wm::RegisterClassExW(&class) == 0 {
@@ -819,6 +834,10 @@ pub(crate) enum Sort {
     ProgressBar,
     /// A list view that asks for the texts of its rows.
     Table,
+    /// The tab control of Tabs.
+    Tabs,
+    /// The window around a page of them.
+    Page,
     /// The window around the content of a NativeHost.
     Host,
     /// The window around what a ScrollView scrolls. [`view::set_axis`] gives it its
@@ -884,6 +903,12 @@ impl Sort {
                 let style = LVS_REPORT | LVS_OWNERDATA | LVS_SHOWSELALWAYS | LVS_SINGLESEL;
                 (WC_LISTVIEWW, style | wm::WS_TABSTOP.0, none)
             }
+            Sort::Tabs => (
+                WC_TABCONTROLW,
+                wm::WS_CLIPCHILDREN.0 | wm::WS_TABSTOP.0,
+                none,
+            ),
+            Sort::Page => (PAGE_CLASS, wm::WS_CLIPCHILDREN.0, wm::WS_EX_CONTROLPARENT),
             // The flag has Tab go into it.
             Sort::Host => (HOST_CLASS, wm::WS_CLIPCHILDREN.0, wm::WS_EX_CONTROLPARENT),
             Sort::View => (VIEW_CLASS, wm::WS_CLIPCHILDREN.0, wm::WS_EX_CONTROLPARENT),
@@ -908,7 +933,8 @@ impl Sort {
     fn procedure(self) -> SUBCLASSPROC {
         match self {
             Sort::Label { .. } | Sort::Host | Sort::View | Sort::Group => None,
-            Sort::List | Sort::Item | Sort::Ring => None,
+            Sort::List | Sort::Item | Sort::Ring | Sort::Page => None,
+            Sort::Tabs => Some(tabs::tabs_procedure),
             Sort::Radio => Some(radio::radio_procedure),
             Sort::Button | Sort::Checkbox => Some(button_procedure),
             Sort::Toggle => Some(toggle_procedure),

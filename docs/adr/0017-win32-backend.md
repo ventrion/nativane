@@ -108,6 +108,20 @@ With our own window all rules of the Dialog hold without another line, and dark 
 
 **`GetWindowSubclass` is missing** by name in the version of `comctl32.dll` with which a program without a manifest starts, although its three neighbours are there. A program that names it does not start.
 
+## Tabs
+
+**Tabs are a tab control (`SysTabControl32`) and a window for each page beside it.** The control knows no pages: it draws the frame around the place of one, and tells which tab was chosen. The window of a page is a view that does not scroll. It cuts off what sticks out, is what UI Automation knows as the page, with its name, and shows or hides all that is on it at once.
+
+- **The control has a hole where the page is** (`SetWindowRgn`). It is before its pages in the order of Tab, so it lies over them, and would draw and take the clicks there. To put the pages into the control instead has them drawn over it, but the dialogs of Windows go either into a control with Tab or stop at it, not both.
+- **The colour of a page** is not that of a window where Windows has a theme for tabs. The backend asks the theme by having it draw a page, and uses the answer for all that is on one: Labels, the background of the buttons, ScrollViews, the rows of a List. In a contrast theme and in dark mode both are the same.
+- **Dark mode:** the tab control has no dark look, so the backend draws all of it, with the two buttons that scroll the tabs (`msctls_updown32`).
+- **A tab that is disabled** Windows does not know either. The backend writes its text over the one that Windows has drawn, takes no click there, and passes over it with the keys, which it handles itself.
+- **Ctrl with Tab, Page Up and Page Down** show another page from inside one, as in the property sheets of Windows, unless the control with the focus asks for all keys. In a Table Ctrl with Page Up and Page Down is its own.
+- **A tool that uses UI Automation** chooses a tab with a message to the control, which tells of it as if the user had. If the tab is disabled, the backend chooses the old one again.
+- **The space around the texts** does not follow the scale by itself (`TCM_SETPADDING`).
+- **The size of the row** and the edges around the page are what the control answers to `TCM_ADJUSTRECT`. How wide all tabs are follows from their places.
+- **The control scrolls to a tab only when it is chosen anew,** so after a change of the tabs or of its width the backend chooses none and then the same one again, if that is not in view.
+
 ## ScrollView
 
 **A window of the backend with a scroll bar of Windows** (`WS_VSCROLL` or `WS_HSCROLL`) and with the style `WS_EX_CONTROLPARENT`, so that Tab goes into it. What it scrolls is in it, side by side as in a window, because Windows cuts that off at its edge. It has the procedure of a Window, so what its controls ask and tell, such as their colours and clicks, is answered there in the same way. Text fields, trackbars and check boxes tell the hidden window that they were made in, wherever they are.
@@ -118,7 +132,7 @@ With our own window all rules of the Dialog hold without another line, and dark 
 - **The bar** is there also if there is nothing to scroll (`SIF_DISABLENOSCROLL`). Its dark look is that of the theme `DarkMode_Explorer`. While the user drags it, Windows runs a loop of its own, in which turns come with the timer. A view that is hidden, moved or destroyed meanwhile ends that. If the content gets longer during a drag, the way of the thumb is still that of the beginning, so the new end is reached with the next one.
 - **The wheel** moves by the lines that the user has set, a line being one of text, and never by more than a page. Parts of a step, as touchpads send them, add up. Shift and the wheel, and a wheel that tilts, scroll horizontally. A view that has no further to go leaves the wheel to the window around, as `DefWindowProc` does it.
 - **The open list of a Select** closes without a choice when its view scrolls, moves or is hidden. It is a window above all others, and Windows would leave it where it was.
-- **Keys:** the loop of the backend looks for them, as it does for Tab. A program with a loop of its own has neither. Page Up and Down, Home and End scroll the vertical ScrollView around a control that has no use for them, from a TextInput only those for a page, and a view that has no further to go leaves the key to the one around it. The arrows scroll from a view that has the focus, as elsewhere they move it. When a key has moved the focus, the view scrolls to it; a click does not scroll.
+- **Keys:** the loop of the backend looks for them, as it does for Tab. A program with a loop of its own has neither. Page Up and Down, Home and End scroll the vertical ScrollView around a control that has no use for them, from a TextInput and the row of tabs only those for a page, and a view that has no further to go leaves the key to the one around it. The arrows scroll from a view that has the focus, as elsewhere they move it. When a key has moved the focus, the view scrolls to it; a click does not scroll.
 - **A view that takes the focus itself** loses `WS_EX_CONTROLPARENT` and gets `WS_TABSTOP`. This is decided when Tab is pressed, as widgets of the application change when they like. The dotted line of the focus lies along its edge, below the controls there. A disabled view takes it too, as it still scrolls.
 
 ## List

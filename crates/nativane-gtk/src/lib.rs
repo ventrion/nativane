@@ -36,6 +36,8 @@
 //! | Toggle | a `gtk::Label` and a `gtk::Switch` in a box |
 //! | Slider | `gtk::Scale` |
 //! | ProgressBar | a `gtk::ProgressBar` in a box |
+//! | Tabs | a scrollable `gtk::Notebook`, cut off where its frame is too small for it |
+//! | Tab | a page of that notebook, a container like that of a Column |
 //! | RadioGroup | a vertical `gtk::Box` of `gtk::CheckButton`s in one group, one for each option |
 //! | Select | a `gtk::DropDown` with a `gtk::StringList`, in a box |
 //! | Table | a `gtk::ColumnView` in a `gtk::ScrolledWindow`, with cells that draw their text themselves |
@@ -103,6 +105,7 @@ mod select;
 mod separator;
 mod slider;
 mod table;
+mod tabs;
 mod text_area;
 mod toggle;
 

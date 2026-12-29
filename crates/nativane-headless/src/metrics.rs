@@ -24,6 +24,9 @@ const TEXT_INPUT: Size = Size {
 /// The room that a scroll bar takes beside the content.
 pub(crate) const SCROLL_BAR: f64 = 12.0;
 pub(crate) const TABLE_HEADER: f64 = 24.0;
+/// The height of the row of tabs, and the frame around the pages.
+pub(crate) const TAB_ROW: f64 = 30.0;
+pub(crate) const TABS_FRAME: f64 = 2.0;
 pub(crate) const TABLE_ROW: f64 = 20.0;
 /// How many rows the natural height of a Table shows.
 pub(crate) const TABLE_ROWS: f64 = 10.0;
@@ -134,8 +137,8 @@ pub(crate) fn natural(kind: WidgetKind, properties: &Properties, limit: Option<f
         // Follows from its columns, which are other controls.
         // What is in a menu has no place in the window.
         WidgetKind::Table | WidgetKind::Menu | WidgetKind::MenuItem => Size::default(),
-        // Asked for only as the content of its header.
-        WidgetKind::TableColumn | WidgetKind::List => Size {
+        // Asked for only as the content of its header, or of its tab.
+        WidgetKind::TableColumn | WidgetKind::List | WidgetKind::Tab => Size {
             width: line_width(text) + 2.0 * BUTTON_PADDING[0],
             height: TABLE_HEADER,
         },
@@ -179,6 +182,7 @@ pub(crate) fn natural(kind: WidgetKind, properties: &Properties, limit: Option<f
         | WidgetKind::Row
         | WidgetKind::Grid
         | WidgetKind::ScrollView
+        | WidgetKind::Tabs
         | WidgetKind::NativeHost => Size::default(),
     }
 }

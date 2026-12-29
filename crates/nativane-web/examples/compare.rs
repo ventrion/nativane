@@ -11,7 +11,7 @@ use wasm_bindgen::prelude::*;
 
 /// Lays out a window that is given as `[kind, properties, ...children]`.
 /// Returns x, y, width and height of each node in the order of the tree, NaN
-/// for what is not shown, and then the minimum width and height of the window.
+/// for what is invisible, but not for the pages of Tabs that are not shown, and then the minimum width and height of the window.
 ///
 /// The kind `Root` stands for a content area of exactly `width` by `height`, as
 /// a host may give a root that is no Window: its one child is made such a root
@@ -91,6 +91,18 @@ impl Tree {
         Ok(())
     }
 
+    /// Whether neither the node nor what it is in has `visible` false.
+    fn is_laid_out(&self, node: NodeId) -> Result<bool, JsError> {
+        let mut next = Some(node);
+        while let Some(node) = next {
+            if self.app.property(node, PropertyId::Visible)? == Value::Bool(false) {
+                return Ok(false);
+            }
+            next = self.app.parent(node)?;
+        }
+        Ok(true)
+    }
+
     fn frames(&self) -> Result<Vec<f64>, JsError> {
         let mut frames = Vec::with_capacity(self.nodes.len() * 4 + 2);
         let mut min_size = [0.0; 2];
@@ -101,7 +113,7 @@ impl Tree {
                 min_size = [control.min_size.width, control.min_size.height];
             }
             let frame = control.frame;
-            frames.extend(if control.visible {
+            frames.extend(if self.is_laid_out(node)? {
                 [frame.x, frame.y, frame.width, frame.height]
             } else {
                 [f64::NAN; 4]
