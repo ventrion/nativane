@@ -55,8 +55,8 @@ impl ImageFile {
     /// The most pixels on a side, which is what cairo can address.
     pub const MAX_SIDE: usize = 32_767;
     /// A picture with more pixels is to be decoded beside the thread of the
-    /// interface: up to here it takes a few milliseconds.
-    const MAX_QUICK_PIXELS: usize = 1_000_000;
+    /// interface: up to here it takes about 10 ms.
+    const MAX_QUICK_PIXELS: usize = 300_000;
 
     /// Reads the header of a file, and nothing after it.
     pub fn read(file: &[u8]) -> Result<ImageFile, ImageFileError> {

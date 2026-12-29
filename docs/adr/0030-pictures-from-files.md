@@ -16,9 +16,17 @@ An Image shows the picture in a file, PNG or JPEG, whose bytes the application g
 
 **Limits.** At most 32,767 pixels on a side, which is what cairo can address, and 100,000,000 in all, which are 400 MB in memory. That is above what cameras of today store, and a file of some bytes that claims more costs nothing.
 
-**A thread for large ones.** Up to 1,000,000 pixels are decoded in the turn, so that a logo is there with the first picture of its window; larger ones on another thread. An Image shows nothing while its file is decoded.
+**A thread for large ones.** Up to 300,000 pixels are decoded in the turn, so that a logo is there when its window opens; larger ones on another thread. Measured with libpng and libjpeg-turbo through Pillow on an Ampere Neoverse-N1, while other work ran, with a picture like a photo:
 
-**Decoded once.** Images that show the same bytes share what the platform has made of them, wherever these bytes come from: the function for a row of a List that says `data(include_bytes!(...))` copies them for each row. Two files count as the same if all their bytes are, for which a hash of both ends finds the candidates. When the last Image lets go, the memory is given back; nothing is kept for later.
+| Pixels | PNG | JPEG |
+|---|---|---|
+| 256 x 256 | 3 ms | 1 ms |
+| 1,000 x 1,000 | 39 ms | 13 ms |
+| 8,000 x 8,000 | 1,550 ms | 400 ms |
+
+An Image shows nothing while its file is decoded.
+
+**Decoded once.** A hundred rows of a List with the same PNG of 256 by 256 pixels would take 300 ms and 26 MB. So Images that show the same bytes share what the platform has made of them, wherever these bytes come from: the function for a row of a List that says `data(include_bytes!(...))` copies them for each row. Two files count as the same if all their bytes are, for which a hash of both ends finds the candidates. When the last Image lets go, the memory is given back; nothing is kept for later.
 
 **The orientation** of a JPEG in its EXIF data counts, as in every browser. GTK4 leaves it to the program, so the core turns the pixels there. Colour profiles are up to the platform.
 

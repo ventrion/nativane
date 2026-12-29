@@ -201,7 +201,7 @@ fn a_damaged_file_shows_nothing_and_takes_no_room() {
         let window = ui.window(300.0, 300.0);
         let column = ui.add(window, WidgetKind::Column, &[]);
         // One that is decoded at once, and one that is decoded beside.
-        let large = black(2_000, 2_000);
+        let large = black(1_000, 1_000);
         let small = image(&ui, column, &PNG[..60]);
         let slow = image(&ui, column, &large[..large.len() / 2]);
         let claim = [
