@@ -477,6 +477,8 @@ fn a_pressed_button_moves_or_goes_with_its_row() {
             }
             // SAFETY: takes nothing.
             ui.wait_for("the press", || unsafe { GetCapture() } == handle);
+            let is_pushed = || send(handle, wm::BM_GETSTATE, 0, 0) & wm::BST_PUSHED as isize != 0;
+            assert!(is_pushed(), "goes: {goes}");
             if goes {
                 scene.records.first.set(500);
                 ui.app.reset_records(scene.list, 500).unwrap();
@@ -488,6 +490,10 @@ fn a_pressed_button_moves_or_goes_with_its_row() {
                 // Far out of view, where it stays as it has the focus.
                 scene.scroll_to(&ui, 700);
                 assert!(ui.app.kind(button).is_ok());
+                // A button learns that the pointer is elsewhere from a move of the mouse,
+                // which Windows makes up some time after a window has moved. One that is
+                // released before that clicks.
+                ui.wait_for("the button to hear of it", || !is_pushed());
             }
         });
         assert_eq!(ui.take_events(), [], "goes: {goes}");
