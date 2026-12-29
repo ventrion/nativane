@@ -31,14 +31,30 @@ impl Scene {
     }
 
     fn open(&self, kind: WidgetKind, set: &[(PropertyId, Value)]) -> NodeId {
+        self.open_over(self.window, kind, set)
+    }
+
+    fn open_over(&self, owner: NodeId, kind: WidgetKind, set: &[(PropertyId, Value)]) -> NodeId {
         let node = self.ui.app.create(kind).unwrap();
         for (property, value) in set {
             self.ui.set(node, *property, value.clone());
         }
-        self.ui.listen(node, EventKind::Confirm);
-        self.ui.listen(node, EventKind::Cancel);
-        self.ui.app.open(node, self.window).unwrap();
+        if kind != WidgetKind::Dialog {
+            self.ui.listen(node, EventKind::Confirm);
+            self.ui.listen(node, EventKind::Cancel);
+        }
+        self.ui.app.open(node, owner).unwrap();
         node
+    }
+
+    /// A Dialog with a TextInput over the window.
+    fn open_dialog(&self) -> (NodeId, NodeId) {
+        let dialog = self.ui.app.create(WidgetKind::Dialog).unwrap();
+        self.ui.set(dialog, PropertyId::Title, text("between"));
+        let input = self.ui.add(dialog, WidgetKind::TextInput, &[]);
+        self.ui.app.open(dialog, self.window).unwrap();
+        self.ui.settle();
+        (dialog, input)
     }
 
     /// The windows on the screen over that of the owner.
@@ -344,5 +360,174 @@ fn the_dialog_goes_with_its_node_and_while_it_is_hidden() {
         scene.ui.app.close(scene.window).unwrap();
         wait_until("the end", || scene.ui.app.is_finished());
         assert_eq!(scene.ui.take_events(), []);
+    });
+}
+
+/// The window on the screen with this title, once it is there.
+#[track_caller]
+fn titled_window(title: &str) -> gtk4::Window {
+    let find = || {
+        let all = gtk4::Window::list_toplevels().into_iter();
+        all.filter_map(|window| window.downcast::<gtk4::Window>().ok())
+            .find(|window| window.title().as_deref() == Some(title) && window.is_mapped())
+    };
+    wait_until("a window with a title", || find().is_some());
+    find().unwrap()
+}
+
+/// The button with which the user cancels a dialog for files.
+fn cancel_button(widget: &gtk4::Widget) -> Option<gtk4::Button> {
+    if let Some(button) = widget.downcast_ref::<gtk4::Button>()
+        && button
+            .label()
+            .is_some_and(|label| label.ends_with("Cancel"))
+    {
+        return Some(button.clone());
+    }
+    let mut children = std::iter::successors(widget.first_child(), WidgetExt::next_sibling);
+    children.find_map(|child| cancel_button(&child))
+}
+
+/// The user clicks on the button to cancel of a dialog, above all other windows.
+fn click_cancel(dialog: &gtk4::Window) {
+    let user = User::at(dialog);
+    user.raise(dialog);
+    let button = cancel_button(dialog.upcast_ref()).unwrap();
+    wait_until("the button to be there", || button.width() > 0);
+    user.click(dialog, &button);
+}
+
+#[test]
+fn a_dialog_behind_another_window_takes_no_input() {
+    gtk_test(|| {
+        let in_front = [
+            WidgetKind::Message,
+            WidgetKind::Dialog,
+            WidgetKind::OpenDialog,
+            WidgetKind::SaveDialog,
+        ];
+        // Also one over a Dialog, with the other over the Window.
+        for (over_dialog, kind) in [false, true]
+            .into_iter()
+            .flat_map(|over_dialog| in_front.map(|kind| (over_dialog, kind)))
+        {
+            let scene = Scene::new();
+            let ui = &scene.ui;
+            let owner = match over_dialog {
+                true => scene.open_dialog().0,
+                false => scene.window,
+            };
+            let title = (PropertyId::Title, text("behind"));
+            let node = scene.open_over(owner, WidgetKind::OpenDialog, &[title]);
+            let behind = titled_window("behind");
+            let (other, input) = match kind {
+                WidgetKind::Dialog => {
+                    let (other, input) = scene.open_dialog();
+                    (other, Some(input))
+                }
+                _ => {
+                    let title = (PropertyId::Title, text("in front"));
+                    (scene.open(kind, &[title]), None)
+                }
+            };
+            ui.settle();
+            let front = match kind {
+                WidgetKind::Dialog => {
+                    let widget: gtk4::Widget = ui.widget(input.unwrap());
+                    widget.root().and_downcast::<gtk4::Window>().unwrap()
+                }
+                _ => titled_window("in front"),
+            };
+            wait_until("the front one", || front.is_mapped());
+            // Where it does not cover the other one.
+            User::at(&front).move_to(&front, 700, 500);
+            click_cancel(&behind);
+            // What the user does in the front one is handled after that click.
+            match input {
+                Some(input) => {
+                    User::at(&front).type_text("x");
+                    wait_until("the letter", || {
+                        ui.value(input, PropertyId::Value) == text("x")
+                    });
+                    ui.app.destroy(other).unwrap();
+                }
+                None => {
+                    let key = if kind == WidgetKind::Message {
+                        RETURN
+                    } else {
+                        ESCAPE
+                    };
+                    let (answered, ..) = scene.answer_with(&front, key);
+                    assert_eq!(answered, other, "over a Dialog: {over_dialog}, {kind:?}");
+                }
+            }
+            wait_until("the front one to go", || !front.is_visible());
+            ui.settle();
+            assert_eq!(ui.take_events(), []);
+            assert!(behind.is_mapped());
+            // Now the click does what it does.
+            click_cancel(&behind);
+            assert_eq!(scene.answer(), (node, EventKind::Cancel, None));
+        }
+    });
+}
+
+/// A Dialog that was hidden and is shown again was opened before the dialog for files, and
+/// so comes up behind it.
+#[test]
+fn a_dialog_stays_in_front_of_one_that_comes_back_behind_it() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let ui = &scene.ui;
+        let (behind, _) = scene.open_dialog();
+        let title = (PropertyId::Title, text("files"));
+        let node = scene.open(WidgetKind::OpenDialog, &[title]);
+        let dialog = titled_window("files");
+        ui.set(behind, PropertyId::Visible, false);
+        ui.settle();
+        ui.set(behind, PropertyId::Visible, true);
+        ui.settle();
+        let below = titled_window("between");
+        let user = User::at(&dialog);
+        assert!(user.is_above(&dialog, &below));
+        click_cancel(&dialog);
+        assert_eq!(scene.answer(), (node, EventKind::Cancel, None));
+    });
+}
+
+/// Hidden means closed: what has changed meanwhile counts for the new one, also where it is
+/// the owner that was hidden.
+#[test]
+fn a_dialog_comes_back_with_its_properties_after_its_owner_was_hidden() {
+    gtk_test(|| {
+        // What is hidden: the owner, or the Window that the owner is over.
+        for (over_dialog, hides_window) in [(false, true), (true, false), (true, true)] {
+            let scene = Scene::new();
+            let ui = &scene.ui;
+            let owner = match over_dialog {
+                true => scene.open_dialog().0,
+                false => scene.window,
+            };
+            let set = [
+                (PropertyId::Title, text("First")),
+                (PropertyId::FileName, text("first.txt")),
+                extensions(&["txt"]),
+            ];
+            let node = scene.open_over(owner, WidgetKind::SaveDialog, &set);
+            let dialog = titled_window("First");
+            let hidden = if hides_window { scene.window } else { owner };
+            ui.set(hidden, PropertyId::Visible, false);
+            wait_until("the dialog to go", || !dialog.is_visible());
+            ui.set(node, PropertyId::Title, text("Again"));
+            ui.set(node, PropertyId::FileName, text("second.md"));
+            let (property, value) = extensions(&["md"]);
+            ui.set(node, property, value);
+            ui.set(hidden, PropertyId::Visible, true);
+            let new = chooser(&titled_window("Again"));
+            assert_eq!(new.current_name().as_deref(), Some("second.md"));
+            let filter = new.filter().and_then(|filter| filter.name());
+            assert_eq!(filter.as_deref(), Some("*.md"));
+            assert_eq!(ui.take_events(), []);
+        }
     });
 }

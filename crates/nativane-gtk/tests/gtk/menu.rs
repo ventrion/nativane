@@ -18,6 +18,7 @@ use crate::table::Names;
 use crate::x11::{ALT, CONTROL, DELETE, DOWN, ESCAPE, F10, RETURN, RIGHT, SHIFT, SPACE, TAB, User};
 
 const UP: u32 = 0xff52;
+const MENU_KEY: u32 = 0xff67;
 
 fn role(role: MenuRole) -> (PropertyId, Value) {
     (PropertyId::Role, Value::Enum(EnumValue::MenuRole(role)))
@@ -954,6 +955,66 @@ fn a_bar_behind_a_dialog_does_nothing() {
         let user = User::at(&gtk);
         user.chord(&[CONTROL], u32::from('s'));
         assert_eq!(scene.chosen(1), [save]);
+    });
+}
+
+#[test]
+fn neither_a_context_menu_nor_the_bar_opens_behind_a_dialog_for_files() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let ui = &scene.ui;
+        scene.item(scene.file, &[titled("Save")]);
+        let button = ui.add(scene.column, WidgetKind::Button, &[titled("Go")]);
+        let menu = ui.app.create(WidgetKind::Menu).unwrap();
+        ui.app.set_context_menu(button, Some(menu)).unwrap();
+        ui.add(menu, WidgetKind::MenuItem, &[titled("Inner")]);
+        let user = scene.user();
+        let node = ui.app.create(WidgetKind::OpenDialog).unwrap();
+        ui.set(node, PropertyId::Title, "files");
+        ui.listen(node, EventKind::Cancel);
+        ui.app.open(node, scene.window).unwrap();
+        let find = || {
+            let all = gtk4::Window::list_toplevels().into_iter();
+            all.filter_map(|window| window.downcast::<gtk4::Window>().ok())
+                .find(|window| window.title().as_deref() == Some("files") && window.is_mapped())
+        };
+        wait_until("the dialog", || find().is_some());
+        let dialog = find().unwrap();
+        ui.settle();
+        // Out of the way of what is in the window.
+        user.move_to(&dialog, 700, 500);
+        let gtk = ui.gtk_window(scene.window);
+        let widget: gtk4::Widget = ui.widget(button);
+        let context = || {
+            children(&widget)
+                .iter()
+                .any(|child| child.is::<gtk4::PopoverMenu>() && child.is_mapped())
+        };
+        let user = User::at(&gtk);
+        user.right_click(&gtk, &widget);
+        user.click(&gtk, &scene.menus()[0]);
+        user.press(F10);
+        user.chord(&[SHIFT], F10);
+        user.press(MENU_KEY);
+        // All of it has arrived when this has.
+        let user = User::at(&dialog);
+        let mut events = Vec::new();
+        wait_until("an answer", || {
+            user.press(ESCAPE);
+            events.extend(ui.take_events());
+            !events.is_empty()
+        });
+        assert_eq!(events, [(node, EventKind::Cancel, None)]);
+        ui.settle();
+        assert!(!context() && !scene.is_open(0));
+
+        // Now both do.
+        let user = User::at(&gtk);
+        user.right_click(&gtk, &widget);
+        wait_until("the menu to open", context);
+        user.press(ESCAPE);
+        wait_until("the menu to close", || !context());
+        scene.open(&user, 0);
     });
 }
 
