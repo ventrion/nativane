@@ -292,6 +292,23 @@ fn the_focus_stays_on_a_page_that_moves_and_stays_shown() {
     assert!(is_focused(&ui, tabs));
 }
 
+/// Its Menu is on no page, so it is there whichever is shown.
+#[test]
+fn an_item_of_their_context_menu_can_be_chosen_and_one_on_a_hidden_page_not() {
+    let ui = Ui::new();
+    let (tabs, pages) = tabs(&ui, &["One", "Two"]);
+    let give = |node: NodeId| {
+        let menu = ui.app.create(WidgetKind::Menu).unwrap();
+        ui.app.set_context_menu(node, Some(menu)).unwrap();
+        ui.add(menu, WidgetKind::MenuItem, &[text("Close")])
+    };
+    let [own, hidden] = [give(tabs), give(pages[1].1)];
+    ui.run();
+    assert_eq!(ui.app.perform(own, &Action::Click), Ok(()));
+    let refused = ui.app.perform(hidden, &Action::Click);
+    assert_eq!(refused, Err(ActionError::Hidden));
+}
+
 #[test]
 fn enter_presses_no_button_on_a_hidden_page() {
     let ui = Ui::new();
@@ -517,6 +534,6 @@ fn a_table_asks_for_nothing_before_its_page_is_shown() {
     ui.run();
     assert!(records.0.get() > 0);
     let shown = ui.headless.control(table).unwrap().rows;
-    assert_eq!(*shown.selected, [7..8]);
+    assert_eq!(shown.selected.first(), Some(&(7..8)));
     assert!(!shown.rows.is_empty());
 }

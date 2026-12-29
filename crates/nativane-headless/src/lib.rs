@@ -1270,10 +1270,11 @@ fn nodes_to_top(controls: &HashMap<NodeId, Control>, node: NodeId) -> impl Itera
 
 /// Whether a control is on a page that its Tabs do not show. A Tab is not on itself.
 fn is_on_hidden_page(controls: &HashMap<NodeId, Control>, node: NodeId) -> bool {
-    let above: Vec<NodeId> = nodes_to_top(controls, node).skip(1).collect();
-    above.windows(2).any(|pair| {
-        let tabs = controls.get(&pair[1]);
-        tabs.is_some_and(|tabs| tabs.kind == WidgetKind::Tabs && tabs.page != Some(pair[0]))
+    nodes_to_top(controls, node).skip(1).any(|page| {
+        let tab = controls.get(&page);
+        let tabs = tab.filter(|tab| tab.kind == WidgetKind::Tab);
+        let tabs = tabs.and_then(|tab| controls.get(&tab.parent?));
+        tabs.is_some_and(|tabs| tabs.page != Some(page))
     })
 }
 

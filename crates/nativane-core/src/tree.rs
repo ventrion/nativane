@@ -435,11 +435,9 @@ impl Tree {
     /// Whether a node is on a page that its Tabs do not show now. That page itself is
     /// not: its tab is there.
     pub fn is_on_hidden_page(&self, id: NodeId) -> bool {
-        let mut below = id;
-        self.path_to_top(id).skip(1).any(|(above, node)| {
-            let page = mem::replace(&mut below, above);
-            let is_hidden = node.kind == WidgetKind::Tabs && self.shown_page(above) != Some(page);
-            is_hidden && page != id
+        self.path_to_top(id).skip(1).any(|(page, node)| {
+            let tabs = node.parent.filter(|_| node.kind == WidgetKind::Tab);
+            tabs.is_some_and(|tabs| self.shown_page(tabs) != Some(page))
         })
     }
 
