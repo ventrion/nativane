@@ -462,7 +462,16 @@ impl User {
 
     pub fn release(&self, symbol: u32) {
         let code = self.key(symbol).0;
+        let is_down = || {
+            let keys = self.x.query_keymap().unwrap().reply().unwrap().keys;
+            keys[usize::from(code / 8)] & (1 << (code % 8)) != 0
+        };
         self.send(KEY_RELEASE, code, 0, 0);
+        // One that was pressed again while it was down may stay so, also for the tests of
+        // the next program, for which it then never goes down.
+        while is_down() {
+            self.send(KEY_RELEASE, code, 0, 0);
+        }
         self.held.borrow_mut().retain(|held| *held != code);
     }
 
