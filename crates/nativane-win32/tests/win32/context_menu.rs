@@ -5,16 +5,19 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use nativane_core::{
-    Application, EnumValue, EventKind, MenuRole, NodeId, PropertyId, Strings, Value, WidgetKind,
+    Action, Align, Application, EnumValue, EventKind, MenuRole, NodeId, PropertyId, Strings, Value,
+    WidgetKind,
 };
-use nativane_win32::windows::Win32::Foundation::{HWND, POINT, RECT};
+use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, VIRTUAL_KEY, VK_APPS, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_F10, VK_RBUTTON,
     VK_RETURN, VK_SHIFT,
 };
+use nativane_win32::windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 use nativane_win32::{attach, control};
 
+use crate::common::list::{Records, list_of};
 use crate::common::menu::{Scene, User, titled};
 use crate::common::resize::until;
 use crate::common::table::{cell_area, files, header, heading_area, middle_of, selected};
@@ -553,4 +556,296 @@ fn a_slider_keeps_its_value_and_the_focus_its_place() {
         assert!(ui.is_focused(scene.input));
     }
     assert_eq!(ui.take_events(), []);
+}
+
+/// A List of 100 records in the scene, each row with a Checkbox and a Button, below a Label.
+fn with_list(scene: &Scene) -> (NodeId, NodeId, Records) {
+    let ui = &scene.ui;
+    ui.length(scene.window, PropertyId::Height, 500.0);
+    let above = scene.add(scene.column, WidgetKind::Label, &[titled("Above")]);
+    let (list, records) = list_of(ui, 100, 40.0, WidgetKind::Button, Align::Center);
+    handled(ui.app.append(scene.column, list));
+    (above, list, records)
+}
+
+/// A place in a node that nothing in it takes: at its right end.
+fn beside(scene: &Scene, node: NodeId) -> POINT {
+    let frame = scene.ui.observe(node).window_frame;
+    let middle = scene.place(node);
+    let half = (frame.width / 2.0).round() as i32;
+    POINT {
+        x: middle.x + half - 5,
+        ..middle
+    }
+}
+
+#[test]
+fn the_rows_of_a_list_and_what_is_in_them_have_menus_of_their_own() {
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let (above, list, records) = with_list(&scene);
+    scene.give(scene.column, "Outer");
+    scene.show();
+    let [first, second, third] = [0, 1, 2].map(|row| records.row(row));
+    let owners = [
+        (list, "List"),
+        (first.row, "Row"),
+        (first.other, "Button"),
+        (second.check, "Checkbox"),
+    ];
+    for (node, title) in owners {
+        scene.give(node, title);
+    }
+    ui.settle();
+
+    let right_click = |place, expected: &'static [&str]| {
+        right_click_at(place);
+        scene.expect_menu(expected);
+    };
+    right_click(scene.place(first.other), &["Button"]);
+    right_click(scene.place(first.check), &["Row"]);
+    right_click(beside(&scene, first.row), &["Row"]);
+    right_click(scene.place(second.check), &["Checkbox"]);
+    right_click(scene.place(second.other), &["List"]);
+    right_click(beside(&scene, third.row), &["List"]);
+
+    // The keyboard, for what has the focus.
+    let keys = [
+        (first.other, "Button"),
+        (first.check, "Row"),
+        (third.other, "List"),
+        (list, "List"),
+    ];
+    for (node, expected) in keys {
+        ui.app.perform(node, &Action::Focus).unwrap();
+        ui.settle();
+        press(&[VK_SHIFT], VK_F10);
+        scene.with_menu(move |user| {
+            user.wait_open(1);
+            assert_eq!(user.menu().texts(), [expected]);
+            user.press_for(VK_ESCAPE, || user.is_over());
+        });
+        assert!(ui.is_focused(node), "{expected}");
+    }
+
+    // A row that the List has scrolled past is not where its place says.
+    scene.focus_input();
+    ui.app
+        .perform(list, &Action::ScrollToKey("5".to_owned()))
+        .unwrap();
+    ui.settle();
+    assert!(ui.app.kind(first.row).is_ok(), "it is gone");
+    let place = scene.place(above);
+    let hidden = scene.place(first.row);
+    assert!((hidden.y - place.y).abs() < 20, "{hidden:?} {place:?}");
+    right_click(place, &["Outer"]);
+    assert_eq!(ui.take_events(), []);
+}
+
+#[test]
+fn a_menu_goes_with_its_row_and_stays_with_one_that_has_the_focus() {
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let (_, list, records) = with_list(&scene);
+    scene.give(list, "List");
+    scene.show();
+    scene.focus_input();
+    let poster = ui.app.poster();
+    let scroll = move |app: &Application| {
+        let end = Action::ScrollToKey("99".to_owned());
+        app.perform(list, &end).unwrap();
+    };
+
+    // Scrolled away, and the records gone.
+    type Leave = fn(&Application, NodeId);
+    let ways: [(usize, Leave); 2] = [
+        (0, |app, list| {
+            let end = Action::ScrollToKey("99".to_owned());
+            app.perform(list, &end).unwrap();
+        }),
+        (99, |app, list| app.reset_records(list, 0).unwrap()),
+    ];
+    for (number, leave) in ways {
+        let row = records.row(number);
+        scene.give(row.row, "Row");
+        ui.settle();
+        scene.right_click(row.check);
+        let poster = ui.app.poster();
+        scene.with_menu(move |user| {
+            user.wait_open(1);
+            assert_eq!(user.menu().texts(), ["Row"]);
+            change(&poster, move |app| leave(app, list));
+            until(|| user.is_over());
+        });
+        assert!(ui.app.kind(row.row).is_err(), "{number}");
+        assert!(ui.is_focused(scene.input), "{number}");
+    }
+
+    // The row with the focus stays, and its menu with it.
+    ui.app.reset_records(list, 100).unwrap();
+    let start = Action::ScrollToKey("0".to_owned());
+    ui.app.perform(list, &start).unwrap();
+    ui.settle();
+    let row = records.row(0);
+    let (_, item) = scene.give(row.other, "Delete");
+    ui.app.perform(row.other, &Action::Focus).unwrap();
+    ui.settle();
+    press(&[VK_SHIFT], VK_F10);
+    scene.with_menu(move |user| {
+        user.wait_open(1);
+        change(&poster, scroll);
+        change(&poster, |_| {});
+        assert_eq!(user.open(), 1);
+        user.press_for(VK_DOWN, || user.menu().is_marked(0));
+        user.press_for(VK_RETURN, || user.is_over());
+    });
+    assert_eq!(scene.chosen(1), [item]);
+    assert!(ui.is_focused(row.other));
+}
+
+#[test]
+fn a_grid_and_what_is_in_it_have_menus_of_their_own() {
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    ui.length(scene.window, PropertyId::Height, 300.0);
+    let grid = scene.add(
+        scene.column,
+        WidgetKind::Grid,
+        &[(PropertyId::Columns, 2.0.into())],
+    );
+    let [name, value] =
+        ["Name", "Value"].map(|text| scene.add(grid, WidgetKind::Label, &[titled(text)]));
+    let button = scene.add(grid, WidgetKind::Button, &[titled("Go")]);
+    scene.give(scene.column, "Outer");
+    let (menu, _) = scene.give(grid, "Grid");
+    scene.give(name, "Cell");
+    scene.show();
+
+    scene.right_click(name);
+    scene.expect_menu(&["Cell"]);
+    scene.right_click(value);
+    scene.expect_menu(&["Grid"]);
+    // The cell after the last one is empty.
+    let empty = POINT {
+        x: scene.place(value).x,
+        y: scene.place(button).y,
+    };
+    right_click_at(empty);
+    scene.expect_menu(&["Grid"]);
+    ui.app.perform(button, &Action::Focus).unwrap();
+    ui.settle();
+    press(&[], VK_APPS);
+    scene.with_menu(|user| {
+        user.wait_open(1);
+        assert_eq!(user.menu().texts(), ["Grid"]);
+        user.press_for(VK_ESCAPE, || user.is_over());
+    });
+    // It goes with the Grid.
+    scene.right_click(value);
+    let poster = ui.app.poster();
+    scene.with_menu(move |user| {
+        user.wait_open(1);
+        change(&poster, move |app| app.destroy(grid).unwrap());
+        until(|| user.is_over());
+    });
+    assert!(ui.app.kind(menu).is_err());
+}
+
+#[test]
+fn a_menu_that_waits_for_a_turn_gives_way_to_the_next_one() {
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    ui.length(scene.window, PropertyId::Height, 300.0);
+    let table = files(ui, 3).node;
+    ui.app.append(scene.column, table).unwrap();
+    let [button, second] =
+        ["Go", "Other"].map(|title| scene.add(scene.column, WidgetKind::Button, &[titled(title)]));
+    scene.give(table, "First");
+    scene.give(second, "Second");
+    scene.show();
+    let list = ui.handle(table);
+    let other = ui.handle(second);
+    let place = scene.place(second);
+    let is_inside = Arc::new(AtomicBool::new(false));
+    let inside = Arc::clone(&is_inside);
+    ui.app
+        .set_handler(button, EventKind::Click, move |_| {
+            inside.store(true, Ordering::SeqCst);
+            right_click_at(middle_of(list, cell_area(list, 1, 0)));
+            pump(|| selected(list) == [1]);
+            // Its menu is open before this returns.
+            right_click_at(place);
+            pump_each(|message| message.message == wm::WM_RBUTTONUP && message.hwnd == other);
+            inside.store(false, Ordering::SeqCst);
+        })
+        .unwrap();
+    let poster = ui.app.poster();
+    click(ui.handle(button), 1);
+    scene.with_menu(move |user| {
+        user.wait_open(1);
+        assert_eq!(user.menu().texts(), ["Second"]);
+        user.press_for(VK_ESCAPE, || user.is_over());
+        until(|| !is_inside.load(Ordering::SeqCst));
+        // Within the menu that waited, if it opens after the turn.
+        change(&poster, |_| {});
+        change(&poster, |_| {});
+        assert!(user.is_over(), "the one that waited has opened too");
+    });
+}
+
+/// Counts what a control gets of the keys for a menu, which it then does not act on.
+unsafe extern "system" fn count_menu_keys(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _: usize,
+    count: usize,
+) -> LRESULT {
+    let key = VIRTUAL_KEY(wparam.0 as u16);
+    let is_down = matches!(message, wm::WM_KEYDOWN | wm::WM_SYSKEYDOWN);
+    let is_up = matches!(message, wm::WM_KEYUP | wm::WM_SYSKEYUP);
+    if (is_down || is_up) && [VK_APPS, VK_F10].contains(&key) {
+        if is_down {
+            // SAFETY: the number lives as long as the test, on whose thread this runs.
+            unsafe { *(count as *mut usize) += 1 };
+        }
+        return LRESULT(0);
+    }
+    // SAFETY: with what this function was called with.
+    unsafe { DefSubclassProc(window, message, wparam, lparam) }
+}
+
+#[test]
+fn what_is_held_of_the_keys_for_a_menu_reaches_a_widget_and_without_shift_a_control() {
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let host = scene.add(scene.column, WidgetKind::NativeHost, &[]);
+    let style = wm::WS_TABSTOP;
+    let field = control("Edit", "", style, 100.0, 24.0).unwrap();
+    attach(&ui.app, host, field).unwrap();
+    scene.show();
+    let count = Box::leak(Box::new(0_usize));
+    let place = &raw mut *count as usize;
+    for window in [scene.control(), field] {
+        // SAFETY: the function and the number last as long as the control.
+        unsafe { SetWindowSubclass(window, Some(count_menu_keys), 7, place) }.unwrap();
+    }
+    // SAFETY: only this thread writes it, within the messages that it handles.
+    let got = || unsafe { std::ptr::read_volatile(place as *const usize) };
+    let held = |keys: &[VIRTUAL_KEY], key, what| {
+        let before = got();
+        keys.iter().for_each(|key| hold(*key, 1));
+        hold(key, 3);
+        release(key);
+        keys.iter().for_each(|key| release(*key));
+        ui.wait_for(what, || got() == before + 3);
+        ui.settle();
+    };
+    scene.focus_input();
+    held(&[], VK_F10, "F10 without Shift");
+    ui.app.perform(host, &Action::Focus).unwrap();
+    ui.settle();
+    held(&[], VK_APPS, "the menu key");
+    held(&[VK_SHIFT], VK_F10, "Shift+F10");
 }
