@@ -145,6 +145,9 @@ fn defaults_are_checked_against_the_type() {
         ("length", "\"wide\""),
         ("insets", "[1, 2, 3]"),
         ("insets", "[1, 2, 3, inf]"),
+        // Only none can be a default.
+        ("bytes", "[1]"),
+        ("bytes", "\"\""),
         ("Align", "0"),
     ] {
         let error = default_of(ty, default).unwrap_err();
@@ -206,6 +209,7 @@ fn the_spec_holds_the_first_widget_set() {
         ("Toggle", &widget, "text checked", "change"),
         ("Slider", &widget, "number minimum maximum step", "change"),
         ("ProgressBar", &widget, "number maximum indeterminate", ""),
+        ("Image", &widget, "data fit", ""),
         ("Select", &widget, "options value", "change"),
         ("RadioGroup", &widget, "options value", "change"),
         ("Table", &widget, "selection multiple", "change submit"),
@@ -300,6 +304,8 @@ fn the_spec_holds_the_first_widget_set() {
             text("shortcut"),
             value("role", "none"),
             ("indeterminate", Default::Bool(false), None),
+            ("data", Default::Bytes, None),
+            value("fit", "contain"),
             ("confirm", Default::String("OK".into()), None),
             text("reject"),
             text("cancel"),
@@ -447,7 +453,7 @@ fn the_properties_that_change_a_leafs_size_are_marked() {
     let spec = Spec::parse(include_str!("../../../spec/nativane.toml")).unwrap();
     let marked = spec.properties.iter().filter(|p| p.affects_size);
     let marked: Vec<_> = marked.map(|p| p.name.as_str()).collect();
-    assert_eq!(marked, ["axis", "text", "wrap", "options"]);
+    assert_eq!(marked, ["axis", "text", "wrap", "options", "data"]);
 }
 
 #[test]
@@ -943,7 +949,7 @@ fn the_binding_has_only_the_methods_that_fit_a_kind() {
     assert_eq!(
         methods(NATIVANE, "Ui"),
         "window dialog message column row grid scroll_view label button text_input checkbox toggle \
-         slider progress_bar select radio_group table table_column separator menu menu_item \
+         slider progress_bar image select radio_group table table_column separator menu menu_item \
          list native_host"
     );
     // It is not in the group `item`, but can be in a Table.

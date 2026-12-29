@@ -9,6 +9,8 @@ use crate::{Driver, Log, Scenario};
 
 /// 40 by 20 pixels: red, green, blue and nothing, one in each quarter.
 const PNG: &[u8] = include_bytes!("../../pictures/quarters.png");
+/// 60 by 3 pixels, so low even where it gets wide.
+pub const BAR: &[u8] = include_bytes!("../../pictures/bar.png");
 /// 32 by 16 pixels: red, green, blue and white.
 const JPEG: &[u8] = include_bytes!("../../pictures/quarters.jpg");
 
@@ -39,7 +41,13 @@ fn build(ui: Ui) {
                     .data(file),
             )
             .child(ui.image().id("wide").data(file).width(80).fit(fit))
-            .child(ui.image().id("high").data(file).height(50))
+            .child(
+                ui.image()
+                    .id("high")
+                    .data(file)
+                    .height(50)
+                    .fit(ImageFit::Fill),
+            )
             .child(ui.image().id("both").data(file).width(30).height(30))
             .child(ui.image().id("limited").data(file).max_width(20))
             .child(
@@ -97,6 +105,7 @@ fn check(ui: &mut Driver) {
         at.equal("the width of all", at.width("across"), at.width("all"));
         at.equal("half as high", at.height("across"), at.width("all") / 2.0);
     });
+    ui.expect("high", PropertyId::Fit, ImageFit::Fill);
     // One without a file or a name is no issue.
     ui.expect_issues(&[]);
     ui.expect_refused("natural", ActionKind::Focus, Refusal::Unsupported);

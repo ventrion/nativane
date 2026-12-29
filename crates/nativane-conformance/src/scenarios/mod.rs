@@ -86,6 +86,7 @@ pub static SCENARIOS: &[Scenario] = &[
     items::SEPARATOR,
     items::SLIDER,
     items::PROGRESS_BAR,
+    items::IMAGE,
     items::NATIVE_HOST,
     native_host::EMPTY_HOST,
     native_host::HOSTED_WIDGET,

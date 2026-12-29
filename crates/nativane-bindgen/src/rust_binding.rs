@@ -21,6 +21,7 @@ const TYPES: &[&str] = &[
     "FnMut",
     "Insets",
     "IntoIterator",
+    "Bytes",
     "IntoProperty",
     "IntoValue",
     "InvalidValue",

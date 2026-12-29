@@ -44,6 +44,7 @@ const RESERVED: &[&str] = &[
     "Bytes",
     "ImageFile",
     "ImageFileError",
+    "FileShown",
     "FilesShown",
     "Shortcut",
     "InvalidShortcut",
