@@ -570,7 +570,6 @@ name = "TextArea"
 doc = "A text field with several lines, which scrolls by itself."
 children = "none"
 focusable = true
-unfinished = ["appkit"]
 groups = ["common", "control", "item"]
 properties = ["value", "wrap"]
 events = [

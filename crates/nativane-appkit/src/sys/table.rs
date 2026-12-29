@@ -18,11 +18,11 @@ use objc2::runtime::{AnyObject, Bool, NSObject, NSObjectProtocol, ProtocolObject
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAccessibility, NSAccessibilitySortDirection, NSBezierPath, NSBorderType, NSColor,
-    NSControlTextEditingDelegate, NSEvent, NSEventPhase, NSGraphicsContext, NSImage,
-    NSLineBreakMode, NSScrollView, NSScroller, NSTableCellView, NSTableColumn, NSTableHeaderView,
-    NSTableRowView, NSTableView, NSTableViewColumnAutoresizingStyle, NSTableViewDataSource,
-    NSTableViewDelegate, NSTableViewStyle, NSTextAlignment, NSTextField,
-    NSUserInterfaceItemIdentification, NSView, NSViewBoundsDidChangeNotification,
+    NSControlTextEditingDelegate, NSEvent, NSGraphicsContext, NSImage, NSLineBreakMode,
+    NSScrollView, NSScroller, NSTableCellView, NSTableColumn, NSTableHeaderView, NSTableRowView,
+    NSTableView, NSTableViewColumnAutoresizingStyle, NSTableViewDataSource, NSTableViewDelegate,
+    NSTableViewStyle, NSTextAlignment, NSTextField, NSUserInterfaceItemIdentification, NSView,
+    NSViewBoundsDidChangeNotification,
 };
 use objc2_foundation::{
     NSEdgeInsets, NSIndexSet, NSInteger, NSMutableIndexSet, NSNotification, NSNotificationCenter,
@@ -30,6 +30,7 @@ use objc2_foundation::{
 };
 
 use super::classes::{Listener, guard};
+use super::view::Fingers;
 use crate::backend::{Shared, Signal};
 
 /// What AppKit leaves between the cells of two columns, half of it on each side, also in
@@ -817,9 +818,7 @@ impl Source {
 /// What the view that scrolls the table has.
 pub(crate) struct Around {
     table: Retained<TableView>,
-    /// Whether what the user scrolls now is for the view around this one, once that is
-    /// decided.
-    passes_on: Cell<Option<bool>>,
+    fingers: Fingers,
 }
 
 define_class!(
@@ -841,7 +840,7 @@ define_class!(
         /// `NSScrollView` keeps every event, also with nothing to scroll.
         #[unsafe(method(scrollWheel:))]
         fn scroll_wheel(&self, event: &NSEvent) {
-            if guard(|| self.passes_on(event)) {
+            if guard(|| self.ivars().fingers.pass_on(event, self.last())) {
                 // SAFETY: the view around this one lives longer than the call.
                 if let Some(next) = unsafe { self.nextResponder() } {
                     next.scrollWheel(event);
@@ -859,7 +858,7 @@ impl TableFrame {
         let table = TableView::new(main, listener, node);
         let this = TableFrame::alloc(main).set_ivars(Around {
             table: table.clone(),
-            passes_on: Cell::new(None),
+            fingers: Fingers::default(),
         });
         // SAFETY: the initializer of `NSView`.
         let this: Retained<TableFrame> =
@@ -1029,29 +1028,5 @@ impl TableFrame {
             0..0
         };
         self.table().report(rows);
-    }
-
-    /// Whether an event of the wheel or a touchpad is for the view around this one. A
-    /// movement of the fingers stays with the view that its first step is for. A table
-    /// that can scroll keeps it, also at its end.
-    fn passes_on(&self, event: &NSEvent) -> bool {
-        // Each turn of a wheel is a movement of its own.
-        let is_new = event.momentumPhase() == NSEventPhase::None
-            && (event.phase() == NSEventPhase::None
-                || event
-                    .phase()
-                    .intersects(NSEventPhase::Began | NSEventPhase::MayBegin));
-        let passes_on = &self.ivars().passes_on;
-        if is_new {
-            passes_on.set(None);
-        }
-        let (x, y) = (event.scrollingDeltaX(), event.scrollingDeltaY());
-        // Fingers that rest on the touchpad do not say yet where they go.
-        if passes_on.get().is_none() && (x != 0.0 || y != 0.0) {
-            let last = self.last();
-            let end = if y.abs() >= x.abs() { last.y } else { last.x };
-            passes_on.set(Some(end == 0.0));
-        }
-        passes_on.get().unwrap_or(false)
     }
 }

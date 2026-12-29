@@ -23,12 +23,14 @@ use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSPoint, NSRect, NSRunLoop,
 
 use crate::list::{Records, list_of};
 use crate::menu::{Scene, keys, own_menu, role, texts, titled, turn_to};
+use crate::scrolling::Bars;
 use crate::support::{Key, click_event, handled, is_tracking, key_events, main_thread, platform};
 use crate::table::{changed, files, selected};
 
 crate::tests![
     the_right_button_and_ctrl_open_the_innermost_one,
     a_text_input_has_its_own_menu_until_it_gets_another,
+    a_text_area_has_its_own_menu_until_it_gets_another,
     a_table_selects_the_row_before_its_menu_opens,
     a_right_click_on_a_bar_of_a_table_is_for_the_bar,
     a_row_waits_for_its_change_also_while_a_handler_runs_a_loop,
@@ -325,6 +327,51 @@ fn a_text_input_has_its_own_menu_until_it_gets_another() {
 }
 
 /// A window with a Table of three rows, in the scene of the bar.
+fn a_text_area_has_its_own_menu_until_it_gets_another() {
+    stand_in();
+    let bars = Bars::new();
+    bars.choose(NSScrollerStyle::Legacy);
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let text = [(PropertyId::Value, Value::from("line\n".repeat(50).as_str()))];
+    let area = scene.add(scene.column, WidgetKind::TextArea, &text);
+    let button = scene.add(scene.column, WidgetKind::Button, &[titled("Go")]);
+    scene.give(scene.column, "Outer");
+    ui.settle();
+    let place = ui.observe(area).window_frame;
+    let y = place.y + place.height / 2.0;
+    let at = |x| scene.in_window(scene.window, NSPoint::new(place.x + x, y));
+    scene.right_click_at(scene.window, at(place.width / 2.0));
+    ui.wait_for("AppKit gets it", || OF_FIELDS.get() == 1);
+    scene.expect_none();
+    // On the border and on the bar.
+    scene.right_click_at(scene.window, at(0.5));
+    scene.expect_none();
+    scene.right_click_at(scene.window, at(place.width - 6.0));
+    scene.expect_none();
+    ui.set(area, PropertyId::Enabled, false);
+    ui.settle();
+    scene.right_click(area);
+    assert_eq!(scene.opened(), ["Outer"]);
+    ui.set(area, PropertyId::Enabled, true);
+
+    let (menu, all) = scene.give(area, "Own");
+    let (name, value) = role(MenuRole::SelectAll);
+    ui.set(all, name, value);
+    ui.settle();
+    handled(ui.app.focus(button));
+    ui.settle();
+    scene.right_click(area);
+    assert_eq!(scene.opened(), ["Own"]);
+    assert!(ui.is_focused(area));
+    ui.app.destroy(menu).unwrap();
+    ui.settle();
+    let before = OF_FIELDS.get();
+    scene.right_click(area);
+    ui.wait_for("AppKit gets it", || OF_FIELDS.get() == before + 1);
+    scene.expect_none();
+}
+
 fn with_table() -> (Scene, NodeId, NodeId) {
     let scene = Scene::new();
     let files = files(&scene.ui, 3, 280.0, 160.0);
