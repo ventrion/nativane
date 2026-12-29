@@ -79,7 +79,7 @@ pub struct SampleNode {
     pub parts: Vec<SampleNode>,
 }
 
-/// The keys of the records of a Table, which are also the texts of their rows.
+/// The keys of the records of a Table or a List, which are also the texts of their rows.
 pub const RECORD_KEYS: [&str; 2] = ["a", "b"];
 
 impl SampleNode {
@@ -87,6 +87,12 @@ impl SampleNode {
     /// of [`RECORD_KEYS`], each in a row that has its key in every column.
     pub fn columns_of_records(&self) -> Option<usize> {
         (self.kind == "Table" && !self.parts.is_empty()).then_some(self.parts.len())
+    }
+
+    /// Whether it is a List, which needs records: a program gives it those of
+    /// [`RECORD_KEYS`], each in a row that is a Label with its key.
+    pub fn has_rows_of_records(&self) -> bool {
+        self.kind == "List"
     }
 }
 

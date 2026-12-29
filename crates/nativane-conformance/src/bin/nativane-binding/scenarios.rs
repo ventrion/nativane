@@ -282,3 +282,60 @@ pub(crate) fn records(ui: Ui) {
             .child(log.label()),
     );
 }
+
+/// A List of files, each of which is a name and a size: `b` of 2, `a` of 3 and `c`
+/// of 1. The row of each has a Label `name-<name>`, a Label `size-<name>` with the
+/// size as `2 kB`, and a Button `double-<name>` that doubles the size. Buttons
+/// `sort` (by the name), `add` (d of size 0) and `remove` (a) change the records,
+/// and a Label counts them.
+pub(crate) fn list(ui: Ui) {
+    let log = Log::new(ui);
+    let files = ui.records(
+        [("b", 2), ("a", 3), ("c", 1)].map(|(name, size)| (name.to_owned(), size)),
+        |file: &(String, i32)| file.0.clone(),
+    );
+    let list = ui
+        .list()
+        .id("files")
+        .accessible_label("Files")
+        .row_height(30)
+        .height(200)
+        .width(300)
+        .records(files, move |file| {
+            let name = file.get().0;
+            let double = format!("double-{name}");
+            ui.row()
+                .child(
+                    ui.label()
+                        .id(format!("name-{name}"))
+                        .text(file.map(|file| file.0.clone())),
+                )
+                .child(
+                    ui.label()
+                        .id(format!("size-{name}"))
+                        .text(file.map(|file| format!("{} kB", file.1))),
+                )
+                .child(
+                    ui.button()
+                        .id(double.clone())
+                        .text("Double")
+                        .on_click(move || {
+                            log.event(&double, "click");
+                            files.update(&file.get().0, |file| file.1 *= 2);
+                        }),
+                )
+        });
+    let sort = button(ui, log, "sort", move || files.sort_by(|a, b| a.0.cmp(&b.0)));
+    let add = button(ui, log, "add", move || files.put(("d".to_owned(), 0)));
+    let remove = button(ui, log, "remove", move || {
+        files.remove("a");
+    });
+    let count = files.map(|files| format!("{} files", files.len()));
+    ui.window().child(
+        ui.column()
+            .child(list)
+            .child(ui.label().id("count").text(count))
+            .children([sort, add, remove])
+            .child(log.label()),
+    );
+}

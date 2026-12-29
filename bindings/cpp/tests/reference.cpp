@@ -11,6 +11,7 @@
 #include <nativane/win32.hpp>
 #endif
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
@@ -375,6 +376,36 @@ nativane::table table(nativane::ui ui)
     return table;
 }
 
+struct task {
+    std::string key;
+    std::string title;
+    bool is_done = false;
+};
+
+std::vector<task> read_tasks()
+{
+    return {{"1", "Buy milk"}, {"2", "Call Ada"}};
+}
+
+nativane::list list(nativane::ui ui)
+{
+    // snippet: List
+    auto tasks = ui.records(read_tasks(), &task::key);
+    // Builds the row of one record, whose signal it gets. `ui.state` is an error in
+    // there: what has to last belongs into the record.
+    auto list = ui.list().id("tasks").accessible_label("Tasks").grow(1);
+    list.records(tasks, [=](nativane::signal<task> item) {
+        return ui.checkbox()
+            .text(item.map([](const task& t) { return t.title; }))
+            .checked(item.map([](const task& t) { return t.is_done; }))
+            .on_change([=](bool on) {
+                tasks.update(item.get().key, [=](task& t) { t.is_done = on; });
+            });
+    });
+    // end: List
+    return list;
+}
+
 nativane::table sorted_table(nativane::ui ui)
 {
     // snippet: TableColumn
@@ -475,7 +506,8 @@ void every_kind_of_node_runs()
         auto window = ui.window();
         window.child(ui.column().children({dialog(ui, window), column(ui), row(ui), grid(ui), scroll_view(ui), label(ui),
             button(ui), text_input(ui), checkbox(ui), toggle(ui), slider(ui), progress_bar(ui),
-            select(ui), radio_group(ui), table(ui), sorted_table(ui), separator(ui), states(ui), children(ui)}));
+            select(ui), radio_group(ui), table(ui), sorted_table(ui), list(ui), separator(ui), states(ui),
+            children(ui)}));
         message(ui, window);
         menus(ui, window, ui.state(true));
         window.child(ui.menu().child(menu_item(ui)));
@@ -608,6 +640,51 @@ void a_table_of_files()
     CHECK(opened == std::vector<std::string>{"src/main.rs"});
 }
 
+/// The example of the proposal for a List, as it stands there.
+void a_list_of_tasks()
+{
+    const int status = nativane::app("dev.nativane.Reference").run([](nativane::ui ui) {
+        // clang-format off
+        // snippet: list-records
+        auto tasks = ui.records(read_tasks(), &task::key);
+        auto open = tasks.map([](const std::vector<task>& all) {
+            return std::to_string(std::ranges::count(all, false, &task::is_done)) + " open";
+        });
+
+        auto list = ui.list().row_height(30).height(200);
+        // The row is built once. What may change is bound to the signal of the record.
+        list.records(tasks, [=](nativane::signal<task> item) {
+            return ui.row()
+                .child(ui.checkbox()
+                    .text(item.map([](const task& t) { return t.title; }))
+                    .checked(item.map([](const task& t) { return t.is_done; }))
+                    .on_change([=](bool on) {
+                        tasks.update(item.get().key, [=](task& t) { t.is_done = on; });
+                    }))
+                .child(ui.button().text("Remove").on_click([=] {
+                    tasks.remove(item.get().key);
+                }));
+        });
+
+        tasks.put({"3", "Water the plants"});
+        tasks.sort_by(&task::title);
+        list.scroll_to("3");
+        // end: list-records
+        // clang-format on
+        ui.window().child(ui.column().child(list).child(ui.label().text(open)));
+        run_steps(ui, {
+            [=] {
+                if (!shown_by_now(nva_test_child(list.handle(), 2) != 0))
+                    return;
+                // The first of each row is its checkbox.
+                perform(nva_test_child(nva_test_child(list.handle(), 0), 0), "toggle");
+            },
+            [=] { CHECK_EQUAL(open.get(), "2 open"); },
+        });
+    });
+    CHECK(status == 0);
+}
+
 #ifdef WIN32_BACKEND
 void a_calendar_of_windows_is_shown()
 {
@@ -674,6 +751,7 @@ int main()
     wrong_calls_are_returned_together();
     quitting_closes_every_window();
     a_table_of_files();
+    a_list_of_tasks();
 #if defined(GTK)
     a_widget_of_gtk_is_shown();
 #elif defined(WIN32_BACKEND)

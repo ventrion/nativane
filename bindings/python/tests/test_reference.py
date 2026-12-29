@@ -26,6 +26,7 @@ from nativane import (
     InterfaceError,
     Justify,
     Label,
+    List,
     MenuItem,
     MenuRole,
     ProgressBar,
@@ -33,6 +34,7 @@ from nativane import (
     Row,
     Select,
     Separator,
+    Signal,
     Slider,
     SortOrder,
     State,
@@ -419,6 +421,36 @@ def table(ui: Ui) -> Table:
     return table
 
 
+@dataclass(frozen=True)
+class Task:
+    key: str
+    title: str
+    is_done: bool = False
+
+
+def read_tasks() -> list[Task]:
+    return [Task("1", "Buy milk"), Task("2", "Call Ada")]
+
+
+def task_list(ui: Ui) -> List:
+    # snippet: List
+    tasks = ui.records(read_tasks(), key=lambda task: task.key)
+
+    # Builds the row of one record, whose signal it gets. `ui.state` is an error in
+    # there: what has to last belongs into the record.
+    def row(task: Signal[Task]) -> Checkbox:
+        return (
+            ui.checkbox()
+            .text(task.map(lambda task: task.title))
+            .checked(task.map(lambda task: task.is_done))
+            .on_change(lambda on: tasks.put(replace(task.get(), is_done=on)))
+        )
+
+    rows = ui.list().id("tasks").accessible_label("Tasks").grow(1).records(tasks, row)
+    # end: List
+    return rows
+
+
 def sorted_table(ui: Ui) -> Table:
     # snippet: TableColumn
     files = ui.records(read_folder(), key=lambda file: file.path)
@@ -526,6 +558,7 @@ class Reference(unittest.TestCase):
             radio_group,
             table,
             sorted_table,
+            task_list,
             separator,
             states,
             children,
@@ -591,6 +624,51 @@ class Reference(unittest.TestCase):
             support.perform(table, "submit")
             yield
             self.assertEqual(opened, [["src/main.rs"]])
+
+        support.run(interface)
+
+    def test_a_list_of_tasks(self) -> None:
+        def interface(ui: Ui) -> Iterator[None]:
+            # snippet: list-records
+            tasks = ui.records(read_tasks(), key=lambda task: task.key)
+            open_ = tasks.map(
+                lambda tasks: f"{sum(not task.is_done for task in tasks)} open"
+            )
+
+            # The row is built once. What may change is bound to the signal of the
+            # record.
+            def row(task: Signal[Task]) -> Row:
+                def check(is_done: bool) -> None:
+                    tasks.update(
+                        task.get().key, lambda task: replace(task, is_done=is_done)
+                    )
+
+                return (
+                    ui.row()
+                    .child(
+                        ui.checkbox()
+                        .text(task.map(lambda task: task.title))
+                        .checked(task.map(lambda task: task.is_done))
+                        .on_change(check)
+                    )
+                    .child(
+                        ui.button()
+                        .text("Remove")
+                        .on_click(lambda: tasks.remove(task.get().key))
+                    )
+                )
+
+            rows = ui.list().row_height(30).height(200).records(tasks, row)
+
+            tasks.put(Task("3", "Water the plants"))
+            tasks.sort(key=lambda task: task.title)
+            rows.scroll_to("3")
+            # end: list-records
+            ui.window().child(ui.column().child(rows).child(ui.label().text(open_)))
+            yield
+            yield from support.until(lambda: support.has_child(rows, 2))
+            self.assertTrue(support.has_child(rows, 2))
+            self.assertEqual(open_.get(), "3 open")
 
         support.run(interface)
 

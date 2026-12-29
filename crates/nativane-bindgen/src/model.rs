@@ -20,16 +20,6 @@ pub struct Spec {
 }
 
 impl Spec {
-    /// Without the List and the property that only it has: for the languages whose
-    /// binding does not give it its records yet, and for the suite of the bindings.
-    pub fn without_list(&self) -> Spec {
-        let mut spec = self.clone();
-        spec.kinds.retain(|kind| kind.name != "List");
-        spec.properties
-            .retain(|property| property.key != "row_height");
-        spec
-    }
-
     /// The property of the entry `key`.
     pub fn property(&self, key: &str) -> Option<&Property> {
         self.properties.iter().find(|property| property.key == key)

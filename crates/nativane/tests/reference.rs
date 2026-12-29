@@ -501,6 +501,45 @@ fn a_table_of_files() {
     headless.run().unwrap();
 }
 
+#[test]
+fn a_list_of_tasks() {
+    let (list, app, headless) = start(|ui| {
+        #[rustfmt::skip]
+        let list = {
+            // snippet: list-records
+            let tasks = ui.records(read_tasks(), |task: &Task| task.key.clone());
+            let open = tasks.map(|tasks| {
+                format!("{} open", tasks.iter().filter(|task| !task.is_done).count())
+            });
+
+            let list = ui.list().row_height(30).height(200);
+            // The row is built once. What may change is bound to the signal of the record.
+            list.records(tasks, move |task| {
+                let (done, removed) = (ui.checkbox(), task.clone());
+                ui.row()
+                    .child(done.text(task.map(|task| task.title.clone()))
+                        .checked(task.map(|task| task.is_done))
+                        .on_change(move |on| {
+                            tasks.update(&task.get().key, |task| task.is_done = on);
+                        }))
+                    .child(ui.button().text("Remove").on_click(move || {
+                        tasks.remove(&removed.get().key);
+                    }))
+            });
+
+            tasks.put(Task { key: "3".to_owned(), title: "Water the plants".to_owned(), is_done: false });
+            tasks.sort_by(|a, b| a.title.cmp(&b.title));
+            list.scroll_to("3");
+            // end: list-records
+            ui.window().child(ui.column().child(list).child(ui.label().text(open)));
+            list
+        };
+        list.node_id().unwrap()
+    });
+    headless.run().unwrap();
+    assert_eq!(app.children(list).unwrap().len(), 3);
+}
+
 fn separator(ui: Ui) -> Separator {
     // snippet: Separator
     let line = ui.separator().id("line");

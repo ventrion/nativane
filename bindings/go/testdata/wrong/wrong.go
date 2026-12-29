@@ -79,6 +79,21 @@ func mistakes(ui nativane.UI) error {
 	nativane.TableRecords(ui.Table(), words, func(n int) []string { return nil })        // wrong
 	nativane.TableRecords(ui.Column(), words, func(word string) []string { return nil }) // wrong
 	ui.Table().ScrollTo(1)                                                               // wrong
+
+	// The rows of a List.
+	row := func(word nativane.Signal[string]) nativane.Child { return ui.Label().BindText(word) }
+	nativane.ListRecords(ui.List(), words, row).ScrollTo("a")
+	nativane.ListRecords(ui.Table(), words, row)                                            // wrong
+	nativane.ListRecords(ui.List(), words, func(word string) nativane.Child { return nil }) // wrong
+	nativane.ListRecords(ui.List(), words, func(nativane.Signal[int]) nativane.Child {      // wrong
+		return nil
+	})
+	nativane.ListRecords(ui.List(), words, func(nativane.Signal[string]) {})               // wrong
+	nativane.ListRecords(ui.List(), words, func(nativane.Signal[string]) nativane.Window { // wrong
+		return ui.Window()
+	})
+	nativane.ListRecords(ui.List(), []string{"a"}, row) // wrong
+	ui.List().ScrollTo(1)                               // wrong
 	return nil
 }
 

@@ -7,7 +7,7 @@ import threading
 from collections.abc import Callable
 from typing import Self
 
-from ._abi import ABI_VERSION, ERROR_INTERFACE, OK
+from ._abi import ABI_VERSION, ERROR_CALLBACK, ERROR_INTERFACE, ERROR_LIMIT, OK
 from ._callbacks import hold, is_in_callback, release, run_error
 from ._errors import (
     Call,
@@ -54,9 +54,15 @@ class App:
         """Calls ``handler`` for each error after the interface was built: a wrong
         call, or an exception in a function of the application, which is then the
         ``__cause__`` of the ``Error``. Without a handler they are printed, and so
-        are those that ``handler`` itself makes.
+        are those that ``handler`` itself makes, also in what it computes.
 
-        The handler runs on the thread of the application and may set states.
+        The handler runs on the thread of the application, and may set states and
+        open a ``Message``. An error that arises while a signal, a row of a
+        ``List``, the texts of a ``Table`` or a key or order of records is made
+        waits until that is done, as the handler could not set a state before. It
+        gets it in the next turn, or before the next error that arises otherwise,
+        so the order of errors stays. One that still waits when the application
+        ends is printed.
         """
         call = Call("App", "on_error")
         if callable(handler):
@@ -122,7 +128,7 @@ class App:
                 try:
                     ui._open(_new(self._id))
                     library.nva_app_on_error(
-                        ui._app, run_error, hold(_Errors()), release
+                        ui._app, run_error, hold(_Errors(ui)), release
                     )
                     _build(ui, Given(call, build))
                     if ui._outcome is None:
@@ -197,8 +203,24 @@ def _build(ui: Ui, build: Given) -> None:
 
 class _Errors:
     """What the library tells of. Those of calls and callbacks were reported with
-    their place already."""
+    their place already, except for that of a row of a List which has failed, and
+    for a List that has too many rows for their height."""
+
+    __slots__ = ("_ui",)
+
+    def __init__(self, ui: Ui) -> None:
+        self._ui = ui
 
     def run(self, status: int, is_returned: bool) -> None:
-        if not is_returned:
+        if is_returned:
+            return
+        ui = self._ui
+        # The library computes the rows while it tells of these.
+        if status == ERROR_CALLBACK and ui._row_error is not None:
+            error, ui._row_error = ui._row_error, None
+            ui._report(error, is_computed=True)
+        elif status == ERROR_LIMIT:
+            error = Error("List", "records", None, None, last_error())
+            ui._report(error, is_computed=True)
+        else:
             tell(last_error())

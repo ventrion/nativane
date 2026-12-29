@@ -421,6 +421,27 @@ pub(crate) fn every(ui: Ui) {
             .column_span(23),
     );
     all.child(
+        ui.list()
+            .id("list")
+            .accessible_label("accessible_label of List é🙂")
+            .accessible_description("accessible_description of List é🙂")
+            .width(105)
+            .height(106)
+            .min_width(107)
+            .min_height(108)
+            .max_width(109)
+            .max_height(110)
+            .grow(13)
+            .shrink(14)
+            .align_self(AlignSelf::Start)
+            .column_span(23)
+            .row_height(136)
+            .records(
+                ui.records(["a", "b"].map(String::from), |key: &String| key.clone()),
+                move |key| ui.label().text(key),
+            ),
+    );
+    all.child(
         ui.native_host()
             .id("native_host")
             .accessible_label("accessible_label of NativeHost é🙂")
@@ -470,6 +491,14 @@ pub(crate) fn every(ui: Ui) {
     all.child(ui.table().id("table_enabled").enabled(false));
     all.child(ui.separator().id("separator_visible").visible(false));
     all.child(ui.separator().id("separator_enabled").enabled(false));
+    all.child(ui.list().id("list_visible").visible(false).records(
+        ui.records(["a", "b"].map(String::from), |key: &String| key.clone()),
+        move |key| ui.label().text(key),
+    ));
+    all.child(ui.list().id("list_enabled").enabled(false).records(
+        ui.records(["a", "b"].map(String::from), |key: &String| key.clone()),
+        move |key| ui.label().text(key),
+    ));
     all.child(ui.native_host().id("native_host_visible").visible(false));
     all.child(ui.native_host().id("native_host_enabled").enabled(false));
     all.child(

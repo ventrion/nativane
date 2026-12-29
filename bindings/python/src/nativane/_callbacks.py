@@ -45,22 +45,22 @@ class Entry(Protocol):
     def run(self) -> Callable[..., Any]: ...
 
 
-class Rows(Protocol):
-    """What the library has the three callbacks for the records of a Table for."""
+class Keyed(Protocol):
+    """What the library has the three callbacks for the records of a Table or a List
+    for. Besides these, that of a Table has `cells` and that of a List `row`."""
 
-    def cells(self, first: int, count: int, columns: int, out: int) -> None: ...
     def keys(self, first: int, count: int, out: int) -> None: ...
     def find(self, keys: list[bytes]) -> list[int]: ...
 
 
-# An `Entry` or `Rows`, by its address, as no other object has it while this one is
+# An `Entry` or `Keyed`, by its address, as no other object has it while this one is
 # here.
 _held: Final[dict[int, Any]] = {}
 _TEXTS: Final = ctypes.POINTER(ctypes.c_char_p)
 _NO_RELEASE: Final = CALLBACK_TYPES["nva_release_fn"]()
 
 
-def hold(entry: Entry | Rows) -> int:
+def hold(entry: Entry | Keyed) -> int:
     """The user data for a callback, to be passed on together with `release`."""
     number = id(entry)
     _held[number] = entry
@@ -263,6 +263,11 @@ def run_strings_event(
 @_callback("nva_cells_fn")
 def run_cells(number: int, first: int, count: int, columns: int, out: int) -> None:
     _held[number].cells(first, count, columns, out)
+
+
+@_callback("nva_list_row_fn")
+def run_row(number: int, index: int, record: int, list_: int) -> None:
+    _held[number].row(index, record, list_)
 
 
 @_callback("nva_keys_fn")
