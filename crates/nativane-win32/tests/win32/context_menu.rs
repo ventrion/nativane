@@ -888,10 +888,11 @@ fn neither_a_context_menu_nor_the_bar_opens_behind_a_dialog_for_files() {
     ui.listen(node, EventKind::Cancel);
     handled(ui.app.open(node, scene.window));
     let mut dialog = HWND::default();
-    ui.wait_for("the dialog of Windows", || {
+    // Until its field for the name has the keyboard, no key does anything there.
+    ui.wait_for("the dialog of Windows is ready", || {
         // SAFETY: takes nothing.
         dialog = unsafe { wm::GetForegroundWindow() };
-        dialog != scene.handle() && !is_enabled(scene.handle())
+        dialog != scene.handle() && has_the_keyboard_in_a_field(dialog)
     });
     // The user moves it out of the way of what is in the Window.
     let below = outer(scene.handle()).bottom + 10;
@@ -899,46 +900,11 @@ fn neither_a_context_menu_nor_the_bar_opens_behind_a_dialog_for_files() {
     // SAFETY: takes a handle and numbers.
     unsafe { wm::SetWindowPos(dialog, None, 0, below, 0, 0, flags) }.unwrap();
     let bar = scene.bar().middle(Some(scene.handle()), 0);
-    let state = |when: &str| {
-        let mut info = wm::GUITHREADINFO {
-            cbSize: size_of::<wm::GUITHREADINFO>() as u32,
-            ..Default::default()
-        };
-        // SAFETY: take a handle, and a place for the answer that says how large it is.
-        unsafe {
-            let thread = wm::GetWindowThreadProcessId(dialog, None);
-            wm::GetGUIThreadInfo(thread, &mut info).unwrap();
-        }
-        let class = |window: HWND| {
-            let mut class = [0; 80];
-            // SAFETY: takes a handle and a place for the answer.
-            let length = unsafe { wm::GetClassNameW(window, &mut class) };
-            String::from_utf16_lossy(&class[..length as usize])
-        };
-        // SAFETY: takes nothing.
-        let front = unsafe { wm::GetForegroundWindow() };
-        println!(
-            "DBG {when}: dialog {dialog:?} enabled {}, front {front:?}, active {:?} {}, focus {:?} {}, flags {:?}",
-            is_enabled(dialog),
-            info.hwndActive,
-            class(info.hwndActive),
-            info.hwndFocus,
-            class(info.hwndFocus),
-            info.flags
-        );
-    };
     scene.expect_no_menu(|| {
-        state("moved");
         right_click_at(scene.place(button));
-        ui.settle();
-        state("right");
         click_at(bar);
-        ui.settle();
-        state("left");
         // It arrives after the clicks, in the dialog.
         press(&[], VK_ESCAPE);
-        ui.settle();
-        state("escape");
         assert_eq!(ui.events(1), [(node, EventKind::Cancel, None)]);
     });
     scene.show();
@@ -955,4 +921,20 @@ fn neither_a_context_menu_nor_the_bar_opens_behind_a_dialog_for_files() {
 fn is_enabled(window: HWND) -> bool {
     // SAFETY: takes a handle.
     unsafe { IsWindowEnabled(window) }.as_bool()
+}
+
+fn has_the_keyboard_in_a_field(window: HWND) -> bool {
+    let mut info = wm::GUITHREADINFO {
+        cbSize: size_of::<wm::GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    let mut class = [0; 80];
+    // SAFETY: take handles, valid or not, and places for the answers, one of which says how
+    // large it is.
+    let length = unsafe {
+        let thread = wm::GetWindowThreadProcessId(window, None);
+        let _ = wm::GetGUIThreadInfo(thread, &mut info);
+        wm::GetClassNameW(info.hwndFocus, &mut class)
+    };
+    String::from_utf16_lossy(&class[..length as usize]).eq_ignore_ascii_case("edit")
 }
