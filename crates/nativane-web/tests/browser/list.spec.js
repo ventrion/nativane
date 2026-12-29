@@ -265,6 +265,32 @@ test('the List scrolls with the keys while it has the focus, and a control keeps
   expect(await position(page)).toBe(0);
 });
 
+// Where the List is once it has stopped: the same in 30 pictures, one after the other.
+const rest = (page) => list(page).evaluate(async (list) => {
+  let before;
+  for (let same = 0; same < 30;) {
+    await new Promise((done) => requestAnimationFrame(done));
+    same = list.scrollTop === before ? same + 1 : 0;
+    before = list.scrollTop;
+  }
+  return before;
+});
+
+test('Home and End hold while the List still moves for an earlier key', async ({ page }) => {
+  await start(page);
+  await list(page).focus();
+  await page.keyboard.press('PageDown');
+  await expect.poll(() => position(page)).toBeGreaterThan(0);
+  await page.keyboard.press('Home');
+  expect(await rest(page)).toBe(0);
+  await page.keyboard.press('End');
+  await expect.poll(() => seen(page)).toEqual(numbers(990));
+  await page.keyboard.press('PageUp');
+  await expect.poll(() => position(page)).toBeLessThan(1000 * ROW - 400);
+  await page.keyboard.press('End');
+  expect(await rest(page)).toBe(1000 * ROW - 400);
+});
+
 test('a text that an input method composes survives rows that come, go and move around it', async ({ page }) => {
   await start(page, { count: 100, sorted: true });
   const session = await page.context().newCDPSession(page);
@@ -357,6 +383,26 @@ test('a page that shows the application only later gets the height of the rows t
     style.display = '';
   });
   await expect.poll(async () => (await seen(page))[0]).toBe(50);
+});
+
+test('a List that moves while the page hides it keeps its place', async ({ page }) => {
+  await start(page);
+  await scrollTo(page, 500 * ROW);
+  await page.evaluate(async () => {
+    const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    const other = app.create('Column');
+    app.append(ids.column, other);
+    await turns();
+    await frame();
+    document.body.style.display = 'none';
+    await frame();
+    app.detach(ids.list);
+    app.append(other, ids.list);
+    await turns();
+    document.body.style.display = '';
+    await frame();
+  });
+  expect(await seen(page)).toEqual(numbers(500));
 });
 
 test('a List that is moved, hidden or gets fewer rows keeps its place as far as it can', async ({ page }) => {

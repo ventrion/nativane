@@ -485,8 +485,46 @@ test('a Table that is hidden or moved keeps its position', async ({ page }) => {
     app.append(ids.column, ids.table);
     await turns();
   });
-  expect(await seen(page)).toEqual(files(600, 10));
+  // The texts of the rows that have come into view are asked for when the browser says
+  // that it is scrolled, which it does with its next picture.
+  await expect.poll(() => seen(page)).toEqual(files(600, 10));
   expect(await sideways()).toBe(200);
+});
+
+// How far the page lets the user be: it hides the application, also in the moment in which
+// the user has scrolled, before any event has said so.
+const hidePage = (page, meanwhile = () => {}, scrollTo) => page.evaluate(async ([meanwhile, scrollTo]) => {
+  const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  if (scrollTo !== undefined) document.querySelector('nativane-app').shadowRoot.querySelector('[role=grid]').scrollTop = scrollTo;
+  document.body.style.display = 'none';
+  await frame();
+  await (0, eval)(`(${meanwhile})`)();
+  document.body.style.display = '';
+  await frame();
+}, [meanwhile.toString(), scrollTo]);
+
+test('what the user scrolls to in the moment before the page hides a Table holds', async ({ page }) => {
+  await start(page);
+  await scrollTo(page, 500 * ROW);
+  await hidePage(page, undefined, 600 * ROW);
+  await expect.poll(() => seen(page)).toEqual(files(600, 10));
+  // Also with other rows while it is hidden.
+  await hidePage(page, async () => {
+    app.records(ids.table, 900, (n) => [`File ${n}`, `${n} kB`]);
+    await turns();
+  }, 700 * ROW);
+  await expect.poll(() => seen(page)).toEqual(files(700, 10));
+});
+
+test('a Table that moves while the page hides it keeps how far down it is', async ({ page }) => {
+  await start(page, { around: (table) => ['Column', { name: 'column' }, table, ['Column', { name: 'other' }]] });
+  await scrollTo(page, 500 * ROW);
+  await hidePage(page, async () => {
+    app.detach(ids.table);
+    app.append(ids.other, ids.table);
+    await turns();
+  });
+  expect(await seen(page)).toEqual(files(500, 10));
 });
 
 test('nothing of a Table is left when it goes', async ({ page }) => {

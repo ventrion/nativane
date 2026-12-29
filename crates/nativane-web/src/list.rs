@@ -320,7 +320,9 @@ impl List {
 
     /// The browser has given it another size, or shows it again.
     fn resized(&self) {
-        self.keep();
+        if has_box(&self.view) {
+            self.state.borrow_mut().scroll.absorb_kept(&self.view);
+        }
         self.restore();
         self.follow();
         let has_unknown = {
@@ -425,7 +427,9 @@ impl List {
     }
 
     /// The first and the last of all rows are where the keys say, also where the bar
-    /// stands for more than a browser has room for.
+    /// stands for more than a browser has room for. Elsewhere the browser does that
+    /// itself: only it ends a movement of an earlier key, which goes on whatever the
+    /// position is set to meanwhile.
     fn key(&self, event: &KeyboardEvent) {
         let has_modifier =
             event.ctrl_key() || event.alt_key() || event.meta_key() || event.shift_key();
@@ -434,7 +438,11 @@ impl List {
             .get(0)
             .dyn_into::<Element>()
             .is_ok_and(|target| target == *self.view.unchecked_ref::<Element>());
-        if has_modifier || !is_own || event.default_prevented() {
+        if has_modifier
+            || !is_own
+            || event.default_prevented()
+            || !self.state.borrow().scroll.is_scaled()
+        {
             return;
         }
         let to = match event.key().as_str() {
