@@ -11,7 +11,7 @@ use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
     AtomEnum, CONFIGURE_NOTIFY_EVENT, ChangeWindowAttributesAux, ClientMessageEvent,
     ConfigureNotifyEvent, ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, EventMask,
-    InputFocus, MapState, PropMode, Window, WindowClass,
+    InputFocus, MapState, PropMode, StackMode, Window, WindowClass,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
@@ -378,6 +378,13 @@ impl User {
         let place = ConfigureWindowAux::new().x(x).y(y);
         let moved = self.x.configure_window(target, &place).unwrap();
         moved.check().unwrap();
+    }
+
+    /// Puts a window above all others, which gets the pointer then.
+    pub fn raise(&self, window: &gtk4::Window) {
+        let above = ConfigureWindowAux::new().stack_mode(StackMode::ABOVE);
+        let raised = self.x.configure_window(self.find(window), &above).unwrap();
+        raised.check().unwrap();
     }
 
     /// Whether the first window lies above the second on the screen.

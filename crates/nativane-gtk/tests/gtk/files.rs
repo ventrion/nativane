@@ -106,7 +106,7 @@ impl Drop for Folder {
 }
 
 fn chooser(dialog: &gtk4::Window) -> gtk4::FileChooser {
-    dialog.clone().downcast().unwrap()
+    dialog.clone().dynamic_cast().unwrap()
 }
 
 fn extensions(all: &[&str]) -> (PropertyId, Value) {
@@ -179,9 +179,18 @@ fn what_the_user_chooses_arrives_in_every_form() {
                     chooser.file().and_then(|file| file.path()).as_ref() == Some(&path)
                 });
                 let paths = vec![path.to_str().unwrap().to_owned()];
-                let answer = scene.answer_with(&dialog, RETURN);
+                let buttons = dialog.clone().downcast::<gtk4::Dialog>().unwrap();
+                let mut events = Vec::new();
+                wait_until("an answer", || {
+                    // It does nothing before it has found the file in the folder.
+                    if events.is_empty() && dialog.is_mapped() {
+                        buttons.response(gtk4::ResponseType::Accept);
+                    }
+                    events.extend(scene.ui.take_events());
+                    !events.is_empty()
+                });
                 let paths = Value::Strings(paths.into());
-                assert_eq!(answer, (node, EventKind::Confirm, Some(paths)));
+                assert_eq!(events, [(node, EventKind::Confirm, Some(paths))]);
                 wait_until("the dialog to go", || scene.dialogs().is_empty());
             }
         }
@@ -203,7 +212,11 @@ fn a_dialog_of_another_process_keeps_the_user_from_its_owner_alone() {
         ui.settle();
         let scene = Scene { ui, window: owner };
         let ui = &scene.ui;
-        let node = scene.open(WidgetKind::OpenDialog, &[]);
+        // By which `User` finds them.
+        ui.set(owner, PropertyId::Title, "owner");
+        ui.set(other, PropertyId::Title, "other");
+        let title = (PropertyId::Title, text("files"));
+        let node = scene.open(WidgetKind::OpenDialog, &[title]);
         let dialog = scene.dialog();
         dialog.set_modal(false);
 
@@ -213,8 +226,10 @@ fn a_dialog_of_another_process_keeps_the_user_from_its_owner_alone() {
         user.move_to(&beside, 0, 500);
         let type_and_click = |typed: &str| {
             let user = User::at(&below);
+            // The others may still be where they came up.
+            user.raise(&below);
             user.type_text(typed);
-            user.click(&below, &ui.widget::<gtk4::Widget>(checkbox));
+            user.click(&below, &ui.widget::<gtk4::CheckButton>(checkbox));
         };
         type_and_click("no");
         // It is handled after them.
@@ -241,11 +256,12 @@ fn a_dialog_that_is_shown_again_stays_behind_a_later_message() {
     gtk_test(|| {
         let scene = Scene::new();
         let ui = &scene.ui;
-        let node = scene.open(WidgetKind::OpenDialog, &[]);
+        let title = |title| [(PropertyId::Title, text(title))];
+        let node = scene.open(WidgetKind::OpenDialog, &title("files"));
         scene.dialog();
         ui.set(node, PropertyId::Visible, false);
         wait_until("the dialog to go", || scene.dialogs().is_empty());
-        let message = scene.open(WidgetKind::Message, &[]);
+        let message = scene.open(WidgetKind::Message, &title("question"));
         let front = scene.dialog();
         ui.set(node, PropertyId::Visible, true);
         wait_until("both", || scene.dialogs().len() == 2);
