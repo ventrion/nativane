@@ -5,7 +5,10 @@
 // applications against it, and has no other.
 #![allow(deprecated)]
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use gtk4::prelude::*;
 use nativane_core::{Action, EventKind, NodeId, PropertyId, Value, WidgetKind};
@@ -224,12 +227,28 @@ fn a_dialog_of_another_process_keeps_the_user_from_its_owner_alone() {
         let user = User::at(&dialog);
         user.move_to(&dialog, 700, 0);
         user.move_to(&beside, 0, 500);
+        let presses = Rc::new(Cell::new(0));
+        let press = gtk4::GestureClick::new();
+        press.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        let counted = Rc::clone(&presses);
+        press.connect_pressed(move |_, _, _, _| counted.set(counted.get() + 1));
+        below.add_controller(press);
         let type_and_click = |typed: &str| {
             let user = User::at(&below);
-            // The others may still be where they came up.
-            user.raise(&below);
             user.type_text(typed);
-            user.click(&below, &ui.widget::<gtk4::CheckButton>(checkbox));
+            // The others may still be over it, where they came up, and get the click.
+            let click = || {
+                user.raise(&below);
+                user.click(&below, &ui.widget::<gtk4::CheckButton>(checkbox));
+                Instant::now()
+            };
+            let (before, mut clicked) = (presses.get(), click());
+            wait_until("a click in the owner", || {
+                if clicked.elapsed() > Duration::from_secs(1) {
+                    clicked = click();
+                }
+                presses.get() > before
+            });
         };
         type_and_click("no");
         // It is handled after them.
