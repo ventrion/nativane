@@ -547,18 +547,7 @@ impl Application {
                 self.emit_edit(node, PropertyId::Selection, signature.kind, changed);
             }
             InputEvent::ShowPage { page, .. } => {
-                let mut tree = self.inner.tree.borrow_mut();
-                let is_there = tree.node(page).is_ok_and(|entry| {
-                    entry.parent() == Some(node)
-                        && entry.value(PropertyId::Visible) == Value::Bool(true)
-                });
-                let changed = if is_there {
-                    tree.choose_page(node, page)
-                } else {
-                    tree.choice_is_gone(node);
-                    None
-                };
-                drop(tree);
+                let changed = self.inner.tree.borrow_mut().choose_page(node, page);
                 self.emit_edit(node, PropertyId::Value, signature.kind, changed);
             }
             InputEvent::Submit { .. } if kind == WidgetKind::Table && !self.has_selected(node) => {}

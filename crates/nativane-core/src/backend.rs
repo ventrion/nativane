@@ -354,7 +354,7 @@ pub enum Op {
     /// when the page moves, the backend goes back.
     ///
     /// The focus that was on the page that goes is that of the Tabs from now on, unless the
-    /// application has hidden, moved or destroyed that page: then it is lost. All pages
+    /// application has hidden, disabled or destroyed that page: then it is lost. All pages
     /// are laid out and have their frames, so with [`LayoutMode::Core`] the control can
     /// show one at once, before the core has heard of it. Which page it is follows from
     /// the `value` of the Tabs, which the backend is not sent.

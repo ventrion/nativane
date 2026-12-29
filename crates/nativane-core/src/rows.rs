@@ -244,7 +244,7 @@ impl RowState {
 
     /// Whether the next round has to ask the application for anything.
     pub fn is_behind(&self) -> bool {
-        self.lacks_rows() || self.selected.is_none()
+        self.lacks_rows() || self.is_awake && self.selected.is_none()
     }
 
     /// Prepares for the rows that are to be known from now on, and returns those that
@@ -583,7 +583,9 @@ impl Application {
                     }
                 });
             }
-            self.find_selected(table);
+            if self.with_rows(table, |rows| rows.is_awake) == Ok(true) {
+                self.find_selected(table);
+            }
         }
     }
 

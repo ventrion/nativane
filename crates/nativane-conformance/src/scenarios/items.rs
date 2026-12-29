@@ -21,9 +21,12 @@ struct Traits {
     /// It is stretched unless `align_self` says otherwise, and has no length
     /// of its own.
     is_line: bool,
+    /// What is added to all heights, for a kind that keeps more than 44 pixels of its
+    /// height for itself on some platform.
+    higher: i32,
 }
 
-/// The boxes are this wide and high.
+/// The boxes are this wide and high, without `higher`.
 const BOX: [i32; 2] = [300, 56];
 
 /// The scenario of a kind. `$make` makes its node in every box. `$more` adds
@@ -59,6 +62,7 @@ macro_rules! items {
             let factor = move |from: f64, to: f64| -> Signal<f64> {
                 $changed.map(move |&is_changed| if is_changed { to } else { from })
             };
+            let higher = f64::from($traits.higher);
             // An empty host has no size, and would be reported for that. So it
             // gets what the property under test does not decide.
             macro_rules! node {
@@ -84,13 +88,13 @@ macro_rules! items {
                 $ui.column()
                     .id(format!("{id}_box"))
                     .width(BOX[0])
-                    .height(BOX[1])
+                    .height(BOX[1] + $traits.higher)
             };
             let line = move |id: &str| {
                 $ui.row()
                     .id(format!("{id}_box"))
                     .width(BOX[0])
-                    .height(BOX[1])
+                    .height(BOX[1] + $traits.higher)
             };
 
             let grown = node!("grow", 0, 20);
@@ -100,15 +104,15 @@ macro_rules! items {
             let width = node!("width", 0, 20);
             width.width(length(250.0));
             let height = node!("height", 20, 0);
-            height.height(length(48.0));
+            height.height(length(48.0 + higher));
             let min_width = node!("min_width", 0, 20);
             min_width.min_width(length(250.0));
             let min_height = node!("min_height", 20, 0);
-            min_height.min_height(length(48.0));
+            min_height.min_height(length(48.0 + higher));
             let max_width = node!("max_width", 0, 20);
             max_width.width(280).max_width(length(230.0));
             let max_height = node!("max_height", 20, 0);
-            max_height.height(52).max_height(length(44.0));
+            max_height.height(52 + $traits.higher).max_height(length(44.0 + higher));
             let aligned = node!("align_self", 20, 20);
             aligned.align_self($changed.map(|&is_changed| match is_changed {
                 true => AlignSelf::End,
@@ -161,6 +165,7 @@ macro_rules! items {
 }
 
 fn check(ui: &mut Driver, traits: Traits) {
+    let higher = f64::from(traits.higher);
     let initial = |ui: &mut Driver| {
         ui.expect_shown("visible", true);
         ui.expect_layout(|at| {
@@ -172,7 +177,7 @@ fn check(ui: &mut Driver, traits: Traits) {
                 at.at_least(&format!("space below {id}"), 40.0, at.height(id));
             }
             at.equal("width below the maximum", at.width("max_width"), 280.0);
-            at.equal("height below the maximum", at.height("max_height"), 52.0);
+            at.equal("height below the maximum", at.height("max_height"), 52.0 + higher);
             // Both give up the same: what a control has as border and padding
             // counts as much as the rest of it.
             at.equal("what it keeps of its width", 220.0, at.width("shrink"));
@@ -197,10 +202,10 @@ fn check(ui: &mut Driver, traits: Traits) {
     ] {
         ui.expect(id, property, 250.0);
     }
-    ui.expect("height", PropertyId::Height, 48.0);
-    ui.expect("min_height", PropertyId::MinHeight, 48.0);
+    ui.expect("height", PropertyId::Height, 48.0 + higher);
+    ui.expect("min_height", PropertyId::MinHeight, 48.0 + higher);
     ui.expect("max_width", PropertyId::MaxWidth, 230.0);
-    ui.expect("max_height", PropertyId::MaxHeight, 44.0);
+    ui.expect("max_height", PropertyId::MaxHeight, 44.0 + higher);
     ui.expect("grow", PropertyId::Grow, 1.0);
     ui.expect("shrink", PropertyId::Shrink, 0.0);
     ui.expect("align_self", PropertyId::AlignSelf, AlignSelf::End);
@@ -211,11 +216,11 @@ fn check(ui: &mut Driver, traits: Traits) {
     expect_spanned(ui, 2.0);
     ui.expect_layout(|at| {
         at.equal("width", at.width("width"), 250.0);
-        at.equal("height", at.height("height"), 48.0);
+        at.equal("height", at.height("height"), 48.0 + higher);
         at.equal("width with a minimum", at.width("min_width"), 250.0);
-        at.equal("height with a minimum", at.height("min_height"), 48.0);
+        at.equal("height with a minimum", at.height("min_height"), 48.0 + higher);
         at.equal("width with a maximum", at.width("max_width"), 230.0);
-        at.equal("height with a maximum", at.height("max_height"), 44.0);
+        at.equal("height with a maximum", at.height("max_height"), 44.0 + higher);
         at.equal("width when grown", at.width("grow"), 300.0);
         at.equal("width that does not shrink", at.width("shrink"), 300.0);
         at.equal("what is left", at.width("other"), 140.0);
@@ -264,6 +269,7 @@ const CONTAINER: Traits = Traits {
     text: false,
     operated: Some(("inner", ActionKind::Click)),
     is_line: false,
+    higher: 0,
 };
 
 items!(
@@ -329,7 +335,7 @@ items!(
 items!(
     "label_items", build_label, check_label, LABEL,
     is_host: false,
-    traits: Traits { text: true, operated: None, is_line: false },
+    traits: Traits { text: true, operated: None, is_line: false, higher: 0 },
     make: |ui| ui.label().text("x"),
     more: |column, boxed, changed| column
         .child(boxed("text").child(ui.label().id("text").text(longer(changed))))
@@ -341,7 +347,7 @@ items!(
 items!(
     "button_items", build_button, check_button, BUTTON,
     is_host: false,
-    traits: Traits { text: true, operated: Some(("enabled", ActionKind::Click)), is_line: false },
+    traits: Traits { text: true, operated: Some(("enabled", ActionKind::Click)), is_line: false, higher: 0 },
     make: |ui| ui.button().text("x"),
     more: |column, boxed, changed| column
         .child(boxed("text").child(ui.button().id("text").primary(true).text(longer(changed))))
@@ -353,7 +359,7 @@ items!(
 items!(
     "text_input_items", build_input, check_input, TEXT_INPUT,
     is_host: false,
-    traits: Traits { text: false, operated: Some(("enabled", ActionKind::SetValue)), is_line: false },
+    traits: Traits { text: false, operated: Some(("enabled", ActionKind::SetValue)), is_line: false, higher: 0 },
     make: |ui| ui.text_input().accessible_label("x"),
     more: |column, boxed, changed| column.child(boxed("enabled").child(
         ui.text_input()
@@ -366,7 +372,7 @@ items!(
 items!(
     "checkbox_items", build_checkbox, check_checkbox, CHECKBOX,
     is_host: false,
-    traits: Traits { text: true, operated: Some(("enabled", ActionKind::Toggle)), is_line: false },
+    traits: Traits { text: true, operated: Some(("enabled", ActionKind::Toggle)), is_line: false, higher: 0 },
     make: |ui| ui.checkbox().accessible_label("x"),
     more: |column, boxed, changed| column
         .child(boxed("text").child(ui.checkbox().id("text").text(longer(changed))))
@@ -381,7 +387,7 @@ items!(
 items!(
     "toggle_items", build_toggle, check_toggle, TOGGLE,
     is_host: false,
-    traits: Traits { text: true, operated: Some(("enabled", ActionKind::Toggle)), is_line: false },
+    traits: Traits { text: true, operated: Some(("enabled", ActionKind::Toggle)), is_line: false, higher: 0 },
     make: |ui| ui.toggle().accessible_label("x"),
     more: |column, boxed, changed| column
         .child(boxed("text").child(ui.toggle().id("text").text(longer(changed))))
@@ -396,7 +402,7 @@ items!(
 items!(
     "select_items", build_select, check_select, SELECT,
     is_host: false,
-    traits: Traits { text: false, operated: Some(("enabled", ActionKind::SetValue)), is_line: false },
+    traits: Traits { text: false, operated: Some(("enabled", ActionKind::SetValue)), is_line: false, higher: 0 },
     make: |ui| ui.select().accessible_label("x").options(["x"]),
     more: |column, boxed, changed| column.child(boxed("enabled").child(
         ui.select()
@@ -411,7 +417,7 @@ items!(
 items!(
     "radio_group_items", build_radio_group, check_radio_group, RADIO_GROUP,
     is_host: false,
-    traits: Traits { text: false, operated: Some(("enabled", ActionKind::SetValue)), is_line: false },
+    traits: Traits { text: false, operated: Some(("enabled", ActionKind::SetValue)), is_line: false, higher: 0 },
     make: |ui| ui.radio_group().accessible_label("x").options(["x"]),
     more: |column, boxed, changed| column.child(boxed("enabled").child(
         ui.radio_group()
@@ -426,7 +432,7 @@ items!(
 items!(
     "tabs_items", build_tabs, check_tabs, TABS,
     is_host: false,
-    traits: Traits { text: false, operated: Some(("enabled", ActionKind::SetValue)), is_line: false },
+    traits: Traits { text: false, operated: Some(("enabled", ActionKind::SetValue)), is_line: false, higher: 40 },
     make: |ui| ui.tabs().accessible_label("x").child(ui.tab().text("x")),
     more: |column, boxed, changed| column.child(boxed("enabled").child(
         ui.tabs()
@@ -442,7 +448,7 @@ items!(
 items!(
     "slider_items", build_slider, check_slider, SLIDER,
     is_host: false,
-    traits: Traits { text: false, operated: Some(("enabled", ActionKind::SetValue)), is_line: false },
+    traits: Traits { text: false, operated: Some(("enabled", ActionKind::SetValue)), is_line: false, higher: 0 },
     make: |ui| ui.slider().accessible_label("x"),
     more: |column, boxed, changed| column.child(boxed("enabled").child(
         ui.slider()
@@ -455,7 +461,7 @@ items!(
 items!(
     "progress_bar_items", build_progress_bar, check_progress_bar, PROGRESS_BAR,
     is_host: false,
-    traits: Traits { text: false, operated: None, is_line: false },
+    traits: Traits { text: false, operated: None, is_line: false, higher: 0 },
     make: |ui| ui.progress_bar().accessible_label("x"),
     more: |column, boxed, changed| column.child(boxed("enabled").child(
         ui.progress_bar()
@@ -468,7 +474,7 @@ items!(
 items!(
     "separator_items", build_separator, check_separator, SEPARATOR,
     is_host: false,
-    traits: Traits { text: false, operated: None, is_line: true },
+    traits: Traits { text: false, operated: None, is_line: true, higher: 0 },
     make: |ui| ui.separator(),
     more: |column, boxed, changed| column.child(boxed("enabled").child(
         ui.separator().id("enabled").enabled(enabled(changed)),
@@ -478,7 +484,7 @@ items!(
 items!(
     "native_host_items", build_host, check_host, NATIVE_HOST,
     is_host: true,
-    traits: Traits { text: false, operated: None, is_line: false },
+    traits: Traits { text: false, operated: None, is_line: false, higher: 0 },
     make: |ui| ui.native_host(),
     more: |column, boxed, changed| column.child(boxed("enabled").child(
         ui.native_host()

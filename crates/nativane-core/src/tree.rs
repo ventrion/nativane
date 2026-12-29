@@ -372,59 +372,49 @@ impl Tree {
     /// The page that Tabs show: of those that are visible, the first that has the
     /// `value` of the Tabs as its name, or else the first one.
     pub fn shown_page(&self, tabs: NodeId) -> Option<NodeId> {
-        let node = self.nodes.get(tabs)?;
-        let Value::String(value) = node.value(PropertyId::Value) else {
+        let Value::String(value) = self.nodes.get(tabs)?.value(PropertyId::Value) else {
             return None;
         };
-        let is_visible = |page: &NodeId| {
+        self.page_named(tabs, &value)
+            .or_else(|| self.visible_pages(tabs).next())
+    }
+
+    /// The Tab with this name that Tabs can show. Of several, only the first. One without
+    /// a name is never meant, also not by an empty one.
+    pub fn page_named(&self, tabs: NodeId, name: &str) -> Option<NodeId> {
+        self.visible_pages(tabs)
+            .filter(|_| !name.is_empty())
+            .find(|page| self.page_name(*page).as_deref() == Some(name))
+    }
+
+    fn visible_pages(&self, tabs: NodeId) -> impl Iterator<Item = NodeId> {
+        let pages = self.nodes.get(tabs).map(|node| node.children.iter());
+        pages.into_iter().flatten().copied().filter(|page| {
             let page = self.nodes.get(*page);
             page.is_some_and(|page| !page.is_off(PropertyId::Visible))
-        };
-        let mut pages = node.children.iter().copied().filter(is_visible);
-        let first = pages.clone().next();
-        pages
-            .find(|page| self.page_name(*page).as_deref() == Some(&*value))
-            .or(first)
+        })
     }
 
-    /// What the `value` of Tabs calls a page: its `key`, or its `text` without one.
-    pub fn page_name(&self, page: NodeId) -> Option<String> {
+    /// What the `value` of Tabs calls a page: its `key`, or its `text` without one. `None`
+    /// if both are empty.
+    fn page_name(&self, page: NodeId) -> Option<String> {
         let node = self.nodes.get(page)?;
         let text = |property| match PropertyId::Value.normalize(node.value(property)) {
-            Value::String(text) => Some(text),
+            Value::String(text) => Some(text).filter(|text| !text.is_empty()),
             _ => None,
         };
-        text(PropertyId::Key)
-            .filter(|key| !key.is_empty())
-            .or_else(|| text(PropertyId::Text))
-    }
-
-    /// The Tab with this name that Tabs can show. Of several, only the first.
-    pub fn page_named(&self, tabs: NodeId, name: &str) -> Option<NodeId> {
-        let pages = self.nodes.get(tabs)?.children.iter().copied();
-        let mut pages = pages.filter(|page| {
-            let node = self.nodes.get(*page);
-            node.is_some_and(|node| !node.is_off(PropertyId::Visible))
-        });
-        pages.find(|page| self.page_name(*page).as_deref() == Some(name))
+        text(PropertyId::Key).or_else(|| text(PropertyId::Text))
     }
 
     /// The user has chosen a page, whose tab the control shows already. Returns the new
     /// `value` if it is a change. If it is not the page that these Tabs show by that
-    /// value, the control is sent the right one.
+    /// value, or has gone since or no name, the control is sent the right one.
     pub fn choose_page(&mut self, tabs: NodeId, page: NodeId) -> Option<Value> {
-        let name = self.page_name(page)?;
         self.nodes.get_mut(tabs)?.sent.page = Some(page);
         self.mark(tabs);
+        let is_there = self.visible_pages(tabs).any(|there| there == page);
+        let name = self.page_name(page).filter(|_| is_there)?;
         self.store_edit(tabs, PropertyId::Value, Value::String(name))
-    }
-
-    /// The page that the user has chosen has gone since, and the control may show none now.
-    pub fn choice_is_gone(&mut self, tabs: NodeId) {
-        if let Some(node) = self.nodes.get_mut(tabs) {
-            node.sent.page = None;
-            self.mark(tabs);
-        }
     }
 
     /// Whether a node is on a page that its Tabs do not show now. That page itself is

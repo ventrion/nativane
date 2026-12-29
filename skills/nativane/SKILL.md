@@ -21,7 +21,7 @@ The kinds of node are `Window`, `Dialog`, `Message`, `Column`, `Row`, `Grid`, `S
 
 Do not search for these, they do not exist yet:
 
-- No other controls: no tree view, tabs, image or text field with several lines, and no list of many entries with controls in each. A list is a Column with a Row for each entry, and many records of texts are a Table. For the rest, put a widget of the platform into a NativeHost.
+- No other controls: no tree view, image or text field with several lines, and no list of many entries with controls in each. A list is a Column with a Row for each entry, and many records of texts are a Table. For the rest, put a widget of the platform into a NativeHost.
 - No context menus, file dialogs, tooltips, timers or drag and drop. No way to read or set how far a ScrollView is scrolled, only to scroll to a node.
 - No styling: no fonts, colors or borders. Controls look as the platform draws them.
 - The browser has only Rust, and shows no Menus: the same program runs without them there. Applications in C++, Python and Go run on Linux, Windows and macOS.
@@ -32,7 +32,7 @@ Do not search for these, they do not exist yet:
 1. Start an application with an id that has two parts or more, such as `org.example.Notes`, and a function that builds the interface.
 2. In it, make one Window with one child, usually a Column, and put everything into that.
 3. A node is a handle. Its methods set properties and handlers, while the interface is built and later, from a handler.
-4. What changes lives in a state. Properties follow states, and signals that are computed from them. State goes one way: a TextInput, Checkbox, Toggle, Slider, Select or RadioGroup that follows a state needs a change handler that sets the state, and so does a Table whose `selection` follows one.
+4. What changes lives in a state. Properties follow states, and signals that are computed from them. State goes one way: a TextInput, Checkbox, Toggle, Slider, Select, RadioGroup or Tabs whose value follows a state needs a change handler that sets the state, and so does a Table whose `selection` follows one.
 5. Give every node that is operated, or whose value you want to check, an `id` of its own. In a list, put the number of the entry into the id, such as `remove-3`.
 6. Give every TextInput an `accessible_label`. A placeholder is not a name.
 7. A wrong call does not fail where it is made. The errors of the build function come out of the start together, later ones go to an error handler or stderr. Read them.

@@ -5,11 +5,11 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use nativane_core::{
-    Action, ActionError, Application, EventKind, NodeId, PropertyId, RowSource, SignalId,
-    UsageError, Value, WidgetKind,
+    Action, ActionError, Application, EventKind, NodeId, PropertyId, RecordSource, RowSource,
+    SignalId, UsageError, Value, WidgetKind,
 };
 
-use crate::support::{Ui, length, text};
+use crate::support::{Ui, length, px, text};
 
 const FRAME: f64 = 2.0;
 const ROW: f64 = 30.0;
@@ -114,6 +114,42 @@ fn the_value_stays_while_its_page_comes_and_goes() {
     ui.app.destroy(first).unwrap();
     ui.run();
     assert_eq!((shown(&ui, tabs), value(&ui, tabs)), (None, "b".into()));
+}
+
+#[test]
+fn a_tab_without_a_name_is_shown_only_as_the_first() {
+    let ui = Ui::new();
+    let (tabs, pages) = tabs(&ui, &["One", "", "Two"]);
+    let changes = changes(&ui, tabs);
+    ui.run();
+    assert_eq!(shown(&ui, tabs), Some(pages[0].0));
+    ui.set(tabs, PropertyId::Value, "Two");
+    ui.run();
+    // Nothing could name it afterwards, so the choice does not count.
+    ui.headless.choose_page(tabs, pages[1].0);
+    ui.run();
+    assert_eq!(shown(&ui, tabs), Some(pages[2].0));
+    assert_eq!(value(&ui, tabs), "Two");
+    assert!(ui.app.perform(tabs, &Action::SetValue("".into())).is_err());
+    assert_eq!(*changes.borrow(), []);
+    ui.set(pages[0].0, PropertyId::Visible, false);
+    ui.set(tabs, PropertyId::Value, "");
+    ui.run();
+    assert_eq!(shown(&ui, tabs), Some(pages[1].0));
+}
+
+#[test]
+fn a_choice_that_comes_when_no_page_is_left_shows_none() {
+    let ui = Ui::new();
+    let (tabs, pages) = tabs(&ui, &["One", "Two"]);
+    ui.run();
+    ui.headless.choose_page(tabs, pages[1].0);
+    for (tab, _) in &pages {
+        ui.set(*tab, PropertyId::Visible, false);
+    }
+    ui.run();
+    assert_eq!(shown(&ui, tabs), None);
+    assert!(ui.app.perform(tabs, &Action::Focus).is_err());
 }
 
 #[test]
@@ -236,6 +272,27 @@ fn the_focus_goes_from_a_page_that_goes_to_the_tabs() {
 }
 
 #[test]
+fn the_focus_stays_on_a_page_that_moves_and_stays_shown() {
+    let ui = Ui::new();
+    let (tabs, pages) = tabs(&ui, &["One", "Two", "Three"]);
+    ui.set(tabs, PropertyId::Value, "One");
+    ui.run();
+    focus(&ui, pages[0].1);
+    ui.app.insert(tabs, pages[0].0, 2).unwrap();
+    ui.run();
+    assert_eq!(shown(&ui, tabs), Some(pages[0].0));
+    assert!(is_focused(&ui, pages[0].1));
+    // Now the first page is shown, whichever that is, so the move shows another one.
+    ui.set(tabs, PropertyId::Value, "");
+    ui.run();
+    focus(&ui, pages[1].1);
+    ui.app.insert(tabs, pages[1].0, 2).unwrap();
+    ui.run();
+    assert_eq!(shown(&ui, tabs), Some(pages[2].0));
+    assert!(is_focused(&ui, tabs));
+}
+
+#[test]
 fn enter_presses_no_button_on_a_hidden_page() {
     let ui = Ui::new();
     let (tabs, pages) = tabs(&ui, &["One", "Two"]);
@@ -298,6 +355,34 @@ fn they_are_as_large_as_the_largest_page_whichever_is_shown() {
 }
 
 #[test]
+fn hidden_pages_are_laid_out_at_the_width_that_all_share() {
+    let ui = Ui::new();
+    let window = ui.window(400.0, 300.0);
+    let column = ui.add(window, WidgetKind::Column, &[]);
+    let tabs = ui.add(column, WidgetKind::Tabs, &[]);
+    let shown = ui.add(tabs, WidgetKind::Tab, &[text("One")]);
+    let wide = ui.add(shown, WidgetKind::Column, &[]);
+    ui.set(wide, PropertyId::Width, Value::Length(px(100.0)));
+    let hidden = ui.add(tabs, WidgetKind::Tab, &[text("Two")]);
+    let grid = ui.add(
+        hidden,
+        WidgetKind::Grid,
+        &[(PropertyId::Columns, 2.0.into())],
+    );
+    ui.add(grid, WidgetKind::Label, &[text("abc")]);
+    // In 100 pixels are 76 for it, which is nine characters: three lines.
+    let wrapped = ui.add(grid, WidgetKind::Label, &[text("aaaa bbbb cccc dddd eeee")]);
+    ui.set(tabs, PropertyId::Width, Value::Length(px(104.0)));
+    ui.run();
+    assert_eq!(ui.frame(wrapped), [24.0, 0.0, 76.0, 3.0 * 16.0]);
+    assert_eq!(ui.size(tabs), [104.0, ROW + 48.0 + FRAME]);
+    // At the greater width it needs fewer lines, and all pages get lower.
+    ui.set(tabs, PropertyId::Width, Value::Length(px(204.0)));
+    ui.run();
+    assert_eq!(ui.size(tabs), [204.0, ROW + 32.0 + FRAME]);
+}
+
+#[test]
 fn a_long_row_of_tabs_makes_them_wider_only_where_there_is_room() {
     let ui = Ui::new();
     let (tabs, pages) = tabs(&ui, &["A long text", "Another", "A third one"]);
@@ -311,7 +396,7 @@ fn a_long_row_of_tabs_makes_them_wider_only_where_there_is_room() {
     ui.set(
         tabs,
         PropertyId::Width,
-        Value::Length(crate::support::px(50.0)),
+        Value::Length(px(50.0)),
     );
     ui.run();
     assert_eq!(ui.size(tabs)[0], 50.0);
@@ -395,4 +480,47 @@ fn a_list_builds_no_row_before_its_page_is_shown() {
     ui.run();
     assert!(rows.0.get() > 0);
     assert!(!ui.app.children(list).unwrap().is_empty());
+}
+
+/// Counts what it is asked for, and cannot find a key itself.
+#[derive(Clone, Default)]
+struct Asked(Rc<Cell<usize>>);
+
+impl RecordSource for Asked {
+    fn cells(&mut self, _: &Application, rows: Range<usize>, columns: usize) -> Vec<String> {
+        self.0.set(self.0.get() + 1);
+        vec!["cell".to_owned(); rows.len() * columns]
+    }
+
+    fn keys(&mut self, _: &Application, rows: Range<usize>) -> Vec<String> {
+        self.0.set(self.0.get() + 1);
+        rows.map(|row| row.to_string()).collect()
+    }
+
+    fn find(&mut self, _: &Application, _: &[String]) -> Option<Vec<Option<usize>>> {
+        self.0.set(self.0.get() + 1);
+        None
+    }
+}
+
+#[test]
+fn a_table_asks_for_nothing_before_its_page_is_shown() {
+    let ui = Ui::new();
+    let (tabs, pages) = tabs(&ui, &["One", "Two"]);
+    ui.app.destroy(pages[1].1).unwrap();
+    let table = ui.add(pages[1].0, WidgetKind::Table, &[]);
+    ui.add(table, WidgetKind::TableColumn, &[text("Name")]);
+    let selection = Value::Strings(vec!["7".to_owned()].into());
+    ui.set(table, PropertyId::Selection, selection);
+    let records = Asked::default();
+    ui.app.set_records(table, 1000, records.clone()).unwrap();
+    ui.run();
+    assert_eq!(records.0.get(), 0);
+    assert!(!ui.app.is_behind());
+    ui.set(tabs, PropertyId::Value, "Two");
+    ui.run();
+    assert!(records.0.get() > 0);
+    let shown = ui.headless.control(table).unwrap().rows;
+    assert_eq!(*shown.selected, [7..8]);
+    assert!(!shown.rows.is_empty());
 }
