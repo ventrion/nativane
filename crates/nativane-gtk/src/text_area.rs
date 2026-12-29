@@ -24,9 +24,6 @@ mod imp {
     pub struct TextArea {
         pub scrolled: gtk4::ScrolledWindow,
         pub view: gtk4::TextView,
-        /// The line and the character in it that the view began with before that was
-        /// replaced by another text.
-        pub lost: Cell<Option<(i32, i32)>>,
         /// Whether an input method composes in it.
         pub is_composing: Cell<bool>,
     }
@@ -36,7 +33,6 @@ mod imp {
             TextArea {
                 scrolled: super::frame(),
                 view: gtk4::TextView::new(),
-                lost: Cell::new(None),
                 is_composing: Cell::new(false),
             }
         }
@@ -180,45 +176,42 @@ impl TextArea {
     }
 
     /// Writes another text, and touches only what differs in it, or GTK would lay out all
-    /// of it again. It keeps the lines in view by itself, unless the first of them goes. What the
-    /// user did before cannot be undone any more, as it was done to another text.
-    /// [`put_caret`] belongs after it.
+    /// of it again. What the user did before cannot be undone any more, as it was done to
+    /// another text. [`put_caret`] belongs after it.
+    ///
+    /// GTK keeps the first line in view in its place as long as the beginning of that line
+    /// is there. So where it is among what differs, the text before it and the text from
+    /// there on are replaced one after the other, and the line break between them stays.
     ///
     /// [`put_caret`]: TextArea::put_caret
     pub(crate) fn write(&self, old: &str, new: &str) {
-        let same = |(a, b): &(char, char)| a == b;
-        let start = old.chars().zip(new.chars()).take_while(same).count();
-        let lengths = [old, new].map(|text| text.chars().count());
-        let rest = lengths[0].min(lengths[1]) - start;
-        let ends = old.chars().rev().zip(new.chars().rev()).take(rest);
-        let end = ends.take_while(same).count();
-        let between: String = {
-            let count = lengths[1] - end - start;
-            new.chars().skip(start).take(count).collect()
-        };
-        // GTK holds no more characters than this can count.
-        let place = |characters: usize| i32::try_from(characters).unwrap_or(i32::MAX);
-        let buffer = self.view().buffer();
         let view = self.view();
-        let shown = view.visible_rect();
-        let first = view.iter_at_location(shown.x(), shown.y());
-        let first = first.filter(|_| shown.y() > 0 || shown.x() > 0);
-        let lost = first.filter(|first| {
-            let first = first.offset();
-            place(start) < first && first < place(lengths[0] - end)
-        });
-        let lost = lost.map(|first| (first.line(), first.line_offset()));
-        self.imp().lost.set(lost);
+        let buffer = view.buffer();
         buffer.begin_irreversible_action();
-        let mut from = buffer.iter_at_offset(place(start));
-        let mut to = buffer.iter_at_offset(place(lengths[0] - end));
-        buffer.delete(&mut from, &mut to);
-        buffer.insert(&mut from, &between);
+        let (first, _) = view.line_at_y(view.visible_rect().y());
+        let first = Some(first).filter(|first| {
+            let change = Change::between(old, new);
+            let first = usize::try_from(first.offset()).unwrap_or(0);
+            change.start < first && first < change.end
+        });
+        let halves = first.and_then(|first| {
+            let line = usize::try_from(first.line()).ok()?;
+            let old = old.split_at(byte_of(old, usize::try_from(first.offset()).ok()?));
+            // The same line of the new text, or its last one.
+            let breaks = new.match_indices('\n').take(line).last();
+            let new = new.split_at(breaks.map(|(at, _)| at + 1)?);
+            Some((first.offset(), old, new))
+        });
+        if let Some((middle, old, new)) = halves {
+            Change::between(old.1, new.1).make(&buffer, middle);
+            Change::between(old.0, new.0).make(&buffer, 0);
+        } else {
+            Change::between(old, new).make(&buffer, 0);
+        }
         buffer.end_irreversible_action();
     }
 
-    /// Puts the caret behind so many characters, -1 for the end, without a selection, and
-    /// scrolls to the line that was the first in view before [`write`](TextArea::write).
+    /// Puts the caret behind so many characters, -1 for the end, without a selection.
     pub(crate) fn put_caret(&self, characters: i32) {
         let buffer = self.view().buffer();
         let place = if characters < 0 {
@@ -227,14 +220,6 @@ impl TextArea {
             buffer.iter_at_offset(characters)
         };
         buffer.place_cursor(&place);
-        // Around such a place GTK lays the new text out before the next picture.
-        if let Some((line, character)) = self.imp().lost.take() {
-            let line = line.min(buffer.line_count() - 1);
-            let mut first = buffer.iter_at_line(line).unwrap_or(place);
-            first.set_line_offset(character.min(first.chars_in_line() - 1).max(0));
-            let mark = buffer.create_mark(Some("nativane-first"), &first, true);
-            self.view().scroll_to_mark(&mark, 0.0, true, 0.0, 0.0);
-        }
     }
 
     /// As wide as a TextInput and four lines high, whatever is in it.
@@ -245,4 +230,44 @@ impl TextArea {
         let line = self.view().create_pango_layout(Some("")).pixel_size().1;
         (width, LINES * line + 2 * MARGINS[1] + border())
     }
+}
+
+/// The one place where two texts differ: the characters of the old one from `start` to
+/// `end`, and what the new one has instead.
+struct Change<'a> {
+    start: usize,
+    end: usize,
+    new: &'a str,
+}
+
+impl Change<'_> {
+    fn between<'a>(old: &str, new: &'a str) -> Change<'a> {
+        let same = |(a, b): &(char, char)| a == b;
+        let start = old.chars().zip(new.chars()).take_while(same).count();
+        let [old_length, new_length] = [old, new].map(|text| text.chars().count());
+        let rest = old_length.min(new_length) - start;
+        let ends = old.chars().rev().zip(new.chars().rev()).take(rest);
+        let after = ends.take_while(same).count();
+        Change {
+            start,
+            end: old_length - after,
+            new: &new[byte_of(new, start)..byte_of(new, new_length - after)],
+        }
+    }
+
+    /// Makes it in the text that begins behind `offset` characters.
+    fn make(&self, buffer: &gtk4::TextBuffer, offset: i32) {
+        // GTK holds no more characters than this can count.
+        let place = |characters| offset + i32::try_from(characters).unwrap_or(i32::MAX - offset);
+        let mut start = buffer.iter_at_offset(place(self.start));
+        let mut end = buffer.iter_at_offset(place(self.end));
+        buffer.delete(&mut start, &mut end);
+        buffer.insert(&mut start, self.new);
+    }
+}
+
+/// Where in a text the character with this number begins.
+fn byte_of(text: &str, character: usize) -> usize {
+    let mut characters = text.char_indices();
+    characters.nth(character).map_or(text.len(), |(at, _)| at)
 }

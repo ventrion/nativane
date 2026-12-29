@@ -7,7 +7,7 @@ use std::rc::Rc;
 use gtk4::prelude::*;
 use nativane_core::{Action, EventKind, NodeId, PropertyId, Value, WidgetKind};
 
-use crate::support::{Ui, gtk_test, px, text, wait_until};
+use crate::support::{Ui, gtk_test, key_presses, px, text, wait_until};
 use crate::x11::{
     CONTROL, DEAD_ACUTE, DOWN, END, ESCAPE, HOME, LEFT, PAGE_DOWN, RETURN, TAB, UP, User,
 };
@@ -133,6 +133,7 @@ fn typing_and_enter_make_lines_and_each_is_one_change() {
 fn a_paste_has_line_feeds_alone() {
     gtk_test(|| {
         let scene = Scene::new("xy");
+        let user = scene.user();
         scene.put_caret(1);
         scene.view().clipboard().set_text("a\r\nb\rc\nd");
         scene.view().emit_by_name::<()>("paste-clipboard", &[]);
@@ -141,7 +142,7 @@ fn a_paste_has_line_feeds_alone() {
         scene.wait_for("xa\nb\nc\ndy");
         assert_eq!(scene.changes(), ["xa\nb\nc\ndy"]);
         assert_eq!(scene.caret(), 8);
-        scene.user().type_text("e");
+        user.type_text("e");
         scene.wait_for("xa\nb\nc\ndey");
     });
 }
@@ -220,7 +221,8 @@ fn it_stays_scrolled_where_it_was_when_the_application_writes() {
                 2.0 * line_height,
                 line_height / 2.0,
             ),
-            (long.to_uppercase(), 0.0, line_height),
+            (long.to_uppercase(), 0.0, 0.5),
+            (long.replace("line", "a new line"), 0.0, 0.5),
         ] {
             scene.write(&value);
             wait_until("the lines", || down.upper() >= 300.0 * line_height);
@@ -499,6 +501,8 @@ fn the_wheel_scrolls_the_text_and_else_the_view_around_it() {
 fn a_disabled_one_takes_neither_the_focus_nor_keys() {
     gtk_test(|| {
         let scene = Scene::new("a");
+        let user = scene.user();
+        let presses = key_presses(&scene.ui.gtk_window(scene.window));
         scene.put_caret(1);
         scene.ui.settle();
         scene.ui.set(scene.area, PropertyId::Enabled, false);
@@ -507,7 +511,8 @@ fn a_disabled_one_takes_neither_the_focus_nor_keys() {
         assert!(scene.ui.app.perform(scene.area, &Action::Focus).is_err());
         let action = Action::SetValue(text("b"));
         assert!(scene.ui.app.perform(scene.area, &action).is_err());
-        scene.user().type_text("x");
+        user.type_text("x");
+        wait_until("the key", || presses.get() == 1);
         scene.ui.settle();
         assert_eq!(scene.shown(), "a");
         assert_eq!(scene.changes(), Vec::<String>::new());
