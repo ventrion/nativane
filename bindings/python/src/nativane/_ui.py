@@ -195,10 +195,19 @@ class UiBase:
         call = Call("Ui", "copy_text")
         if self._cannot_use_clipboard(call):
             return
+        # No message says anything of the text, which may be a password, and none is
+        # raised or reported while an exception that holds it is being handled.
         try:
             data = utf8(text)
-        except Refused as refused:
-            self._report(call.error(f"takes {refused}, not {shown(text)}"))
+        except Refused:
+            data = None
+        if data is None:
+            wrong = (
+                "a str without halves of surrogate pairs"
+                if isinstance(text, str)
+                else f"a str, not {type(text).__name__}"
+            )
+            self._report(call.error(f"takes {wrong}"))
             return
         if library.nva_app_copy_text(self._app, data, len(data)) != OK:
             self._refused(call)

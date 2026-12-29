@@ -53,14 +53,15 @@ class Clipboard(unittest.TestCase):
                 return str(number)
 
             ui.copy_text(5)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
-            ui.copy_text("\ud800")
+            ui.copy_text(b"secret")  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+            ui.copy_text("secret\ud800")
             ui.paste_text("text")  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
             thread = threading.Thread(target=lambda: ui.copy_text("elsewhere"))
             thread.start()
             thread.join()
             yield
             ui.paste_text(fail)
-            yield from support.until(lambda: len(errors) == 5)
+            yield from support.until(lambda: len(errors) == 6)
             # Nothing that computes may use it, whether the library knows or not.
             ui.state(1).map(copies)
             ui.records([1], key=pastes)
@@ -75,9 +76,9 @@ class Clipboard(unittest.TestCase):
         self.assertEqual(
             [f"{error.receiver}.{error.method}: {error.message}" for error in errors],
             [
-                "Ui.copy_text: takes a str, not 5",
-                "Ui.copy_text: takes a str without halves of surrogate pairs such as "
-                "'\\ud800' at 0, not '\\ud800'",
+                "Ui.copy_text: takes a str, not int",
+                "Ui.copy_text: takes a str, not bytes",
+                "Ui.copy_text: takes a str without halves of surrogate pairs",
                 "Ui.paste_text: takes a function, not 'text'",
                 "Ui.copy_text: the application belongs to another thread: hand a "
                 "function that does this to `ui.post`",
@@ -86,6 +87,12 @@ class Clipboard(unittest.TestCase):
                 f"Ui.paste_text: {refused}",
             ],
         )
+        # Nothing of what was to be copied gets into an error, also not through an
+        # exception that it carries.
+        for error in errors[:3]:
+            self.assertNotIn("secret", repr(error) + str(error))
+            self.assertIsNone(error.__cause__)
+            self.assertIsNone(error.__context__)
         self.assertEqual(never, [])
 
 
