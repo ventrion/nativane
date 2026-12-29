@@ -154,7 +154,7 @@ fn is_edit(role: MenuRole) -> bool {
 }
 
 /// A text as an entry shows it. A tab would begin its keys.
-fn one_line(text: &str) -> String {
+pub(crate) fn one_line(text: &str) -> String {
     text.replace("\r\n", " ").replace(['\r', '\n', '\t'], " ")
 }
 

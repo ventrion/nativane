@@ -299,6 +299,11 @@ impl Shared {
             // Not one without options.
             return sys::radio_target(control?).map(|target| (node, target));
         }
+        if kind == WidgetKind::Tabs {
+            // Not those without a page.
+            let nodes = self.nodes.borrow();
+            nodes.get(&node)?.pages.shown?;
+        }
         if kind.is_focusable() {
             return Some((node, control?));
         }

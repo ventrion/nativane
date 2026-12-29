@@ -547,7 +547,7 @@ doc = "Shows one of several pages, and a row of tabs with which the user chooses
 children = "any"
 takes = ["Tab"]
 focusable = true
-unfinished = ["win32", "appkit"]
+unfinished = ["appkit"]
 groups = ["common", "control", "item"]
 properties = ["value"]
 events = [
@@ -559,7 +559,7 @@ name = "Tab"
 doc = "A page of Tabs, with the text of its tab."
 children = "one"
 only_in = ["Tabs"]
-unfinished = ["win32", "appkit"]
+unfinished = ["appkit"]
 groups = ["common", "control"]
 properties = ["text", "key"]
 

@@ -39,6 +39,8 @@ nativane_win32::run(|app| {
 | ProgressBar | `msctls_progress32`, a marquee when indeterminate |
 | Table | a list view in report mode, `SysListView32`, that knows only the number of its rows (`LVS_OWNERDATA`) |
 | TableColumn | none: its heading is an item in the header of the list view |
+| Tabs | a tab control, `SysTabControl32`, drawn here where it is dark |
+| Tab | a window around the page, which cuts it off. Only that of the page that is chosen is shown |
 | ScrollView | a window with the scroll bar of Windows, and what it scrolls in it |
 | List | the same, with a window around each row that there is, which cuts it off and says its place to screen readers |
 | Separator | `STATIC`, drawn here with the edge that Windows etches, or one dim line where it is dark |
@@ -106,6 +108,7 @@ mod scroll;
 mod sys;
 #[cfg(windows)]
 mod table;
+mod tabs;
 mod window;
 
 use ::windows::Win32::Foundation::HWND;

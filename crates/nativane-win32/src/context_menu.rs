@@ -129,6 +129,7 @@ impl Shared {
             let children = match entry.kind {
                 // Its headings are no place of their own for a menu.
                 WidgetKind::Table => Vec::new(),
+                WidgetKind::Tabs => entry.pages.shown.into_iter().collect(),
                 _ => entry.children.clone(),
             };
             (entry.kind, children)

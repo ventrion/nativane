@@ -23,6 +23,7 @@ mod range;
 mod select;
 mod switch;
 mod table;
+mod tabs;
 mod text;
 mod view;
 
@@ -93,6 +94,11 @@ pub(crate) use table::{
     row_at, rows_in_view, select_all_rows, select_rows, selected_rows, set_column_width,
     set_columns, set_heading, set_multiple, set_row_count, show_focused_row, show_row,
     table_heights, takes_all_rows,
+};
+pub(crate) use tabs::{
+    TabText, TabWay, choose_tab, chosen_tab, draw_tab_arrows, draw_tabs, leave_room, page_color,
+    reveal_tab, set_tab_padding, set_tabs, show_page, stop_at_tabs, tabs_insets, tabs_width,
+    turn_to_tab,
 };
 pub(crate) use text::{
     Font, FontKey, draw_line, draw_text, font_key, ideal_size, line_height, menu_font, set_margins,

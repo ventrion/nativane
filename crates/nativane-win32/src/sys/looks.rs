@@ -339,6 +339,20 @@ impl Colors {
         (ground, rgb(0x63, 0x63, 0x63))
     }
 
+    /// What is behind a tab where it is dark that is not chosen.
+    pub(super) fn tab(&self, state: CheckState) -> COLORREF {
+        if state.is_hot || state.is_pressed {
+            rgb(0x43, 0x43, 0x43)
+        } else {
+            rgb(0x2d, 0x2d, 0x2d)
+        }
+    }
+
+    /// The edge of the tabs and of the page where it is dark.
+    pub(super) fn tab_line(&self) -> COLORREF {
+        rgb(0x63, 0x63, 0x63)
+    }
+
     /// Those of a trackbar where Windows has none that fit: it draws a white
     /// channel where it is dark, and in a contrast theme one that is hardly seen.
     pub(super) fn slider(&self, state: CheckState) -> Option<SliderColors> {
@@ -435,11 +449,23 @@ pub(crate) struct Theme {
 
 impl Theme {
     pub fn new(is_dark: bool) -> Theme {
-        let colors = Colors::new(is_dark);
+        Theme::with(Colors::new(is_dark))
+    }
+
+    /// The same on a page of Tabs, which Windows gives another colour. `window` is any.
+    pub fn of_page(is_dark: bool, window: HWND) -> Theme {
+        let mut colors = Colors::new(is_dark);
+        if !is_dark && !colors.is_contrast {
+            colors.background = super::page_color(window).unwrap_or(colors.background);
+        }
+        Theme::with(colors)
+    }
+
+    fn with(colors: Colors) -> Theme {
         // SAFETY: takes a number.
         let brush = |color| unsafe { CreateSolidBrush(color) };
         Theme {
-            is_dark,
+            is_dark: colors.is_dark,
             colors,
             brush: brush(colors.background),
             field_brush: brush(colors.field),

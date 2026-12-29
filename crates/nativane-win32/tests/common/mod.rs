@@ -12,5 +12,6 @@ pub mod scrolling;
 pub mod select;
 pub mod support;
 pub mod table;
+pub mod tabs;
 pub mod toggle;
 pub mod user;

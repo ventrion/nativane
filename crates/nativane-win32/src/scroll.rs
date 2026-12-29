@@ -123,8 +123,12 @@ impl Shared {
         Some(Port::new(area, scale, &entry.scroll))
     }
 
-    /// What a ScrollView keeps for its bar, also while there is nothing to scroll.
+    /// What a ScrollView keeps for its bar, also while there is nothing to scroll, and Tabs
+    /// for the row of tabs.
     pub fn insets(&self, view: NodeId) -> Insets {
+        if let Some(insets) = self.tabs_insets(view) {
+            return insets;
+        }
         let nodes = self.nodes.borrow();
         let Some(entry) = nodes.get(&view) else {
             return Insets::default();
@@ -566,7 +570,9 @@ impl Shared {
             .filter_map(|node| {
                 let (kind, is_row) = {
                     let nodes = self.nodes.borrow();
-                    (nodes.get(&node)?.kind, is_row(&nodes, node))
+                    let kind = nodes.get(&node)?.kind;
+                    // A page is cut off as a row is.
+                    (kind, is_row(&nodes, node) || kind == WidgetKind::Tab)
                 };
                 let is_view = scrolls(kind) || kind == WidgetKind::Table;
                 let (area, _) = self.places(node).filter(|_| is_view || is_row)?;
