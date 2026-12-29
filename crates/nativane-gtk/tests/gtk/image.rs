@@ -16,7 +16,8 @@ const RED: [u8; 4] = [255, 0, 0, 255];
 const GREEN: [u8; 4] = [0, 128, 0, 255];
 const BLUE: [u8; 4] = [0, 0, 255, 255];
 const WHITE: [u8; 4] = [255, 255, 255, 255];
-const NOTHING: [u8; 4] = [0, 0, 0, 0];
+/// The background of the window, which shows through.
+const NOTHING: [u8; 4] = [246, 245, 244, 255];
 
 /// The JPEG as a camera stores it that was turned.
 fn with_orientation(orientation: u8) -> Vec<u8> {
@@ -213,6 +214,7 @@ fn a_damaged_file_shows_nothing_and_takes_no_room() {
         let claim = image(&ui, column, &claim.concat());
         let good = image(&ui, column, PNG);
         ui.settle();
+        ui.app.request_drawing(window).unwrap();
         wait_until("the picture", || ui.app.is_current(window).unwrap());
         ui.settle();
         for node in [small, slow] {
@@ -233,6 +235,7 @@ fn a_damaged_file_shows_nothing_and_takes_no_room() {
         ui.app.run_turn().unwrap();
         ui.app.destroy(good).unwrap();
         ui.settle();
+        ui.app.request_drawing(window).unwrap();
         wait_until("the other picture", || ui.app.is_current(window).unwrap());
         assert_eq!(ui.core_place(slow), [0.0, 0.0, 40.0, 20.0]);
     });
