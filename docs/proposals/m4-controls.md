@@ -106,7 +106,7 @@ All have the groups `common`, `control` and `item`, and no children.
 | ProgressBar | `GtkProgressBar` | progress bar | `NSProgressIndicator` | `<progress>` |
 | Separator | `GtkSeparator` | `STATIC`, drawn by us: etched, and a dim line where dark | `NSBox` | an element with `role="separator"` |
 | TextArea | `GtkTextView` in a `GtkScrolledWindow` | `EDIT`, `ES_MULTILINE` | `NSTextView` in an `NSScrollView` | `<textarea>` |
-| Image | drawn by us, decoded by `GdkTexture` | drawn by us, decoded by WIC | `NSImage`, drawn by us | `<img>` |
+| Image | drawn by us, decoded by `GdkTexture` | drawn by us, decoded by WIC | drawn by us, decoded by Image I/O | `<img>` |
 
 **Toggle**
 

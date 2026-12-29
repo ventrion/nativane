@@ -7,10 +7,15 @@ use gtk4::prelude::*;
 use gtk4::{gdk, glib};
 use nativane_core::{Bytes, ImageFileError, ImageFit, NodeId, PropertyId, WidgetKind};
 
+use crate::appearance::{has, is_hidden};
 use crate::support::{Ui, gtk_test, px, wait_until};
 
 const PNG: &[u8] = include_bytes!("../../../nativane-conformance/pictures/quarters.png");
 const JPEG: &[u8] = include_bytes!("../../../nativane-conformance/pictures/quarters.jpg");
+
+const DEEP: &[u8] = include_bytes!("../../../nativane-conformance/pictures/deep.png");
+const CMYK: &[u8] = include_bytes!("../../../nativane-conformance/pictures/cmyk.jpg");
+const EDITED: &[u8] = include_bytes!("../../../nativane-conformance/pictures/edited.jpg");
 
 const RED: [u8; 4] = [255, 0, 0, 255];
 const GREEN: [u8; 4] = [0, 128, 0, 255];
@@ -164,6 +169,25 @@ fn a_turned_jpeg_is_shown_upright() {
     });
 }
 
+#[test]
+fn unusual_files_have_the_same_colors() {
+    gtk_test(|| {
+        let ui = Ui::new();
+        let window = ui.window(300.0, 300.0);
+        let column = ui.add(window, WidgetKind::Column, &[]);
+        let [deep, cmyk, edited] = [DEEP, CMYK, EDITED].map(|file| image(&ui, column, file));
+        ui.settle();
+        let quarters = [RED, GREEN, BLUE, NOTHING];
+        assert_colors(colors(&ui, deep, QUARTERS), quarters, "16 bits");
+        let quarters = [BLUE, RED, WHITE, GREEN];
+        assert_colors(colors(&ui, edited, QUARTERS), quarters, "edited");
+        // Which red is that of a printer is up to GTK.
+        let [red, white] = colors(&ui, cmyk, [(0.25, 0.25), (0.75, 0.75)]);
+        assert!(red[0] > 150 && red[1] < 80 && red[2] < 80, "{red:?}");
+        assert!(white.iter().all(|part| *part > 250), "{white:?}");
+    });
+}
+
 /// While a large picture is decoded, the loop goes on, and the window is not
 /// current. Then it is shown.
 #[test]
@@ -263,30 +287,32 @@ fn a_picture_is_in_memory_once() {
             ("16 bits", black_as(4_000, 3_000, deep, 8), 4, 12),
         ] {
             let ui = Ui::new();
-            // Drawing takes memory too, which is up to GTK, so nothing is shown.
             let window = ui.window(300.0, 300.0);
-            ui.set(window, PropertyId::Visible, false);
             let column = ui.add(window, WidgetKind::Column, &[]);
+            // Drawing takes memory too, which is up to GTK, so nothing is shown.
+            ui.set(column, PropertyId::Visible, false);
             ui.settle();
-            let (before, _) = memory();
             memory();
+            let (before, _) = memory();
             // Each has a copy of the file, as in the rows of a List.
             let images = [(); 4].map(|()| image(&ui, column, &file));
             ui.app.run_turn().unwrap();
-            let is_there = |node: NodeId| {
-                let view: gtk4::Widget = ui.widget(node);
-                let paintable = gtk4::WidgetPaintable::new(Some(&view));
-                paintable.current_image().intrinsic_width() > 0
-            };
-            let _ = is_there;
-            wait_until("the picture", || memory().0 > before + stays * PIXELS / 2);
-            println!("{what}: {:?}", memory());
-            ui.settle();
+            assert!(!ui.app.is_current(window).unwrap());
+            ui.app.request_drawing(window).unwrap();
+            wait_until("the picture", || ui.app.is_current(window).unwrap());
+            let (now, peak) = memory();
+            let of_pixels = |bytes: usize| (bytes.saturating_sub(before)) as f64 / PIXELS as f64;
+            let (now, peak) = (of_pixels(now), of_pixels(peak));
             for node in images {
                 ui.app.destroy(node).unwrap();
             }
             ui.settle();
-            println!("{what} gone: {:?} {before} {most}", memory());
+            let left = of_pixels(memory().0);
+            println!("{what}: {now} {peak} {left}");
+            // A copy of the file, and what the threads need, are the rest.
+            assert!(now < stays as f64 + 0.5, "{what} takes {now} bytes a pixel");
+            assert!(peak < most as f64 + 1.0, "{what} takes {peak} for a moment");
+            assert!(left < 0.5, "{what} leaves {left}");
         }
     });
 }
@@ -334,6 +360,71 @@ fn a_damaged_file_shows_nothing_and_takes_no_room() {
         ui.app.request_drawing(window).unwrap();
         wait_until("the other picture", || ui.app.is_current(window).unwrap());
         assert_eq!(ui.core_place(slow), [0.0, 0.0, 40.0, 20.0]);
+    });
+}
+
+#[test]
+fn screen_readers_hear_of_an_image_only_with_a_name() {
+    gtk_test(|| {
+        let ui = Ui::new();
+        let window = ui.window(300.0, 300.0);
+        let node = image(&ui, window, PNG);
+        ui.settle();
+        let view: gtk4::Widget = ui.widget(node);
+        assert_eq!(view.accessible_role(), gtk4::AccessibleRole::Img);
+        assert!(is_hidden(&view));
+        ui.set(node, PropertyId::AccessibleLabel, "Quarters");
+        ui.settle();
+        assert!(!is_hidden(&view));
+        assert!(has(&view, gtk4::AccessibleProperty::Label, c"Quarters"));
+        ui.set(node, PropertyId::AccessibleLabel, "");
+        ui.settle();
+        assert!(is_hidden(&view));
+    });
+}
+
+/// What the renderer of GTK makes of a widget on a screen with this scale: the first
+/// channel of each pixel.
+fn rendered(view: &gtk4::Widget, scale: f32) -> Vec<Vec<u8>> {
+    let snapshot = gtk4::Snapshot::new();
+    snapshot.scale(scale, scale);
+    let size = (view.width(), view.height());
+    let paintable = gtk4::WidgetPaintable::new(Some(view));
+    paintable.snapshot(&snapshot, size.0.into(), size.1.into());
+    let node = snapshot.to_node().unwrap();
+    let renderer = view.native().unwrap().renderer().unwrap();
+    let (width, height) = (size.0 as f32 * scale, size.1 as f32 * scale);
+    let area = gtk4::graphene::Rect::new(0.0, 0.0, width, height);
+    let texture = renderer.render_texture(&node, Some(&area));
+    let mut downloader = gdk::TextureDownloader::new(&texture);
+    downloader.set_format(gdk::MemoryFormat::R8g8b8a8);
+    let (pixels, stride) = downloader.download_bytes();
+    let rows = pixels.chunks(stride).take(texture.height() as usize);
+    let row = |row: &[u8]| row.chunks(4).map(|pixel| pixel[0]).collect();
+    rows.map(row).collect()
+}
+
+/// Each pixel of the file is one on the screen where the scale leads to that.
+#[test]
+fn a_picture_is_as_sharp_as_the_screen() {
+    gtk_test(|| {
+        let ui = Ui::new();
+        let window = ui.window(300.0, 300.0);
+        let column = ui.add(window, WidgetKind::Column, &[]);
+        let shades: Vec<u8> = (0..80 * 40)
+            .map(|i| if (i / 80 + i % 80) % 2 == 0 { 0 } else { 255 })
+            .collect();
+        let format = gdk::MemoryFormat::G8;
+        let board = glib::Bytes::from_owned(shades.clone());
+        let board = gdk::MemoryTexture::new(80, 40, format, &board, 80);
+        let node = image(&ui, column, &board.save_to_png_bytes());
+        for (scale, width) in [(1.0, 80.0), (2.0, 40.0), (1.25, 64.0)] {
+            ui.set(node, PropertyId::Width, px(width));
+            ui.settle();
+            let picture = rendered(&ui.widget(node), scale);
+            assert_eq!((picture[0].len(), picture.len()), (80, 40), "{scale}");
+            assert!(picture.concat() == shades, "at {scale}: {:?}", picture[1]);
+        }
     });
 }
 

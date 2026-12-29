@@ -38,6 +38,7 @@ nativane_appkit::run(|app| {
 | RadioGroup | `NSView` with a radio `NSButton` for each option |
 | Slider | `NSSlider` |
 | ProgressBar | `NSProgressIndicator` |
+| Image | a view in which the backend draws what Image I/O has decoded |
 | Separator | `NSBox` of the type separator |
 | ScrollView | `NSScrollView` |
 | List | `NSScrollView`, with a view around each row that there is |

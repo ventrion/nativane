@@ -24,6 +24,7 @@ mod imp {
     pub struct ImageView {
         pub(super) file: RefCell<Option<ShownFile<gdk::Texture>>>,
         pub(super) fit: Cell<ImageFit>,
+        pub(super) is_named: Cell<bool>,
     }
 
     impl Default for ImageView {
@@ -31,6 +32,7 @@ mod imp {
             ImageView {
                 file: RefCell::default(),
                 fit: Cell::new(ImageFit::Contain),
+                is_named: Cell::new(false),
             }
         }
     }
@@ -49,6 +51,17 @@ mod imp {
     impl ObjectImpl for ImageView {}
 
     impl WidgetImpl for ImageView {
+        fn map(&self) {
+            self.parent_map();
+            // Once this returns, GTK says that the widget is there for screen readers.
+            let view = self.obj().downgrade();
+            glib::spawn_future_local(async move {
+                if let Some(view) = view.upgrade() {
+                    view.tell_whether_named();
+                }
+            });
+        }
+
         fn snapshot(&self, snapshot: &gtk4::Snapshot) {
             let file = self.file.borrow();
             let Some(file) = file.as_ref() else {
@@ -66,12 +79,15 @@ mod imp {
                 graphene::Rect::new(x as f32, y as f32, width as f32, height as f32)
             };
             snapshot.push_clip(&rect(0.0, 0.0, size.width, size.height));
-            // With mipmaps, so that a large picture in a small frame does not flicker.
-            snapshot.append_scaled_texture(
-                &*texture,
-                gsk::ScalingFilter::Trilinear,
-                &rect(place.x, place.y, place.width, place.height),
-            );
+            let area = rect(place.x, place.y, place.width, place.height);
+            let scale = f64::from(self.obj().scale_factor());
+            if place.width * scale * 2.0 >= f64::from(texture.width()) {
+                snapshot.append_texture(&*texture, &area);
+            } else {
+                // With mipmaps, so that one that gets much smaller does not flicker. The
+                // renderer without a graphics card draws this as if the scale were 1.
+                snapshot.append_scaled_texture(&*texture, gsk::ScalingFilter::Trilinear, &area);
+            }
             snapshot.pop();
         }
     }
@@ -85,9 +101,7 @@ glib::wrapper! {
 
 impl ImageView {
     pub(crate) fn new() -> ImageView {
-        let view: ImageView = glib::Object::new();
-        view.set_named(false);
-        view
+        glib::Object::new()
     }
 
     pub(crate) fn set_fit(&self, fit: ImageFit) {
@@ -95,9 +109,15 @@ impl ImageView {
         self.queue_draw();
     }
 
-    /// Without a name it is decoration, which screen readers pass over.
     pub(crate) fn set_named(&self, is_named: bool) {
-        self.update_state(&[gtk4::accessible::State::Hidden(!is_named)]);
+        self.imp().is_named.set(is_named);
+        self.tell_whether_named();
+    }
+
+    /// Without a name it is decoration, which screen readers pass over.
+    fn tell_whether_named(&self) {
+        let is_shown = self.is_mapped() && self.imp().is_named.get();
+        self.update_state(&[gtk4::accessible::State::Hidden(!is_shown)]);
     }
 
     /// The file that it shows, if it has one.

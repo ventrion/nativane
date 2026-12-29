@@ -266,10 +266,10 @@ fn a_large_picture_does_not_hold_up_the_interface() {
     });
     let all = start.elapsed();
     let picture = 8_000 * 6_000 * 4;
-    let stays = memory() - before;
+    let stays = memory().saturating_sub(before);
     println!(
         "held up {held_up:?}, a wait of {longest:?}, all {all:?}, stays {stays}, most {}, one {picture}",
-        most - before
+        most.saturating_sub(before)
     );
     assert!(held_up * 4 < all, "held up for {held_up:?} of {all:?}");
     assert!(stays < picture * 5 / 4, "{stays} for {picture}");
