@@ -174,7 +174,7 @@ fn the_spec_holds_the_first_widget_set() {
     let common = "id visible accessible_label accessible_description";
     let widget = format!(
         "{common} enabled width height min_width min_height max_width max_height \
-         grow shrink align_self"
+         grow shrink align_self column_span"
     );
     let expected = [
         (
@@ -209,6 +209,7 @@ fn the_spec_holds_the_first_widget_set() {
         ),
         ("Column", &widget, "gap padding align justify", ""),
         ("Row", &widget, "gap padding align justify", ""),
+        ("Grid", &widget, "columns gap padding align", ""),
         ("ScrollView", &widget, "axis", ""),
         ("Label", &widget, "text wrap", ""),
         ("Button", &widget, "text primary", "click"),
@@ -288,6 +289,8 @@ fn the_spec_holds_the_first_widget_set() {
             ("padding", Default::Insets([0.0; 4]), Some(0.0)),
             value("align", "start"),
             value("justify", "start"),
+            ("columns", Default::F64(1.0), Some(1.0)),
+            ("column_span", Default::F64(1.0), Some(1.0)),
             value("axis", "vertical"),
             text("text"),
             yes("wrap"),
@@ -958,8 +961,8 @@ fn the_binding_has_only_the_methods_that_fit_a_kind() {
     );
     assert_eq!(
         methods(NATIVANE, "Ui"),
-        "window dialog message open_dialog save_dialog column row scroll_view label button text_input checkbox toggle \
-         slider progress_bar select radio_group table table_column separator menu menu_item \
+        "window dialog message open_dialog save_dialog column row grid scroll_view label \
+         button text_input checkbox toggle slider progress_bar select radio_group table table_column separator menu menu_item \
          list native_host"
     );
     // It is not in the group `item`, but can be in a Table.

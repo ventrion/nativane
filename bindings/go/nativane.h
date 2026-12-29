@@ -1166,8 +1166,8 @@ nva_status nva_column_bind_max_height(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Share of the container's free space the node takes. Default: 0. Smallest:
-   0. */
+/* Share of the container's free space the node takes. In a Grid, it fills its
+   cell, and its column takes the rest of the width. Default: 0. Smallest: 0. */
 nva_status nva_column_set_grow(nva_node node, double value);
 
 /* Has `grow` follow signals, through nva_value_set_f64, until it is set or
@@ -1196,6 +1196,17 @@ nva_status nva_column_bind_align_self(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
+/* How many columns of a Grid the node takes. It counts only in a Grid. The
+   whole part counts, and more than the Grid has counts as all of them. Default:
+   1. Smallest: 1. */
+nva_status nva_column_set_column_span(nva_node node, double value);
+
+/* Has `column_span` follow signals, through nva_value_set_f64, until it is set
+   or bound again. */
+nva_status nva_column_bind_column_span(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
 /* Space between adjacent children in logical pixels. Default: 0. Smallest:
    0. */
 nva_status nva_column_set_gap(nva_node node, double value);
@@ -1217,7 +1228,8 @@ nva_status nva_column_bind_padding(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Placement of the children on the cross axis. Default: NVA_ALIGN_START. */
+/* Placement of the children on the cross axis; in a Grid, of each child in its
+   row. Default: NVA_ALIGN_START. */
 nva_status nva_column_set_align(nva_node node, nva_align value);
 
 /* Has `align` follow signals, through nva_value_set_enum, until it is set or
@@ -1346,8 +1358,8 @@ nva_status nva_row_bind_max_height(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Share of the container's free space the node takes. Default: 0. Smallest:
-   0. */
+/* Share of the container's free space the node takes. In a Grid, it fills its
+   cell, and its column takes the rest of the width. Default: 0. Smallest: 0. */
 nva_status nva_row_set_grow(nva_node node, double value);
 
 /* Has `grow` follow signals, through nva_value_set_f64, until it is set or
@@ -1376,6 +1388,17 @@ nva_status nva_row_bind_align_self(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
+/* How many columns of a Grid the node takes. It counts only in a Grid. The
+   whole part counts, and more than the Grid has counts as all of them. Default:
+   1. Smallest: 1. */
+nva_status nva_row_set_column_span(nva_node node, double value);
+
+/* Has `column_span` follow signals, through nva_value_set_f64, until it is set
+   or bound again. */
+nva_status nva_row_bind_column_span(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
 /* Space between adjacent children in logical pixels. Default: 0. Smallest:
    0. */
 nva_status nva_row_set_gap(nva_node node, double value);
@@ -1397,7 +1420,8 @@ nva_status nva_row_bind_padding(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Placement of the children on the cross axis. Default: NVA_ALIGN_START. */
+/* Placement of the children on the cross axis; in a Grid, of each child in its
+   row. Default: NVA_ALIGN_START. */
 nva_status nva_row_set_align(nva_node node, nva_align value);
 
 /* Has `align` follow signals, through nva_value_set_enum, until it is set or
@@ -1412,6 +1436,200 @@ nva_status nva_row_set_justify(nva_node node, nva_justify value);
 /* Has `justify` follow signals, through nva_value_set_enum, until it is set or
    bound again. */
 nva_status nva_row_bind_justify(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* ---- Grid ----------------------------------------------------------------- */
+
+/* Lays out its children in rows and columns, which they fill row by row. A
+   column that has a child with `grow` takes the rest of the width. */
+
+/* Makes a Grid. Returns 0 if it fails. */
+nva_node nva_grid_new(nva_app app);
+
+/* Application-chosen name of the node for tests and agents; empty means none.
+   Default: "". */
+nva_status nva_grid_set_id(nva_node node, const char *value, size_t value_len);
+
+/* Has `id` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_grid_bind_id(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Whether the node is shown; an invisible node takes no space. Default: 1. */
+nva_status nva_grid_set_visible(nva_node node, nva_bool value);
+
+/* Has `visible` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_grid_bind_visible(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Name of the node for assistive technology. Default: "". */
+nva_status nva_grid_set_accessible_label(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `accessible_label` follow signals, through nva_value_set_string, until it
+   is set or bound again. */
+nva_status nva_grid_bind_accessible_label(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Longer description of the node for assistive technology. Default: "". */
+nva_status nva_grid_set_accessible_description(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `accessible_description` follow signals, through nva_value_set_string,
+   until it is set or bound again. */
+nva_status nva_grid_bind_accessible_description(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Whether the user can operate the node. Default: 1. */
+nva_status nva_grid_set_enabled(nva_node node, nva_bool value);
+
+/* Has `enabled` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_grid_bind_enabled(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Width in logical pixels; for a Window or Dialog, the initial content width.
+   Default: NVA_AUTO. */
+nva_status nva_grid_set_width(nva_node node, double value);
+
+/* Has `width` follow signals, through nva_value_set_length, until it is set or
+   bound again. */
+nva_status nva_grid_bind_width(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Height in logical pixels; for a Window or Dialog, the initial content height.
+   Default: NVA_AUTO. */
+nva_status nva_grid_set_height(nva_node node, double value);
+
+/* Has `height` follow signals, through nva_value_set_length, until it is set or
+   bound again. */
+nva_status nva_grid_bind_height(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Smallest width the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_grid_set_min_width(nva_node node, double value);
+
+/* Has `min_width` follow signals, through nva_value_set_length, until it is set
+   or bound again. */
+nva_status nva_grid_bind_min_width(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Smallest height the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_grid_set_min_height(nva_node node, double value);
+
+/* Has `min_height` follow signals, through nva_value_set_length, until it is
+   set or bound again. */
+nva_status nva_grid_bind_min_height(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Largest width the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_grid_set_max_width(nva_node node, double value);
+
+/* Has `max_width` follow signals, through nva_value_set_length, until it is set
+   or bound again. */
+nva_status nva_grid_bind_max_width(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Largest height the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_grid_set_max_height(nva_node node, double value);
+
+/* Has `max_height` follow signals, through nva_value_set_length, until it is
+   set or bound again. */
+nva_status nva_grid_bind_max_height(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Share of the container's free space the node takes. In a Grid, it fills its
+   cell, and its column takes the rest of the width. Default: 0. Smallest: 0. */
+nva_status nva_grid_set_grow(nva_node node, double value);
+
+/* Has `grow` follow signals, through nva_value_set_f64, until it is set or
+   bound again. */
+nva_status nva_grid_bind_grow(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* How readily the node gives up size when space is short. Default: 1. Smallest:
+   0. */
+nva_status nva_grid_set_shrink(nva_node node, double value);
+
+/* Has `shrink` follow signals, through nva_value_set_f64, until it is set or
+   bound again. */
+nva_status nva_grid_bind_shrink(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Placement on the cross axis, overriding the container's `align`. Default:
+   NVA_ALIGN_SELF_AUTO. */
+nva_status nva_grid_set_align_self(nva_node node, nva_align_self value);
+
+/* Has `align_self` follow signals, through nva_value_set_enum, until it is set
+   or bound again. */
+nva_status nva_grid_bind_align_self(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* How many columns of a Grid the node takes. It counts only in a Grid. The
+   whole part counts, and more than the Grid has counts as all of them. Default:
+   1. Smallest: 1. */
+nva_status nva_grid_set_column_span(nva_node node, double value);
+
+/* Has `column_span` follow signals, through nva_value_set_f64, until it is set
+   or bound again. */
+nva_status nva_grid_bind_column_span(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* How many columns the Grid has. The whole part counts, and no more than 1,000.
+   Default: 1. Smallest: 1. */
+nva_status nva_grid_set_columns(nva_node node, double value);
+
+/* Has `columns` follow signals, through nva_value_set_f64, until it is set or
+   bound again. */
+nva_status nva_grid_bind_columns(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Space between adjacent children in logical pixels. Default: 0. Smallest:
+   0. */
+nva_status nva_grid_set_gap(nva_node node, double value);
+
+/* Has `gap` follow signals, through nva_value_set_f64, until it is set or bound
+   again. */
+nva_status nva_grid_bind_gap(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Space between the container's edges and its children. Default: 0 on all
+   sides. Smallest: 0. */
+nva_status nva_grid_set_padding(nva_node node, double top, double right,
+        double bottom, double left);
+
+/* Has `padding` follow signals, through nva_value_set_insets, until it is set
+   or bound again. */
+nva_status nva_grid_bind_padding(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Placement of the children on the cross axis; in a Grid, of each child in its
+   row. Default: NVA_ALIGN_START. */
+nva_status nva_grid_set_align(nva_node node, nva_align value);
+
+/* Has `align` follow signals, through nva_value_set_enum, until it is set or
+   bound again. */
+nva_status nva_grid_bind_align(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
@@ -1528,8 +1746,8 @@ nva_status nva_scroll_view_bind_max_height(nva_node node,
         const nva_signal *signals, size_t count, nva_value_fn value,
         void *user_data, nva_release_fn release);
 
-/* Share of the container's free space the node takes. Default: 0. Smallest:
-   0. */
+/* Share of the container's free space the node takes. In a Grid, it fills its
+   cell, and its column takes the rest of the width. Default: 0. Smallest: 0. */
 nva_status nva_scroll_view_set_grow(nva_node node, double value);
 
 /* Has `grow` follow signals, through nva_value_set_f64, until it is set or
@@ -1555,6 +1773,17 @@ nva_status nva_scroll_view_set_align_self(nva_node node, nva_align_self value);
 /* Has `align_self` follow signals, through nva_value_set_enum, until it is set
    or bound again. */
 nva_status nva_scroll_view_bind_align_self(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* How many columns of a Grid the node takes. It counts only in a Grid. The
+   whole part counts, and more than the Grid has counts as all of them. Default:
+   1. Smallest: 1. */
+nva_status nva_scroll_view_set_column_span(nva_node node, double value);
+
+/* Has `column_span` follow signals, through nva_value_set_f64, until it is set
+   or bound again. */
+nva_status nva_scroll_view_bind_column_span(nva_node node,
         const nva_signal *signals, size_t count, nva_value_fn value,
         void *user_data, nva_release_fn release);
 
@@ -1679,8 +1908,8 @@ nva_status nva_label_bind_max_height(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Share of the container's free space the node takes. Default: 0. Smallest:
-   0. */
+/* Share of the container's free space the node takes. In a Grid, it fills its
+   cell, and its column takes the rest of the width. Default: 0. Smallest: 0. */
 nva_status nva_label_set_grow(nva_node node, double value);
 
 /* Has `grow` follow signals, through nva_value_set_f64, until it is set or
@@ -1706,6 +1935,17 @@ nva_status nva_label_set_align_self(nva_node node, nva_align_self value);
 /* Has `align_self` follow signals, through nva_value_set_enum, until it is set
    or bound again. */
 nva_status nva_label_bind_align_self(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* How many columns of a Grid the node takes. It counts only in a Grid. The
+   whole part counts, and more than the Grid has counts as all of them. Default:
+   1. Smallest: 1. */
+nva_status nva_label_set_column_span(nva_node node, double value);
+
+/* Has `column_span` follow signals, through nva_value_set_f64, until it is set
+   or bound again. */
+nva_status nva_label_bind_column_span(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
@@ -1841,8 +2081,8 @@ nva_status nva_button_bind_max_height(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Share of the container's free space the node takes. Default: 0. Smallest:
-   0. */
+/* Share of the container's free space the node takes. In a Grid, it fills its
+   cell, and its column takes the rest of the width. Default: 0. Smallest: 0. */
 nva_status nva_button_set_grow(nva_node node, double value);
 
 /* Has `grow` follow signals, through nva_value_set_f64, until it is set or
@@ -1868,6 +2108,17 @@ nva_status nva_button_set_align_self(nva_node node, nva_align_self value);
 /* Has `align_self` follow signals, through nva_value_set_enum, until it is set
    or bound again. */
 nva_status nva_button_bind_align_self(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* How many columns of a Grid the node takes. It counts only in a Grid. The
+   whole part counts, and more than the Grid has counts as all of them. Default:
+   1. Smallest: 1. */
+nva_status nva_button_set_column_span(nva_node node, double value);
+
+/* Has `column_span` follow signals, through nva_value_set_f64, until it is set
+   or bound again. */
+nva_status nva_button_bind_column_span(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
@@ -2008,8 +2259,8 @@ nva_status nva_text_input_bind_max_height(nva_node node,
         const nva_signal *signals, size_t count, nva_value_fn value,
         void *user_data, nva_release_fn release);
 
-/* Share of the container's free space the node takes. Default: 0. Smallest:
-   0. */
+/* Share of the container's free space the node takes. In a Grid, it fills its
+   cell, and its column takes the rest of the width. Default: 0. Smallest: 0. */
 nva_status nva_text_input_set_grow(nva_node node, double value);
 
 /* Has `grow` follow signals, through nva_value_set_f64, until it is set or
@@ -2035,6 +2286,17 @@ nva_status nva_text_input_set_align_self(nva_node node, nva_align_self value);
 /* Has `align_self` follow signals, through nva_value_set_enum, until it is set
    or bound again. */
 nva_status nva_text_input_bind_align_self(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* How many columns of a Grid the node takes. It counts only in a Grid. The
+   whole part counts, and more than the Grid has counts as all of them. Default:
+   1. Smallest: 1. */
+nva_status nva_text_input_set_column_span(nva_node node, double value);
+
+/* Has `column_span` follow signals, through nva_value_set_f64, until it is set
+   or bound again. */
+nva_status nva_text_input_bind_column_span(nva_node node,
         const nva_signal *signals, size_t count, nva_value_fn value,
         void *user_data, nva_release_fn release);
 
@@ -2183,8 +2445,8 @@ nva_status nva_checkbox_bind_max_height(nva_node node,
         const nva_signal *signals, size_t count, nva_value_fn value,
         void *user_data, nva_release_fn release);
 
-/* Share of the container's free space the node takes. Default: 0. Smallest:
-   0. */
+/* Share of the container's free space the node takes. In a Grid, it fills its
+   cell, and its column takes the rest of the width. Default: 0. Smallest: 0. */
 nva_status nva_checkbox_set_grow(nva_node node, double value);
 
 /* Has `grow` follow signals, through nva_value_set_f64, until it is set or
@@ -2210,6 +2472,17 @@ nva_status nva_checkbox_set_align_self(nva_node node, nva_align_self value);
 /* Has `align_self` follow signals, through nva_value_set_enum, until it is set
    or bound again. */
 nva_status nva_checkbox_bind_align_self(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* How many columns of a Grid the node takes. It counts only in a Grid. The
+   whole part counts, and more than the Grid has counts as all of them. Default:
+   1. Smallest: 1. */
+nva_status nva_checkbox_set_column_span(nva_node node, double value);
+
+/* Has `column_span` follow signals, through nva_value_set_f64, until it is set
+   or bound again. */
+nva_status nva_checkbox_bind_column_span(nva_node node,
         const nva_signal *signals, size_t count, nva_value_fn value,
         void *user_data, nva_release_fn release);
 
@@ -2349,8 +2622,8 @@ nva_status nva_toggle_bind_max_height(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Share of the container's free space the node takes. Default: 0. Smallest:
-   0. */
+/* Share of the container's free space the node takes. In a Grid, it fills its
+   cell, and its column takes the rest of the width. Default: 0. Smallest: 0. */
 nva_status nva_toggle_set_grow(nva_node node, double value);
 
 /* Has `grow` follow signals, through nva_value_set_f64, until it is set or
@@ -2376,6 +2649,17 @@ nva_status nva_toggle_set_align_self(nva_node node, nva_align_self value);
 /* Has `align_self` follow signals, through nva_value_set_enum, until it is set
    or bound again. */
 nva_status nva_toggle_bind_align_self(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* How many columns of a Grid the node takes. It counts only in a Grid. The
+   whole part counts, and more than the Grid has counts as all of them. Default:
+   1. Smallest: 1. */
+nva_status nva_toggle_set_column_span(nva_node node, double value);
+
+/* Has `column_span` follow signals, through nva_value_set_f64, until it is set
+   or bound again. */
+nva_status nva_toggle_bind_column_span(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
@@ -2515,8 +2799,8 @@ nva_status nva_slider_bind_max_height(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Share of the container's free space the node takes. Default: 0. Smallest:
-   0. */
+/* Share of the container's free space the node takes. In a Grid, it fills its
+   cell, and its column takes the rest of the width. Default: 0. Smallest: 0. */
 nva_status nva_slider_set_grow(nva_node node, double value);
 
 /* Has `grow` follow signals, through nva_value_set_f64, until it is set or
@@ -2542,6 +2826,17 @@ nva_status nva_slider_set_align_self(nva_node node, nva_align_self value);
 /* Has `align_self` follow signals, through nva_value_set_enum, until it is set
    or bound again. */
 nva_status nva_slider_bind_align_self(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* How many columns of a Grid the node takes. It counts only in a Grid. The
+   whole part counts, and more than the Grid has counts as all of them. Default:
+   1. Smallest: 1. */
+nva_status nva_slider_set_column_span(nva_node node, double value);
+
+/* Has `column_span` follow signals, through nva_value_set_f64, until it is set
+   or bound again. */
+nva_status nva_slider_bind_column_span(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
@@ -2701,8 +2996,8 @@ nva_status nva_progress_bar_bind_max_height(nva_node node,
         const nva_signal *signals, size_t count, nva_value_fn value,
         void *user_data, nva_release_fn release);
 
-/* Share of the container's free space the node takes. Default: 0. Smallest:
-   0. */
+/* Share of the container's free space the node takes. In a Grid, it fills its
+   cell, and its column takes the rest of the width. Default: 0. Smallest: 0. */
 nva_status nva_progress_bar_set_grow(nva_node node, double value);
 
 /* Has `grow` follow signals, through nva_value_set_f64, until it is set or
@@ -2728,6 +3023,17 @@ nva_status nva_progress_bar_set_align_self(nva_node node, nva_align_self value);
 /* Has `align_self` follow signals, through nva_value_set_enum, until it is set
    or bound again. */
 nva_status nva_progress_bar_bind_align_self(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* How many columns of a Grid the node takes. It counts only in a Grid. The
+   whole part counts, and more than the Grid has counts as all of them. Default:
+   1. Smallest: 1. */
+nva_status nva_progress_bar_set_column_span(nva_node node, double value);
+
+/* Has `column_span` follow signals, through nva_value_set_f64, until it is set
+   or bound again. */
+nva_status nva_progress_bar_bind_column_span(nva_node node,
         const nva_signal *signals, size_t count, nva_value_fn value,
         void *user_data, nva_release_fn release);
 
@@ -2873,8 +3179,8 @@ nva_status nva_select_bind_max_height(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Share of the container's free space the node takes. Default: 0. Smallest:
-   0. */
+/* Share of the container's free space the node takes. In a Grid, it fills its
+   cell, and its column takes the rest of the width. Default: 0. Smallest: 0. */
 nva_status nva_select_set_grow(nva_node node, double value);
 
 /* Has `grow` follow signals, through nva_value_set_f64, until it is set or
@@ -2900,6 +3206,17 @@ nva_status nva_select_set_align_self(nva_node node, nva_align_self value);
 /* Has `align_self` follow signals, through nva_value_set_enum, until it is set
    or bound again. */
 nva_status nva_select_bind_align_self(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* How many columns of a Grid the node takes. It counts only in a Grid. The
+   whole part counts, and more than the Grid has counts as all of them. Default:
+   1. Smallest: 1. */
+nva_status nva_select_set_column_span(nva_node node, double value);
+
+/* Has `column_span` follow signals, through nva_value_set_f64, until it is set
+   or bound again. */
+nva_status nva_select_bind_column_span(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
@@ -3045,8 +3362,8 @@ nva_status nva_radio_group_bind_max_height(nva_node node,
         const nva_signal *signals, size_t count, nva_value_fn value,
         void *user_data, nva_release_fn release);
 
-/* Share of the container's free space the node takes. Default: 0. Smallest:
-   0. */
+/* Share of the container's free space the node takes. In a Grid, it fills its
+   cell, and its column takes the rest of the width. Default: 0. Smallest: 0. */
 nva_status nva_radio_group_set_grow(nva_node node, double value);
 
 /* Has `grow` follow signals, through nva_value_set_f64, until it is set or
@@ -3072,6 +3389,17 @@ nva_status nva_radio_group_set_align_self(nva_node node, nva_align_self value);
 /* Has `align_self` follow signals, through nva_value_set_enum, until it is set
    or bound again. */
 nva_status nva_radio_group_bind_align_self(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* How many columns of a Grid the node takes. It counts only in a Grid. The
+   whole part counts, and more than the Grid has counts as all of them. Default:
+   1. Smallest: 1. */
+nva_status nva_radio_group_set_column_span(nva_node node, double value);
+
+/* Has `column_span` follow signals, through nva_value_set_f64, until it is set
+   or bound again. */
+nva_status nva_radio_group_bind_column_span(nva_node node,
         const nva_signal *signals, size_t count, nva_value_fn value,
         void *user_data, nva_release_fn release);
 
@@ -3216,8 +3544,8 @@ nva_status nva_table_bind_max_height(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Share of the container's free space the node takes. Default: 0. Smallest:
-   0. */
+/* Share of the container's free space the node takes. In a Grid, it fills its
+   cell, and its column takes the rest of the width. Default: 0. Smallest: 0. */
 nva_status nva_table_set_grow(nva_node node, double value);
 
 /* Has `grow` follow signals, through nva_value_set_f64, until it is set or
@@ -3243,6 +3571,17 @@ nva_status nva_table_set_align_self(nva_node node, nva_align_self value);
 /* Has `align_self` follow signals, through nva_value_set_enum, until it is set
    or bound again. */
 nva_status nva_table_bind_align_self(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* How many columns of a Grid the node takes. It counts only in a Grid. The
+   whole part counts, and more than the Grid has counts as all of them. Default:
+   1. Smallest: 1. */
+nva_status nva_table_set_column_span(nva_node node, double value);
+
+/* Has `column_span` follow signals, through nva_value_set_f64, until it is set
+   or bound again. */
+nva_status nva_table_bind_column_span(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
@@ -3343,8 +3682,8 @@ nva_status nva_table_column_bind_width(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Share of the container's free space the node takes. Default: 0. Smallest:
-   0. */
+/* Share of the container's free space the node takes. In a Grid, it fills its
+   cell, and its column takes the rest of the width. Default: 0. Smallest: 0. */
 nva_status nva_table_column_set_grow(nva_node node, double value);
 
 /* Has `grow` follow signals, through nva_value_set_f64, until it is set or
@@ -3490,8 +3829,8 @@ nva_status nva_separator_bind_max_height(nva_node node,
         const nva_signal *signals, size_t count, nva_value_fn value,
         void *user_data, nva_release_fn release);
 
-/* Share of the container's free space the node takes. Default: 0. Smallest:
-   0. */
+/* Share of the container's free space the node takes. In a Grid, it fills its
+   cell, and its column takes the rest of the width. Default: 0. Smallest: 0. */
 nva_status nva_separator_set_grow(nva_node node, double value);
 
 /* Has `grow` follow signals, through nva_value_set_f64, until it is set or
@@ -3517,6 +3856,17 @@ nva_status nva_separator_set_align_self(nva_node node, nva_align_self value);
 /* Has `align_self` follow signals, through nva_value_set_enum, until it is set
    or bound again. */
 nva_status nva_separator_bind_align_self(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* How many columns of a Grid the node takes. It counts only in a Grid. The
+   whole part counts, and more than the Grid has counts as all of them. Default:
+   1. Smallest: 1. */
+nva_status nva_separator_set_column_span(nva_node node, double value);
+
+/* Has `column_span` follow signals, through nva_value_set_f64, until it is set
+   or bound again. */
+nva_status nva_separator_bind_column_span(nva_node node,
         const nva_signal *signals, size_t count, nva_value_fn value,
         void *user_data, nva_release_fn release);
 
@@ -3802,8 +4152,8 @@ nva_status nva_list_bind_max_height(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Share of the container's free space the node takes. Default: 0. Smallest:
-   0. */
+/* Share of the container's free space the node takes. In a Grid, it fills its
+   cell, and its column takes the rest of the width. Default: 0. Smallest: 0. */
 nva_status nva_list_set_grow(nva_node node, double value);
 
 /* Has `grow` follow signals, through nva_value_set_f64, until it is set or
@@ -3829,6 +4179,17 @@ nva_status nva_list_set_align_self(nva_node node, nva_align_self value);
 /* Has `align_self` follow signals, through nva_value_set_enum, until it is set
    or bound again. */
 nva_status nva_list_bind_align_self(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* How many columns of a Grid the node takes. It counts only in a Grid. The
+   whole part counts, and more than the Grid has counts as all of them. Default:
+   1. Smallest: 1. */
+nva_status nva_list_set_column_span(nva_node node, double value);
+
+/* Has `column_span` follow signals, through nva_value_set_f64, until it is set
+   or bound again. */
+nva_status nva_list_bind_column_span(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
@@ -3955,8 +4316,8 @@ nva_status nva_native_host_bind_max_height(nva_node node,
         const nva_signal *signals, size_t count, nva_value_fn value,
         void *user_data, nva_release_fn release);
 
-/* Share of the container's free space the node takes. Default: 0. Smallest:
-   0. */
+/* Share of the container's free space the node takes. In a Grid, it fills its
+   cell, and its column takes the rest of the width. Default: 0. Smallest: 0. */
 nva_status nva_native_host_set_grow(nva_node node, double value);
 
 /* Has `grow` follow signals, through nva_value_set_f64, until it is set or
@@ -3982,6 +4343,17 @@ nva_status nva_native_host_set_align_self(nva_node node, nva_align_self value);
 /* Has `align_self` follow signals, through nva_value_set_enum, until it is set
    or bound again. */
 nva_status nva_native_host_bind_align_self(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* How many columns of a Grid the node takes. It counts only in a Grid. The
+   whole part counts, and more than the Grid has counts as all of them. Default:
+   1. Smallest: 1. */
+nva_status nva_native_host_set_column_span(nva_node node, double value);
+
+/* Has `column_span` follow signals, through nva_value_set_f64, until it is set
+   or bound again. */
+nva_status nva_native_host_bind_column_span(nva_node node,
         const nva_signal *signals, size_t count, nva_value_fn value,
         void *user_data, nva_release_fn release);
 

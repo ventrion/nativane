@@ -325,6 +325,10 @@ FUNCTIONS: Final[dict[str, str]] = {
     "nva_column_bind_align_self": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
     ),
+    "nva_column_set_column_span": "Status(Node, F64)",
+    "nva_column_bind_column_span": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
     "nva_column_set_gap": "Status(Node, F64)",
     "nva_column_bind_gap": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
@@ -398,6 +402,10 @@ FUNCTIONS: Final[dict[str, str]] = {
     "nva_row_bind_align_self": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
     ),
+    "nva_row_set_column_span": "Status(Node, F64)",
+    "nva_row_bind_column_span": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
     "nva_row_set_gap": "Status(Node, F64)",
     "nva_row_bind_gap": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
@@ -412,6 +420,83 @@ FUNCTIONS: Final[dict[str, str]] = {
     ),
     "nva_row_set_justify": "Status(Node, I32)",
     "nva_row_bind_justify": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_grid_new": "Node(App)",
+    "nva_grid_set_id": "Status(Node, Text, Size)",
+    "nva_grid_bind_id": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_grid_set_visible": "Status(Node, Bool)",
+    "nva_grid_bind_visible": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_grid_set_accessible_label": "Status(Node, Text, Size)",
+    "nva_grid_bind_accessible_label": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_grid_set_accessible_description": "Status(Node, Text, Size)",
+    "nva_grid_bind_accessible_description": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_grid_set_enabled": "Status(Node, Bool)",
+    "nva_grid_bind_enabled": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_grid_set_width": "Status(Node, F64)",
+    "nva_grid_bind_width": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_grid_set_height": "Status(Node, F64)",
+    "nva_grid_bind_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_grid_set_min_width": "Status(Node, F64)",
+    "nva_grid_bind_min_width": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_grid_set_min_height": "Status(Node, F64)",
+    "nva_grid_bind_min_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_grid_set_max_width": "Status(Node, F64)",
+    "nva_grid_bind_max_width": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_grid_set_max_height": "Status(Node, F64)",
+    "nva_grid_bind_max_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_grid_set_grow": "Status(Node, F64)",
+    "nva_grid_bind_grow": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_grid_set_shrink": "Status(Node, F64)",
+    "nva_grid_bind_shrink": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_grid_set_align_self": "Status(Node, I32)",
+    "nva_grid_bind_align_self": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_grid_set_column_span": "Status(Node, F64)",
+    "nva_grid_bind_column_span": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_grid_set_columns": "Status(Node, F64)",
+    "nva_grid_bind_columns": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_grid_set_gap": "Status(Node, F64)",
+    "nva_grid_bind_gap": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_grid_set_padding": "Status(Node, F64, F64, F64, F64)",
+    "nva_grid_bind_padding": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_grid_set_align": "Status(Node, I32)",
+    "nva_grid_bind_align": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
     ),
     "nva_scroll_view_new": "Node(App)",
@@ -469,6 +554,10 @@ FUNCTIONS: Final[dict[str, str]] = {
     ),
     "nva_scroll_view_set_align_self": "Status(Node, I32)",
     "nva_scroll_view_bind_align_self": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_scroll_view_set_column_span": "Status(Node, F64)",
+    "nva_scroll_view_bind_column_span": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
     ),
     "nva_scroll_view_set_axis": "Status(Node, I32)",
@@ -530,6 +619,10 @@ FUNCTIONS: Final[dict[str, str]] = {
     ),
     "nva_label_set_align_self": "Status(Node, I32)",
     "nva_label_bind_align_self": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_label_set_column_span": "Status(Node, F64)",
+    "nva_label_bind_column_span": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
     ),
     "nva_label_set_text": "Status(Node, Text, Size)",
@@ -597,6 +690,10 @@ FUNCTIONS: Final[dict[str, str]] = {
     "nva_button_bind_align_self": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
     ),
+    "nva_button_set_column_span": "Status(Node, F64)",
+    "nva_button_bind_column_span": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
     "nva_button_set_text": "Status(Node, Text, Size)",
     "nva_button_bind_text": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
@@ -661,6 +758,10 @@ FUNCTIONS: Final[dict[str, str]] = {
     ),
     "nva_text_input_set_align_self": "Status(Node, I32)",
     "nva_text_input_bind_align_self": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_text_input_set_column_span": "Status(Node, F64)",
+    "nva_text_input_bind_column_span": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
     ),
     "nva_text_input_set_value": "Status(Node, Text, Size)",
@@ -732,6 +833,10 @@ FUNCTIONS: Final[dict[str, str]] = {
     "nva_checkbox_bind_align_self": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
     ),
+    "nva_checkbox_set_column_span": "Status(Node, F64)",
+    "nva_checkbox_bind_column_span": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
     "nva_checkbox_set_text": "Status(Node, Text, Size)",
     "nva_checkbox_bind_text": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
@@ -800,6 +905,10 @@ FUNCTIONS: Final[dict[str, str]] = {
     "nva_toggle_bind_align_self": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
     ),
+    "nva_toggle_set_column_span": "Status(Node, F64)",
+    "nva_toggle_bind_column_span": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
     "nva_toggle_set_text": "Status(Node, Text, Size)",
     "nva_toggle_bind_text": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
@@ -864,6 +973,10 @@ FUNCTIONS: Final[dict[str, str]] = {
     ),
     "nva_slider_set_align_self": "Status(Node, I32)",
     "nva_slider_bind_align_self": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_slider_set_column_span": "Status(Node, F64)",
+    "nva_slider_bind_column_span": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
     ),
     "nva_slider_set_value": "Status(Node, F64)",
@@ -940,6 +1053,10 @@ FUNCTIONS: Final[dict[str, str]] = {
     "nva_progress_bar_bind_align_self": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
     ),
+    "nva_progress_bar_set_column_span": "Status(Node, F64)",
+    "nva_progress_bar_bind_column_span": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
     "nva_progress_bar_set_value": "Status(Node, F64)",
     "nva_progress_bar_bind_value": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
@@ -1007,6 +1124,10 @@ FUNCTIONS: Final[dict[str, str]] = {
     ),
     "nva_select_set_align_self": "Status(Node, I32)",
     "nva_select_bind_align_self": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_select_set_column_span": "Status(Node, F64)",
+    "nva_select_bind_column_span": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
     ),
     "nva_select_set_options": "Status(Node, TextList, Lengths, Size)",
@@ -1077,6 +1198,10 @@ FUNCTIONS: Final[dict[str, str]] = {
     "nva_radio_group_bind_align_self": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
     ),
+    "nva_radio_group_set_column_span": "Status(Node, F64)",
+    "nva_radio_group_bind_column_span": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
     "nva_radio_group_set_options": "Status(Node, TextList, Lengths, Size)",
     "nva_radio_group_bind_options": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
@@ -1143,6 +1268,10 @@ FUNCTIONS: Final[dict[str, str]] = {
     ),
     "nva_table_set_align_self": "Status(Node, I32)",
     "nva_table_bind_align_self": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_table_set_column_span": "Status(Node, F64)",
+    "nva_table_bind_column_span": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
     ),
     "nva_table_set_selection": "Status(Node, TextList, Lengths, Size)",
@@ -1250,6 +1379,10 @@ FUNCTIONS: Final[dict[str, str]] = {
     ),
     "nva_separator_set_align_self": "Status(Node, I32)",
     "nva_separator_bind_align_self": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_separator_set_column_span": "Status(Node, F64)",
+    "nva_separator_bind_column_span": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
     ),
     "nva_menu_new": "Node(App)",
@@ -1370,6 +1503,10 @@ FUNCTIONS: Final[dict[str, str]] = {
     ),
     "nva_native_host_set_align_self": "Status(Node, I32)",
     "nva_native_host_bind_align_self": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_native_host_set_column_span": "Status(Node, F64)",
+    "nva_native_host_bind_column_span": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
     ),
     "nva_gtk_native_host_set_content": "Status(Node, GtkWidget)",

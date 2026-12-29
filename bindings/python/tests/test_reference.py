@@ -22,6 +22,7 @@ from nativane import (
     Child,
     Column,
     Error,
+    Grid,
     InterfaceError,
     Justify,
     Label,
@@ -98,6 +99,34 @@ def row(ui: Ui) -> Row:
     )
     # end: Row
     return row
+
+
+def grid(ui: Ui) -> Grid:
+    # snippet: Grid
+    news = ui.state(False)
+    # Cells are filled row by row. The column of the fields has `grow` and takes
+    # the rest of the width, that of the labels is as wide as the widest.
+    form = (
+        ui.grid()
+        .columns(2)
+        .gap(8)
+        .padding(16)
+        .align(Align.CENTER)
+        .child(ui.label().text("Name"))
+        .child(ui.text_input().accessible_label("Name").grow(1))
+        .child(ui.label().text("City"))
+        .child(ui.text_input().accessible_label("City").grow(1))
+        # Takes both columns of a row of its own, and makes neither wider.
+        .child(
+            ui.checkbox()
+            .text("Send me news")
+            .checked(news)
+            .on_change(news.set)
+            .column_span(2)
+        )
+    )
+    # end: Grid
+    return form
 
 
 def scroll_view(ui: Ui) -> Column:
@@ -545,6 +574,7 @@ class Reference(unittest.TestCase):
     def test_every_kind_of_node_runs(self) -> None:
         examples: list[Callable[[Ui], Child]] = [
             column,
+            grid,
             scroll_view,
             row,
             label,

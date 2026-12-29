@@ -51,6 +51,58 @@ const isLimp = (tree, parent) => {
     && ((kind === 'ScrollView' && axis === 'vertical') || children.some((child) => isLimp(child, tree)));
 };
 
+/** Where a child of a Grid lies in the height of its row. */
+const inHeight = ([kind, { align_self = 'auto' }], align = 'start') => {
+  if (align_self !== 'auto') return align_self;
+  return kind === 'Separator' ? 'stretch' : align;
+};
+
+/** The columns of a Grid and the cell of each child, as section 5 says. */
+function place({ columns = 1 }, children) {
+  const count = Math.min(Math.floor(columns), 1000);
+  const factors = Array(count).fill(0);
+  let row = 0;
+  let column = 0;
+  const cells = children.map(([, { visible = true, grow = 0, column_span = 1 }]) => {
+    if (!visible) return null;
+    const span = Math.min(Math.floor(column_span), count);
+    if (column + span > count) {
+      row++;
+      column = 0;
+    }
+    const cell = { row, column, span };
+    if (span === 1) factors[column] = Math.max(factors[column], grow);
+    column += span;
+    return cell;
+  });
+  const smallest = Math.min(...factors.filter((factor) => factor > 0));
+  const template = factors.map((factor) => (factor > 0 ? `${Math.fround(factor / smallest)}fr` : 'auto')).join(' ');
+  return { template, cells };
+}
+
+/** The box of a cell of a Grid, with its child in it. */
+function cellAround(node, child, cell, align) {
+  const around = document.createElement('div');
+  const justify = { center: 'center', end: 'flex-end' }[inHeight(child, align)] ?? 'flex-start';
+  let css = `${EVERY_NODE}display:flex;flex-direction:column;flex-wrap:nowrap;align-items:flex-start;`
+    + `justify-content:${justify};min-width:auto;min-height:auto;`;
+  if (cell) {
+    css += `grid-row:${cell.row + 1};grid-column:${cell.column + 1} / span ${cell.span};`;
+    if (cell.span > 1) css += 'width:0;min-width:100%;';
+  } else {
+    css += 'display:none;';
+  }
+  around.style.cssText = css;
+  around.append(node);
+  // In its cell the child is as in a Column: `grow` fills the width, and `shrink` has no say.
+  const [, { grow = 0, height }] = child;
+  const fills = inHeight(child, align) === 'stretch' && height === undefined ? 1 : 0;
+  node.style.alignSelf = grow > 0 ? 'stretch' : 'flex-start';
+  node.style.flexGrow = fills;
+  node.style.flexShrink = fills;
+  return around;
+}
+
 function cssOf(kind, properties, limp, fills) {
   let css = EVERY_NODE;
   const {
@@ -62,6 +114,9 @@ function cssOf(kind, properties, limp, fills) {
     css += `display:flex;flex-direction:${kind.toLowerCase()};flex-wrap:nowrap;`;
     css += `gap:${px(gap)};padding:${padding.map(px).join(' ')};`;
     css += `align-items:${ALIGN[align]};justify-content:${JUSTIFY[justify]};`;
+  } else if (kind === 'Grid') {
+    css += 'display:grid;grid-auto-rows:max-content;justify-content:start;align-content:start;';
+    css += `gap:${px(gap)};padding:${padding.map(px).join(' ')};`;
   } else if (kind === 'ScrollView') {
     // The one column of the grid has no min-content width, and else that of its content.
     css += properties.axis === 'horizontal' && !fills
@@ -78,7 +133,8 @@ function cssOf(kind, properties, limp, fills) {
   const sizes = {
     width, height,
     'min-width': min_width ?? (isSideways ? 0 : undefined),
-    'min-height': min_height ?? (limp || (isView && !isSideways) ? 0 : undefined),
+    // A Grid never gets lower than its rows.
+    'min-height': min_height ?? ((limp && kind !== 'Grid') || (isView && !isSideways) ? 0 : undefined),
   };
   for (const [name, value] of Object.entries(sizes)) css += `${name}:${value === undefined ? 'auto' : px(value)};`;
   for (const [name, value] of Object.entries({ 'max-width': max_width, 'max-height': max_height })) {
@@ -196,9 +252,23 @@ function element(tree, parent, isInside = false) {
     const content = control.appendChild(document.createElement('div'));
     content.style.cssText = `width:${px(width)};height:${px(height)}`;
   }
+  if (kind === 'Grid') {
+    const { template, cells } = place(properties, children);
+    node.style.gridTemplateColumns = template;
+    node.items = children.map((child) => element(child, tree, isInside));
+    node.append(...node.items.map((item, i) => {
+      item.around = cellAround(item, children[i], cells[i], properties.align);
+      return item.around;
+    }));
+    return node;
+  }
   node.append(...children.map((child) => element(child, tree, isInside)));
   return node;
 }
+
+/** The elements of the children of the node that an element stands for. */
+const childrenOf = (node) =>
+  node.items ?? [...(node.inner ?? node).children].filter((inner) => inner.dataset.node);
 
 // ------------------------------------------------------------ comparison ----
 
@@ -217,7 +287,7 @@ function area(tree) {
     box.append(node);
     const collect = (of) => {
       nodes.push(of);
-      for (const inner of (of.inner ?? of).children) if (inner.dataset.node) collect(inner);
+      childrenOf(of).forEach(collect);
     };
     mark(node, child);
     collect(node);
@@ -229,7 +299,7 @@ function area(tree) {
 function mark(node, [, , ...children]) {
   node.dataset.node = 'true';
   const all = [...(node.inner ?? node).children];
-  const inner = all.slice(all.length - children.length);
+  const inner = node.items ?? all.slice(all.length - children.length);
   children.forEach((child, index) => mark(inner[index], child));
 }
 
@@ -239,10 +309,11 @@ function mark(node, [, , ...children]) {
  */
 function flat(node, tree, isFree = true, parent = NOTHING) {
   const [kind, properties, ...children] = tree;
-  if (!isFree || isFirm(tree, parent) || properties.visible === false) return [];
+  // Nothing in a Grid makes it lower.
+  if (!isFree || isFirm(tree, parent) || properties.visible === false || kind === 'Grid') return [];
   const { axis = 'vertical', align = 'start' } = properties;
   if (kind === 'ScrollView' && axis === 'vertical') return [node.inner];
-  const all = [...(node.inner ?? node).children].filter((inner) => inner.dataset.node);
+  const all = childrenOf(node);
   return children.flatMap((child, index) => {
     const { height, shrink = 1, align_self = 'auto' } = child[1];
     const placed = align_self === 'auto' ? align : align_self;
@@ -304,7 +375,8 @@ export function compare(trees) {
       else if (node.getClientRects().length === 0) chromium.push(null);
       else {
         const rect = node.getBoundingClientRect();
-        const parent = node.parentElement.getBoundingClientRect();
+        // A cell is no node.
+        const parent = (node.around ?? node).parentElement.getBoundingClientRect();
         chromium.push([rect.x - parent.x, rect.y - parent.y, rect.width, rect.height]);
       }
     }
@@ -396,6 +468,8 @@ function item(r) {
   if (r.chance(0.3)) properties.shrink = r.of(FACTORS);
   if (r.chance(0.2)) properties.align_self = r.of(ALIGNS);
   if (r.chance(0.1)) limit(r, properties, r.of(['width', 'height']));
+  // Only a Grid cares.
+  if (r.chance(0.2)) properties.column_span = r.of([1, 2, 2, 2.5, 3, 5]);
   return properties;
 }
 
@@ -463,21 +537,69 @@ function node(r, depth, budget) {
     if (budget.nodes-- <= 0 || r.chance(0.05)) return ['ScrollView', properties];
     return ['ScrollView', properties, node(r, depth + 1, budget)];
   }
+  const isGrid = r.chance(0.3);
+  if (isGrid) properties.columns = r.of([1, 2, 2, 2, 3, 3, 4, 2.5]);
   if (r.chance(0.5)) properties.align = r.of(ALIGNS);
-  if (r.chance(0.4)) properties.justify = r.of(JUSTIFIES);
+  if (!isGrid && r.chance(0.4)) properties.justify = r.of(JUSTIFIES);
   if (r.chance(0.4)) properties.gap = length(r, 20);
   if (r.chance(0.3)) properties.padding = [0, 0, 0, 0].map(() => length(r, r.chance(0.1) ? 80 : 20));
   const children = [];
-  for (let count = r.between(depth === 0 ? 1 : 0, 5); count > 0 && budget.nodes > 0; count--) {
+  for (let count = r.between(depth === 0 ? 1 : 0, isGrid ? 9 : 5); count > 0 && budget.nodes > 0; count--) {
     budget.nodes--;
-    children.push(node(r, depth + 1, budget));
+    const child = node(r, depth + 1, budget);
+    if (isGrid && r.chance(0.2)) child[1].grow = r.of(FACTORS);
+    children.push(child);
   }
-  return [r.chance(0.5) ? 'Row' : 'Column', properties, ...children];
+  return [isGrid ? 'Grid' : r.chance(0.5) ? 'Row' : 'Column', properties, ...children];
+}
+
+/**
+ * A Grid of controls, as a form is. In the deeper trees of `node` too few have
+ * several rows, columns that grow and too little room at once.
+ */
+function form(r) {
+  const columns = r.between(1, 4);
+  const properties = { columns };
+  if (r.chance(0.6)) properties.gap = length(r, 12);
+  if (r.chance(0.2)) properties.padding = [0, 0, 0, 0].map(() => length(r, 20));
+  if (r.chance(0.4)) properties.align = r.of(ALIGNS);
+  if (r.chance(0.3)) properties.grow = r.of([0.5, 1, 2]);
+  const items = [];
+  for (let count = r.between(1, 4 * columns); count > 0; count--) {
+    const kind = r.of(['Label', 'Label', 'Label', 'TextInput', 'Button', 'Checkbox', 'Separator', 'Row', 'ScrollView']);
+    const item = {};
+    if (r.chance(0.35)) item.grow = r.of(FACTORS);
+    if (r.chance(0.2)) item.column_span = r.between(2, columns + 1);
+    if (r.chance(0.1)) item.visible = false;
+    if (r.chance(0.1)) item.shrink = r.of(FACTORS);
+    if (r.chance(0.2)) item.align_self = r.of(ALIGNS);
+    if (r.chance(0.2)) limit(r, item, r.of(['width', 'height']));
+    if (kind === 'Label' || kind === 'Button' || kind === 'Checkbox') item.text = text(r, kind === 'Label');
+    if (kind === 'Label' && r.chance(0.1)) item.wrap = false;
+    if (kind === 'Button' || kind === 'TextInput') decorate(r, item);
+    let child = [kind, item];
+    if (kind === 'Row') {
+      child = [kind, item, ['Label', { text: text(r, false) }], ['Button', { text: text(r, false) }]];
+    } else if (kind === 'ScrollView') {
+      if (r.chance(0.3)) item.axis = 'horizontal';
+      child = [kind, item, ['Label', { text: text(r, true) }]];
+    }
+    items.push(child);
+  }
+  const grid = ['Grid', properties, ...items];
+  const window = { width: r.between(20, 500) };
+  if (r.chance(0.35)) window.height = r.between(20, 300);
+  if (r.chance(0.6)) return ['Window', window, grid];
+  const around = { align: r.of(ALIGNS), gap: length(r, 10) };
+  const beside = ['Label', { text: text(r, true) }];
+  if (r.chance(0.3)) return ['Window', window, ['ScrollView', {}, ['Column', around, grid, beside]]];
+  return ['Window', window, [r.of(['Column', 'Row']), around, grid, beside]];
 }
 
 export function generate(seed, index) {
   const r = random(Math.imul(seed, 0x9e3779b1) + index);
-  if (r.chance(0.25)) return line(r);
+  if (r.chance(0.2)) return line(r);
+  if (r.chance(0.3)) return form(r);
   const content = node(r, 0, { nodes: 30 });
   // A host may give any size; a Window is not smaller than its content allows.
   if (r.chance(0.25)) return ['Root', { width: r.between(0, 400), height: r.between(0, 400) }, content];
@@ -510,6 +632,8 @@ function* simpler([kind, properties, ...children]) {
     for (const child of children) yield child;
     if (kind === 'ScrollView') {
       yield ['Column', omit(properties, 'axis'), ...children];
+    } else if (kind === 'Grid') {
+      yield ['Column', omit(properties, 'columns'), ...children];
     } else if (kind !== 'Column' && kind !== 'Row') {
       if (kind !== 'Label') yield ['Label', omit(properties, 'text')];
       yield ['Column', omit(properties, 'text', 'wrap')];
@@ -585,6 +709,7 @@ export function shrink(tree, wanted = violation, differences = compare) {
 const numbersAreValid = ([, properties, ...children]) =>
   Object.values(properties).every((value) =>
     (Array.isArray(value) ? value : [value]).every((v) => typeof v !== 'number' || v >= 0)) &&
+  ['columns', 'column_span'].every((name) => (properties[name] ?? 1) >= 1) &&
   children.every(numbersAreValid) &&
   children.every(([kind]) => kind !== 'Window' && kind !== 'Root');
 
@@ -722,7 +847,7 @@ export function runResized(seed, count, report) {
 
 /** The tree with empty Columns in place of the leaves, whose sizes the platform decides. */
 function containersOnly([kind, properties, ...children]) {
-  if (['Window', 'Column', 'Row', 'ScrollView'].includes(kind)) return [kind, properties, ...children.map(containersOnly)];
+  if (['Window', 'Column', 'Row', 'Grid', 'ScrollView'].includes(kind)) return [kind, properties, ...children.map(containersOnly)];
   const { text, wrap, options, control_padding, control_border, ...item } = properties;
   const [min_width, min_height] = controlSize(kind, properties) ?? [(text ?? '').length, 16];
   return ['Column', { min_width, min_height, ...item }];

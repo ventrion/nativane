@@ -3,7 +3,8 @@
 use std::collections::HashMap;
 use std::fmt::Write;
 
-use nativane_core::{AlignSelf, EnumValue, PropertyId, ScrollAxis, Value, WidgetKind};
+use nativane_core::grid::Cell;
+use nativane_core::{Align, AlignSelf, EnumValue, PropertyId, ScrollAxis, Value, WidgetKind};
 
 /// The longest length, in pixels. Larger ones count as this (section 5).
 const MAX_LENGTH: f64 = 33_554_432.0;
@@ -57,7 +58,10 @@ label { display: block; border: 0; padding: 0; }
     justify-content: flex-start; width: 100%; height: 100%; }
 .nv-column { display: flex; flex-direction: column; flex-wrap: nowrap; }
 .nv-row { display: flex; flex-direction: row; flex-wrap: nowrap; }
-.nv-column, .nv-row, .nv-horizontal { min-height: auto; }
+.nv-layout { display: grid; grid-auto-rows: max-content; justify-content: start;
+    align-content: start; }
+.nv-box { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: flex-start; }
+.nv-column, .nv-row, .nv-horizontal, .nv-layout { min-height: auto; }
 :is(.nv-column, .nv-row, .nv-horizontal, .nv-content):has(:is(.nv-vertical:not(.nv-fills), .nv-table, .nv-list:not(.nv-fills)):not(.nv-vertical.nv-fills *, .nv-list.nv-fills *, [hidden], [hidden] *)) {
     min-height: 0; }
 .nv-vertical { display: flex; flex-direction: column; min-height: 0; }
@@ -232,6 +236,9 @@ pub(crate) enum Place {
     /// A List, in which every row fills an area of its own. Its style counts only as long
     /// as it decides how high all rows are.
     List,
+    /// A cell of a Grid, in which the child lies as in a Column, but for `grow`, which fills
+    /// the width, and the `align` of the Grid, which places it in the height.
+    Cell { align: Align },
 }
 
 /// The axis of a ScrollView.
@@ -249,7 +256,7 @@ fn fills(properties: &HashMap<PropertyId, Value>, place: Place) -> bool {
     let (main, stretches) = match place {
         Place::Column { stretches } => (ScrollAxis::Vertical, stretches),
         Place::Row { stretches } => (ScrollAxis::Horizontal, stretches),
-        Place::Window | Place::ScrollView(_) | Place::List => return false,
+        Place::Window | Place::ScrollView(_) | Place::List | Place::Cell { .. } => return false,
     };
     if axis(properties) == main {
         return matches!(properties.get(&PropertyId::Grow), Some(Value::F64(grow)) if *grow > 0.0);
@@ -360,6 +367,16 @@ pub(crate) fn inline_style(
         Place::List => (1.0, 1.0, auto_align),
         Place::ScrollView(ScrollAxis::Vertical) => (fills(PropertyId::Height), 0.0, auto_align),
         Place::ScrollView(ScrollAxis::Horizontal) => (fills(PropertyId::Width), 0.0, auto_align),
+        Place::Cell { align } => {
+            let height = length(PropertyId::Height, "auto");
+            let stretches = in_height(kind, properties, align) == Align::Stretch;
+            let factor = f64::from(u8::from(stretches && height == "auto"));
+            let across = match number(PropertyId::Grow) > 0.0 {
+                true => "stretch",
+                false => "flex-start",
+            };
+            (factor, factor, across)
+        }
         Place::Column { .. } | Place::Row { .. } => (
             number(PropertyId::Grow),
             number(PropertyId::Shrink),
@@ -391,6 +408,20 @@ pub(crate) fn inline_style(
                 css_keyword(name(PropertyId::Justify)),
             );
         }
+        WidgetKind::Grid => {
+            let padding = match value(PropertyId::Padding) {
+                Value::Insets(insets) => {
+                    [insets.top(), insets.right(), insets.bottom(), insets.left()]
+                }
+                _ => [0.0; 4],
+            };
+            let [top, right, bottom, left] = padding.map(pixels);
+            let _ = write!(
+                css,
+                "gap:{};padding:{top} {right} {bottom} {left};",
+                pixels(number(PropertyId::Gap)),
+            );
+        }
         WidgetKind::Label => {
             let wrap = value(PropertyId::Wrap) == Value::Bool(true);
             let white_space = if wrap { "pre-wrap" } else { "pre" };
@@ -417,6 +448,67 @@ pub(crate) fn inline_style(
         | WidgetKind::MenuItem
         | WidgetKind::OpenDialog
         | WidgetKind::SaveDialog => css.push_str("display:none;"),
+    }
+    css
+}
+
+/// Where a child of a Grid lies in the height of its cell: its `align_self`, or the
+/// `align` of the Grid if that is `auto`.
+pub(crate) fn in_height(
+    kind: WidgetKind,
+    properties: &HashMap<PropertyId, Value>,
+    align: Align,
+) -> Align {
+    match properties.get(&PropertyId::AlignSelf) {
+        Some(Value::Enum(EnumValue::AlignSelf(own))) => match own {
+            AlignSelf::Start => Align::Start,
+            AlignSelf::Center => Align::Center,
+            AlignSelf::End => Align::End,
+            AlignSelf::Stretch => Align::Stretch,
+            AlignSelf::Auto if kind == WidgetKind::Separator => Align::Stretch,
+            AlignSelf::Auto => align,
+        },
+        _ if kind == WidgetKind::Separator => Align::Stretch,
+        _ => align,
+    }
+}
+
+/// The `grid-template-columns` of a Grid.
+pub(crate) fn columns_style(columns: &[Option<f64>]) -> String {
+    let mut css = String::from("grid-template-columns:");
+    for column in columns {
+        match column {
+            None => css.push_str(" auto"),
+            // As the core's layout computes with it.
+            Some(factor) => {
+                let _ = write!(css, " {}fr", *factor as f32);
+            }
+        }
+    }
+    css.push(';');
+    css
+}
+
+/// The inline style of one cell of a Grid. `in_height` is where the child lies in it.
+pub(crate) fn cell_style(cell: Option<Cell>, in_height: Align) -> String {
+    let Some(cell) = cell else {
+        return "display:none;".to_owned();
+    };
+    // A child that stretches fills the cell from the top.
+    let justify = match in_height {
+        Align::Center => "center",
+        Align::End => "flex-end",
+        Align::Start | Align::Stretch => "flex-start",
+    };
+    let mut css = format!(
+        "grid-row:{};grid-column:{} / span {};justify-content:{justify};",
+        cell.row + 1,
+        cell.column + 1,
+        cell.span,
+    );
+    // It is as wide as its columns, and counts for none of them.
+    if cell.span > 1 {
+        css.push_str("width:0;min-width:100%;");
     }
     css
 }

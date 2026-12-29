@@ -28,6 +28,7 @@ test('every kind has its accessible name and description', async ({ page }) => {
   });
   await mount(page, ['Window', { ...named('window'), title: 'Title' }, ['Column', named('column'),
     ['Row', named('row')],
+    ['Grid', named('grid')],
     ['Label', { ...named('label'), text: 'text' }],
     ['Button', { ...named('button'), text: 'text' }],
     ['TextInput', named('input')],
@@ -37,7 +38,7 @@ test('every kind has its accessible name and description', async ({ page }) => {
     ['Checkbox', { text: 'Plain' }],
   ]]);
   for (const [role, name] of [
-    ['region', 'window'], ['group', 'column'], ['group', 'row'], ['group', 'label'],
+    ['region', 'window'], ['group', 'column'], ['group', 'row'], ['group', 'grid'], ['group', 'label'],
     ['button', 'button'], ['textbox', 'input'], ['checkbox', 'checkbox'], ['group', 'host'],
   ]) {
     const element = page.getByRole(role, { name: `${name} label`, exact: true });

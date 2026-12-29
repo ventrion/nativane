@@ -11,6 +11,7 @@ use nativane::untyped::{Capability, PropertyId};
 use nativane::{Align, AlignSelf, Length, Records, Ui};
 use nativane_inspect::protocol::{ActionKind, Refusal};
 
+use super::grid::{expect_spanned, two_columns};
 use crate::{Driver, Log, Scenario};
 
 pub const LIST: Scenario = Scenario {
@@ -128,6 +129,8 @@ fn build_items(ui: Ui) {
     }));
     let visible = list("visible").height(80);
     visible.visible(changed.map(|&is_changed| !is_changed));
+    let spanning = list("column_span").height(80).width(200);
+    spanning.column_span(factor(1.0, 2.0));
     // Read, but nothing shows them.
     let named = list("named").height(80).accessible_label("Name");
     named.accessible_description("Description");
@@ -161,6 +164,7 @@ fn build_items(ui: Ui) {
             .child(
                 ui.column()
                     .child(boxed("height").child(height))
+                    .child(boxed("column_span").child(two_columns(ui, |grid| grid.child(spanning))))
                     .child(ui.button().id("change").text("Change").on_click(move || {
                         log.event("change", "click");
                         changed.set(true);
@@ -186,6 +190,7 @@ fn check_items(ui: &mut Driver) {
         at.equal("left of align_self", left, around);
     });
     ui.expect_shown("visible", true);
+    expect_spanned(ui, 1.0);
     ui.focus("enabled", &[]);
 
     ui.click("change", &["change.click"]);
@@ -201,6 +206,7 @@ fn check_items(ui: &mut Driver) {
     }
     ui.expect("grow", PropertyId::Grow, 1.0);
     ui.expect("shrink", PropertyId::Shrink, 0.0);
+    expect_spanned(ui, 2.0);
     ui.expect("align_self", PropertyId::AlignSelf, AlignSelf::End);
     ui.expect("visible", PropertyId::Visible, false);
     ui.expect("named", PropertyId::AccessibleLabel, "Name");

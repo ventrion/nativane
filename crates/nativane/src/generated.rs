@@ -79,6 +79,15 @@ impl Ui {
         Row(self.create(WidgetKind::Row, "row"))
     }
 
+    /// Makes a [`Grid`]. Lays out its children in rows and columns, which they fill row by row. A column that has a child with `grow` takes the rest of the width.
+    ///
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn grid(&self) -> Grid {
+        Grid(self.create(WidgetKind::Grid, "grid"))
+    }
+
     /// Makes a [`ScrollView`]. Shows one child, which may be larger than the view, and lets the user scroll it.
     ///
     /// It is not shown until it is the child of another node. One that never is stays,
@@ -1052,7 +1061,7 @@ impl Column {
         *self
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     #[track_caller]
@@ -1080,6 +1089,16 @@ impl Column {
         *self
     }
 
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> Column {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
+        *self
+    }
+
     /// Space between adjacent children in logical pixels.
     ///
     /// Default: `0`. Smallest: `0`.
@@ -1098,7 +1117,7 @@ impl Column {
         *self
     }
 
-    /// Placement of the children on the cross axis.
+    /// Placement of the children on the cross axis; in a Grid, of each child in its row.
     ///
     /// Default: [`Align::Start`].
     #[track_caller]
@@ -1301,7 +1320,7 @@ impl Row {
         *self
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     #[track_caller]
@@ -1329,6 +1348,16 @@ impl Row {
         *self
     }
 
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> Row {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
+        *self
+    }
+
     /// Space between adjacent children in logical pixels.
     ///
     /// Default: `0`. Smallest: `0`.
@@ -1347,7 +1376,7 @@ impl Row {
         *self
     }
 
-    /// Placement of the children on the cross axis.
+    /// Placement of the children on the cross axis; in a Grid, of each child in its row.
     ///
     /// Default: [`Align::Start`].
     #[track_caller]
@@ -1430,6 +1459,268 @@ impl Row {
 }
 
 impl Child for Row {
+    fn node(&self) -> &Node {
+        &self.0
+    }
+}
+
+/// Lays out its children in rows and columns, which they fill row by row. A column that has a child with `grow` takes the rest of the width.
+///
+/// Made by [`Ui::grid`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Grid(Node);
+
+impl Grid {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> Grid {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> Grid {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> Grid {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> Grid {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> Grid {
+        self.0.set(PropertyId::Enabled, enabled.into_property());
+        *self
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn width(&self, width: impl IntoProperty<Length>) -> Grid {
+        self.0.set(PropertyId::Width, width.into_property());
+        *self
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn height(&self, height: impl IntoProperty<Length>) -> Grid {
+        self.0.set(PropertyId::Height, height.into_property());
+        *self
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_width(&self, min_width: impl IntoProperty<Length>) -> Grid {
+        self.0.set(PropertyId::MinWidth, min_width.into_property());
+        *self
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_height(&self, min_height: impl IntoProperty<Length>) -> Grid {
+        self.0
+            .set(PropertyId::MinHeight, min_height.into_property());
+        *self
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_width(&self, max_width: impl IntoProperty<Length>) -> Grid {
+        self.0.set(PropertyId::MaxWidth, max_width.into_property());
+        *self
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_height(&self, max_height: impl IntoProperty<Length>) -> Grid {
+        self.0
+            .set(PropertyId::MaxHeight, max_height.into_property());
+        *self
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    #[track_caller]
+    pub fn grow(&self, grow: impl IntoProperty<f64>) -> Grid {
+        self.0.set(PropertyId::Grow, grow.into_property());
+        *self
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    #[track_caller]
+    pub fn shrink(&self, shrink: impl IntoProperty<f64>) -> Grid {
+        self.0.set(PropertyId::Shrink, shrink.into_property());
+        *self
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: [`AlignSelf::Auto`].
+    #[track_caller]
+    pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> Grid {
+        self.0
+            .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> Grid {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
+        *self
+    }
+
+    /// How many columns the Grid has. The whole part counts, and no more than 1,000.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn columns(&self, columns: impl IntoProperty<f64>) -> Grid {
+        self.0.set(PropertyId::Columns, columns.into_property());
+        *self
+    }
+
+    /// Space between adjacent children in logical pixels.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    #[track_caller]
+    pub fn gap(&self, gap: impl IntoProperty<f64>) -> Grid {
+        self.0.set(PropertyId::Gap, gap.into_property());
+        *self
+    }
+
+    /// Space between the container's edges and its children.
+    ///
+    /// Default: `0` on all sides. Smallest: `0`.
+    #[track_caller]
+    pub fn padding(&self, padding: impl IntoProperty<Insets>) -> Grid {
+        self.0.set(PropertyId::Padding, padding.into_property());
+        *self
+    }
+
+    /// Placement of the children on the cross axis; in a Grid, of each child in its row.
+    ///
+    /// Default: [`Align::Start`].
+    #[track_caller]
+    pub fn align(&self, align: impl IntoProperty<Align>) -> Grid {
+        self.0.set(PropertyId::Align, align.into_property());
+        *self
+    }
+
+    /// Adds a node after its other children. One that is a child already, here or
+    /// elsewhere, is moved.
+    #[track_caller]
+    pub fn child(&self, child: impl Child) -> Grid {
+        self.0.insert("child", child.node(), None);
+        *self
+    }
+
+    /// Adds several nodes of the same kind, as [`child`](Self::child) does.
+    #[track_caller]
+    pub fn children<C: Child>(&self, children: impl IntoIterator<Item = C>) -> Grid {
+        for child in children {
+            self.0.insert("children", child.node(), None);
+        }
+        *self
+    }
+
+    /// The same as [`child`](Self::child), but the node is at `index` afterwards,
+    /// counted from 0.
+    #[track_caller]
+    pub fn insert(&self, index: usize, child: impl Child) -> Grid {
+        self.0.insert("insert", child.node(), Some(index));
+        *self
+    }
+
+    /// Destroys all its children.
+    #[track_caller]
+    pub fn clear(&self) -> Grid {
+        self.0.clear();
+        *self
+    }
+
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> Grid {
+        self.0.scroll_into_view();
+        *self
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
+    #[track_caller]
+    pub fn detach(&self) {
+        self.0.detach();
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
+impl Child for Grid {
     fn node(&self) -> &Node {
         &self.0
     }
@@ -1553,7 +1844,7 @@ impl ScrollView {
         *self
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     #[track_caller]
@@ -1578,6 +1869,16 @@ impl ScrollView {
     pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> ScrollView {
         self.0
             .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> ScrollView {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
         *self
     }
 
@@ -1754,7 +2055,7 @@ impl Label {
         *self
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     #[track_caller]
@@ -1779,6 +2080,16 @@ impl Label {
     pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> Label {
         self.0
             .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> Label {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
         *self
     }
 
@@ -1956,7 +2267,7 @@ impl Button {
         *self
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     #[track_caller]
@@ -1981,6 +2292,16 @@ impl Button {
     pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> Button {
         self.0
             .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> Button {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
         *self
     }
 
@@ -2175,7 +2496,7 @@ impl TextInput {
         *self
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     #[track_caller]
@@ -2200,6 +2521,16 @@ impl TextInput {
     pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> TextInput {
         self.0
             .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> TextInput {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
         *self
     }
 
@@ -2406,7 +2737,7 @@ impl Checkbox {
         *self
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     #[track_caller]
@@ -2431,6 +2762,16 @@ impl Checkbox {
     pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> Checkbox {
         self.0
             .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> Checkbox {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
         *self
     }
 
@@ -2627,7 +2968,7 @@ impl Toggle {
         *self
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     #[track_caller]
@@ -2652,6 +2993,16 @@ impl Toggle {
     pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> Toggle {
         self.0
             .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> Toggle {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
         *self
     }
 
@@ -2848,7 +3199,7 @@ impl Slider {
         *self
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     #[track_caller]
@@ -2873,6 +3224,16 @@ impl Slider {
     pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> Slider {
         self.0
             .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> Slider {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
         *self
     }
 
@@ -3087,7 +3448,7 @@ impl ProgressBar {
         *self
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     #[track_caller]
@@ -3112,6 +3473,16 @@ impl ProgressBar {
     pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> ProgressBar {
         self.0
             .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> ProgressBar {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
         *self
     }
 
@@ -3299,7 +3670,7 @@ impl Select {
         *self
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     #[track_caller]
@@ -3324,6 +3695,16 @@ impl Select {
     pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> Select {
         self.0
             .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> Select {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
         *self
     }
 
@@ -3520,7 +3901,7 @@ impl RadioGroup {
         *self
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     #[track_caller]
@@ -3545,6 +3926,16 @@ impl RadioGroup {
     pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> RadioGroup {
         self.0
             .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> RadioGroup {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
         *self
     }
 
@@ -3741,7 +4132,7 @@ impl Table {
         *self
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     #[track_caller]
@@ -3766,6 +4157,16 @@ impl Table {
     pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> Table {
         self.0
             .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> Table {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
         *self
     }
 
@@ -3956,7 +4357,7 @@ impl TableColumn {
         *self
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     #[track_caller]
@@ -4134,7 +4535,7 @@ impl Separator {
         *self
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     #[track_caller]
@@ -4159,6 +4560,16 @@ impl Separator {
     pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> Separator {
         self.0
             .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> Separator {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
         *self
     }
 
@@ -4602,7 +5013,7 @@ impl List {
         *self
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     #[track_caller]
@@ -4627,6 +5038,16 @@ impl List {
     pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> List {
         self.0
             .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> List {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
         *self
     }
 
@@ -4804,7 +5225,7 @@ impl NativeHost {
         *self
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     #[track_caller]
@@ -4829,6 +5250,16 @@ impl NativeHost {
     pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> NativeHost {
         self.0
             .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> NativeHost {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
         *self
     }
 

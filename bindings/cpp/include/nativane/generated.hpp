@@ -953,7 +953,7 @@ public:
         return *this;
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     nativane::column grow(const property<double>& grow,
@@ -986,6 +986,17 @@ public:
         return *this;
     }
 
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::column column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_column_set_column_span, &nva_column_bind_column_span,
+            {"column", "column_span", where});
+        return *this;
+    }
+
     /// Space between adjacent children in logical pixels.
     ///
     /// Default: `0`. Smallest: `0`.
@@ -1008,7 +1019,7 @@ public:
         return *this;
     }
 
-    /// Placement of the children on the cross axis.
+    /// Placement of the children on the cross axis; in a Grid, of each child in its row.
     ///
     /// Default: `align::start`.
     nativane::column align(const property<nativane::align>& align,
@@ -1230,7 +1241,7 @@ public:
         return *this;
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     nativane::row grow(const property<double>& grow,
@@ -1263,6 +1274,17 @@ public:
         return *this;
     }
 
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::row column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_row_set_column_span, &nva_row_bind_column_span,
+            {"row", "column_span", where});
+        return *this;
+    }
+
     /// Space between adjacent children in logical pixels.
     ///
     /// Default: `0`. Smallest: `0`.
@@ -1285,7 +1307,7 @@ public:
         return *this;
     }
 
-    /// Placement of the children on the cross axis.
+    /// Placement of the children on the cross axis; in a Grid, of each child in its row.
     ///
     /// Default: `align::start`.
     nativane::row align(const property<nativane::align>& align,
@@ -1378,6 +1400,294 @@ public:
 private:
     friend class ui;
     explicit row(nva_node handle) noexcept : nativane::child(handle) {}
+};
+
+/// Lays out its children in rows and columns, which they fill row by row. A column that has a child with `grow` takes the rest of the width.
+///
+/// Made by `ui::grid`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class grid : public nativane::child {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::grid id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_grid_set_id, &nva_grid_bind_id,
+            {"grid", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::grid visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_grid_set_visible, &nva_grid_bind_visible,
+            {"grid", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::grid accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_grid_set_accessible_label, &nva_grid_bind_accessible_label,
+            {"grid", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::grid accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_grid_set_accessible_description, &nva_grid_bind_accessible_description,
+            {"grid", "accessible_description", where});
+        return *this;
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    nativane::grid enabled(const property<bool>& enabled,
+        std::source_location where = std::source_location::current()) const
+    {
+        enabled.apply(handle(), &nva_grid_set_enabled, &nva_grid_bind_enabled,
+            {"grid", "enabled", where});
+        return *this;
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: `length::auto_`.
+    nativane::grid width(const property<nativane::length>& width,
+        std::source_location where = std::source_location::current()) const
+    {
+        width.apply(handle(), &nva_grid_set_width, &nva_grid_bind_width,
+            {"grid", "width", where});
+        return *this;
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: `length::auto_`.
+    nativane::grid height(const property<nativane::length>& height,
+        std::source_location where = std::source_location::current()) const
+    {
+        height.apply(handle(), &nva_grid_set_height, &nva_grid_bind_height,
+            {"grid", "height", where});
+        return *this;
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::grid min_width(const property<nativane::length>& min_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_width.apply(handle(), &nva_grid_set_min_width, &nva_grid_bind_min_width,
+            {"grid", "min_width", where});
+        return *this;
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::grid min_height(const property<nativane::length>& min_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_height.apply(handle(), &nva_grid_set_min_height, &nva_grid_bind_min_height,
+            {"grid", "min_height", where});
+        return *this;
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::grid max_width(const property<nativane::length>& max_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_width.apply(handle(), &nva_grid_set_max_width, &nva_grid_bind_max_width,
+            {"grid", "max_width", where});
+        return *this;
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::grid max_height(const property<nativane::length>& max_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_height.apply(handle(), &nva_grid_set_max_height, &nva_grid_bind_max_height,
+            {"grid", "max_height", where});
+        return *this;
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    nativane::grid grow(const property<double>& grow,
+        std::source_location where = std::source_location::current()) const
+    {
+        grow.apply(handle(), &nva_grid_set_grow, &nva_grid_bind_grow,
+            {"grid", "grow", where});
+        return *this;
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    nativane::grid shrink(const property<double>& shrink,
+        std::source_location where = std::source_location::current()) const
+    {
+        shrink.apply(handle(), &nva_grid_set_shrink, &nva_grid_bind_shrink,
+            {"grid", "shrink", where});
+        return *this;
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: `align_self::auto_`.
+    nativane::grid align_self(const property<nativane::align_self>& align_self,
+        std::source_location where = std::source_location::current()) const
+    {
+        align_self.apply(handle(), &nva_grid_set_align_self, &nva_grid_bind_align_self,
+            {"grid", "align_self", where});
+        return *this;
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::grid column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_grid_set_column_span, &nva_grid_bind_column_span,
+            {"grid", "column_span", where});
+        return *this;
+    }
+
+    /// How many columns the Grid has. The whole part counts, and no more than 1,000.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::grid columns(const property<double>& columns,
+        std::source_location where = std::source_location::current()) const
+    {
+        columns.apply(handle(), &nva_grid_set_columns, &nva_grid_bind_columns,
+            {"grid", "columns", where});
+        return *this;
+    }
+
+    /// Space between adjacent children in logical pixels.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    nativane::grid gap(const property<double>& gap,
+        std::source_location where = std::source_location::current()) const
+    {
+        gap.apply(handle(), &nva_grid_set_gap, &nva_grid_bind_gap,
+            {"grid", "gap", where});
+        return *this;
+    }
+
+    /// Space between the container's edges and its children.
+    ///
+    /// Default: `0` on all sides. Smallest: `0`.
+    nativane::grid padding(const property<nativane::insets>& padding,
+        std::source_location where = std::source_location::current()) const
+    {
+        padding.apply(handle(), &nva_grid_set_padding, &nva_grid_bind_padding,
+            {"grid", "padding", where});
+        return *this;
+    }
+
+    /// Placement of the children on the cross axis; in a Grid, of each child in its row.
+    ///
+    /// Default: `align::start`.
+    nativane::grid align(const property<nativane::align>& align,
+        std::source_location where = std::source_location::current()) const
+    {
+        align.apply(handle(), &nva_grid_set_align, &nva_grid_bind_align,
+            {"grid", "align", where});
+        return *this;
+    }
+
+    /// Adds a node after its other children. One that is a child already, here or
+    /// elsewhere, is moved.
+    nativane::grid child(nativane::child child,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::append(handle(), child, {"grid", "child", where});
+        return *this;
+    }
+
+    /// Adds several nodes, as `child` does: `children({ok, cancel})`.
+    nativane::grid children(std::initializer_list<nativane::child> children,
+        std::source_location where = std::source_location::current()) const
+    {
+        for (const nativane::child& child : children)
+            detail::append(handle(), child, {"grid", "children", where});
+        return *this;
+    }
+
+    /// The same with a container of nodes, such as a `std::vector<nativane::label>`.
+    template <detail::children R>
+    nativane::grid children(const R& children,
+        std::source_location where = std::source_location::current()) const
+    {
+        for (const nativane::child& child : children)
+            detail::append(handle(), child, {"grid", "children", where});
+        return *this;
+    }
+
+    /// The same as `child`, but the node is at `index` afterwards, counted from 0.
+    nativane::grid insert(std::size_t index, nativane::child child,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::insert(handle(), index, child, {"grid", "insert", where});
+        return *this;
+    }
+
+    /// Destroys all its children.
+    nativane::grid clear(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_clear, {"grid", "clear", where});
+        return *this;
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::grid scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"grid", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use `destroy` if
+    /// it is not needed again.
+    void detach(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_detach, {"grid", "detach", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"grid", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit grid(nva_node handle) noexcept : nativane::child(handle) {}
 };
 
 /// Shows one child, which may be larger than the view, and lets the user scroll it.
@@ -1507,7 +1817,7 @@ public:
         return *this;
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     nativane::scroll_view grow(const property<double>& grow,
@@ -1537,6 +1847,17 @@ public:
     {
         align_self.apply(handle(), &nva_scroll_view_set_align_self, &nva_scroll_view_bind_align_self,
             {"scroll_view", "align_self", where});
+        return *this;
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::scroll_view column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_scroll_view_set_column_span, &nva_scroll_view_bind_column_span,
+            {"scroll_view", "column_span", where});
         return *this;
     }
 
@@ -1717,7 +2038,7 @@ public:
         return *this;
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     nativane::label grow(const property<double>& grow,
@@ -1747,6 +2068,17 @@ public:
     {
         align_self.apply(handle(), &nva_label_set_align_self, &nva_label_bind_align_self,
             {"label", "align_self", where});
+        return *this;
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::label column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_label_set_column_span, &nva_label_bind_column_span,
+            {"label", "column_span", where});
         return *this;
     }
 
@@ -1929,7 +2261,7 @@ public:
         return *this;
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     nativane::button grow(const property<double>& grow,
@@ -1959,6 +2291,17 @@ public:
     {
         align_self.apply(handle(), &nva_button_set_align_self, &nva_button_bind_align_self,
             {"button", "align_self", where});
+        return *this;
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::button column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_button_set_column_span, &nva_button_bind_column_span,
+            {"button", "column_span", where});
         return *this;
     }
 
@@ -2163,7 +2506,7 @@ public:
         return *this;
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     nativane::text_input grow(const property<double>& grow,
@@ -2193,6 +2536,17 @@ public:
     {
         align_self.apply(handle(), &nva_text_input_set_align_self, &nva_text_input_bind_align_self,
             {"text_input", "align_self", where});
+        return *this;
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::text_input column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_text_input_set_column_span, &nva_text_input_bind_column_span,
+            {"text_input", "column_span", where});
         return *this;
     }
 
@@ -2411,7 +2765,7 @@ public:
         return *this;
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     nativane::checkbox grow(const property<double>& grow,
@@ -2441,6 +2795,17 @@ public:
     {
         align_self.apply(handle(), &nva_checkbox_set_align_self, &nva_checkbox_bind_align_self,
             {"checkbox", "align_self", where});
+        return *this;
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::checkbox column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_checkbox_set_column_span, &nva_checkbox_bind_column_span,
+            {"checkbox", "column_span", where});
         return *this;
     }
 
@@ -2646,7 +3011,7 @@ public:
         return *this;
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     nativane::toggle grow(const property<double>& grow,
@@ -2676,6 +3041,17 @@ public:
     {
         align_self.apply(handle(), &nva_toggle_set_align_self, &nva_toggle_bind_align_self,
             {"toggle", "align_self", where});
+        return *this;
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::toggle column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_toggle_set_column_span, &nva_toggle_bind_column_span,
+            {"toggle", "column_span", where});
         return *this;
     }
 
@@ -2881,7 +3257,7 @@ public:
         return *this;
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     nativane::slider grow(const property<double>& grow,
@@ -2911,6 +3287,17 @@ public:
     {
         align_self.apply(handle(), &nva_slider_set_align_self, &nva_slider_bind_align_self,
             {"slider", "align_self", where});
+        return *this;
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::slider column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_slider_set_column_span, &nva_slider_bind_column_span,
+            {"slider", "column_span", where});
         return *this;
     }
 
@@ -3138,7 +3525,7 @@ public:
         return *this;
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     nativane::progress_bar grow(const property<double>& grow,
@@ -3168,6 +3555,17 @@ public:
     {
         align_self.apply(handle(), &nva_progress_bar_set_align_self, &nva_progress_bar_bind_align_self,
             {"progress_bar", "align_self", where});
+        return *this;
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::progress_bar column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_progress_bar_set_column_span, &nva_progress_bar_bind_column_span,
+            {"progress_bar", "column_span", where});
         return *this;
     }
 
@@ -3361,7 +3759,7 @@ public:
         return *this;
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     nativane::select grow(const property<double>& grow,
@@ -3391,6 +3789,17 @@ public:
     {
         align_self.apply(handle(), &nva_select_set_align_self, &nva_select_bind_align_self,
             {"select", "align_self", where});
+        return *this;
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::select column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_select_set_column_span, &nva_select_bind_column_span,
+            {"select", "column_span", where});
         return *this;
     }
 
@@ -3596,7 +4005,7 @@ public:
         return *this;
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     nativane::radio_group grow(const property<double>& grow,
@@ -3626,6 +4035,17 @@ public:
     {
         align_self.apply(handle(), &nva_radio_group_set_align_self, &nva_radio_group_bind_align_self,
             {"radio_group", "align_self", where});
+        return *this;
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::radio_group column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_radio_group_set_column_span, &nva_radio_group_bind_column_span,
+            {"radio_group", "column_span", where});
         return *this;
     }
 
@@ -3831,7 +4251,7 @@ public:
         return *this;
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     nativane::table grow(const property<double>& grow,
@@ -3861,6 +4281,17 @@ public:
     {
         align_self.apply(handle(), &nva_table_set_align_self, &nva_table_bind_align_self,
             {"table", "align_self", where});
+        return *this;
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::table column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_table_set_column_span, &nva_table_bind_column_span,
+            {"table", "column_span", where});
         return *this;
     }
 
@@ -4106,7 +4537,7 @@ public:
         return *this;
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     nativane::table_column grow(const property<double>& grow,
@@ -4300,7 +4731,7 @@ public:
         return *this;
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     nativane::separator grow(const property<double>& grow,
@@ -4330,6 +4761,17 @@ public:
     {
         align_self.apply(handle(), &nva_separator_set_align_self, &nva_separator_bind_align_self,
             {"separator", "align_self", where});
+        return *this;
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::separator column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_separator_set_column_span, &nva_separator_bind_column_span,
+            {"separator", "column_span", where});
         return *this;
     }
 
@@ -4765,7 +5207,7 @@ public:
         return *this;
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     nativane::native_host grow(const property<double>& grow,
@@ -4795,6 +5237,17 @@ public:
     {
         align_self.apply(handle(), &nva_native_host_set_align_self, &nva_native_host_bind_align_self,
             {"native_host", "align_self", where});
+        return *this;
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::native_host column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_native_host_set_column_span, &nva_native_host_bind_column_span,
+            {"native_host", "column_span", where});
         return *this;
     }
 
@@ -4931,6 +5384,15 @@ public:
     nativane::row row(std::source_location where = std::source_location::current()) const
     {
         return nativane::row(make(&nva_row_new, {"ui", "row", where}));
+    }
+
+    /// Makes a `grid`. Lays out its children in rows and columns, which they fill row by row. A column that has a child with `grow` takes the rest of the width.
+    ///
+    /// It is not shown until it is the child of another node. One that never is
+    /// stays, with its handlers, until it is destroyed or the application ends.
+    nativane::grid grid(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::grid(make(&nva_grid_new, {"ui", "grid", where}));
     }
 
     /// Makes a `scroll_view`. Shows one child, which may be larger than the view, and lets the user scroll it.

@@ -546,7 +546,8 @@ fn a_column_or_row_with_a_name_is_a_group() {
     let ui = Ui::new();
     let [one, two, three, four] =
         ["one", "two", "three", "four"].map(|text| ui.text(WidgetKind::Button, text));
-    let [outer, plain, inner] = [(); 3].map(|()| ui.node(WidgetKind::Column, &[]));
+    let [outer, plain] = [(); 2].map(|()| ui.node(WidgetKind::Column, &[]));
+    let inner = ui.node(WidgetKind::Grid, &[]);
     for (parent, child) in [
         (outer, one),
         (outer, plain),

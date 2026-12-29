@@ -306,7 +306,11 @@ pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
         WidgetKind::OpenDialog | WidgetKind::SaveDialog => None,
         // They are entries in the menu of the window, see `crate::menu`.
         WidgetKind::Menu | WidgetKind::MenuItem => None,
-        WidgetKind::Window | WidgetKind::Dialog | WidgetKind::Column | WidgetKind::Row => None,
+        WidgetKind::Window
+        | WidgetKind::Dialog
+        | WidgetKind::Column
+        | WidgetKind::Row
+        | WidgetKind::Grid => None,
     }
 }
 

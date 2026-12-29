@@ -63,6 +63,25 @@ func exampleRow(ui nativane.UI) nativane.Child {
 	return row
 }
 
+func exampleGrid(ui nativane.UI) nativane.Child {
+	// snippet: Grid
+	news := nativane.NewState(ui, false)
+	// Cells are filled row by row. The column of the fields has Grow and takes
+	// the rest of the width, that of the labels is as wide as the widest.
+	form := ui.Grid().Columns(2).Gap(8).Padding(16).Align(nativane.AlignCenter).Children(
+		ui.Label().Text("Name"),
+		ui.TextInput().AccessibleLabel("Name").Grow(1),
+		ui.Label().Text("City"),
+		ui.TextInput().AccessibleLabel("City").Grow(1),
+		// Takes both columns of a row of its own, and makes neither wider.
+		ui.Checkbox().Text("Send me news").BindChecked(news).OnChange(func(checked bool) {
+			news.Set(checked)
+		}).ColumnSpan(2),
+	)
+	// end: Grid
+	return form
+}
+
 func exampleScrollView(ui nativane.UI) nativane.Child {
 	// snippet: ScrollView
 	lines := ui.Column()
@@ -457,7 +476,7 @@ func TestReferenceKinds(t *testing.T) {
 		exampleMenu(ui, below, nativane.NewState(ui, true))
 		below.Child(ui.Menu().Child(exampleMenuItem(ui)))
 		window(ui,
-			exampleColumn(ui), exampleRow(ui), exampleScrollView(ui), exampleLabel(ui),
+			exampleColumn(ui), exampleRow(ui), exampleGrid(ui), exampleScrollView(ui), exampleLabel(ui),
 			exampleButton(ui), exampleTextInput(ui), exampleCheckbox(ui), exampleToggle(ui),
 			exampleSlider(ui), exampleProgressBar(ui), exampleSelect(ui), exampleRadioGroup(ui), exampleTable(ui), exampleSortedTable(ui),
 			exampleSeparator(ui),

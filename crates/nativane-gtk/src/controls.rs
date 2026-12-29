@@ -154,7 +154,7 @@ pub(crate) fn create(
             (window.upcast(), Some(content))
         }
         WidgetKind::List => (list::create(shared.clone(), node).upcast(), None),
-        WidgetKind::Column | WidgetKind::Row => {
+        WidgetKind::Column | WidgetKind::Row | WidgetKind::Grid => {
             let widget = container(false);
             (widget.clone().upcast(), Some(widget))
         }

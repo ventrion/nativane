@@ -27,7 +27,7 @@
 //! | Dialog | a modal `gtk::Window`, transient for that of its owner |
 //! | Message | such a window of our own, which looks like GTK's message dialog |
 //! | OpenDialog, SaveDialog | a `gtk::FileDialog`: the dialog of the desktop through a portal, or else GTK's own |
-//! | Column, Row | a container with Nativane's layout manager |
+//! | Column, Row, Grid | a container with Nativane's layout manager |
 //! | Label | `gtk::Label` |
 //! | Button | `gtk::Button` |
 //! | TextInput | `gtk::Entry` |

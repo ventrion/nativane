@@ -6,9 +6,9 @@ use std::rc::Rc;
 
 use nativane_core::{
     Action, ActionError, Align, Around, Backend, BackendError, BackendInfo, Capability,
-    CaptureError, Image, InputSink, Insets, LayoutMode, MeasureRequest, NodeId, Observed, Op,
-    PropertyId, Rect, Scale, ScrollAxis, Size, Value, View, WidgetKind, positions_to_show,
-    progress_shown,
+    CaptureError, EnumValue, Image, InputSink, Insets, LayoutMode, MeasureRequest, NodeId,
+    Observed, Op, PropertyId, Rect, Scale, ScrollAxis, Size, Value, View, WidgetKind, grid,
+    positions_to_show, progress_shown,
 };
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
@@ -138,6 +138,8 @@ pub(crate) struct Node {
     description: Option<Element>,
     parent: Option<NodeId>,
     pub(crate) children: Vec<NodeId>,
+    /// The element around `element`, in the content of a Grid.
+    cell: Option<HtmlElement>,
     /// Every property of the kind.
     properties: HashMap<PropertyId, Value>,
     composing: Rc<Cell<bool>>,
@@ -492,10 +494,11 @@ impl Page {
                 message = Some(parts);
                 (element.clone(), element, "nv-dialog nv-message", listeners)
             }
-            WidgetKind::Column | WidgetKind::Row => {
+            WidgetKind::Column | WidgetKind::Row | WidgetKind::Grid => {
                 let element = create_element(document, "div")?;
                 let class = match kind {
                     WidgetKind::Column => "nv-column",
+                    WidgetKind::Grid => "nv-layout",
                     _ => "nv-row",
                 };
                 (element.clone(), element, class, Vec::new())
@@ -646,6 +649,7 @@ impl Page {
             description: None,
             parent: None,
             children: Vec::new(),
+            cell: None,
             properties: properties.map(|&p| (p, p.default_value())).collect(),
             composing,
             is_unstyled: Cell::new(true),
@@ -692,15 +696,27 @@ impl Page {
             } => {
                 let element = &nodes.get(&child).ok_or_else(|| unknown(child))?.element;
                 let parent_node = nodes.get(&parent).ok_or_else(|| unknown(parent))?;
+                let mut cell = None;
                 if let Some(list) = &parent_node.list {
                     list.insert(child, element)?;
                 } else {
+                    let element = if parent_node.kind == WidgetKind::Grid {
+                        let around = around(&self.document, element)?;
+                        around.set_class_name("nv-box");
+                        cell.insert(around)
+                    } else {
+                        element
+                    };
                     let next = parent_node.children.get(index);
                     let next = next.and_then(|next| nodes.get(next));
+                    let next = next.map(|next| next.cell.as_ref().unwrap_or(&next.element));
                     parent_node
                         .content
-                        .insert_before(element, next.map(|next| next.element.as_ref()))
+                        .insert_before(element, next.map(|next| next.as_ref()))
                         .map_err(failed)?;
+                }
+                if let Some(child) = nodes.get_mut(&child) {
+                    child.cell = cell;
                 }
                 if let Some(parent_node) = nodes.get_mut(&parent) {
                     let index = index.min(parent_node.children.len());
@@ -811,6 +827,16 @@ impl Page {
         };
         if let Some(parent) = nodes.get_mut(&parent) {
             parent.children.retain(|&sibling| sibling != child);
+            if parent.kind == WidgetKind::Grid {
+                parent.is_unstyled.set(true);
+            }
+        }
+        // The element leaves its cell of a Grid, which goes.
+        if let Some(cell) = nodes.get_mut(&child).and_then(|node| node.cell.take()) {
+            cell.remove();
+            if let Some(node) = nodes.get(&child) {
+                node.element.remove();
+            }
         }
         // A row of a List may come back in this batch, and is not to leave the document for
         // that. The List takes it out when it hears of its rows, after this.
@@ -859,6 +885,7 @@ impl Page {
         if let Some(node) = nodes.get(&child) {
             node.is_unstyled.set(true);
         }
+        cells_changed(nodes, child);
         refresh_enabled(nodes, child);
     }
 
@@ -883,6 +910,7 @@ impl Page {
             }
             PropertyId::Visible => {
                 node.element.set_hidden(!node.is_on(property));
+                cells_changed(nodes, id);
                 if let Some(table) = &node.table {
                     table.end_drag();
                 }
@@ -973,13 +1001,17 @@ impl Page {
             | PropertyId::MinHeight
             | PropertyId::MaxWidth
             | PropertyId::MaxHeight
-            | PropertyId::Grow
             | PropertyId::Shrink
-            | PropertyId::AlignSelf
             | PropertyId::Gap
             | PropertyId::Padding
             | PropertyId::Justify
+            | PropertyId::Columns
             | PropertyId::Wrap => node.is_unstyled.set(true),
+            // They also say something about the cell of a child of a Grid.
+            PropertyId::Grow | PropertyId::AlignSelf | PropertyId::ColumnSpan => {
+                node.is_unstyled.set(true);
+                cells_changed(nodes, id);
+            }
             PropertyId::Multiple => {
                 if let Some(table) = &node.table {
                     let is_multiple = node.properties.get(&property) == Some(&Value::Bool(true));
@@ -994,11 +1026,14 @@ impl Page {
             PropertyId::Extensions | PropertyId::Folder | PropertyId::FileName => {}
             PropertyId::Align => {
                 node.is_unstyled.set(true);
-                // It says whether a ScrollView or a List fills it.
+                // It says whether a ScrollView or a List fills it, and where a child
+                // of a Grid lies in its cell.
                 let children = node.children.iter().filter_map(|child| nodes.get(child));
-                for view in children {
-                    if matches!(view.kind, WidgetKind::ScrollView | WidgetKind::List) {
-                        view.is_unstyled.set(true);
+                for child in children {
+                    if matches!(child.kind, WidgetKind::ScrollView | WidgetKind::List)
+                        || node.kind == WidgetKind::Grid
+                    {
+                        child.is_unstyled.set(true);
                     }
                 }
             }
@@ -1562,6 +1597,51 @@ fn insets(node: &Node) -> Insets {
     insets.unwrap_or_default()
 }
 
+/// Has the Grid that a node is in, if it is in one, place its children anew.
+fn cells_changed(nodes: &HashMap<NodeId, Node>, child: NodeId) {
+    let parent = nodes.get(&child).and_then(|node| node.parent);
+    if let Some(parent) = parent.and_then(|parent| nodes.get(&parent))
+        && parent.kind == WidgetKind::Grid
+    {
+        parent.is_unstyled.set(true);
+    }
+}
+
+/// The `align` of a Grid.
+fn align_of(grid: &Node) -> Align {
+    match grid.properties.get(&PropertyId::Align) {
+        Some(Value::Enum(EnumValue::Align(align))) => *align,
+        _ => Align::Start,
+    }
+}
+
+/// Writes the columns of a Grid and the style of each cell. Returns what the columns
+/// add to its own style.
+fn place_cells(nodes: &HashMap<NodeId, Node>, node: &Node) -> String {
+    let children: Vec<_> = node
+        .children
+        .iter()
+        .filter_map(|child| nodes.get(child))
+        .collect();
+    let grid = grid::place(
+        node.number(PropertyId::Columns),
+        children.iter().map(|child| grid::Child {
+            is_visible: child.is_on(PropertyId::Visible),
+            grow: child.number(PropertyId::Grow),
+            column_span: child.number(PropertyId::ColumnSpan),
+        }),
+    );
+    for (child, cell) in children.iter().zip(grid.cells) {
+        if let Some(around) = &child.cell {
+            let in_height = style::in_height(child.kind, &child.properties, align_of(node));
+            around
+                .style()
+                .set_css_text(&style::cell_style(cell, in_height));
+        }
+    }
+    style::columns_style(&grid.columns)
+}
+
 fn restyle(nodes: &HashMap<NodeId, Node>, node: &Node) {
     if node.kind == WidgetKind::Message {
         return;
@@ -1593,6 +1673,9 @@ fn restyle(nodes: &HashMap<NodeId, Node>, node: &Node) {
         }
         Some(parent) if parent.kind == WidgetKind::List => Place::List,
         Some(parent) if parent.kind == WidgetKind::Row => Place::Row { stretches },
+        Some(parent) if parent.kind == WidgetKind::Grid => Place::Cell {
+            align: align_of(parent),
+        },
         _ => Place::Column { stretches },
     };
     // Its Table says how wide it is.
@@ -1603,7 +1686,10 @@ fn restyle(nodes: &HashMap<NodeId, Node>, node: &Node) {
         let class = style::view_class(node.kind, &node.properties, place);
         node.element.set_class_name(class);
     }
-    let css = style::inline_style(node.kind, &node.properties, place);
+    let mut css = style::inline_style(node.kind, &node.properties, place);
+    if node.kind == WidgetKind::Grid {
+        css.push_str(&place_cells(nodes, node));
+    }
     // Set through the object model, which a content security policy allows.
     node.element.style().set_css_text(&css);
 }
@@ -1773,6 +1859,7 @@ fn set_name(node: &Node) -> Result<(), BackendError> {
         WidgetKind::Label
             | WidgetKind::Column
             | WidgetKind::Row
+            | WidgetKind::Grid
             | WidgetKind::ScrollView
             | WidgetKind::NativeHost
     ) {

@@ -73,6 +73,31 @@ nativane::row row(nativane::ui ui)
     return row;
 }
 
+nativane::grid grid(nativane::ui ui)
+{
+    // snippet: Grid
+    auto news = ui.state(false);
+    // Cells are filled row by row. The column of the fields has `grow` and takes
+    // the rest of the width, that of the labels is as wide as the widest.
+    auto form = ui.grid()
+                    .columns(2)
+                    .gap(8)
+                    .padding(16)
+                    .align(nativane::align::center)
+                    .child(ui.label().text("Name"))
+                    .child(ui.text_input().accessible_label("Name").grow(1))
+                    .child(ui.label().text("City"))
+                    .child(ui.text_input().accessible_label("City").grow(1))
+                    // Takes both columns of a row of its own, and makes neither wider.
+                    .child(ui.checkbox()
+                               .text("Send me news")
+                               .checked(news)
+                               .on_change([news](bool is_checked) { news.set(is_checked); })
+                               .column_span(2));
+    // end: Grid
+    return form;
+}
+
 nativane::column scroll_view(nativane::ui ui)
 {
     // snippet: ScrollView
@@ -500,7 +525,7 @@ void every_kind_of_node_runs()
     const int status = app.run([](nativane::ui ui) {
         settings_window(ui);
         auto window = ui.window();
-        window.child(ui.column().children({dialog(ui, window), column(ui), row(ui), scroll_view(ui), label(ui),
+        window.child(ui.column().children({dialog(ui, window), column(ui), row(ui), grid(ui), scroll_view(ui), label(ui),
             button(ui), text_input(ui), checkbox(ui), toggle(ui), slider(ui), progress_bar(ui),
             select(ui), radio_group(ui), table(ui), sorted_table(ui), separator(ui), states(ui), children(ui)}));
         message(ui, window);

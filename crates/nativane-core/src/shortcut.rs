@@ -239,6 +239,7 @@ impl WidgetKind {
             | WidgetKind::SaveDialog
             | WidgetKind::Column
             | WidgetKind::Row
+            | WidgetKind::Grid
             | WidgetKind::Label
             | WidgetKind::Button
             | WidgetKind::Checkbox

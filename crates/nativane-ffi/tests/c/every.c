@@ -690,7 +690,8 @@ static void compute_value(void *user_data, nva_value out)
         CHECK(USE(nva_value_set_bool)(out, doubled) == NVA_OK);
         break;
     case F64:
-        CHECK(USE(nva_value_set_f64)(out, doubled + 0.5) == NVA_OK);
+        /* Also the properties whose smallest number is 1 take it. */
+        CHECK(USE(nva_value_set_f64)(out, doubled + 1.5) == NVA_OK);
         break;
     case STRING:
         snprintf(text, sizeof text, is_shortcut(bound->property) ? "F%d and " : "%d and more",
@@ -727,7 +728,7 @@ static void check_bound(const struct bound *bound, int doubled)
         snprintf(expected, sizeof expected, "Bool(%s)", doubled ? "true" : "false");
         break;
     case F64:
-        snprintf(expected, sizeof expected, "F64(%.1f)", doubled + 0.5);
+        snprintf(expected, sizeof expected, "F64(%.1f)", doubled + 1.5);
         break;
     case STRING:
         if (is_shortcut(bound->property))
