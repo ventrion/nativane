@@ -274,6 +274,7 @@ files.update("src/main.rs", |file| file.size = 12);
 | `remove(key)` | Takes it out, and returns whether there was one. |
 | `sort_by(\|a, b\| ...)` | Sorts them. Records that come later are not sorted in. |
 | `set(records)` | Replaces all. |
+| `all()` | A copy of all of them, a `Vec<T>` in their order, as to save them. |
 | `map(\|records\| ...)` | A signal of all of them, a slice, for example for their number. |
 
 Two records with the same key, or an empty key, are an error, which changes nothing, and so is an `update` of a record that was replaced while its function ran. `get`, `update` and `remove` of a key that is gone do nothing. `insert` and `remove` move every record after theirs, so take many out with one `set` of those that stay.

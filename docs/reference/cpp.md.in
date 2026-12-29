@@ -87,7 +87,8 @@ The function of `records(files, ...)` returns the texts of one record, one for e
 | `remove(key)` | Takes it out, and returns whether there was one. |
 | `sort_by(by)` | Sorts them by a member, `&file::name`, by what a function of one record returns, or with a function of two that says whether the first comes before the second. Records that come later are not sorted in. |
 | `set(records)` | Replaces all, by those of any range. |
-| `map([](const std::vector<T>& records) { ... })` | A signal of all of them, for example for their number. To read them all, as to save them, make one where the interface is built, `auto all = files.map([](const std::vector<file>& all) { return all; });`, and `get` it in the handler: they are in their order. |
+| `all()` | A copy of all of them, a `std::vector<T>` in their order, as to save them. |
+| `map([](const std::vector<T>& records) { ... })` | A signal of all of them, for example for their number. |
 
 `records<T>` is a small handle like a state, to be captured by value. The records live as long as a copy, a signal or a table needs them, so a table goes on to show them without one. A type that can only be moved works too, without `get` and `update`, which copy.
 

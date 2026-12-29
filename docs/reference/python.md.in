@@ -77,7 +77,8 @@ The function of `records(files, ...)` returns the texts of one record, in a list
 | `remove(key)` | Takes it out, and returns whether there was one. |
 | `sort(key=function, reverse=False)` | Sorts them by what the function returns for each. Records that come later are not sorted in. |
 | `set(records)` | Replaces all. |
-| `map(function)` | A signal of all of them, in a sequence that is read only, for example for their number. `files.map(list).get()` is a list of them in their order, as to save them. |
+| `all()` | A new list of all of them, in their order, as to save them. |
+| `map(function)` | A signal of all of them, in a sequence that is read only, for example for their number. |
 
 A record is the object itself, not a copy: one that is changed in place has to go through `put` or `update`, or no Table learns of it. A frozen dataclass and `dataclasses.replace` avoid that.
 

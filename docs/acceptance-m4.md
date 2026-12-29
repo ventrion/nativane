@@ -157,11 +157,11 @@ The judge's last check, "no error has been printed", is weaker than its name: it
 
 These would need a change of the API or of what it says at run time, and are not made here:
 
-- A call that reads all records of a Table or a List, in their order. All 20 applications needed one.
+- A call that reads all records of a Table or a List, in their order. All 20 applications needed one. The call exists since: `all`, in Go `All`.
 - Records that stay sorted: now a record that is added or changed stays where it is.
 - A handle of C++ without a node, or a message of the compiler that names the problem, and one for a key of records that is not a text.
 - A derived signal that reads a state which is not one of its inputs keeps an old value without a word. An error when it is read so would have named both mistakes S1.
-- `set-value` on a Table with a key that no record has is refused with "The platform failed", though the key is what was wrong.
+- `set-value` on a Table with a key that no record has is refused with "The platform failed", though the key is what was wrong. The advice under such a refusal no longer says since that the platform failed.
 
 ## Windows and macOS
 
