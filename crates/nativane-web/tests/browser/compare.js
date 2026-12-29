@@ -252,6 +252,14 @@ function element(tree, parent, isInside = false) {
     const content = control.appendChild(document.createElement('div'));
     content.style.cssText = `width:${px(width)};height:${px(height)}`;
   }
+  if (kind === 'Image' && properties.data) {
+    // As section 5 says: as wide as the picture by nature, and as high as that
+    // makes it at the width that it gets.
+    const [width, height] = properties.data;
+    const [across, down] = [0, 1].map(() => node.appendChild(document.createElement('div')));
+    across.style.cssText = `width:${px(width)}`;
+    down.style.cssText = `width:100%;aspect-ratio:${width}/${height}`;
+  }
   if (kind === 'Grid') {
     const { template, cells } = place(properties, children);
     node.style.gridTemplateColumns = template;
@@ -436,7 +444,7 @@ const ALIGNS = ['start', 'center', 'end', 'stretch'];
 const JUSTIFIES = ['start', 'center', 'end', 'space_between'];
 const LEAVES = [
   'Label', 'Label', 'Label', 'Button', 'TextInput', 'Checkbox', 'Toggle', 'Slider', 'ProgressBar',
-  'Select', 'RadioGroup', 'Separator', 'NativeHost',
+  'Select', 'RadioGroup', 'Separator', 'NativeHost', 'Image',
 ];
 
 // Words and spaces, which is all the headless backend breaks at.
@@ -527,6 +535,8 @@ function node(r, depth, budget) {
       properties.text = r.chance(0.2) ? '' : text(r, false);
     }
     if (kind === 'Select' || kind === 'RadioGroup') properties.options = options(r);
+    // The size of the picture. Without one an Image is nothing.
+    if (kind === 'Image' && r.chance(0.9)) properties.data = [r.between(1, 150), r.between(1, 150)];
     if (kind === 'Button' || kind === 'TextInput' || kind === 'Select') decorate(r, properties);
     return [kind, properties];
   }
@@ -635,8 +645,8 @@ function* simpler([kind, properties, ...children]) {
     } else if (kind === 'Grid') {
       yield ['Column', omit(properties, 'columns'), ...children];
     } else if (kind !== 'Column' && kind !== 'Row') {
-      if (kind !== 'Label') yield ['Label', omit(properties, 'text')];
-      yield ['Column', omit(properties, 'text', 'wrap')];
+      if (kind !== 'Label') yield ['Label', omit(properties, 'text', 'data')];
+      yield ['Column', omit(properties, 'text', 'wrap', 'data')];
     }
   }
   if (kind !== 'Root') {

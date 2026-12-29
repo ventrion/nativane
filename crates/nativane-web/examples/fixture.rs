@@ -467,6 +467,7 @@ fn convert(property: PropertyId, value: &JsValue) -> Option<Value> {
             Some(pixels) => Value::Length(Length::px(pixels).ok()?),
             None => Value::Length(Length::AUTO),
         },
+        ValueType::Bytes => Value::Bytes(js_sys::Uint8Array::new(value).to_vec().into()),
         ValueType::Strings => {
             let texts = js_sys::Array::from(value);
             let texts = texts.iter().map(|text| text.as_string());
@@ -487,6 +488,9 @@ fn convert(property: PropertyId, value: &JsValue) -> Option<Value> {
             (PropertyId::AlignSelf, "center") => EnumValue::AlignSelf(AlignSelf::Center),
             (PropertyId::AlignSelf, "end") => EnumValue::AlignSelf(AlignSelf::End),
             (PropertyId::AlignSelf, "stretch") => EnumValue::AlignSelf(AlignSelf::Stretch),
+            (PropertyId::Fit, "contain") => EnumValue::ImageFit(ImageFit::Contain),
+            (PropertyId::Fit, "cover") => EnumValue::ImageFit(ImageFit::Cover),
+            (PropertyId::Fit, "fill") => EnumValue::ImageFit(ImageFit::Fill),
             (PropertyId::Axis, "vertical") => EnumValue::ScrollAxis(ScrollAxis::Vertical),
             (PropertyId::Axis, "horizontal") => EnumValue::ScrollAxis(ScrollAxis::Horizontal),
             (PropertyId::Justify, "start") => EnumValue::Justify(Justify::Start),
