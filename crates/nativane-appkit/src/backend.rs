@@ -16,9 +16,9 @@ use std::sync::Arc;
 
 use nativane_core::{
     Action, ActionError, Answer, Application, Backend, BackendError, BackendInfo, Capability,
-    CaptureError, EnumValue, Image, InputEvent, InputSink, Insets, LayoutMode, MeasureRequest,
-    NodeId, Observed, Op, PropertyId, Rect, ScrollAxis, Size, Strings, TurnError, Value,
-    WidgetKind,
+    CaptureError, CopyRequest, EnumValue, Image, InputEvent, InputSink, Insets, LayoutMode,
+    MeasureRequest, NodeId, Observed, Op, PasteRequest, PropertyId, Rect, ScrollAxis, Size,
+    Strings, TurnError, Value, WidgetKind,
 };
 use objc2::MainThreadMarker;
 use objc2::rc::{Retained, autoreleasepool};
@@ -39,10 +39,11 @@ use crate::list::{Item, List, is_row};
 use crate::menu::Entry;
 use crate::menu_bar;
 use crate::message::Question;
+use crate::presence;
 use crate::radio::focus_radio;
 use crate::scale::Scale;
 use crate::scroll::Kept;
-use crate::sys::{self, Group, Listener, Observer, RowView, TURNS};
+use crate::sys::{self, Clipboard, Group, Listener, Observer, RowView, TURNS};
 use crate::table::{Column, Table, inside};
 use crate::text;
 use crate::window::Window;
@@ -227,6 +228,7 @@ type ErrorHandler = Rc<dyn Fn(&TurnError)>;
 /// The backend to give to [`Application::new`], on the main thread.
 pub struct AppKitBackend {
     shared: Rc<Shared>,
+    clipboard: Clipboard,
     /// Run the turns.
     _observers: [Observer; 2],
 }
@@ -357,6 +359,7 @@ impl AppKitBackend {
         ];
         Ok(AppKitBackend {
             shared,
+            clipboard: Clipboard::default(),
             _observers: observers,
         })
     }
@@ -1984,6 +1987,14 @@ impl Backend for AppKitBackend {
         let result = autoreleasepool(|_| self.shared.act(node, action));
         self.shared.is_acting.set(false);
         result
+    }
+
+    fn copy_text(&mut self, request: CopyRequest) {
+        self.clipboard.copy(request, presence::clipboard());
+    }
+
+    fn paste_text(&mut self, request: PasteRequest) {
+        self.clipboard.paste(request, presence::clipboard());
     }
 
     fn capture(&mut self, node: NodeId) -> Result<Image, CaptureError> {

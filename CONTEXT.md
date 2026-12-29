@@ -202,6 +202,10 @@ _Avoid_: Builder, widget object
 A node whose content is a platform widget supplied by the application.
 _Avoid_: Embed, foreign view
 
+**Clipboard**:
+Where the platform keeps what was copied, for all programs. On macOS it is called the pasteboard.
+_Avoid_: Pasteboard, selection
+
 **Capability**:
 A named feature a backend may or may not have, queried at run time.
 _Avoid_: Feature flag

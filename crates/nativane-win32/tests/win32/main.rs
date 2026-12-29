@@ -8,6 +8,7 @@ mod common;
 use common::{support, user};
 
 mod checkbox;
+mod clipboard;
 mod context_menu;
 mod dialog;
 mod files;

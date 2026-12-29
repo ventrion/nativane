@@ -9,6 +9,7 @@ mod application;
 mod arena;
 mod backend;
 mod bind;
+mod clipboard;
 mod diff;
 mod error;
 mod event;
@@ -31,6 +32,7 @@ pub use backend::{
     Action, ActionError, Answer, Backend, BackendError, BackendInfo, CaptureError, Image,
     LayoutMode, MeasureRequest, Observed, Op,
 };
+pub use clipboard::{CopyRequest, PasteRequest};
 pub use error::{ApplicationGone, InputError, TurnError, UsageError};
 pub use event::{Event, Files, InputEvent, InputSink};
 pub use generated::*;

@@ -85,20 +85,26 @@ pub fn use_bars_that_take_no_room() {
 
 static QUESTIONS: AtomicUsize = AtomicUsize::new(0);
 
+/// The name of that, as each thread has to find the same. `None` where macOS has no
+/// clipboard for the process, as for one that was started over the network.
+pub fn clipboard_of_the_tests() -> Option<&'static str> {
+    static NAME: OnceLock<Option<String>> = OnceLock::new();
+    let name = NAME.get_or_init(|| {
+        // SAFETY: gives a new one, or nothing where the process has no way to the server.
+        let board: Option<Retained<NSPasteboard>> =
+            unsafe { msg_send![NSPasteboard::class(), pasteboardWithUniqueName] };
+        board.map(|board| board.name().to_string())
+    });
+    name.as_deref()
+}
+
 /// Has this process alone find a clipboard of its own instead of that of the user.
 pub fn use_a_clipboard_of_its_own() {
-    thread_local! {
-        // SAFETY: gives a new one, or nothing where the process has no way to the server.
-        static BOARD: Option<Retained<NSPasteboard>> =
-            unsafe { msg_send![NSPasteboard::class(), pasteboardWithUniqueName] };
-    }
     extern "C-unwind" fn general(_: *const AnyClass, _: Sel) -> *mut NSPasteboard {
         QUESTIONS.fetch_add(1, Ordering::Relaxed);
-        Option::map_or(
-            BOARD.with(Clone::clone),
-            std::ptr::null_mut(),
-            Retained::autorelease_return,
-        )
+        let name = clipboard_of_the_tests();
+        let board = name.map(|name| NSPasteboard::pasteboardWithName(&NSString::from_str(name)));
+        board.map_or(std::ptr::null_mut(), Retained::autorelease_return)
     }
     let class = NSPasteboard::class().metaclass();
     // SAFETY: the method has this signature, and this is for the process alone.

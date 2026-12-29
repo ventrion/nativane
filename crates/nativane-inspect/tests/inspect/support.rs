@@ -10,8 +10,8 @@ use std::sync::mpsc::{Receiver, channel};
 
 use nativane_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, Capability, CaptureError,
-    Image, Insets, MeasureRequest, NodeId, Observed, Op, PropertyId, Size, TurnError, Value,
-    WidgetKind,
+    CopyRequest, Image, Insets, MeasureRequest, NodeId, Observed, Op, PasteRequest, PropertyId,
+    Size, TurnError, Value, WidgetKind,
 };
 use nativane_headless::{Headless, HeadlessBackend};
 use nativane_inspect::protocol::{Error, MethodResult, Outcome, Request, Response};
@@ -77,6 +77,14 @@ impl Backend for Tampered {
             return Err(ActionError::Unsupported);
         }
         self.0.perform(node, action)
+    }
+
+    fn copy_text(&mut self, request: CopyRequest) {
+        self.0.copy_text(request);
+    }
+
+    fn paste_text(&mut self, request: PasteRequest) {
+        self.0.paste_text(request);
     }
 
     fn capture(&mut self, _: NodeId) -> Result<Image, CaptureError> {

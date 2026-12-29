@@ -34,9 +34,11 @@ nativane-headless = { path = "../nativane-headless" }
 [dependencies.web-sys]
 version = "0.3.108"
 features = [
+    "Clipboard",
     "CssStyleDeclaration",
     "CssStyleSheet",
     "Document",
+    "DomException",
     "DomRect",
     "DomRectList",
     "Element",
@@ -58,6 +60,7 @@ features = [
     "KeyboardEvent",
     "KeyboardEventInit",
     "MouseEvent",
+    "Navigator",
     "Node",
     "PointerEvent",
     "ResizeObserver",

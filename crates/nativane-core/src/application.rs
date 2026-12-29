@@ -6,6 +6,7 @@ use std::ops::ControlFlow;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use crate::clipboard::Clipboard;
 use crate::event::Handler;
 use crate::layout::LayoutState;
 use crate::post::{Callback, Shared};
@@ -69,6 +70,8 @@ pub(crate) struct Inner {
     pub scroll: RefCell<Vec<NodeId>>,
     /// The records that Tables are scrolled to before that, by their keys.
     pub scroll_rows: RefCell<Vec<(NodeId, String)>>,
+    /// From [`Application::copy_text`] and [`Application::paste_text`].
+    pub clipboard: Clipboard,
     /// Whether the places of the rows of a List have to be looked up again.
     pub has_outdated_list: Cell<bool>,
     /// The Lists that the next turn builds more rows for, as this one has no time.
@@ -138,6 +141,7 @@ impl Application {
             focus: Cell::new(None),
             scroll: RefCell::default(),
             scroll_rows: RefCell::default(),
+            clipboard: Clipboard::default(),
             has_outdated_list: Cell::new(false),
             lists_behind: RefCell::default(),
             nodes_built: Cell::new(0),

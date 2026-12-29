@@ -60,6 +60,11 @@
 //! file is replaced. Where a portal shows it, it is a window of another process, and the
 //! backend keeps the pointer and the keys from the window behind it.
 //!
+//! A text that the application copies is given to other programs by this process, as
+//! everything on the clipboards of X11 and Wayland is. After its end it is there only if a
+//! clipboard manager has taken it, as those of the large desktops do. Who asks for a text
+//! waits at most 30 seconds for a program that does not answer.
+//!
 //! Menus are as GTK has them: a line only between two entries, and one more
 //! after a click on an entry with a box, which an item gets when the application
 //! has first set `checked`. The items of roles have the texts and the keys of the
@@ -87,6 +92,7 @@
 
 mod backend;
 mod click;
+mod clipboard;
 mod container;
 mod context_menu;
 mod controls;

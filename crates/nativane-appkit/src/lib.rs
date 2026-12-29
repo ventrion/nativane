@@ -97,7 +97,14 @@ in it stays there, also `about`, `settings` and `quit`. The view in a NativeHost
 click first, and the menu opens if it hands that on, as every `NSView` does by itself.
 
 With the environment variable `NATIVANE_BACKGROUND=1` the windows open behind those
-of other applications and never take the keyboard from them, for tests and tools.
+of other applications and never take the keyboard from them, for tests and tools. What the
+application copies and pastes then goes to a clipboard of this process alone, and that of
+the user is neither changed nor read.
+
+The clipboard is used on a thread of its own, as macOS may ask the user before a program
+reads what another one has put there, and the call waits for the answer. Refused, the
+application gets an empty text. macOS keeps a text that was copied after the application has
+ended, which waits for that thread for two seconds at most.
 
 A root that is no Window (`add_root`) is not shown: embedding it in a foreign
 window has no API yet.

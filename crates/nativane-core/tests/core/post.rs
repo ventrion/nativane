@@ -1,5 +1,6 @@
 //! Posted work, when there is more of it than a turn has time for, and `quit`.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
@@ -747,4 +748,17 @@ fn a_posted_callback_that_quits_comes_after_the_others() {
     flood.post("last", Application::quit);
     let turns: Vec<_> = (0..3).flat_map(|_| flood.turn()).collect();
     assert_eq!(turns, ["first", "second", "last", "closed"]);
+}
+
+#[test]
+fn a_question_for_the_clipboard_that_a_backend_forgets_has_an_empty_answer() {
+    let harness = Harness::new();
+    harness.window();
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let taken = Rc::clone(&log);
+    let paste = move |text| taken.borrow_mut().push(text);
+    harness.app.paste_text(paste).unwrap();
+    harness.turn();
+    harness.turn();
+    assert_eq!(*log.borrow(), [""]);
 }

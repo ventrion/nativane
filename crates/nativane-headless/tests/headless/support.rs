@@ -6,9 +6,9 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use nativane_core::{
-    Action, ActionError, Application, Backend, BackendError, BackendInfo, CaptureError, Image,
-    InputSink, Insets, MeasureRequest, NodeId, Observed, Op, PropertyId, Rect, Size, Value,
-    WidgetKind,
+    Action, ActionError, Application, Backend, BackendError, BackendInfo, CaptureError,
+    CopyRequest, Image, InputSink, Insets, MeasureRequest, NodeId, Observed, Op, PasteRequest,
+    PropertyId, Rect, Size, Value, WidgetKind,
 };
 use nativane_headless::{Headless, HeadlessBackend};
 
@@ -139,6 +139,14 @@ impl Backend for Tapped {
 
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError> {
         self.backend.perform(node, action)
+    }
+
+    fn copy_text(&mut self, request: CopyRequest) {
+        self.backend.copy_text(request);
+    }
+
+    fn paste_text(&mut self, request: PasteRequest) {
+        self.backend.paste_text(request);
     }
 
     fn capture(&mut self, node: NodeId) -> Result<Image, CaptureError> {

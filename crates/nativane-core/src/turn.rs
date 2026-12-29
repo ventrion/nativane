@@ -51,6 +51,8 @@ pub(crate) enum Work {
     },
     /// `close` was called for the window. Those over it close with it.
     Closed(NodeId),
+    /// Something that the platform has refused, for the error of the turn.
+    Failed(TurnError),
 }
 
 impl Inner {
@@ -58,6 +60,7 @@ impl Inner {
     fn has_work(&self) -> bool {
         self.has_to_quit()
             || !self.queue.borrow().is_empty()
+            || self.clipboard.has_waiting()
             || self.signals.borrow().is_pending()
             || self.tree.borrow().has_unsent()
             || self.has_stale_layout()
@@ -72,7 +75,9 @@ impl Inner {
 
     /// Whether something waits that nobody would request a turn for again.
     fn has_waiting(&self) -> bool {
-        !self.queue.borrow().is_empty() || self.shared.has_after_turn()
+        !self.queue.borrow().is_empty()
+            || self.clipboard.has_waiting()
+            || self.shared.has_after_turn()
     }
 
     /// Whether posted callbacks wait that still are to run.
@@ -207,9 +212,16 @@ impl Application {
             self.run_rounds()
         };
         inner.repeat_refused_turn();
+        if self.is_finished() {
+            self.drop_pastes();
+        }
         let failed = matches!(
             result,
-            Err(TurnError::Input(_) | TurnError::Apply(_) | TurnError::InvalidSize { .. })
+            Err(TurnError::Input(_)
+                | TurnError::Apply(_)
+                | TurnError::InvalidSize { .. }
+                | TurnError::NotCopied(_)
+                | TurnError::NotPasted(_))
         );
         if failed && (inner.has_work() || inner.has_last_steps()) {
             inner.shared.request_turn();
@@ -292,6 +304,7 @@ impl Application {
             }
             self.find_rows();
             self.settle_signals();
+            self.use_clipboard();
             if inner.has_quit.get() {
                 // Opened by the handlers, or by an effect just now.
                 self.destroy_roots();
@@ -353,6 +366,7 @@ impl Application {
                 windows.push(window);
                 self.close_in_order(windows);
             }
+            Work::Failed(error) => return Err(error),
         }
         Ok(())
     }

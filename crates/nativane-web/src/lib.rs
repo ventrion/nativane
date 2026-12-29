@@ -94,6 +94,14 @@
 //! A turn that a turn itself requests, by posting a callback for example, runs
 //! in a task of its own, so that the page stays responsive.
 //!
+//! # The clipboard
+//!
+//! It is that of `navigator.clipboard`. The browser has one only for a page from `https`
+//! or `localhost`, gives it only for a moment after the user has done something in the
+//! page, and may ask before a text is read, or show a button "Paste" for it. A page in an
+//! `<iframe>` needs the permission in its attribute `allow`. A refusal goes to the console
+//! with what the browser says, and an application that has asked for a text gets an empty one.
+//!
 //! # What is missing
 //!
 //! The capabilities `multiple_windows` and `screenshot`: there is one Window,
@@ -102,6 +110,7 @@
 //! shown.
 
 mod backend;
+mod clipboard;
 mod dialog;
 mod host;
 mod input;

@@ -245,6 +245,19 @@ An OpenDialog lets the user choose files or folders that there are, and a SaveDi
 
 **Without the capability `file_dialogs`,** as on the web, where a page never learns a path, `open` is no error: `cancel` runs in the same or the next turn, and nothing was shown.
 
+### The clipboard
+
+An application copies a text with `ui.copy_text(text)`, for a button "Copy link", and reads the one that is there with `ui.paste_text(handler)` ([ADR 0031](adr/0031-clipboard-for-texts.md)). Text controls copy and paste by themselves, and the items of a Menu with an editing role do it for them; none of that goes through these two.
+
+- **When.** Both may be called wherever a state may be set: while the interface is built, in a handler and in posted work. The platform gets the call in the current or next turn. What only computes is refused, as with a state (section 4).
+- **`paste_text` answers once and later:** the handler runs exactly once, in a later turn, and never inside the call, also on a platform that answers at once. It has 8 ms with the posted work (section 3). An answer may take as long as the user needs to say whether the application may read. If the application ends before it, the handler is dropped without having run.
+- **An empty text** is the answer if there is no text on the clipboard, if it has something else, if the user or the platform refuses, or if another program keeps the clipboard or does not give its text. If the platform says that it has failed and why, the turn has an error as well, so the handler for errors hears of it. So it does if a text could not be copied, as nothing else tells that. No error, message or log has anything of what is on the clipboard.
+- **Order.** A `paste_text` gets what a `copy_text` before it has put there. A `copy_text` that follows it may be carried out before the answer or have to wait for it, as the platform is, so that may be the text from before or after it.
+- **What a text is.** Line breaks are `\n` for the application, whatever another program has put there; what it copies may have others, which become `\n`. Other programs find those of the platform, CR LF on Windows. A NUL is left out both ways, and on Windows a text ends there, as for every program. Half a pair of UTF-16, which is no character, is U+FFFD. An empty text takes the place of what was there. There is no limit of the size but memory, except on X11: GDK hands other programs no text of more than about 16 MB.
+- **On the web** a page has a clipboard only if it comes from `https` or `localhost`, and only for a moment after a click or a key. The browser may ask, or show a button "Paste". Otherwise it refuses, with an error that names the reason.
+- **After the end** a text stays on Windows, on macOS and on the web, also if it was copied right before that. On Linux the program that has copied it gives it to others, so it is gone, unless the desktop has a clipboard manager, which most have.
+- **The inspection** neither shows nor sets the clipboard, as it may hold a password that has nothing to do with the application. An agent sees what the application makes of a text that it pastes.
+
 ## 3. Core and backend
 
 The core owns the tree and every property value. A backend is a mirror: it never decides state, and nothing reads state back from a platform control except through an input event. `observe` and `capture` look at the control for inspection and platform layout only.
@@ -262,6 +275,8 @@ pub trait Backend {
     fn request_drawing(&mut self, root: NodeId);   // calls InputSink::drawn when it does
     fn content_type(&self, node: NodeId) -> Option<String>; // of a NativeHost, section 6
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError>;
+    fn copy_text(&mut self, request: CopyRequest); // its text; `fail` says why the platform refuses
+    fn paste_text(&mut self, request: PasteRequest); // `answer` or `fail`, on any thread and at any time
     fn capture(&mut self, node: NodeId) -> Result<Image, CaptureError>;
 }
 
@@ -318,6 +333,7 @@ It must:
 - compare the text of a text control before it applies one (rule 5);
 - know whether the platform shows a root as the backend has left it. A platform may lay out and draw with its next picture, so after `apply`. `is_current(root)` is false from the change until then, and true for a root of which nothing is shown. After `request_drawing(root)` the backend has the platform draw the root, also if it sees no reason to, and calls `InputSink::drawn()` once the root is current. What it cannot know, such as a change that the widget in a NativeHost makes by itself, it settles by one more picture. It does not wait for the picture, and does not ask the platform again and again. A platform may settle the size of a window with this picture and report it, as the headless one does with the minimum height of a window that was widened. On a platform that lays out when it is asked for a frame, such as a browser, a root is always current;
 - with `file_dialogs`, show the platform's dialog for an OpenDialog or a SaveDialog that is open and shown, with the properties of that moment; push `Files` once when the user has ended it, with the paths, or the names of what has no path; and close it without a push when it is hidden or destroyed. The core answers for `observe`, `is_current` and `perform`, so no action of the inspection reaches the backend. A platform whose call returns only when its dialog is closed makes that call on a thread of its own, one for each dialog, and has the answer brought to the UI thread. On that thread, the call for a second dialog would run inside that for the first, whose answer would have to wait until the user has ended the second as well;
+- put a text of `copy_text` on the clipboard, with the line breaks of the platform, and answer a `paste_text` with the text that is there, without waiting in either: for the user, for another program that uses the clipboard, or for one that has only promised its text. What may take a while is done on a thread of its own, one request after the other, or later. A `paste_text` comes after each `copy_text` before it. A request that is dropped has the answer that there is no text. What was copied before the last turn is on the clipboard when the application has ended;
 - for the action `resize`, do what dragging the border of a Window does: ask the platform for that size of the content area, no smaller than the minimum, leave a maximized window as it is (on macOS a zoomed window is resized, as it still has its borders, [ADR 0018](adr/0018-appkit-backend.md)), and report what the platform gives with `resize`, as any size. A node that is no Window, and a platform on which something else decides the size, is `Unsupported`. The core refuses a number that is not finite and above 0 before it asks the backend;
 - hold real input that arrives during one of its methods, except `perform`, and push it after the method has returned. An input method may commit its text because `apply` hides or removes the control, or the platform may run a nested loop. For an edit, it pushes the content the control has by then.
 
@@ -371,7 +387,7 @@ A node that moves within its window keeps the focus. One that is destroyed, deta
 A turn runs these steps until nothing is pending:
 
 1. Take one piece of work, and handle it: `quit`, an input event (update the core's value, call its handler), a window to close, or a posted callback.
-2. Settle signals (section 4).
+2. Settle signals (section 4). Then the backend gets the calls of `copy_text` and `paste_text`.
 3. Send the collected ops as one batch. The texts of the rows that a Table in it lacks are asked for first ([Rows](#rows)).
 4. If layout is stale and the backend uses core layout: compute it and send the changed frames and minimum sizes as a batch of their own (section 5).
 
@@ -447,7 +463,7 @@ The core knows **sources**, **derived signals** and **effects**, each with its d
 
 A **settle step** (step 2 of a turn) recomputes the affected derived signals in dependency order, once for each change, then runs the affected effects, in the order of their creation. "Unchanged" stops the propagation. A signal that `refresh` has brought up to date is not computed again.
 
-**Recomputations only compute.** While one runs, `source_changed` is refused. Side effects belong in effects. Everything else a handler may do, a recomputation may do too.
+**Recomputations only compute.** While one runs, `source_changed`, `copy_text` and `paste_text` are refused. Side effects belong in effects. Everything else a handler may do, a recomputation may do too.
 
 **Effects** may do whatever a handler may, and change sources. A round is one settle step: the derived signals and effects affected when it starts. What an effect changes is recomputed before the next effect reads it, in the same step if that one is waiting there, so none sees old and new state at once; effects affected only by the change run in the next round. A chain of effects that each change the source of the next takes at most a round per link, and an endless one ends with the turn's error. An effect created while settling runs in the next round, and no ops are sent until then, except in the last round of a turn that does not settle. A batch of posted callbacks, for which other work has to wait (section 3), does not wait for an endless chain of such effects either: after 50 rounds it is sent as it is.
 
@@ -468,7 +484,7 @@ A change outside a turn requests one if anything depends on it, and `perform` is
 | `scroll_to_record(table, key)` | Brings the row of the key into view, as the last step of the current or next turn, like `scroll_into_view`. A key that no record has is no error. |
 | `compute(function)` | Runs something of a binding that only computes, such as the comparison for sorting. |
 
-A key is a text, not empty, and no two records of a list have the same. A Table takes at most 100,000,000 records. A List takes as many as there is room for, see [Rows](#rows). The functions of a source only compute, like a recomputation: while one runs, `source_changed`, `reset_records` and `update_record` are refused. A function that fails, or panics, leaves what it was asked for empty, and it is not asked again before something changes.
+A key is a text, not empty, and no two records of a list have the same. A Table takes at most 100,000,000 records. A List takes as many as there is room for, see [Rows](#rows). The functions of a source only compute, like a recomputation: while one runs, `source_changed`, `reset_records`, `update_record`, `copy_text` and `paste_text` are refused. A function that fails, or panics, leaves what it was asked for empty, and it is not asked again before something changes.
 
 **Rust.** `nativane` adds `State<T>`, which can be set, and the read-only `Signal<T>`, with `T: PartialEq`: `get`, `set`, `update`, `map`, `combine`. Setting an equal value does nothing, and `get` is always current. The methods of a property bind it (section 10). A `State` is `Copy` and never freed (ADR 0010); a derived signal lives as long as a handle or anything that depends on it. No handle keeps the application alive. There is no method for an effect; `signal_id` gives the core's handle, with which tools and tests create one.
 
@@ -861,14 +877,14 @@ The error handler is set with `nva_app_on_error`. It runs inside the call that h
 
 | Callback | Runs | May call |
 |---|---|---|
-| handler, task, effect | in a turn | everything but `nva_app_run` and `nva_app_destroy` |
-| `cells`, `row`, `keys`, `find` of records | in a turn, and for an action or a request of the inspection | everything but `nva_source_changed`, `nva_node_reset_records` and `nva_node_update_record` |
+| handler, also of `nva_app_paste_text`, task, effect | in a turn | everything but `nva_app_run` and `nva_app_destroy` |
+| `cells`, `row`, `keys`, `find` of records | in a turn, and for an action or a request of the inspection | everything but `nva_source_changed`, `nva_node_reset_records`, `nva_node_update_record`, `nva_app_copy_text` and `nva_app_paste_text` |
 | `value` of a bound property | in the call that binds, and in a turn | the same; but it should only pass a value |
-| `recompute` of a derived signal | in the call that makes it, in a turn, and in calls that need the value: `nva_signal_refresh`, and making a derived signal or binding a property that depends on it | the same without `nva_source_changed`, also where it calls something that calls back |
+| `recompute` of a derived signal | in the call that makes it, in a turn, and in calls that need the value: `nva_signal_refresh`, and making a derived signal or binding a property that depends on it | the same without `nva_source_changed`, `nva_app_copy_text` and `nva_app_paste_text`, also where it calls something that calls back |
 | handler for errors | in the call that has failed, or in a turn | what the code may that has caused the error |
 | release function | in any call that gives a callback up, in a turn, and at the end | what the code may that has caused it; at the end nothing of this application |
 
-- The release function runs exactly once, when the callback will not run again: it was replaced or taken away, its node was destroyed, its property was set or bound again, nothing depends on its signal any more, its effect was released, the application has ended, or the task has run. It never runs while its callback does.
+- The release function runs exactly once, when the callback will not run again: it was replaced or taken away, its node was destroyed, its property was set or bound again, nothing depends on its signal any more, its effect was released, the application has ended, or the task or the handler of `nva_app_paste_text` has run. It never runs while its callback does.
 - A call that is refused releases the callback too, before it returns and on its own thread. All other callbacks run and are released on the thread of the application.
 - NULL as a handler takes the present one away. As any other callback it is refused with `NVA_ERROR_VALUE`.
 - What a callback may call it may also call with any effect on itself: on its node, signal, effect or property. While the application ends, all calls with its handles are errors.
@@ -949,7 +965,7 @@ A scenario builds a UI with the `nativane` crate, drives it only through inspect
 
 The suite is the crate `nativane-conformance`. A scenario has a name, the capabilities it needs, a function that builds the UI and a check. The UI runs in the application under test, one program that is told which scenario to build: by its argument, or on the web by `?scenario=` in the address. The check runs in the test `conformance`, outside the application, and reaches it only through the socket or `window.__nativane__`. It is the same Rust code for every backend, and neither it nor the UI can tell which one it is.
 
-**In the background.** The tests start applications with the variable `NATIVANE_BACKGROUND=1`, so that whoever runs them can go on with their work. Where a platform lets an application choose, its windows then open behind those of others and never take the keyboard from them. At present only AppKit does so: elsewhere the variable has no effect, and the window manager decides.
+**In the background.** The tests start applications with the variable `NATIVANE_BACKGROUND=1`, so that whoever runs them can go on with their work. Where a platform lets an application choose, its windows then open behind those of others and never take the keyboard from them, and what it copies and pastes goes to a clipboard of its own, which no other program looks at. At present only AppKit does so: elsewhere the variable has no effect, and the window manager decides.
 
 **Adding a scenario.** Write a file like the others in `src/scenarios/`, or one more scenario in one of them, and add it to `SCENARIOS`. Handlers write to the `Log`, a hidden Label, and every method of the `Driver` that acts names the events it expects there, in order. An event that no check has named, an issue that no check has expected, or a line of output that starts with `nativane` fails the scenario.
 
@@ -980,7 +996,7 @@ A second test of the crate, `bindings`, tells whether a binding does what that o
 **Connecting a language** takes a program with these interfaces:
 
 - `every`, written by a generator of the binding from the spec: one node of each kind, each property set through its method, each event with a handler, each value of each enum. A kind that can only be in another one, such as TableColumn, is in the node of that one, and a Table gets records. The nodes and the values come from `nativane_bindgen::samples`, from which the driver derives what it expects, so that both agree. `nativane_bindgen::rust_every` is the generator for Rust, `cpp_every` that for C++, and `go_every` that for Go.
-- The others, written by hand like those in Rust: `signals`, `children`, `records`, in which a Table shows records that are sorted by a click on a header and changed by buttons, `list`, in which a List shows them as rows of controls, `windows`, `scrolling`, `context_menu`, `quit`, `errors`, `no_window`, `later_errors`, `content`, `post`, `flood`, in which a handler posts work for many turns, and then threads post more than the application gets done until it quits, and `failing_handler`, in which a handler raises or panics and the error handler gets it. Only the program in Rust is without the last, as a handler there returns nothing.
+- The others, written by hand like those in Rust: `signals`, `children`, `records`, in which a Table shows records that are sorted by a click on a header and changed by buttons, `list`, in which a List shows them as rows of controls, `windows`, `scrolling`, `context_menu`, `clipboard`, in which a text is copied and pasted, `quit`, `errors`, `no_window`, `later_errors`, `content`, `post`, `flood`, in which a handler posts work for many turns, and then threads post more than the application gets done until it quits, and `failing_handler`, in which a handler raises or panics and the error handler gets it. Only the program in Rust is without the last, as a handler there returns nothing.
 
 Then run the test with its command line, against the library with the backend that the test is built for:
 
@@ -1016,6 +1032,8 @@ A binding is the API of one host language. All have the same shape, so that who 
 | `detach`, `destroy` | kinds of the group `item`; only these can be a child. `destroy` also a Message, an OpenDialog and a SaveDialog, which have no `close` |
 
 `ui.quit()` ends the application (section 3), for a "Quit" in a menu. In all languages it takes effect after the handler or function that is running and the handlers for what the user has done before, and what was sent or posted before and has not run does not run any more. Who wants that done first posts a function that quits. Outside Rust it works on every thread; in Rust, where `ui` does not leave its thread, the handler of a sender calls it, and so after what was sent before.
+
+`ui.copy_text(text)` and `ui.paste_text(handler)` use the clipboard (section 2). The handler gets the text as the text type of the language. In Go they are `CopyText` and `PasteText`. An exception or a panic of the handler is an error like that of any other, with the place of the call. In a binding over the C ABI they work on the thread of the application only.
 
 A name is spelled as the language does it (`on_click`, `OnClick`, `onClick`), but not replaced by another. One that is a keyword gets a `_` after it, such as `align_self::auto_` in C++. In a typed language, a property, event or child that a kind does not have, and a value of the wrong type, do not compile.
 

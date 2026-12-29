@@ -764,6 +764,8 @@ ui.PasteText(notes.Set)
 - **Reading needs a handler,** because GTK and browsers answer [later](https://docs.gtk.org/gdk4/method.Clipboard.read_text_async.html). If there is no text, or it is refused, the handler gets an empty one.
 - A browser allows it only on a [secure page and after the user has done something](https://developer.mozilla.org/en-US/docs/Web/API/Clipboard_API). macOS is about to [ask the user](https://developer.apple.com/documentation/appkit/nspasteboard/accessbehavior-swift.enum/ask) when a program reads the clipboard without a paste.
 
+- **Built** as it is here ([ADR 0031](../adr/0031-clipboard-for-texts.md)). No capability was needed. Where the platform says why it refuses, the handler for errors hears that too.
+
 **Notifications are put off** (question 4). What each platform wants:
 
 | | Needs |
@@ -1129,7 +1131,7 @@ Checked in the documentation of the platforms are the statements with a link. No
 - **GTK:** how the backend learns which rows of a `GtkColumnView` are in view, as no function tells it; the scroll position should do, as all rows are equally high; which controls a user without a portal gets for file dialogs.
 - **Win32:** dark mode of the tab control, list view, trackbar, combo box and menu bar: nothing documented was found. (`TaskDialogIndirect` was tried for the Message and not taken: ADR 0017.)
 - **AppKit:** whether an `NSPopUpButton` can show that nothing is chosen; how the arrow keys move an `NSSlider` with steps. (`NSAlert` was tried for the Message and not taken: ADR 0018.)
-- **macOS and the clipboard:** in which version the question to the user becomes the rule. Reports differ, and the documentation of Apple does not say.
+- **macOS and the clipboard:** in which version the question to the user becomes the rule. Reports differ, and the documentation of Apple does not say. The application goes on while it is open, whichever that is.
 - **macOS and notifications:** that a program without a bundle crashes is from Apple's developer forum, not from the documentation.
 - **Web:** the largest height of an element is from measurements of others; the Table stays below half of the least one. WebKit was not tried with the Table, as it does not run on the machine of the checks. Which shortcuts a browser keeps for itself differs and was not looked up.
 - **Speed:** how long it takes to make the controls of a row. All numbers about it are for the slices to find.
