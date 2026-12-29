@@ -12,7 +12,8 @@ use nativane_appkit::objc2_app_kit::{
 };
 use nativane_core::{Action, ActionError, Align, EventKind, NodeId, PropertyId, WidgetKind};
 use objc2::rc::Retained;
-use objc2::sel;
+use objc2::runtime::NSObject;
+use objc2::{AnyThread, define_class, msg_send, sel};
 use objc2_foundation::{NSData, NSNotFound, NSPoint, NSRange, NSString};
 
 use crate::list::list_of;
@@ -25,6 +26,7 @@ crate::tests![
     tab_leaves_it_and_escape_closes_the_dialog,
     nothing_changes_what_is_typed,
     a_pasted_text_is_plain_and_is_taken_back_at_once,
+    line_breaks_of_a_paste_become_line_feeds_and_can_be_taken_back,
     a_value_of_the_application_keeps_the_caret_and_ends_undo,
     typing_goes_on_where_it_was_after_a_handler_rewrites,
     what_is_composed_is_no_text_yet,
@@ -270,6 +272,41 @@ fn a_pasted_text_is_plain_and_is_taken_back_at_once() {
     assert_eq!(ui.events(1), [change(area, "[big\ntext]")]);
     assert_eq!(text(&ui, area).font(), font);
     board.clearContents();
+}
+
+define_class!(
+    /// Has the answer to the one question that the backend has for a clipboard, also where
+    /// the process has no way to a real one.
+    // SAFETY: `NSObject` has no requirements, and there is no `Drop`.
+    #[unsafe(super = NSObject)]
+    struct Board;
+
+    impl Board {
+        #[unsafe(method_id(stringForType:))]
+        fn string_for_type(&self, _: &NSString) -> Option<Retained<NSString>> {
+            Some(NSString::from_str("a\r\nb\rc\nd"))
+        }
+    }
+);
+
+fn line_breaks_of_a_paste_become_line_feeds_and_can_be_taken_back() {
+    let (ui, _, area) = focused("[-]");
+    select(&ui, area, 1..2);
+    // SAFETY: the initializer of `NSObject`, and the method for a paste, which asks the
+    // board for nothing but its text.
+    let is_read: bool = unsafe {
+        let board: Retained<Board> = msg_send![super(Board::alloc().set_ivars(())), init];
+        msg_send![
+            &*text(&ui, area),
+            readSelectionFromPasteboard: &*board,
+            type: NSPasteboardTypeString,
+        ]
+    };
+    assert!(is_read);
+    assert_eq!(ui.events(1), [change(area, "[a\nb\nc\nd]")]);
+    assert_eq!(selection(&ui, area), 8..8);
+    undo(&ui, area);
+    assert_eq!(ui.events(1), [change(area, "[-]")]);
 }
 
 fn a_value_of_the_application_keeps_the_caret_and_ends_undo() {
