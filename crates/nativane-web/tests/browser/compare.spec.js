@@ -63,6 +63,12 @@ const fixed = {
       ['Row', { height: 40, align: 'end' }, ['Label', { text: 'ab' }], ['Separator', {}],
         ['Separator', { align_self: 'center' }], ['Toggle', { text: 'cd' }]]],
   ],
+  'Tabs are as wide as their widest page, where the row of tabs has too little room': [
+    'Window', { width: 60 }, ['Row', {},
+      ['Tabs', {}, ['Tab', { text: 'a long text for a tab' }, ['Column', { width: 10 }]],
+        ['Tab', { text: 'b' }, ['Column', { width: 100, height: 40 }]]],
+      ['Tabs', { width: 30 }, ['Tab', { text: 'c' }, ['Column', { width: 100, height: 20 }]]]],
+  ],
   'an item that cannot grow keeps its min_width before space is shared': [
     'Window', {}, ['Column', { align: 'stretch' },
       ['Row', {}, ['Column', { min_width: 1 }], ['Column', { grow: 0.25 }]],

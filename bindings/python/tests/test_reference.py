@@ -10,6 +10,7 @@ import unittest
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import redirect_stdout
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 import support
 
@@ -23,6 +24,7 @@ from nativane import (
     Column,
     Error,
     Grid,
+    Image,
     InterfaceError,
     Justify,
     Label,
@@ -39,6 +41,7 @@ from nativane import (
     SortOrder,
     State,
     Table,
+    Tabs,
     TextAlign,
     TextArea,
     TextInput,
@@ -150,6 +153,39 @@ def scroll_view(ui: Ui) -> Column:
     return column
 
 
+def tabs(ui: Ui) -> Tabs:
+    # snippet: Tabs
+    server = ui.column().padding(16).gap(8)
+    general = ui.column().padding(16).child(ui.checkbox().text("Start at login"))
+    page = ui.state("general")
+    settings = (
+        ui.tabs()
+        .id("settings")
+        # Which page is shown. Without a `value` it is the first, and the user
+        # chooses: an application needs this only to know or to change the page.
+        .value(page)
+        .on_change(page.set)
+        .child(ui.tab().text("General").key("general").child(general))
+        .child(ui.tab().text("Server").key("server").child(server))
+    )
+    # Shows the other page. What is on the first one stays as it is.
+    page.set("server")
+    # end: Tabs
+    return settings
+
+
+def tab(ui: Ui) -> Tabs:
+    # snippet: Tab
+    unread = ui.state(3)
+    # The `key` stays the same while the text changes. Without one, the text is the key.
+    inbox = ui.tab().key("inbox").text(unread.map(lambda unread: f"Inbox ({unread})"))
+    inbox.child(ui.scroll_view().child(ui.column()))
+    sent = ui.tab().text("Sent").child(ui.column())
+    mail = ui.tabs().value("Sent").child(inbox).child(sent)
+    # end: Tab
+    return mail
+
+
 def label(ui: Ui) -> Label:
     # snippet: Label
     files = ui.state(3)
@@ -244,6 +280,16 @@ def progress_bar(ui: Ui) -> ProgressBar:
     )
     # end: ProgressBar
     return progress
+
+
+def image(ui: Ui) -> Image:
+    # snippet: Image
+    file = Path(__file__).with_name("logo.png").read_bytes()
+    logo = (
+        ui.image().id("logo").accessible_label("Logo of Example").data(file).width(120)
+    )
+    # end: Image
+    return logo
 
 
 def toggle(ui: Ui) -> Toggle:
@@ -632,6 +678,8 @@ class Reference(unittest.TestCase):
             column,
             grid,
             scroll_view,
+            tabs,
+            tab,
             row,
             label,
             button,
@@ -641,6 +689,7 @@ class Reference(unittest.TestCase):
             toggle,
             slider,
             progress_bar,
+            image,
             select,
             radio_group,
             table,

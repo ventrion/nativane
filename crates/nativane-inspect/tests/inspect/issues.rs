@@ -2,7 +2,8 @@
 //! reported once.
 
 use nativane_core::{
-    EnumValue, MenuRole, NodeId, Observed, PropertyId, Rect, Size, Value, WidgetKind,
+    Bytes, EnumValue, ImageFileError, MenuRole, NodeId, Observed, PropertyId, Rect, Size, Value,
+    WidgetKind,
 };
 use serde_json::{Value as Json, json};
 
@@ -89,6 +90,35 @@ fn a_radio_group_narrower_than_an_option_is_clipped() {
     );
     ui.headless.run().unwrap();
     assert_eq!(types(&ui.issues()), ["text_clipped"]);
+}
+
+/// The file is fine then, so it is not the place to look.
+#[test]
+fn a_picture_without_memory_for_it_is_told_apart() {
+    const PNG: &[u8] = include_bytes!("../../../nativane-conformance/pictures/quarters.png");
+    let (ui, column, _) = one(WidgetKind::Label, "");
+    let image = ui.add(column, WidgetKind::Image, "", "");
+    ui.set(image, PropertyId::Data, Bytes::from(PNG));
+    for (error, expected) in [
+        (
+            ImageFileError::Content,
+            "The Image shows nothing, as what follows its header cannot be decoded: give it the \
+             bytes of a PNG or JPEG file as `data`, or no `data`.",
+        ),
+        (
+            ImageFileError::Memory,
+            "The Image shows nothing, as there is not enough memory for its picture: give a \
+             smaller picture, or show fewer large ones at once.",
+        ),
+    ] {
+        ui.tamper.decode_error.set(Some(error));
+        ui.headless.run().unwrap();
+        let Ok(MethodResult::Issues(found)) = ui.call("issues", "{}") else {
+            panic!("no issues");
+        };
+        let messages = found.issues.into_iter().map(|found| found.issue.message);
+        assert_eq!(messages.collect::<Vec<_>>(), [expected]);
+    }
 }
 
 /// A text that wraps can do with the width of its longest word, which says
@@ -342,6 +372,32 @@ fn duplicate_id() {
     assert_eq!(ui.issues(), [(paths[1].to_string(), issue)]);
     ui.set(shown, PropertyId::Visible, false);
     assert_eq!(ui.issues(), []);
+}
+
+/// Its tab is on the screen, whichever page is shown.
+#[test]
+fn a_tab_without_a_name_is_reported_and_what_is_on_a_hidden_page_is_not() {
+    let ui = Ui::new();
+    let (_, column) = ui.window("main");
+    let tabs = ui.add(column, WidgetKind::Tabs, "tabs", "");
+    let shown = ui.add(tabs, WidgetKind::Tab, "shown", "One");
+    let hidden = ui.add(tabs, WidgetKind::Tab, "hidden", "");
+    ui.add(shown, WidgetKind::Label, "", "text");
+    ui.add(hidden, WidgetKind::TextInput, "input", "");
+    let nameless = |path: &str| {
+        let issue = json!({ "type": "missing_accessible_name" });
+        (path.to_owned(), issue)
+    };
+    assert_eq!(ui.issues(), [nameless("main/column[0]/tabs[0]/tab[1]")]);
+    ui.set(hidden, PropertyId::Key, "hidden");
+    assert_eq!(ui.issues(), [nameless("main/column[0]/tabs[0]/tab[1]")]);
+    ui.set(hidden, PropertyId::AccessibleLabel, "Two");
+    assert_eq!(ui.issues(), []);
+    ui.set(tabs, PropertyId::Value, "hidden");
+    assert_eq!(
+        ui.issues(),
+        [nameless("main/column[0]/tabs[0]/tab[1]/text_input[0]")]
+    );
 }
 
 #[test]

@@ -399,6 +399,16 @@ define_class!(
             }
         }
 
+        /// A tab in the row of Tabs.
+        #[unsafe(method(pageChosen:))]
+        fn page_chosen(&self, sender: &NSControl) {
+            self.tell(|shared| {
+                if let Some(tabs) = shared.node_of(sender) {
+                    shared.page_chosen(tabs);
+                }
+            });
+        }
+
         /// The mark of a Checkbox, or the state of a Toggle.
         #[unsafe(method(changed:))]
         fn changed(&self, sender: &NSControl) {

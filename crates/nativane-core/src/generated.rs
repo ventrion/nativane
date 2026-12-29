@@ -3,7 +3,7 @@
 
 //! Types generated from the API spec.
 
-use crate::{Insets, Length, Strings, Value, ValueType};
+use crate::{Bytes, Insets, Length, Strings, Value, ValueType};
 
 /// The names of the backends that open no context menus yet. There are some only
 /// while a milestone is built.
@@ -279,6 +279,37 @@ impl From<MenuRole> for Value {
     }
 }
 
+/// How the picture of an Image lies in a frame of other proportions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ImageFit {
+    /// All of it, as large as fits, in the middle.
+    Contain,
+    /// It fills the frame, and what sticks out of the middle is cut off.
+    Cover,
+    /// Stretched to the frame, out of its proportions.
+    Fill,
+}
+
+impl ImageFit {
+    /// Every value, in the order of the spec.
+    pub const ALL: &'static [ImageFit] = &[ImageFit::Contain, ImageFit::Cover, ImageFit::Fill];
+
+    /// The name in the API spec.
+    pub const fn name(self) -> &'static str {
+        match self {
+            ImageFit::Contain => "contain",
+            ImageFit::Cover => "cover",
+            ImageFit::Fill => "fill",
+        }
+    }
+}
+
+impl From<ImageFit> for Value {
+    fn from(value: ImageFit) -> Self {
+        Value::Enum(EnumValue::ImageFit(value))
+    }
+}
+
 /// Identifies one of the enums of the spec.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EnumId {
@@ -296,6 +327,8 @@ pub enum EnumId {
     SortOrder,
     /// What a MenuItem is for, if every platform has such an item.
     MenuRole,
+    /// How the picture of an Image lies in a frame of other proportions.
+    ImageFit,
 }
 
 impl EnumId {
@@ -308,6 +341,7 @@ impl EnumId {
         EnumId::TextAlign,
         EnumId::SortOrder,
         EnumId::MenuRole,
+        EnumId::ImageFit,
     ];
 
     /// The name in the API spec.
@@ -320,6 +354,7 @@ impl EnumId {
             EnumId::TextAlign => "TextAlign",
             EnumId::SortOrder => "SortOrder",
             EnumId::MenuRole => "MenuRole",
+            EnumId::ImageFit => "ImageFit",
         }
     }
 }
@@ -341,6 +376,8 @@ pub enum EnumValue {
     SortOrder(SortOrder),
     /// What a MenuItem is for, if every platform has such an item.
     MenuRole(MenuRole),
+    /// How the picture of an Image lies in a frame of other proportions.
+    ImageFit(ImageFit),
 }
 
 impl EnumValue {
@@ -354,6 +391,7 @@ impl EnumValue {
             EnumValue::TextAlign(_) => EnumId::TextAlign,
             EnumValue::SortOrder(_) => EnumId::SortOrder,
             EnumValue::MenuRole(_) => EnumId::MenuRole,
+            EnumValue::ImageFit(_) => EnumId::ImageFit,
         }
     }
 
@@ -367,6 +405,7 @@ impl EnumValue {
             EnumValue::TextAlign(value) => value.name(),
             EnumValue::SortOrder(value) => value.name(),
             EnumValue::MenuRole(value) => value.name(),
+            EnumValue::ImageFit(value) => value.name(),
         }
     }
 }
@@ -506,11 +545,13 @@ pub enum PropertyId {
     Axis,
     /// Text the node shows.
     Text,
+    /// What the `value` of the Tabs calls this page; empty means its `text`. It is one line: the core removes line breaks (CR and LF).
+    Key,
     /// Whether the text breaks into several lines when it does not fit. A TextArea without it scrolls sideways.
     Wrap,
     /// Whether Enter presses this button in its window, unless the control with the focus takes the key.
     Primary,
-    /// What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+    /// What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
     Value,
     /// Hint shown while the text input is empty. The core removes line breaks (CR and LF).
     Placeholder,
@@ -548,6 +589,10 @@ pub enum PropertyId {
     Role,
     /// Whether the progress is unknown: the bar then moves by itself and shows no `value`.
     Indeterminate,
+    /// The file of the picture, PNG or JPEG. One pixel of it is one logical pixel, unless the Image has a `width`: then the height follows. By itself it gets no narrower than the picture: a large one that is to follow its window has a `width` of 0 and `grow` in a Row.
+    Data,
+    /// How the picture lies in a frame of other proportions.
+    Fit,
     /// Text of the button that confirms, which is always there: an empty text is "OK".
     Confirm,
     /// Text of the button that says no, such as "Don't save"; empty means that there is none.
@@ -582,6 +627,7 @@ impl PropertyId {
         PropertyId::ColumnSpan,
         PropertyId::Axis,
         PropertyId::Text,
+        PropertyId::Key,
         PropertyId::Wrap,
         PropertyId::Primary,
         PropertyId::Value,
@@ -603,6 +649,8 @@ impl PropertyId {
         PropertyId::Shortcut,
         PropertyId::Role,
         PropertyId::Indeterminate,
+        PropertyId::Data,
+        PropertyId::Fit,
         PropertyId::Confirm,
         PropertyId::Reject,
         PropertyId::Cancel,
@@ -634,6 +682,7 @@ impl PropertyId {
             PropertyId::ColumnSpan => "column_span",
             PropertyId::Axis => "axis",
             PropertyId::Text => "text",
+            PropertyId::Key => "key",
             PropertyId::Wrap => "wrap",
             PropertyId::Primary => "primary",
             PropertyId::Value => "value",
@@ -655,6 +704,8 @@ impl PropertyId {
             PropertyId::Shortcut => "shortcut",
             PropertyId::Role => "role",
             PropertyId::Indeterminate => "indeterminate",
+            PropertyId::Data => "data",
+            PropertyId::Fit => "fit",
             PropertyId::Confirm => "confirm",
             PropertyId::Reject => "reject",
             PropertyId::Cancel => "cancel",
@@ -689,6 +740,7 @@ impl PropertyId {
             PropertyId::ColumnSpan => ValueType::F64,
             PropertyId::Axis => ValueType::Enum(EnumId::ScrollAxis),
             PropertyId::Text => ValueType::String,
+            PropertyId::Key => ValueType::String,
             PropertyId::Wrap => ValueType::Bool,
             PropertyId::Primary => ValueType::Bool,
             PropertyId::Value => ValueType::String,
@@ -710,6 +762,8 @@ impl PropertyId {
             PropertyId::Shortcut => ValueType::String,
             PropertyId::Role => ValueType::Enum(EnumId::MenuRole),
             PropertyId::Indeterminate => ValueType::Bool,
+            PropertyId::Data => ValueType::Bytes,
+            PropertyId::Fit => ValueType::Enum(EnumId::ImageFit),
             PropertyId::Confirm => ValueType::String,
             PropertyId::Reject => ValueType::String,
             PropertyId::Cancel => ValueType::String,
@@ -742,6 +796,7 @@ impl PropertyId {
             PropertyId::ColumnSpan => Some(1.0),
             PropertyId::Axis => None,
             PropertyId::Text => None,
+            PropertyId::Key => None,
             PropertyId::Wrap => None,
             PropertyId::Primary => None,
             PropertyId::Value => None,
@@ -763,6 +818,8 @@ impl PropertyId {
             PropertyId::Shortcut => None,
             PropertyId::Role => None,
             PropertyId::Indeterminate => None,
+            PropertyId::Data => None,
+            PropertyId::Fit => None,
             PropertyId::Confirm => None,
             PropertyId::Reject => None,
             PropertyId::Cancel => None,
@@ -795,6 +852,7 @@ impl PropertyId {
             PropertyId::ColumnSpan => false,
             PropertyId::Axis => false,
             PropertyId::Text => false,
+            PropertyId::Key => false,
             PropertyId::Wrap => false,
             PropertyId::Primary => false,
             PropertyId::Value => false,
@@ -816,6 +874,8 @@ impl PropertyId {
             PropertyId::Shortcut => false,
             PropertyId::Role => false,
             PropertyId::Indeterminate => false,
+            PropertyId::Data => false,
+            PropertyId::Fit => false,
             PropertyId::Confirm => false,
             PropertyId::Reject => false,
             PropertyId::Cancel => false,
@@ -848,6 +908,7 @@ impl PropertyId {
             PropertyId::ColumnSpan => false,
             PropertyId::Axis => false,
             PropertyId::Text => false,
+            PropertyId::Key => false,
             PropertyId::Wrap => false,
             PropertyId::Primary => false,
             PropertyId::Value => false,
@@ -869,6 +930,8 @@ impl PropertyId {
             PropertyId::Shortcut => true,
             PropertyId::Role => false,
             PropertyId::Indeterminate => false,
+            PropertyId::Data => false,
+            PropertyId::Fit => false,
             PropertyId::Confirm => false,
             PropertyId::Reject => false,
             PropertyId::Cancel => false,
@@ -902,6 +965,7 @@ impl PropertyId {
             PropertyId::ColumnSpan => false,
             PropertyId::Axis => true,
             PropertyId::Text => true,
+            PropertyId::Key => false,
             PropertyId::Wrap => true,
             PropertyId::Primary => false,
             PropertyId::Value => false,
@@ -923,6 +987,8 @@ impl PropertyId {
             PropertyId::Shortcut => false,
             PropertyId::Role => false,
             PropertyId::Indeterminate => false,
+            PropertyId::Data => true,
+            PropertyId::Fit => false,
             PropertyId::Confirm => false,
             PropertyId::Reject => false,
             PropertyId::Cancel => false,
@@ -955,6 +1021,7 @@ impl PropertyId {
             PropertyId::ColumnSpan => Value::F64(1.0),
             PropertyId::Axis => Value::from(ScrollAxis::Vertical),
             PropertyId::Text => Value::String(String::new()),
+            PropertyId::Key => Value::String(String::new()),
             PropertyId::Wrap => Value::Bool(true),
             PropertyId::Primary => Value::Bool(false),
             PropertyId::Value => Value::String(String::new()),
@@ -976,6 +1043,8 @@ impl PropertyId {
             PropertyId::Shortcut => Value::String(String::new()),
             PropertyId::Role => Value::from(MenuRole::None),
             PropertyId::Indeterminate => Value::Bool(false),
+            PropertyId::Data => Value::Bytes(Bytes::default()),
+            PropertyId::Fit => Value::from(ImageFit::Contain),
             PropertyId::Confirm => Value::String(String::from("OK")),
             PropertyId::Reject => Value::String(String::new()),
             PropertyId::Cancel => Value::String(String::new()),
@@ -1026,6 +1095,10 @@ pub enum WidgetKind {
     Grid,
     /// Shows one child, which may be larger than the view, and lets the user scroll it.
     ScrollView,
+    /// Shows one of several pages, and a row of tabs with which the user chooses another. Without a `value` that names one, it is the first.
+    Tabs,
+    /// A page of Tabs, with the text of its tab.
+    Tab,
     /// A piece of read-only text.
     Label,
     /// A push button.
@@ -1042,6 +1115,8 @@ pub enum WidgetKind {
     Slider,
     /// A bar that shows how far some work is.
     ProgressBar,
+    /// A picture. Without an `accessible_label` it is decoration, which screen readers pass over.
+    Image,
     /// Shows one of several options and lets the user choose another from a list.
     Select,
     /// Shows several options one below the other, each with a radio button, of which the user chooses one.
@@ -1074,6 +1149,8 @@ impl WidgetKind {
         WidgetKind::Row,
         WidgetKind::Grid,
         WidgetKind::ScrollView,
+        WidgetKind::Tabs,
+        WidgetKind::Tab,
         WidgetKind::Label,
         WidgetKind::Button,
         WidgetKind::TextInput,
@@ -1082,6 +1159,7 @@ impl WidgetKind {
         WidgetKind::Toggle,
         WidgetKind::Slider,
         WidgetKind::ProgressBar,
+        WidgetKind::Image,
         WidgetKind::Select,
         WidgetKind::RadioGroup,
         WidgetKind::Table,
@@ -1105,6 +1183,8 @@ impl WidgetKind {
             WidgetKind::Row => "Row",
             WidgetKind::Grid => "Grid",
             WidgetKind::ScrollView => "ScrollView",
+            WidgetKind::Tabs => "Tabs",
+            WidgetKind::Tab => "Tab",
             WidgetKind::Label => "Label",
             WidgetKind::Button => "Button",
             WidgetKind::TextInput => "TextInput",
@@ -1113,6 +1193,7 @@ impl WidgetKind {
             WidgetKind::Toggle => "Toggle",
             WidgetKind::Slider => "Slider",
             WidgetKind::ProgressBar => "ProgressBar",
+            WidgetKind::Image => "Image",
             WidgetKind::Select => "Select",
             WidgetKind::RadioGroup => "RadioGroup",
             WidgetKind::Table => "Table",
@@ -1139,6 +1220,8 @@ impl WidgetKind {
             WidgetKind::Row => Children::Any,
             WidgetKind::Grid => Children::Any,
             WidgetKind::ScrollView => Children::One,
+            WidgetKind::Tabs => Children::Any,
+            WidgetKind::Tab => Children::One,
             WidgetKind::Label => Children::None,
             WidgetKind::Button => Children::None,
             WidgetKind::TextInput => Children::None,
@@ -1147,6 +1230,7 @@ impl WidgetKind {
             WidgetKind::Toggle => Children::None,
             WidgetKind::Slider => Children::None,
             WidgetKind::ProgressBar => Children::None,
+            WidgetKind::Image => Children::None,
             WidgetKind::Select => Children::None,
             WidgetKind::RadioGroup => Children::None,
             WidgetKind::Table => Children::Any,
@@ -1171,6 +1255,8 @@ impl WidgetKind {
             WidgetKind::Row => false,
             WidgetKind::Grid => false,
             WidgetKind::ScrollView => false,
+            WidgetKind::Tabs => true,
+            WidgetKind::Tab => false,
             WidgetKind::Label => false,
             WidgetKind::Button => true,
             WidgetKind::TextInput => true,
@@ -1179,6 +1265,7 @@ impl WidgetKind {
             WidgetKind::Toggle => true,
             WidgetKind::Slider => true,
             WidgetKind::ProgressBar => false,
+            WidgetKind::Image => false,
             WidgetKind::Select => true,
             WidgetKind::RadioGroup => true,
             WidgetKind::Table => true,
@@ -1204,6 +1291,8 @@ impl WidgetKind {
             WidgetKind::Row => false,
             WidgetKind::Grid => false,
             WidgetKind::ScrollView => false,
+            WidgetKind::Tabs => false,
+            WidgetKind::Tab => false,
             WidgetKind::Label => false,
             WidgetKind::Button => false,
             WidgetKind::TextInput => false,
@@ -1212,6 +1301,7 @@ impl WidgetKind {
             WidgetKind::Toggle => false,
             WidgetKind::Slider => false,
             WidgetKind::ProgressBar => false,
+            WidgetKind::Image => false,
             WidgetKind::Select => false,
             WidgetKind::RadioGroup => false,
             WidgetKind::Table => false,
@@ -1237,6 +1327,8 @@ impl WidgetKind {
             WidgetKind::Row => true,
             WidgetKind::Grid => true,
             WidgetKind::ScrollView => true,
+            WidgetKind::Tabs => true,
+            WidgetKind::Tab => false,
             WidgetKind::Label => true,
             WidgetKind::Button => true,
             WidgetKind::TextInput => true,
@@ -1245,6 +1337,7 @@ impl WidgetKind {
             WidgetKind::Toggle => true,
             WidgetKind::Slider => true,
             WidgetKind::ProgressBar => true,
+            WidgetKind::Image => true,
             WidgetKind::Select => true,
             WidgetKind::RadioGroup => true,
             WidgetKind::Table => true,
@@ -1270,6 +1363,8 @@ impl WidgetKind {
             WidgetKind::Row => &[],
             WidgetKind::Grid => &[],
             WidgetKind::ScrollView => &[],
+            WidgetKind::Tabs => &[],
+            WidgetKind::Tab => &[WidgetKind::Tabs],
             WidgetKind::Label => &[],
             WidgetKind::Button => &[],
             WidgetKind::TextInput => &[],
@@ -1278,6 +1373,7 @@ impl WidgetKind {
             WidgetKind::Toggle => &[],
             WidgetKind::Slider => &[],
             WidgetKind::ProgressBar => &[],
+            WidgetKind::Image => &[],
             WidgetKind::Select => &[],
             WidgetKind::RadioGroup => &[],
             WidgetKind::Table => &[],
@@ -1303,6 +1399,8 @@ impl WidgetKind {
             WidgetKind::Row => &[],
             WidgetKind::Grid => &[],
             WidgetKind::ScrollView => &[],
+            WidgetKind::Tabs => &[WidgetKind::Tab],
+            WidgetKind::Tab => &[],
             WidgetKind::Label => &[],
             WidgetKind::Button => &[],
             WidgetKind::TextInput => &[],
@@ -1311,6 +1409,7 @@ impl WidgetKind {
             WidgetKind::Toggle => &[],
             WidgetKind::Slider => &[],
             WidgetKind::ProgressBar => &[],
+            WidgetKind::Image => &[],
             WidgetKind::Select => &[],
             WidgetKind::RadioGroup => &[],
             WidgetKind::Table => &[WidgetKind::TableColumn],
@@ -1340,6 +1439,8 @@ impl WidgetKind {
             WidgetKind::Row => &[],
             WidgetKind::Grid => &[],
             WidgetKind::ScrollView => &[],
+            WidgetKind::Tabs => &[],
+            WidgetKind::Tab => &[],
             WidgetKind::Label => &[],
             WidgetKind::Button => &[],
             WidgetKind::TextInput => &[],
@@ -1348,6 +1449,7 @@ impl WidgetKind {
             WidgetKind::Toggle => &[],
             WidgetKind::Slider => &[],
             WidgetKind::ProgressBar => &[],
+            WidgetKind::Image => &[],
             WidgetKind::Select => &[],
             WidgetKind::RadioGroup => &[],
             WidgetKind::Table => &[],
@@ -1491,6 +1593,33 @@ impl WidgetKind {
                 PropertyId::AlignSelf,
                 PropertyId::ColumnSpan,
                 PropertyId::Axis,
+            ],
+            WidgetKind::Tabs => &[
+                PropertyId::Id,
+                PropertyId::Visible,
+                PropertyId::AccessibleLabel,
+                PropertyId::AccessibleDescription,
+                PropertyId::Enabled,
+                PropertyId::Width,
+                PropertyId::Height,
+                PropertyId::MinWidth,
+                PropertyId::MinHeight,
+                PropertyId::MaxWidth,
+                PropertyId::MaxHeight,
+                PropertyId::Grow,
+                PropertyId::Shrink,
+                PropertyId::AlignSelf,
+                PropertyId::ColumnSpan,
+                PropertyId::Value,
+            ],
+            WidgetKind::Tab => &[
+                PropertyId::Id,
+                PropertyId::Visible,
+                PropertyId::AccessibleLabel,
+                PropertyId::AccessibleDescription,
+                PropertyId::Enabled,
+                PropertyId::Text,
+                PropertyId::Key,
             ],
             WidgetKind::Label => &[
                 PropertyId::Id,
@@ -1646,6 +1775,25 @@ impl WidgetKind {
                 PropertyId::Number,
                 PropertyId::Maximum,
                 PropertyId::Indeterminate,
+            ],
+            WidgetKind::Image => &[
+                PropertyId::Id,
+                PropertyId::Visible,
+                PropertyId::AccessibleLabel,
+                PropertyId::AccessibleDescription,
+                PropertyId::Enabled,
+                PropertyId::Width,
+                PropertyId::Height,
+                PropertyId::MinWidth,
+                PropertyId::MinHeight,
+                PropertyId::MaxWidth,
+                PropertyId::MaxHeight,
+                PropertyId::Grow,
+                PropertyId::Shrink,
+                PropertyId::AlignSelf,
+                PropertyId::ColumnSpan,
+                PropertyId::Data,
+                PropertyId::Fit,
             ],
             WidgetKind::Select => &[
                 PropertyId::Id,
@@ -1861,6 +2009,12 @@ impl WidgetKind {
             WidgetKind::Row => &[],
             WidgetKind::Grid => &[],
             WidgetKind::ScrollView => &[],
+            WidgetKind::Tabs => &[EventSignature {
+                kind: EventKind::Change,
+                payload: Some(ValueType::String),
+                property: Some(PropertyId::Value),
+            }],
+            WidgetKind::Tab => &[],
             WidgetKind::Label => &[],
             WidgetKind::Button => &[EventSignature {
                 kind: EventKind::Click,
@@ -1900,6 +2054,7 @@ impl WidgetKind {
                 property: Some(PropertyId::Number),
             }],
             WidgetKind::ProgressBar => &[],
+            WidgetKind::Image => &[],
             WidgetKind::Select => &[EventSignature {
                 kind: EventKind::Change,
                 payload: Some(ValueType::String),

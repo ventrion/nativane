@@ -10,6 +10,7 @@ mod common;
 use common::{support, user};
 
 mod dialog;
+mod image;
 mod list;
 mod looks;
 mod menu;
@@ -21,5 +22,6 @@ mod select;
 mod settings;
 mod slider;
 mod table;
+mod tabs;
 mod text_area;
 mod toggle;

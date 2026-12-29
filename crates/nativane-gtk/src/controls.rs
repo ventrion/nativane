@@ -13,6 +13,7 @@ use crate::backend::{MAX_SIZE, Shared, Signal};
 use crate::click;
 use crate::container::{Container, Role};
 use crate::host::Host;
+use crate::image::{self, ImageView};
 use crate::list;
 use crate::message::{self, Message};
 use crate::progress::Progress;
@@ -21,6 +22,7 @@ use crate::select::Select;
 use crate::separator::Separator;
 use crate::slider::Slider;
 use crate::table::{Column, Heard, Table};
+use crate::tabs::Tabs;
 use crate::text_area::TextArea;
 use crate::toggle::Toggle;
 
@@ -159,6 +161,13 @@ pub(crate) fn create(
             (window.upcast(), Some(content))
         }
         WidgetKind::List => (list::create(shared.clone(), node).upcast(), None),
+        WidgetKind::Tabs => (Tabs::new(report(Signal::Change)).upcast(), None),
+        WidgetKind::Tab => {
+            let widget = container(false);
+            // What sticks out of a page is cut off.
+            widget.set_overflow(gtk4::Overflow::Hidden);
+            (widget.clone().upcast(), Some(widget))
+        }
         WidgetKind::Column | WidgetKind::Row | WidgetKind::Grid => {
             let widget = container(false);
             (widget.clone().upcast(), Some(widget))
@@ -267,6 +276,7 @@ pub(crate) fn create(
             (Slider::new(change).upcast(), None)
         }
         WidgetKind::ProgressBar => (Progress::new().upcast(), None),
+        WidgetKind::Image => (ImageView::new().upcast(), None),
         // Its direction follows that of its container, see `lie_across`.
         WidgetKind::Separator => (Separator::new().upcast(), None),
         // In no window: GTK makes what is shown of them, see `crate::menu`.
@@ -593,6 +603,13 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
                 progress.set_property_of_node(property, value);
             }
         }
+        PropertyId::Fit => {
+            if let (Some(view), &Value::Enum(EnumValue::ImageFit(fit))) =
+                (widget.downcast_ref::<ImageView>(), value)
+            {
+                view.set_fit(fit);
+            }
+        }
         PropertyId::Multiple => {
             if let Some(table) = widget.downcast_ref::<Table>() {
                 table.set_multiple(is_on);
@@ -664,6 +681,10 @@ pub(crate) fn describe(widget: &gtk4::Widget, label: &str, description: &str, te
         describe_one(table.view().upcast_ref(), label, description);
         return;
     }
+    if let Some(tabs) = widget.downcast_ref::<Tabs>() {
+        tabs.describe(label, description);
+        return;
+    }
     if let Some(area) = widget.downcast_ref::<TextArea>() {
         describe_one(area.view().upcast_ref(), label, description);
         return;
@@ -679,6 +700,9 @@ pub(crate) fn describe(widget: &gtk4::Widget, label: &str, description: &str, te
     if let Some(progress) = widget.downcast_ref::<Progress>() {
         describe_one(progress.bar().upcast_ref(), label, description);
         return;
+    }
+    if let Some(view) = widget.downcast_ref::<ImageView>() {
+        view.set_named(!label.is_empty());
     }
     describe_one(widget, label, description);
     // The keyboard focus of an Entry is on the GtkText inside it.
@@ -788,6 +812,16 @@ pub(crate) fn measure(widget: &gtk4::Widget, request: MeasureRequest) -> Size {
         return Size {
             width: if is_least { 0 } else { width }.into(),
             height: height.into(),
+        };
+    }
+    if let Some(view) = widget.downcast_ref::<ImageView>() {
+        return image::measure(view, request);
+    }
+    if let Some(tabs) = widget.downcast_ref::<Tabs>() {
+        // Only the row of tabs, the core knows the pages.
+        return Size {
+            width: tabs.row_width().into(),
+            height: 0.0,
         };
     }
     if let Some(area) = widget.downcast_ref::<TextArea>() {

@@ -3,14 +3,17 @@
 //! panels that AppKit can draw in the application itself, see [`choose_in_panels`].
 
 use std::cell::RefCell;
+use std::error::Error;
 use std::path::PathBuf;
 use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use nativane_appkit::objc2_app_kit::{
     NSOpenPanel, NSOpenSavePanelDelegate as _, NSSavePanel, NSWindow,
 };
+use nativane_appkit::run_until;
 use nativane_core::{Action, EventKind, NodeId, PropertyId, Value, WidgetKind};
-use objc2::rc::Retained;
+use objc2::rc::{Retained, Weak, autoreleasepool};
 use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
 use objc2::{ClassType, sel};
 use objc2_foundation::{
@@ -30,6 +33,8 @@ crate::tests![
     a_panel_offers_aliases_and_links_by_what_they_lead_to,
     a_panel_comes_back_with_its_properties_after_its_owner_was_hidden,
     what_the_user_chooses_arrives,
+    a_panel_that_appkit_does_not_give_cancels_the_dialog,
+    a_panel_that_has_gone_is_released,
 ];
 
 /// In a run of all tests on a Mac with a locked screen, `openPanel` returned nil from about
@@ -59,6 +64,8 @@ in_processes_of_their_own![
     a_panel_behind_another_window_takes_no_input => behind_another_window,
     a_panel_offers_aliases_and_links_by_what_they_lead_to => by_what_they_lead_to,
     a_panel_comes_back_with_its_properties_after_its_owner_was_hidden => after_its_owner_was_hidden,
+    a_panel_that_appkit_does_not_give_cancels_the_dialog => not_given,
+    a_panel_that_has_gone_is_released => released_when_gone,
 ];
 
 struct Scene {
@@ -570,6 +577,100 @@ fn choose_in_panels() {
     assert_eq!(scene.below().attachedSheet(), None);
     assert!(!panel.isVisible() && !question.isVisible());
     assert_eq!(scene.ui.take_events(), []);
+}
+
+/// Has AppKit give nil where a panel is asked for, as it has done on a Mac with a locked screen.
+fn give_no_panels() {
+    extern "C-unwind" fn nothing(_: *const AnyClass, _: Sel) -> *mut NSSavePanel {
+        std::ptr::null_mut()
+    }
+    type Make = extern "C-unwind" fn(*const AnyClass, Sel) -> *mut NSSavePanel;
+    let methods = [
+        (NSOpenPanel::class(), sel!(openPanel)),
+        (NSSavePanel::class(), sel!(savePanel)),
+    ];
+    for (class, method) in methods {
+        let class_side = std::ptr::from_ref(class.metaclass()).cast_mut();
+        // SAFETY: the method takes nothing and returns an object or nil, and this is for the
+        // process alone.
+        unsafe {
+            let nothing = std::mem::transmute::<Make, Imp>(nothing);
+            objc2::ffi::class_replaceMethod(class_side, method, nothing, c"@@:".as_ptr());
+        }
+    }
+}
+
+fn not_given() {
+    give_no_panels();
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    for kind in [WidgetKind::OpenDialog, WidgetKind::SaveDialog] {
+        let node = ui.node(kind, &[]);
+        ui.listen(node, EventKind::Confirm);
+        ui.listen(node, EventKind::Cancel);
+        handled(ui.app.open(node, scene.window));
+        // A Dialog that is opened after it comes up all the same.
+        let dialog = ui.node(WidgetKind::Dialog, &[]);
+        handled(ui.app.open(dialog, scene.window));
+        let result = run_until(&ui.app, &ui.appkit, || ui.app.kind(node).is_err());
+        let error = result.expect_err("the handler for errors hears of it");
+        // The reason is that of the input that the turn could not take.
+        let said = std::iter::successors(Some(&error as &dyn Error), |error| (*error).source())
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(": ");
+        let expected = format!("the {} cannot be shown", kind.name());
+        assert!(said.contains(&expected), "{said}");
+        assert_eq!(ui.take_events(), [(node, EventKind::Cancel, None)]);
+        ui.settle();
+        assert_eq!(scene.below().attachedSheet(), Some(ui.native(dialog)));
+        handled(ui.app.destroy(dialog));
+        ui.settle();
+        assert_eq!(scene.below().attachedSheet(), None);
+    }
+}
+
+fn released_when_gone() {
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    type End = fn(&Scene, NodeId, &NSSavePanel);
+    let ends: [End; 3] = [
+        // SAFETY: the sender may be nil.
+        |_, _, panel| unsafe { panel.cancel(None) },
+        |scene, node, _| handled(scene.ui.app.destroy(node)),
+        |scene, node, _| {
+            scene.ui.set(node, PropertyId::Visible, false);
+            scene.ui.settle();
+            handled(scene.ui.app.destroy(node));
+        },
+    ];
+    let mut gone = Vec::new();
+    for kind in [WidgetKind::OpenDialog, WidgetKind::SaveDialog] {
+        for end in ends {
+            // What a call returns here lives as long as this.
+            gone.push(autoreleasepool(|_| {
+                // With extensions, so that there is a delegate as well.
+                let node = scene.open(kind, &[(PropertyId::Extensions, texts(&["txt"]))]);
+                let panel = scene.panel(&scene.below());
+                let weak = Weak::from_retained(&panel);
+                assert!(weak.load().is_some());
+                end(&scene, node, &panel);
+                ui.settle();
+                assert_eq!(scene.below().attachedSheet(), None);
+                weak
+            }));
+        }
+    }
+    let alive = || {
+        gone.iter()
+            .map(|panel| panel.load().is_some())
+            .collect::<Vec<_>>()
+    };
+    let deadline = Instant::now() + Duration::from_secs(5);
+    ui.wait_for("the loop has released what it can", || {
+        !alive().contains(&true) || Instant::now() > deadline
+    });
+    assert_eq!(alive(), [false; 6]);
 }
 
 /// The folder for temporary files has two names, and macOS gives now one and now the other.

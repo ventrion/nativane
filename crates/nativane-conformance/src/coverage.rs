@@ -12,8 +12,8 @@
 use std::collections::BTreeSet;
 
 use nativane::untyped::{
-    Align, AlignSelf, Capability, EnumId, EnumValue, EventKind, Justify, MenuRole, PropertyId,
-    ScrollAxis, SortOrder, TextAlign, Value, ValueType, WidgetKind,
+    Align, AlignSelf, Capability, EnumId, EnumValue, EventKind, ImageFit, Justify, MenuRole,
+    PropertyId, ScrollAxis, SortOrder, TextAlign, Value, ValueType, WidgetKind,
 };
 use nativane_inspect::protocol::ActionKind;
 
@@ -29,6 +29,10 @@ const NO_EFFECT: &[(&str, &str)] = &[
         "the inspection finds nodes by it, and no platform has a use for it",
     ),
     ("title", "the inspection does not see the title bar"),
+    (
+        "Tab.key",
+        "the core finds the page, and the backend is sent the node and not its name",
+    ),
     (
         "accessible_description",
         "the inspection does not see what assistive technology is told",
@@ -60,6 +64,14 @@ const NO_EFFECT: &[(&str, &str)] = &[
     (
         "ProgressBar.indeterminate",
         "the inspection does not see the bar move",
+    ),
+    (
+        "Image.enabled",
+        "an Image takes no input, and the inspection does not see how it looks",
+    ),
+    (
+        "fit",
+        "the inspection does not see where the picture is in its frame",
     ),
     (
         "NativeHost.enabled",
@@ -336,6 +348,10 @@ pub fn enum_values(property: PropertyId) -> Vec<EnumValue> {
             let values = TextAlign::ALL.iter().copied();
             values.map(EnumValue::TextAlign).collect()
         }
+        EnumId::ImageFit => ImageFit::ALL
+            .iter()
+            .map(|value| EnumValue::ImageFit(*value))
+            .collect(),
         EnumId::MenuRole => MenuRole::ALL
             .iter()
             .map(|value| EnumValue::MenuRole(*value))

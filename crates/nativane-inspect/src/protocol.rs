@@ -534,7 +534,8 @@ fn serialize_number<S: Serializer>(number: &f64, serializer: S) -> Result<S::Ok,
 }
 
 /// The value of a property. An enum value is a string, insets are top, right,
-/// bottom and left, and texts to choose from are a list.
+/// bottom and left, texts to choose from are a list, and of a file only the number
+/// of its `bytes` is told.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum PropertyValue {
@@ -548,6 +549,11 @@ pub enum PropertyValue {
     Insets([Pixels; 4]),
     /// A list of texts.
     Strings(Vec<String>),
+    /// The content of a file, of which only the length is told.
+    Bytes {
+        /// How many bytes it has.
+        bytes: usize,
+    },
 }
 
 /// A defect that the inspection has found by itself.
@@ -605,6 +611,8 @@ pub enum Defect {
         /// All these items.
         paths: Vec<String>,
     },
+    /// The `data` of an Image is no picture that the platform can show.
+    BrokenImage,
     /// A control has neither a text nor an accessible label.
     MissingAccessibleName,
     /// The platform shows the node elsewhere than the layout has put it.

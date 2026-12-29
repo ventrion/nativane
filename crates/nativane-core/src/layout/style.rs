@@ -51,6 +51,8 @@ pub(super) fn base(kind: WidgetKind) -> tf::Style {
         | WidgetKind::Column
         | WidgetKind::Grid
         | WidgetKind::ScrollView
+        | WidgetKind::Tabs
+        | WidgetKind::Tab
         | WidgetKind::Label
         | WidgetKind::Button
         | WidgetKind::TextInput
@@ -59,6 +61,7 @@ pub(super) fn base(kind: WidgetKind) -> tf::Style {
         | WidgetKind::Toggle
         | WidgetKind::Slider
         | WidgetKind::ProgressBar
+        | WidgetKind::Image
         | WidgetKind::Select
         | WidgetKind::RadioGroup
         | WidgetKind::Table
@@ -93,7 +96,7 @@ pub(super) fn base(kind: WidgetKind) -> tf::Style {
         flex_grow: 0.0,
         flex_shrink: 1.0,
         align_items: match kind {
-            WidgetKind::Window | WidgetKind::Dialog | WidgetKind::ScrollView => {
+            WidgetKind::Window | WidgetKind::Dialog | WidgetKind::ScrollView | WidgetKind::Tab => {
                 tf::AlignItems::STRETCH
             }
             _ => tf::AlignItems::FLEX_START,
@@ -251,10 +254,13 @@ pub(super) fn set(style: &mut tf::Style, kind: WidgetKind, property: PropertyId,
         | PropertyId::Text
         | PropertyId::Wrap
         | PropertyId::Value
+        | PropertyId::Key
         | PropertyId::Number
         | PropertyId::Minimum
         | PropertyId::Maximum
         | PropertyId::Step
+        | PropertyId::Data
+        | PropertyId::Fit
         | PropertyId::Indeterminate
         | PropertyId::Placeholder
         | PropertyId::Primary

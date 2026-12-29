@@ -73,6 +73,13 @@ func (n node) setString(function C.nativane_go_string_fn, of, method string, val
 	}
 }
 
+func (n node) setBytes(function C.nativane_go_bytes_fn, of, method string, value []byte) {
+	if n.isUsable(of, method) {
+		n.app.check(C.nativane_go_set_bytes(function, n.id, unsafe.Pointer(unsafe.SliceData(value)),
+			C.size_t(len(value))), of, method)
+	}
+}
+
 func (n node) setStrings(function C.nativane_go_strings_fn, of, method string, texts []string) {
 	if n.isUsable(of, method) {
 		data, lengths := listData(texts)

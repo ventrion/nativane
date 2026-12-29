@@ -36,6 +36,7 @@ const TYPES: &[&str] = &[
     "HostContent",
     "Insets",
     "Texts",
+    "Data",
     "InterfaceError",
     "Length",
     "Node",
@@ -192,6 +193,7 @@ fn signature_type(ty: &CType) -> &'static str {
         CType::Text => "Text",
         CType::Signals => "Signals",
         CType::Texts => "TextList",
+        CType::Data => "Data",
         CType::Lengths => "Lengths",
         CType::Places => "Places",
         CType::GtkWidget => "GtkWidget",
@@ -223,7 +225,7 @@ pub fn generate_widgets(spec: &Spec) -> String {
          from ._records import ShowsRecords, ShowsRows\n\
          from ._signal import Signal\n\
          from ._ui import UiBase\n\
-         from ._values import BOOL, F64, INSETS, LENGTH, STRING, STRINGS, Insets, Length, Texts, enum_type\n\n\
+         from ._values import BOOL, BYTES, F64, INSETS, LENGTH, STRING, STRINGS, Data, Insets, Length, Texts, enum_type\n\n\
          __all__ = [\n",
         handlers.join(", "),
     );
@@ -353,6 +355,7 @@ pub(crate) fn default_value(property: &Property) -> String {
             let texts: Vec<_> = texts.iter().map(|text| string(text)).collect();
             format!("[{}]", texts.join(", "))
         }
+        Default::Bytes => "b\"\"".to_owned(),
         Default::Enum(value) => match &property.ty {
             Type::Enum(name) => enum_value(name, value),
             _ => value.clone(),
@@ -402,6 +405,7 @@ fn setter(out: &mut String, kind: &Kind, property: &Property) {
         Type::Length => "LENGTH".to_owned(),
         Type::Insets => "INSETS".to_owned(),
         Type::Strings => "STRINGS".to_owned(),
+        Type::Bytes => "BYTES".to_owned(),
         Type::Enum(name) => converter(name),
     };
     let prefix = format!("library.nva_{}", snake(&kind.name));
@@ -517,6 +521,7 @@ fn python_type(ty: &Type) -> String {
         Type::Length => "float | Length",
         Type::Insets => "float | Insets",
         Type::Strings => "Texts",
+        Type::Bytes => "Data",
         Type::Enum(name) => name,
     }
     .to_owned()

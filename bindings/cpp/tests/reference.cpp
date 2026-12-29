@@ -12,9 +12,11 @@
 #endif
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
+#include <span>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -116,6 +118,39 @@ nativane::column scroll_view(nativane::ui ui)
     return column;
 }
 
+nativane::tabs tabs(nativane::ui ui)
+{
+    // snippet: Tabs
+    auto server = ui.column().padding(16).gap(8);
+    auto general = ui.column().padding(16).child(ui.checkbox().text("Start at login"));
+    auto page = ui.state(std::string("general"));
+    // Which page is shown. Without a `value` it is the first, and the user
+    // chooses: an application needs this only to know or to change the page.
+    auto settings = ui.tabs().id("settings").value(page).on_change([=](std::string key) {
+        page.set(std::move(key));
+    });
+    settings.child(ui.tab().text("General").key("general").child(general));
+    settings.child(ui.tab().text("Server").key("server").child(server));
+    // Shows the other page. What is on the first one stays as it is.
+    page.set("server");
+    // end: Tabs
+    return settings;
+}
+
+nativane::tabs tab(nativane::ui ui)
+{
+    // snippet: Tab
+    auto unread = ui.state(3);
+    // The `key` stays the same while the text changes. Without one, the text is the key.
+    auto inbox = ui.tab().key("inbox").text(
+        unread.map([](int count) { return "Inbox (" + std::to_string(count) + ")"; }));
+    inbox.child(ui.scroll_view().child(ui.column()));
+    auto sent = ui.tab().text("Sent").child(ui.column());
+    auto mail = ui.tabs().value("Sent").child(inbox).child(sent);
+    // end: Tab
+    return mail;
+}
+
 nativane::label label(nativane::ui ui)
 {
     // snippet: Label
@@ -207,6 +242,25 @@ nativane::progress_bar progress_bar(nativane::ui ui)
     auto progress = ui.progress_bar().id("upload").accessible_label("Upload").maximum(8).value(done);
     // end: ProgressBar
     return progress;
+}
+
+/// A picture of 48 by 24 pixels, crates/nativane/tests/logo.png.
+constexpr unsigned char logo_png[] = {
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x30, 0x00, 0x00, 0x00, 0x18, 0x08, 0x02, 0x00, 0x00, 0x00, 0x33, 0x9f, 0xe9,
+    0x8b, 0x00, 0x00, 0x00, 0x2e, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0xed, 0xce, 0x41, 0x0d, 0x00,
+    0x30, 0x08, 0x04, 0xb0, 0x63, 0x32, 0xd1, 0x89, 0x40, 0x54, 0x2c, 0xe1, 0xd1, 0x2a, 0x68, 0xa5,
+    0x27, 0x97, 0xbc, 0x1c, 0x23, 0x24, 0x24, 0x24, 0x24, 0x24, 0x24, 0x24, 0x24, 0x24, 0x24, 0x24,
+    0xf4, 0xd7, 0x02, 0xa8, 0x39, 0x01, 0x3e, 0xae, 0x66, 0x00, 0xdc, 0x00, 0x00, 0x00, 0x00, 0x49,
+    0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+};
+
+nativane::image image(nativane::ui ui, std::span<const std::byte> file)
+{
+    // snippet: Image
+    auto logo = ui.image().id("logo").accessible_label("Logo of Example").data(file).width(120);
+    // end: Image
+    return logo;
 }
 
 nativane::toggle toggle(nativane::ui ui)
@@ -577,8 +631,9 @@ void every_kind_of_node_runs()
     const int status = app.run([](nativane::ui ui) {
         settings_window(ui);
         auto window = ui.window();
-        window.child(ui.column().children({dialog(ui, window), column(ui), row(ui), grid(ui), scroll_view(ui), label(ui),
+        window.child(ui.column().children({dialog(ui, window), column(ui), row(ui), grid(ui), scroll_view(ui), tabs(ui), tab(ui), label(ui),
             button(ui), text_input(ui), text_area(ui), checkbox(ui), toggle(ui), slider(ui), progress_bar(ui),
+            image(ui, std::as_bytes(std::span(logo_png))),
             select(ui), radio_group(ui), table(ui), sorted_table(ui), list(ui), separator(ui), states(ui),
             children(ui)}));
         message(ui, window);

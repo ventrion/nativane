@@ -11,6 +11,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+imagesize.workspace = true
+kamadak-exif.workspace = true
 taffy.workspace = true
 thiserror.workspace = true
 

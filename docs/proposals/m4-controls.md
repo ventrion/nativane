@@ -106,7 +106,7 @@ All have the groups `common`, `control` and `item`, and no children.
 | ProgressBar | `GtkProgressBar` | progress bar | `NSProgressIndicator` | `<progress>` |
 | Separator | `GtkSeparator` | `STATIC`, drawn by us: etched, and a dim line where dark | `NSBox` | an element with `role="separator"` |
 | TextArea | `GtkTextView` in a `GtkScrolledWindow` | `EDIT`, `ES_MULTILINE` | `NSTextView` in an `NSScrollView` | `<textarea>` |
-| Image | `GtkPicture` | drawn by us, decoded by WIC | `NSImage`, drawn by us | `<img>` |
+| Image | drawn by us, decoded by `GdkTexture` | drawn by us, decoded by WIC | drawn by us, decoded by Image I/O | `<img>` |
 
 **Toggle**
 
@@ -163,6 +163,7 @@ All have the groups `common`, `control` and `item`, and no children.
 - **The platform decodes.** All four know both formats ([GTK](https://docs.gtk.org/gdk4/ctor.Texture.new_from_bytes.html), [Windows](https://learn.microsoft.com/en-us/windows/win32/wic/native-wic-codecs), [macOS](https://developer.apple.com/documentation/appkit/nsimage)). A decoder in the core would make each program larger. More formats may work somewhere, but are not promised. SVG is not among them: the list of Windows does not have it.
 - **Size:** one pixel of the file is one logical pixel. With a `width`, the height follows from the proportions. With only a `height`, the width stays as it is, because the layout knows no width that depends on the height (section 6).
 - **Sharp at scale 2:** give a file with twice the pixels and the `width` that it shall have. No second file and no name with `@2x` is needed.
+- **The core reads the size from the header,** so it is there before a browser has decoded anything, and is the same everywhere ([ADR 0030](../adr/0030-pictures-from-files.md)). The limits, what is decoded on another thread and what Images share are in section 2 of the architecture document.
 - **Bytes that cannot be decoded** show nothing, and the inspection reports the new issue `broken_image`. The call itself cannot fail, as a browser decodes later.
 
 ## 2. Choices
@@ -319,6 +320,7 @@ ui.Tabs().Grow(1).Children(
 - **`value` names the page shown:** the `key` of a Tab, or its `text` if it has none. A key is needed only where the text changes, as in "Inbox (3)". With `value` empty or without a match, the first page is shown. Most programs never touch `value`.
 - **Pages keep their nodes** and their state while another is shown. Nodes on a hidden page count as not shown: no frame, no issues, no actions.
 - **The size** is that of the largest page, so the window does not jump. For that, hidden pages are laid out too, at the width of the one that is shown. This is an exception to section 5 of the architecture document, by which nothing invisible is measured. In CSS all pages lie in the one cell of a grid, the hidden ones with [`visibility: hidden`](https://developer.mozilla.org/en-US/docs/Web/CSS/visibility): that keeps the room, but takes no focus and is not read aloud. A page with `display: none` would have no size.
+- **The core finds the page** and sends the backend its node, not `value` ([ADR 0029](../adr/0029-hidden-pages-of-tabs-are-laid-out.md)). Of two Tabs with one name only the first can be shown. A Table or List asks for records only once its page is shown.
 - **Not included:** tabs with a button to close them, and tabs that the user can move.
 
 ### Grid

@@ -60,9 +60,13 @@ impl Shared {
         }
     }
 
-    /// The view with what a ScrollView or a List scrolls.
+    /// The view with what a ScrollView or a List scrolls, or with what is on a page.
     pub fn view_content(&self, view: NodeId) -> Option<Retained<NSView>> {
-        Some(retain(self.scrolling(view)?.content()))
+        match self.native(view)? {
+            Native::View(view) => Some(retain(view.content())),
+            Native::Page(page) => Some(retain(&page)),
+            _ => None,
+        }
     }
 
     /// Where what a holder scrolls or shows begins in the content area of the window. That
@@ -87,8 +91,12 @@ impl Shared {
         ))
     }
 
-    /// What a ScrollView keeps for its bar: nothing if that lies over the content.
+    /// What a ScrollView keeps for its bar: nothing if that lies over the content. And what
+    /// Tabs keep.
     pub fn insets(&self, view: NodeId) -> Insets {
+        if self.with_node(view, |entry| entry.kind) == Some(WidgetKind::Tabs) {
+            return self.tabs_insets();
+        }
         let axis = self.with_node(view, |entry| entry.axis);
         let bar = sys::bar_size(self.main);
         let insets = match axis {
@@ -162,11 +170,11 @@ impl Shared {
 
     /// Notes the focus, if it is in a control that is about to be taken out of its
     /// view, for which AppKit takes it away.
-    pub fn keep_focus(&self, node: NodeId, control: &Control) {
-        let view = control.native.view();
+    pub fn keep_focus(&self, node: NodeId, native: &Native) {
+        let view = native.view();
         // Goes on however the mouse moves. That of another control in a view that
         // moves as a whole does, too.
-        self.end_drags(node, control);
+        self.end_drags(node, native);
         let Some(window) = view.window().filter(|_| self.kept.borrow().is_none()) else {
             return;
         };
@@ -206,10 +214,10 @@ impl Shared {
     }
 
     /// Ends what the user drags in a control, or in what is in that.
-    fn end_drags(&self, node: NodeId, control: &Control) {
-        control.native.end_drag();
+    fn end_drags(&self, node: NodeId, native: &Native) {
+        native.end_drag();
         let mut found = Vec::new();
-        if let Native::View(_) = &control.native {
+        if let Native::View(_) | Native::Page(_) = native {
             let nodes = self.nodes.borrow();
             let mut waiting = vec![node];
             while let Some(entry) = waiting.pop().and_then(|node| nodes.get(&node)) {
@@ -280,6 +288,9 @@ impl Shared {
             .with_node(view, |entry| entry.children.clone())
             .unwrap_or_default();
         while let Some(node) = waiting.pop() {
+            if self.is_hidden_page(node) {
+                continue;
+            }
             let is_shown = self.with_node(node, |entry| {
                 waiting.extend(&entry.children);
                 entry
@@ -365,12 +376,16 @@ impl Shared {
         };
         let native = self.native(node);
         let part = match &native {
-            // It may be larger than the view.
-            Some(native @ (Native::Host(_) | Native::RadioGroup(_))) => {
+            // It may be larger than the view, and of Tabs it is the row that has the focus.
+            Some(native @ (Native::Host(_) | Native::RadioGroup(_) | Native::Tabs(_))) => {
                 let focus = window.firstResponder();
                 let focus = focus.and_then(|focus| focus.downcast::<NSView>().ok());
                 focus.map(|focus| {
-                    let place = focus.convertRect_toView(focus.bounds(), Some(native.view()));
+                    let mut place = focus.convertRect_toView(focus.bounds(), Some(native.view()));
+                    // A row that is cut off sticks out of its Tabs.
+                    if let Native::Tabs(_) = native {
+                        place = NSIntersectionRect(place, native.view().bounds());
+                    }
                     Rect {
                         x: place.origin.x,
                         y: place.origin.y,
@@ -433,7 +448,11 @@ impl Shared {
         let above = std::iter::successors(parent(&node), parent);
         above
             .filter_map(|node| {
-                let page = scrolling(nodes.get(&node)?)?.contentView().frame().size;
+                let entry = nodes.get(&node)?;
+                if entry.kind == WidgetKind::Tab {
+                    return Self::place_in(&nodes, node);
+                }
+                let page = scrolling(entry)?.contentView().frame().size;
                 let place = Self::place_in(&nodes, node)?;
                 Some(NSRect::new(place.origin, page))
             })

@@ -41,6 +41,8 @@ enum Held {
     /// With the text: new options may have come before it is read.
     Chosen(NodeId, String),
     Number(NodeId, Rc<Cell<Range>>),
+    /// Of Tabs, with the Tab.
+    Page(NodeId, NodeId),
     /// The selected rows of a Table.
     Rows(NodeId, Arc<[ops::Range<usize>]>),
 }
@@ -89,6 +91,10 @@ impl Input {
             held: RefCell::default(),
             first_click: RefCell::default(),
         })
+    }
+
+    pub fn sink(&self) -> &InputSink {
+        &self.sink
     }
 
     /// Hears where the clicks begin, anywhere in the page.
@@ -170,6 +176,7 @@ impl Input {
                 node,
                 value: Value::F64(range.get().number),
             },
+            Held::Page(node, page) => InputEvent::ShowPage { node, page },
             Held::Rows(node, rows) => InputEvent::SelectRows { node, rows },
         });
     }
@@ -187,6 +194,11 @@ impl Input {
     /// The user has selected these rows of a Table.
     pub fn select_rows(self: &Rc<Self>, table: NodeId, rows: Arc<[ops::Range<usize>]>) {
         self.report(Held::Rows(table, rows));
+    }
+
+    /// The user has chosen this page of Tabs.
+    pub fn show_page(self: &Rc<Self>, tabs: NodeId, page: NodeId) {
+        self.report(Held::Page(tabs, page));
     }
 
     /// Enter in a Table.
@@ -496,8 +508,11 @@ impl Input {
 fn keeps_enter(event: &Event) -> bool {
     let path = event.composed_path();
     let focused = path.get(0);
-    let is_own =
-        focused.has_type::<HtmlButtonElement>() || focused.has_type::<HtmlTextAreaElement>();
+    let button = focused.dyn_ref::<HtmlButtonElement>();
+    // Enter does nothing to a tab, which is chosen already.
+    let is_own = button
+        .is_some_and(|button| button.get_attribute("role").as_deref() != Some("tab"))
+        || focused.has_type::<HtmlTextAreaElement>();
     // A slot of the page around the application is further up.
     let is_in_slot = path
         .iter()

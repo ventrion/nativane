@@ -261,7 +261,10 @@ impl Engine {
             // Else the layout would be computed for each step of scrolling.
             self.is_stale |= !matches!(
                 op,
-                Op::SetRows { .. } | Op::SetClickable { .. } | Op::SetContextMenu { .. }
+                Op::SetRows { .. }
+                    | Op::SetClickable { .. }
+                    | Op::SetContextMenu { .. }
+                    | Op::ShowPage { .. }
             );
             if self.is_of_menus(op) {
                 continue;
@@ -312,13 +315,16 @@ impl Engine {
                         _ => {}
                     }
                     match property {
-                        PropertyId::Columns => self.cells_changed(Some(node)),
+                        PropertyId::Columns => self.children_changed(Some(node)),
                         PropertyId::Visible | PropertyId::Grow | PropertyId::ColumnSpan => {
-                            self.cells_changed(parent);
+                            self.children_changed(parent);
                         }
                         _ => {}
                     }
                     if property.affects_size() {
+                        if self.nodes.get(&node).map(|e| e.kind) == Some(WidgetKind::Tab) {
+                            self.children_changed(parent);
+                        }
                         self.content_changed(node);
                     }
                     self.restyle(node);
@@ -342,17 +348,17 @@ impl Engine {
                     }
                     self.boxes.insert(parent, child, index);
                     self.set_parent(child, Some(parent));
-                    self.cells_changed(Some(parent));
+                    self.children_changed(Some(parent));
                 }
                 Op::Remove { parent, child } => {
                     self.forget_row(child);
                     self.boxes.remove(parent, child);
                     self.set_parent(child, None);
-                    self.cells_changed(Some(parent));
+                    self.children_changed(Some(parent));
                 }
                 Op::Destroy { node } => {
                     self.forget_row(node);
-                    self.cells_changed(self.nodes.get(&node).and_then(|entry| entry.parent));
+                    self.children_changed(self.nodes.get(&node).and_then(|entry| entry.parent));
                     self.stale_grids.remove(&node);
                     self.lists.remove(&node);
                     self.boxes.destroy(node);
@@ -360,6 +366,8 @@ impl Engine {
                         self.with_views -= usize::from(may_give_way(entry.kind));
                     }
                 }
+                // All pages are laid out, whichever is shown.
+                Op::ShowPage { .. } => {}
                 Op::SetListRows { node, ref rows } => {
                     if let Some(list) = self.lists.get_mut(&node) {
                         let was_known = list.height.is_some();
@@ -384,11 +392,16 @@ impl Engine {
         self.place_cells();
     }
 
-    /// A node that is a Grid has to place its children anew.
-    fn cells_changed(&mut self, node: Option<NodeId>) {
+    /// A node that is a Grid has to place its children anew, and the row of tabs of Tabs
+    /// is another one.
+    fn children_changed(&mut self, node: Option<NodeId>) {
         let kind = |node| self.nodes.get(&node).map(|entry| entry.kind);
-        if let Some(node) = node.filter(|node| kind(*node) == Some(WidgetKind::Grid)) {
-            self.stale_grids.insert(node);
+        match node.map(|node| (node, kind(node))) {
+            Some((node, Some(WidgetKind::Grid))) => {
+                self.stale_grids.insert(node);
+            }
+            Some((node, Some(WidgetKind::Tabs))) => self.content_changed(node),
+            _ => {}
         }
     }
 
@@ -433,6 +446,9 @@ impl Engine {
         let is_leaf = kind.children() == crate::Children::None || kind == WidgetKind::Table;
         let is_grid = kind == WidgetKind::Grid;
         self.boxes.create(node, style.clone(), is_leaf, is_grid);
+        if kind == WidgetKind::Tabs {
+            self.boxes.stack_pages(node);
+        }
         self.with_views += usize::from(may_give_way(kind));
         let entry = Node {
             kind,
@@ -489,8 +505,8 @@ impl Engine {
         let parent = entry.parent.map(|parent| self.nodes.get(&parent));
         let is_content = parent.is_none_or(|parent| {
             parent.is_some_and(|parent| {
-                // Each row of a List has an area of its own.
-                parent.kind.is_window() || parent.kind == WidgetKind::List
+                // Each row of a List has an area of its own, and so has a page of Tabs.
+                parent.kind.is_window() || matches!(parent.kind, WidgetKind::List | WidgetKind::Tab)
             })
         });
         let view = parent
@@ -626,7 +642,7 @@ impl Engine {
             entry.insets = None;
         }
         self.is_stale = true;
-        for node in self.boxes.leaves() {
+        for node in self.boxes.measured() {
             self.content_changed(node);
         }
     }
@@ -980,14 +996,17 @@ const FILLING_VIEW: f32 = 100.0;
 fn may_give_way(kind: WidgetKind) -> bool {
     matches!(
         kind,
-        WidgetKind::ScrollView | WidgetKind::Table | WidgetKind::List
+        WidgetKind::ScrollView | WidgetKind::Table | WidgetKind::List | WidgetKind::Tabs
     )
 }
 
 /// Whether the control of a container may keep something for itself at its
 /// edges, see [`Backend::insets`](crate::Backend::insets).
 fn has_insets(kind: WidgetKind) -> bool {
-    matches!(kind, WidgetKind::ScrollView | WidgetKind::List)
+    matches!(
+        kind,
+        WidgetKind::ScrollView | WidgetKind::List | WidgetKind::Tabs
+    )
 }
 
 /// The axis on which a ScrollView or a List scrolls.

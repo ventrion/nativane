@@ -9,7 +9,7 @@ use windows::Win32::UI::WindowsAndMessaging::{MINMAXINFO, SWP_NOSIZE, WINDOWPOS}
 
 use crate::backend::{Shared, Signal, all_backends};
 use crate::controls;
-use crate::event_loop::{COVER, FLUSH, LOOK, TURN};
+use crate::event_loop::{COVER, FLUSH, LOOK, PICTURE, TURN};
 use crate::menu::Bar;
 use crate::scale::{MAX_SIZE, Scale};
 use crate::sys::{self, Area, CheckState, Class, Message, Pixels, SliderPart};
@@ -105,6 +105,12 @@ pub(crate) fn handle(window: HWND, message: Message) -> Option<isize> {
     if shared.kind_of(window) == Some(WidgetKind::RadioGroup) {
         return shared.handle_in_group(node, window, message);
     }
+    if shared.kind_of(window) == Some(WidgetKind::Tabs) {
+        return shared.handle_in_tabs(node, window, message);
+    }
+    if shared.kind_of(window) == Some(WidgetKind::Tab) {
+        return shared.handle_in_page(node, window, message);
+    }
     if shared.kind_of(window) == Some(WidgetKind::Table) {
         return shared.handle_in_table(node, window, message);
     }
@@ -125,6 +131,7 @@ impl Shared {
             Message::Posted(FLUSH) => self.flush(),
             Message::Posted(LOOK) => self.tell_drawn(),
             Message::Posted(COVER) => self.cover_again(),
+            Message::Posted(PICTURE) => self.take_pictures(),
             Message::Settings => self.settings_changed(false),
             Message::Theme => self.settings_changed(true),
             // What a text control tells the window that it was made in. An input
@@ -135,6 +142,7 @@ impl Shared {
             Message::Colors(context, control) => return self.colors(context, control),
             Message::ListColors(context) => return self.theme().color_input(context, true),
             Message::Table(table, notice) => return self.table_notified(table, notice),
+            Message::PageChosen(control) => self.page_chosen(self.node_of(control)?, control),
             // A button also asks the window that it was made in.
             Message::DrawCheck(control, context, area, state) => {
                 return self.draw_mark(control, context, area, state);
@@ -175,7 +183,7 @@ impl Shared {
         area: Area,
         state: CheckState,
     ) -> Option<isize> {
-        let theme = self.theme();
+        let theme = self.theme_of(node);
         if !theme.is_dark {
             return None;
         }
@@ -282,6 +290,7 @@ impl Shared {
                 }
             }
             Message::Table(table, notice) => return self.table_notified(table, notice),
+            Message::PageChosen(control) => self.page_chosen(self.node_of(control)?, control),
             Message::Step(way) => self.step(handle, way),
             Message::Asked(wparam, lparam) => return self.names.answer(handle, wparam, lparam),
             Message::Chosen => return Some(self.choose_wanted(node, handle).into()),
@@ -300,7 +309,7 @@ impl Shared {
                     height,
                     ..Area::default()
                 };
-                self.theme().erase(context, all);
+                self.theme_of(node).erase(context, all);
                 return Some(1);
             }
             Message::Draw(context, area) => {
@@ -311,13 +320,17 @@ impl Shared {
                 }
                 if self.kind_of(handle) == Some(WidgetKind::Separator) {
                     let is_upright = self.control(node)?.look.is_upright;
-                    let theme = self.theme();
+                    let theme = self.theme_of(node);
                     theme.erase(context, area);
                     sys::draw_separator(context, area, is_upright, &theme);
                     return Some(1);
                 }
+                if self.kind_of(handle) == Some(WidgetKind::Image) {
+                    self.draw_image(node, context, area);
+                    return Some(1);
+                }
                 let label = self.control(node)?;
-                self.theme().prepare_disabled(context, area);
+                self.theme_of(node).prepare_disabled(context, area);
                 let (font, look) = (self.fonts(label.dpi), label.look);
                 sys::draw_text(context, &font.font, &look.text, look.wraps, area);
                 return Some(1);
@@ -383,7 +396,7 @@ impl Shared {
         area: Area,
         state: CheckState,
     ) -> Option<isize> {
-        let theme = self.theme();
+        let theme = self.theme_at(control);
         let kind = self.kind_of(control);
         if kind == Some(WidgetKind::Slider) {
             return Some(sys::ASK_FOR_PARTS);
@@ -423,7 +436,7 @@ impl Shared {
         area: Area,
         state: CheckState,
     ) -> Option<isize> {
-        let theme = self.theme();
+        let theme = self.theme_at(control);
         let button = self.control(self.node_of(control)?)?;
         if !(theme.is_dark && button.look.is_primary) {
             return None;
@@ -447,13 +460,13 @@ impl Shared {
         state.is_disabled = !sys::is_enabled(control);
         let is_slider = self.kind_of(control) == Some(WidgetKind::Slider);
         let is_drawn =
-            is_slider && sys::draw_slider_part(context, area, part, state, &self.theme());
+            is_slider && sys::draw_slider_part(context, area, part, state, &self.theme_at(control));
         is_drawn.then_some(sys::DRAWN)
     }
 
     /// The answer to a control that asks for its colours.
     fn colors(&self, context: HDC, control: HWND) -> Option<isize> {
-        let theme = self.theme();
+        let theme = self.theme_at(control);
         if matches!(
             self.kind_of(control),
             Some(WidgetKind::TextInput | WidgetKind::TextArea | WidgetKind::Select)
@@ -877,7 +890,8 @@ impl Shared {
         };
         let is_seen = sys::is_visible(handle) && !sys::is_minimized(handle);
         let is_host = |window| self.kind_of(window) == Some(WidgetKind::NativeHost);
-        !is_seen || (!may_be_small && sys::is_drawn(handle, &is_host))
+        let is_drawn = || sys::is_drawn(handle, &is_host) && !self.is_decoding_in(root);
+        !is_seen || (!may_be_small && is_drawn())
     }
 
     /// See [`Backend::request_drawing`](nativane_core::Backend::request_drawing).

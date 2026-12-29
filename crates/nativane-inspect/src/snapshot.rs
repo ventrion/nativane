@@ -8,7 +8,9 @@
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 
-use nativane_core::{Application, NodeId, Observed, PropertyId, Rect, Value, WidgetKind};
+use nativane_core::{
+    Application, ImageFileError, NodeId, Observed, PropertyId, Rect, Value, WidgetKind,
+};
 
 use crate::issues;
 use crate::protocol::{
@@ -49,6 +51,8 @@ pub(crate) struct Entry {
     pub out_of_view: bool,
     /// The frame that the core has computed, if it does the layout.
     pub computed: Option<Rect>,
+    /// Why an Image shows nothing.
+    pub image_error: Option<ImageFileError>,
     pub issues: Vec<Issue>,
     pub properties: BTreeMap<String, PropertyValue>,
     /// Those in view, for a Table or a List.
@@ -80,6 +84,12 @@ impl Entry {
             Some(PropertyValue::String(text)) => text,
             _ => "",
         }
+    }
+
+    /// Whether it is an Image with a file.
+    pub(crate) fn has_file(&self) -> bool {
+        let file = self.properties.get(PropertyId::Data.name());
+        matches!(file, Some(PropertyValue::Bytes { bytes }) if *bytes > 0)
     }
 
     /// Whether it has `options`, at least one.
@@ -124,6 +134,7 @@ impl Snapshot {
         for entry in &mut self.entries {
             entry.content = app.content_type(entry.node).ok().flatten();
             entry.observed = app.observe(entry.node).ok().flatten();
+            entry.image_error = app.image_error(entry.node).ok().flatten();
             entry.out_of_view = app.is_out_of_view(entry.node) == Ok(true);
             entry.computed = app.computed_frame(entry.node).ok().flatten();
         }
@@ -239,6 +250,7 @@ impl Snapshot {
             observed: None,
             out_of_view: false,
             computed: None,
+            image_error: None,
             issues: Vec::new(),
             properties: properties(app, node, kind),
             rows: None,
@@ -257,6 +269,11 @@ impl Snapshot {
         let in_context_menu = in_context_menu.map(|_| InContextMenu::Entry);
         let children = app.children(node).unwrap_or_default();
         let segments = segments(app, &children);
+        // The Tab of a hidden page is there, and what is on the page is not.
+        let tabs = app.parent(node).ok().flatten();
+        let page = tabs.filter(|_| kind == WidgetKind::Tab);
+        let page = page.and_then(|tabs| app.shown_page(tabs).ok());
+        let visible = visible && page.is_none_or(|page| page == Some(node));
         for (child, segment) in children.into_iter().zip(segments) {
             let below = Above {
                 path: format!("{}/{segment}", above.path),
@@ -483,6 +500,7 @@ impl From<Value> for PropertyValue {
                 [sides.top(), sides.right(), sides.bottom(), sides.left()].map(Pixels),
             ),
             Value::Strings(texts) => PropertyValue::Strings(texts.to_vec()),
+            Value::Bytes(file) => PropertyValue::Bytes { bytes: file.len() },
             Value::Enum(value) => PropertyValue::String(value.name().into()),
         }
     }

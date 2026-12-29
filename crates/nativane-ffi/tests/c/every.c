@@ -99,6 +99,23 @@ static void string_arrives(nva_node node, const char *name,
     CHECK_PROPERTY(node, name, "String(\"a\\0b\")");
 }
 
+static void bytes_arrive(nva_node node, const char *name,
+                         nva_status (*set)(nva_node, const void *, size_t))
+{
+    enum { MANY = 100000 };
+    /* Gone after the call. */
+    unsigned char *file = calloc(MANY, 1);
+    CHECK(file != NULL && set(node, file, MANY) == NVA_OK);
+    free(file);
+    CHECK_PROPERTY(node, name, "Bytes(<100000 bytes>)");
+    CHECK(set(node, NULL, 0) == NVA_OK);
+    CHECK_PROPERTY(node, name, "Bytes(<0 bytes>)");
+    CHECK(set(node, "a\0b", 3) == NVA_OK && set(node, "", 0) == NVA_OK);
+    CHECK_PROPERTY(node, name, "Bytes(<0 bytes>)");
+    CHECK(set(node, "a\0b", 3) == NVA_OK);
+    CHECK_PROPERTY(node, name, "Bytes(<3 bytes>)");
+}
+
 static void strings_arrive(nva_node node, const char *name,
                            nva_status (*set)(nva_node, const char *const *, const size_t *, size_t))
 {
@@ -180,9 +197,10 @@ static void every_property_arrives(const struct scene *scene)
 #define LENGTH(kind, property) length_arrives(ARRIVES(kind, property));
 #define INSETS(kind, property, min) insets_arrive(ARRIVES(kind, property));
 #define STRINGS(kind, property) strings_arrive(ARRIVES(kind, property));
+#define BYTES(kind, property) bytes_arrive(ARRIVES(kind, property));
 #define ENUM(kind, property, Of) \
     enum_arrives(scene->nodes[KIND_##kind], #property, #Of, USE(nva_##kind##_set_##property));
-    EVERY_PROPERTY(BOOL, F64, STRING, LENGTH, INSETS, STRINGS, ENUM)
+    EVERY_PROPERTY(BOOL, F64, STRING, LENGTH, INSETS, STRINGS, BYTES, ENUM)
 #undef ARRIVES
 #undef BOOL
 #undef F64
@@ -190,6 +208,7 @@ static void every_property_arrives(const struct scene *scene)
 #undef LENGTH
 #undef INSETS
 #undef STRINGS
+#undef BYTES
 #undef ENUM
 }
 
@@ -514,7 +533,7 @@ static int has_normal_texts(struct run *run)
     CHECK(nva_##kind##_set_##property(run->scene.nodes[KIND_##kind],                   \
                                       is_shortcut(#property) ? "F5" : #property, NVA_STRLEN) \
           == NVA_OK);
-    EVERY_PROPERTY(IGNORE, IGNORE, STRING, IGNORE, IGNORE, IGNORE, IGNORE)
+    EVERY_PROPERTY(IGNORE, IGNORE, STRING, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE)
 #undef IGNORE
 #undef STRING
     /* With most roles, an item does something else than to tell of a click. */
@@ -640,7 +659,7 @@ static void every_kind_property_and_event_works(void)
 
 /* What a property follows, and how often its callback was called and released. */
 struct bound {
-    enum { BOOL, F64, STRING, LENGTH, INSETS, STRINGS, ENUM } type;
+    enum { BOOL, F64, STRING, LENGTH, INSETS, STRINGS, BYTES, ENUM } type;
     int kind;
     const char *property, *of;
     nva_status (*bind)(nva_node, const nva_signal *, size_t, nva_value_fn, void *, nva_release_fn);
@@ -656,9 +675,10 @@ static struct bound bounds[] = {
 #define ENTRY_LENGTH(kind, property) ENTRY(LENGTH, kind, property, )
 #define ENTRY_INSETS(kind, property, min) ENTRY(INSETS, kind, property, )
 #define ENTRY_STRINGS(kind, property) ENTRY(STRINGS, kind, property, )
+#define ENTRY_BYTES(kind, property) ENTRY(BYTES, kind, property, )
 #define ENTRY_ENUM(kind, property, Of) ENTRY(ENUM, kind, property, Of)
     EVERY_PROPERTY(ENTRY_BOOL, ENTRY_F64, ENTRY_STRING, ENTRY_LENGTH, ENTRY_INSETS,
-                   ENTRY_STRINGS, ENTRY_ENUM)
+                   ENTRY_STRINGS, ENTRY_BYTES, ENTRY_ENUM)
 };
 
 static struct {
@@ -714,6 +734,10 @@ static void compute_value(void *user_data, nva_value out)
         memset(text, 'x', sizeof text);
         break;
     }
+    case BYTES:
+        memset(text, 'x', sizeof text);
+        CHECK(USE(nva_value_set_bytes)(out, text, (size_t)doubled + 1) == NVA_OK);
+        break;
     case ENUM:
         CHECK(USE(nva_value_set_enum)(out, code_of(bound->of, doubled / 2)->code) == NVA_OK);
         break;
@@ -745,6 +769,9 @@ static void check_bound(const struct bound *bound, int doubled)
         break;
     case STRINGS:
         snprintf(expected, sizeof expected, "Strings(Strings([\"first\", \"%d and\"]))", doubled);
+        break;
+    case BYTES:
+        snprintf(expected, sizeof expected, "Bytes(<%d bytes>)", doubled + 1);
         break;
     case ENUM:
         snprintf(expected, sizeof expected, "Enum(%s(%s))", bound->of,
@@ -846,7 +873,7 @@ static void every_property_follows_signals(void)
 /* For the list of functions that were called. */
 #define ANY(kind, ...) FIRST(kind, __VA_ARGS__, )
 #define FIRST(kind, property, ...) count_call("nva_" #kind "_bind_" #property);
-    EVERY_PROPERTY(ANY, ANY, ANY, ANY, ANY, ANY, ANY)
+    EVERY_PROPERTY(ANY, ANY, ANY, ANY, ANY, ANY, ANY, ANY)
 #undef ANY
 #undef FIRST
     CHECK(nva_window_on_closed(scene.nodes[KIND_window], window_closed, NULL, NULL) == NVA_OK);

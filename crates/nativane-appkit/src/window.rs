@@ -479,7 +479,7 @@ impl Shared {
         let window = entry.and_then(|entry| entry.window.as_ref());
         let is_calm = window.is_none_or(|window| !window.may_be_small);
         drop(nodes);
-        is_calm && self.has_calm_contents(root)
+        is_calm && self.has_calm_contents(root) && !self.is_decoding_in(root)
     }
 
     /// See [`Backend::request_drawing`](nativane_core::Backend::request_drawing).

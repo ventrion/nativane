@@ -21,6 +21,8 @@
     KIND(row, Row, SIZE_MAX, 0) \
     KIND(grid, Grid, SIZE_MAX, 0) \
     KIND(scroll_view, ScrollView, 1, 0) \
+    KIND(tabs, Tabs, SIZE_MAX, 1) \
+    KIND(tab, Tab, 1, 0) \
     KIND(label, Label, 0, 0) \
     KIND(button, Button, 0, 1) \
     KIND(text_input, TextInput, 0, 1) \
@@ -29,6 +31,7 @@
     KIND(toggle, Toggle, 0, 1) \
     KIND(slider, Slider, 0, 1) \
     KIND(progress_bar, ProgressBar, 0, 0) \
+    KIND(image, Image, 0, 0) \
     KIND(select, Select, 0, 1) \
     KIND(radio_group, RadioGroup, 0, 1) \
     KIND(table, Table, SIZE_MAX, 1) \
@@ -40,7 +43,7 @@
     KIND(native_host, NativeHost, 0, 1)
 
 /* BOOL(kind, property) and so on; F64 and INSETS also get the smallest value, and ENUM the name of the enum */
-#define EVERY_PROPERTY(BOOL, F64, STRING, LENGTH, INSETS, STRINGS, ENUM) \
+#define EVERY_PROPERTY(BOOL, F64, STRING, LENGTH, INSETS, STRINGS, BYTES, ENUM) \
     STRING(window, id) \
     BOOL(window, visible) \
     STRING(window, accessible_label) \
@@ -152,6 +155,29 @@
     ENUM(scroll_view, align_self, AlignSelf) \
     F64(scroll_view, column_span, 1.0) \
     ENUM(scroll_view, axis, ScrollAxis) \
+    STRING(tabs, id) \
+    BOOL(tabs, visible) \
+    STRING(tabs, accessible_label) \
+    STRING(tabs, accessible_description) \
+    BOOL(tabs, enabled) \
+    LENGTH(tabs, width) \
+    LENGTH(tabs, height) \
+    LENGTH(tabs, min_width) \
+    LENGTH(tabs, min_height) \
+    LENGTH(tabs, max_width) \
+    LENGTH(tabs, max_height) \
+    F64(tabs, grow, 0.0) \
+    F64(tabs, shrink, 0.0) \
+    ENUM(tabs, align_self, AlignSelf) \
+    F64(tabs, column_span, 1.0) \
+    STRING(tabs, value) \
+    STRING(tab, id) \
+    BOOL(tab, visible) \
+    STRING(tab, accessible_label) \
+    STRING(tab, accessible_description) \
+    BOOL(tab, enabled) \
+    STRING(tab, text) \
+    STRING(tab, key) \
     STRING(label, id) \
     BOOL(label, visible) \
     STRING(label, accessible_label) \
@@ -291,6 +317,23 @@
     F64(progress_bar, value, -INFINITY) \
     F64(progress_bar, maximum, -INFINITY) \
     BOOL(progress_bar, indeterminate) \
+    STRING(image, id) \
+    BOOL(image, visible) \
+    STRING(image, accessible_label) \
+    STRING(image, accessible_description) \
+    BOOL(image, enabled) \
+    LENGTH(image, width) \
+    LENGTH(image, height) \
+    LENGTH(image, min_width) \
+    LENGTH(image, min_height) \
+    LENGTH(image, max_width) \
+    LENGTH(image, max_height) \
+    F64(image, grow, 0.0) \
+    F64(image, shrink, 0.0) \
+    ENUM(image, align_self, AlignSelf) \
+    F64(image, column_span, 1.0) \
+    BYTES(image, data) \
+    ENUM(image, fit, ImageFit) \
     STRING(select, id) \
     BOOL(select, visible) \
     STRING(select, accessible_label) \
@@ -426,6 +469,7 @@
     PLAIN(open_dialog, cancel, "") \
     STRING(save_dialog, confirm, "") \
     PLAIN(save_dialog, cancel, "") \
+    STRING(tabs, change, "value") \
     PLAIN(button, click, "") \
     STRING(text_input, change, "value") \
     PLAIN(text_input, submit, "") \
@@ -477,7 +521,10 @@
     CODE(MenuRole, Cut, NVA_MENU_ROLE_CUT) \
     CODE(MenuRole, Copy, NVA_MENU_ROLE_COPY) \
     CODE(MenuRole, Paste, NVA_MENU_ROLE_PASTE) \
-    CODE(MenuRole, SelectAll, NVA_MENU_ROLE_SELECT_ALL)
+    CODE(MenuRole, SelectAll, NVA_MENU_ROLE_SELECT_ALL) \
+    CODE(ImageFit, Contain, NVA_IMAGE_FIT_CONTAIN) \
+    CODE(ImageFit, Cover, NVA_IMAGE_FIT_COVER) \
+    CODE(ImageFit, Fill, NVA_IMAGE_FIT_FILL)
 
 /* FUNCTION(name) */
 #define EVERY_FUNCTION(FUNCTION) \
@@ -524,6 +571,7 @@
     FUNCTION(nva_value_set_length) \
     FUNCTION(nva_value_set_insets) \
     FUNCTION(nva_value_set_strings) \
+    FUNCTION(nva_value_set_bytes) \
     FUNCTION(nva_value_set_enum) \
     FUNCTION(nva_window_new) \
     FUNCTION(nva_window_set_id) \
@@ -767,6 +815,55 @@
     FUNCTION(nva_scroll_view_bind_column_span) \
     FUNCTION(nva_scroll_view_set_axis) \
     FUNCTION(nva_scroll_view_bind_axis) \
+    FUNCTION(nva_tabs_new) \
+    FUNCTION(nva_tabs_set_id) \
+    FUNCTION(nva_tabs_bind_id) \
+    FUNCTION(nva_tabs_set_visible) \
+    FUNCTION(nva_tabs_bind_visible) \
+    FUNCTION(nva_tabs_set_accessible_label) \
+    FUNCTION(nva_tabs_bind_accessible_label) \
+    FUNCTION(nva_tabs_set_accessible_description) \
+    FUNCTION(nva_tabs_bind_accessible_description) \
+    FUNCTION(nva_tabs_set_enabled) \
+    FUNCTION(nva_tabs_bind_enabled) \
+    FUNCTION(nva_tabs_set_width) \
+    FUNCTION(nva_tabs_bind_width) \
+    FUNCTION(nva_tabs_set_height) \
+    FUNCTION(nva_tabs_bind_height) \
+    FUNCTION(nva_tabs_set_min_width) \
+    FUNCTION(nva_tabs_bind_min_width) \
+    FUNCTION(nva_tabs_set_min_height) \
+    FUNCTION(nva_tabs_bind_min_height) \
+    FUNCTION(nva_tabs_set_max_width) \
+    FUNCTION(nva_tabs_bind_max_width) \
+    FUNCTION(nva_tabs_set_max_height) \
+    FUNCTION(nva_tabs_bind_max_height) \
+    FUNCTION(nva_tabs_set_grow) \
+    FUNCTION(nva_tabs_bind_grow) \
+    FUNCTION(nva_tabs_set_shrink) \
+    FUNCTION(nva_tabs_bind_shrink) \
+    FUNCTION(nva_tabs_set_align_self) \
+    FUNCTION(nva_tabs_bind_align_self) \
+    FUNCTION(nva_tabs_set_column_span) \
+    FUNCTION(nva_tabs_bind_column_span) \
+    FUNCTION(nva_tabs_set_value) \
+    FUNCTION(nva_tabs_bind_value) \
+    FUNCTION(nva_tabs_on_change) \
+    FUNCTION(nva_tab_new) \
+    FUNCTION(nva_tab_set_id) \
+    FUNCTION(nva_tab_bind_id) \
+    FUNCTION(nva_tab_set_visible) \
+    FUNCTION(nva_tab_bind_visible) \
+    FUNCTION(nva_tab_set_accessible_label) \
+    FUNCTION(nva_tab_bind_accessible_label) \
+    FUNCTION(nva_tab_set_accessible_description) \
+    FUNCTION(nva_tab_bind_accessible_description) \
+    FUNCTION(nva_tab_set_enabled) \
+    FUNCTION(nva_tab_bind_enabled) \
+    FUNCTION(nva_tab_set_text) \
+    FUNCTION(nva_tab_bind_text) \
+    FUNCTION(nva_tab_set_key) \
+    FUNCTION(nva_tab_bind_key) \
     FUNCTION(nva_label_new) \
     FUNCTION(nva_label_set_id) \
     FUNCTION(nva_label_bind_id) \
@@ -1060,6 +1157,41 @@
     FUNCTION(nva_progress_bar_bind_maximum) \
     FUNCTION(nva_progress_bar_set_indeterminate) \
     FUNCTION(nva_progress_bar_bind_indeterminate) \
+    FUNCTION(nva_image_new) \
+    FUNCTION(nva_image_set_id) \
+    FUNCTION(nva_image_bind_id) \
+    FUNCTION(nva_image_set_visible) \
+    FUNCTION(nva_image_bind_visible) \
+    FUNCTION(nva_image_set_accessible_label) \
+    FUNCTION(nva_image_bind_accessible_label) \
+    FUNCTION(nva_image_set_accessible_description) \
+    FUNCTION(nva_image_bind_accessible_description) \
+    FUNCTION(nva_image_set_enabled) \
+    FUNCTION(nva_image_bind_enabled) \
+    FUNCTION(nva_image_set_width) \
+    FUNCTION(nva_image_bind_width) \
+    FUNCTION(nva_image_set_height) \
+    FUNCTION(nva_image_bind_height) \
+    FUNCTION(nva_image_set_min_width) \
+    FUNCTION(nva_image_bind_min_width) \
+    FUNCTION(nva_image_set_min_height) \
+    FUNCTION(nva_image_bind_min_height) \
+    FUNCTION(nva_image_set_max_width) \
+    FUNCTION(nva_image_bind_max_width) \
+    FUNCTION(nva_image_set_max_height) \
+    FUNCTION(nva_image_bind_max_height) \
+    FUNCTION(nva_image_set_grow) \
+    FUNCTION(nva_image_bind_grow) \
+    FUNCTION(nva_image_set_shrink) \
+    FUNCTION(nva_image_bind_shrink) \
+    FUNCTION(nva_image_set_align_self) \
+    FUNCTION(nva_image_bind_align_self) \
+    FUNCTION(nva_image_set_column_span) \
+    FUNCTION(nva_image_bind_column_span) \
+    FUNCTION(nva_image_set_data) \
+    FUNCTION(nva_image_bind_data) \
+    FUNCTION(nva_image_set_fit) \
+    FUNCTION(nva_image_bind_fit) \
     FUNCTION(nva_select_new) \
     FUNCTION(nva_select_set_id) \
     FUNCTION(nva_select_bind_id) \

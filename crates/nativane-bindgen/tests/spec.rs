@@ -145,6 +145,9 @@ fn defaults_are_checked_against_the_type() {
         ("length", "\"wide\""),
         ("insets", "[1, 2, 3]"),
         ("insets", "[1, 2, 3, inf]"),
+        // Only none can be a default.
+        ("bytes", "[1]"),
+        ("bytes", "\"\""),
         ("Align", "0"),
     ] {
         let error = default_of(ty, default).unwrap_err();
@@ -211,6 +214,13 @@ fn the_spec_holds_the_first_widget_set() {
         ("Row", &widget, "gap padding align justify", ""),
         ("Grid", &widget, "columns gap padding align", ""),
         ("ScrollView", &widget, "axis", ""),
+        ("Tabs", &widget, "value", "change"),
+        (
+            "Tab",
+            "id visible accessible_label accessible_description enabled",
+            "text key",
+            "",
+        ),
         ("Label", &widget, "text wrap", ""),
         ("Button", &widget, "text primary", "click"),
         ("TextInput", &widget, "value placeholder", "change submit"),
@@ -219,6 +229,7 @@ fn the_spec_holds_the_first_widget_set() {
         ("Toggle", &widget, "text checked", "change"),
         ("Slider", &widget, "number minimum maximum step", "change"),
         ("ProgressBar", &widget, "number maximum indeterminate", ""),
+        ("Image", &widget, "data fit", ""),
         ("Select", &widget, "options value", "change"),
         ("RadioGroup", &widget, "options value", "change"),
         ("Table", &widget, "selection multiple", "change submit"),
@@ -294,6 +305,7 @@ fn the_spec_holds_the_first_widget_set() {
             ("column_span", Default::F64(1.0), Some(1.0)),
             value("axis", "vertical"),
             text("text"),
+            text("key"),
             yes("wrap"),
             ("primary", Default::Bool(false), None),
             text("value"),
@@ -316,6 +328,8 @@ fn the_spec_holds_the_first_widget_set() {
             text("shortcut"),
             value("role", "none"),
             ("indeterminate", Default::Bool(false), None),
+            ("data", Default::Bytes, None),
+            value("fit", "contain"),
             ("confirm", Default::String("OK".into()), None),
             text("reject"),
             text("cancel"),
@@ -469,7 +483,7 @@ fn the_properties_that_change_a_leafs_size_are_marked() {
     let spec = Spec::parse(include_str!("../../../spec/nativane.toml")).unwrap();
     let marked = spec.properties.iter().filter(|p| p.affects_size);
     let marked: Vec<_> = marked.map(|p| p.name.as_str()).collect();
-    assert_eq!(marked, ["axis", "text", "wrap", "options"]);
+    assert_eq!(marked, ["axis", "text", "wrap", "options", "data"]);
 }
 
 #[test]
@@ -916,6 +930,7 @@ fn the_kinds_that_can_take_the_focus_are_marked() {
     assert_eq!(
         marked,
         [
+            "Tabs",
             "Button",
             "TextInput",
             "TextArea",
@@ -979,8 +994,8 @@ fn the_binding_has_only_the_methods_that_fit_a_kind() {
     );
     assert_eq!(
         methods(NATIVANE, "Ui"),
-        "window dialog message open_dialog save_dialog column row grid scroll_view label \
-         button text_input text_area checkbox toggle slider progress_bar select radio_group table table_column separator menu menu_item \
+        "window dialog message open_dialog save_dialog column row grid scroll_view tabs tab label \
+         button text_input text_area checkbox toggle slider progress_bar image select radio_group table table_column separator menu menu_item \
          list native_host"
     );
     // It is not in the group `item`, but can be in a Table.

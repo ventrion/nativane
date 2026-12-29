@@ -117,6 +117,12 @@ function cssOf(kind, properties, limp, fills) {
   } else if (kind === 'Grid') {
     css += 'display:grid;grid-auto-rows:max-content;justify-content:start;align-content:start;';
     css += `gap:${px(gap)};padding:${padding.map(px).join(' ')};`;
+  } else if (kind === 'Tabs') {
+    css += 'display:flex;flex-direction:column;overflow:clip;';
+  } else if (kind === 'Tab') {
+    // Which one is shown makes no difference.
+    return `${css}grid-area:1 / 1;display:${visible ? 'flex' : 'none'};flex-direction:column;`
+      + 'align-items:stretch;min-height:0;overflow:clip;';
   } else if (kind === 'ScrollView') {
     // The one column of the grid has no min-content width, and else that of its content.
     css += properties.axis === 'horizontal' && !fills
@@ -202,6 +208,26 @@ function scroller(view, axis, fills) {
   return inner;
 }
 
+// The row of tabs of the headless backend, and its frame around the pages.
+const TAB_ROW = 30;
+const TABS_FRAME = 2;
+const tabWidth = ({ text = '' }) => [...text].length * 8 + 16;
+
+/** The row of tabs, and below it what holds the pages, all in the same place. */
+function pages(node, tabs) {
+  const row = node.appendChild(document.createElement('div'));
+  row.style.cssText = `${EVERY_NODE}flex:none;display:grid;grid-template:auto / minmax(0,1fr);`;
+  const inner = row.appendChild(document.createElement('div'));
+  inner.style.cssText = `${EVERY_NODE}display:flex;overflow:auto hidden;scrollbar-width:none;height:${px(TAB_ROW)};`;
+  for (const [, properties] of tabs.filter(([, { visible = true }]) => visible)) {
+    inner.appendChild(document.createElement('div')).style.cssText = `flex:none;width:${px(tabWidth(properties))};`;
+  }
+  const place = node.appendChild(document.createElement('div'));
+  place.style.cssText = `${EVERY_NODE}flex:1 1 auto;min-height:0;display:grid;grid-template:minmax(0,1fr) / 100%;`
+    + `border:solid;border-width:0 ${px(TABS_FRAME)} ${px(TABS_FRAME)};`;
+  return place;
+}
+
 /** The child of a Window or ScrollView fills it, unless it has a size on its axis. */
 function fill(node, size, shrinks) {
   const fills = size === undefined ? 1 : 0;
@@ -223,6 +249,15 @@ function element(tree, parent, isInside = false) {
       const content = node.inner.appendChild(element(child, tree, isInside));
       fill(content, axis === 'vertical' ? child[1].height : child[1].width, false);
     }
+    return node;
+  }
+  if (kind === 'Tabs') {
+    node.inner = pages(node, children);
+    for (const child of children) node.inner.appendChild(element(child, tree, isInside)).base = node;
+    return node;
+  }
+  if (kind === 'Tab') {
+    for (const child of children) fill(node.appendChild(element(child, tree, isInside)), child[1].height, true);
     return node;
   }
   if (kind === 'Label') {
@@ -253,6 +288,14 @@ function element(tree, parent, isInside = false) {
     const [width, height] = size.map((side) => side - 2 * (padding + border));
     const content = control.appendChild(document.createElement('div'));
     content.style.cssText = `width:${px(width)};height:${px(height)}`;
+  }
+  if (kind === 'Image' && properties.data) {
+    // As section 5 says: as wide as the picture by nature, and as high as that
+    // makes it at the width that it gets.
+    const [width, height] = properties.data;
+    const [across, down] = [0, 1].map(() => node.appendChild(document.createElement('div')));
+    across.style.cssText = `width:${px(width)}`;
+    down.style.cssText = `width:100%;aspect-ratio:${width}/${height}`;
   }
   if (kind === 'Grid') {
     const { template, cells } = place(properties, children);
@@ -319,7 +362,7 @@ function flat(node, tree, isFree = true, parent = NOTHING) {
   return children.flatMap((child, index) => {
     const { height, shrink = 1, align_self = 'auto' } = child[1];
     const placed = align_self === 'auto' ? align : align_self;
-    const isLoose = kind === 'Window' || kind === 'Root' || kind === 'ScrollView'
+    const isLoose = ['Window', 'Root', 'ScrollView', 'Tabs', 'Tab'].includes(kind)
       || (kind === 'Row' ? placed === 'stretch' : shrink > 0);
     return flat(all[index], child, height === undefined && isLoose, tree);
   });
@@ -377,8 +420,8 @@ export function compare(trees) {
       else if (node.getClientRects().length === 0) chromium.push(null);
       else {
         const rect = node.getBoundingClientRect();
-        // A cell is no node.
-        const parent = (node.around ?? node).parentElement.getBoundingClientRect();
+        // A cell is no node, nor is what holds the pages of Tabs.
+        const parent = (node.base ?? (node.around ?? node).parentElement).getBoundingClientRect();
         chromium.push([rect.x - parent.x, rect.y - parent.y, rect.width, rect.height]);
       }
     }
@@ -438,7 +481,7 @@ const ALIGNS = ['start', 'center', 'end', 'stretch'];
 const JUSTIFIES = ['start', 'center', 'end', 'space_between'];
 const LEAVES = [
   'Label', 'Label', 'Label', 'Button', 'TextInput', 'TextArea', 'Checkbox', 'Toggle', 'Slider',
-  'ProgressBar', 'Select', 'RadioGroup', 'Separator', 'NativeHost',
+  'ProgressBar', 'Select', 'RadioGroup', 'Separator', 'NativeHost', 'Image',
 ];
 
 // Words and spaces, which is all the headless backend breaks at.
@@ -529,6 +572,9 @@ function node(r, depth, budget) {
       properties.text = r.chance(0.2) ? '' : text(r, false);
     }
     if (kind === 'Select' || kind === 'RadioGroup') properties.options = options(r);
+    // The size of the picture. Without one an Image is nothing. One that is much
+    // higher than wide would show how a browser rounds the width: many times that.
+    if (kind === 'Image' && r.chance(0.9)) properties.data = [r.between(50, 150), r.between(50, 150)];
     if (['Button', 'TextInput', 'TextArea', 'Select'].includes(kind)) decorate(r, properties);
     return [kind, properties];
   }
@@ -538,6 +584,16 @@ function node(r, depth, budget) {
     if (r.chance(0.4)) properties.axis = 'horizontal';
     if (budget.nodes-- <= 0 || r.chance(0.05)) return ['ScrollView', properties];
     return ['ScrollView', properties, node(r, depth + 1, budget)];
+  }
+  if (r.chance(0.15)) {
+    const tabs = [];
+    for (let count = r.between(0, 4); count > 0; count--) {
+      const tab = ['Tab', { text: text(r, false) }];
+      if (r.chance(0.1)) tab[1].visible = false;
+      if (budget.nodes-- > 0 && r.chance(0.9)) tab.push(node(r, depth + 1, budget));
+      tabs.push(tab);
+    }
+    return ['Tabs', properties, ...tabs];
   }
   const isGrid = r.chance(0.3);
   if (isGrid) properties.columns = r.of([1, 2, 2, 2, 3, 3, 4, 2.5]);
@@ -630,15 +686,15 @@ function* simpler([kind, properties, ...children]) {
   // The top of a tree has to stay, and a Root keeps its size and its child.
   const isTop = kind === 'Window' || kind === 'Root';
   if (!isTop) {
-    // One of the children in place of the node.
-    for (const child of children) yield child;
+    // One of the children in place of the node, or what is on a page.
+    for (const child of children) yield* kind === 'Tabs' ? child.slice(2) : [child];
     if (kind === 'ScrollView') {
       yield ['Column', omit(properties, 'axis'), ...children];
     } else if (kind === 'Grid') {
       yield ['Column', omit(properties, 'columns'), ...children];
     } else if (kind !== 'Column' && kind !== 'Row') {
-      if (kind !== 'Label') yield ['Label', omit(properties, 'text')];
-      yield ['Column', omit(properties, 'text', 'wrap')];
+      if (kind !== 'Label') yield ['Label', omit(properties, 'text', 'data', 'options')];
+      yield ['Column', omit(properties, 'text', 'wrap', 'data', 'options')];
     }
   }
   if (kind !== 'Root') {
@@ -708,12 +764,12 @@ export function shrink(tree, wanted = violation, differences = compare) {
   }
 }
 
-const numbersAreValid = ([, properties, ...children]) =>
+const numbersAreValid = ([kind, properties, ...children]) =>
   Object.values(properties).every((value) =>
     (Array.isArray(value) ? value : [value]).every((v) => typeof v !== 'number' || v >= 0)) &&
   ['columns', 'column_span'].every((name) => (properties[name] ?? 1) >= 1) &&
   children.every(numbersAreValid) &&
-  children.every(([kind]) => kind !== 'Window' && kind !== 'Root');
+  children.every(([child]) => child !== 'Window' && child !== 'Root' && (child === 'Tab') === (kind === 'Tabs'));
 
 // ------------------------------------------------------------ exclusions ----
 
@@ -847,12 +903,40 @@ export function runResized(seed, count, report) {
 
 // ------------------------------------------------------- the web backend ----
 
-/** The tree with empty Columns in place of the leaves, whose sizes the platform decides. */
+/**
+ * The tree with empty Columns in place of the leaves whose sizes the platform
+ * decides. That of an Image follows from its file.
+ */
 function containersOnly([kind, properties, ...children]) {
-  if (['Window', 'Column', 'Row', 'Grid', 'ScrollView'].includes(kind)) return [kind, properties, ...children.map(containersOnly)];
+  if (['Window', 'Column', 'Row', 'Grid', 'ScrollView', 'Tabs', 'Tab'].includes(kind)) return [kind, properties, ...children.map(containersOnly)];
+  if (kind === 'Image') return [kind, properties];
   const { text, wrap, options, control_padding, control_border, ...item } = properties;
   const [min_width, min_height] = controlSize(kind, properties) ?? [(text ?? '').length, 16];
   return ['Column', { min_width, min_height, ...item }];
+}
+
+/** The tree with a file for each Image in place of the size of its picture. */
+async function withFiles([kind, properties, ...children]) {
+  const own = { ...properties };
+  if (own.data) {
+    const canvas = new OffscreenCanvas(...own.data);
+    canvas.getContext('2d');
+    own.data = new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer());
+  }
+  return [kind, own, ...await Promise.all(children.map(withFiles))];
+}
+
+// The row of tabs of the web backend with the sizes of the headless one.
+const TABS = document.createElement('style');
+TABS.textContent = `.nv-tabs > .nv-tab-row > div { height: ${px(TAB_ROW)}; }
+  .nv-tabs > .nv-tab-row button { padding: 0 8px; ${FONT} }
+  .nv-tabs > .nv-pages { border-width: 0 ${px(TABS_FRAME)} ${px(TABS_FRAME)}; }`;
+
+/** For each node in the order of the tree, whether it is on a page of Tabs that is not shown. */
+function onHiddenPage([kind, , ...children], isHidden = false) {
+  const shown = children.findIndex(([, { visible = true }]) => visible);
+  const below = children.map((child, i) => onHiddenPage(child, isHidden || (kind === 'Tabs' && i !== shown)));
+  return [isHidden, ...below.flat()];
 }
 
 /**
@@ -870,7 +954,7 @@ export async function runWeb(seed, count) {
     const element = document.body.appendChild(document.createElement('div'));
     element.style.cssText = `position:absolute;left:0;top:0;width:${px(core[2])};height:${px(core[3])}`;
     const app = new Fixture(element);
-    element.firstElementChild.shadowRoot.append(BAR.cloneNode(true));
+    element.firstElementChild.shadowRoot.append(BAR.cloneNode(true), TABS.cloneNode(true));
     const nodes = [];
     const build = ([kind, properties, ...children]) => {
       const node = app.create(kind);
@@ -879,7 +963,7 @@ export async function runWeb(seed, count) {
       for (const child of children) app.append(node, build(child));
       return node;
     };
-    build(containers);
+    build(await withFiles(containers));
     cases.push({ tree: containers, core, element, app, nodes });
   }
   await new Promise((resolve) => setTimeout(resolve));
@@ -887,7 +971,8 @@ export async function runWeb(seed, count) {
   for (const { tree, core, element, app, nodes } of cases) {
     // The Window is the element of the page.
     const theirs = nodes.map((node, i) => (i === 0 ? core.slice(0, 4) : [...app.observe(node)].slice(0, 4)));
-    const ours = nodes.map((_, i) => core.slice(i * 4, i * 4 + 4));
+    const isHidden = onHiddenPage(tree);
+    const ours = nodes.map((_, i) => (isHidden[i] ? [] : core.slice(i * 4, i * 4 + 4)));
     const frame = (values) => (values.length === 0 || Number.isNaN(values[0]) ? null : values);
     const difference = { core: ours.map(frame), chromium: theirs.map(frame) };
     const differs = difference.core.some((a, i) => !same(a, difference.chromium[i]));

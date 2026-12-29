@@ -46,6 +46,8 @@ pub(crate) struct Tree {
     pub(crate) leaving_budget: usize,
     /// The Lists that there are.
     pub(crate) lists: Vec<NodeId>,
+    /// The Tables and Lists that ask for no rows yet, see [`Tree::wake_rows`].
+    asleep: Vec<NodeId>,
     /// While the application builds a row of a List.
     pub(crate) building: Option<Building>,
 }
@@ -92,6 +94,8 @@ pub(crate) struct Sent {
     pub opened: bool,
     /// Whether the mirror knows that a click on this header is heard.
     pub is_clickable: bool,
+    /// The page that these Tabs show in the mirror.
+    pub page: Option<NodeId>,
 }
 
 pub(crate) struct Destroyed {
@@ -129,6 +133,7 @@ impl Tree {
             leaving: VecDeque::new(),
             leaving_budget: 0,
             lists: Vec::new(),
+            asleep: Vec::new(),
             building: None,
         }
     }
@@ -225,6 +230,7 @@ impl Tree {
                 context_menu: None,
                 opened: false,
                 is_clickable: false,
+                page: None,
             },
         };
         let id = self.nodes.insert(node).ok_or(UsageError::TooManyNodes)?;
@@ -233,6 +239,9 @@ impl Tree {
         }
         if kind == WidgetKind::List {
             self.lists.push(id);
+        }
+        if matches!(kind, WidgetKind::Table | WidgetKind::List) {
+            self.asleep.push(id);
         }
         self.mark(id);
         if is_always_root(kind) {
@@ -367,9 +376,94 @@ impl Tree {
             {
                 return Some(id);
             }
-            waiting.extend(node.children.iter().rev());
+            match node.kind {
+                WidgetKind::Tabs => waiting.extend(self.shown_page(id)),
+                _ => waiting.extend(node.children.iter().rev()),
+            }
         }
         None
+    }
+
+    /// The page that Tabs show: of those that are visible, the first that has the
+    /// `value` of the Tabs as its name, or else the first one.
+    pub fn shown_page(&self, tabs: NodeId) -> Option<NodeId> {
+        let Value::String(value) = self.nodes.get(tabs)?.value(PropertyId::Value) else {
+            return None;
+        };
+        self.page_named(tabs, &value)
+            .or_else(|| self.visible_pages(tabs).next())
+    }
+
+    /// The Tab with this name that Tabs can show. Of several, only the first. One without
+    /// a name is never meant, also not by an empty one.
+    pub fn page_named(&self, tabs: NodeId, name: &str) -> Option<NodeId> {
+        self.visible_pages(tabs)
+            .filter(|_| !name.is_empty())
+            .find(|page| self.page_name(*page).as_deref() == Some(name))
+    }
+
+    fn visible_pages(&self, tabs: NodeId) -> impl Iterator<Item = NodeId> {
+        let pages = self.nodes.get(tabs).map(|node| node.children.iter());
+        pages.into_iter().flatten().copied().filter(|page| {
+            let page = self.nodes.get(*page);
+            page.is_some_and(|page| !page.is_off(PropertyId::Visible))
+        })
+    }
+
+    /// What the `value` of Tabs calls a page: its `key`, or its `text` without one. `None`
+    /// if both are empty.
+    fn page_name(&self, page: NodeId) -> Option<String> {
+        let node = self.nodes.get(page)?;
+        let text =
+            |property| match PropertyId::Value.normalize(WidgetKind::Tab, node.value(property)) {
+                Value::String(text) => Some(text).filter(|text| !text.is_empty()),
+                _ => None,
+            };
+        text(PropertyId::Key).or_else(|| text(PropertyId::Text))
+    }
+
+    /// The user has chosen a page, whose tab the control shows already. Returns the new
+    /// `value` if it is a change. If it is not the page that these Tabs show by that
+    /// value, or has gone since or no name, the control is sent the right one.
+    pub fn choose_page(&mut self, tabs: NodeId, page: NodeId) -> Option<Value> {
+        self.nodes.get_mut(tabs)?.sent.page = Some(page);
+        self.mark(tabs);
+        let is_there = self.visible_pages(tabs).any(|there| there == page);
+        let name = self.page_name(page).filter(|_| is_there)?;
+        self.store_edit(tabs, PropertyId::Value, Value::String(name))
+    }
+
+    /// Whether a node is on a page that its Tabs do not show now. That page itself is
+    /// not: its tab is there.
+    pub fn is_on_hidden_page(&self, id: NodeId) -> bool {
+        self.path_to_top(id).skip(1).any(|(page, node)| {
+            let tabs = node.parent.filter(|_| node.kind == WidgetKind::Tab);
+            tabs.is_some_and(|tabs| self.shown_page(tabs) != Some(page))
+        })
+    }
+
+    /// Lets the Tables and Lists ask for rows whose page is shown now, or that are on
+    /// none. Until then nobody has seen them.
+    pub fn wake_rows(&mut self) {
+        if self.asleep.is_empty() {
+            return;
+        }
+        let asleep = mem::take(&mut self.asleep);
+        let (asleep, awake) = asleep
+            .into_iter()
+            .partition(|id| self.is_on_hidden_page(*id));
+        self.asleep = asleep;
+        for id in awake {
+            if let Some(node) = self.nodes.get_mut(id) {
+                if let Some(rows) = &mut node.rows {
+                    rows.is_awake = true;
+                }
+                if let Some(list) = &mut node.list {
+                    list.is_awake = true;
+                }
+                self.mark(id);
+            }
+        }
     }
 
     /// The topmost node of the tree that a node is in.
@@ -710,15 +804,21 @@ impl Tree {
         {
             rows.selected = None;
         }
-        if matches!(property, PropertyId::Selection | PropertyId::RowHeight) {
+        let is_page = node.kind == WidgetKind::Tabs && property == PropertyId::Value;
+        if matches!(property, PropertyId::Selection | PropertyId::RowHeight) || is_page {
             self.mark(id);
             return Ok(());
         }
+        // It may decide which page its Tabs show.
+        let tabs = node.parent.filter(|_| node.kind == WidgetKind::Tab);
         let sent = &mut node.sent.properties;
         if !sent.iter().any(|(sent, _)| *sent == property) {
             sent.push((property, old));
         }
         self.mark(id);
+        if let Some(tabs) = tabs {
+            self.mark(tabs);
+        }
         Ok(())
     }
 
@@ -805,12 +905,16 @@ impl Tree {
         Ok(old)
     }
 
-    /// What keeps the user from operating a node, if anything. Hiding or
+    /// What keeps the user from operating a node, if anything. What is on a page that its
+    /// Tabs do not show is hidden, but not the Tab itself. Hiding or
     /// disabling a node holds for its subtree, and hiding a window for those over it.
     pub fn obstacle(&self, id: NodeId) -> Option<Obstacle> {
         let is_off = |property| move |(_, node): (NodeId, &Node)| node.is_off(property);
         let top = self.top(id).filter(|top| self.is_root_shown(*top));
-        if top.is_none() || self.path_to_top(id).any(is_off(PropertyId::Visible)) {
+        if top.is_none()
+            || self.path_to_top(id).any(is_off(PropertyId::Visible))
+            || self.is_on_hidden_page(id)
+        {
             Some(Obstacle::Hidden)
         } else if let Some(front) = top.and_then(|top| self.in_front_of(top)) {
             Some(Obstacle::Covered(front))

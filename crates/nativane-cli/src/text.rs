@@ -395,6 +395,7 @@ fn value(value: &PropertyValue) -> String {
         PropertyValue::Insets([top, right, bottom, left]) => {
             format!("[{top},{right},{bottom},{left}]")
         }
+        PropertyValue::Bytes { bytes } => format!("<{bytes} bytes>"),
         PropertyValue::Strings(texts) => {
             let shown = texts.iter().take(MOST_TEXTS).map(|text| quoted(text));
             let more = texts.len().saturating_sub(MOST_TEXTS);
@@ -413,6 +414,7 @@ pub(crate) fn issue(found: &FoundIssue, targets: &Targets) -> String {
         Defect::ZeroSize { .. } => "zero_size",
         Defect::DuplicateId { .. } => "duplicate_id",
         Defect::DuplicateShortcut { .. } => "duplicate_shortcut",
+        Defect::BrokenImage => "broken_image",
         Defect::MissingAccessibleName => "missing_accessible_name",
         Defect::FrameMismatch { .. } => "frame_mismatch",
     };

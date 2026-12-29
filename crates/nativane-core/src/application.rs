@@ -15,8 +15,8 @@ use crate::tree::{Node, Obstacle, Tree};
 use crate::turn::Work;
 use crate::{
     Action, ActionError, Answer, Backend, BackendError, BackendInfo, Capability, CaptureError,
-    Event, EventKind, Files, Image, InputEvent, InputSink, NodeId, Observed, Poster, PropertyId,
-    Rect, Size, UsageError, Value, WidgetKind,
+    Event, EventKind, Files, Image, ImageFile, ImageFileError, InputEvent, InputSink, NodeId,
+    Observed, Poster, PropertyId, Rect, Size, UsageError, Value, WidgetKind,
 };
 
 /// A running application: its tree, its handlers and its backend.
@@ -488,6 +488,30 @@ impl Application {
         &self.inner.info
     }
 
+    /// Why an Image shows nothing. `None` for one that shows its picture or has
+    /// none, and for every other node. While the platform decodes the file, which
+    /// is until its root is [current](crate::Backend::is_current), the answer may
+    /// be `None` as well.
+    pub fn image_error(&self, node: NodeId) -> Result<Option<ImageFileError>, UsageError> {
+        let is_sent = self.inner.tree.borrow().node(node)?.sent.created;
+        if self.kind(node)? != WidgetKind::Image || !is_sent {
+            return Ok(None);
+        }
+        let Value::Bytes(file) = self.property(node, PropertyId::Data)? else {
+            return Ok(None);
+        };
+        if file.is_empty() {
+            return Ok(None);
+        }
+        if let Err(error) = ImageFile::read(&file) {
+            return Ok(Some(error));
+        }
+        let error = self
+            .inner
+            .with_backend(Caller::Core, |backend| backend.decode_error(node));
+        Ok(error.flatten())
+    }
+
     /// What the platform really shows for a node, see [`Backend::observe`].
     /// `None` also if no turn has sent the node yet.
     pub fn observe(&self, node: NodeId) -> Result<Option<Observed>, UsageError> {
@@ -629,11 +653,12 @@ impl Application {
                 return Err(ActionError::Failed(reason.into()));
             }
         }
-        // An option is one line, and so is what an action chooses. A TextArea gets the
-        // line breaks that it would have in the end.
+        // An option and a page are one line, and so is what an action chooses. A TextArea
+        // gets the line breaks that it would have in the end.
         let normal = match (action, self.kind(node)) {
             (Action::SetValue(value), Ok(kind))
-                if kind.has_options() || kind == WidgetKind::TextArea =>
+                if kind.has_options()
+                    || matches!(kind, WidgetKind::TextArea | WidgetKind::Tabs) =>
             {
                 let value = PropertyId::Value.normalize(kind, value.clone());
                 Some(Action::SetValue(value))
@@ -693,6 +718,10 @@ impl Application {
         }
         let places = match self.kind(node) {
             Ok(WidgetKind::Table) => self.with_places(node, action)?,
+            Ok(WidgetKind::Tabs) => match action {
+                Action::SetValue(Value::String(name)) => Some(self.page_action(node, name)?),
+                _ => None,
+            },
             Ok(WidgetKind::List) => match action {
                 Action::ScrollToKey(key) => {
                     let place = self.find_row(node, key).map_err(ActionError::Failed)?;
@@ -725,6 +754,34 @@ impl Application {
         self.inner
             .with_backend(Caller::User, |backend| backend.perform(node, action))
             .unwrap_or(Err(ActionError::NotReady))
+    }
+
+    fn page_action(&self, tabs: NodeId, name: &str) -> Result<Action, ActionError> {
+        let tree = self.inner.tree.borrow();
+        let failed = |reason: String| Err(ActionError::Failed(reason));
+        let Some(page) = tree.page_named(tabs, name) else {
+            return failed(format!("there is no Tab {name:?}"));
+        };
+        let is_on = |page: &Node| page.value(PropertyId::Enabled) == Value::Bool(true);
+        if !tree.node(page).is_ok_and(is_on) {
+            return failed(format!("the Tab {name:?} is disabled"));
+        }
+        Ok(Action::ShowPage(page))
+    }
+
+    /// The page that Tabs show, one of their Tabs: the first that is visible and has their
+    /// `value` as its `key`, or as its `text` without one, or else the first visible one.
+    /// `None` if there is none. An error if the node is gone or of another kind.
+    pub fn shown_page(&self, tabs: NodeId) -> Result<Option<NodeId>, UsageError> {
+        let tree = self.inner.tree.borrow();
+        let kind = tree.node(tabs)?.kind();
+        match kind {
+            WidgetKind::Tabs => Ok(tree.shown_page(tabs)),
+            _ => Err(UsageError::NoSuchProperty {
+                kind,
+                property: PropertyId::Value,
+            }),
+        }
     }
 
     /// What the user does to an OpenDialog or a SaveDialog. The dialog of macOS is drawn by

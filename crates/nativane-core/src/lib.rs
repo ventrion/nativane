@@ -15,6 +15,7 @@ mod error;
 mod event;
 mod generated;
 pub mod grid;
+mod image_file;
 mod layout;
 mod list;
 mod post;
@@ -36,6 +37,9 @@ pub use clipboard::{CopyRequest, PasteRequest};
 pub use error::{ApplicationGone, InputError, TurnError, UsageError};
 pub use event::{Event, Files, InputEvent, InputSink};
 pub use generated::*;
+pub use image_file::{
+    DecodedFile, FileShown, FilesShown, ImageFile, ImageFileError, Pictures, ShownFile,
+};
 pub use layout::MAX_LENGTH;
 pub use list::{ListRows, RowSource};
 pub use post::{POST_BUDGET, Poster};
@@ -45,4 +49,6 @@ pub use scroll::{Around, View, cut_to_row, positions_to_show};
 pub use shortcut::{InvalidShortcut, Key, Shortcut};
 pub use signals::{EffectId, SignalId, WeakApplication};
 pub use tree::{GRID_DEPTH, MAX_DEPTH};
-pub use value::{Insets, InvalidValue, Length, NodeId, Rect, Size, Strings, Value, ValueType};
+pub use value::{
+    Bytes, Insets, InvalidValue, Length, NodeId, Rect, Size, Strings, Value, ValueType,
+};

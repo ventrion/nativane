@@ -39,6 +39,8 @@ pub enum CType {
     Text,
     /// `const char *const *`, always followed by their lengths and their number
     Texts,
+    /// `const void *`, always followed by its size
+    Data,
     /// `const size_t *`, for the lengths of texts
     Lengths,
     /// `int64_t *`, for the places of texts
@@ -1057,6 +1059,11 @@ fn by_hand() -> Vec<Section<'static>> {
                     "The value is a list of texts, which are copied.",
                 ),
                 set_value(
+                    "bytes",
+                    vec![parameter("data", CType::Data), parameter("size", Size)],
+                    "The value is the content of a file, which is copied.",
+                ),
+                set_value(
                     "enum",
                     vec![parameter("value", I32)],
                     "The value is one of the enum of the property, such as NVA_ALIGN_CENTER.",
@@ -1156,6 +1163,10 @@ fn value(ty: &Type) -> Vec<Parameter> {
             parameter("lengths", CType::Lengths),
             parameter("count", CType::Size),
         ],
+        Type::Bytes => vec![
+            parameter("data", CType::Data),
+            parameter("size", CType::Size),
+        ],
         Type::Enum(name) => vec![parameter("value", CType::Code(snake(name)))],
     }
 }
@@ -1169,6 +1180,7 @@ fn value_setter(ty: &Type) -> &'static str {
         Type::Length => "nva_value_set_length",
         Type::Insets => "nva_value_set_insets",
         Type::Strings => "nva_value_set_strings",
+        Type::Bytes => "nva_value_set_bytes",
         Type::Enum(_) => "nva_value_set_enum",
     }
 }
@@ -1184,6 +1196,7 @@ fn handler(payload: Option<&Payload>) -> &'static str {
         Some(Type::Length) => "nva_length_event_fn",
         Some(Type::Insets) => "nva_insets_event_fn",
         Some(Type::Strings) => STRINGS_EVENT,
+        Some(Type::Bytes) => "nva_bytes_event_fn",
         Some(Type::Enum(_)) => "nva_code_event_fn",
     }
 }
@@ -1199,6 +1212,7 @@ fn property_doc(property: &Property) -> String {
         Default::Insets([t, r, b, l]) => format!("{t}, {r}, {b}, {l}"),
         Default::Strings(texts) if texts.is_empty() => "none".to_owned(),
         Default::Strings(texts) => format!("{texts:?}"),
+        Default::Bytes => "none".to_owned(),
         Default::Enum(value) => match &property.ty {
             Type::Enum(name) => format!("NVA_{}_{value}", snake(name)).to_uppercase(),
             _ => value.clone(),

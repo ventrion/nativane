@@ -406,7 +406,7 @@ impl Drop for Com {
 /// Does something with UI Automation while the application runs, as a tool does it
 /// that is another program. It gets the element of a control.
 #[track_caller]
-fn with_a_tool<T: Send + 'static>(
+pub(crate) fn with_a_tool<T: Send + 'static>(
     ui: &Ui,
     node: NodeId,
     work: impl FnOnce(&IUIAutomation, IUIAutomationElement) -> T + Send + 'static,

@@ -484,6 +484,7 @@ impl Application {
                 event, echo: false, ..
             } => match event {
                 InputEvent::SelectRows { node, .. } => Some((*node, PropertyId::Selection)),
+                InputEvent::ShowPage { node, .. } => Some((*node, PropertyId::Value)),
                 InputEvent::Edit { node, value } => {
                     let kind = tree.node(*node).ok()?.kind();
                     let property = event.signature(kind)?.property?;
@@ -515,7 +516,7 @@ impl Application {
         // same.
         let is_edit = matches!(
             event,
-            InputEvent::Edit { .. } | InputEvent::SelectRows { .. }
+            InputEvent::Edit { .. } | InputEvent::SelectRows { .. } | InputEvent::ShowPage { .. }
         );
         if !is_edit && self.is_closing(node) {
             return Ok(());
@@ -561,6 +562,10 @@ impl Application {
             InputEvent::SelectRows { ref rows, .. } => {
                 let changed = self.select_rows(node, rows, seen);
                 self.emit_edit(node, PropertyId::Selection, signature.kind, changed);
+            }
+            InputEvent::ShowPage { page, .. } => {
+                let changed = self.inner.tree.borrow_mut().choose_page(node, page);
+                self.emit_edit(node, PropertyId::Value, signature.kind, changed);
             }
             InputEvent::Submit { .. } if kind == WidgetKind::Table && !self.has_selected(node) => {}
             InputEvent::Click { .. } if kind == WidgetKind::MenuItem => self.choose(node),

@@ -1,6 +1,7 @@
 //! What an interface is built with.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::fmt;
 use std::panic::Location;
 use std::rc::{Rc, Weak};
@@ -42,10 +43,68 @@ struct Shared {
     collected: RefCell<Option<Vec<Error>>>,
     /// Gets the later ones. The core owns it, see [`keep`].
     on_error: Weak<ErrorSlot>,
+    /// How many of the application's functions are running with which a signal,
+    /// a row, texts, a key or an order is made, see [`computing`].
+    computing: Cell<usize>,
+    /// Tells the handler in the next turn of the errors that wait.
+    tell_held: Sender<()>,
 }
 
-/// Not borrowed while the handler runs.
-type ErrorSlot = RefCell<Option<ErrorHandler>>;
+/// The handler for errors and what waits for it.
+struct ErrorSlot {
+    /// Not borrowed while the handler runs, and taken out, so that what is wrong
+    /// in it does not call it again. `None` as well if there is no handler.
+    handler: RefCell<Option<ErrorHandler>>,
+    /// The errors that were made while something was computed.
+    held: RefCell<VecDeque<Error>>,
+}
+
+impl ErrorSlot {
+    /// Whether there is a handler and it is not running.
+    fn is_free(&self) -> bool {
+        self.handler.borrow().is_some()
+    }
+
+    fn tell(&self, error: &Error) {
+        let handler = self.handler.take();
+        let Some(mut handler) = handler else {
+            print(error);
+            return;
+        };
+        handler(error);
+        *self.handler.borrow_mut() = Some(handler);
+    }
+
+    /// Those that wait come first, so that errors keep their order.
+    fn tell_held(&self) {
+        while self.is_free() {
+            // Not borrowed while the handler runs.
+            let next = self.held.borrow_mut().pop_front();
+            let Some(error) = next else {
+                return;
+            };
+            self.tell(&error);
+        }
+    }
+}
+
+impl Drop for ErrorSlot {
+    /// The application ends, and the turn for these has not come.
+    fn drop(&mut self) {
+        for error in self.held.get_mut() {
+            print(error);
+        }
+    }
+}
+
+/// Counts down again, also when a panic unwinds.
+struct Computing<'a>(&'a Cell<usize>);
+
+impl Drop for Computing<'_> {
+    fn drop(&mut self) {
+        self.0.set(self.0.get() - 1);
+    }
+}
 
 /// Has the core own `slot`, so that the end of the application drops it: a
 /// derived signal without dependencies is computed once, and lives as long as
@@ -76,13 +135,27 @@ impl Eq for Ui {}
 
 impl Ui {
     pub(crate) fn new(app: &Application, on_error: Option<ErrorHandler>) -> Ui {
-        let slot = Rc::new(RefCell::new(on_error));
+        let slot = Rc::new(ErrorSlot {
+            handler: RefCell::new(on_error),
+            held: RefCell::default(),
+        });
+        let weak = Rc::downgrade(&slot);
+        keep(app, slot);
+        let held_for = Weak::clone(&weak);
+        let tell_held = Sender::open(app, move |()| {
+            if let Some(slot) = held_for.upgrade() {
+                slot.tell_held();
+            }
+        });
         let shared = Shared {
             app: app.downgrade(),
             collected: RefCell::new(Some(Vec::new())),
-            on_error: Rc::downgrade(&slot),
+            on_error: weak,
+            computing: Cell::new(0),
+            // Cannot fail in an application that has just been made. Otherwise the
+            // errors that wait would be told of before the next one, or printed.
+            tell_held: tell_held.unwrap_or_else(|_| Sender::refused()),
         };
-        keep(app, slot);
         Ui(Box::leak(Box::new(shared)))
     }
 
@@ -274,15 +347,25 @@ impl Ui {
             collected.push(error);
             return;
         }
-        // Gone with the application.
-        let slot = self.0.on_error.upgrade();
-        let handler = slot.as_ref().and_then(|slot| slot.take());
-        let (Some(slot), Some(mut handler)) = (slot, handler) else {
+        // Gone with the application. What the handler itself does wrong is printed.
+        let slot = self.0.on_error.upgrade().filter(|slot| slot.is_free());
+        let Some(slot) = slot else {
             print(&error);
             return;
         };
-        handler(&error);
-        *slot.borrow_mut() = Some(handler);
+        // While something is computed, the handler could not set a state, and what it
+        // made for a row would go with that.
+        if self.0.computing.get() > 0 {
+            let is_first = slot.held.borrow().is_empty();
+            slot.held.borrow_mut().push_back(error);
+            if is_first {
+                // Fails once the application has ended, and the slot prints then.
+                let _ = self.0.tell_held.send(());
+            }
+            return;
+        }
+        slot.tell_held();
+        slot.tell(&error);
     }
 
     /// The interface is built. Returns the errors, and hands later ones to the
@@ -290,6 +373,17 @@ impl Ui {
     pub(crate) fn finish(&self) -> Vec<Error> {
         self.0.collected.take().unwrap_or_default()
     }
+}
+
+/// Runs one of the application's functions with which a signal, a row, texts, a
+/// key or an order is made. Errors made meanwhile wait until it has returned.
+///
+/// Not a method of [`Ui`], whose names a kind of widget may not take.
+pub(crate) fn computing<R>(ui: Ui, compute: impl FnOnce() -> R) -> R {
+    let computing = &ui.0.computing;
+    computing.set(computing.get() + 1);
+    let _end = Computing(computing);
+    compute()
 }
 
 /// Tells the developer, in the way of the platform.

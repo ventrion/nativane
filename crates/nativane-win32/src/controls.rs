@@ -143,6 +143,8 @@ pub(crate) struct Control {
     /// The scale of its font.
     pub dpi: u32,
     pub place: Area,
+    /// Where it is in the content of a ScrollView, whatever that shows of it.
+    pub in_content: Area,
     /// Whether it is out of view in a ScrollView, and so only somewhere there.
     pub is_beyond: bool,
     pub is_visible: bool,
@@ -297,6 +299,8 @@ pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
         WidgetKind::NativeHost => Some(Sort::Host),
         WidgetKind::ScrollView => Some(Sort::View),
         WidgetKind::Table => Some(Sort::Table),
+        WidgetKind::Tabs => Some(Sort::Tabs),
+        WidgetKind::Tab => Some(Sort::Page),
         // Its heading is a part of the control of the Table.
         WidgetKind::TableColumn => None,
         WidgetKind::List => Some(Sort::List),
@@ -307,6 +311,7 @@ pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
         WidgetKind::OpenDialog | WidgetKind::SaveDialog => None,
         // They are entries in the menu of the window, see `crate::menu`.
         WidgetKind::Menu | WidgetKind::MenuItem => None,
+        WidgetKind::Image => Some(Sort::Image),
         WidgetKind::Window
         | WidgetKind::Dialog
         | WidgetKind::Column
@@ -406,6 +411,10 @@ pub(crate) fn dress(handle: HWND, kind: WidgetKind, theme: &Theme) {
     if kind == WidgetKind::Table {
         return sys::dress_table(handle, theme);
     }
+    if matches!(kind, WidgetKind::Tabs | WidgetKind::Tab) {
+        // Windows has no dark look for them, so they are drawn here.
+        return sys::repaint(handle);
+    }
     if kind == WidgetKind::RadioGroup {
         for button in sys::radios(handle) {
             sys::add_styles(button, false, theme.is_dark);
@@ -460,6 +469,8 @@ pub(crate) fn create(
         WidgetKind::ProgressBar => show_progress(handle, &look.range),
         WidgetKind::ScrollView => sys::set_axis(handle, look.axis),
         WidgetKind::List => common.names.set_list(handle),
+        WidgetKind::Image => common.names.set_picture(handle),
+        WidgetKind::Tab => common.names.set_page(handle),
         _ => {}
     }
     if !look.text.is_empty() {
@@ -596,6 +607,11 @@ pub(crate) fn rescale(kind: WidgetKind, handle: HWND, font: &Font, dpi: u32) {
             }
         }
         WidgetKind::Button => sys::set_margins(handle, Scale::of(dpi).edge(BUTTON_MARGIN)),
+        WidgetKind::Tabs => {
+            sys::set_tab_padding(handle, dpi);
+            // Its tabs get their size from this.
+            font.give_to(handle);
+        }
         WidgetKind::Slider => sys::set_thumb_length(handle, Scale::of(dpi).up(THUMB_LENGTH)),
         // Its bar has another width.
         WidgetKind::ScrollView | WidgetKind::List => sys::frame_anew(handle),
@@ -696,6 +712,11 @@ pub(crate) fn measure(
         (WidgetKind::Toggle, _) => toggle_size(control, fonts),
         (WidgetKind::RadioGroup, _) => radio_group_size(control, fonts),
         (WidgetKind::Separator, _) => (LINE, LINE),
+        // The row of tabs alone.
+        (WidgetKind::Tabs, _) => {
+            let [row, ..] = sys::tabs_insets(control.handle);
+            (sys::tabs_width(control.handle), row)
+        }
         (WidgetKind::Slider, _) => (scale.up(INPUT_WIDTH), scale.up(SLIDER_HEIGHT)),
         (WidgetKind::ProgressBar, _) => (scale.up(INPUT_WIDTH), scale.up(PROGRESS_HEIGHT)),
         (WidgetKind::TextInput, _) => {
@@ -790,11 +811,11 @@ pub(crate) fn content_size(kind: WidgetKind, control: &Control, fonts: &FontSet)
             Scale::of(control.dpi).up(PROGRESS_HEIGHT),
         ),
         // They scroll what is larger, or cut it off.
-        WidgetKind::Table | WidgetKind::List | WidgetKind::TextArea => {
+        WidgetKind::Table | WidgetKind::List | WidgetKind::TextArea | WidgetKind::Tabs => {
             (control.place.width, control.place.height)
         }
-        // Nothing of a line is cut off.
-        WidgetKind::Separator => (control.place.width, control.place.height),
+        // Nothing of a line is cut off, and of a picture only what `fit` says.
+        WidgetKind::Separator | WidgetKind::Image => (control.place.width, control.place.height),
         _ => ideal_size(control, fonts),
     };
     let scale = Scale::of(control.dpi);

@@ -20,7 +20,7 @@ The kinds of node are {{kind_names}}. A `NativeHost` takes a widget of the platf
 
 Do not search for these, they do not exist yet:
 
-- No other controls: no tree view, tabs, image or text field with several lines, and no list of many entries with controls in each. A list is a Column with a Row for each entry, and many records of texts are a Table. For the rest, put a widget of the platform into a NativeHost.
+- No other controls: no tree view, image or text field with several lines, and no list of many entries with controls in each. A list is a Column with a Row for each entry, and many records of texts are a Table. For the rest, put a widget of the platform into a NativeHost.
 - No tooltips, timers or drag and drop. No way to read or set how far a ScrollView is scrolled, only to scroll to a node.
 - No styling: no fonts, colors or borders. Controls look as the platform draws them.
 - The browser has only Rust, and shows no Menus, also no context menus: the same program runs without them there. Applications in C++, Python and Go run on Linux, Windows and macOS.
@@ -31,7 +31,7 @@ Do not search for these, they do not exist yet:
 1. Start an application with an id that has two parts or more, such as `org.example.Notes`, and a function that builds the interface.
 2. In it, make one Window with one child, usually a Column, and put everything into that.
 3. A node is a handle. Its methods set properties and handlers, while the interface is built and later, from a handler.
-4. What changes lives in a state. Properties follow states, and signals that are computed from them. State goes one way: a TextInput, TextArea, Checkbox, Toggle, Slider, Select or RadioGroup that follows a state needs a change handler that sets the state, and so does a Table whose `selection` follows one.
+4. What changes lives in a state. Properties follow states, and signals that are computed from them. State goes one way: a TextInput, TextArea, Checkbox, Toggle, Slider, Select, RadioGroup or Tabs whose value follows a state needs a change handler that sets the state, and so does a Table whose `selection` follows one.
 5. Give every node that is operated, or whose value you want to check, an `id` of its own. In a list, put the number of the entry into the id, such as `remove-3`.
 6. Give every TextInput and TextArea an `accessible_label`. A placeholder is not a name.
 7. A wrong call does not fail where it is made. The errors of the build function come out of the start together, later ones go to an error handler or stderr. Read them.
@@ -53,7 +53,8 @@ Layout is CSS flexbox. A Column places its children from top to bottom, a Row fr
 - **Do** let the user choose files with an OpenDialog, and the place for one with a SaveDialog. The handler of `confirm` gets full paths; reading and writing is up to you. Opening one is no error on the web, but only runs `cancel`, as a page never learns a path.
 - **Do** ask for anything else that the user has to say before going on with a Dialog: make it, give it one child, and `open` it over the window. What follows belongs into the handlers of its buttons, which call `close`. Mark the button that confirms with `primary`, so that Enter presses it.
 - **Do** copy a link or a code with `ui.copy_text`, and read a text with `ui.paste_text`, whose handler runs later. **Don't** build copy and paste for text fields: they have both.
-- **Don't** put a second child into a Window, a Dialog or a ScrollView. Put a Column into it.
+- **Do** give a Tab a `key` where its text changes, as in "Inbox (3)": `value` of the Tabs names the page by its `key`, or by its text without one. All pages exist at once; the Tabs are as large as the largest, so put a long page into a ScrollView.
+- **Don't** put a second child into a Window, a Dialog, a ScrollView or a Tab. Put a Column into it.
 
 ## The loop: start, look, operate, correct
 

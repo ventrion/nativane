@@ -34,6 +34,7 @@
 //! | Toggle | a 32 x 16 switch; with a text, the text on one line and 8 of space before it: width + 40, height 16 |
 //! | Slider | 160 x 16, whatever its numbers |
 //! | ProgressBar | 160 x 8, whatever its numbers |
+//! | Image | what the header of its file says; nothing is decoded |
 //! | Table | a header 24 high and rows of 20 each. Ten of them and the header are its natural height, its visible columns its natural width, 120 for one without a `width`; it can be made as narrow as one likes |
 //! | Separator | 1 x 1, the thickness of its line |
 //! | List | 240 wide and as high as its rows, but no more than ten of them, which the core says; keeps 12 for its bar, at the right |
@@ -87,10 +88,10 @@ use std::thread::{self, Thread};
 
 use nativane_core::{
     Action, ActionError, Application, Around, Backend, BackendError, BackendInfo, Capability,
-    CaptureError, Children, CopyRequest, EnumValue, Image, InputEvent, InputSink, Insets, Key,
-    LayoutMode, ListRows, MAX_LENGTH, MeasureRequest, MenuRole, NodeId, Observed, Op, PasteRequest,
-    PropertyId, Rect, Scale, ScrollAxis, Shortcut, Size, TableRows, TurnError, UsageError, Value,
-    View, WidgetKind, column_widths, positions_to_show,
+    CaptureError, Children, CopyRequest, EnumValue, Image, ImageFileError, InputEvent, InputSink,
+    Insets, Key, LayoutMode, ListRows, MAX_LENGTH, MeasureRequest, MenuRole, NodeId, Observed, Op,
+    PasteRequest, PropertyId, Rect, Scale, ScrollAxis, Shortcut, Size, TableRows, TurnError,
+    UsageError, Value, View, WidgetKind, column_widths, positions_to_show,
 };
 
 use drawing::Drawing;
@@ -180,6 +181,8 @@ struct Control {
     reported: Range<usize>,
     /// Whether the header of a TableColumn reacts.
     is_clickable: bool,
+    /// The page that Tabs show.
+    page: Option<NodeId>,
 }
 
 struct Opened {
@@ -241,6 +244,8 @@ pub struct ControlState {
     pub rows_in_view: Range<usize>,
     /// Whether it is the header of a TableColumn that reacts to a click.
     pub is_clickable: bool,
+    /// The page it shows, if it is Tabs.
+    pub page: Option<NodeId>,
     properties: Properties,
 }
 
@@ -486,6 +491,39 @@ impl Headless {
         }
     }
 
+    /// The user clicks the tab of a page, which has to be visible and enabled.
+    pub fn choose_page(&self, tabs: NodeId, page: NodeId) {
+        let before = self.control(tabs).and_then(|control| control.page);
+        if before != Some(page) {
+            self.outdate(tabs);
+            self.show_page(tabs, Some(page));
+            self.0.sink.push(InputEvent::ShowPage { node: tabs, page });
+        }
+    }
+
+    /// Shows a page of Tabs. The focus does not stay on the one that goes.
+    fn show_page(&self, tabs: NodeId, page: Option<NodeId>) {
+        let mut controls = self.0.controls.borrow_mut();
+        let is_on = |page: NodeId| {
+            let focus = self.0.focus.get();
+            let mut above = focus
+                .into_iter()
+                .flat_map(|focus| nodes_to_top(&controls, focus));
+            let is_there = !inherits_off(&controls, page, PropertyId::Visible);
+            is_there && above.any(|node| node == page)
+        };
+        let before = controls.get(&tabs).and_then(|control| control.page);
+        let has_focus = before
+            .filter(|before| Some(*before) != page)
+            .is_some_and(is_on);
+        if let Some(control) = controls.get_mut(&tabs) {
+            control.page = page;
+        }
+        if has_focus {
+            self.0.focus.set(Some(tabs));
+        }
+    }
+
     /// Scrolls a Table no further than needed to show a row.
     fn scroll_to_row(&self, table: NodeId, row: usize) {
         let position = {
@@ -569,7 +607,8 @@ impl Headless {
             children: control.children.clone(),
             frame: control.frame,
             min_size: control.min_size,
-            visible: !inherits_off(&controls, node, PropertyId::Visible),
+            visible: !inherits_off(&controls, node, PropertyId::Visible)
+                && !is_on_hidden_page(&controls, node),
             enabled: !inherits_off(&controls, node, PropertyId::Enabled),
             focused: self.0.focus.get() == Some(node),
             scrolled: control.scrolled,
@@ -577,6 +616,7 @@ impl Headless {
             list: control.list.clone(),
             rows_in_view: rows_in_view(control),
             is_clickable: control.is_clickable,
+            page: control.page,
             properties: control.properties.clone(),
         })
     }
@@ -676,6 +716,7 @@ impl Headless {
             | Op::SetRows { node, .. }
             | Op::SetListRows { node, .. }
             | Op::SetClickable { node, .. }
+            | Op::ShowPage { node, .. }
             | Op::SetContextMenu { node, .. }
             | Op::SetFrame { node, .. }
             | Op::SetMinSize { node, .. } => node,
@@ -702,6 +743,10 @@ impl Headless {
             self.write(node, property, value.clone());
             return;
         }
+        if let Op::ShowPage { node, page } = *op {
+            self.show_page(node, page);
+            return;
+        }
         let mut controls = self.0.controls.borrow_mut();
         match *op {
             Op::Create { node, kind } => {
@@ -722,10 +767,11 @@ impl Headless {
                     list: ListRows::default(),
                     reported: 0..0,
                     is_clickable: false,
+                    page: None,
                 };
                 controls.insert(node, control);
             }
-            Op::Set { .. } => {}
+            Op::Set { .. } | Op::ShowPage { .. } => {}
             Op::Insert {
                 parent,
                 child,
@@ -884,6 +930,16 @@ impl Headless {
                 let is_column = find(node)?.kind == WidgetKind::TableColumn;
                 require(is_column, "it is no TableColumn")
             }
+            Op::ShowPage { node, page } => {
+                let tabs = find(node)?;
+                require(tabs.kind == WidgetKind::Tabs, "it is not Tabs")?;
+                let is_visible = |page: &NodeId| {
+                    let tab = controls.get(page);
+                    let visible = tab.and_then(|tab| tab.properties.get(&PropertyId::Visible));
+                    tabs.children.contains(page) && visible != Some(&Value::Bool(false))
+                };
+                require(page.as_ref().is_none_or(is_visible), "it has no such page")
+            }
             Op::SetContextMenu { node, menu } => {
                 let control = find(node)?;
                 require(control.kind.is_item(), "the kind has no context menu")?;
@@ -960,7 +1016,10 @@ impl Headless {
         let controls = self.0.controls.borrow();
         let control = controls.get(&node)?;
         let is_in_menu = |control: &Control| control.kind == WidgetKind::Menu;
+        let is_hidden_page = control.kind == WidgetKind::Tab
+            && control.parent.and_then(|tabs| controls.get(&tabs)?.page) != Some(node);
         if !is_shown(&controls, node)
+            || is_hidden_page
             || control.kind == WidgetKind::MenuItem
             || path_to_top(&controls, node).any(is_in_menu)
         {
@@ -1077,6 +1136,7 @@ impl Headless {
             WidgetKind::NativeHost => contents.get(&node).is_some_and(|c| c.takes_focus),
             // There is nothing in it to go to.
             WidgetKind::RadioGroup => !metrics::options(&control.properties).is_empty(),
+            WidgetKind::Tabs => control.page.is_some(),
             kind => kind.is_focusable(),
         };
         if takes_focus {
@@ -1228,8 +1288,9 @@ impl Headless {
         };
         let controls = self.0.controls.borrow();
         let is_empty = controls.get(&node).is_some_and(|control| {
-            control.kind == WidgetKind::RadioGroup
-                && metrics::options(&control.properties).is_empty()
+            let has_none = metrics::options(&control.properties).is_empty();
+            control.kind == WidgetKind::RadioGroup && has_none
+                || control.kind == WidgetKind::Tabs && control.page.is_none()
         });
         if is_empty
             || !is_shown(&controls, node)
@@ -1271,10 +1332,27 @@ fn inherits_off(controls: &HashMap<NodeId, Control>, node: NodeId, property: Pro
         .any(|control| control.properties.get(&property) == Some(&Value::Bool(false)))
 }
 
+/// The ids of the node, its parent and so on.
+fn nodes_to_top(controls: &HashMap<NodeId, Control>, node: NodeId) -> impl Iterator<Item = NodeId> {
+    let parent = |node: &NodeId| controls.get(node).and_then(|control| control.parent);
+    std::iter::successors(Some(node), parent)
+}
+
+/// Whether a control is on a page that its Tabs do not show. A Tab is not on itself.
+fn is_on_hidden_page(controls: &HashMap<NodeId, Control>, node: NodeId) -> bool {
+    nodes_to_top(controls, node).skip(1).any(|page| {
+        let tab = controls.get(&page);
+        let tabs = tab.filter(|tab| tab.kind == WidgetKind::Tab);
+        let tabs = tabs.and_then(|tab| controls.get(&tab.parent?));
+        tabs.is_some_and(|tabs| tabs.page != Some(page))
+    })
+}
+
 /// Whether the user sees the control: it is visible, and below a window or a
 /// root that was given a frame.
 fn is_shown(controls: &HashMap<NodeId, Control>, node: NodeId) -> bool {
     !inherits_off(controls, node, PropertyId::Visible)
+        && !is_on_hidden_page(controls, node)
         && path_to_top(controls, node).last().is_some_and(|top| {
             let is_there = match top.kind {
                 WidgetKind::Window => true,
@@ -1305,6 +1383,11 @@ fn axis(control: &Control) -> ScrollAxis {
 
 /// The room for the bar of a ScrollView.
 fn insets(control: &Control) -> Insets {
+    if control.kind == WidgetKind::Tabs {
+        let frame = metrics::TABS_FRAME;
+        let insets = Insets::new(metrics::TAB_ROW, frame, frame, frame);
+        return insets.unwrap_or_default();
+    }
     let bar = match control.kind {
         WidgetKind::ScrollView | WidgetKind::List => metrics::SCROLL_BAR,
         _ => 0.0,
@@ -1374,7 +1457,7 @@ fn column(control: &Control) -> (Option<f64>, f64) {
     (width, grow)
 }
 
-/// The visible columns of a Table, in their order.
+/// The visible columns of a Table, or the visible pages of Tabs, in their order.
 fn columns<'a>(
     controls: &'a HashMap<NodeId, Control>,
     table: &'a Control,
@@ -1412,6 +1495,7 @@ fn content_size(controls: &HashMap<NodeId, Control>, control: &Control) -> Size 
         | WidgetKind::Dialog
         | WidgetKind::Column
         | WidgetKind::Row
+        | WidgetKind::Tab
         | WidgetKind::Grid => {
             let padding = match control.properties.get(&PropertyId::Padding) {
                 Some(Value::Insets(padding)) => *padding,
@@ -1454,19 +1538,23 @@ fn content_size(controls: &HashMap<NodeId, Control>, control: &Control) -> Size 
             }
             Size { width, height }
         }
-        // A Table scrolls in both directions.
-        WidgetKind::TextInput | WidgetKind::TextArea | WidgetKind::Table | WidgetKind::List => {
-            Size {
-                width: frame.width,
-                height: frame.height,
-            }
-        }
+        // A Table scrolls in both directions. What sticks out of a page does so out of
+        // the Tab.
+        WidgetKind::TextInput
+        | WidgetKind::TextArea
+        | WidgetKind::Table
+        | WidgetKind::List
+        | WidgetKind::Tabs => Size {
+            width: frame.width,
+            height: frame.height,
+        },
         WidgetKind::Label
         | WidgetKind::Button
         | WidgetKind::Checkbox
         | WidgetKind::Toggle
         | WidgetKind::Slider
         | WidgetKind::ProgressBar
+        | WidgetKind::Image
         | WidgetKind::Select
         | WidgetKind::RadioGroup
         | WidgetKind::TableColumn
@@ -1537,6 +1625,17 @@ impl Backend for HeadlessBackend {
                 height: metrics::TABLE_HEADER + metrics::TABLE_ROWS * metrics::TABLE_ROW,
             };
         }
+        if let Some(tabs) = controls.get(&node).filter(|c| c.kind == WidgetKind::Tabs) {
+            // The row of tabs alone.
+            let tabs = columns(&controls, tabs).map(|(_, tab)| {
+                let size = metrics::measure(tab.kind, &tab.properties, request);
+                size.width
+            });
+            return Size {
+                width: tabs.sum(),
+                height: metrics::TAB_ROW,
+            };
+        }
         controls.get(&node).map_or_else(Size::default, |control| {
             metrics::measure(control.kind, &control.properties, request)
         })
@@ -1549,6 +1648,10 @@ impl Backend for HeadlessBackend {
 
     fn observe(&self, node: NodeId) -> Option<Observed> {
         self.0.observe(node)
+    }
+
+    fn decode_error(&self, _: NodeId) -> Option<ImageFileError> {
+        None
     }
 
     fn is_current(&self, root: NodeId) -> bool {
@@ -1611,6 +1714,7 @@ impl Backend for HeadlessBackend {
                 headless.write(node, PropertyId::Value, value.clone());
             }
             (Action::SetValue(value), WidgetKind::Slider) => headless.choose(node, value)?,
+            (&Action::ShowPage(page), WidgetKind::Tabs) => headless.choose_page(node, page),
             (Action::SelectRows(rows), WidgetKind::Table) => headless.select_rows(node, rows),
             (&Action::ScrollToRow(row), WidgetKind::Table | WidgetKind::List) => {
                 headless.scroll_to_row(node, row)
@@ -1629,6 +1733,15 @@ impl Backend for HeadlessBackend {
                 | WidgetKind::Table
                 | WidgetKind::List,
             ) => headless.0.focus.set(Some(node)),
+            (Action::Focus, WidgetKind::Tabs) => {
+                if headless
+                    .control(node)
+                    .is_none_or(|tabs| tabs.page.is_none())
+                {
+                    return Err(ActionError::Failed("the Tabs have no page".into()));
+                }
+                headless.0.focus.set(Some(node));
+            }
             (Action::Focus, WidgetKind::RadioGroup) => {
                 if !headless.has_options(node) {
                     return Err(ActionError::Failed("the RadioGroup has no options".into()));

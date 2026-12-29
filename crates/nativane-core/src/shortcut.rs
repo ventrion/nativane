@@ -227,8 +227,8 @@ impl WidgetKind {
             | WidgetKind::ScrollView
             | WidgetKind::Slider
             | WidgetKind::Select => !shortcut.alt && !matches!(key, Key::Enter | Key::Delete),
-            // They choose among its options.
-            WidgetKind::RadioGroup => {
+            // They choose among its options, or its pages.
+            WidgetKind::RadioGroup | WidgetKind::Tabs => {
                 !shortcut.alt && matches!(key, Key::Up | Key::Down | Key::Left | Key::Right)
             }
             WidgetKind::NativeHost => true,
@@ -241,11 +241,13 @@ impl WidgetKind {
             | WidgetKind::Column
             | WidgetKind::Row
             | WidgetKind::Grid
+            | WidgetKind::Tab
             | WidgetKind::Label
             | WidgetKind::Button
             | WidgetKind::Checkbox
             | WidgetKind::Toggle
             | WidgetKind::ProgressBar
+            | WidgetKind::Image
             | WidgetKind::TableColumn
             | WidgetKind::Separator
             | WidgetKind::Menu

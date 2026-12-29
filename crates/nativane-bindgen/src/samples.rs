@@ -53,6 +53,8 @@ pub enum Sample {
     Insets([f64; 4]),
     /// A list of texts.
     Texts(Vec<String>),
+    /// Bytes, which are no picture.
+    Bytes(Vec<u8>),
     /// Insets given as one number, for all four sides.
     Uniform(f64),
     /// A value of an enum: its name in the spec, and that of the value.
@@ -209,7 +211,7 @@ fn values_of_enums(spec: &Spec, nodes: &mut Vec<SampleNode>) {
     }
 }
 
-/// The other ways to write a value: `auto` for a length, which is set after a
+/// A second page of Tabs, and the other ways to write a value: `auto` for a length, which is set after a
 /// number, and one number for insets.
 fn other_forms(spec: &Spec, nodes: &mut Vec<SampleNode>) {
     let is_item = |kind: &&Kind| !is_window(kind);
@@ -228,6 +230,12 @@ fn other_forms(spec: &Spec, nodes: &mut Vec<SampleNode>) {
             })
             .collect();
         nodes.push(node("length_auto".into(), kind, sets, Vec::new()));
+    }
+    // Another page of Tabs, for the user to choose.
+    if let Some(kind) = first_kind_with(spec, "key") {
+        let sets = vec![("key".into(), Sample::Text("other \u{e9}".into()))];
+        let id = format!("{}_other", crate::rust::snake(&kind.name));
+        nodes.push(node(id, kind, sets, Vec::new()));
     }
     if let Some(kind) = spec
         .kinds
@@ -320,6 +328,7 @@ fn sample(spec: &Spec, kind: &Kind, property: &Property) -> Sample {
             let texts = ["value", property.name.as_str(), "last"];
             Sample::Texts(texts.map(|name| text(name, kind)).to_vec())
         }
+        Type::Bytes => Sample::Bytes(vec![137, 0, 255]),
         Type::Enum(name) => {
             let values = spec.enums.iter().find(|e| e.name == *name);
             let mut values = values.into_iter().flat_map(|e| &e.values);

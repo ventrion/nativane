@@ -1,9 +1,9 @@
 # The API spec of Nativane: the one definition of widget kinds, properties, events,
 # enums and capabilities. `cargo xtask gen` turns it into code.
 #
-# Types: bool, f64, string, strings (a list of texts), length, insets, shortcut (a
+# Types: bool, f64, string, strings (a list of texts), bytes, length, insets, shortcut (a
 # string that the core checks), or the name of an enum below.
-# Defaults: a length is "auto" or a number >= 0; insets are one number for all
+# Defaults: bytes are always [], none; a length is "auto" or a number >= 0; insets are one number for all
 # four sides, or [top, right, bottom, left]; an enum default is a value name.
 # f64 and insets properties may set `min`; all numbers are finite anyway.
 # `distinct = true` marks strings that must all be different, and none empty.
@@ -132,6 +132,15 @@ values = [
   { name = "copy", code = 708, doc = "Copies what is selected to the clipboard." },
   { name = "paste", code = 709, doc = "Puts in what the clipboard has." },
   { name = "select_all", code = 710, doc = "Selects all in the control with the focus." },
+]
+
+[[enum]]
+name = "ImageFit"
+doc = "How the picture of an Image lies in a frame of other proportions."
+values = [
+  { name = "contain", code = 801, doc = "All of it, as large as fits, in the middle." },
+  { name = "cover", code = 802, doc = "It fills the frame, and what sticks out of the middle is cut off." },
+  { name = "fill", code = 803, doc = "Stretched to the frame, out of its proportions." },
 ]
 
 [[property]]
@@ -281,6 +290,12 @@ affects_size = true
 doc = "Text the node shows."
 
 [[property]]
+name = "key"
+type = "string"
+default = ""
+doc = "What the `value` of the Tabs calls this page; empty means its `text`. It is one line: the core removes line breaks (CR and LF)."
+
+[[property]]
 name = "wrap"
 type = "bool"
 default = true
@@ -297,7 +312,7 @@ doc = "Whether Enter presses this button in its window, unless the control with 
 name = "value"
 type = "string"
 default = ""
-doc = "What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF)."
+doc = "What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF)."
 
 [[property]]
 name = "placeholder"
@@ -410,6 +425,19 @@ name = "indeterminate"
 type = "bool"
 default = false
 doc = "Whether the progress is unknown: the bar then moves by itself and shows no `value`."
+
+[[property]]
+name = "data"
+type = "bytes"
+default = []
+affects_size = true
+doc = "The file of the picture, PNG or JPEG. One pixel of it is one logical pixel, unless the Image has a `width`: then the height follows. By itself it gets no narrower than the picture: a large one that is to follow its window has a `width` of 0 and `grow` in a Row."
+
+[[property]]
+name = "fit"
+type = "ImageFit"
+default = "contain"
+doc = "How the picture lies in a frame of other proportions."
 
 [[property]]
 name = "confirm"
@@ -583,6 +611,26 @@ groups = ["common", "control", "item"]
 properties = ["axis"]
 
 [[kind]]
+name = "Tabs"
+doc = "Shows one of several pages, and a row of tabs with which the user chooses another. Without a `value` that names one, it is the first."
+children = "any"
+takes = ["Tab"]
+focusable = true
+groups = ["common", "control", "item"]
+properties = ["value"]
+events = [
+  { name = "change", property = "value" },
+]
+
+[[kind]]
+name = "Tab"
+doc = "A page of Tabs, with the text of its tab."
+children = "one"
+only_in = ["Tabs"]
+groups = ["common", "control"]
+properties = ["text", "key"]
+
+[[kind]]
 name = "Label"
 doc = "A piece of read-only text."
 children = "none"
@@ -662,6 +710,13 @@ doc = "A bar that shows how far some work is."
 children = "none"
 groups = ["common", "control", "item"]
 properties = ["number", "maximum", "indeterminate"]
+
+[[kind]]
+name = "Image"
+doc = "A picture. Without an `accessible_label` it is decoration, which screen readers pass over."
+children = "none"
+groups = ["common", "control", "item"]
+properties = ["data", "fit"]
 
 [[kind]]
 name = "Select"

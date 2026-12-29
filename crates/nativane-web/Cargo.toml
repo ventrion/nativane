@@ -34,6 +34,7 @@ nativane-headless = { path = "../nativane-headless" }
 [dependencies.web-sys]
 version = "0.3.108"
 features = [
+    "Blob",
     "Clipboard",
     "CssStyleDeclaration",
     "CssStyleSheet",
@@ -71,6 +72,7 @@ features = [
     "ShadowRootMode",
     "SvgElement",
     "UiEvent",
+    "Url",
     "WheelEvent",
     "Window",
     "console",

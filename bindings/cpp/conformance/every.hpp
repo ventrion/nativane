@@ -6,6 +6,9 @@
 #ifndef EVERY_HPP
 #define EVERY_HPP
 
+#include <array>
+#include <cstddef>
+
 #include <nativane.hpp>
 
 #include "log.hpp"
@@ -128,6 +131,32 @@ inline void every(nativane::ui ui)
         .align_self(nativane::align_self::start)
         .column_span(23)
         .axis(nativane::scroll_axis::horizontal));
+    all.child(ui.tabs().id("tabs")
+        .accessible_label("accessible_label of Tabs é🙂")
+        .accessible_description("accessible_description of Tabs é🙂")
+        .width(105)
+        .height(106)
+        .min_width(107)
+        .min_height(108)
+        .max_width(109)
+        .max_height(110)
+        .grow(13)
+        .shrink(14)
+        .align_self(nativane::align_self::start)
+        .column_span(23)
+        .value("value of Tabs é🙂")
+        .on_change([=](const std::string& value) { log.event("tabs", "change", value); })
+        .child(ui.tab().id("tab")
+        .accessible_label("accessible_label of Tab é🙂")
+        .accessible_description("accessible_description of Tab é🙂")
+        .text("text of Tab é🙂")
+        .key("key of Tab é🙂"))
+        .child(ui.tab().id("tab_visible")
+        .visible(false))
+        .child(ui.tab().id("tab_enabled")
+        .enabled(false))
+        .child(ui.tab().id("tab_other")
+        .key("other é")));
     all.child(ui.label().id("label")
         .accessible_label("accessible_label of Label é🙂")
         .accessible_description("accessible_description of Label é🙂")
@@ -237,10 +266,10 @@ inline void every(nativane::ui ui)
         .shrink(14)
         .align_self(nativane::align_self::start)
         .column_span(23)
-        .value(31)
-        .minimum(32)
-        .maximum(33)
-        .step(34)
+        .value(32)
+        .minimum(33)
+        .maximum(34)
+        .step(35)
         .on_change([=](double value) { log.event("slider", "change", value); }));
     all.child(ui.progress_bar().id("progress_bar")
         .accessible_label("accessible_label of ProgressBar é🙂")
@@ -255,9 +284,24 @@ inline void every(nativane::ui ui)
         .shrink(14)
         .align_self(nativane::align_self::start)
         .column_span(23)
-        .value(31)
-        .maximum(33)
+        .value(32)
+        .maximum(34)
         .indeterminate(true));
+    all.child(ui.image().id("image")
+        .accessible_label("accessible_label of Image é🙂")
+        .accessible_description("accessible_description of Image é🙂")
+        .width(105)
+        .height(106)
+        .min_width(107)
+        .min_height(108)
+        .max_width(109)
+        .max_height(110)
+        .grow(13)
+        .shrink(14)
+        .align_self(nativane::align_self::start)
+        .column_span(23)
+        .data(std::array{std::byte{137}, std::byte{0}, std::byte{255}})
+        .fit(nativane::image_fit::cover));
     all.child(ui.select().id("select")
         .accessible_label("accessible_label of Select é🙂")
         .accessible_description("accessible_description of Select é🙂")
@@ -361,7 +405,7 @@ inline void every(nativane::ui ui)
         .shrink(14)
         .align_self(nativane::align_self::start)
         .column_span(23)
-        .row_height(139)
+        .row_height(140)
         .records(
             ui.records(std::vector<std::string>{"a", "b"}, [](const std::string& key) { return key; }),
             [=](const nativane::signal<std::string>& key) { return ui.label().text(key); }));
@@ -398,6 +442,10 @@ inline void every(nativane::ui ui)
         .visible(false));
     all.child(ui.scroll_view().id("scroll_view_enabled")
         .enabled(false));
+    all.child(ui.tabs().id("tabs_visible")
+        .visible(false));
+    all.child(ui.tabs().id("tabs_enabled")
+        .enabled(false));
     all.child(ui.label().id("label_visible")
         .visible(false));
     all.child(ui.label().id("label_enabled")
@@ -429,6 +477,10 @@ inline void every(nativane::ui ui)
     all.child(ui.progress_bar().id("progress_bar_visible")
         .visible(false));
     all.child(ui.progress_bar().id("progress_bar_enabled")
+        .enabled(false));
+    all.child(ui.image().id("image_visible")
+        .visible(false));
+    all.child(ui.image().id("image_enabled")
         .enabled(false));
     all.child(ui.select().id("select_visible")
         .visible(false));
@@ -494,6 +546,13 @@ inline void every(nativane::ui ui)
         .axis(nativane::scroll_axis::vertical));
     all.child(ui.scroll_view().id("axis_horizontal")
         .axis(nativane::scroll_axis::horizontal));
+    all.child(ui.image().id("fit_contain")
+        .fit(nativane::image_fit::cover)
+        .fit(nativane::image_fit::contain));
+    all.child(ui.image().id("fit_cover")
+        .fit(nativane::image_fit::cover));
+    all.child(ui.image().id("fit_fill")
+        .fit(nativane::image_fit::fill));
     all.child(ui.column().id("length_auto")
         .width(105)
         .width(nativane::length::auto_)

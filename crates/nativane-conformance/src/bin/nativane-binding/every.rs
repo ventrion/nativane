@@ -5,7 +5,8 @@
 //! one for each value of an enum.
 
 use nativane::{
-    Align, AlignSelf, Insets, Justify, Length, MenuRole, ScrollAxis, SortOrder, TextAlign, Ui,
+    Align, AlignSelf, ImageFit, Insets, Justify, Length, MenuRole, ScrollAxis, SortOrder,
+    TextAlign, Ui,
 };
 use nativane_conformance::Log;
 
@@ -140,6 +141,35 @@ pub(crate) fn every(ui: Ui) {
             .axis(ScrollAxis::Horizontal),
     );
     all.child(
+        ui.tabs()
+            .id("tabs")
+            .accessible_label("accessible_label of Tabs é🙂")
+            .accessible_description("accessible_description of Tabs é🙂")
+            .width(105)
+            .height(106)
+            .min_width(107)
+            .min_height(108)
+            .max_width(109)
+            .max_height(110)
+            .grow(13)
+            .shrink(14)
+            .align_self(AlignSelf::Start)
+            .column_span(23)
+            .value("value of Tabs é🙂")
+            .on_change(move |value| log.event_with("tabs", "change", value))
+            .child(
+                ui.tab()
+                    .id("tab")
+                    .accessible_label("accessible_label of Tab é🙂")
+                    .accessible_description("accessible_description of Tab é🙂")
+                    .text("text of Tab é🙂")
+                    .key("key of Tab é🙂"),
+            )
+            .child(ui.tab().id("tab_visible").visible(false))
+            .child(ui.tab().id("tab_enabled").enabled(false))
+            .child(ui.tab().id("tab_other").key("other é")),
+    );
+    all.child(
         ui.label()
             .id("label")
             .accessible_label("accessible_label of Label é🙂")
@@ -268,10 +298,10 @@ pub(crate) fn every(ui: Ui) {
             .shrink(14)
             .align_self(AlignSelf::Start)
             .column_span(23)
-            .value(31)
-            .minimum(32)
-            .maximum(33)
-            .step(34)
+            .value(32)
+            .minimum(33)
+            .maximum(34)
+            .step(35)
             .on_change(move |value| log.event_with("slider", "change", value)),
     );
     all.child(
@@ -289,9 +319,27 @@ pub(crate) fn every(ui: Ui) {
             .shrink(14)
             .align_self(AlignSelf::Start)
             .column_span(23)
-            .value(31)
-            .maximum(33)
+            .value(32)
+            .maximum(34)
             .indeterminate(true),
+    );
+    all.child(
+        ui.image()
+            .id("image")
+            .accessible_label("accessible_label of Image é🙂")
+            .accessible_description("accessible_description of Image é🙂")
+            .width(105)
+            .height(106)
+            .min_width(107)
+            .min_height(108)
+            .max_width(109)
+            .max_height(110)
+            .grow(13)
+            .shrink(14)
+            .align_self(AlignSelf::Start)
+            .column_span(23)
+            .data([137, 0, 255])
+            .fit(ImageFit::Cover),
     );
     all.child(
         ui.select()
@@ -454,7 +502,7 @@ pub(crate) fn every(ui: Ui) {
             .shrink(14)
             .align_self(AlignSelf::Start)
             .column_span(23)
-            .row_height(139)
+            .row_height(140)
             .records(
                 ui.records(["a", "b"].map(String::from), |key: &String| key.clone()),
                 move |key| ui.label().text(key),
@@ -488,6 +536,8 @@ pub(crate) fn every(ui: Ui) {
     all.child(ui.grid().id("grid_enabled").enabled(false));
     all.child(ui.scroll_view().id("scroll_view_visible").visible(false));
     all.child(ui.scroll_view().id("scroll_view_enabled").enabled(false));
+    all.child(ui.tabs().id("tabs_visible").visible(false));
+    all.child(ui.tabs().id("tabs_enabled").enabled(false));
     all.child(ui.label().id("label_visible").visible(false));
     all.child(ui.label().id("label_enabled").enabled(false));
     all.child(ui.button().id("button_visible").visible(false));
@@ -504,6 +554,8 @@ pub(crate) fn every(ui: Ui) {
     all.child(ui.slider().id("slider_enabled").enabled(false));
     all.child(ui.progress_bar().id("progress_bar_visible").visible(false));
     all.child(ui.progress_bar().id("progress_bar_enabled").enabled(false));
+    all.child(ui.image().id("image_visible").visible(false));
+    all.child(ui.image().id("image_enabled").enabled(false));
     all.child(ui.select().id("select_visible").visible(false));
     all.child(ui.select().id("select_enabled").enabled(false));
     all.child(ui.radio_group().id("radio_group_visible").visible(false));
@@ -577,6 +629,14 @@ pub(crate) fn every(ui: Ui) {
             .id("axis_horizontal")
             .axis(ScrollAxis::Horizontal),
     );
+    all.child(
+        ui.image()
+            .id("fit_contain")
+            .fit(ImageFit::Cover)
+            .fit(ImageFit::Contain),
+    );
+    all.child(ui.image().id("fit_cover").fit(ImageFit::Cover));
+    all.child(ui.image().id("fit_fill").fit(ImageFit::Fill));
     all.child(
         ui.column()
             .id("length_auto")

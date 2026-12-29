@@ -17,6 +17,7 @@ mod clipboard;
 mod edit;
 mod files;
 mod host;
+mod image;
 mod looks;
 mod menu;
 mod names;
@@ -26,6 +27,7 @@ mod range;
 mod select;
 mod switch;
 mod table;
+mod tabs;
 mod text;
 mod view;
 
@@ -72,6 +74,7 @@ pub(crate) use host::{
     class_name, fill, first_tab_stop, follow_content, has_font, is_child, is_in_no_window,
     is_own_window, keep_place, leave_content, parent, tab_stop_in, take_font, take_out,
 };
+pub(crate) use image::{Picture, Scaled, decode, decode_beside, draw_image};
 pub(crate) use looks::{
     Colors, Styles, Theme, add_styles, be_aware_of_the_scale, darken, high_contrast, wants_dark,
 };
@@ -104,6 +107,11 @@ pub(crate) use table::{
     set_columns, set_heading, set_multiple, set_row_count, show_focused_row, show_row,
     table_heights, takes_all_rows,
 };
+pub(crate) use tabs::{
+    TabText, TabWay, choose_tab, chosen_tab, draw_tab_arrows, draw_tabs, leave_room, page_color,
+    reveal_tab, set_tab_padding, set_tabs, show_page, stop_at_tabs, tabs_insets, tabs_width,
+    turn_to_tab,
+};
 pub(crate) use text::{
     Font, FontKey, draw_line, draw_text, font_key, ideal_size, line_height, menu_font, set_margins,
     text_size, widest, zero_width,
@@ -127,6 +135,17 @@ impl Area {
     pub fn contains(&self, (x, y): (i32, i32)) -> bool {
         let is_in = |place: i32, start: i32, length: i32| (start..start + length).contains(&place);
         is_in(x, self.x, self.width) && is_in(y, self.y, self.height)
+    }
+
+    /// The part of it in another one. Its size is 0 or negative if it lies beside it.
+    fn within(&self, other: Area) -> Area {
+        let (x, y) = (self.x.max(other.x), self.y.max(other.y));
+        Area {
+            x,
+            y,
+            width: (self.x + self.width).min(other.x + other.width) - x,
+            height: (self.y + self.height).min(other.y + other.height) - y,
+        }
     }
 }
 

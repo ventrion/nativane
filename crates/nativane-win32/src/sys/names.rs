@@ -14,15 +14,15 @@ use windows::Win32::UI::Accessibility::NotifyWinEvent;
 use windows::Win32::UI::Accessibility::{
     CAccPropServices, FullDescription_Property_GUID, IAccPropServices, PROPID_ACC_DESCRIPTION,
     PROPID_ACC_NAME, PROPID_ACC_ROLE, PROPID_ACC_VALUE, PositionInSet_Property_GUID,
-    ROLE_SYSTEM_BORDER, ROLE_SYSTEM_GROUPING, ROLE_SYSTEM_LIST, ROLE_SYSTEM_LISTITEM,
-    SizeOfSet_Property_GUID,
+    ROLE_SYSTEM_BORDER, ROLE_SYSTEM_GRAPHIC, ROLE_SYSTEM_GROUPING, ROLE_SYSTEM_LIST,
+    ROLE_SYSTEM_LISTITEM, ROLE_SYSTEM_PROPERTYPAGE, SizeOfSet_Property_GUID,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, EVENT_OBJECT_VALUECHANGE, OBJID_CLIENT, OBJID_WINDOW,
 };
 use windows::core::{GUID, PCWSTR};
 
-use super::automation::{Numbers, Slider};
+use super::automation::{self, Image, Numbers, Slider};
 use super::{MenuHandle, wide};
 
 /// Windows names a control by its text. This gives it another name, or a
@@ -31,6 +31,8 @@ pub(crate) struct Names {
     services: Option<IAccPropServices>,
     /// The Sliders by their handles, for UI Automation.
     sliders: RefCell<HashMap<isize, Slider>>,
+    /// The Images, in the same way.
+    images: RefCell<HashMap<isize, Image>>,
     /// The last, as it ends what the services need.
     _com: Com,
 }
@@ -60,6 +62,7 @@ impl Names {
         Names {
             services,
             sliders: RefCell::default(),
+            images: RefCell::default(),
             _com: com,
         }
     }
@@ -71,6 +74,9 @@ impl Names {
         self.set_one(window, &description_properties, description);
         if let Some(slider) = self.sliders.borrow().get(&(window.0 as isize)) {
             slider.set_texts(name, description);
+        }
+        if let Some(image) = self.images.borrow().get(&(window.0 as isize)) {
+            image.set_texts(name, description);
         }
     }
 
@@ -112,8 +118,21 @@ impl Names {
 
     /// Answers UI Automation for a control. `None` leaves that to Windows.
     pub fn answer(&self, window: HWND, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
-        let answer = self.sliders.borrow().get(&(window.0 as isize))?.answer();
-        Some(answer(window, wparam, lparam))
+        let number = window.0 as isize;
+        let image = self.images.borrow().get(&number).map(Image::provider);
+        let provider = match image {
+            Some(provider) => provider,
+            None => self.sliders.borrow().get(&number)?.provider(),
+        };
+        Some(automation::answer(&provider, window, wparam, lparam))
+    }
+
+    /// Says that a window is a picture, which has no name yet.
+    pub fn set_picture(&self, window: HWND) {
+        let mut images = self.images.borrow_mut();
+        images.insert(window.0 as isize, Image::new(window));
+        // For the tools that do not use UI Automation.
+        self.set_number(window, PROPID_ACC_ROLE, ROLE_SYSTEM_GRAPHIC as i32);
     }
 
     /// Says that a window is a group, of which Windows cannot know.
@@ -161,13 +180,17 @@ impl Names {
     }
 
     fn set_number(&self, window: HWND, property: GUID, number: i32) {
+        self.set_number_of(window, CHILDID_SELF, property, number);
+    }
+
+    fn set_number_of(&self, window: HWND, child: u32, property: GUID, number: i32) {
         let Some(services) = &self.services else {
             return;
         };
         let (object, value) = (OBJID_CLIENT.0 as u32, VARIANT::from(number));
         // SAFETY: the value lives until the call returns. Windows refuses a handle
         // that is none.
-        let _ = unsafe { services.SetHwndProp(window, object, CHILDID_SELF, property, &value) };
+        let _ = unsafe { services.SetHwndProp(window, object, child, property, &value) };
     }
 
     /// Takes everything back, which Windows wants before a control goes.
@@ -176,6 +199,14 @@ impl Names {
         let slider = self.sliders.borrow_mut().remove(&(window.0 as isize));
         if slider.is_some() {
             self.set_one(window, &[PROPID_ACC_VALUE], "");
+        }
+        if self
+            .images
+            .borrow_mut()
+            .remove(&(window.0 as isize))
+            .is_some()
+        {
+            self.forget_in_group(window);
         }
     }
 
@@ -186,6 +217,31 @@ impl Names {
         self.set_child(header, child, &[PROPID_ACC_NAME], name);
         let properties = [PROPID_ACC_DESCRIPTION, FullDescription_Property_GUID];
         self.set_child(header, child, &properties, description);
+    }
+
+    /// The same for a tab, and which one of how many it is.
+    pub fn set_tab(&self, tabs: HWND, place: usize, name: &str, description: &str, count: usize) {
+        self.set_heading(tabs, place, name, description);
+        let child = place as u32 + 1;
+        let number = |number: usize| i32::try_from(number).unwrap_or(i32::MAX);
+        self.set_number_of(tabs, child, PositionInSet_Property_GUID, number(place + 1));
+        self.set_number_of(tabs, child, SizeOfSet_Property_GUID, number(count));
+    }
+
+    /// Takes back what [`Names::set_tab`] has said of the tab at this place.
+    pub fn forget_tab(&self, tabs: HWND, place: usize) {
+        self.set_heading(tabs, place, "", "");
+        if let Some(services) = &self.services {
+            let all = [PositionInSet_Property_GUID, SizeOfSet_Property_GUID];
+            let object = OBJID_CLIENT.0 as u32;
+            // SAFETY: Windows refuses a handle that is none.
+            let _ = unsafe { services.ClearHwndProps(tabs, object, place as u32 + 1, &all) };
+        }
+    }
+
+    /// Says that a window is the page of a tab.
+    pub fn set_page(&self, window: HWND) {
+        self.set_number(window, PROPID_ACC_ROLE, ROLE_SYSTEM_PROPERTYPAGE as i32);
     }
 
     /// The same for the entry at this place in a menu.

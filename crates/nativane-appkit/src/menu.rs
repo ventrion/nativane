@@ -262,6 +262,11 @@ impl Node {
     }
 }
 
+/// A text without line breaks.
+pub(crate) fn one_line(text: &str) -> String {
+    text.replace("\r\n", " ").replace(['\r', '\n'], " ")
+}
+
 impl Shared {
     /// Notes the Window whose Menus an op changes, for [`write_menus`](Self::write_menus),
     /// or the context menu, for [`write_context_menu`](Self::write_context_menu).
@@ -330,7 +335,7 @@ impl Shared {
                 menu: own.menu.clone(),
                 text: match entry.text.is_empty() {
                     true => text_of(own.role),
-                    false => entry.text.replace("\r\n", " ").replace(['\r', '\n'], " "),
+                    false => one_line(&entry.text),
                 },
                 names: (entry.label.clone(), entry.description.clone()),
                 shortcut: own.shortcut.or_else(|| keys::of_role(own.role)),
