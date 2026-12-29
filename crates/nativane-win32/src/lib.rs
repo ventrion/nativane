@@ -76,6 +76,9 @@ shortcut before a control in a NativeHost gets the key, but for those that the c
 keeps, as nobody can ask it. What an editing role can do there is only known of
 controls that answer the messages of a text field; for others it is enabled.
 
+A context menu opens for a right click, the menu key and Shift+F10, where Windows asks for
+one with `WM_CONTEXTMENU`. A text field and a widget in a NativeHost answer that first.
+
 Windows strings cannot hold the character U+0000; it is shown as U+FFFD.
 
 A root that is no Window (`add_root`) is not shown: embedding it in a foreign
@@ -87,6 +90,7 @@ Column or Row reaches nobody, as it has no control.
 
 mod backend;
 mod clicks;
+mod context_menu;
 mod controls;
 mod dialog;
 mod event_loop;

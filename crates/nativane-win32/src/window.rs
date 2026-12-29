@@ -252,6 +252,9 @@ impl Shared {
                     return None;
                 }
             }
+            Message::MenuAsked(place) => {
+                return self.menu_asked(node, handle, place).then_some(1);
+            }
             Message::MenuOpens(menu) => self.menu_opens(menu),
             Message::MeasureEntry(id, asked) => {
                 let (width, height) = self.entry_size(node, id)?;

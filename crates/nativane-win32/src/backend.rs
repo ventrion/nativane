@@ -27,6 +27,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CBN_SELENDCANCEL, CBN_SELENDOK, EN_CHANGE, EN_SETFOCUS,
 };
 
+use crate::context_menu::Asked;
 use crate::controls::{self, Control, FontSet, Look, Range};
 use crate::dialog::Opened;
 use crate::event_loop::{FLUSH, Requests};
@@ -74,6 +75,7 @@ pub(crate) struct Node {
     pub kind: WidgetKind,
     pub parent: Option<NodeId>,
     pub children: Vec<NodeId>,
+    pub context_menu: Option<NodeId>,
     /// As the core has sent it, but for a Window the size that it has.
     pub frame: Rect,
     pub has_frame: bool,
@@ -133,7 +135,7 @@ impl Node {
     }
 
     /// Whether what is in it may be shown in the content area.
-    fn shows_children(&self) -> bool {
+    pub fn shows_children(&self) -> bool {
         self.visible && self.kind != WidgetKind::Menu && !is_unfinished(self.kind)
     }
 }
@@ -161,6 +163,9 @@ pub(crate) struct Shared {
     /// How many times the core is being told a size.
     pub resizing: Cell<u32>,
     pub item_ids: RefCell<ItemIds>,
+    /// The context menu that is open.
+    pub open_menu: Cell<Option<NodeId>>,
+    pub asked_menu: Cell<Option<Asked>>,
     /// The key that has chosen an item of a menu, by its number, for as long as it may
     /// be held.
     pub chosen_key: Cell<Option<u16>>,
@@ -285,6 +290,8 @@ impl Win32Backend {
             is_acting: Cell::new(false),
             resizing: Cell::new(0),
             item_ids: RefCell::default(),
+            open_menu: Cell::new(None),
+            asked_menu: Cell::new(None),
             chosen_key: Cell::new(None),
             held: RefCell::default(),
             writing: Cell::new(None),
@@ -500,6 +507,12 @@ impl Shared {
         // It is in no window.
         around.is_visible = false;
         around
+    }
+
+    /// Whether a node is in a window and shown there, as far as the application says.
+    pub fn is_shown(&self, nodes: &HashMap<NodeId, Node>, node: NodeId) -> bool {
+        let is_visible = nodes.get(&node).is_some_and(|entry| entry.visible);
+        is_visible && self.surroundings(nodes, node).is_visible
     }
 
     /// Whether what has the focus may keep it: it is shown in a Window and not
@@ -1021,8 +1034,10 @@ impl Shared {
             }
             // For the List, which this backend does not have yet.
             Op::SetListRows { .. } => {}
-            // This backend opens none yet, see `WITHOUT_CONTEXT_MENUS`.
-            Op::SetContextMenu { .. } => {}
+            Op::SetContextMenu { node, menu } => {
+                self.set_context_menu(node, menu);
+                batch.menus.extend(menu);
+            }
             Op::SetClickable { node, is_clickable } => {
                 if let Some(entry) = self.nodes.borrow_mut().get_mut(&node) {
                     entry.column.is_clickable = is_clickable;
@@ -1057,6 +1072,7 @@ impl Shared {
             kind,
             parent: None,
             children: Vec::new(),
+            context_menu: None,
             frame: Rect::default(),
             has_frame: false,
             visible: true,
@@ -1193,6 +1209,7 @@ impl Shared {
         for (node, owner) in batch.opened {
             self.open(node, owner);
         }
+        self.close_lost_menu();
         self.drop_lost_focus();
         let topmost: Vec<NodeId> = {
             let nodes = self.nodes.borrow();
