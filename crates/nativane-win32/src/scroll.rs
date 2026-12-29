@@ -272,7 +272,9 @@ impl Shared {
                         });
                     }
                     (control.place, control.is_beyond) = (place, is_beyond);
-                } else {
+                }
+                // The pages of Tabs are beside their control, not in it.
+                if entry.control.is_none() || entry.kind == WidgetKind::Tabs {
                     let (x, y) = (corner.0 + entry.frame.x, corner.1 + entry.frame.y);
                     waiting.extend(of(&entry.children, (x, y)));
                 }
