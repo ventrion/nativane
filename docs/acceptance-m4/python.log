@@ -1,0 +1,759 @@
+16:29:56 nativane "--help" [exit 0, 0.0s]
+Look at and operate a running Nativane application
+
+Usage: nativane [OPTIONS] <COMMAND>
+
+Commands:
+  tree        All windows with their nodes
+  node        One node with its subtree and all their properties
+  issues      The defects the application finds in itself; exit code 1 if there are any
+  click       Click a control, or answer a Message
+  set-value   Replace the content of a control; one of the options for a Select or RadioGroup, `true` or `false` for a Checkbox or Toggle, a number for a Slider, the keys of the rows to select for a Table, the full paths to choose for an OpenDialog, one for a SaveDialog
+  toggle      Change a check mark to the other state
+  submit      Confirm an input or the selected rows, like the Enter key
+  focus       Give a node the keyboard focus
+  scroll-to   Scroll until a node is in view, or the row of a Table or List with this key
+  close       Ask a window to close, like its close button, or cancel an OpenDialog or a SaveDialog
+  resize      Change the size of a window, like dragging its border
+  screenshot  A PNG picture of a node, or of the only window
+  mcp         Serve the inspection as tools of the Model Context Protocol, over stdio
+  help        Print this message or the help of the given subcommand(s)
+
+Options:
+      --pid <PID>  The application to use, by process id; needed if several are running
+      --json       Print the result of the protocol as JSON on one line
+  -h, --help       Print help
+  -V, --version    Print version
+
+The application must run with NATIVANE_INSPECT=1 and be built with the inspection
+feature. A target is the id or the path of a node, as `nativane tree` prints it.
+
+Exit codes:
+  0  success
+  1  issues found (`issues` only)
+  2  wrong usage: the command line has to change, also to choose with --pid
+     among several applications
+  3  failed: no application, no such node, a refused action or any other error
+16:30:48 start [exit 0, 1.7s]
+The application is running.
+16:30:51 nativane "issues" [exit 0, 0.3s]
+nativane: no issues
+16:30:51 nativane "tree" [exit 0, 0.2s]
+main  Window  "Seed box"  0,0 760x600
+  'main/column[0]'  Column  0,0 760x600
+    tabs  Tabs  value=""  0,0 760x582  focused
+      'main/column[0]/tabs[0]/tab[0]'  Tab  "Packets"  1,38 758x543
+        'main/column[0]/tabs[0]/tab[0]/column[0]'  Column  0,0 758x543
+          packets  Table  0 rows  12,12 734x283
+            'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  (context menu, 2 items)
+            col-name  TableColumn  "Name"  0,0 484x25
+            col-kind  TableColumn  "Kind"  484,0 150x25
+            col-seeds  TableColumn  "Seeds"  634,0 100x25
+          'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]'  Grid  12,303 734x118
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[0]'  Label  "Name"  0,8 44x18
+            name  TextInput  value=""  53,0 168x34
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[1]'  Label  "Kind"  0,50 33x18
+            kind  Select  value="Vegetable"  53,42 116x34
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[2]'  Label  "Seeds"  0,92 45x18
+            seeds  TextInput  value=""  53,84 168x34
+          add  Button  "Add"  12,429 734x34  disabled
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[0]'  Row  12,471 734x34
+            test  Button  "Germination test"  0,0 158x34  disabled
+            progress  ProgressBar  166,15 568x4
+          result  Label  12,513 734x18
+      'main/column[0]/tabs[0]/tab[1]'  Tab  "Plan"  not-shown
+        'main/column[0]/tabs[0]/tab[1]/column[0]'  Column  hidden
+          'main/column[0]/tabs[0]/tab[1]/column[0]/column[0]'  Column  hidden
+            plan-scroll  ScrollView  hidden
+              plan-list  Column  hidden
+          'main/column[0]/tabs[0]/tab[1]/column[0]/label[0]'  Label  "Notes"  hidden
+          notes  TextArea  value=""  hidden
+          'main/column[0]/tabs[0]/tab[1]/column[0]/row[0]'  Row  hidden
+            copy  Button  "Copy plan"  disabled  hidden
+            paste  Button  "Paste into notes"  hidden
+    status  Label  0,582 760x18
+  'main/menu[0]'  Menu  "File"  (4 items)
+  'main/menu[1]'  Menu  "Packet"  (2 items)
+16:30:54 nativane "set-value" "name" "Basil" [exit 0, 0.2s]
+name  TextInput  value="Basil"  53,0 168x34
+16:30:54 nativane "set-value" "seeds" "4" [exit 0, 0.2s]
+seeds  TextInput  value="4"  53,84 168x34
+16:30:54 nativane "click" "add" [exit 0, 0.4s]
+add  Button  "Add"  12,429 734x34  disabled
+16:30:55 nativane "tree" [exit 0, 0.2s]
+main  Window  "Seed box *"  0,0 760x600
+  'main/column[0]'  Column  0,0 760x600
+    tabs  Tabs  value=""  0,0 760x582
+      'main/column[0]/tabs[0]/tab[0]'  Tab  "Packets"  1,38 758x543
+        'main/column[0]/tabs[0]/tab[0]/column[0]'  Column  0,0 758x543
+          packets  Table  1 rows, 0-0 shown  12,12 734x283
+            row "1": "Basil", "Vegetable", "4"
+            'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  (context menu, 2 items)
+            col-name  TableColumn  "Name"  sort="ascending"  0,0 484x25
+            col-kind  TableColumn  "Kind"  484,0 150x25
+            col-seeds  TableColumn  "Seeds"  634,0 100x25
+          'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]'  Grid  12,303 734x118
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[0]'  Label  "Name"  0,8 44x18
+            name  TextInput  value=""  53,0 168x34  focused
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[1]'  Label  "Kind"  0,50 33x18
+            kind  Select  value="Vegetable"  53,42 116x34
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[2]'  Label  "Seeds"  0,92 45x18
+            seeds  TextInput  value=""  53,84 168x34
+          add  Button  "Add"  12,429 734x34  disabled
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[0]'  Row  12,471 734x34
+            test  Button  "Germination test"  0,0 158x34  disabled
+            progress  ProgressBar  166,15 568x4
+          result  Label  12,513 734x18
+      'main/column[0]/tabs[0]/tab[1]'  Tab  "Plan"  not-shown
+        'main/column[0]/tabs[0]/tab[1]/column[0]'  Column  hidden
+          'main/column[0]/tabs[0]/tab[1]/column[0]/column[0]'  Column  hidden
+            plan-scroll  ScrollView  hidden
+              plan-list  Column  hidden
+          'main/column[0]/tabs[0]/tab[1]/column[0]/label[0]'  Label  "Notes"  hidden
+          notes  TextArea  value=""  hidden
+          'main/column[0]/tabs[0]/tab[1]/column[0]/row[0]'  Row  hidden
+            copy  Button  "Copy plan"  disabled  hidden
+            paste  Button  "Paste into notes"  hidden
+    status  Label  0,582 760x18
+  'main/menu[0]'  Menu  "File"  (4 items)
+  'main/menu[1]'  Menu  "Packet"  (2 items)
+16:30:59 nativane "set-value" "packets" "1" [exit 0, 0.2s]
+packets  Table  selection=["1"]  1 rows, 0-0 shown  12,12 734x283
+16:31:00 nativane "click" "menu-plan" [exit 0, 0.2s]
+menu-plan  MenuItem  "Add to plan"  shortcut="Ctrl+P"  disabled
+16:31:00 nativane "set-value" "tabs" "plan" [exit 0, 0.2s]
+tabs  Tabs  value="plan"  0,0 760x582  focused
+16:31:00 nativane "tree" [exit 0, 0.2s]
+main  Window  "Seed box *"  0,0 760x600
+  'main/column[0]'  Column  0,0 760x600
+    tabs  Tabs  value="plan"  0,0 760x582  focused
+      'main/column[0]/tabs[0]/tab[0]'  Tab  "Packets"  not-shown
+        'main/column[0]/tabs[0]/tab[0]/column[0]'  Column  hidden
+          packets  Table  selection=["1"]  1 rows, 0-0 shown  hidden
+            row "1": "Basil", "Vegetable", "4"  selected
+            'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  hidden  (context menu, 2 items)
+            col-name  TableColumn  "Name"  sort="ascending"  hidden
+            col-kind  TableColumn  "Kind"  hidden
+            col-seeds  TableColumn  "Seeds"  hidden
+          'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]'  Grid  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[0]'  Label  "Name"  hidden
+            name  TextInput  value=""  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[1]'  Label  "Kind"  hidden
+            kind  Select  value="Vegetable"  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[2]'  Label  "Seeds"  hidden
+            seeds  TextInput  value=""  hidden
+          add  Button  "Add"  disabled  hidden
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[0]'  Row  hidden
+            test  Button  "Germination test"  hidden
+            progress  ProgressBar  hidden
+          result  Label  hidden
+      'main/column[0]/tabs[0]/tab[1]'  Tab  "Plan"  1,38 758x543
+        'main/column[0]/tabs[0]/tab[1]/column[0]'  Column  0,0 758x543
+          'main/column[0]/tabs[0]/tab[1]/column[0]/column[0]'  Column  12,12 734x100
+            plan-scroll  ScrollView  0,0 734x100
+              plan-list  Column  0,0 734x100
+                plan-row-1  Row  0,0 734x34
+                  plan-1  Label  "Basil: 1"  0,8 441x18
+                  less-1  Button  "-"  449,0 50x34  disabled
+                  more-1  Button  "+"  507,0 50x34
+                  drop-1  Button  "Remove from plan"  565,0 169x34
+          'main/column[0]/tabs[0]/tab[1]/column[0]/label[0]'  Label  "Notes"  12,120 734x18
+          notes  TextArea  value=""  12,146 734x120
+          'main/column[0]/tabs[0]/tab[1]/column[0]/row[0]'  Row  12,274 734x34
+            copy  Button  "Copy plan"  0,0 108x34
+            paste  Button  "Paste into notes"  116,0 152x34
+    status  Label  0,582 760x18
+  'main/menu[0]'  Menu  "File"  (4 items)
+  'main/menu[1]'  Menu  "Packet"  (2 items)
+16:31:00 nativane "issues" [exit 0, 0.2s]
+nativane: no issues
+16:31:21 stop [exit 0, 2.3s]
+16:31:23 start [exit 0, 1.9s]
+The application is running.
+16:31:24 nativane "issues" [exit 0, 0.3s]
+nativane: no issues
+16:31:24 nativane "tree" [exit 0, 0.2s]
+main  Window  "Seed box"  0,0 760x600
+  'main/column[0]'  Column  0,0 760x600
+    tabs  Tabs  value=""  0,0 760x582  focused
+      'main/column[0]/tabs[0]/tab[0]'  Tab  "Packets"  1,38 758x543
+        'main/column[0]/tabs[0]/tab[0]/column[0]'  Column  0,0 758x543
+          packets  Table  0 rows  12,12 734x283
+            'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  (context menu, 2 items)
+            col-name  TableColumn  "Name"  0,0 484x25
+            col-kind  TableColumn  "Kind"  484,0 150x25
+            col-seeds  TableColumn  "Seeds"  634,0 100x25
+          'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]'  Grid  12,303 734x118
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[0]'  Label  "Name"  0,8 44x18
+            name  TextInput  value=""  53,0 168x34
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[1]'  Label  "Kind"  0,50 33x18
+            kind  Select  value="Vegetable"  53,42 116x34
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[2]'  Label  "Seeds"  0,92 45x18
+            seeds  TextInput  value=""  53,84 168x34
+          add  Button  "Add"  12,429 734x34  disabled
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[0]'  Row  12,471 734x34
+            test  Button  "Germination test"  0,0 158x34  disabled
+            progress  ProgressBar  166,15 568x4
+          result  Label  12,513 734x18
+      'main/column[0]/tabs[0]/tab[1]'  Tab  "Plan"  not-shown
+        'main/column[0]/tabs[0]/tab[1]/column[0]'  Column  hidden
+          plan-scroll  ScrollView  hidden
+            plan-list  Column  hidden
+          'main/column[0]/tabs[0]/tab[1]/column[0]/label[0]'  Label  "Notes"  hidden
+          notes  TextArea  value=""  hidden
+          'main/column[0]/tabs[0]/tab[1]/column[0]/row[0]'  Row  hidden
+            copy  Button  "Copy plan"  disabled  hidden
+            paste  Button  "Paste into notes"  hidden
+    status  Label  0,582 760x18
+  'main/menu[0]'  Menu  "File"  (4 items)
+  'main/menu[1]'  Menu  "Packet"  (2 items)
+16:31:28 nativane "set-value" "name" "Basil" [exit 0, 0.2s]
+name  TextInput  value="Basil"  53,0 168x34
+16:31:28 nativane "set-value" "kind" "Herb" [exit 0, 0.2s]
+kind  Select  value="Herb"  53,42 116x34
+16:31:28 nativane "set-value" "seeds" "4" [exit 0, 0.2s]
+seeds  TextInput  value="4"  53,84 168x34
+16:31:29 nativane "submit" "name" [exit 0, 0.3s]
+name  TextInput  value=""  53,0 168x34  focused
+16:31:29 nativane "set-value" "name" "Carrot" [exit 0, 0.3s]
+name  TextInput  value="Carrot"  53,0 168x34  focused
+16:31:29 nativane "set-value" "kind" "Vegetable" [exit 0, 0.2s]
+kind  Select  value="Vegetable"  53,42 116x34
+16:31:29 nativane "set-value" "seeds" "2" [exit 0, 0.2s]
+seeds  TextInput  value="2"  53,84 168x34
+16:31:30 nativane "click" "add" [exit 0, 0.2s]
+add  Button  "Add"  12,429 734x34  disabled
+16:31:30 nativane "tree" [exit 0, 0.3s]
+main  Window  "Seed box *"  0,0 760x600
+  'main/column[0]'  Column  0,0 760x600
+    tabs  Tabs  value=""  0,0 760x582
+      'main/column[0]/tabs[0]/tab[0]'  Tab  "Packets"  1,38 758x543
+        'main/column[0]/tabs[0]/tab[0]/column[0]'  Column  0,0 758x543
+          packets  Table  2 rows, 0-1 shown  12,12 734x283
+            row "1": "Basil", "Herb", "4"
+            row "2": "Carrot", "Vegetable", "2"
+            'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  (context menu, 2 items)
+            col-name  TableColumn  "Name"  sort="ascending"  0,0 484x25
+            col-kind  TableColumn  "Kind"  484,0 150x25
+            col-seeds  TableColumn  "Seeds"  634,0 100x25
+          'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]'  Grid  12,303 734x118
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[0]'  Label  "Name"  0,8 44x18
+            name  TextInput  value=""  53,0 168x34  focused
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[1]'  Label  "Kind"  0,50 33x18
+            kind  Select  value="Vegetable"  53,42 116x34
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[2]'  Label  "Seeds"  0,92 45x18
+            seeds  TextInput  value=""  53,84 168x34
+          add  Button  "Add"  12,429 734x34  disabled
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[0]'  Row  12,471 734x34
+            test  Button  "Germination test"  0,0 158x34  disabled
+            progress  ProgressBar  166,15 568x4
+          result  Label  12,513 734x18
+      'main/column[0]/tabs[0]/tab[1]'  Tab  "Plan"  not-shown
+        'main/column[0]/tabs[0]/tab[1]/column[0]'  Column  hidden
+          plan-scroll  ScrollView  hidden
+            plan-list  Column  hidden
+          'main/column[0]/tabs[0]/tab[1]/column[0]/label[0]'  Label  "Notes"  hidden
+          notes  TextArea  value=""  hidden
+          'main/column[0]/tabs[0]/tab[1]/column[0]/row[0]'  Row  hidden
+            copy  Button  "Copy plan"  disabled  hidden
+            paste  Button  "Paste into notes"  hidden
+    status  Label  0,582 760x18
+  'main/menu[0]'  Menu  "File"  (4 items)
+  'main/menu[1]'  Menu  "Packet"  (2 items)
+16:31:30 nativane "issues" [exit 0, 0.2s]
+nativane: no issues
+16:31:32 nativane "set-value" "packets" "1" [exit 0, 0.2s]
+packets  Table  selection=["1"]  2 rows, 0-1 shown  12,12 734x283
+16:31:33 nativane "node" "menu-plan" [exit 0, 0.3s]
+menu-plan  MenuItem  "Add to plan"  shortcut="Ctrl+P"
+16:31:33 nativane "click" "menu-plan" [exit 0, 0.3s]
+menu-plan  MenuItem  "Add to plan"  shortcut="Ctrl+P"  disabled
+16:31:33 nativane "node" "menu-plan" [exit 0, 0.2s]
+menu-plan  MenuItem  "Add to plan"  shortcut="Ctrl+P"  enabled=false  disabled
+16:31:33 nativane "set-value" "tabs" "plan" [exit 0, 0.2s]
+tabs  Tabs  value="plan"  0,0 760x582  focused
+16:31:34 nativane "tree" [exit 0, 0.2s]
+main  Window  "Seed box *"  0,0 760x600
+  'main/column[0]'  Column  0,0 760x600
+    tabs  Tabs  value="plan"  0,0 760x582  focused
+      'main/column[0]/tabs[0]/tab[0]'  Tab  "Packets"  not-shown
+        'main/column[0]/tabs[0]/tab[0]/column[0]'  Column  hidden
+          packets  Table  selection=["1"]  2 rows, 0-1 shown  hidden
+            row "1": "Basil", "Herb", "4"  selected
+            row "2": "Carrot", "Vegetable", "2"
+            'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  hidden  (context menu, 2 items)
+            col-name  TableColumn  "Name"  sort="ascending"  hidden
+            col-kind  TableColumn  "Kind"  hidden
+            col-seeds  TableColumn  "Seeds"  hidden
+          'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]'  Grid  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[0]'  Label  "Name"  hidden
+            name  TextInput  value=""  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[1]'  Label  "Kind"  hidden
+            kind  Select  value="Vegetable"  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[2]'  Label  "Seeds"  hidden
+            seeds  TextInput  value=""  hidden
+          add  Button  "Add"  disabled  hidden
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[0]'  Row  hidden
+            test  Button  "Germination test"  hidden
+            progress  ProgressBar  hidden
+          result  Label  hidden
+      'main/column[0]/tabs[0]/tab[1]'  Tab  "Plan"  1,38 758x543
+        'main/column[0]/tabs[0]/tab[1]/column[0]'  Column  0,0 758x543
+          plan-scroll  ScrollView  12,12 734x323
+            plan-list  Column  0,0 734x323
+              plan-row-1  Row  0,0 734x34
+                plan-1  Label  "Basil: 1"  0,8 441x18
+                less-1  Button  "-"  449,0 50x34  disabled
+                more-1  Button  "+"  507,0 50x34
+                drop-1  Button  "Remove from plan"  565,0 169x34
+          'main/column[0]/tabs[0]/tab[1]/column[0]/label[0]'  Label  "Notes"  12,343 734x18
+          notes  TextArea  value=""  12,369 734x120
+          'main/column[0]/tabs[0]/tab[1]/column[0]/row[0]'  Row  12,497 734x34
+            copy  Button  "Copy plan"  0,0 108x34
+            paste  Button  "Paste into notes"  116,0 152x34
+    status  Label  0,582 760x18
+  'main/menu[0]'  Menu  "File"  (4 items)
+  'main/menu[1]'  Menu  "Packet"  (2 items)
+16:31:34 nativane "issues" [exit 0, 0.3s]
+nativane: no issues
+16:31:38 nativane "click" "copy" [exit 0, 0.2s]
+copy  Button  "Copy plan"  0,0 108x34
+16:31:38 nativane "click" "paste" [exit 0, 0.2s]
+paste  Button  "Paste into notes"  116,0 152x34
+16:31:38 nativane "node" "notes" [exit 0, 0.2s]
+notes  TextArea  value="Basil: 1"  accessible_label="Notes"  height=120  12,369 734x120
+16:31:39 nativane "node" "status" [exit 0, 0.2s]
+status  Label  "Copied"  0,582 760x18
+16:31:39 nativane "click" "more-1" [exit 0, 0.2s]
+nativane: more-1 is gone
+16:31:39 nativane "node" "plan-1" [exit 0, 0.2s]
+plan-1  Label  "Basil: 2"  grow=1  0,8 441x18
+16:31:40 nativane "click" "drop-1" [exit 0, 0.3s]
+nativane: drop-1 is gone
+16:31:40 nativane "node" "copy" [exit 0, 0.2s]
+copy  Button  "Copy plan"  enabled=false  0,0 108x34  disabled
+16:31:43 nativane "set-value" "tabs" "packets" [exit 0, 0.2s]
+tabs  Tabs  value="packets"  0,0 760x582  focused
+16:31:43 nativane "set-value" "packets" "1" [exit 0, 0.2s]
+packets  Table  selection=["1"]  2 rows, 0-1 shown  12,12 734x283
+16:31:44 nativane "click" "test" [exit 0, 0.2s]
+test  Button  "Germination test"  0,0 158x34  disabled
+16:31:44 nativane "node" "result" [exit 0, 0.2s]
+result  Label  "Testing Basil ..."  12,513 734x18
+16:31:47 nativane "node" "result" [exit 0, 0.2s]
+result  Label  "Basil: 80 % germinate"  12,513 734x18
+16:31:47 nativane "node" "progress" [exit 0, 0.3s]
+progress  ProgressBar  value=100  accessible_label="Germination test progress"  grow=1  166,15 568x4
+16:31:51 nativane "click" "col-seeds" [exit 0, 0.3s]
+col-seeds  TableColumn  "Seeds"  sort="ascending"  634,0 100x25
+16:31:51 nativane "tree" [exit 0, 0.2s]
+main  Window  "Seed box *"  0,0 760x600
+  'main/column[0]'  Column  0,0 760x600
+    tabs  Tabs  value="packets"  0,0 760x582  focused
+      'main/column[0]/tabs[0]/tab[0]'  Tab  "Packets"  1,38 758x543
+        'main/column[0]/tabs[0]/tab[0]/column[0]'  Column  0,0 758x543
+          packets  Table  selection=["1"]  2 rows, 0-1 shown  12,12 734x283
+            row "2": "Carrot", "Vegetable", "2"
+            row "1": "Basil", "Herb", "4"  selected
+            'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  (context menu, 2 items)
+            col-name  TableColumn  "Name"  0,0 484x25
+            col-kind  TableColumn  "Kind"  484,0 150x25
+            col-seeds  TableColumn  "Seeds"  sort="ascending"  634,0 100x25
+          'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]'  Grid  12,303 734x118
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[0]'  Label  "Name"  0,8 44x18
+            name  TextInput  value=""  53,0 168x34
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[1]'  Label  "Kind"  0,50 33x18
+            kind  Select  value="Vegetable"  53,42 116x34
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[2]'  Label  "Seeds"  0,92 45x18
+            seeds  TextInput  value=""  53,84 168x34
+          add  Button  "Add"  12,429 734x34  disabled
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[0]'  Row  12,471 734x34
+            test  Button  "Germination test"  0,0 158x34
+            progress  ProgressBar  value=100  166,15 568x4
+          result  Label  "Basil: 80 % germinate"  12,513 734x18
+      'main/column[0]/tabs[0]/tab[1]'  Tab  "Plan"  not-shown
+        'main/column[0]/tabs[0]/tab[1]/column[0]'  Column  hidden
+          plan-scroll  ScrollView  hidden
+            plan-list  Column  hidden
+          'main/column[0]/tabs[0]/tab[1]/column[0]/label[0]'  Label  "Notes"  hidden
+          notes  TextArea  value="Basil: 1"  hidden
+          'main/column[0]/tabs[0]/tab[1]/column[0]/row[0]'  Row  hidden
+            copy  Button  "Copy plan"  disabled  hidden
+            paste  Button  "Paste into notes"  hidden
+    status  Label  "Copied"  0,582 760x18
+  'main/menu[0]'  Menu  "File"  (4 items)
+  'main/menu[1]'  Menu  "Packet"  (2 items)
+16:31:51 nativane "click" "save" [exit 0, 0.2s]
+save  MenuItem  "Save as…"  shortcut="Ctrl+S"
+16:31:51 nativane "node" "save-dialog" [exit 0, 0.2s]
+save-dialog  SaveDialog  owner=main  file_name="seeds.txt"  0,0 0x0
+16:31:54 nativane "set-value" "save-dialog" "/trial/seeds.txt" [exit 0, 0.2s]
+nativane: save-dialog is gone
+16:31:54 nativane "node" "status" [exit 0, 0.3s]
+status  Label  "Saved seeds.txt"  0,582 760x18
+16:32:00 nativane "click" "new" [exit 0, 0.3s]
+new  MenuItem  "New"  shortcut="Ctrl+N"
+16:32:00 nativane "tree" [exit 0, 0.2s]
+main  Window  "Seed box"  0,0 760x600
+  'main/column[0]'  Column  0,0 760x600
+    tabs  Tabs  value="packets"  0,0 760x582  focused
+      'main/column[0]/tabs[0]/tab[0]'  Tab  "Packets"  1,38 758x543
+        'main/column[0]/tabs[0]/tab[0]/column[0]'  Column  0,0 758x543
+          packets  Table  0 rows  12,12 734x283
+            'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  (context menu, 2 items)
+            col-name  TableColumn  "Name"  0,0 484x25
+            col-kind  TableColumn  "Kind"  484,0 150x25
+            col-seeds  TableColumn  "Seeds"  sort="ascending"  634,0 100x25
+          'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]'  Grid  12,303 734x118
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[0]'  Label  "Name"  0,8 44x18
+            name  TextInput  value=""  53,0 168x34
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[1]'  Label  "Kind"  0,50 33x18
+            kind  Select  value="Vegetable"  53,42 116x34
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[2]'  Label  "Seeds"  0,92 45x18
+            seeds  TextInput  value=""  53,84 168x34
+          add  Button  "Add"  12,429 734x34  disabled
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[0]'  Row  12,471 734x34
+            test  Button  "Germination test"  0,0 158x34  disabled
+            progress  ProgressBar  166,15 568x4
+          result  Label  12,513 734x18
+      'main/column[0]/tabs[0]/tab[1]'  Tab  "Plan"  not-shown
+        'main/column[0]/tabs[0]/tab[1]/column[0]'  Column  hidden
+          plan-scroll  ScrollView  hidden
+            plan-list  Column  hidden
+          'main/column[0]/tabs[0]/tab[1]/column[0]/label[0]'  Label  "Notes"  hidden
+          notes  TextArea  value=""  hidden
+          'main/column[0]/tabs[0]/tab[1]/column[0]/row[0]'  Row  hidden
+            copy  Button  "Copy plan"  disabled  hidden
+            paste  Button  "Paste into notes"  hidden
+    status  Label  0,582 760x18
+  'main/menu[0]'  Menu  "File"  (4 items)
+  'main/menu[1]'  Menu  "Packet"  (2 items)
+16:32:04 nativane "click" "open" [exit 0, 0.3s]
+open  MenuItem  "Open…"  shortcut="Ctrl+O"
+16:32:04 nativane "node" "open-dialog" [exit 0, 0.2s]
+open-dialog  OpenDialog  owner=main  0,0 0x0
+16:32:04 nativane "set-value" "open-dialog" "/trial/seeds.txt" [exit 0, 0.3s]
+nativane: open-dialog is gone
+16:32:05 nativane "tree" [exit 0, 0.2s]
+main  Window  "Seed box"  0,0 760x600
+  'main/column[0]'  Column  0,0 760x600
+    tabs  Tabs  value="packets"  0,0 760x582  focused
+      'main/column[0]/tabs[0]/tab[0]'  Tab  "Packets"  1,38 758x543
+        'main/column[0]/tabs[0]/tab[0]/column[0]'  Column  0,0 758x543
+          packets  Table  2 rows, 0-1 shown  12,12 734x283
+            row "1": "Basil", "Herb", "4"
+            row "2": "Carrot", "Vegetable", "2"
+            'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  (context menu, 2 items)
+            col-name  TableColumn  "Name"  sort="ascending"  0,0 484x25
+            col-kind  TableColumn  "Kind"  484,0 150x25
+            col-seeds  TableColumn  "Seeds"  634,0 100x25
+          'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]'  Grid  12,303 734x118
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[0]'  Label  "Name"  0,8 44x18
+            name  TextInput  value=""  53,0 168x34
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[1]'  Label  "Kind"  0,50 33x18
+            kind  Select  value="Vegetable"  53,42 116x34
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[2]'  Label  "Seeds"  0,92 45x18
+            seeds  TextInput  value=""  53,84 168x34
+          add  Button  "Add"  12,429 734x34  disabled
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[0]'  Row  12,471 734x34
+            test  Button  "Germination test"  0,0 158x34  disabled
+            progress  ProgressBar  166,15 568x4
+          result  Label  12,513 734x18
+      'main/column[0]/tabs[0]/tab[1]'  Tab  "Plan"  not-shown
+        'main/column[0]/tabs[0]/tab[1]/column[0]'  Column  hidden
+          plan-scroll  ScrollView  hidden
+            plan-list  Column  hidden
+          'main/column[0]/tabs[0]/tab[1]/column[0]/label[0]'  Label  "Notes"  hidden
+          notes  TextArea  value="Basil: 1"  hidden
+          'main/column[0]/tabs[0]/tab[1]/column[0]/row[0]'  Row  hidden
+            copy  Button  "Copy plan"  disabled  hidden
+            paste  Button  "Paste into notes"  hidden
+    status  Label  "Opened seeds.txt"  0,582 760x18
+  'main/menu[0]'  Menu  "File"  (4 items)
+  'main/menu[1]'  Menu  "Packet"  (2 items)
+16:32:05 nativane "issues" [exit 0, 0.2s]
+nativane: no issues
+16:32:08 nativane "set-value" "notes" "edited" [exit 3, 0.2s]
+nativane: refused (hidden): notes: the node is not shown
+The node or a parent is not shown. Do what shows it first; `nativane tree` marks what is hidden.
+16:32:09 nativane "close" "main" [exit 0, 0.2s]
+nativane: main is gone
+16:32:09 nativane "tree" [exit 3, 0.2s]
+nativane: the application is no longer running: see output/
+16:32:13 start [exit 0, 1.6s]
+The application is running.
+16:32:13 nativane "set-value" "tabs" "plan" [exit 0, 0.3s]
+tabs  Tabs  value="plan"  0,0 760x582  focused
+16:32:14 nativane "set-value" "notes" "changed" [exit 0, 0.2s]
+notes  TextArea  value="changed"  12,369 734x120
+16:32:14 nativane "close" "main" [exit 0, 0.2s]
+main  Window  "Seed box *"  0,0 760x600
+16:32:14 nativane "tree" [exit 0, 0.3s]
+main  Window  "Seed box *"  0,0 760x600
+  'main/column[0]'  Column  0,0 760x600
+    tabs  Tabs  value="plan"  0,0 760x582
+      'main/column[0]/tabs[0]/tab[0]'  Tab  "Packets"  not-shown
+        'main/column[0]/tabs[0]/tab[0]/column[0]'  Column  hidden
+          packets  Table  0 rows  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  hidden  (context menu, 2 items)
+            col-name  TableColumn  "Name"  hidden
+            col-kind  TableColumn  "Kind"  hidden
+            col-seeds  TableColumn  "Seeds"  hidden
+          'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]'  Grid  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[0]'  Label  "Name"  hidden
+            name  TextInput  value=""  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[1]'  Label  "Kind"  hidden
+            kind  Select  value="Vegetable"  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[2]'  Label  "Seeds"  hidden
+            seeds  TextInput  value=""  hidden
+          add  Button  "Add"  disabled  hidden
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[0]'  Row  hidden
+            test  Button  "Germination test"  disabled  hidden
+            progress  ProgressBar  hidden
+          result  Label  hidden
+      'main/column[0]/tabs[0]/tab[1]'  Tab  "Plan"  1,38 758x543
+        'main/column[0]/tabs[0]/tab[1]/column[0]'  Column  0,0 758x543
+          plan-scroll  ScrollView  12,12 734x323
+            plan-list  Column  0,0 734x323
+          'main/column[0]/tabs[0]/tab[1]/column[0]/label[0]'  Label  "Notes"  12,343 734x18
+          notes  TextArea  value="changed"  12,369 734x120
+          'main/column[0]/tabs[0]/tab[1]/column[0]/row[0]'  Row  12,497 734x34
+            copy  Button  "Copy plan"  0,0 108x34  disabled
+            paste  Button  "Paste into notes"  116,0 152x34
+    status  Label  0,582 760x18
+  'main/menu[0]'  Menu  "File"  (4 items)
+  'main/menu[1]'  Menu  "Packet"  (2 items)
+discard  Message  owner=main  text="Discard the changes?"  confirm="Discard"  cancel="Cancel"  0,0 180x98
+16:32:17 nativane "click" "discard" "cancel" [exit 0, 0.3s]
+nativane: discard is gone
+16:32:17 nativane "node" "main" [exit 0, 0.2s]
+main  Window  "Seed box *"  height=600  width=760  0,0 760x600
+  'main/column[0]'  Column  align="stretch"  0,0 760x600
+    tabs  Tabs  value="plan"  grow=1  0,0 760x582  focused
+      'main/column[0]/tabs[0]/tab[0]'  Tab  "Packets"  key="packets"  not-shown
+        'main/column[0]/tabs[0]/tab[0]/column[0]'  Column  align="stretch"  gap=8  padding=[12,12,12,12]  hidden
+          packets  Table  accessible_label="Packets"  grow=1  0 rows  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  hidden  (context menu, 2 items)
+            col-name  TableColumn  "Name"  grow=1  hidden
+            col-kind  TableColumn  "Kind"  width=150  hidden
+            col-seeds  TableColumn  "Seeds"  text_align="end"  width=100  hidden
+          'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]'  Grid  align="center"  columns=2  gap=8  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[0]'  Label  "Name"  hidden
+            name  TextInput  value=""  accessible_label="Name"  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[1]'  Label  "Kind"  hidden
+            kind  Select  value="Vegetable"  accessible_label="Kind"  options=["Vegetable","Herb","Flower"]  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[2]'  Label  "Seeds"  hidden
+            seeds  TextInput  value=""  accessible_label="Seeds"  hidden
+          add  Button  "Add"  enabled=false  disabled  hidden
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[0]'  Row  align="center"  gap=8  hidden
+            test  Button  "Germination test"  enabled=false  disabled  hidden
+            progress  ProgressBar  accessible_label="Germination test progress"  grow=1  hidden
+          result  Label  hidden
+      'main/column[0]/tabs[0]/tab[1]'  Tab  "Plan"  key="plan"  1,38 758x543
+        'main/column[0]/tabs[0]/tab[1]/column[0]'  Column  align="stretch"  gap=8  padding=[12,12,12,12]  0,0 758x543
+          plan-scroll  ScrollView  grow=1  12,12 734x323
+            plan-list  Column  align="stretch"  gap=6  0,0 734x323
+          'main/column[0]/tabs[0]/tab[1]/column[0]/label[0]'  Label  "Notes"  12,343 734x18
+          notes  TextArea  value="changed"  accessible_label="Notes"  height=120  12,369 734x120
+          'main/column[0]/tabs[0]/tab[1]/column[0]/row[0]'  Row  gap=8  12,497 734x34
+            copy  Button  "Copy plan"  enabled=false  0,0 108x34  disabled
+            paste  Button  "Paste into notes"  116,0 152x34
+    status  Label  0,582 760x18
+  'main/menu[0]'  Menu  "File"  (4 items)
+  'main/menu[1]'  Menu  "Packet"  (2 items)
+16:32:18 nativane "click" "new" [exit 0, 0.2s]
+new  MenuItem  "New"  shortcut="Ctrl+N"
+16:32:18 nativane "node" "discard" [exit 0, 0.2s]
+discard  Message  owner=main  text="Discard the changes?"  confirm="Discard"  cancel="Cancel"  0,0 180x98
+16:32:18 nativane "click" "discard" "cancel" [exit 0, 0.2s]
+nativane: discard is gone
+16:32:18 nativane "node" "notes" [exit 0, 0.2s]
+notes  TextArea  value="changed"  accessible_label="Notes"  height=120  12,369 734x120
+16:32:19 nativane "issues" [exit 0, 0.2s]
+nativane: no issues
+16:32:19 nativane "resize" "main" "420x500" [exit 0, 0.3s]
+main  Window  "Seed box *"  0,0 420x500
+16:32:19 nativane "issues" [exit 0, 0.3s]
+nativane: no issues
+16:32:20 nativane "resize" "main" "1200x" [exit 0, 0.3s]
+main  Window  "Seed box *"  0,0 1200x500
+16:32:20 nativane "issues" [exit 0, 0.3s]
+nativane: no issues
+16:32:44 stop [exit 0, 2.5s]
+16:32:46 start [exit 0, 2.0s]
+The application is running.
+16:32:47 nativane "issues" [exit 0, 0.3s]
+nativane: no issues
+16:32:47 nativane "node" "col-name" [exit 0, 0.3s]
+col-name  TableColumn  "Name"  sort="ascending"  grow=1  0,0 484x25
+16:32:51 nativane "click" "open" [exit 0, 0.5s]
+open  MenuItem  "Open…"  shortcut="Ctrl+O"
+16:32:51 nativane "set-value" "open-dialog" "/trial/seeds.txt" [exit 0, 0.3s]
+nativane: open-dialog is gone
+16:32:51 nativane "set-value" "packets" "1" [exit 0, 0.2s]
+packets  Table  selection=["1"]  2 rows, 0-1 shown  12,12 734x283
+16:32:51 nativane "click" "menu-plan" [exit 0, 0.2s]
+menu-plan  MenuItem  "Add to plan"  shortcut="Ctrl+P"  disabled
+16:32:52 nativane "node" "plan-1" [exit 0, 0.2s]
+plan-1  Label  "Basil: 1"  grow=1  hidden
+16:32:52 nativane "click" "new" [exit 0, 0.2s]
+new  MenuItem  "New"  shortcut="Ctrl+N"
+16:32:52 nativane "tree" [exit 0, 0.2s]
+main  Window  "Seed box *"  0,0 760x600
+  'main/column[0]'  Column  0,0 760x600
+    tabs  Tabs  value=""  0,0 760x582
+      'main/column[0]/tabs[0]/tab[0]'  Tab  "Packets"  1,38 758x543
+        'main/column[0]/tabs[0]/tab[0]/column[0]'  Column  0,0 758x543
+          packets  Table  selection=["1"]  2 rows, 0-1 shown  12,12 734x283
+            row "1": "Basil", "Herb", "4"  selected
+            row "2": "Carrot", "Vegetable", "2"
+            'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  (context menu, 2 items)
+            col-name  TableColumn  "Name"  sort="ascending"  0,0 484x25
+            col-kind  TableColumn  "Kind"  484,0 150x25
+            col-seeds  TableColumn  "Seeds"  634,0 100x25
+          'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]'  Grid  12,303 734x118
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[0]'  Label  "Name"  0,8 44x18
+            name  TextInput  value=""  53,0 168x34
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[1]'  Label  "Kind"  0,50 33x18
+            kind  Select  value="Vegetable"  53,42 116x34
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[2]'  Label  "Seeds"  0,92 45x18
+            seeds  TextInput  value=""  53,84 168x34
+          add  Button  "Add"  12,429 734x34  disabled
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[0]'  Row  12,471 734x34
+            test  Button  "Germination test"  0,0 158x34
+            progress  ProgressBar  166,15 568x4
+          result  Label  12,513 734x18
+      'main/column[0]/tabs[0]/tab[1]'  Tab  "Plan"  not-shown
+        'main/column[0]/tabs[0]/tab[1]/column[0]'  Column  hidden
+          plan-scroll  ScrollView  hidden
+            plan-list  Column  hidden
+              plan-row-1  Row  hidden
+                plan-1  Label  "Basil: 1"  hidden
+                less-1  Button  "-"  disabled  hidden
+                more-1  Button  "+"  hidden
+                drop-1  Button  "Remove from plan"  hidden
+          'main/column[0]/tabs[0]/tab[1]/column[0]/label[0]'  Label  "Notes"  hidden
+          notes  TextArea  value="Basil: 1"  hidden
+          'main/column[0]/tabs[0]/tab[1]/column[0]/row[0]'  Row  hidden
+            copy  Button  "Copy plan"  hidden
+            paste  Button  "Paste into notes"  hidden
+    status  Label  "Opened seeds.txt"  0,582 760x18
+  'main/menu[0]'  Menu  "File"  (4 items)
+  'main/menu[1]'  Menu  "Packet"  (2 items)
+discard  Message  owner=main  text="Discard the changes?"  confirm="Discard"  cancel="Cancel"  0,0 180x98
+16:32:55 nativane "click" "discard" "confirm" [exit 0, 0.2s]
+nativane: discard is gone
+16:32:55 nativane "node" "packets" [exit 0, 0.2s]
+packets  Table  accessible_label="Packets"  grow=1  0 rows  12,12 734x283
+  'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  (context menu, 2 items)
+  col-name  TableColumn  "Name"  sort="ascending"  grow=1  0,0 484x25
+  col-kind  TableColumn  "Kind"  width=150  484,0 150x25
+  col-seeds  TableColumn  "Seeds"  text_align="end"  width=100  634,0 100x25
+16:32:56 nativane "set-value" "name" "Kale" [exit 0, 0.2s]
+name  TextInput  value="Kale"  53,0 168x34
+16:32:56 nativane "set-value" "seeds" "5" [exit 0, 0.2s]
+seeds  TextInput  value="5"  53,84 168x34
+16:32:56 nativane "click" "add" [exit 0, 0.2s]
+add  Button  "Add"  12,429 734x34  disabled
+16:32:56 nativane "tree" [exit 0, 0.2s]
+main  Window  "Seed box *"  0,0 760x600
+  'main/column[0]'  Column  0,0 760x600
+    tabs  Tabs  value=""  0,0 760x582
+      'main/column[0]/tabs[0]/tab[0]'  Tab  "Packets"  1,38 758x543
+        'main/column[0]/tabs[0]/tab[0]/column[0]'  Column  0,0 758x543
+          packets  Table  1 rows, 0-0 shown  12,12 734x283
+            row "3": "Kale", "Vegetable", "5"
+            'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  (context menu, 2 items)
+            col-name  TableColumn  "Name"  sort="ascending"  0,0 484x25
+            col-kind  TableColumn  "Kind"  484,0 150x25
+            col-seeds  TableColumn  "Seeds"  634,0 100x25
+          'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]'  Grid  12,303 734x118
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[0]'  Label  "Name"  0,8 44x18
+            name  TextInput  value=""  53,0 168x34  focused
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[1]'  Label  "Kind"  0,50 33x18
+            kind  Select  value="Vegetable"  53,42 116x34
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[2]'  Label  "Seeds"  0,92 45x18
+            seeds  TextInput  value=""  53,84 168x34
+          add  Button  "Add"  12,429 734x34  disabled
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[0]'  Row  12,471 734x34
+            test  Button  "Germination test"  0,0 158x34  disabled
+            progress  ProgressBar  166,15 568x4
+          result  Label  12,513 734x18
+      'main/column[0]/tabs[0]/tab[1]'  Tab  "Plan"  not-shown
+        'main/column[0]/tabs[0]/tab[1]/column[0]'  Column  hidden
+          plan-scroll  ScrollView  hidden
+            plan-list  Column  hidden
+          'main/column[0]/tabs[0]/tab[1]/column[0]/label[0]'  Label  "Notes"  hidden
+          notes  TextArea  value=""  hidden
+          'main/column[0]/tabs[0]/tab[1]/column[0]/row[0]'  Row  hidden
+            copy  Button  "Copy plan"  disabled  hidden
+            paste  Button  "Paste into notes"  hidden
+    status  Label  0,582 760x18
+  'main/menu[0]'  Menu  "File"  (4 items)
+  'main/menu[1]'  Menu  "Packet"  (2 items)
+16:32:57 nativane "issues" [exit 0, 0.2s]
+nativane: no issues
+16:33:07 nativane "click" "save" [exit 0, 0.3s]
+save  MenuItem  "Save as…"  shortcut="Ctrl+S"
+16:33:08 nativane "set-value" "save-dialog" "/trial/check.txt" [exit 0, 0.2s]
+nativane: save-dialog is gone
+16:33:08 nativane "click" "open" [exit 0, 0.2s]
+open  MenuItem  "Open…"  shortcut="Ctrl+O"
+16:33:08 nativane "set-value" "open-dialog" "/trial/invalid.txt" [exit 0, 0.2s]
+nativane: open-dialog is gone
+16:33:08 nativane "node" "packets" [exit 0, 0.2s]
+packets  Table  accessible_label="Packets"  grow=1  1 rows, 0-0 shown  12,12 734x283
+  row "3": "Kale", "Vegetable", "5"
+  'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  (context menu, 2 items)
+  col-name  TableColumn  "Name"  sort="ascending"  grow=1  0,0 484x25
+  col-kind  TableColumn  "Kind"  width=150  484,0 150x25
+  col-seeds  TableColumn  "Seeds"  text_align="end"  width=100  634,0 100x25
+16:33:09 nativane "node" "status" [exit 0, 0.2s]
+status  Label  "Cannot open invalid.txt"  0,582 760x18
+16:33:09 nativane "issues" [exit 0, 0.2s]
+nativane: no issues
+16:33:15 nativane "resize" "main" "420x500" [exit 0, 0.3s]
+main  Window  "Seed box"  0,0 420x500
+16:33:15 nativane "issues" [exit 0, 0.2s]
+nativane: no issues
+16:33:16 nativane "resize" "main" "1200x" [exit 0, 0.4s]
+main  Window  "Seed box"  0,0 1200x500
+16:33:16 nativane "issues" [exit 0, 0.3s]
+nativane: no issues
+16:33:16 nativane "tree" [exit 0, 0.2s]
+main  Window  "Seed box"  0,0 1200x500
+  'main/column[0]'  Column  0,0 1200x500
+    tabs  Tabs  value=""  0,0 1200x482
+      'main/column[0]/tabs[0]/tab[0]'  Tab  "Packets"  1,38 1198x443
+        'main/column[0]/tabs[0]/tab[0]/column[0]'  Column  0,0 1198x443
+          packets  Table  1 rows, 0-0 shown  12,12 1174x183
+            row "3": "Kale", "Vegetable", "5"
+            'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  (context menu, 2 items)
+            col-name  TableColumn  "Name"  sort="ascending"  0,0 924x25
+            col-kind  TableColumn  "Kind"  924,0 150x25
+            col-seeds  TableColumn  "Seeds"  1074,0 100x25
+          'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]'  Grid  12,203 1174x118
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[0]'  Label  "Name"  0,8 44x18
+            name  TextInput  value=""  53,0 168x34  focused
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[1]'  Label  "Kind"  0,50 33x18
+            kind  Select  value="Vegetable"  53,42 116x34
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[2]'  Label  "Seeds"  0,92 45x18
+            seeds  TextInput  value=""  53,84 168x34
+          add  Button  "Add"  12,329 1174x34  disabled
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[0]'  Row  12,371 1174x34
+            test  Button  "Germination test"  0,0 158x34  disabled
+            progress  ProgressBar  166,15 1008x4
+          result  Label  12,413 1174x18
+      'main/column[0]/tabs[0]/tab[1]'  Tab  "Plan"  not-shown
+        'main/column[0]/tabs[0]/tab[1]/column[0]'  Column  hidden
+          plan-scroll  ScrollView  hidden
+            plan-list  Column  hidden
+          'main/column[0]/tabs[0]/tab[1]/column[0]/label[0]'  Label  "Notes"  hidden
+          notes  TextArea  value=""  hidden
+          'main/column[0]/tabs[0]/tab[1]/column[0]/row[0]'  Row  hidden
+            copy  Button  "Copy plan"  disabled  hidden
+            paste  Button  "Paste into notes"  hidden
+    status  Label  "Cannot open invalid.txt"  0,482 1200x18
+  'main/menu[0]'  Menu  "File"  (4 items)
+  'main/menu[1]'  Menu  "Packet"  (2 items)
+16:33:28 stop [exit 0, 2.3s]

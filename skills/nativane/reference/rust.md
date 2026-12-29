@@ -178,7 +178,7 @@ fn row(
 
 ## States and signals
 
-`ui.state(value)` makes a `State<T>`, which `set` and `update` change and `get` reads. `map` and `combine` derive a `Signal<T>`, which is read only. A `State` can be used wherever a `&Signal` is taken, and both have `get`. A property that is given a state or a signal follows it; a property that is given a value stops following.
+`ui.state(value)` makes a `State<T>`, which `set` and `update` change and `get` reads. `map` and `combine` derive a `Signal<T>`, which is read only. A derived signal is computed again only when one of its inputs changes: what else its function reads, such as another state with `get`, is not followed, so name it as an input. A `State` can be used wherever a `&Signal` is taken, and both have `get`. A property that is given a state or a signal follows it; a property that is given a value stops following.
 
 State goes one way. A control that the user changes, such as a text input, check box, select or slider, and that follows a state needs `on_change` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
 

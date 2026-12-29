@@ -48,7 +48,7 @@ A list of tasks: Enter or the button adds one, a check box ticks it off, a butto
 
 ## States and signals
 
-`ui.state(value)` makes a `State`, which `set` and `update` change and `get` reads. The function of `update` returns the new value. `map` and `combine` derive a `Signal`, which is read only. A `State` is a `Signal` too, and every signal has `get`. A signal cannot be used as a condition: call `get`. A property that is given a state or a signal follows it; a property that is given a value stops following.
+`ui.state(value)` makes a `State`, which `set` and `update` change and `get` reads. The function of `update` returns the new value. `map` and `combine` derive a `Signal`, which is read only. A derived signal is computed again only when one of its inputs changes: what else its function reads, such as another state with `get`, is not followed, so name it as an input. A `State` is a `Signal` too, and every signal has `get`. A signal cannot be used as a condition: call `get`. A property that is given a state or a signal follows it; a property that is given a value stops following.
 
 State goes one way. A control that the user changes, such as a text input, check box, select or slider, and that follows a state needs `on_change` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
 
@@ -77,7 +77,7 @@ The function of `records(files, ...)` returns the texts of one record, in a list
 | `remove(key)` | Takes it out, and returns whether there was one. |
 | `sort(key=function, reverse=False)` | Sorts them by what the function returns for each. Records that come later are not sorted in. |
 | `set(records)` | Replaces all. |
-| `map(function)` | A signal of all of them, in a sequence that is read only, for example for their number. `files.map(list).get()` is a list of them. |
+| `map(function)` | A signal of all of them, in a sequence that is read only, for example for their number. `files.map(list).get()` is a list of them in their order, as to save them. |
 
 A record is the object itself, not a copy: one that is changed in place has to go through `put` or `update`, or no Table learns of it. A frozen dataclass and `dataclasses.replace` avoid that.
 
