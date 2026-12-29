@@ -36,8 +36,10 @@ async function start(page, { count = 1000, row = {}, list = {}, body, into, sort
   await settled(page);
 }
 
-// Until no turn has anything left to do.
+// Until no turn has anything left to do, also none that the browser brings about by
+// saying with its next picture that it is scrolled.
 const settled = (page) => page.evaluate(async () => {
+  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
   let before;
   for (let same = 0; same < 4;) {
     await turns();
@@ -176,6 +178,9 @@ for (const [what, count, height] of [['', 100000, ROW], [' where the bar stands 
     await page.keyboard.press('End');
     await page.keyboard.type('!');
     await expect.poll(() => seen(page)).toContain(30000);
+    // The row was there before, so it is seen before Nativane knows of the view. One
+    // that moves back until then is none to it, and the row stays.
+    await settled(page);
     expect(await valueOf(page, 'Text 30000')).toBe('kept!');
     // Without the focus it goes.
     await page.getByLabel('Before').focus();
