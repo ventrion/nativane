@@ -89,9 +89,9 @@ def stripped(binary):
 
 
 def bindings(builds):
-    """The counter in each language, and the empty window."""
+    """The counter in each language, the address book in Rust, and the empty window."""
     print("sizes in bytes, as built and stripped")
-    binaries = ["rust-counter", "cpp-counter", "go-counter", "libnativane_ffi.so"]
+    binaries = ["rust-counter", "cpp-counter", "go-counter", "libnativane_ffi.so", "rust-contacts"]
     if (builds / "baseline").exists():
         binaries.append("baseline")
     for name in binaries:
@@ -109,6 +109,7 @@ def bindings(builds):
     measure("cpp", [str(builds / "cpp-counter")], True)
     measure("python", ["python3", str(builds / "python-counter.py")], True, python)
     measure("go", [str(builds / "go-counter")], True)
+    measure("contacts", [str(builds / "rust-contacts")], True)
     if (builds / "baseline").exists():
         measure("baseline", [str(builds / "baseline")], False)
     subprocess.run(["python3", "--version"], check=True)

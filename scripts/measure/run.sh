@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Measures the example `counter` for docs/acceptance-m1.md and
-# docs/acceptance-m2.md: size of the build, startup time and memory.
+# Measures the example `counter` for docs/acceptance-m1.md, -m2.md and
+# -m4.md: size of the build, startup time and memory.
 #
 #   scripts/measure/run.sh gtk [<project of a baseline application>]
 #   scripts/measure/run.sh web
@@ -12,7 +12,8 @@
 #   scripts/measure/run.sh table-web|list-web [<directory for pictures>]
 #
 # `bindings` compares the counter in Rust, C++, Python and Go with GTK4, all
-# release builds with inspection.
+# release builds with inspection, and measures the example `contacts` in Rust
+# beside them.
 #
 # `table` measures a Table with 100,000 records on GTK4, for section 11 of
 # docs/proposals/m4-controls.md: scripts/measure/table.rs. `table-web` does it in headless
@@ -80,12 +81,13 @@ build_gtk_inside() {
 }
 
 # Runs in the container. The release build of the counter in each language, with
-# inspection, goes to target/measure/bindings.
+# inspection, and that of `contacts` in Rust go to target/measure/bindings.
 build_bindings_inside() {
     local to=$root/target/measure/bindings
     CARGO_TARGET_DIR=/measure/releaseinspect cargo build -q --locked --release -p nativane \
-        --features inspect --example counter
+        --features inspect --example counter --example contacts
     cp /measure/releaseinspect/release/examples/counter "$to/rust-counter"
+    cp /measure/releaseinspect/release/examples/contacts "$to/rust-contacts"
     build_baseline release "$to/baseline"
 
     # The library of the C ABI, with its default features: GTK4 and inspection.
