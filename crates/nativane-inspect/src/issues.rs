@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use nativane_core::{PropertyId, Rect, WidgetKind};
+use nativane_core::{ImageFileError, PropertyId, Rect, WidgetKind};
 
 use crate::protocol::{Defect, Issue, Pixels, Side};
 use crate::snapshot::{Entry, InContextMenu, Snapshot, frame};
@@ -143,10 +143,12 @@ fn is_zero_size(entry: &Entry) -> bool {
 fn picture(entry: &Entry) -> Option<Issue> {
     entry.observed?;
     let error = entry.image_error?;
-    let message = format!(
-        "The Image shows nothing, as {error}: give it the bytes of a PNG or JPEG file as `data`, \
-         or no `data`."
-    );
+    let advice = match error {
+        // The file is fine then.
+        ImageFileError::Memory => "give a smaller picture, or show fewer large ones at once",
+        _ => "give it the bytes of a PNG or JPEG file as `data`, or no `data`",
+    };
+    let message = format!("The Image shows nothing, as {error}: {advice}.");
     Some(issue(Defect::BrokenImage, message))
 }
 

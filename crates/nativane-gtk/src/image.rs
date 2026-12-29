@@ -9,7 +9,9 @@ use std::rc::Rc;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use gtk4::{gdk, gio, glib};
-use nativane_core::{Bytes, ImageFile, ImageFit, MeasureRequest, NodeId, ShownFile, Size};
+use nativane_core::{
+    Bytes, ImageFile, ImageFileError, ImageFit, MeasureRequest, NodeId, ShownFile, Size,
+};
 
 use crate::backend::Shared;
 
@@ -139,10 +141,18 @@ pub(crate) fn set_file(shared: &Rc<Shared>, node: NodeId, view: &ImageView, file
     let now = |header| decode(header, file);
     let shown = shared.pictures.show(node, file, now, |header, shown| {
         let (shared, file) = (Rc::downgrade(shared), file.clone());
-        let texture = gio::spawn_blocking(move || decode(header, &file));
+        let wanted = shown.upgrade().map(|shown| shown.wanted());
+        let wanted = wanted.unwrap_or_default();
+        // The pool starts a few at a time. One whose turn comes when nobody shows its
+        // file any more is not decoded.
+        let texture = gio::spawn_blocking(move || {
+            let is_wanted = wanted.strong_count() > 0;
+            is_wanted.then(|| decode(header, &file))
+        });
         glib::spawn_future_local(async move {
             // An error is a panic of the thread, which has said why.
             let texture = texture.await.ok().flatten();
+            let texture = texture.unwrap_or(Err(ImageFileError::Content));
             // If no Image has the file any more by then, nothing is kept.
             if let (Some(shared), Some(shown)) = (shared.upgrade(), shown.upgrade()) {
                 for node in shown.arrive(texture) {
@@ -156,23 +166,33 @@ pub(crate) fn set_file(shared: &Rc<Shared>, node: NodeId, view: &ImageView, file
     view.queue_draw();
 }
 
-/// The texture of a file, upright and with at most 8 bits a channel. `None` if GTK
-/// cannot decode it.
+/// The texture of a file, upright and with at most 8 bits a channel, or why there
+/// is none.
 ///
 /// What is changed of a picture needs a second one for a moment, so the first goes
 /// as soon as it can.
-fn decode(header: ImageFile, file: &Bytes) -> Option<gdk::Texture> {
-    let texture = gdk::Texture::from_bytes(&glib::Bytes::from_owned(file.clone())).ok()?;
+fn decode(header: ImageFile, file: &Bytes) -> Result<gdk::Texture, ImageFileError> {
+    let texture = gdk::Texture::from_bytes(&glib::Bytes::from_owned(file.clone()));
+    let texture = texture.map_err(|error| {
+        // What its loaders say if they get no memory for the pixels.
+        if error.matches(gdk::TextureError::TooLarge) {
+            ImageFileError::Memory
+        } else {
+            ImageFileError::Content
+        }
+    })?;
     let sides = |(width, height): (u32, u32)| (i64::from(width), i64::from(height));
     if (i64::from(texture.width()), i64::from(texture.height())) != sides(header.stored()) {
-        return None;
+        return Err(ImageFileError::Content);
     }
     if header.is_turned() {
         // It is a JPEG, which has no transparency. GTK has decoded most of them
         // into this format, and then gives these pixels without a copy.
         let format = gdk::MemoryFormat::R8g8b8;
         let (pixels, stride) = download(texture, format);
-        let upright = header.turn::<3>(&pixels, stride)?;
+        let upright = header
+            .turn::<3>(&pixels, stride)
+            .ok_or(ImageFileError::Memory)?;
         drop(pixels);
         let (width, _) = header.shown();
         return texture_of(
@@ -187,7 +207,7 @@ fn decode(header: ImageFile, file: &Bytes) -> Option<gdk::Texture> {
         let (pixels, stride) = download(texture, format);
         return texture_of(header, format, pixels, stride);
     }
-    Some(texture)
+    Ok(texture)
 }
 
 /// Whether it has more than 8 bits a channel, and so more than four bytes a pixel.
@@ -208,11 +228,12 @@ fn texture_of(
     format: gdk::MemoryFormat,
     pixels: glib::Bytes,
     stride: usize,
-) -> Option<gdk::Texture> {
+) -> Result<gdk::Texture, ImageFileError> {
     let (width, height) = header.shown();
-    let (width, height) = (i32::try_from(width).ok()?, i32::try_from(height).ok()?);
+    let side = |side| i32::try_from(side).map_err(|_| ImageFileError::Content);
+    let (width, height) = (side(width)?, side(height)?);
     let texture = gdk::MemoryTexture::new(width, height, format, &pixels, stride);
-    Some(texture.upcast())
+    Ok(texture.upcast())
 }
 
 /// How large it is for the layout.

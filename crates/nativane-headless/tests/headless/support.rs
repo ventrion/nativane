@@ -7,8 +7,8 @@ use std::rc::Rc;
 
 use nativane_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, CaptureError, Image,
-    InputSink, Insets, MeasureRequest, NodeId, Observed, Op, PropertyId, Rect, Size, Value,
-    WidgetKind,
+    ImageFileError, InputSink, Insets, MeasureRequest, NodeId, Observed, Op, PropertyId, Rect,
+    Size, Value, WidgetKind,
 };
 use nativane_headless::{Headless, HeadlessBackend};
 
@@ -125,8 +125,8 @@ impl Backend for Tapped {
         self.backend.observe(node)
     }
 
-    fn is_broken(&self, node: NodeId) -> bool {
-        self.backend.is_broken(node)
+    fn decode_error(&self, node: NodeId) -> Option<ImageFileError> {
+        self.backend.decode_error(node)
     }
 
     fn is_current(&self, root: NodeId) -> bool {

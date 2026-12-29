@@ -502,10 +502,10 @@ impl Application {
         if let Err(error) = ImageFile::read(&file) {
             return Ok(Some(error));
         }
-        let is_broken = self
+        let error = self
             .inner
-            .with_backend(Caller::Core, |backend| backend.is_broken(node));
-        Ok((is_broken == Some(true)).then_some(ImageFileError::Content))
+            .with_backend(Caller::Core, |backend| backend.decode_error(node));
+        Ok(error.flatten())
     }
 
     /// What the platform really shows for a node, see [`Backend::observe`].

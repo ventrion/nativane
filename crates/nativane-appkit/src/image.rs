@@ -1,6 +1,6 @@
 //! How the pictures that other threads decode get into the views of Images.
 
-use nativane_core::{Bytes, ImageFit, NodeId};
+use nativane_core::{Bytes, ImageFileError, ImageFit, NodeId};
 use objc2::rc::{Retained, autoreleasepool};
 
 use crate::backend::Shared;
@@ -55,18 +55,18 @@ impl Shared {
     pub fn take_pictures(&self) {
         for node in self.pictures.take() {
             self.show_picture(node);
-            if self.is_broken(node) {
+            if self.decode_error(node).is_some() {
                 // It has had the size that the header says.
                 self.sink.invalidate_measurement(node);
             }
         }
     }
 
-    /// Whether macOS cannot decode the file of an Image.
-    pub fn is_broken(&self, node: NodeId) -> bool {
+    /// Why macOS has no picture of the file of an Image.
+    pub fn decode_error(&self, node: NodeId) -> Option<ImageFileError> {
         let nodes = self.nodes.borrow();
         let picture = nodes.get(&node).and_then(|entry| entry.picture.as_ref());
-        picture.is_some_and(|picture| picture.is_broken())
+        picture.and_then(|picture| picture.decode_error())
     }
 
     /// Whether an Image in a window still waits for its picture.

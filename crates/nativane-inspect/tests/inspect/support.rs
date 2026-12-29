@@ -10,8 +10,8 @@ use std::sync::mpsc::{Receiver, channel};
 
 use nativane_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, Capability, CaptureError,
-    Image, Insets, MeasureRequest, NodeId, Observed, Op, PropertyId, Size, TurnError, Value,
-    WidgetKind,
+    Image, ImageFileError, Insets, MeasureRequest, NodeId, Observed, Op, PropertyId, Size,
+    TurnError, Value, WidgetKind,
 };
 use nativane_headless::{Headless, HeadlessBackend};
 use nativane_inspect::protocol::{Error, MethodResult, Outcome, Request, Response};
@@ -21,6 +21,8 @@ use nativane_inspect::{Handled, Handling, Progress, Waiting};
 pub struct Tamper {
     pub shows: RefCell<HashMap<NodeId, Observed>>,
     pub picture: Cell<Option<&'static [u8]>>,
+    /// Why the platform has no picture of any Image.
+    pub decode_error: Cell<Option<ImageFileError>>,
     /// Without `multiple_windows`, as in a page, which refuses `resize`.
     pub in_a_page: Cell<bool>,
 }
@@ -60,8 +62,9 @@ impl Backend for Tampered {
         shown.or_else(|| self.0.observe(node))
     }
 
-    fn is_broken(&self, node: NodeId) -> bool {
-        self.0.is_broken(node)
+    fn decode_error(&self, node: NodeId) -> Option<ImageFileError> {
+        let error = self.1.decode_error.get();
+        error.or_else(|| self.0.decode_error(node))
     }
 
     fn is_current(&self, root: NodeId) -> bool {

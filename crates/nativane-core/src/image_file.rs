@@ -7,6 +7,7 @@ use std::io::Cursor;
 use std::ops::Deref;
 use std::rc::{Rc, Weak};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{self, Arc, Mutex, PoisonError};
 
 use exif::{In, Tag};
 use imagesize::ImageType;
@@ -38,6 +39,10 @@ pub enum ImageFileError {
     /// The header is fine, but the platform cannot decode what follows.
     #[error("what follows its header cannot be decoded")]
     Content,
+    /// The header is fine, but there is no memory for the picture. Not every
+    /// platform tells this apart from [`ImageFileError::Content`].
+    #[error("there is not enough memory for its picture")]
+    Memory,
 }
 
 /// What the header of a PNG or JPEG file says. The layout knows the size from it
@@ -167,7 +172,8 @@ impl ImageFile {
     /// Turns pixels of `N` bytes as the EXIF data of the file say, from
     /// [`ImageFile::stored`] to [`ImageFile::shown`]. `stride` is how many bytes
     /// after a row the next one begins. In the result a row follows the other
-    /// without a gap. `None` if there are fewer than the header says.
+    /// without a gap. `None` if there are fewer than the header says, or if there
+    /// is no memory for the result.
     pub fn turn<const N: usize>(self, pixels: &[u8], stride: usize) -> Option<Vec<u8>> {
         let (stored_width, stored_height) = (self.width as usize, self.height as usize);
         let row = stored_width * N;
@@ -176,7 +182,9 @@ impl ImageFile {
         }
         let (width, height) = self.shown();
         let (width, height) = (width as usize, height as usize);
-        let mut turned = vec![0; width * height * N];
+        let mut turned = Vec::new();
+        turned.try_reserve_exact(width * height * N).ok()?;
+        turned.resize(width * height * N, 0);
         // In squares, as the pixels of a column lie far from each other in the file.
         const SIDE: usize = 32;
         for top in (0..height).step_by(SIDE) {
@@ -309,7 +317,7 @@ impl<T> Drop for FileShown<T> {
 enum State<T> {
     Decoding,
     Shown(T),
-    Broken,
+    Broken(ImageFileError),
 }
 
 /// A file that at least one Image shows, and what the platform has decoded it into.
@@ -319,6 +327,8 @@ pub struct DecodedFile<T> {
     state: RefCell<State<T>>,
     /// The Images that wait for it. Some may have another file by now, or be gone.
     waiting: RefCell<Vec<NodeId>>,
+    /// Goes with this, so another thread learns from it whether anybody waits.
+    wanted: Arc<()>,
 }
 
 /// The file that an Image shows, which others may show as well.
@@ -334,7 +344,7 @@ impl<T> DecodedFile<T> {
     pub fn decoded(&self) -> Option<Ref<'_, T>> {
         let shown = Ref::filter_map(self.state.borrow(), |state| match state {
             State::Shown(decoded) => Some(decoded),
-            State::Decoding | State::Broken => None,
+            State::Decoding | State::Broken(_) => None,
         });
         shown.ok()
     }
@@ -344,27 +354,36 @@ impl<T> DecodedFile<T> {
         matches!(*self.state.borrow(), State::Decoding)
     }
 
-    /// Whether the header is fine but not what follows, see
-    /// [`Backend::is_broken`](crate::Backend::is_broken).
-    pub fn is_broken(&self) -> bool {
-        self.header.is_some() && self.has_failed()
+    /// Why there is no picture although the header is fine, see
+    /// [`Backend::decode_error`](crate::Backend::decode_error).
+    pub fn decode_error(&self) -> Option<ImageFileError> {
+        match *self.state.borrow() {
+            State::Broken(error) => self.header.map(|_| error),
+            State::Decoding | State::Shown(_) => None,
+        }
     }
 
     fn has_failed(&self) -> bool {
-        matches!(*self.state.borrow(), State::Broken)
+        matches!(*self.state.borrow(), State::Broken(_))
     }
 
-    /// The other thread is done with it; `None` if the platform cannot decode it.
-    /// Returns the Images that have waited, some of which may show another file by now.
-    pub fn arrive(&self, decoded: Option<T>) -> Vec<NodeId> {
+    /// Alive for as long as anybody shows the file, which another thread can ask
+    /// before it decodes it.
+    pub fn wanted(&self) -> sync::Weak<()> {
+        Arc::downgrade(&self.wanted)
+    }
+
+    /// The other thread is done with it. Returns the Images that have waited, some
+    /// of which may show another file by now.
+    pub fn arrive(&self, decoded: Result<T, ImageFileError>) -> Vec<NodeId> {
         self.state.replace(State::of(decoded));
         self.waiting.take()
     }
 }
 
 impl<T> State<T> {
-    fn of(decoded: Option<T>) -> State<T> {
-        decoded.map_or(State::Broken, State::Shown)
+    fn of(decoded: Result<T, ImageFileError>) -> State<T> {
+        decoded.map_or_else(State::Broken, State::Shown)
     }
 }
 
@@ -376,7 +395,7 @@ impl<T> FilesShown<DecodedFile<T>> {
         &self,
         node: NodeId,
         file: &Bytes,
-        now: impl FnOnce(ImageFile) -> Option<T>,
+        now: impl FnOnce(ImageFile) -> Result<T, ImageFileError>,
         beside: impl FnOnce(ImageFile, Weak<FileShown<DecodedFile<T>>>),
     ) -> Option<ShownFile<T>> {
         if file.is_empty() {
@@ -385,16 +404,17 @@ impl<T> FilesShown<DecodedFile<T>> {
         let mut is_new = false;
         let shown = self.get(file, || {
             is_new = true;
-            let header = ImageFile::read(file).ok();
+            let header = ImageFile::read(file);
             let state = match header {
-                None => State::Broken,
-                Some(header) if header.is_slow() => State::Decoding,
-                Some(header) => State::of(now(header)),
+                Err(error) => State::Broken(error),
+                Ok(header) if header.is_slow() => State::Decoding,
+                Ok(header) => State::of(now(header)),
             };
             DecodedFile {
-                header,
+                header: header.ok(),
                 state: RefCell::new(state),
                 waiting: RefCell::default(),
+                wanted: Arc::default(),
             }
         });
         if shown.is_decoding() {
@@ -408,7 +428,25 @@ impl<T> FilesShown<DecodedFile<T>> {
 }
 
 /// What a thread has decoded, with the number that it was started with.
-type Arrived<T> = (u64, Option<T>);
+type Arrived<T> = (u64, Result<T, ImageFileError>);
+
+/// What a thread has to say of a picture. It says it when it is dropped, so also if
+/// the decoder panics, or if there is no thread.
+struct Answer<T, W: Fn()> {
+    number: u64,
+    decoded: Result<T, ImageFileError>,
+    sender: Sender<Arrived<T>>,
+    wake: W,
+}
+
+impl<T, W: Fn()> Drop for Answer<T, W> {
+    fn drop(&mut self) {
+        let decoded = std::mem::replace(&mut self.decoded, Err(ImageFileError::Content));
+        // It fails if the backend is gone, and nobody waits then.
+        let _ = self.sender.send((self.number, decoded));
+        (self.wake)();
+    }
+}
 
 /// The files of all Images of a backend whose platform has no threads of its own to
 /// decode on, and no way back from them but a message.
@@ -420,6 +458,9 @@ pub struct Pictures<T> {
     next: Cell<u64>,
     sender: Sender<Arrived<T>>,
     receiver: Receiver<Arrived<T>>,
+    /// The threads take turns with it: each needs memory for a whole picture, and a
+    /// List that is scrolled fast asks for many.
+    turn: Arc<Mutex<()>>,
 }
 
 impl<T> Default for Pictures<T> {
@@ -431,36 +472,48 @@ impl<T> Default for Pictures<T> {
             next: Cell::new(0),
             sender,
             receiver,
+            turn: Arc::default(),
         }
     }
 }
 
 impl<T: Send + 'static> Pictures<T> {
-    /// As [`FilesShown::show`], but `beside` runs on a thread of its own. Then `wake`
-    /// has the backend call [`Pictures::take`], from that thread in most cases.
+    /// As [`FilesShown::show`], but `beside` runs on a thread of its own, one after
+    /// the other, and not at all if nobody shows the file when its turn comes. Then
+    /// `wake` has the backend call [`Pictures::take`], from that thread in most cases.
     pub fn show(
         &self,
         node: NodeId,
         file: &Bytes,
-        now: impl FnOnce(ImageFile) -> Option<T>,
-        beside: impl FnOnce(ImageFile) -> Option<T> + Send + 'static,
+        now: impl FnOnce(ImageFile) -> Result<T, ImageFileError>,
+        beside: impl FnOnce(ImageFile) -> Result<T, ImageFileError> + Send + 'static,
         wake: impl Fn() + Clone + Send + 'static,
     ) -> Option<ShownFile<T>> {
         self.files.show(node, file, now, |header, shown| {
             let number = self.next.get();
             self.next.set(number + 1);
+            let wanted = shown.upgrade().map(|shown| shown.wanted());
+            let wanted = wanted.unwrap_or_default();
             self.decoding.borrow_mut().insert(number, shown);
-            let (sender, tell) = (self.sender.clone(), wake.clone());
-            let work = move || {
-                // It fails if the backend is gone, and nobody waits then.
-                let _ = sender.send((number, beside(header)));
-                tell();
-            };
-            if std::thread::Builder::new().spawn(work).is_err() {
+            let turn = Arc::clone(&self.turn);
+            let answer = Answer {
+                number,
                 // Without memory for a thread there is none for the picture.
-                let _ = self.sender.send((number, None));
-                wake();
-            }
+                decoded: Err(ImageFileError::Memory),
+                sender: self.sender.clone(),
+                wake: wake.clone(),
+            };
+            let work = move || {
+                let mut answer = answer;
+                // A decoder that has panicked leaves nothing behind that matters here.
+                let _turn = turn.lock().unwrap_or_else(PoisonError::into_inner);
+                if wanted.strong_count() > 0 {
+                    answer.decoded = Err(ImageFileError::Content);
+                    answer.decoded = beside(header);
+                }
+            };
+            // If it fails, `work` is dropped, and its answer with it.
+            let _ = std::thread::Builder::new().spawn(work);
         })
     }
 
@@ -485,6 +538,9 @@ impl<T: Send + 'static> Pictures<T> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
     use super::*;
 
     const PNG: &[u8] = include_bytes!("../../nativane-conformance/pictures/quarters.png");
@@ -758,7 +814,7 @@ mod tests {
         let show = |node, file: &[u8]| {
             let mut asked = None;
             let file = Bytes::from(file);
-            let shown = files.show(node, &file, |_| Some(1), |_, file| asked = Some(file));
+            let shown = files.show(node, &file, |_| Ok(1), |_, file| asked = Some(file));
             (shown, asked)
         };
         assert!(show(first, b"").0.is_none());
@@ -768,7 +824,7 @@ mod tests {
         let (none, _) = show(first, b"text");
         let none = none.unwrap();
         // The header says so already.
-        assert!(!none.is_broken() && !none.is_decoding() && none.picture().is_none());
+        assert!(none.decode_error().is_none() && !none.is_decoding() && none.picture().is_none());
 
         let large = claims(1_000, 1_000);
         let (shown, asked) = show(first, &large);
@@ -777,10 +833,15 @@ mod tests {
         assert!(again.is_none(), "it is decoded twice");
         assert!(shown.is_decoding() && shown.decoded().is_none());
         assert_eq!(shown.picture().unwrap().shown(), (1_000, 1_000));
-        assert_eq!(asked.upgrade().unwrap().arrive(None), [first, second]);
-        assert!(shown.is_broken() && shown.picture().is_none());
+        let arrived = asked.upgrade().unwrap();
+        assert_eq!(arrived.arrive(Err(ImageFileError::Memory)), [first, second]);
+        drop(arrived);
+        assert_eq!(shown.decode_error(), Some(ImageFileError::Memory));
+        assert!(shown.picture().is_none());
+        let wanted = shown.wanted();
         drop((shown, other));
         assert!(asked.upgrade().is_none(), "nobody shows it");
+        assert_eq!(wanted.strong_count(), 0);
     }
 
     #[test]
@@ -792,22 +853,98 @@ mod tests {
             pictures.show(
                 node(number),
                 &Bytes::from(file),
-                |_| None,
+                |_| Err(ImageFileError::Content),
                 move |_| result,
                 move || sender.send(()).unwrap(),
             )
         };
-        let good = show(1, claims(1_000, 1_000), Some(1)).unwrap();
-        let broken = show(2, claims(1_000, 1_001), None).unwrap();
+        let good = show(1, claims(1_000, 1_000), Ok(1)).unwrap();
+        let broken = show(2, claims(1_000, 1_001), Err(ImageFileError::Memory)).unwrap();
         // Nobody shows it when it arrives.
-        drop(show(3, claims(1_000, 1_002), Some(3)));
+        drop(show(3, claims(1_000, 1_002), Ok(3)));
         assert!(pictures.is_decoding() && good.is_decoding());
         (0..3).for_each(|_| woken.recv().unwrap());
         let mut waiting = pictures.take();
         waiting.sort();
         assert_eq!(waiting, [1, 2].map(node));
         assert_eq!(good.decoded().as_deref(), Some(&1));
-        assert!(broken.is_broken() && !pictures.is_decoding());
+        assert_eq!(broken.decode_error(), Some(ImageFileError::Memory));
+        assert!(!pictures.is_decoding());
+    }
+
+    /// Longer than any step takes, so that a test fails instead of waiting for ever.
+    const SOON: Duration = Duration::from_secs(30);
+
+    /// A hundred rows of a List with large photos scroll past: only one is decoded at
+    /// a time, and those that are gone before their turn are not decoded at all.
+    #[test]
+    fn large_pictures_take_turns_and_abandoned_ones_are_skipped() {
+        let pictures = Pictures::<u32>::default();
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let (woken, wakes) = channel();
+        let (started, has_started) = channel();
+        let (release, released) = channel::<()>();
+        let mut released = Some(released);
+        let mut show = |number: u32| {
+            let (log, started, woken) = (Arc::clone(&log), started.clone(), woken.clone());
+            let held = released.take();
+            pictures.show(
+                node(number.into()),
+                &Bytes::from(claims(1_000, 1_000 + number)),
+                |_| Err(ImageFileError::Content),
+                move |_| {
+                    log.lock().unwrap().push(("start", number));
+                    started.send(()).unwrap();
+                    if let Some(held) = held {
+                        held.recv_timeout(SOON).unwrap();
+                    }
+                    log.lock().unwrap().push(("end", number));
+                    Ok(number)
+                },
+                move || woken.send(()).unwrap(),
+            )
+        };
+        let first = show(1).unwrap();
+        has_started.recv_timeout(SOON).unwrap();
+        let abandoned = show(2);
+        let third = show(3).unwrap();
+        drop(abandoned);
+        release.send(()).unwrap();
+        (0..3).for_each(|_| wakes.recv_timeout(SOON).unwrap());
+        assert_eq!(
+            *log.lock().unwrap(),
+            [("start", 1), ("end", 1), ("start", 3), ("end", 3)]
+        );
+        pictures.take();
+        assert!(!pictures.is_decoding());
+        assert_eq!(first.decoded().as_deref(), Some(&1));
+        assert_eq!(third.decoded().as_deref(), Some(&3));
+    }
+
+    #[test]
+    fn a_decoder_that_panics_leaves_no_picture_waiting() {
+        let pictures = Pictures::<u8>::default();
+        let (woken, wakes) = channel();
+        let show = |number, result: Option<u8>| {
+            let woken = woken.clone();
+            pictures.show(
+                node(number),
+                &Bytes::from(claims(1_000, 1_000 + number as u32)),
+                |_| Err(ImageFileError::Content),
+                move |_| Ok(result.expect("the decoder panics")),
+                move || woken.send(()).unwrap(),
+            )
+        };
+        let broken = show(1, None).unwrap();
+        wakes.recv_timeout(SOON).expect("nothing was said of it");
+        assert_eq!(pictures.take(), [node(1)]);
+        assert_eq!(broken.decode_error(), Some(ImageFileError::Content));
+        assert!(!pictures.is_decoding());
+        // The next one has its turn all the same.
+        let good = show(2, Some(2)).unwrap();
+        wakes.recv_timeout(SOON).unwrap();
+        assert_eq!(pictures.take(), [node(2)]);
+        assert_eq!(good.decoded().as_deref(), Some(&2));
     }
 
     #[test]

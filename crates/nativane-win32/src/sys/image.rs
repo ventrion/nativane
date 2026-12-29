@@ -6,8 +6,10 @@
 
 use std::sync::Arc;
 
-use nativane_core::{Bytes, ImageFile};
-use windows::Win32::Foundation::{E_INVALIDARG, RECT, WINCODEC_ERR_PALETTEUNAVAILABLE};
+use nativane_core::{Bytes, ImageFile, ImageFileError};
+use windows::Win32::Foundation::{
+    E_INVALIDARG, E_OUTOFMEMORY, RECT, WINCODEC_ERR_PALETTEUNAVAILABLE,
+};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, ExcludeClipRect, GetClipBox, HDC,
     RestoreDC, SaveDC, SetDIBitsToDevice,
@@ -76,48 +78,60 @@ fn is_cut_off(file: &[u8]) -> bool {
     file.starts_with(b"\x89PNG") && !file.windows(END.len()).rev().any(|part| part == END)
 }
 
-/// The picture in a file, upright. `None` if Windows cannot decode it.
-pub(crate) fn decode(header: ImageFile, file: &Bytes) -> Option<Picture> {
-    if is_cut_off(file) {
-        return None;
-    }
-    let (width, height) = header.stored();
-    let row = width * 4;
-    let mut pixels = room(row as usize * height as usize)?;
+/// The pixels of the picture in a file as it is stored, into `pixels`. `false` if it
+/// has another size than its header says.
+fn copy_pixels(file: &Bytes, (width, height): (u32, u32), pixels: &mut [u8]) -> Result<bool> {
     // SAFETY: the file lives longer than the stream and what reads from it, which all
     // end with this block. The other pointers are only used during the calls.
     unsafe {
-        let factory = factory().ok()?;
-        let stream = factory.CreateStream().ok()?;
-        stream.InitializeFromMemory(file).ok()?;
+        let factory = factory()?;
+        let stream = factory.CreateStream()?;
+        stream.InitializeFromMemory(file)?;
         let how = WICDecodeMetadataCacheOnDemand;
-        let decoder = factory.CreateDecoderFromStream(&stream, std::ptr::null(), how);
-        let frame = decoder.ok()?.GetFrame(0).ok()?;
+        let decoder = factory.CreateDecoderFromStream(&stream, std::ptr::null(), how)?;
+        let frame = decoder.GetFrame(0)?;
         let (mut real_width, mut real_height) = (0, 0);
-        frame.GetSize(&mut real_width, &mut real_height).ok()?;
+        frame.GetSize(&mut real_width, &mut real_height)?;
         if (real_width, real_height) != (width, height) {
-            return None;
+            return Ok(false);
         }
-        let converter = factory.CreateFormatConverter().ok()?;
-        converter
-            .Initialize(
-                &frame,
-                &GUID_WICPixelFormat32bppPBGRA,
-                WICBitmapDitherTypeNone,
-                None,
-                0.0,
-                WICBitmapPaletteTypeCustom,
-            )
-            .ok()?;
-        converter
-            .CopyPixels(std::ptr::null(), row, &mut pixels)
-            .ok()?;
+        let converter = factory.CreateFormatConverter()?;
+        converter.Initialize(
+            &frame,
+            &GUID_WICPixelFormat32bppPBGRA,
+            WICBitmapDitherTypeNone,
+            None,
+            0.0,
+            WICBitmapPaletteTypeCustom,
+        )?;
+        converter.CopyPixels(std::ptr::null(), width * 4, pixels)?;
+    }
+    Ok(true)
+}
+
+/// The picture in a file, upright, or why there is none.
+pub(crate) fn decode(
+    header: ImageFile,
+    file: &Bytes,
+) -> std::result::Result<Picture, ImageFileError> {
+    if is_cut_off(file) {
+        return Err(ImageFileError::Content);
+    }
+    let (width, height) = header.stored();
+    let row = width as usize * 4;
+    let mut pixels = room(row * height as usize).ok_or(ImageFileError::Memory)?;
+    match copy_pixels(file, (width, height), &mut pixels) {
+        Ok(true) => {}
+        // Also what the Imaging Component says for it.
+        Err(error) if error.code() == E_OUTOFMEMORY => return Err(ImageFileError::Memory),
+        Ok(false) | Err(_) => return Err(ImageFileError::Content),
     }
     if header.is_turned() {
-        pixels = header.turn::<4>(&pixels, row as usize)?;
+        let turned = header.turn::<4>(&pixels, row);
+        pixels = turned.ok_or(ImageFileError::Memory)?;
     }
     let (width, height) = header.shown();
-    Some(Picture {
+    Ok(Picture {
         width,
         height,
         pixels,
@@ -125,7 +139,10 @@ pub(crate) fn decode(header: ImageFile, file: &Bytes) -> Option<Picture> {
 }
 
 /// The same on a thread of its own.
-pub(crate) fn decode_beside(header: ImageFile, file: &Bytes) -> Option<Picture> {
+pub(crate) fn decode_beside(
+    header: ImageFile,
+    file: &Bytes,
+) -> std::result::Result<Picture, ImageFileError> {
     let _com = Com::new();
     decode(header, file)
 }

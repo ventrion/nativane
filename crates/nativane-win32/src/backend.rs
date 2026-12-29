@@ -18,9 +18,9 @@ use std::thread::JoinHandle;
 
 use nativane_core::{
     Action, ActionError, Answer, Application, Backend, BackendError, BackendInfo, Capability,
-    CaptureError, EnumValue, Image, InputEvent, InputSink, Insets, LayoutMode, MeasureRequest,
-    NodeId, Observed, Op, Pictures, PropertyId, Rect, Size, SliderMove, Strings, TurnError, Value,
-    WidgetKind,
+    CaptureError, EnumValue, Image, ImageFileError, InputEvent, InputSink, Insets, LayoutMode,
+    MeasureRequest, NodeId, Observed, Op, Pictures, PropertyId, Rect, Size, SliderMove, Strings,
+    TurnError, Value, WidgetKind,
 };
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -2402,11 +2402,11 @@ impl Backend for Win32Backend {
         self.0.busy(|| self.0.is_focus_at(node))
     }
 
-    fn is_broken(&self, node: NodeId) -> bool {
+    fn decode_error(&self, node: NodeId) -> Option<ImageFileError> {
         let nodes = self.0.nodes.borrow();
         nodes
             .get(&node)
-            .is_some_and(|entry| entry.image.is_broken())
+            .and_then(|entry| entry.image.decode_error())
     }
 
     fn is_current(&self, root: NodeId) -> bool {

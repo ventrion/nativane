@@ -88,10 +88,10 @@ use std::thread::{self, Thread};
 
 use nativane_core::{
     Action, ActionError, Application, Around, Backend, BackendError, BackendInfo, Capability,
-    CaptureError, Children, EnumValue, Image, InputEvent, InputSink, Insets, Key, LayoutMode,
-    ListRows, MAX_LENGTH, MeasureRequest, MenuRole, NodeId, Observed, Op, PropertyId, Rect, Scale,
-    ScrollAxis, Shortcut, Size, TableRows, TurnError, UsageError, Value, View, WidgetKind,
-    column_widths, positions_to_show,
+    CaptureError, Children, EnumValue, Image, ImageFileError, InputEvent, InputSink, Insets, Key,
+    LayoutMode, ListRows, MAX_LENGTH, MeasureRequest, MenuRole, NodeId, Observed, Op, PropertyId,
+    Rect, Scale, ScrollAxis, Shortcut, Size, TableRows, TurnError, UsageError, Value, View,
+    WidgetKind, column_widths, positions_to_show,
 };
 
 use drawing::Drawing;
@@ -1508,8 +1508,8 @@ impl Backend for HeadlessBackend {
         self.0.observe(node)
     }
 
-    fn is_broken(&self, _: NodeId) -> bool {
-        false
+    fn decode_error(&self, _: NodeId) -> Option<ImageFileError> {
+        None
     }
 
     fn is_current(&self, root: NodeId) -> bool {

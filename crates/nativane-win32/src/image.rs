@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
-use nativane_core::{Bytes, ImageFile, ImageFit, MeasureRequest, NodeId, ShownFile, Size};
+use nativane_core::{
+    Bytes, ImageFile, ImageFileError, ImageFit, MeasureRequest, NodeId, ShownFile, Size,
+};
 use windows::Win32::Graphics::Gdi::HDC;
 
 use crate::backend::Shared;
@@ -29,8 +31,8 @@ impl Default for Image {
 }
 
 impl Image {
-    pub fn is_broken(&self) -> bool {
-        self.file.as_ref().is_some_and(|file| file.is_broken())
+    pub fn decode_error(&self) -> Option<ImageFileError> {
+        self.file.as_ref().and_then(|file| file.decode_error())
     }
 
     fn is_decoding(&self) -> bool {
@@ -82,7 +84,7 @@ impl Shared {
         for node in self.pictures.take() {
             // One that is broken has had the size that the header says.
             let mut is_broken = false;
-            self.change_image(node, |image| is_broken = image.is_broken());
+            self.change_image(node, |image| is_broken = image.decode_error().is_some());
             if is_broken {
                 self.sink.invalidate_measurement(node);
             }

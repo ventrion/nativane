@@ -6,9 +6,9 @@ use std::rc::Rc;
 
 use nativane_core::{
     Action, ActionError, Align, Around, Backend, BackendError, BackendInfo, Capability,
-    CaptureError, EnumValue, FilesShown, Image, InputSink, Insets, LayoutMode, MeasureRequest,
-    NodeId, Observed, Op, PropertyId, Rect, Scale, ScrollAxis, Size, Value, View, WidgetKind, grid,
-    positions_to_show, progress_shown,
+    CaptureError, EnumValue, FilesShown, Image, ImageFileError, InputSink, Insets, LayoutMode,
+    MeasureRequest, NodeId, Observed, Op, PropertyId, Rect, Scale, ScrollAxis, Size, Value, View,
+    WidgetKind, grid, positions_to_show, progress_shown,
 };
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
@@ -2010,10 +2010,12 @@ impl Backend for WebBackend {
         })
     }
 
-    fn is_broken(&self, node: NodeId) -> bool {
+    fn decode_error(&self, node: NodeId) -> Option<ImageFileError> {
         let nodes = self.page.nodes.borrow();
         let image = nodes.get(&node).and_then(|node| node.image.as_ref());
-        image.is_some_and(ImageView::is_broken)
+        // A browser does not say why it cannot show a picture.
+        let is_broken = image.is_some_and(ImageView::is_broken);
+        is_broken.then_some(ImageFileError::Content)
     }
 
     // The browser lays out before it answers `observe`, but decodes a picture when

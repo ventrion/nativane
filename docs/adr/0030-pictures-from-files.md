@@ -29,7 +29,7 @@ Of a JPEG they get only the segments before the pixels, without the fill bytes t
 
 GTK would keep 16 bits a channel. macOS decodes into a copy, because only that says whether it can decode a file, and then into the pixels that stay, whose layout it draws fastest.
 
-**A thread for large ones.** Up to 300,000 pixels are decoded in the turn, so that a logo is there when its window opens; larger ones on another thread. Measured with libpng and libjpeg-turbo through Pillow on an Ampere Neoverse-N1, while other work ran, with a picture like a photo:
+**A thread for large ones.** Up to 300,000 pixels are decoded in the turn, so that a logo is there when its window opens; larger ones on another thread. A List of photos that is scrolled fast asks for many, and most of its rows are gone before their picture could be there. So on Windows and macOS the threads take turns, as each needs memory for a whole picture, and one whose file nobody shows any more decodes nothing. GTK has its pool of threads, which leaves those out in the same way. One picture that has been begun is decoded to its end. Measured with libpng and libjpeg-turbo through Pillow on an Ampere Neoverse-N1, while other work ran, with a picture like a photo:
 
 | Pixels | PNG | JPEG |
 |---|---|---|

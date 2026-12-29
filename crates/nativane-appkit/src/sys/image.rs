@@ -6,7 +6,7 @@
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 
-use nativane_core::{Bytes, ImageFile, ImageFit, ShownFile, Size};
+use nativane_core::{Bytes, ImageFile, ImageFileError, ImageFit, ShownFile, Size};
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{NSAccessibility, NSAccessibilityImageRole, NSGraphicsContext, NSView};
@@ -36,8 +36,10 @@ fn room(length: usize) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-/// The picture in a file, upright. `None` if macOS cannot decode it. For any thread.
-pub(crate) fn decode(header: ImageFile, file: &Bytes) -> Option<Picture> {
+/// The picture in a file, upright, or why there is none. For any thread.
+pub(crate) fn decode(header: ImageFile, file: &Bytes) -> Result<Picture, ImageFileError> {
+    use ImageFileError::{Content, Memory};
+
     let (width, height) = header.stored();
     let (width, height) = (width as usize, height as usize);
     let row = width * 4;
@@ -47,14 +49,15 @@ pub(crate) fn decode(header: ImageFile, file: &Bytes) -> Option<Picture> {
         // What it decodes goes right into the pixels below, and is not kept.
         let options = CFDictionary::from_slices(&[kCGImageSourceShouldCache], &[never]);
         let source = CGImageSource::with_data(&CFData::from_bytes(file), Some(options.as_opaque()));
-        source?.image_at_index(0, Some(options.as_opaque()))?
+        source.and_then(|source| source.image_at_index(0, Some(options.as_opaque())))
     };
+    let image = image.ok_or(Content)?;
     if (CGImage::width(Some(&image)), CGImage::height(Some(&image))) != (width, height) {
-        return None;
+        return Err(Content);
     }
-    let image = decoded(&image)?;
-    let space = color_space(&image)?;
-    let mut pixels = room(row * height)?;
+    let image = decoded(&image).ok_or(Content)?;
+    let space = color_space(&image).ok_or(Content)?;
+    let mut pixels = room(row * height).ok_or(Memory)?;
     {
         // SAFETY: there are as many bytes as it is told, and nobody else uses them until
         // the context ends with this block.
@@ -68,16 +71,18 @@ pub(crate) fn decode(header: ImageFile, file: &Bytes) -> Option<Picture> {
                 Some(&space),
                 LAYOUT.bits(),
             )
-        }?;
+        };
+        let context = context.ok_or(Content)?;
         let all = NSRect::new(NSPoint::ZERO, NSSize::new(width as f64, height as f64));
         CGContext::draw_image(Some(&context), all, Some(&image));
     }
     drop(image);
     if header.is_turned() {
-        pixels = header.turn::<4>(&pixels, row)?;
+        pixels = header.turn::<4>(&pixels, row).ok_or(Memory)?;
     }
     let (width, height) = header.shown();
-    image_of(pixels, width as usize, height as usize, &space)
+    // It has nothing to refuse, so only memory can be missing.
+    image_of(pixels, width as usize, height as usize, &space).ok_or(Memory)
 }
 
 /// A picture with the pixels that this one gets from its file. `None` if there are none:

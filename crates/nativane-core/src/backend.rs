@@ -4,8 +4,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::{
-    Capability, EventKind, Insets, ListRows, NodeId, PropertyId, Rect, Size, TableRows, Value,
-    WidgetKind,
+    Capability, EventKind, ImageFileError, Insets, ListRows, NodeId, PropertyId, Rect, Size,
+    TableRows, Value, WidgetKind,
 };
 
 /// Mirrors the core's tree onto one platform's controls.
@@ -186,11 +186,15 @@ pub trait Backend {
     /// Also `false` while a picture of an Image that is shown is being decoded.
     fn is_current(&self, root: NodeId) -> bool;
 
-    /// Whether the platform could not decode the file of an Image whose header
-    /// is fine ([`ImageFile::read`](crate::ImageFile::read)). Such an Image shows
-    /// nothing and is nothing by nature. Files with another header need no answer,
-    /// as the backend shows none of them.
-    fn is_broken(&self, node: NodeId) -> bool;
+    /// Why the platform has no picture of the file of an Image whose header is fine
+    /// ([`ImageFile::read`](crate::ImageFile::read)): it cannot decode what follows
+    /// ([`ImageFileError::Content`](crate::ImageFileError::Content)), or, where it
+    /// tells that apart, there was no memory for the picture
+    /// ([`ImageFileError::Memory`](crate::ImageFileError::Memory)). Such an Image
+    /// shows nothing and is nothing by nature. `None` for one that shows its
+    /// picture or waits for it. Files with another header need no answer, as the
+    /// backend shows none of them.
+    fn decode_error(&self, node: NodeId) -> Option<ImageFileError>;
 
     /// Somebody waits for a root to be [current](Self::is_current). If it is
     /// not, the backend has the platform draw it, also if nothing else would

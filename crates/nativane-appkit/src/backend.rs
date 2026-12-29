@@ -16,9 +16,9 @@ use std::sync::Arc;
 
 use nativane_core::{
     Action, ActionError, Answer, Application, Backend, BackendError, BackendInfo, Capability,
-    CaptureError, EnumValue, Image, ImageFile, ImageFit, InputEvent, InputSink, Insets, LayoutMode,
-    MeasureRequest, NodeId, Observed, Op, Pictures, PropertyId, Rect, ScrollAxis, ShownFile, Size,
-    Strings, TurnError, Value, WidgetKind,
+    CaptureError, EnumValue, Image, ImageFile, ImageFileError, ImageFit, InputEvent, InputSink,
+    Insets, LayoutMode, MeasureRequest, NodeId, Observed, Op, Pictures, PropertyId, Rect,
+    ScrollAxis, ShownFile, Size, Strings, TurnError, Value, WidgetKind,
 };
 use objc2::MainThreadMarker;
 use objc2::rc::{Retained, autoreleasepool};
@@ -1994,8 +1994,8 @@ impl Backend for AppKitBackend {
         shared.busy(|| shared.is_focused(&shared.nodes.borrow(), node))
     }
 
-    fn is_broken(&self, node: NodeId) -> bool {
-        self.shared.is_broken(node)
+    fn decode_error(&self, node: NodeId) -> Option<ImageFileError> {
+        self.shared.decode_error(node)
     }
 
     fn is_current(&self, root: NodeId) -> bool {

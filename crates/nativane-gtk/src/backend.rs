@@ -16,9 +16,9 @@ use gtk4::prelude::*;
 use gtk4::{gdk, glib, graphene};
 use nativane_core::{
     Action, ActionError, Answer, Application, Around, Backend, BackendError, BackendInfo,
-    Capability, CaptureError, DecodedFile, EnumValue, Files, FilesShown, Image, InputEvent,
-    InputSink, Insets, LayoutMode, MeasureRequest, NodeId, Observed, Op, PropertyId, Rect,
-    ScrollAxis, Size, TurnError, UsageError, Value, View, WidgetKind, cut_to_row,
+    Capability, CaptureError, DecodedFile, EnumValue, Files, FilesShown, Image, ImageFileError,
+    InputEvent, InputSink, Insets, LayoutMode, MeasureRequest, NodeId, Observed, Op, PropertyId,
+    Rect, ScrollAxis, Size, TurnError, UsageError, Value, View, WidgetKind, cut_to_row,
     positions_to_show,
 };
 
@@ -2269,9 +2269,9 @@ impl Backend for GtkBackend {
         is_around && self.observe(node).is_some_and(|observed| observed.focused)
     }
 
-    fn is_broken(&self, node: NodeId) -> bool {
+    fn decode_error(&self, node: NodeId) -> Option<ImageFileError> {
         let view = self.0.widget(node).and_downcast::<ImageView>();
-        view.is_some_and(|view| view.is_broken())
+        view.and_then(|view| view.file()?.decode_error())
     }
 
     fn is_current(&self, root: NodeId) -> bool {
