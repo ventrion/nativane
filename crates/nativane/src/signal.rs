@@ -12,7 +12,7 @@ use std::rc::Rc;
 use nativane_core::{Application, SignalId, UsageError};
 
 use crate::error::Call;
-use crate::ui::Ui;
+use crate::ui::{Ui, computing};
 
 /// A value and everything that may change it. `None` only until a derived
 /// signal has computed its first value.
@@ -215,7 +215,7 @@ pub(crate) fn derive<U: PartialEq + 'static>(
     let recompute = {
         let (compute, output) = (Rc::clone(&compute), Rc::clone(&value));
         move |_: &Application| {
-            let next = ui.computing(|| (compute.borrow_mut())());
+            let next = computing(ui, || (compute.borrow_mut())());
             next.is_some_and(|next| store(&output, next))
         }
     };
@@ -230,7 +230,7 @@ pub(crate) fn derive<U: PartialEq + 'static>(
                 ui.report(call.error(error));
             }
             // The core refuses it before it runs the callback.
-            let only = ui.computing(|| (compute.borrow_mut())());
+            let only = computing(ui, || (compute.borrow_mut())());
             only.map(|only| store(&value, only));
             None
         }

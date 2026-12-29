@@ -44,7 +44,7 @@ struct Shared {
     /// Gets the later ones. The core owns it, see [`keep`].
     on_error: Weak<ErrorSlot>,
     /// How many of the application's functions are running with which a signal,
-    /// a row, texts, a key or an order is made, see [`Ui::computing`].
+    /// a row, texts, a key or an order is made, see [`computing`].
     computing: Cell<usize>,
     /// Tells the handler in the next turn of the errors that wait.
     tell_held: Sender<()>,
@@ -323,20 +323,22 @@ impl Ui {
         slot.tell(&error);
     }
 
-    /// Runs one of the application's functions with which a signal, a row, texts,
-    /// a key or an order is made. Errors made meanwhile wait until it has returned.
-    pub(crate) fn computing<R>(&self, compute: impl FnOnce() -> R) -> R {
-        let computing = &self.0.computing;
-        computing.set(computing.get() + 1);
-        let _end = Computing(computing);
-        compute()
-    }
-
     /// The interface is built. Returns the errors, and hands later ones to the
     /// error handler.
     pub(crate) fn finish(&self) -> Vec<Error> {
         self.0.collected.take().unwrap_or_default()
     }
+}
+
+/// Runs one of the application's functions with which a signal, a row, texts, a
+/// key or an order is made. Errors made meanwhile wait until it has returned.
+///
+/// Not a method of [`Ui`], whose names a kind of widget may not take.
+pub(crate) fn computing<R>(ui: Ui, compute: impl FnOnce() -> R) -> R {
+    let computing = &ui.0.computing;
+    computing.set(computing.get() + 1);
+    let _end = Computing(computing);
+    compute()
 }
 
 /// Tells the developer, in the way of the platform.

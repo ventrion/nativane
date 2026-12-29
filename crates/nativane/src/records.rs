@@ -17,7 +17,7 @@ use crate::error::Call;
 use crate::generated::{List, Table};
 use crate::node::Child;
 use crate::signal::{Signal, derive};
-use crate::ui::Ui;
+use crate::ui::{Ui, computing};
 
 /// Many items of the application, each with a key, which a [`Table`] shows.
 /// [`Ui::records`] makes them.
@@ -203,7 +203,7 @@ impl<T: 'static> Records<T> {
     ) -> Records<T> {
         let app = ui.upgrade();
         let items = match &app {
-            Ok(app) => app.compute(|| ui.computing(|| Items::new(all, &key))),
+            Ok(app) => app.compute(|| computing(ui, || Items::new(all, &key))),
             Err(_) => Items::new(all, &key),
         };
         let made = app.and_then(|app| app.create_source());
@@ -432,7 +432,7 @@ impl<T: 'static> Records<T> {
     /// Runs a function of the application that only computes: nothing can be changed
     /// meanwhile, and the handler for errors waits.
     fn compute_in<R>(&self, app: &Application, read: impl FnOnce() -> R) -> R {
-        app.compute(|| self.0.ui.computing(read))
+        app.compute(|| computing(self.0.ui, read))
     }
 
     #[track_caller]
@@ -502,7 +502,7 @@ where
 {
     fn build(&mut self, app: &Application, list: NodeId, place: usize, record: SignalId) -> bool {
         let ui = self.records.0.ui;
-        ui.computing(|| self.build_row(app, list, place, record))
+        computing(ui, || self.build_row(app, list, place, record))
     }
 
     fn keys(&mut self, _: &Application, rows: Range<usize>) -> Vec<String> {
@@ -515,7 +515,7 @@ where
 
     fn refused(&mut self, _: &Application, error: UsageError) {
         let ui = self.records.0.ui;
-        ui.computing(|| ui.report(self.call.error(error)));
+        computing(ui, || ui.report(self.call.error(error)));
     }
 }
 
@@ -606,7 +606,7 @@ where
         let ui = self.records.0.ui;
         for item in shown {
             let end = texts.len() + columns;
-            ui.computing(|| {
+            computing(ui, || {
                 texts.extend((self.cells)(item).into_iter().take(columns).map(Into::into));
             });
             texts.resize(end, String::new());
