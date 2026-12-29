@@ -293,8 +293,9 @@ fn a_large_picture_does_not_hold_up_the_interface() {
         ui.app.destroy(node).unwrap();
     }
     ui.settle();
-    // AppKit lets go of what it has drawn when it draws the window again.
-    ui.wait_for("the memory", || memory() < before + picture / 4);
+    // AppKit lets go of what it has drawn when it draws the window again. On macOS 26 the
+    // process keeps as much as the file has pixels, with a byte for each.
+    ui.wait_for("the memory", || memory() < before + picture / 3);
 }
 
 fn a_damaged_file_shows_nothing_and_takes_no_room() {

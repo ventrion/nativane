@@ -89,9 +89,6 @@ fn segments(row: &NSSegmentedControl) -> Vec<Retained<AnyObject>> {
 /// Where a tab is in the window.
 pub fn place_of_tab(ui: &Ui, node: NodeId, tab: usize) -> NSRect {
     let row = row_in(&ui.view(node));
-    // Up to macOS 15 AppKit has the old places until it lays out the window, which it does
-    // not do for one behind others.
-    row.layoutSubtreeIfNeeded();
     let segments = segments(&row);
     // SAFETY: the segments take part in the accessibility.
     let place: NSRect = unsafe { msg_send![&*segments[tab], accessibilityFrame] };

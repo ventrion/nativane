@@ -323,6 +323,12 @@ impl Ui {
                     .iter()
                     .all(|root| self.app.is_current(*root) == Ok(true))
         });
+        // Up to macOS 15 AppKit does not lay out a window behind others by itself.
+        for root in self.app.roots() {
+            if let Some(window) = self.appkit.window(root) {
+                window.layoutIfNeeded();
+            }
+        }
     }
 
     /// Runs the loop until it has taken the events of the mouse that were posted. With a
