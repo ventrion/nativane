@@ -327,10 +327,13 @@ impl AreaView {
     /// The first line in view: the place of its first character, and how far the view
     /// begins below the top of it.
     pub fn first_line(&self) -> (usize, f64) {
-        let (Some(manager), Some(container)) = (self.manager(), self.container()) else {
+        let (Some(manager), Some(container), Some(frame)) =
+            (self.manager(), self.container(), self.frame_around())
+        else {
             return (0, 0.0);
         };
-        let top = self.visibleRect().origin.y - self.textContainerOrigin().y;
+        // Where its own view has it. What the views around that one cut off is another thing.
+        let top = frame.contentView().bounds().origin.y - self.textContainerOrigin().y;
         if manager.numberOfGlyphs() == 0 {
             return (0, top);
         }
@@ -419,12 +422,20 @@ define_class!(
             unsafe { msg_send![super(self), scrollWheel: event] }
         }
 
-        /// Another part of the text is in view, and the ring of the focus lies around that.
+        /// Another part of the text is in view, or the view has another size, as when a bar
+        /// comes or goes. The ring of the focus lies around what is in view.
         #[unsafe(method(reflectScrolledClipView:))]
         fn reflect_scrolled(&self, clip: &NSClipView) {
             // SAFETY: with what this method was called with.
             let () = unsafe { msg_send![super(self), reflectScrolledClipView: clip] };
             let area = &self.ivars().area;
+            // The text is to be at least as large as this view. When that gets another size,
+            // AppKit sets a minimum size of its own, which may be lower.
+            let size = self.contentSize();
+            if area.minSize() != size {
+                area.setMinSize(size);
+                area.sizeToFit();
+            }
             let focus = area.window().and_then(|window| window.firstResponder());
             let own: &NSResponder = area;
             if focus.is_some_and(|focus| std::ptr::eq(&*focus, own)) {

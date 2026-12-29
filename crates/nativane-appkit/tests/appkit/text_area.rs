@@ -31,6 +31,8 @@ crate::tests![
     typing_goes_on_where_it_was_after_a_handler_rewrites,
     what_is_composed_is_no_text_yet,
     it_stays_scrolled_where_it_was_when_the_application_writes,
+    it_stays_scrolled_when_a_view_around_it_cuts_it_off,
+    bars_that_take_room_leave_no_empty_places_to_scroll_to,
     it_scrolls_with_the_keys_that_move_no_caret,
     the_wheel_scrolls_the_text_and_else_the_view_around_it,
     other_bars_and_another_wrap_break_the_lines_anew,
@@ -445,6 +447,75 @@ fn it_stays_scrolled_where_it_was_when_the_application_writes() {
     assert_eq!(position(&ui, area), start + line);
 }
 
+/// What a view around it cuts off says nothing about where its text is scrolled to.
+fn it_stays_scrolled_when_a_view_around_it_cuts_it_off() {
+    let _bars = Bars::new();
+    let ui = Ui::new();
+    let area = area(&ui, &lines(50));
+    ui.length(area, PropertyId::Height, 150.0);
+    let below = ui.text(WidgetKind::Label, "below");
+    ui.length(below, PropertyId::Height, 900.0);
+    let column = ui.node(WidgetKind::Column, &[]);
+    let view = ui.node(WidgetKind::ScrollView, &[]);
+    ui.length(view, PropertyId::Height, 200.0);
+    for (parent, child) in [(column, area), (column, below), (view, column)] {
+        ui.app.append(parent, child).unwrap();
+    }
+    ui.window(&[view]);
+    ui.settle();
+    let in_view = || text(&ui, area).visibleRect().size.height;
+    let page = frame(&ui, area).contentView().bounds().size.height;
+    // Its upper part is out of view, and then all of it.
+    for (outer, left) in [(60.0, page - 80.0..page - 40.0), (400.0, 0.0..1.0)] {
+        scroll_to(&ui, view, outer);
+        assert!(left.contains(&in_view()), "{} of {page}", in_view());
+        scroll_to(&ui, area, 300.0);
+        write(&ui, area, &lines(50).to_uppercase());
+        assert_eq!(position(&ui, area), 300.0, "a value, {outer}");
+        for wraps in [false, true] {
+            ui.set(area, PropertyId::Wrap, wraps);
+            ui.settle();
+            assert_eq!(position(&ui, area), 300.0, "wrap {wraps}, {outer}");
+        }
+        write(&ui, area, &lines(50));
+        assert_eq!(position(&ui, area), 300.0, "a second value, {outer}");
+        assert_eq!(position(&ui, view), outer);
+    }
+}
+
+/// A bar that takes room leaves less of it to the text, which is to fill what is left:
+/// not less, where a click is to be for it, and not more, to which one could scroll.
+fn bars_that_take_room_leave_no_empty_places_to_scroll_to() {
+    let bars = Bars::new();
+    bars.choose(NSScrollerStyle::Legacy);
+    let ui = Ui::new();
+    let area = area(&ui, "short");
+    ui.set(area, PropertyId::Wrap, false);
+    ui.window(&[area]);
+    handled(ui.app.focus(area));
+    ui.settle();
+    let size = || text(&ui, area).frame().size;
+    let page = || frame(&ui, area).contentView().bounds().size;
+    let whole = page();
+    assert_eq!(size(), whole);
+    // The user writes a long line: a bar below it.
+    select(&ui, area, 0..5);
+    put(&ui, area, &"i ".repeat(2000), false);
+    ui.settle();
+    assert!(page().height < whole.height - 10.0);
+    assert!(size().width > page().width);
+    assert_eq!((size().height, page().width), (page().height, whole.width));
+    write(&ui, area, "short");
+    assert_eq!((size(), page()), (whole, whole));
+    // Many short lines: a bar beside them.
+    write(&ui, area, &lines(50));
+    assert!(page().width < whole.width - 10.0);
+    assert!(size().height > page().height);
+    assert_eq!((size().width, page().height), (page().width, whole.height));
+    write(&ui, area, "short");
+    assert_eq!((size(), page()), (whole, whole));
+}
+
 /// As in every text of macOS.
 fn it_scrolls_with_the_keys_that_move_no_caret() {
     let ui = Ui::new();
@@ -540,6 +611,16 @@ fn other_bars_and_another_wrap_break_the_lines_anew() {
     write(&ui, area, &"word".repeat(400));
     assert!(height() > 5.0 * page().height);
     assert_eq!(width(), wide);
+    // With a bar that takes room below one long line, there is nothing to scroll down.
+    write(&ui, area, &"i ".repeat(2000));
+    bars.choose(NSScrollerStyle::Legacy);
+    ui.settle();
+    ui.set(area, PropertyId::Wrap, false);
+    ui.settle();
+    assert!(width() > 10.0 * wide);
+    let whole = frame(&ui, area).frame().size.height;
+    assert!(page().height < whole - 10.0, "no bar: {}", page().height);
+    assert_eq!(height(), page().height);
 }
 
 fn it_has_the_size_of_four_lines_and_then_that_of_its_frame() {
