@@ -162,9 +162,8 @@ class TakesChildren(Node):
         except TypeError:
             nodes = None
         if nodes is None:
-            message = (
-                f"takes several nodes, in a list for example, not {self._ui._shown(children)}"
-            )
+            what = self._ui._shown(children)
+            message = f"takes several nodes, in a list for example, not {what}"
             self._ui._report(self._call("children").error(message))
             return self
         for child in nodes:

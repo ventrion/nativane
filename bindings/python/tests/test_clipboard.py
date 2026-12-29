@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import threading
 import unittest
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
+from typing import Any
 
 import support
 
@@ -114,7 +115,7 @@ class Clipboard(unittest.TestCase):
             yield
             # Whatever a text can be handed to, as if it were the handler of another
             # one: none of these takes it.
-            handlers: list[Callable[[str], object]] = [
+            handlers: list[Any] = [
                 column.gap,
                 button.enabled,
                 column.align,
@@ -132,8 +133,10 @@ class Clipboard(unittest.TestCase):
                 lambda text: records.sort(key=text),
                 lambda text: records.sort(key=len, reverse=text),
                 lambda text: records.insert(text, "b"),
-                lambda text: listed.records(text, str),
+                lambda text: listed.records(text, str),  # type: ignore[arg-type]
             ]
+            # Not an error, so it goes on to show the value.
+            self.assertEqual(repr(ui.state("shown")), "<State 'shown'>")
             pasted_into.append(len(handlers))
             ui.copy_text(secret)
             for handler in handlers:
@@ -149,6 +152,7 @@ class Clipboard(unittest.TestCase):
         said = [error.message for error in errors]
         self.assertIn('property "gap" takes a number, not a str', said)
         self.assertIn("takes a function, not a str", said)
+
 
 if __name__ == "__main__":
     unittest.main()

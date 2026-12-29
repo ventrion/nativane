@@ -107,7 +107,7 @@ class Signal(Generic[T_co]):
         # On another thread the value may be changing.
         if self._ui._is_elsewhere or not self._cell.has_value:
             return f"<{name}>"
-        return f"<{name} {self._ui._shown(self._cell.value)}>"
+        return f"<{name} {shown(self._cell.value)}>"
 
     def __bool__(self) -> NoReturn:
         raise TypeError(

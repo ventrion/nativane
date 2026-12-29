@@ -607,9 +607,9 @@ class Mistakes(Test):
                 f'{a_list} a str, as for the record "b"',
                 f'{a_list} None, as for the record "b"',
                 f"{wrong} a list, each a str, which number 1, counted from 0, is not, "
-                "not a list, as for the record \"b\"",
+                'not a list, as for the record "b"',
                 f"{wrong} a list, each a str, which number 1, counted from 0, is not, "
-                "not a list, as for the record \"b\"",
+                'not a list, as for the record "b"',
             ],
         )
 
