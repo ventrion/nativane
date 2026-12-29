@@ -85,8 +85,8 @@ impl ImageView {
                     return;
                 }
                 state.set(then);
+                img.set_hidden(then != State::Shown);
                 if then == State::Broken {
-                    img.set_hidden(true);
                     for size in &sizes {
                         size.style().set_css_text("");
                     }
@@ -117,6 +117,17 @@ impl ImageView {
                 format!("width:{width}px"),
                 format!("aspect-ratio:{width}/{height}"),
             ];
+            // The browser turns it where the core has found that it lies on its side.
+            // That of a PNG does not count, and some browsers look at it.
+            let turned = if picture.is_turned() {
+                "from-image"
+            } else {
+                "none"
+            };
+            let style = self.img.style();
+            style
+                .set_property("image-orientation", turned)
+                .map_err(failed)?;
             state = if address.0.is_some() {
                 State::Decoding
             } else {
@@ -127,7 +138,8 @@ impl ImageView {
         for (element, css) in [&self.width, &self.height].into_iter().zip(sizes) {
             element.style().set_css_text(&css);
         }
-        self.img.set_hidden(state != State::Decoding);
+        // Until then the browser would go on to show the picture before.
+        self.img.set_hidden(true);
         let source = address
             .as_ref()
             .and_then(|(_, address)| address.0.as_deref());

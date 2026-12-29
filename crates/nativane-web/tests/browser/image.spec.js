@@ -1,6 +1,7 @@
 // An Image: an `<img>` over two elements that give it the size of its picture.
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 const { test, expect, load, mount, set, observe } = require('./helpers');
 
 const pictures = path.join(__dirname, '../../../nativane-conformance/pictures');
@@ -87,6 +88,60 @@ test('a turned JPEG is shown upright', async ({ page }) => {
     expect(await size(page)).toEqual(i < 4 ? [32, 16] : [16, 32]);
     await expectColors(page, QUARTERS, expected);
   }
+});
+
+/** The PNG with EXIF data that say that it was turned. */
+function turnedPng(orientation) {
+  const content = Buffer.from([...Buffer.from('eXIfMM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0', 'latin1'),
+    orientation, 0, 0, 0, 0, 0, 0]);
+  const chunk = Buffer.alloc(content.length + 8);
+  chunk.writeUInt32BE(content.length - 4);
+  content.copy(chunk, 4);
+  chunk.writeUInt32BE(zlib.crc32(content), content.length + 4);
+  const headerEnd = 33;
+  return [...PNG.slice(0, headerEnd), ...chunk, ...PNG.slice(headerEnd)];
+}
+
+test('the EXIF data of a PNG do not count', async ({ page }) => {
+  await start(page, { data: turnedPng(6) });
+  expect(await size(page)).toEqual([40, 20]);
+  await expectColors(page, QUARTERS, [RED, GREEN, BLUE, WHITE]);
+  // A JPEG in the same Image is turned, and the next PNG is not.
+  await set(page, 'picture', 'data', turned(3));
+  await shown(page);
+  await expectColors(page, QUARTERS, [WHITE, BLUE, GREEN, RED]);
+  await set(page, 'picture', 'data', turnedPng(3));
+  await shown(page);
+  await expectColors(page, QUARTERS, [RED, GREEN, BLUE, WHITE]);
+});
+
+test('nothing is shown until the browser has the next picture', async ({ page }) => {
+  await start(page, { data: PNG });
+  const seen = await page.evaluate(async () => {
+    // Noise, so that the file is large.
+    const canvas = new OffscreenCanvas(2000, 1500);
+    const context = canvas.getContext('2d');
+    const noise = context.createImageData(2000, 1500);
+    let number = 1;
+    for (let i = 0; i < noise.data.length; i += 1) {
+      number = (number * 48271) % 2147483647;
+      noise.data[i] = i % 4 === 3 ? 255 : number;
+    }
+    context.putImageData(noise, 0, 0);
+    const file = new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer());
+    const find = (root) => root.querySelector('img') ?? [...root.querySelectorAll('*')]
+      .map((element) => element.shadowRoot && find(element.shadowRoot)).find(Boolean);
+    const img = find(document);
+    const before = img.checkVisibility();
+    let isLoaded = false;
+    img.addEventListener('load', () => { isLoaded = true; });
+    app.set(ids.picture, 'data', file);
+    await turns();
+    return { before, isLoaded, isVisible: img.checkVisibility() };
+  });
+  expect(seen).toEqual({ before: true, isLoaded: false, isVisible: false });
+  await shown(page);
+  await expect(page.locator('.nv-image img')).toBeVisible();
 });
 
 test('the size is there before the picture, and goes with one that is broken', async ({ page }) => {

@@ -5,9 +5,9 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::num::NonZeroU64;
 use std::ops::Deref;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
-use crate::{EnumId, EnumValue, PropertyId, Shortcut};
+use crate::{EnumId, EnumValue, ImageFile, ImageFileError, PropertyId, Shortcut};
 
 /// A value that a value type or a property does not allow.
 #[derive(Clone, Copy, Debug, PartialEq, thiserror::Error)]
@@ -318,19 +318,36 @@ impl From<Vec<String>> for Strings {
 /// the batch and the backend as it is, and two that share it are equal without a
 /// look at it. The debug output has its length alone.
 #[derive(Clone, Default)]
-pub struct Bytes(Arc<[u8]>);
+pub struct Bytes(Arc<File>);
+
+#[derive(Default)]
+struct File {
+    content: Box<[u8]>,
+    /// What [`ImageFile::read`] has found, once it was asked.
+    picture: OnceLock<Result<ImageFile, ImageFileError>>,
+}
+
+impl Bytes {
+    /// What `read` makes of the content, which it is asked for once.
+    pub(crate) fn picture(
+        &self,
+        read: impl FnOnce(&[u8]) -> Result<ImageFile, ImageFileError>,
+    ) -> Result<ImageFile, ImageFileError> {
+        *self.0.picture.get_or_init(|| read(&self.0.content))
+    }
+}
 
 impl Deref for Bytes {
     type Target = [u8];
 
     fn deref(&self) -> &[u8] {
-        &self.0
+        &self.0.content
     }
 }
 
 impl AsRef<[u8]> for Bytes {
     fn as_ref(&self) -> &[u8] {
-        &self.0
+        &self.0.content
     }
 }
 
@@ -342,7 +359,7 @@ impl fmt::Debug for Bytes {
 
 impl PartialEq for Bytes {
     fn eq(&self, other: &Bytes) -> bool {
-        Arc::ptr_eq(&self.0, &other.0) || self.0 == other.0
+        Arc::ptr_eq(&self.0, &other.0) || self[..] == other[..]
     }
 }
 
@@ -360,13 +377,16 @@ impl Hash for Bytes {
 
 impl From<&[u8]> for Bytes {
     fn from(bytes: &[u8]) -> Bytes {
-        Bytes(bytes.into())
+        Bytes::from(bytes.to_vec())
     }
 }
 
 impl From<Vec<u8>> for Bytes {
     fn from(bytes: Vec<u8>) -> Bytes {
-        Bytes(bytes.into())
+        Bytes(Arc::new(File {
+            content: bytes.into(),
+            picture: OnceLock::new(),
+        }))
     }
 }
 

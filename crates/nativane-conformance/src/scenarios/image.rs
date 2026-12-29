@@ -14,6 +14,13 @@ pub const BAR: &[u8] = include_bytes!("../../pictures/bar.png");
 /// 32 by 16 pixels: red, green, blue and white.
 const JPEG: &[u8] = include_bytes!("../../pictures/quarters.jpg");
 
+/// The same with 16 bits a channel.
+const DEEP: &[u8] = include_bytes!("../../pictures/deep.png");
+/// The JPEG in the colours of a printer.
+const CMYK: &[u8] = include_bytes!("../../pictures/cmyk.jpg");
+/// The JPEG on its side, with damaged EXIF data and fill bytes before its markers.
+const EDITED: &[u8] = include_bytes!("../../pictures/edited.jpg");
+
 pub const IMAGE: Scenario = Scenario {
     name: "image",
     needs: &[],
@@ -67,6 +74,13 @@ fn build(ui: Ui) {
             )
             .child(ui.image().id("none"))
             .child(
+                // Unusual, and shown on every platform.
+                ui.row()
+                    .child(ui.image().id("deep").data(DEEP))
+                    .child(ui.image().id("cmyk").data(CMYK))
+                    .child(ui.image().id("edited").data(EDITED)),
+            )
+            .child(
                 ui.row()
                     .child(button("jpeg", JPEG))
                     .child(button("junk", b"no picture"))
@@ -103,6 +117,9 @@ fn check(ui: &mut Driver) {
     expect_size(ui, "two", 200.0, 100.0);
     expect_size(ui, "none", 0.0, 0.0);
     expect_size(ui, "across", 120.0, 60.0);
+    expect_size(ui, "deep", 40.0, 20.0);
+    expect_size(ui, "cmyk", 32.0, 16.0);
+    expect_size(ui, "edited", 16.0, 32.0);
     ui.expect("high", PropertyId::Fit, ImageFit::Fill);
     // One without a file or a name is no issue.
     ui.expect_issues(&[]);

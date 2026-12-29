@@ -4,61 +4,32 @@
 //! GTK decodes, into a texture that all Images with the same file share. A large
 //! picture is decoded on a thread of GIO, and the Image shows nothing meanwhile.
 
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use gtk4::{gdk, gio, glib};
-use nativane_core::{Bytes, FileShown, ImageFile, ImageFit, NodeId, Size};
+use nativane_core::{Bytes, ImageFile, ImageFit, MeasureRequest, NodeId, ShownFile, Size};
 
 use crate::backend::Shared;
 
-/// What has become of a file so far.
-#[derive(Debug)]
-enum State {
-    Decoding,
-    Shown(gdk::Texture),
-    Broken,
-}
-
-/// A file that at least one Image shows.
-#[derive(Debug)]
-pub(crate) struct Decoded {
-    header: Option<ImageFile>,
-    state: RefCell<State>,
-    /// The Images that wait for it.
-    waiting: RefCell<Vec<NodeId>>,
-}
-
-impl Decoded {
-    /// The picture as the layout sees it: none if nothing is shown.
-    fn picture(&self) -> Option<ImageFile> {
-        let is_broken = matches!(*self.state.borrow(), State::Broken);
-        self.header.filter(|_| !is_broken)
-    }
-}
-
 mod imp {
     use std::cell::{Cell, RefCell};
-    use std::rc::Rc;
 
     use gtk4::prelude::*;
     use gtk4::subclass::prelude::*;
-    use gtk4::{glib, graphene, gsk};
-    use nativane_core::{FileShown, ImageFit, Size};
-
-    use super::{Decoded, State};
+    use gtk4::{gdk, glib, graphene, gsk};
+    use nativane_core::{ImageFit, ShownFile, Size};
 
     pub struct ImageView {
-        pub(super) decoded: RefCell<Option<Rc<FileShown<Decoded>>>>,
+        pub(super) file: RefCell<Option<ShownFile<gdk::Texture>>>,
         pub(super) fit: Cell<ImageFit>,
     }
 
     impl Default for ImageView {
         fn default() -> ImageView {
             ImageView {
-                decoded: RefCell::default(),
+                file: RefCell::default(),
                 fit: Cell::new(ImageFit::Contain),
             }
         }
@@ -79,13 +50,11 @@ mod imp {
 
     impl WidgetImpl for ImageView {
         fn snapshot(&self, snapshot: &gtk4::Snapshot) {
-            let decoded = self.decoded.borrow();
-            let Some(decoded) = decoded.as_ref() else {
+            let file = self.file.borrow();
+            let Some(file) = file.as_ref() else {
                 return;
             };
-            let (Some(picture), State::Shown(texture)) =
-                (decoded.picture(), &*decoded.state.borrow())
-            else {
+            let (Some(picture), Some(texture)) = (file.picture(), file.decoded()) else {
                 return;
             };
             let size = Size {
@@ -99,7 +68,7 @@ mod imp {
             snapshot.push_clip(&rect(0.0, 0.0, size.width, size.height));
             // With mipmaps, so that a large picture in a small frame does not flicker.
             snapshot.append_scaled_texture(
-                texture,
+                &*texture,
                 gsk::ScalingFilter::Trilinear,
                 &rect(place.x, place.y, place.width, place.height),
             );
@@ -131,121 +100,102 @@ impl ImageView {
         self.update_state(&[gtk4::accessible::State::Hidden(!is_named)]);
     }
 
-    /// The picture that the layout measures.
-    pub(crate) fn picture(&self) -> Option<ImageFile> {
-        let decoded = self.imp().decoded.borrow();
-        decoded.as_ref().and_then(|decoded| decoded.picture())
+    /// The file that it shows, if it has one.
+    pub(crate) fn file(&self) -> Option<ShownFile<gdk::Texture>> {
+        self.imp().file.borrow().clone()
     }
 
-    /// Whether the header is fine but not what follows.
     pub(crate) fn is_broken(&self) -> bool {
-        let decoded = self.imp().decoded.borrow();
-        decoded
-            .as_ref()
-            .is_some_and(|decoded| decoded.header.is_some() && decoded.picture().is_none())
+        self.file().is_some_and(|file| file.is_broken())
     }
 
     pub(crate) fn is_decoding(&self) -> bool {
-        let decoded = self.imp().decoded.borrow();
-        decoded
-            .as_ref()
-            .is_some_and(|decoded| matches!(*decoded.state.borrow(), State::Decoding))
-    }
-
-    fn set_decoded(&self, decoded: Option<Rc<FileShown<Decoded>>>) {
-        self.imp().decoded.replace(decoded);
-        self.queue_draw();
+        self.file().is_some_and(|file| file.is_decoding())
     }
 }
 
 /// Has an Image show a file.
 pub(crate) fn set_file(shared: &Rc<Shared>, node: NodeId, view: &ImageView, file: &Bytes) {
-    if file.is_empty() {
-        view.set_decoded(None);
-        return;
-    }
-    let decoded = shared.pictures.get(file, || {
-        let header = ImageFile::read(file).ok();
-        let state = match header {
-            None => State::Broken,
-            Some(header) if header.is_slow() => State::Decoding,
-            Some(header) => state_of(decode(header, file)),
-        };
-        Decoded {
-            header,
-            state: RefCell::new(state),
-            waiting: RefCell::default(),
-        }
+    let now = |header| decode(header, file);
+    let shown = shared.pictures.show(node, file, now, |header, shown| {
+        let (shared, file) = (Rc::downgrade(shared), file.clone());
+        let texture = gio::spawn_blocking(move || decode(header, &file));
+        glib::spawn_future_local(async move {
+            // An error is a panic of the thread, which has said why.
+            let texture = texture.await.ok().flatten();
+            // If no Image has the file any more by then, nothing is kept.
+            if let (Some(shared), Some(shown)) = (shared.upgrade(), shown.upgrade()) {
+                for node in shown.arrive(texture) {
+                    shared.picture_arrived(node);
+                }
+            }
+        });
     });
-    let is_new = decoded.waiting.borrow().is_empty();
-    if matches!(*decoded.state.borrow(), State::Decoding) {
-        decoded.waiting.borrow_mut().push(node);
-        if is_new && let Some(header) = decoded.header {
-            decode_beside(shared, &decoded, header, file.clone());
-        }
-    }
-    view.set_decoded(Some(decoded));
+    // The picture before is given back only now, so the same one is not decoded again.
+    view.imp().file.replace(shown);
+    view.queue_draw();
 }
 
-fn state_of(texture: Option<gdk::Texture>) -> State {
-    texture.map_or(State::Broken, State::Shown)
-}
-
-/// Decodes on another thread, and tells the Images that wait when it is done. If
-/// none has the file any more by then, nothing is kept.
-fn decode_beside(
-    shared: &Rc<Shared>,
-    decoded: &Rc<FileShown<Decoded>>,
-    header: ImageFile,
-    file: Bytes,
-) {
-    let (shared, decoded) = (Rc::downgrade(shared), Rc::downgrade(decoded));
-    let texture = gio::spawn_blocking(move || decode(header, &file));
-    glib::spawn_future_local(async move {
-        // An error is a panic of the thread, which has said why.
-        let state = state_of(texture.await.ok().flatten());
-        let (Some(shared), Some(decoded)) = (shared.upgrade(), decoded.upgrade()) else {
-            return;
-        };
-        decoded.state.replace(state);
-        for node in decoded.waiting.take() {
-            shared.picture_arrived(node);
-        }
-    });
-}
-
-/// The texture of a file, upright. `None` if GTK cannot decode it.
+/// The texture of a file, upright and with at most 8 bits a channel. `None` if GTK
+/// cannot decode it.
+///
+/// What is changed of a picture needs a second one for a moment, so the first goes
+/// as soon as it can.
 fn decode(header: ImageFile, file: &Bytes) -> Option<gdk::Texture> {
     let texture = gdk::Texture::from_bytes(&glib::Bytes::from_owned(file.clone())).ok()?;
     let sides = |(width, height): (u32, u32)| (i64::from(width), i64::from(height));
     if (i64::from(texture.width()), i64::from(texture.height())) != sides(header.stored()) {
         return None;
     }
-    if !header.is_turned() {
-        return Some(texture);
+    if header.is_turned() {
+        // It is a JPEG, which has no transparency. GTK has decoded most of them
+        // into this format, and then gives these pixels without a copy.
+        let format = gdk::MemoryFormat::R8g8b8;
+        let (pixels, stride) = download(texture, format);
+        let upright = header.turn::<3>(&pixels, stride)?;
+        drop(pixels);
+        let (width, _) = header.shown();
+        return texture_of(
+            header,
+            format,
+            glib::Bytes::from_owned(upright),
+            width as usize * 3,
+        );
     }
+    if is_deep(texture.format()) {
+        let format = gdk::MemoryFormat::R8g8b8a8;
+        let (pixels, stride) = download(texture, format);
+        return texture_of(header, format, pixels, stride);
+    }
+    Some(texture)
+}
+
+/// Whether it has more than 8 bits a channel, and so more than four bytes a pixel.
+fn is_deep(format: gdk::MemoryFormat) -> bool {
+    use gdk::MemoryFormat::{R16g16b16, R16g16b16a16, R16g16b16a16Premultiplied};
+    matches!(format, R16g16b16 | R16g16b16a16 | R16g16b16a16Premultiplied)
+}
+
+/// The pixels of a texture, and how far its rows are from each other.
+fn download(texture: gdk::Texture, format: gdk::MemoryFormat) -> (glib::Bytes, usize) {
     let mut downloader = gdk::TextureDownloader::new(&texture);
-    let format = gdk::MemoryFormat::B8g8r8a8Premultiplied;
     downloader.set_format(format);
-    let (pixels, stride) = downloader.download_bytes();
-    let row = usize::try_from(texture.width()).ok()? * 4;
-    let rows = pixels.chunks(stride).filter_map(|line| line.get(..row));
-    let stored: Vec<[u8; 4]> = rows
-        .flat_map(|line| line.as_chunks::<4>().0.iter().copied())
-        .collect();
-    let upright = header.turn(&stored)?.into_flattened();
+    downloader.download_bytes()
+}
+
+fn texture_of(
+    header: ImageFile,
+    format: gdk::MemoryFormat,
+    pixels: glib::Bytes,
+    stride: usize,
+) -> Option<gdk::Texture> {
     let (width, height) = header.shown();
-    let texture = gdk::MemoryTexture::new(
-        i32::try_from(width).ok()?,
-        i32::try_from(height).ok()?,
-        format,
-        &glib::Bytes::from_owned(upright),
-        width as usize * 4,
-    );
+    let (width, height) = (i32::try_from(width).ok()?, i32::try_from(height).ok()?);
+    let texture = gdk::MemoryTexture::new(width, height, format, &pixels, stride);
     Some(texture.upcast())
 }
 
 /// How large it is for the layout.
-pub(crate) fn measure(view: &ImageView, request: nativane_core::MeasureRequest) -> Size {
-    ImageFile::measure(view.picture(), request)
+pub(crate) fn measure(view: &ImageView, request: MeasureRequest) -> Size {
+    ImageFile::measure(view.file().and_then(|file| file.picture()), request)
 }
