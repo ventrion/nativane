@@ -7,7 +7,7 @@ use std::io::Cursor;
 use std::ops::Deref;
 use std::rc::{Rc, Weak};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{self, Arc, Mutex, PoisonError};
+use std::sync::{self, Arc, Condvar, Mutex, PoisonError};
 
 use exif::{In, Tag};
 use imagesize::ImageType;
@@ -427,6 +427,43 @@ impl<T> FilesShown<DecodedFile<T>> {
     }
 }
 
+/// Lets two threads decode at a time. A second one nearly halves the wait for a
+/// screen of photos, more add little, and each needs memory for a whole picture.
+#[derive(Debug)]
+struct Turns {
+    free: Mutex<usize>,
+    freed: Condvar,
+}
+
+impl Default for Turns {
+    fn default() -> Turns {
+        Turns {
+            free: Mutex::new(2),
+            freed: Condvar::new(),
+        }
+    }
+}
+
+impl Turns {
+    /// Waits for a turn, which lasts as long as what is returned.
+    fn take(&self) -> Turn<'_> {
+        // Nothing panics while the number is locked.
+        let free = self.free.lock().unwrap_or_else(PoisonError::into_inner);
+        let free = self.freed.wait_while(free, |free| *free == 0);
+        *free.unwrap_or_else(PoisonError::into_inner) -= 1;
+        Turn(self)
+    }
+}
+
+struct Turn<'a>(&'a Turns);
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        *self.0.free.lock().unwrap_or_else(PoisonError::into_inner) += 1;
+        self.0.freed.notify_one();
+    }
+}
+
 /// What a thread has decoded, with the number that it was started with.
 type Arrived<T> = (u64, Result<T, ImageFileError>);
 
@@ -458,9 +495,9 @@ pub struct Pictures<T> {
     next: Cell<u64>,
     sender: Sender<Arrived<T>>,
     receiver: Receiver<Arrived<T>>,
-    /// The threads take turns with it: each needs memory for a whole picture, and a
-    /// List that is scrolled fast asks for many.
-    turn: Arc<Mutex<()>>,
+    /// The threads that decode take turns, as a List that is scrolled fast asks
+    /// for many.
+    turns: Arc<Turns>,
 }
 
 impl<T> Default for Pictures<T> {
@@ -472,14 +509,14 @@ impl<T> Default for Pictures<T> {
             next: Cell::new(0),
             sender,
             receiver,
-            turn: Arc::default(),
+            turns: Arc::default(),
         }
     }
 }
 
 impl<T: Send + 'static> Pictures<T> {
-    /// As [`FilesShown::show`], but `beside` runs on a thread of its own, one after
-    /// the other, and not at all if nobody shows the file when its turn comes. Then
+    /// As [`FilesShown::show`], but `beside` runs on a thread of its own, two at a
+    /// time, and not at all if nobody shows the file when its turn comes. Then
     /// `wake` has the backend call [`Pictures::take`], from that thread in most cases.
     pub fn show(
         &self,
@@ -495,7 +532,7 @@ impl<T: Send + 'static> Pictures<T> {
             let wanted = shown.upgrade().map(|shown| shown.wanted());
             let wanted = wanted.unwrap_or_default();
             self.decoding.borrow_mut().insert(number, shown);
-            let turn = Arc::clone(&self.turn);
+            let turns = Arc::clone(&self.turns);
             let answer = Answer {
                 number,
                 // Without memory for a thread there is none for the picture.
@@ -505,8 +542,7 @@ impl<T: Send + 'static> Pictures<T> {
             };
             let work = move || {
                 let mut answer = answer;
-                // A decoder that has panicked leaves nothing behind that matters here.
-                let _turn = turn.lock().unwrap_or_else(PoisonError::into_inner);
+                let _turn = turns.take();
                 if wanted.strong_count() > 0 {
                     answer.decoded = Err(ImageFileError::Content);
                     answer.decoded = beside(header);
@@ -875,7 +911,7 @@ mod tests {
     /// Longer than any step takes, so that a test fails instead of waiting for ever.
     const SOON: Duration = Duration::from_secs(30);
 
-    /// A hundred rows of a List with large photos scroll past: only one is decoded at
+    /// A hundred rows of a List with large photos scroll past: only two are decoded at
     /// a time, and those that are gone before their turn are not decoded at all.
     #[test]
     fn large_pictures_take_turns_and_abandoned_ones_are_skipped() {
@@ -883,11 +919,9 @@ mod tests {
         let log = Arc::new(Mutex::new(Vec::new()));
         let (woken, wakes) = channel();
         let (started, has_started) = channel();
-        let (release, released) = channel::<()>();
-        let mut released = Some(released);
-        let mut show = |number: u32| {
+        // A decoder that begins, and ends when it is told to.
+        let show = |number: u32, held: Option<Receiver<()>>| {
             let (log, started, woken) = (Arc::clone(&log), started.clone(), woken.clone());
-            let held = released.take();
             pictures.show(
                 node(number.into()),
                 &Bytes::from(claims(1_000, 1_000 + number)),
@@ -904,21 +938,38 @@ mod tests {
                 move || woken.send(()).unwrap(),
             )
         };
-        let first = show(1).unwrap();
-        has_started.recv_timeout(SOON).unwrap();
-        let abandoned = show(2);
-        let third = show(3).unwrap();
+        let held = |number| {
+            let (release, released) = channel();
+            let shown = show(number, Some(released)).unwrap();
+            has_started.recv_timeout(SOON).unwrap();
+            (shown, release)
+        };
+        let (first, release_first) = held(1);
+        let (second, release_second) = held(2);
+        let abandoned = show(3, None);
+        let fourth = show(4, None).unwrap();
         drop(abandoned);
-        release.send(()).unwrap();
+        release_first.send(()).unwrap();
+        // The first, the abandoned one and the fourth, while the second is held.
         (0..3).for_each(|_| wakes.recv_timeout(SOON).unwrap());
+        release_second.send(()).unwrap();
+        wakes.recv_timeout(SOON).unwrap();
         assert_eq!(
             *log.lock().unwrap(),
-            [("start", 1), ("end", 1), ("start", 3), ("end", 3)]
+            [
+                ("start", 1),
+                ("start", 2),
+                ("end", 1),
+                ("start", 4),
+                ("end", 4),
+                ("end", 2)
+            ]
         );
         pictures.take();
         assert!(!pictures.is_decoding());
-        assert_eq!(first.decoded().as_deref(), Some(&1));
-        assert_eq!(third.decoded().as_deref(), Some(&3));
+        for (number, shown) in [(1, first), (2, second), (4, fourth)] {
+            assert_eq!(shown.decoded().as_deref(), Some(&number));
+        }
     }
 
     #[test]
