@@ -32,6 +32,7 @@ use crate::controls::{self, Control, FontSet, Look, Range};
 use crate::dialog::Opened;
 use crate::event_loop::{FLUSH, Requests};
 use crate::host::Content;
+use crate::image::{self, Pictures};
 use crate::list::{Item, List, Part, is_row};
 use crate::menu::{ItemIds, MenuEntry};
 use crate::message::Question;
@@ -118,6 +119,8 @@ pub(crate) struct Node {
     pub entry: MenuEntry,
     /// Of a kind that has one, if the node is or was in a window.
     pub control: Option<Control>,
+    /// Of an Image.
+    pub image: image::Image,
     /// Of a Window, a Dialog or a Message.
     pub window: Option<Window>,
     /// Of a Message.
@@ -199,6 +202,7 @@ pub(crate) struct Shared {
     /// The font of the menus and the height of a line of a bar, as the windows have
     /// been sized for them.
     pub menu_font: Cell<(FontKey, i32)>,
+    pub pictures: Pictures,
     pub styles: Styles,
     pub names: Names,
 }
@@ -315,6 +319,7 @@ impl Win32Backend {
             has_failed: Cell::new(false),
             bars: Cell::new(sys::bar_sizes(96)),
             menu_font: Cell::new(sys::menu_font()),
+            pictures: Pictures::default(),
             styles,
             names: Names::new(),
         });
@@ -1017,7 +1022,8 @@ impl Shared {
         // A control with an `&` in its text has a name too.
         let is_named =
             node.question.is_some() || !node.label.is_empty() || !node.description.is_empty();
-        let is_known = is_named || node.text.contains('&') || node.kind == WidgetKind::Slider;
+        let is_answered = matches!(node.kind, WidgetKind::Slider | WidgetKind::Image);
+        let is_known = is_named || node.text.contains('&') || is_answered;
         if let Some(item) = &node.item {
             // It may stay a while, and is told of its controls until then.
             self.names.forget_in_group(item.handle);
@@ -1200,6 +1206,7 @@ impl Shared {
             column: Column::default(),
             entry: MenuEntry::new(kind, &self.theme())?,
             control: None,
+            image: image::Image::default(),
             window,
             question: question.transpose()?,
         };
@@ -1208,6 +1215,11 @@ impl Shared {
     }
 
     fn set(&self, node: NodeId, property: PropertyId, value: &Value, batch: &mut Batch) {
+        match value {
+            Value::Bytes(file) => return self.set_file(node, file),
+            Value::Enum(EnumValue::ImageFit(fit)) => return self.set_fit(node, *fit),
+            _ => {}
+        }
         let is_on = *value == Value::Bool(true);
         let (window, label, description) = {
             let mut nodes = self.nodes.borrow_mut();
@@ -2238,6 +2250,9 @@ impl Backend for Win32Backend {
         let found = {
             let nodes = shared.nodes.borrow();
             let entry = nodes.get(&node);
+            if let Some(image) = entry.filter(|entry| entry.kind == WidgetKind::Image) {
+                return image.image.measure(request);
+            }
             entry.and_then(|entry| Some((entry.kind, entry.control.clone()?)))
         };
         shared.busy(|| {
@@ -2266,9 +2281,11 @@ impl Backend for Win32Backend {
         self.0.busy(|| self.0.is_focus_at(node))
     }
 
-    // An Image is unfinished here: nothing decodes its file.
-    fn is_broken(&self, _: NodeId) -> bool {
-        false
+    fn is_broken(&self, node: NodeId) -> bool {
+        let nodes = self.0.nodes.borrow();
+        nodes
+            .get(&node)
+            .is_some_and(|entry| entry.image.is_broken())
     }
 
     fn is_current(&self, root: NodeId) -> bool {

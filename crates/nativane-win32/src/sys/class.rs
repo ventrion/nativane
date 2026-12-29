@@ -29,8 +29,8 @@ use windows::core::{Error, PCWSTR, Result, w};
 
 use super::table::{self, HeaderPart, Notice};
 use super::{
-    Area, CheckState, EntryState, MenuHandle, Styles, Taken, Way, edit, is_themed, menu, radio,
-    range, select, view, wide,
+    Area, CheckState, EntryState, MenuHandle, Styles, Taken, Way, automation, edit, is_themed,
+    menu, radio, range, select, view, wide,
 };
 
 /// Those of a Message: as a Dialog, but its size is not the user's.
@@ -138,7 +138,7 @@ pub(crate) enum Message<'a> {
     Unfocused,
     /// A key of a Slider was pressed, which is the backend's to carry out.
     Step(SliderMove),
-    /// UI Automation asks a Slider for what answers it, with these two.
+    /// UI Automation asks a Slider or an Image for what answers it, with these two.
     Asked(WPARAM, LPARAM),
     /// A tool wants a Slider to have another value.
     Chosen,
@@ -170,7 +170,7 @@ pub(crate) enum Message<'a> {
     Entered,
     /// What an input method does in a TextInput.
     Composing(Composition),
-    /// A Separator, or a Label for which [`draw_when_disabled`] was called, is to
+    /// A Separator, an Image, or a Label for which [`draw_when_disabled`] was called, is to
     /// be drawn, here.
     Draw(HDC, Area),
     /// The content of a NativeHost is destroyed.
@@ -293,6 +293,33 @@ unsafe extern "system" fn separator_procedure(
         }
         DefSubclassProc(separator, message, wparam, lparam)
     }
+}
+
+/// The picture of an Image is drawn like the line of a Separator. UI Automation is told
+/// what it is, as Windows knows of none.
+unsafe extern "system" fn image_procedure(
+    image: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    id: usize,
+    data: usize,
+) -> LRESULT {
+    match message {
+        wm::WM_GETOBJECT if automation::is_asked(lparam) => {
+            if let Some(answer) = tell(image, Message::Asked(wparam, lparam)) {
+                return LRESULT(answer);
+            }
+        }
+        wm::WM_DESTROY => automation::forget(image),
+        // SAFETY: takes out what `create_shown` has put there.
+        wm::WM_NCDESTROY => unsafe {
+            let _ = RemoveWindowSubclass(image, Some(image_procedure), id);
+        },
+        _ => {}
+    }
+    // SAFETY: with what this function was called with.
+    unsafe { separator_procedure(image, message, wparam, lparam, id, data) }
 }
 
 thread_local! {
@@ -806,6 +833,8 @@ pub(crate) enum Sort {
     /// A trackbar.
     Slider,
     ProgressBar,
+    /// A text without a text, which the backend draws. The mouse goes through it.
+    Image,
     /// A list view that asks for the texts of its rows.
     Table,
     /// The window around the content of a NativeHost.
@@ -859,6 +888,7 @@ impl Sort {
                 (TRACKBAR_CLASSW, style | wm::WS_TABSTOP.0, none)
             }
             Sort::ProgressBar => (PROGRESS_CLASSW, 0, none),
+            Sort::Image => (w!("Static"), 0, none),
             // Without a border, like the list in the window of a folder. What is
             // selected is shown also without the focus.
             Sort::Table => {
@@ -896,6 +926,7 @@ impl Sort {
             Sort::Separator => Some(separator_procedure),
             Sort::Slider => Some(range::slider_procedure),
             Sort::ProgressBar => None,
+            Sort::Image => Some(image_procedure),
             Sort::Table => Some(table::table_procedure),
             Sort::TextInput => Some(edit_procedure),
             Sort::LongText => Some(long_text_procedure),

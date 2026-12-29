@@ -304,8 +304,7 @@ pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
         WidgetKind::Message => None,
         // They are entries in the menu of the window, see `crate::menu`.
         WidgetKind::Menu | WidgetKind::MenuItem => None,
-        // It is unfinished.
-        WidgetKind::Image => None,
+        WidgetKind::Image => Some(Sort::Image),
         WidgetKind::Window
         | WidgetKind::Dialog
         | WidgetKind::Column
@@ -451,6 +450,7 @@ pub(crate) fn create(
         WidgetKind::ProgressBar => show_progress(handle, &look.range),
         WidgetKind::ScrollView => sys::set_axis(handle, look.axis),
         WidgetKind::List => common.names.set_list(handle),
+        WidgetKind::Image => common.names.set_picture(handle),
         _ => {}
     }
     if !look.text.is_empty() {
@@ -776,8 +776,8 @@ pub(crate) fn content_size(kind: WidgetKind, control: &Control, fonts: &FontSet)
         ),
         // They scroll what is larger, or cut it off.
         WidgetKind::Table | WidgetKind::List => (control.place.width, control.place.height),
-        // Nothing of a line is cut off.
-        WidgetKind::Separator => (control.place.width, control.place.height),
+        // Nothing of a line is cut off, and of a picture only what `fit` says.
+        WidgetKind::Separator | WidgetKind::Image => (control.place.width, control.place.height),
         _ => ideal_size(control, fonts),
     };
     let scale = Scale::of(control.dpi);

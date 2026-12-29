@@ -10,6 +10,7 @@ use common::{support, user};
 mod checkbox;
 mod context_menu;
 mod dialog;
+mod image;
 mod input;
 mod layout;
 mod lifecycle;

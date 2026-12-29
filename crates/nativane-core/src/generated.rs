@@ -1350,7 +1350,7 @@ impl WidgetKind {
             WidgetKind::Toggle => &[],
             WidgetKind::Slider => &[],
             WidgetKind::ProgressBar => &[],
-            WidgetKind::Image => &["win32", "appkit"],
+            WidgetKind::Image => &["appkit"],
             WidgetKind::Select => &[],
             WidgetKind::RadioGroup => &[],
             WidgetKind::Table => &[],

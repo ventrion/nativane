@@ -37,6 +37,7 @@ nativane_win32::run(|app| {
 | RadioGroup | a window that UI Automation is told is a group, with a `BUTTON` with `BS_RADIOBUTTON` for each option |
 | Slider | a trackbar, `msctls_trackbar32` |
 | ProgressBar | `msctls_progress32`, a marquee when indeterminate |
+| Image | `STATIC`, in which the backend draws what the Windows Imaging Component has decoded and scaled |
 | Table | a list view in report mode, `SysListView32`, that knows only the number of its rows (`LVS_OWNERDATA`) |
 | TableColumn | none: its heading is an item in the header of the list view |
 | ScrollView | a window with the scroll bar of Windows, and what it scrolls in it |
@@ -80,6 +81,9 @@ controls that answer the messages of a text field; for others it is enabled.
 A context menu opens for a right click, the menu key and Shift+F10, where Windows asks for
 one with `WM_CONTEXTMENU`. A text field and a widget in a NativeHost answer that first.
 
+The Windows Imaging Component does not look at the colour profile of a picture. The mouse
+goes through an Image to what is behind it, as through a Label.
+
 Windows strings cannot hold the character U+0000; it is shown as U+FFFD.
 
 A root that is no Window (`add_root`) is not shown: embedding it in a foreign
@@ -96,6 +100,7 @@ mod controls;
 mod dialog;
 mod event_loop;
 mod host;
+mod image;
 mod list;
 mod menu;
 mod message;
