@@ -1,11 +1,14 @@
 //! An OpenDialog and a SaveDialog with the dialogs of Windows and the keyboard of a user.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use nativane_core::{Action, EventKind, NodeId, PropertyId, Value, WidgetKind};
 use nativane_win32::run_until;
-use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM};
+use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
     IsWindowEnabled, VK_ESCAPE, VK_RETURN, VK_Y,
 };
@@ -13,7 +16,7 @@ use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 use nativane_win32::windows::core::{BOOL, w};
 
 use crate::support::{PATIENCE, Ui, content, handled};
-use crate::user::{bring_to_front, press, type_text};
+use crate::user::{bring_to_front, click_at, middle, press, type_text};
 
 /// A folder with files and folders, which goes with this.
 struct Folder(PathBuf);
@@ -97,6 +100,33 @@ impl Scene {
         type_text(name);
         self.ui.wait_for("the name", || content(field) == name);
         press(&[], VK_RETURN);
+    }
+
+    /// Opens a Dialog, a Message or a dialog for files over the window.
+    fn open_in_front(&self, kind: WidgetKind) -> NodeId {
+        match kind {
+            WidgetKind::Dialog => self.open_dialog(),
+            _ => self.open(kind, &[]),
+        }
+    }
+
+    /// A Dialog with a TextInput over the window.
+    fn open_dialog(&self) -> NodeId {
+        let dialog = self.ui.node(WidgetKind::Dialog, &[]);
+        let input = self.ui.node(WidgetKind::TextInput, &[]);
+        self.ui.app.append(dialog, input).unwrap();
+        handled(self.ui.app.open(dialog, self.window));
+        self.ui.settle();
+        dialog
+    }
+
+    /// The one dialog of Windows, which the user can use as before.
+    #[track_caller]
+    fn expect_usable(&self, dialog: HWND) {
+        self.ui
+            .wait_for("the others are gone", || dialogs() == [dialog]);
+        assert_eq!(self.dialog(), dialog);
+        assert!(is_enabled(dialog));
     }
 
     #[track_caller]
@@ -461,4 +491,278 @@ fn a_dialog_gives_way_to_a_later_message_and_comes_back() {
     scene.dialog();
     press(&[], VK_ESCAPE);
     scene.expect(node, EventKind::Cancel, None);
+}
+
+/// The user can operate only the last window opened that is shown, also where the one
+/// behind it is a dialog of Windows for files, which is another thread's.
+#[test]
+fn a_dialog_behind_another_takes_no_input() {
+    let in_front = [
+        WidgetKind::Message,
+        WidgetKind::Dialog,
+        WidgetKind::OpenDialog,
+        WidgetKind::SaveDialog,
+    ];
+    // Also one over a Dialog, with the other over the Window.
+    for (over_dialog, kind) in [false, true]
+        .into_iter()
+        .flat_map(|over_dialog| in_front.map(|kind| (over_dialog, kind)))
+    {
+        let scene = Scene::new();
+        let ui = &scene.ui;
+        let owner = match over_dialog {
+            true => scene.open_dialog(),
+            false => scene.window,
+        };
+        let node = scene.open_over(owner, WidgetKind::OpenDialog, &[]);
+        let dialog = scene.dialog();
+        let other = scene.open_in_front(kind);
+        ui.settle();
+        ui.wait_for("the first takes no input", || {
+            !is_enabled(dialog) && front() != dialog
+        });
+        if kind.is_file_dialog() {
+            ui.wait_for("the second", || dialogs().len() == 2);
+            assert!(is_enabled(dialogs()[0]));
+        }
+        assert_eq!(ui.take_events(), []);
+        handled(ui.app.destroy(other));
+        scene.expect_usable(dialog);
+        press(&[], VK_ESCAPE);
+        scene.expect(node, EventKind::Cancel, None);
+    }
+}
+
+#[test]
+fn a_click_on_a_dialog_behind_a_message_chooses_nothing() {
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let node = scene.open(WidgetKind::OpenDialog, &[]);
+    let dialog = scene.dialog();
+    // SAFETY: takes a handle and a number.
+    let cancel = unsafe { wm::GetDlgItem(Some(dialog), wm::IDCANCEL.0) }.unwrap();
+    let message = scene.open(WidgetKind::Message, &[]);
+    ui.settle();
+    let over = ui.handle(message);
+    ui.wait_for("the message is in front", || front() == over);
+    // The user clicks on what is to be seen of the dialog, and presses Enter.
+    click_at(middle(cancel));
+    press(&[], VK_RETURN);
+    scene.expect(message, EventKind::Confirm, None);
+    scene.expect_usable(dialog);
+    press(&[], VK_ESCAPE);
+    scene.expect(node, EventKind::Cancel, None);
+}
+
+/// Windows would put it in front of the Message that was there first.
+#[test]
+fn a_dialog_that_is_on_its_way_stays_behind_a_message() {
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let node = scene.open(WidgetKind::OpenDialog, &[]);
+    // Its thread has started, and there is no dialog yet.
+    run_until(&ui.app, &ui.win32, || !ui.app.is_turn_requested()).unwrap();
+    let message = scene.open(WidgetKind::Message, &[]);
+    ui.settle();
+    let over = ui.handle(message);
+    let since = Instant::now();
+    ui.wait_for("the message is in front", || front() == over);
+    // Long enough for Windows to show a dialog.
+    ui.wait_for("what comes of the other", || {
+        !dialogs().is_empty() || since.elapsed() > Duration::from_secs(3)
+    });
+    assert!(dialogs().into_iter().all(|dialog| !is_enabled(dialog)));
+    assert_eq!(front(), over);
+    press(&[], VK_RETURN);
+    scene.expect(message, EventKind::Confirm, None);
+    scene.dialog();
+    press(&[], VK_ESCAPE);
+    scene.expect(node, EventKind::Cancel, None);
+}
+
+#[test]
+fn a_dialog_behind_another_goes_with_its_node() {
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let node = scene.open(WidgetKind::SaveDialog, &[]);
+    scene.dialog();
+    let message = scene.open(WidgetKind::Message, &[]);
+    ui.settle();
+    handled(ui.app.destroy(node));
+    scene.wait_until_it_is_gone();
+    let over = ui.handle(message);
+    ui.wait_for("the message is in front", || front() == over);
+    press(&[], VK_RETURN);
+    scene.expect(message, EventKind::Confirm, None);
+    scene.expect_the_owner_back();
+}
+
+/// A Dialog that was hidden and is shown again was opened before the dialog for files, and
+/// so comes up behind it.
+#[test]
+fn a_dialog_stays_in_front_of_one_that_comes_back_behind_it() {
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let behind = scene.open_dialog();
+    let node = scene.open(WidgetKind::OpenDialog, &[]);
+    let dialog = scene.dialog();
+    ui.set(behind, PropertyId::Visible, false);
+    ui.settle();
+    ui.set(behind, PropertyId::Visible, true);
+    ui.settle();
+    let below = ui.handle(behind);
+    ui.wait_for("it is back", || is_on_screen(below));
+    assert!(!is_enabled(below));
+    assert!(is_above(dialog, below));
+    scene.expect_usable(dialog);
+    press(&[], VK_ESCAPE);
+    scene.expect(node, EventKind::Cancel, None);
+}
+
+/// Hidden means closed: what has changed meanwhile counts for the new one.
+#[test]
+fn a_hidden_dialog_comes_back_with_its_properties() {
+    // What is hidden: the owner, or the Window that the owner is over.
+    for (over_dialog, hides_window) in [(false, true), (true, false), (true, true)] {
+        let scene = Scene::new();
+        let ui = &scene.ui;
+        let owner = match over_dialog {
+            true => scene.open_dialog(),
+            false => scene.window,
+        };
+        let set = [
+            (PropertyId::Title, "First".into()),
+            (PropertyId::FileName, "first.txt".into()),
+        ];
+        let node = scene.open_over(owner, WidgetKind::SaveDialog, &set);
+        scene.dialog();
+        let hidden = if hides_window { scene.window } else { owner };
+        ui.set(hidden, PropertyId::Visible, false);
+        scene.wait_until_it_is_gone();
+        ui.set(node, PropertyId::Title, "Again");
+        ui.set(node, PropertyId::FileName, "second.txt");
+        ui.set(hidden, PropertyId::Visible, true);
+        ui.settle();
+        ui.wait_for("the new one", || {
+            dialogs().first().is_some_and(|dialog| {
+                content(*dialog) == "Again" && content(focus_in(*dialog)) == "second.txt"
+            })
+        });
+        handled(ui.app.destroy(node));
+        scene.wait_until_it_is_gone();
+        assert_eq!(ui.take_events(), []);
+    }
+}
+
+/// Keeps the thread of a window from handling anything, as a server does that does not
+/// answer, until this is dropped, or for a while at most.
+struct Hang {
+    hook: wm::HHOOK,
+    release: Sender<()>,
+}
+
+/// What a thread that is to hang waits for.
+static HELD: Mutex<Option<Receiver<()>>> = Mutex::new(None);
+static IS_HANGING: AtomicBool = AtomicBool::new(false);
+
+unsafe extern "system" fn hold_on(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    let release = HELD.lock().unwrap_or_else(PoisonError::into_inner).take();
+    if let Some(release) = release {
+        IS_HANGING.store(true, Ordering::SeqCst);
+        // Ends also with the test.
+        let _ = release.recv_timeout(Duration::from_secs(6));
+    }
+    // SAFETY: passes on what Windows has called this with.
+    unsafe { wm::CallNextHookEx(None, code, wparam, lparam) }
+}
+
+impl Hang {
+    #[track_caller]
+    fn new(ui: &Ui, window: HWND) -> Hang {
+        let (release, held) = channel();
+        IS_HANGING.store(false, Ordering::SeqCst);
+        // SAFETY: the function has the signature of such a hook, and the thread is one of
+        // this process.
+        let hook = unsafe {
+            let thread = wm::GetWindowThreadProcessId(window, None);
+            wm::SetWindowsHookExW(wm::WH_GETMESSAGE, Some(hold_on), None, thread)
+        };
+        let hook = hook.unwrap();
+        *HELD.lock().unwrap_or_else(PoisonError::into_inner) = Some(held);
+        crate::support::post(window, wm::WM_NULL, 0, 0);
+        ui.wait_for("the thread hangs", || IS_HANGING.load(Ordering::SeqCst));
+        Hang { hook, release }
+    }
+}
+
+impl Drop for Hang {
+    fn drop(&mut self) {
+        let _ = self.release.send(());
+        // SAFETY: the hook is the one of this.
+        let _ = unsafe { wm::UnhookWindowsHookEx(self.hook) };
+    }
+}
+
+#[test]
+fn a_dialog_that_hangs_keeps_nothing_waiting_as_it_is_taken_back() {
+    for closes_owner in [false, true] {
+        let scene = Scene::new();
+        let ui = &scene.ui;
+        // Not the only one, with which the application would end.
+        let input = ui.node(WidgetKind::TextInput, &[]);
+        let (owner, _) = ui.window(&[input]);
+        ui.settle();
+        bring_to_front(ui, owner);
+        let node = scene.open_over(owner, WidgetKind::OpenDialog, &[]);
+        let dialog = scene.dialog();
+        let hang = Hang::new(ui, dialog);
+        let since = Instant::now();
+        if closes_owner {
+            ui.app.close(owner).unwrap();
+        } else {
+            handled(ui.app.destroy(node));
+        }
+        ui.settle();
+        let took = since.elapsed();
+        assert!(
+            took < Duration::from_secs(2),
+            "closing its owner: {closes_owner}, took {took:?}"
+        );
+        assert_eq!(ui.app.kind(node).ok(), None);
+        drop(hang);
+        scene.wait_until_it_is_gone();
+        assert_eq!(ui.take_events(), []);
+        if !closes_owner {
+            let owner = ui.handle(owner);
+            ui.wait_for("the owner is in front", || front() == owner);
+            assert!(is_enabled(owner));
+        }
+    }
+}
+
+#[test]
+fn a_path_longer_than_260_characters_arrives() {
+    let scene = Scene::new();
+    let folder = Folder::new("long");
+    let deep = ["a", "b", "c"].map(|letter| letter.repeat(100)).join(r"\");
+    std::fs::create_dir_all(folder.0.join(&deep)).unwrap();
+    let path = folder.path(&format!(r"{deep}\deep.txt"));
+    std::fs::write(&path, "").unwrap();
+    assert!(path.len() > 300, "{path}");
+    let node = scene.open(WidgetKind::OpenDialog, &[]);
+    let dialog = scene.dialog();
+    scene.enter(dialog, &path);
+    scene.expect(node, EventKind::Confirm, Some(texts(&[&path])));
+}
+
+fn is_on_screen(window: HWND) -> bool {
+    // SAFETY: takes a handle.
+    unsafe { wm::IsWindowVisible(window) }.as_bool()
+}
+
+/// Whether a window is in front of another one, among those of the screen.
+fn is_above(window: HWND, other: HWND) -> bool {
+    // SAFETY: takes a handle and a number.
+    let next = |window: &HWND| unsafe { wm::GetWindow(*window, wm::GW_HWNDNEXT) }.ok();
+    std::iter::successors(next(&window), next).any(|below| below == other)
 }

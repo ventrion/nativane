@@ -372,20 +372,24 @@ fn chosen(dialog: &IFileDialog, is_save: bool) -> Result<Files> {
             }
         }
     }
+    Ok(paths_of(&items))
+}
+
+fn paths_of(items: &[IShellItem]) -> Files {
     let mut paths = Vec::new();
     let mut nameless = Vec::new();
-    for item in &items {
+    for item in items {
         match text_of(item, SIGDN_FILESYSPATH).map(|text| String::from_utf16(&text)) {
             Ok(Ok(path)) => paths.push(path),
             Ok(Err(_)) => nameless.push(lossy(item, SIGDN_FILESYSPATH)),
             Err(_) => nameless.push(lossy(item, SIGDN_NORMALDISPLAY)),
         }
     }
-    Ok(if nameless.is_empty() {
+    if nameless.is_empty() {
         Files::Chosen(paths)
     } else {
         Files::WithoutPath(nameless)
-    })
+    }
 }
 
 /// What the user knows an item by.
@@ -494,5 +498,53 @@ fn close(dialog: &IFileDialog, window: HWND) {
         let _ = dialog.Close(cancelled());
         let cancel = WPARAM(wm::IDCANCEL.0 as usize);
         let _ = wm::PostMessageW(Some(window), wm::WM_COMMAND, cancel, LPARAM(0));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+
+    use windows::Win32::UI::Shell::SHCreateItemFromParsingName;
+
+    use super::*;
+
+    fn item(name: &[u16]) -> IShellItem {
+        let name: Vec<u16> = name.iter().copied().chain([0]).collect();
+        // SAFETY: the name ends with a zero, and this thread has entered an apartment.
+        unsafe { SHCreateItemFromParsingName(PCWSTR(name.as_ptr()), None) }.unwrap()
+    }
+
+    #[test]
+    fn one_item_without_a_path_that_is_a_text_spoils_the_choice() {
+        let _apartment = Apartment::enter().unwrap();
+        let folder = std::env::temp_dir();
+        let folder = folder.join(format!("nativane-names-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        // Half of a pair of UTF-16, which a name on Windows may have.
+        let half = [u16::from(b'b'), 0xd800, u16::from(b'd')];
+        let half = folder.join(OsString::from_wide(&half));
+        let good = folder.join("a b é.txt");
+        std::fs::write(&good, "").unwrap();
+        std::fs::write(&half, "").unwrap();
+        let wide = |path: &std::path::Path| path.as_os_str().encode_wide().collect::<Vec<_>>();
+        let [good_item, half_item] = [&good, &half].map(|path| item(&wide(path)));
+        // This PC, which is no folder of the disk.
+        let nowhere: Vec<u16> = "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"
+            .encode_utf16()
+            .collect();
+        let path = String::from_utf16_lossy(&wide(&good));
+        let alone = paths_of(std::slice::from_ref(&good_item));
+        let all = paths_of(&[good_item, half_item, item(&nowhere)]);
+        std::fs::remove_dir_all(&folder).unwrap();
+
+        assert_eq!(alone, Files::Chosen(vec![path]));
+        let Files::WithoutPath(names) = all else {
+            panic!("{all:?}");
+        };
+        assert_eq!(names.len(), 2, "{names:?}");
+        assert!(names[0].ends_with("b\u{fffd}d"), "{names:?}");
+        assert!(!names[1].is_empty() && !names[1].contains('?'), "{names:?}");
     }
 }
