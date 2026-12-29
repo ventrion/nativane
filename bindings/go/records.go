@@ -209,6 +209,19 @@ func (r *Records[T]) Get(key string) (record T, isThere bool) {
 	return record, false
 }
 
+// All returns a copy of the slice of all records, in their order. On another goroutine
+// than that of the application this is an error, and there are none. Once [App.Run] has
+// returned, every goroutine may call it.
+func (r *Records[T]) All() []T {
+	if !r.isMade("All") || r.id == 0 {
+		return nil
+	}
+	if !r.app.hasEnded.Load() && !r.app.check(C.nativane_go_refresh(r.id), "Records", "All") {
+		return nil
+	}
+	return slices.Clone(r.items.all)
+}
+
 // Put puts a record in the place of the one with the same key, or after all others if
 // there is none.
 func (r *Records[T]) Put(record T) {

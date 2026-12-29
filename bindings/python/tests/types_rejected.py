@@ -91,6 +91,7 @@ def records(ui: Ui) -> None:
     ui.records([1], lambda n: n)  # type: ignore[arg-type, return-value] # pyright: ignore[reportArgumentType]
     ui.records(5, str)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
     words.put(5)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+    words.all().append(5)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
     words.get(5)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
     words.get("a").upper()  # type: ignore[union-attr] # pyright: ignore[reportOptionalMemberAccess]
     words.update("a", len)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]

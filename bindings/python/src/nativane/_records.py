@@ -254,6 +254,13 @@ class Records(Generic[T]):
         place = self._find("get", key)
         return None if place is None else self._items.records[place]
 
+    def all(self) -> list[T]:
+        """A new list of all records, in their order. On another thread than that of
+        the application it is an error, and the list is empty."""
+        if self._ui._ended is None and self._is_out_of_reach("all"):
+            return []
+        return list(self._items.records)
+
     def map(self, function: Callable[[Sequence[T]], U]) -> Signal[U]:
         """A signal whose value is ``function`` of all records, in their order. It is
         computed again after every change of one of them::
@@ -261,7 +268,7 @@ class Records(Generic[T]):
             open_count = tasks.map(lambda tasks: sum(not t.is_done for t in tasks))
 
         The function gets them in a sequence that only shows them, so it takes a copy
-        of what is to stay: ``files.map(list).get()`` is a list of all.
+        of what is to stay. ``all`` reads them without a signal.
         """
         return derive(self._ui, "Records", "map", function, self._source)
 
