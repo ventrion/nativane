@@ -145,9 +145,9 @@ pub(crate) fn click(button: &NSButton) {
     unsafe { button.performClick(None) };
 }
 
-/// Takes a sheet from its window and off the screen.
-pub(crate) fn end_sheet(sheet: &NSWindow) {
-    if let Some(over) = sheet.sheetParent() {
+/// Takes a sheet from the window that it is over, and off the screen.
+pub(crate) fn end_sheet(sheet: &NSWindow, over: Option<&NSWindow>) {
+    if let Some(over) = over {
         over.endSheet(sheet);
     }
     sheet.orderOut(None);

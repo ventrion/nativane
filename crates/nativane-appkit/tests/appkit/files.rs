@@ -13,7 +13,10 @@ use nativane_core::{Action, EventKind, NodeId, PropertyId, Value, WidgetKind};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
 use objc2::{ClassType, sel};
-use objc2_foundation::{NSArgumentDomain, NSDictionary, NSNumber, NSString, NSURL, NSUserDefaults};
+use objc2_foundation::{
+    NSArgumentDomain, NSDictionary, NSNumber, NSString, NSURL, NSURLBookmarkCreationOptions,
+    NSUserDefaults,
+};
 
 use crate::support::{Ui, handled, in_its_own_process};
 
@@ -23,6 +26,9 @@ crate::tests![
     a_panel_offers_and_names_files_by_their_extensions,
     a_panel_goes_without_an_answer,
     a_panel_keeps_its_place_among_the_sheets,
+    a_panel_behind_another_window_takes_no_input,
+    a_panel_offers_aliases_and_links_by_what_they_lead_to,
+    a_panel_comes_back_with_its_properties_after_its_owner_was_hidden,
     what_the_user_chooses_arrives,
 ];
 
@@ -43,12 +49,24 @@ impl Scene {
     }
 
     fn open(&self, kind: WidgetKind, set: &[(PropertyId, Value)]) -> NodeId {
+        self.open_over(self.window, kind, set)
+    }
+
+    fn open_over(&self, owner: NodeId, kind: WidgetKind, set: &[(PropertyId, Value)]) -> NodeId {
         let node = self.ui.node(kind, set);
         self.ui.listen(node, EventKind::Confirm);
         self.ui.listen(node, EventKind::Cancel);
-        handled(self.ui.app.open(node, self.window));
+        handled(self.ui.app.open(node, owner));
         self.ui.settle();
         node
+    }
+
+    /// A Dialog over the window.
+    fn open_dialog(&self) -> NodeId {
+        let dialog = self.ui.node(WidgetKind::Dialog, &[]);
+        handled(self.ui.app.open(dialog, self.window));
+        self.ui.settle();
+        dialog
     }
 
     /// The panel over a window, which is that of the scene or a sheet.
@@ -247,6 +265,151 @@ fn a_panel_keeps_its_place_among_the_sheets() {
     // SAFETY: the sender may be nil.
     unsafe { panel.cancel(None) };
     assert_eq!(ui.events(1), [(node, EventKind::Cancel, None)]);
+}
+
+/// AppKit keeps the user from what has a sheet, and each that comes later is the sheet of
+/// the one before.
+fn a_panel_behind_another_window_takes_no_input() {
+    let in_front = [
+        WidgetKind::Message,
+        WidgetKind::Dialog,
+        WidgetKind::OpenDialog,
+        WidgetKind::SaveDialog,
+    ];
+    for (over_dialog, kind) in [false, true]
+        .into_iter()
+        .flat_map(|over_dialog| in_front.map(|kind| (over_dialog, kind)))
+    {
+        let scene = Scene::new();
+        let owner = match over_dialog {
+            true => scene.open_dialog(),
+            false => scene.window,
+        };
+        scene.open_over(owner, WidgetKind::OpenDialog, &[]);
+        let panel = scene.panel(&scene.ui.native(owner));
+        let other = match kind {
+            WidgetKind::Dialog => scene.open_dialog(),
+            _ => scene.open(kind, &[]),
+        };
+        assert!(panel.attachedSheet().is_some(), "{kind:?}");
+        handled(scene.ui.app.destroy(other));
+        scene.ui.settle();
+        assert_eq!(panel.attachedSheet(), None);
+        assert!(panel.isVisible());
+        assert_eq!(scene.ui.take_events(), []);
+    }
+}
+
+fn a_panel_offers_aliases_and_links_by_what_they_lead_to() {
+    let scene = Scene::new();
+    let folder = Folder::new("aliases");
+    std::fs::write(folder.path("b.png"), "").unwrap();
+    let url = |name: &str| NSURL::fileURLWithPath(&NSString::from_str(&folder.path(name)));
+    let link = |name: &str, target: &str| {
+        std::os::unix::fs::symlink(folder.path(target), folder.path(name)).unwrap();
+    };
+    let alias = |name: &str, target: &str| {
+        let options = NSURLBookmarkCreationOptions::SuitableForBookmarkFile;
+        let data = url(target)
+            .bookmarkDataWithOptions_includingResourceValuesForKeys_relativeToURL_error(
+                options, None, None,
+            )
+            .unwrap();
+        NSURL::writeBookmarkData_toURL_options_error(&data, &url(name), 0).unwrap();
+    };
+    link("to inner", "inner");
+    alias("inner alias", "inner");
+    link("to a", "a.txt");
+    alias("a.txt alias", "a.txt");
+    // The name of what it leads to counts.
+    link("picture.txt", "b.png");
+    alias("b.png alias", "b.png");
+
+    let set = [(PropertyId::Extensions, texts(&["txt"]))];
+    scene.open(WidgetKind::OpenDialog, &set);
+    let panel = scene.panel(&scene.below());
+    // SAFETY: the backend holds it as long as the panel.
+    let delegate = unsafe { panel.delegate() }.expect("a delegate");
+    let expected = [
+        ("to inner", true),
+        ("inner alias", true),
+        ("to a", true),
+        ("a.txt alias", true),
+        ("picture.txt", false),
+        ("b.png alias", false),
+    ];
+    let offered = expected.map(|(name, _)| {
+        // SAFETY: the panel is the one that asks.
+        let is_offered = unsafe { delegate.panel_shouldEnableURL(&panel, &url(name)) };
+        (name, is_offered)
+    });
+    assert_eq!(offered, expected);
+}
+
+/// Hidden means closed, also where it is the owner that is hidden: what has changed
+/// meanwhile counts for the new panel.
+fn a_panel_comes_back_with_its_properties_after_its_owner_was_hidden() {
+    let folder = Folder::new("hidden");
+    // What is hidden: the owner, or the Window that the owner is over.
+    for (over_dialog, hides_window) in [(false, true), (true, false), (true, true)] {
+        for kind in [WidgetKind::OpenDialog, WidgetKind::SaveDialog] {
+            let scene = Scene::new();
+            let ui = &scene.ui;
+            let owner = match over_dialog {
+                true => scene.open_dialog(),
+                false => scene.window,
+            };
+            let mut set = vec![
+                (PropertyId::Title, "First".into()),
+                (PropertyId::Extensions, texts(&["txt"])),
+            ];
+            if kind == WidgetKind::SaveDialog {
+                set.push((PropertyId::FileName, "first.txt".into()));
+            }
+            let node = scene.open_over(owner, kind, &set);
+            let panel = scene.panel(&ui.native(owner));
+            let hidden = if hides_window { scene.window } else { owner };
+            ui.set(hidden, PropertyId::Visible, false);
+            ui.settle();
+            assert!(!panel.isVisible());
+            ui.set(node, PropertyId::Title, "Again");
+            ui.set(node, PropertyId::Extensions, texts(&["md"]));
+            if kind == WidgetKind::SaveDialog {
+                ui.set(node, PropertyId::FileName, "second.md");
+            } else {
+                ui.set(node, PropertyId::Multiple, true);
+            }
+            ui.set(hidden, PropertyId::Visible, true);
+            ui.settle();
+            let panel = scene.panel(&ui.native(owner));
+            assert_eq!(panel.message().to_string(), "Again");
+            // SAFETY: the backend holds it as long as the panel.
+            let delegate = unsafe { panel.delegate() }.expect("a delegate");
+            if kind == WidgetKind::SaveDialog {
+                assert_eq!(panel.nameFieldStringValue().to_string(), "second.md");
+                let typed = NSString::from_str("notes");
+                // SAFETY: the panel is the one that asks.
+                let name =
+                    unsafe { delegate.panel_userEnteredFilename_confirmed(&panel, &typed, true) };
+                assert_eq!(name.unwrap().to_string(), "notes.md");
+            } else {
+                let url = NSURL::fileURLWithPath(&NSString::from_str(&folder.path("a.txt")));
+                // SAFETY: the panel is the one that asks.
+                assert!(!unsafe { delegate.panel_shouldEnableURL(&panel, &url) });
+                let open = as_open(panel.clone());
+                assert!(open.allowsMultipleSelection());
+                // And one of folders.
+                ui.set(hidden, PropertyId::Visible, false);
+                ui.settle();
+                ui.set(node, PropertyId::Folder, true);
+                ui.set(hidden, PropertyId::Visible, true);
+                ui.settle();
+                let open = as_open(scene.panel(&ui.native(owner)));
+                assert!(open.canChooseDirectories() && !open.canChooseFiles());
+            }
+            assert_eq!(ui.take_events(), []);
+        }
+    }
 }
 
 /// In a process of its own, as it changes AppKit for all of it.

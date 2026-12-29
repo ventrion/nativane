@@ -14,7 +14,7 @@ use objc2_app_kit::{
     NSModalResponse, NSModalResponseAbort, NSModalResponseOK, NSOpenPanel, NSOpenSavePanelDelegate,
     NSSavePanel, NSWindow, NSWorkspace,
 };
-use objc2_foundation::{NSString, NSURL};
+use objc2_foundation::{NSString, NSURL, NSURLBookmarkResolutionOptions};
 
 use super::classes::guard;
 
@@ -48,11 +48,13 @@ define_class!(
         #[unsafe(method(panel:shouldEnableURL:))]
         fn is_offered(&self, _panel: &AnyObject, url: &NSURL) -> bool {
             guard(|| {
+                // An alias or a link counts as what it leads to, which the panel gives for it.
+                let url = target(url);
                 let path = url.path().map(|path| path.to_string()).unwrap_or_default();
                 // A folder that the Finder shows as one file, such as an application, is one.
                 let is_folder = || {
                     let all = NSWorkspace::sharedWorkspace();
-                    url.hasDirectoryPath()
+                    Path::new(&path).is_dir()
                         && !all.isFilePackageAtPath(&NSString::from_str(&path))
                 };
                 self.is_known(&path) || is_folder()
@@ -93,6 +95,18 @@ impl PanelDelegate {
         };
         extension(path).is_some_and(is_same)
     }
+}
+
+/// What a symbolic link or an alias of the Finder leads to, as far as that shows without
+/// asking the user or mounting anything. Else the URL itself.
+fn target(url: &NSURL) -> Retained<NSURL> {
+    let resolved = url.URLByResolvingSymlinksInPath();
+    let url = resolved.unwrap_or_else(|| url.retain());
+    let options =
+        NSURLBookmarkResolutionOptions::WithoutUI | NSURLBookmarkResolutionOptions::WithoutMounting;
+    // It gives the URL back that is no alias.
+    let found = NSURL::URLByResolvingAliasFileAtURL_options_error(&url, options);
+    found.unwrap_or(url)
 }
 
 fn extension(path: &str) -> Option<&str> {

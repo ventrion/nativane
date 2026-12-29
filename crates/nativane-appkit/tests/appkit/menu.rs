@@ -132,7 +132,7 @@ impl Scene {
     }
 
     /// Has a key go down in a window as in one in front.
-    fn press(&self, window: NodeId, held: NSEventModifierFlags, key: Key) {
+    pub fn press(&self, window: NodeId, held: NSEventModifierFlags, key: Key) {
         self.press_so(window, held, key, false);
     }
 
@@ -144,7 +144,7 @@ impl Scene {
 
     /// Presses a key and expects that nothing is chosen.
     #[track_caller]
-    fn press_in_vain(&self, window: NodeId, held: NSEventModifierFlags, key: Key) {
+    pub fn press_in_vain(&self, window: NodeId, held: NSEventModifierFlags, key: Key) {
         self.press(window, held, key);
         self.ui.pass();
         self.ui.settle();
@@ -199,7 +199,7 @@ fn shown() -> Vec<String> {
 
 /// The menu with this text in the bar.
 #[track_caller]
-fn menu(text: &str) -> Retained<NSMenu> {
+pub fn menu(text: &str) -> Retained<NSMenu> {
     let bar = bar();
     let place = entries(&bar)
         .into_iter()
@@ -220,7 +220,7 @@ fn entry(menu: &NSMenu, text: &str) -> Retained<NSMenuItem> {
 }
 
 /// The entries that the user could choose, once the menu is open.
-fn enabled(menu: &NSMenu) -> Vec<String> {
+pub fn enabled(menu: &NSMenu) -> Vec<String> {
     match menu.delegate() {
         // SAFETY: the delegate of the backend has the method.
         Some(delegate) => unsafe { msg_send![&*delegate, menuNeedsUpdate: menu] },

@@ -22,7 +22,7 @@ use objc2::{ClassType, DefinedClass, MainThreadOnly, Message as _, define_class,
 use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSPoint, NSRect, NSRunLoop, NSSize};
 
 use crate::list::{Records, list_of};
-use crate::menu::{Scene, keys, own_menu, role, texts, titled, turn_to};
+use crate::menu::{Scene, enabled, keys, menu, own_menu, role, texts, titled, turn_to};
 use crate::support::{Key, click_event, handled, is_tracking, key_events, main_thread, platform};
 use crate::table::{changed, files, selected};
 
@@ -42,6 +42,7 @@ crate::tests![
     a_grid_and_what_is_in_it_have_menus_of_their_own,
     a_menu_that_waits_for_a_turn_gives_way_to_the_next_one,
     a_real_menu_opens_changes_and_goes_with_its_node,
+    neither_a_context_menu_nor_the_bar_acts_behind_a_panel,
 ];
 
 const NONE: NSEventModifierFlags = NSEventModifierFlags::empty();
@@ -968,4 +969,38 @@ fn a_real_menu_opens_changes_and_goes_with_its_node() {
     assert_eq!(done.get(), 2, "it closes by itself");
     assert!(ui.app.kind(menu).is_err());
     assert!(ui.is_focused(scene.input));
+}
+
+/// The bar is that of the screen, and stays, as behind a Dialog: its items do nothing.
+fn neither_a_context_menu_nor_the_bar_acts_behind_a_panel() {
+    stand_in();
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let button = scene.add(scene.column, WidgetKind::Button, &[titled("Go")]);
+    scene.give(button, "Inner");
+    let save = scene.item(scene.file, &[titled("Save"), keys("Ctrl+S")]);
+    ui.settle();
+    turn_to(&ui.native(scene.window));
+    let node = ui.node(WidgetKind::OpenDialog, &[]);
+    handled(ui.app.open(node, scene.window));
+    ui.settle();
+    scene.right_click(button);
+    ui.wait_for_the_mouse();
+    scene.expect_none();
+    let place = scene.place(scene.window, button);
+    ui.click(scene.window, place, CONTROL, 1);
+    ui.wait_for_the_mouse();
+    scene.expect_none();
+    turn_to(&ui.native(scene.window));
+    assert_eq!(enabled(&menu("File")), [] as [&str; 0]);
+    scene.press_in_vain(scene.window, COMMAND, Key("s", 1));
+
+    handled(ui.app.destroy(node));
+    ui.settle();
+    turn_to(&ui.native(scene.window));
+    assert_eq!(enabled(&menu("File")), ["Save"]);
+    scene.right_click(button);
+    assert_eq!(scene.opened(), ["Inner"]);
+    scene.press(scene.window, COMMAND, Key("s", 1));
+    assert_eq!(scene.chosen(1), [save]);
 }
