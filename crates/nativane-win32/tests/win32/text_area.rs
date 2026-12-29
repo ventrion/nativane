@@ -504,10 +504,12 @@ fn the_editing_roles_act_on_it() {
     ui.settle();
     click(cut).unwrap();
     assert_eq!(ui.events(1), [change(area, "")]);
-    click(paste).unwrap();
-    assert_eq!(ui.events(1), [change(area, "one\ntwo")]);
+    // Windows makes one step of a cut and a paste at the same place, so not after that.
     click(undo).unwrap();
-    assert_eq!(ui.events(1), [change(area, "")]);
+    assert_eq!(ui.events(1), [change(area, "one\ntwo")]);
+    select(ui.handle(area), 8, 8);
+    click(paste).unwrap();
+    assert_eq!(ui.events(1), [change(area, "one\ntwone\ntwoo")]);
 }
 
 /// A screen reader hears its name and its text, and a tool can write it.

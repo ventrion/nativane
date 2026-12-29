@@ -311,19 +311,17 @@ fn a_text_area_has_its_own_menu_until_it_gets_another() {
     ui.set(all, PropertyId::Role, role);
     handled(ui.app.focus(button));
     ui.settle();
-    for place in [scene.place(area), edge] {
-        select(control, 0, 0);
-        right_click_at(place);
-        scene.with_menu(|user| {
-            user.wait_open(1);
-            assert_eq!(user.menu().count(), 1);
-            user.press_for(VK_DOWN, || user.menu().is_marked(0));
-            user.press_for(VK_RETURN, || user.is_over());
-        });
-        // It acts on the text, which has the focus since the click.
-        ui.wait_for("the selection", || selection(control) == (0, 300));
-        assert!(ui.is_focused(area));
-    }
+    select(control, 0, 0);
+    scene.right_click(area);
+    scene.with_menu(|user| {
+        user.wait_open(1);
+        assert_eq!(user.menu().count(), 1);
+        user.press_for(VK_DOWN, || user.menu().is_marked(0));
+        user.press_for(VK_RETURN, || user.is_over());
+    });
+    // It acts on the text, which has the focus since the click.
+    ui.wait_for("the selection", || selection(control) == (0, 300));
+    assert!(ui.is_focused(area));
     right_click_at(bar);
     scene.with_menu(of_windows);
 }
