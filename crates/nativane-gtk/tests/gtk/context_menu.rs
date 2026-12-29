@@ -8,7 +8,7 @@ use nativane_core::{
 };
 
 use crate::list::list_in;
-use crate::support::{Ui, gtk_test, px, text, wait_until};
+use crate::support::{Ui, gtk_test, px, take_warnings, text, wait_until};
 use crate::table::Names;
 use crate::x11::{DOWN, ESCAPE, F10, RETURN, User};
 
@@ -20,6 +20,21 @@ struct Scene {
     column: NodeId,
     input: NodeId,
     button: NodeId,
+}
+
+/// Fails for the warnings so far, but for one that is GTK's own (4.18). A menu that is
+/// closed by the user is hidden before it is unparented, and on a busy machine GTK may
+/// only then handle that the pointer was on it, which it remembers. As the next menu
+/// opens and takes the grab, GTK asks for the position of the pointer on the surface of
+/// the old one, which has none: `gtk_window_grab_notify`, seen with gdb.
+#[track_caller]
+fn forgive_the_menu_before() {
+    let gtks = "gdk_surface_get_device_position: assertion 'GDK_IS_SURFACE (surface)' failed";
+    let others: Vec<String> = take_warnings()
+        .into_iter()
+        .filter(|warning| warning != gtks)
+        .collect();
+    assert_eq!(others, Vec::<String>::new(), "GTK warnings");
 }
 
 fn titled(title: &str) -> (PropertyId, Value) {
@@ -103,6 +118,7 @@ impl Scene {
     fn wait_for_menu(&self, node: NodeId) {
         wait_until("the menu to open", || self.open_at(node).is_some());
         self.ui.settle();
+        forgive_the_menu_before();
     }
 
     #[track_caller]
