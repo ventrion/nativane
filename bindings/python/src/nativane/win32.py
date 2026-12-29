@@ -18,7 +18,6 @@ from typing import Any
 from ._errors import Call
 from ._library import library
 from ._ui import UiBase
-from ._values import shown
 
 __all__ = ["control"]
 
@@ -60,7 +59,7 @@ def control(
         return 0
     for argument in (class_name, text):
         if not isinstance(argument, str):
-            ui._report(call.error(f"takes a text, not {shown(argument)}"))
+            ui._report(call.error(f"takes a text, not {ui._shown(argument)}"))
             return 0
     try:
         name, title = class_name.encode(), text.encode()

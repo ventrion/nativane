@@ -107,7 +107,7 @@ class Signal(Generic[T_co]):
         # On another thread the value may be changing.
         if self._ui._is_elsewhere or not self._cell.has_value:
             return f"<{name}>"
-        return f"<{name} {shown(self._cell.value)}>"
+        return f"<{name} {self._ui._shown(self._cell.value)}>"
 
     def __bool__(self) -> NoReturn:
         raise TypeError(
@@ -167,7 +167,7 @@ class Signal(Generic[T_co]):
         has to belong to the same application."""
         if not isinstance(other, Signal):
             if not self._ui._is_out_of_reach("Signal", "combine"):
-                message = f"takes a signal, not {shown(other)}"
+                message = f"takes a signal, not {self._ui._shown(other)}"
                 self._ui._report(Call("Signal", "combine").error(message))
             return Signal(self._ui, 0, Cell())
         return derive(self._ui, "Signal", "combine", function, self, other)
@@ -225,7 +225,7 @@ class State(Signal[T]):
         if not self._is_open("update"):
             return
         if not callable(function):
-            message = f"takes a function, not {shown(function)}"
+            message = f"takes a function, not {self._ui._shown(function)}"
             self._ui._report(Call("State", "update").error(message))
             return
         try:
@@ -337,7 +337,7 @@ def derive(
             ui._report(call.error(WRONG_THREAD))
         return none
     if not callable(function):
-        ui._report(call.error(f"takes a function, not {shown(function)}"))
+        ui._report(call.error(f"takes a function, not {ui._shown(function)}"))
         return none
     made = 0
     if ui._ended is None:

@@ -28,7 +28,7 @@ from ._errors import (
 from ._library import last_error, library
 from ._records import Records
 from ._signal import State
-from ._values import Refused, shown, utf8
+from ._values import Refused, kind_of, shown, utf8
 
 T = TypeVar("T")
 Ts = TypeVarTuple("Ts")
@@ -131,7 +131,7 @@ class UiBase:
         source = 0
         if not self._is_out_of_reach("Ui", "records"):
             if not callable(key):
-                message = f"takes a function, not {shown(key)}"
+                message = f"takes a function, not {self._shown(key)}"
                 self._report(Call("Ui", "records").error(message))
             else:
                 source = library.nva_source_new(self._app)
@@ -169,7 +169,7 @@ class UiBase:
         """
         call = Call("Ui", "post")
         if not callable(function):
-            self._report(call.error(f"takes a function, not {shown(function)}"))
+            self._report(call.error(f"takes a function, not {self._shown(function)}"))
             return self._ended is None
         if self._ended is not None:
             return False
@@ -227,7 +227,7 @@ class UiBase:
         if self._cannot_use_clipboard(call):
             return
         if not callable(function):
-            self._report(call.error(f"takes a function, not {shown(function)}"))
+            self._report(call.error(f"takes a function, not {self._shown(function)}"))
             return
         entry = _Paste(self, call, function)
         status = library.nva_app_paste_text(self._app, run_text, hold(entry), release)
@@ -321,6 +321,13 @@ class UiBase:
         finally:
             # Its traceback has this frame, which would keep both.
             del outcome
+
+    def _shown(self, value: object) -> str:
+        """A value that was refused, for the message. While the interface is built
+        it is the application's own, and helps. Later it may come from the user or
+        the clipboard, straight to a method that was given as a handler or through a
+        state, which cannot be told apart from what the application passes."""
+        return shown(value) if self._collected is not None else kind_of(value)
 
     def _report(self, error: Error, *, is_computed: bool = False) -> None:
         """The one place where the errors of all calls arrive. `is_computed` says

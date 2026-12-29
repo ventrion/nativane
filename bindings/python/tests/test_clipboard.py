@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import threading
 import unittest
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import support
 
-from nativane import Error, Ui
+from nativane import Error, State, Ui
 
 
 class Clipboard(unittest.TestCase):
@@ -79,7 +79,7 @@ class Clipboard(unittest.TestCase):
                 "Ui.copy_text: takes a str, not int",
                 "Ui.copy_text: takes a str, not bytes",
                 "Ui.copy_text: takes a str without halves of surrogate pairs",
-                "Ui.paste_text: takes a function, not 'text'",
+                "Ui.paste_text: takes a function, not a str",
                 "Ui.copy_text: the application belongs to another thread: hand a "
                 "function that does this to `ui.post`",
                 "Ui.paste_text: the function has raised ValueError: bad text",
@@ -95,6 +95,60 @@ class Clipboard(unittest.TestCase):
             self.assertIsNone(error.__context__)
         self.assertEqual(never, [])
 
+    def test_no_error_shows_what_was_pasted(self) -> None:
+        errors: list[Error] = []
+        secret = "hunter2"
+        pasted_into: list[int] = []
+
+        def interface(ui: Ui) -> Iterator[None]:
+            window = ui.window()
+            column = ui.column()
+            label = ui.label()
+            button = ui.button()
+            count: State[object] = ui.state(0)
+            column.gap(count)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+            records = ui.records(["a"], key=lambda record: record)
+            listed = ui.list()
+            listed.records(records, lambda _: ui.label())
+            window.child(column.child(label).child(button).child(listed))
+            yield
+            # Whatever a text can be handed to, as if it were the handler of another
+            # one: none of these takes it.
+            handlers: list[Callable[[str], object]] = [
+                column.gap,
+                button.enabled,
+                column.align,
+                count.set,
+                count.update,
+                count.map,
+                button.on_click,
+                column.child,
+                column.children,
+                records.set,
+                listed.scroll_into_view,
+                ui.post,
+                ui.paste_text,
+                lambda text: button.enabled(text),
+                lambda text: records.sort(key=text),
+                lambda text: records.sort(key=len, reverse=text),
+                lambda text: records.insert(text, "b"),
+                lambda text: listed.records(text, str),
+            ]
+            pasted_into.append(len(handlers))
+            ui.copy_text(secret)
+            for handler in handlers:
+                ui.paste_text(handler)
+            # `scroll_into_view` takes no argument, so that one is an exception.
+            yield from support.until(lambda: len(errors) >= len(handlers))
+            yield
+
+        support.run(interface, errors.append)
+        self.assertEqual([len(errors)], pasted_into)
+        for error in errors:
+            self.assertNotIn(secret, str(error) + repr(error))
+        said = [error.message for error in errors]
+        self.assertIn('property "gap" takes a number, not a str', said)
+        self.assertIn("takes a function, not a str", said)
 
 if __name__ == "__main__":
     unittest.main()

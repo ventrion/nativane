@@ -47,7 +47,7 @@ from ._errors import (
 from ._library import last_error, library
 from ._node import Child, Node
 from ._signal import Cell, Signal, derive, takes
-from ._values import STRINGS, Refused, Texts, shown, text_list, utf8
+from ._values import STRINGS, Refused, Texts, text_list, utf8
 
 if TYPE_CHECKING:
     from _typeshed import SupportsRichComparison
@@ -312,7 +312,7 @@ class Records(Generic[T]):
         try:
             # A bool is an int in Python, but True is no position.
             if not isinstance(index, int) or isinstance(index, bool) or index < 0:
-                raise _Wrong(f"takes a position counted from 0, not {shown(index)}")
+                raise _Wrong(f"takes a position counted from 0, not {self._ui._shown(index)}")
             key = self._key_of(record)
             if self._items.place(key) is not None:
                 raise _Wrong(_equal(key))
@@ -345,7 +345,7 @@ class Records(Generic[T]):
             return False
         items = self._items
         if not callable(function):
-            message = f"takes a function, not {shown(function)}"
+            message = f"takes a function, not {self._ui._shown(function)}"
             self._ui._report(Call("Records", "update").error(message))
             return False
         place = self._find("update", key)
@@ -414,9 +414,9 @@ class Records(Generic[T]):
         items = self._items
         try:
             if not callable(key):
-                raise _Wrong(f"takes a function, not {shown(key)}")
+                raise _Wrong(f"takes a function, not {self._ui._shown(key)}")
             if not isinstance(reverse, bool):
-                raise _Wrong(f"takes a bool for `reverse`, not {shown(reverse)}")
+                raise _Wrong(f"takes a bool for `reverse`, not {self._ui._shown(reverse)}")
 
             def sort() -> list[int]:
                 by = list(map(key, items.records))
@@ -467,7 +467,7 @@ class Records(Generic[T]):
         except TypeError:
             iterator = None
         if iterator is None:
-            example = f"in a list for example, not {shown(records)}"
+            example = f"in a list for example, not {self._ui._shown(records)}"
             raise _Wrong(f"takes several records, {example}")
         new = list(iterator)
         self._check_number(len(new))
@@ -493,7 +493,7 @@ class Records(Generic[T]):
         try:
             return self._items.place(utf8(key))
         except Refused as refused:
-            message = f"takes a key, {refused}, not {shown(key)}"
+            message = f"takes a key, {refused}, not {self._ui._shown(key)}"
             self._ui._report(Call("Records", method).error(message))
             return None
 
@@ -522,7 +522,7 @@ class Records(Generic[T]):
         try:
             keys = list(map(str.encode, made))
         except (TypeError, UnicodeEncodeError):
-            keys = [_key(key) for key in made]
+            keys = [_key(self._ui, key) for key in made]
         places = dict(zip(keys, range(len(keys)), strict=True))
         if b"" in places:
             raise _Wrong("the key of a record cannot be empty")
@@ -564,11 +564,11 @@ class Records(Generic[T]):
                 self._ui._refused(Call("Records", method))
 
 
-def _key(key: object) -> bytes:
+def _key(ui: UiBase, key: object) -> bytes:
     try:
         return utf8(key)
     except Refused as refused:
-        message = f"the key of a record has to be {refused}, not {shown(key)}"
+        message = f"the key of a record has to be {refused}, not {ui._shown(key)}"
         raise _Wrong(message) from None
 
 
@@ -663,7 +663,7 @@ class _Cells(_Shown):
         try:
             _, _, count = STRINGS.arguments(row)
         except Refused as refused:
-            message = f"the function has to return {refused}, not {shown(row)}"
+            message = f"the function has to return {refused}, not {self._ui._shown(row)}"
             raise _Wrong(f"{message}, as for the record {key}") from None
         if count != columns:
             raise _Wrong(
@@ -716,7 +716,7 @@ class _Built(_Shown):
                 return
             node: Any = self._given.run(Signal(ui, made, reading.cell))
             if not isinstance(node, Child):
-                raise _Wrong(f"the function has to return a node, not {shown(node)}")
+                raise _Wrong(f"the function has to return a node, not {self._ui._shown(node)}")
             if node._ui is not ui:
                 raise _Wrong(OTHER_APPLICATION)
             # One without a number could not be made, which was reported.
@@ -764,7 +764,7 @@ class _Shows(Node):
         try:
             text = utf8(key)
         except Refused as refused:
-            message = f"takes a key, {refused}, not {shown(key)}"
+            message = f"takes a key, {refused}, not {self._ui._shown(key)}"
             self._ui._report(self._call("scroll_to").error(message))
             return self
         self._change("scroll_to", library.nva_node_scroll_to, text, len(text))
@@ -774,10 +774,10 @@ class _Shows(Node):
         """Whether these can be shown with this function. Reports the error if not,
         unless the records could not be made, which was reported."""
         if not isinstance(records, Records):
-            message = f"takes records, which `Ui.records` makes, not {shown(records)}"
+            message = f"takes records, which `Ui.records` makes, not {self._ui._shown(records)}"
             self._ui._report(call.error(message))
         elif not callable(row):
-            self._ui._report(call.error(f"takes a function, not {shown(row)}"))
+            self._ui._report(call.error(f"takes a function, not {self._ui._shown(row)}"))
         elif records._ui is not self._ui:
             self._ui._report(call.error(OTHER_APPLICATION))
         else:
