@@ -6,12 +6,13 @@ use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
     LoadKeyboardLayoutW, UnloadKeyboardLayout, VIRTUAL_KEY, VK_CONTROL, VK_DOWN, VK_E, VK_MENU,
     VK_OEM_MINUS, VK_OEM_PLUS, VK_S, VK_SHIFT, VK_W, VK_Y,
 };
-use nativane_win32::windows::Win32::UI::WindowsAndMessaging::{self as wm, NONCLIENTMETRICSW};
+use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 use nativane_win32::windows::core::{PCWSTR, w};
 
 use crate::common::looks::{contrast, luminance};
 use crate::common::menu::*;
 use crate::common::resize::until;
+use crate::settings::Metrics;
 use crate::support::{Ui, client, content, outer};
 use crate::user::{move_pointer, press};
 
@@ -198,53 +199,12 @@ fn a_dark_bar_has_its_lines_at_another_scale() {
     the_bar_at_another_scale(|| Scene::with(Ui::dark()));
 }
 
-/// A larger font of the menus while this lives, as a user may choose it. Nothing is
-/// written into the profile, so Windows announces nothing.
-struct LargerMenus(NONCLIENTMETRICSW);
-
-impl LargerMenus {
-    fn new() -> LargerMenus {
-        let mut before = NONCLIENTMETRICSW {
-            cbSize: size_of::<NONCLIENTMETRICSW>() as u32,
-            ..Default::default()
-        };
-        // SAFETY: it says how large it is, and is there for the call to write into.
-        let read = unsafe {
-            wm::SystemParametersInfoW(
-                wm::SPI_GETNONCLIENTMETRICS,
-                before.cbSize,
-                Some((&raw mut before).cast()),
-                wm::SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
-            )
-        };
-        read.unwrap();
-        let mut larger = before;
-        larger.lfMenuFont.lfHeight *= 2;
-        larger.iMenuHeight *= 2;
-        // Made before the choice, so that it is taken back whatever follows.
-        let chosen = LargerMenus(before);
-        choose_metrics(&larger);
-        chosen
-    }
-}
-
-impl Drop for LargerMenus {
-    fn drop(&mut self) {
-        choose_metrics(&self.0);
-    }
-}
-
-fn choose_metrics(metrics: &NONCLIENTMETRICSW) {
-    // SAFETY: it says how large it is, and is there until the call returns.
-    let written = unsafe {
-        wm::SystemParametersInfoW(
-            wm::SPI_SETNONCLIENTMETRICS,
-            metrics.cbSize,
-            Some((&raw const *metrics).cast_mut().cast()),
-            wm::SPIF_SENDCHANGE,
-        )
-    };
-    written.unwrap();
+/// A larger font of the menus while this lives.
+fn larger_menus() -> Metrics {
+    Metrics::choose(|metrics| {
+        metrics.lfMenuFont.lfHeight *= 2;
+        metrics.iMenuHeight *= 2;
+    })
 }
 
 /// Windows makes the window as much higher as one line grows, but not for more lines,
@@ -272,7 +232,7 @@ fn a_larger_font_of_the_menus_takes_nothing_from_the_content() {
         let kept = ((300, 200), (300.0, 200.0));
         let what = format!("dark: {is_dark}, {more} more Menus");
         assert_eq!(inside(), kept, "{what}");
-        let menus = LargerMenus::new();
+        let menus = larger_menus();
         ui.announce_settings();
         assert!(height() > before, "{what}: the bar is as it was");
         assert_eq!(inside(), kept, "{what}");
@@ -286,7 +246,7 @@ fn a_larger_font_of_the_menus_takes_nothing_from_the_content() {
             continue;
         }
         show_as(ui, handle, wm::SW_MAXIMIZE);
-        let menus = LargerMenus::new();
+        let menus = larger_menus();
         ui.announce_settings();
         show_as(ui, handle, wm::SW_RESTORE);
         assert_eq!(inside(), kept, "{what}, maximized");
@@ -299,7 +259,7 @@ fn a_larger_font_of_the_menus_takes_nothing_from_the_content() {
         // A program may change the font and announce nothing. Then the backend hears of
         // it as the window is restored, which has not the size that it had.
         show_as(ui, handle, wm::SW_MAXIMIZE);
-        let menus = LargerMenus::new();
+        let menus = larger_menus();
         show_as(ui, handle, wm::SW_RESTORE);
         assert_eq!(inside(), kept, "{what}, unannounced");
         drop(menus);

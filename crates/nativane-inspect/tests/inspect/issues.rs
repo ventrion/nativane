@@ -286,6 +286,13 @@ fn missing_accessible_name() {
             "Name",
             false,
         ),
+        (WidgetKind::TextArea, PropertyId::Value, "Ada", true),
+        (
+            WidgetKind::TextArea,
+            PropertyId::AccessibleLabel,
+            "Notes",
+            false,
+        ),
         (WidgetKind::Label, PropertyId::Text, "", false),
         (WidgetKind::Column, PropertyId::AccessibleLabel, "", false),
     ] {

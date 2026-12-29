@@ -34,6 +34,7 @@ use crate::radio::RadioGroup;
 use crate::select::{self, Select};
 use crate::slider::Slider;
 use crate::table::{self, Column, Table};
+use crate::text_area::TextArea;
 use crate::toggle::Toggle;
 
 /// The name in [`BackendInfo`].
@@ -317,6 +318,7 @@ fn add_style(display: &gdk::Display) {
             // The row of a Select that stands for no option takes no room, and
             // the theme would have a ProgressBar be 150 wide at least.
             let rows = list::CSS_NAME;
+            let area = crate::text_area::CSS_NAME;
             let no_row = format!("popover listview > row.{}", select::NO_ROW);
             provider.load_from_string(&format!(
                 ".nativane {{ margin: 0; }}\n\
@@ -324,6 +326,9 @@ fn add_style(display: &gdk::Display) {
                  .nativane progressbar.horizontal > trough,\n\
                  .nativane progressbar.horizontal > trough > progress {{ min-width: 0; }}\n\
                  {rows}:focus-visible {{\n\
+                 outline: 2px solid alpha(@theme_selected_bg_color, 0.7);\n\
+                 outline-offset: -2px; }}\n\
+                 {area}:focus-within > scrolledwindow {{\n\
                  outline: 2px solid alpha(@theme_selected_bg_color, 0.7);\n\
                  outline-offset: -2px; }}"
             ));
@@ -734,6 +739,25 @@ impl Shared {
             self.flush();
             self.push(node, signal);
         }
+    }
+
+    /// The text of a TextArea has changed. GTK types over a selection, and undoes that, by
+    /// taking a text out and then putting another in, and says after each that the text
+    /// has changed. So this waits until GTK has done with the key, or until something
+    /// else is pushed.
+    pub fn signal_step(&self, node: NodeId) {
+        if self.writing.get() == Some(node) {
+            return;
+        }
+        self.held.borrow_mut().push((node, Signal::Change));
+        let id = self.id;
+        // Before the next event of the user.
+        glib::idle_add_local_full(glib::Priority::HIGH, move || {
+            if let Some(shared) = find(id) {
+                shared.flush();
+            }
+            glib::ControlFlow::Break
+        });
     }
 
     pub fn is_turn_asked(&self) -> bool {
@@ -1228,7 +1252,7 @@ impl Shared {
         }
         match kind {
             WidgetKind::Menu | WidgetKind::MenuItem => self.create_entry(node, kind),
-            WidgetKind::TextInput | WidgetKind::NativeHost => {
+            WidgetKind::TextInput | WidgetKind::TextArea | WidgetKind::NativeHost => {
                 self.listen_before_menus(node, kind, &widget);
             }
             _ => {}
@@ -1353,6 +1377,7 @@ impl Shared {
     /// what an input method commits because the control is hidden or disabled,
     /// is input of the user.
     fn write(&self, node: NodeId, widget: &gtk4::Widget, property: PropertyId, value: &Value) {
+        controls::end_composition(widget, property, value);
         let caret = controls::caret_after(widget, property, value);
         let writing = self.writing.get();
         if matches!(property, PropertyId::Value | PropertyId::Checked) {
@@ -1640,7 +1665,7 @@ impl Shared {
             // Scrolls its content.
             None if matches!(
                 kind,
-                WidgetKind::TextInput | WidgetKind::Table | WidgetKind::List
+                WidgetKind::TextInput | WidgetKind::TextArea | WidgetKind::Table | WidgetKind::List
             ) =>
             {
                 Size {
@@ -1821,6 +1846,7 @@ impl Shared {
         let button = widget.downcast_ref::<gtk4::Button>();
         let check = widget.downcast_ref::<gtk4::CheckButton>();
         let entry = widget.downcast_ref::<gtk4::Entry>();
+        let area = widget.downcast_ref::<TextArea>();
         let switch = widget.downcast_ref::<Toggle>().map(Toggle::switch);
         let select = widget.downcast_ref::<Select>();
         let group = widget.downcast_ref::<RadioGroup>();
@@ -1869,7 +1895,7 @@ impl Shared {
                     .into_iter()
                     .for_each(|switch| switch.set_active(!switch.is_active()));
             }
-            Action::SetValue(value) if entry.is_some() => {
+            Action::SetValue(value) if entry.is_some() || area.is_some() => {
                 let allowed = PropertyId::Value.check(value);
                 allowed.map_err(|error| ActionError::Failed(error.to_string()))?;
                 // Replacing fires the signal for the removal as well; report
@@ -1944,12 +1970,14 @@ impl Shared {
                 if button.is_some()
                     || check.is_some()
                     || entry.is_some()
+                    || area.is_some()
                     || switch.is_some()
                     || select.is_some()
                     || slider.is_some() =>
             {
                 let inner = switch.map(|switch| switch.upcast_ref());
                 let inner = inner.or(select.map(|select| select.drop_down().upcast_ref()));
+                let inner = inner.or(area.map(|area| area.view().upcast_ref()));
                 let control: &gtk4::Widget = inner.unwrap_or(&widget);
                 if !control.grab_focus() {
                     return Err(ActionError::Failed("GTK did not give it the focus".into()));

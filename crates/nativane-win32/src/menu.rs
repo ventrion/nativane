@@ -508,7 +508,9 @@ impl Shared {
 
     fn can_edit(&self, window: NodeId, role: MenuRole) -> bool {
         match self.edited(window) {
-            Some((WidgetKind::TextInput, input)) => sys::can_edit(input, role) == Some(true),
+            Some((WidgetKind::TextInput | WidgetKind::TextArea, input)) => {
+                sys::can_edit(input, role) == Some(true)
+            }
             // Nobody can say what a widget of the application makes of it.
             Some((WidgetKind::NativeHost, widget)) => sys::can_edit(widget, role) != Some(false),
             Some((WidgetKind::Table, table)) => {
@@ -570,7 +572,10 @@ impl Shared {
             Some((self.node_of(handle)?, self.kind_of(handle)?))
         });
         let (node, kind) = holder.unzip();
-        let is_text = matches!(kind, Some(WidgetKind::TextInput | WidgetKind::NativeHost));
+        let is_text = matches!(
+            kind,
+            Some(WidgetKind::TextInput | WidgetKind::TextArea | WidgetKind::NativeHost)
+        );
         let is_composing = node.is_some_and(|node| self.composition(node) != Composition::None);
         if is_text && press.is_typing() || is_composing {
             return false;

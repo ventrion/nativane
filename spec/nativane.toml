@@ -280,7 +280,7 @@ name = "wrap"
 type = "bool"
 default = true
 affects_size = true
-doc = "Whether the text breaks into several lines when it does not fit."
+doc = "Whether the text breaks into several lines when it does not fit. A TextArea without it scrolls sideways."
 
 [[property]]
 name = "primary"
@@ -292,7 +292,7 @@ doc = "Whether Enter presses this button in its window, unless the control with 
 name = "value"
 type = "string"
 default = ""
-doc = "What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF)."
+doc = "What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF)."
 
 [[property]]
 name = "placeholder"
@@ -563,6 +563,17 @@ properties = ["value", "placeholder"]
 events = [
   { name = "change", property = "value" },
   { name = "submit" },
+]
+
+[[kind]]
+name = "TextArea"
+doc = "A text field with several lines, which scrolls by itself."
+children = "none"
+focusable = true
+groups = ["common", "control", "item"]
+properties = ["value", "wrap"]
+events = [
+  { name = "change", property = "value" },
 ]
 
 [[kind]]

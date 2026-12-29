@@ -3,7 +3,7 @@
 //!
 //! Windows asks for one with `WM_CONTEXTMENU`: it tells the control, and each one that
 //! has none hands it on to the window around it. So the widget in a NativeHost and the
-//! text of a TextInput come first, and the window of the application last, which finds
+//! text of a TextInput or a TextArea come first, and the window of the application last, which finds
 //! out what is there: a Label, a Column and what is disabled hear nothing of the mouse.
 //!
 //! While a menu is open, Windows runs a loop of its own, and the call that has opened it
@@ -63,16 +63,19 @@ impl Shared {
         }
     }
 
-    /// The user asks a window or a TextInput for a menu: at a place on the screen, or
+    /// The user asks a window, a TextInput or a TextArea for a menu: at a place on the screen, or
     /// with the keyboard. Returns whether that is done with. Otherwise the text opens
     /// the menu that Windows has for it.
     pub fn menu_asked(&self, node: NodeId, handle: HWND, place: Option<(i32, i32)>) -> bool {
-        let is_text = self.kind_of(handle) == Some(WidgetKind::TextInput);
+        let is_text = has_text_menu(self.kind_of(handle));
         if !is_text && self.with_window(node, |_| ()).is_none() || self.busy.get() > 0 {
             return false;
         }
         // One that still waits for a turn is not to open over what is asked for now.
         self.asked_menu.set(None);
+        if is_text && place.is_some_and(|place| sys::is_on_bar(handle, place)) {
+            return false;
+        }
         let asked = match place {
             _ if is_text => Some(node),
             Some(place) => {
@@ -90,7 +93,7 @@ impl Shared {
         let control = self.handle(asked);
         let is_on = control.is_some_and(sys::is_enabled);
         let kind = self.nodes.borrow().get(&asked).map(|entry| entry.kind);
-        if kind == Some(WidgetKind::TextInput) && is_on && owner != asked {
+        if has_text_menu(kind) && is_on && owner != asked {
             // It has a menu of its own. At its edge neither opens.
             return !is_text;
         }
@@ -194,4 +197,9 @@ impl Shared {
             self.open_menu.set(None);
         }
     }
+}
+
+/// Whether Windows has a menu for the text of a control.
+fn has_text_menu(kind: Option<WidgetKind>) -> bool {
+    matches!(kind, Some(WidgetKind::TextInput | WidgetKind::TextArea))
 }

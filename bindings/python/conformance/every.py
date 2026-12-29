@@ -248,6 +248,27 @@ def every(ui: Ui) -> None:
         .on_submit(lambda: log.event("text_input", "submit"))
     )
     everything.child(
+        ui.text_area()
+        .id("text_area")
+        .accessible_label("accessible_label of TextArea é🙂")
+        .accessible_description("accessible_description of TextArea é🙂")
+        .width(105)
+        .height(106)
+        .min_width(107)
+        .min_height(108)
+        .max_width(109)
+        .max_height(110)
+        .grow(13)
+        .shrink(14)
+        .align_self(AlignSelf.START)
+        .column_span(23)
+        .value("value of TextArea é🙂")
+        .wrap(False)
+        .on_change(
+            lambda value: log.event_with("text_area", "change", value)
+        )
+    )
+    everything.child(
         ui.checkbox()
         .id("checkbox")
         .accessible_label("accessible_label of Checkbox é🙂")
@@ -577,6 +598,16 @@ def every(ui: Ui) -> None:
     everything.child(
         ui.text_input()
         .id("text_input_enabled")
+        .enabled(False)
+    )
+    everything.child(
+        ui.text_area()
+        .id("text_area_visible")
+        .visible(False)
+    )
+    everything.child(
+        ui.text_area()
+        .id("text_area_enabled")
         .enabled(False)
     )
     everything.child(

@@ -65,6 +65,10 @@ name = "measure-list"
 path = "../../scripts/measure/list.rs"
 
 [[example]]
+name = "measure-text"
+path = "../../scripts/measure/text.rs"
+
+[[example]]
 name = "measure-table"
 path = "../../scripts/measure/table.rs"
 required-features = ["gtk"]

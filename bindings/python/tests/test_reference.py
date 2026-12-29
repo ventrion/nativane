@@ -40,6 +40,7 @@ from nativane import (
     State,
     Table,
     TextAlign,
+    TextArea,
     TextInput,
     Toggle,
     Ui,
@@ -188,6 +189,22 @@ def text_input(ui: Ui) -> TextInput:
     )
     # end: TextInput
     return text_input
+
+
+def text_area(ui: Ui) -> TextArea:
+    # snippet: TextArea
+    notes = ui.state("Milk\nBread")
+    text_area = (
+        ui.text_area()
+        .id("notes")
+        .accessible_label("Notes")
+        # Four lines high without this.
+        .grow(1)
+        .value(notes)
+        .on_change(notes.set)
+    )
+    # end: TextArea
+    return text_area
 
 
 def checkbox(ui: Ui) -> Checkbox:
@@ -557,6 +574,7 @@ class Reference(unittest.TestCase):
             label,
             button,
             text_input,
+            text_area,
             checkbox,
             toggle,
             slider,

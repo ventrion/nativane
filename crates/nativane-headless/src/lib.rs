@@ -27,6 +27,7 @@
 //! | Label | its text; an empty text is one empty line, 0 x 16 |
 //! | Button | its text on one line, plus 8 left and right and 4 above and below: width + 16, height 24 |
 //! | TextInput | 160 x 24, whatever its content and placeholder |
+//! | TextArea | 160 x 72, four lines and what a TextInput has above and below its one, whatever its content |
 //! | Checkbox | a 16 x 16 box; with a text, 8 of space and the text on one line: width + 24, height 16 |
 //! | RadioGroup | each option like a Checkbox, one below the other with 4 between them: as wide as the widest and as high as all; none, 0 x 0 |
 //! | Select | its longest option on one line, 8 of padding at each side and 16 for the arrow, 4 above and below |
@@ -135,7 +136,7 @@ struct Platform {
     /// What is in the NativeHosts, also in those that have no control yet.
     contents: RefCell<HashMap<NodeId, StandIn>>,
     focus: Cell<Option<NodeId>>,
-    /// The TextInput whose text is selected.
+    /// The TextInput or TextArea whose text is selected.
     selected: Cell<Option<NodeId>>,
     clipboard: RefCell<String>,
     /// The Dialogs in the order in which they were opened.
@@ -1058,9 +1059,30 @@ impl Headless {
             (Some(node), Some(WidgetKind::TextInput)) => InputEvent::Submit { node },
             (Some(node), Some(WidgetKind::Table)) => InputEvent::Enter { node },
             (Some(_), Some(WidgetKind::NativeHost)) => return,
+            (Some(node), Some(WidgetKind::TextArea)) => {
+                self.break_line(node);
+                return;
+            }
             _ => InputEvent::Enter { node: root },
         };
         self.0.sink.push(event);
+    }
+
+    /// Enter in a TextArea, whose caret is at the end. What is selected goes.
+    fn break_line(&self, area: NodeId) {
+        let text = if self.0.selected.get() == Some(area) {
+            String::new()
+        } else {
+            let controls = self.0.controls.borrow();
+            match controls
+                .get(&area)
+                .and_then(|control| control.properties.get(&PropertyId::Value))
+            {
+                Some(Value::String(text)) => text.clone(),
+                _ => String::new(),
+            }
+        };
+        self.write(area, PropertyId::Value, Value::String(text + "\n"));
     }
 
     /// The user presses Escape in a window, which asks to close a Dialog or Message.
@@ -1119,7 +1141,9 @@ impl Headless {
         let has_text = |node: &NodeId| {
             let controls = self.0.controls.borrow();
             let control = controls.get(node);
-            control.is_some_and(|control| control.kind == WidgetKind::TextInput)
+            control.is_some_and(|control| {
+                matches!(control.kind, WidgetKind::TextInput | WidgetKind::TextArea)
+            })
         };
         let input = self.0.focus.get().filter(has_text);
         let text = match input.and_then(|input| of(input, PropertyId::Value)) {
@@ -1386,10 +1410,12 @@ fn content_size(controls: &HashMap<NodeId, Control>, control: &Control) -> Size 
             Size { width, height }
         }
         // A Table scrolls in both directions.
-        WidgetKind::TextInput | WidgetKind::Table | WidgetKind::List => Size {
-            width: frame.width,
-            height: frame.height,
-        },
+        WidgetKind::TextInput | WidgetKind::TextArea | WidgetKind::Table | WidgetKind::List => {
+            Size {
+                width: frame.width,
+                height: frame.height,
+            }
+        }
         WidgetKind::Label
         | WidgetKind::Button
         | WidgetKind::Checkbox
@@ -1521,7 +1547,7 @@ impl Backend for HeadlessBackend {
             (Action::Click | Action::Toggle, WidgetKind::Checkbox | WidgetKind::Toggle) => {
                 headless.write(node, PropertyId::Checked, Value::Bool(!checked));
             }
-            (Action::SetValue(value), WidgetKind::TextInput) => {
+            (Action::SetValue(value), WidgetKind::TextInput | WidgetKind::TextArea) => {
                 let checked = PropertyId::Value.check(value);
                 checked.map_err(|error| ActionError::Failed(error.to_string()))?;
                 headless.write(node, PropertyId::Value, value.clone());
@@ -1544,6 +1570,7 @@ impl Backend for HeadlessBackend {
                 Action::Focus,
                 WidgetKind::Button
                 | WidgetKind::TextInput
+                | WidgetKind::TextArea
                 | WidgetKind::Checkbox
                 | WidgetKind::Toggle
                 | WidgetKind::Slider

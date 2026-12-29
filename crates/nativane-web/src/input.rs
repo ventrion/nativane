@@ -10,9 +10,10 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
     Element, Event, EventTarget, FocusEvent, HtmlButtonElement, HtmlElement, HtmlInputElement,
-    HtmlSelectElement, HtmlSlotElement, KeyboardEvent, ShadowRoot, UiEvent,
+    HtmlSelectElement, HtmlSlotElement, HtmlTextAreaElement, KeyboardEvent, ShadowRoot, UiEvent,
 };
 
+use crate::text::{self, TextField};
 use crate::{radio, schedule};
 
 /// Where the listeners of one application report to.
@@ -35,7 +36,7 @@ enum Held {
     /// Enter in a window, with no control that takes the key, or in a Table.
     Enter(NodeId),
     Close(NodeId),
-    Text(NodeId, HtmlInputElement),
+    Text(NodeId, TextField),
     Checked(NodeId, HtmlInputElement),
     /// With the text: new options may have come before it is read.
     Chosen(NodeId, String),
@@ -431,6 +432,23 @@ impl Input {
         [drag, keys].into_iter().flatten().collect()
     }
 
+    fn edits(self: &Rc<Self>, node: NodeId, field: TextField) -> Option<Listener> {
+        let input = Rc::clone(self);
+        let control = field.element().clone();
+        Listener::new(&control, "input", move |_| {
+            input.report(Held::Text(node, field.clone()));
+        })
+    }
+
+    /// Its keys are the browser's, but for those at the ends of the text.
+    pub fn text_area(self: &Rc<Self>, node: NodeId, area: &HtmlTextAreaElement) -> Vec<Listener> {
+        let edit = self.edits(node, TextField::Area(area.clone()));
+        [edit, text::keep_wheel(area), text::keep_paging(area)]
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+
     /// `composing` is set while an input method composes in the control.
     pub fn text(
         self: &Rc<Self>,
@@ -438,10 +456,7 @@ impl Input {
         control: &HtmlInputElement,
         composing: &Rc<Cell<bool>>,
     ) -> Vec<Listener> {
-        let (input, text) = (Rc::clone(self), control.clone());
-        let edit = Listener::new(control, "input", move |_| {
-            input.report(Held::Text(node, text.clone()));
-        });
+        let edit = self.edits(node, TextField::Line(control.clone()));
         let (input, flag) = (Rc::clone(self), Rc::clone(composing));
         let enter = Listener::new(control, "keydown", move |event| {
             let Some(key) = event.dyn_ref::<KeyboardEvent>() else {
@@ -476,17 +491,19 @@ impl Input {
 }
 
 /// Whether what a key has gone to does something with Enter itself: a button
-/// of the application presses itself, and the content of a NativeHost, which
+/// of the application presses itself, a TextArea starts a new line, and the content of a NativeHost, which
 /// comes up through a slot, keeps the key.
 fn keeps_enter(event: &Event) -> bool {
     let path = event.composed_path();
-    let is_button = path.get(0).dyn_ref::<HtmlButtonElement>().is_some();
+    let focused = path.get(0);
+    let is_own =
+        focused.has_type::<HtmlButtonElement>() || focused.has_type::<HtmlTextAreaElement>();
     // A slot of the page around the application is further up.
     let is_in_slot = path
         .iter()
         .take_while(|above| !is_root(above))
         .any(|above| above.dyn_ref::<HtmlSlotElement>().is_some());
-    is_button || is_in_slot
+    is_own || is_in_slot
 }
 
 /// Which click of a series this is, from 1, as the browser counts them; 0 for

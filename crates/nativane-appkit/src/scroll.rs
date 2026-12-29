@@ -14,7 +14,7 @@ use crate::backend::{Holder, Node, Shared, retain};
 use crate::controls::{Control, Native, area};
 use crate::list::is_row;
 use crate::scale::Scale;
-use crate::sys::{self, ScrollingView, TextField, Way};
+use crate::sys::{self, AreaView, ScrollingView, TextField, Way};
 use crate::text;
 
 type Nodes = HashMap<NodeId, Node>;
@@ -107,6 +107,11 @@ impl Shared {
                 view.follow_style();
             }
         }
+        for native in self.natives() {
+            if let Native::TextArea(frame) = native {
+                frame.follow_style();
+            }
+        }
         self.busy(|| {
             self.follow_bars_of_tables();
             self.settle_views();
@@ -176,6 +181,11 @@ impl Shared {
         let owner = self.focus_in(&window).unwrap_or(node);
         let field = std::iter::successors(Some(focus.clone()), |view| sys::around(view))
             .find_map(|view| view.downcast::<NSTextField>().ok());
+        if let Some(area) = focus.downcast_ref::<AreaView>()
+            && sys::marked(area).is_some()
+        {
+            sys::accept_marked(area);
+        }
         let selected = field.as_ref().and_then(|field| {
             if text::is_composing(field) {
                 // As a click elsewhere does.
@@ -184,7 +194,7 @@ impl Shared {
             }
             let is_first = field
                 .downcast_ref::<TextField>()
-                .is_some_and(TextField::is_caret_first);
+                .is_some_and(|field| field.caret().is_first());
             Some((field.currentEditor()?.selectedRange(), is_first))
         });
         self.kept.replace(Some(Kept {
@@ -242,7 +252,7 @@ impl Shared {
         {
             editor.setSelectedRange(range);
             if let Some(field) = view.downcast_ref::<TextField>() {
-                field.set_caret_first(is_first);
+                field.caret().set_first(is_first);
             }
         }
         // AppKit shows the caret where it is.

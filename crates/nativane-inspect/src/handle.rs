@@ -630,7 +630,7 @@ fn act(app: &Application, params: ActionParams) -> Result<(NodeId, Action), Erro
     // The backend would only say that it has failed.
     if let Action::SetValue(value) = &action {
         let wanted = match kind {
-            WidgetKind::TextInput => Some("a string"),
+            WidgetKind::TextInput | WidgetKind::TextArea => Some("a string"),
             WidgetKind::Slider => Some("a number"),
             WidgetKind::Table if matches!(value, Value::String(_)) => None,
             // One key is sent as a string, too.

@@ -163,6 +163,68 @@ fn check(ui: &mut Driver) {
     ui.expect("slider", PropertyId::Maximum, 200.0);
 }
 
+/// The same for a TextArea. It is a scenario of its own, so that the other ones run on a
+/// platform that has none yet.
+pub const CHOSEN_TEXT: Scenario = Scenario {
+    name: "chosen_text",
+    needs: &[],
+    build: build_text,
+    check: check_text,
+};
+
+fn build_text(ui: Ui) {
+    let log = Log::new(ui);
+    let words = ui.state("Short".to_owned());
+    let is_on = ui.state(true);
+    let is_shown = ui.state(true);
+    let wraps = ui.state(true);
+    let area = ui.text_area().id("area").accessible_label(words);
+    let area = area
+        .enabled(is_on)
+        .visible(is_shown)
+        .wrap(wraps)
+        .value("before")
+        .on_change(move |value| log.event_with("area", "change", value.replace('\n', "|")));
+    let button = |id: &'static str, change: Box<dyn Fn()>| {
+        ui.button().id(id).text(id).on_click(move || {
+            log.event(id, "click");
+            change();
+        })
+    };
+    let column = ui
+        .column()
+        .child(area)
+        .child(button(
+            "words",
+            Box::new(move || words.set("Many more words".into())),
+        ))
+        .child(button("wrap", Box::new(move || wraps.set(!wraps.get()))))
+        .child(button("enable", Box::new(move || is_on.set(!is_on.get()))))
+        .child(button(
+            "show",
+            Box::new(move || is_shown.set(!is_shown.get())),
+        ))
+        .child(log.label());
+    ui.window().id("main").child(column);
+}
+
+fn check_text(ui: &mut Driver) {
+    let changes: [&[&str]; 4] = [
+        &["words"],
+        &["wrap"],
+        &["enable", "enable"],
+        &["show", "show"],
+    ];
+    for buttons in changes {
+        ui.set_value("area", "after\nit", &["area.change: after|it"]);
+        for button in buttons {
+            ui.click(button, &[&format!("{button}.click")]);
+        }
+        // A control that shows this again already would tell of no change.
+        ui.set_value("area", "before", &["area.change: before"]);
+    }
+}
+
 /// The same for the rows of a Table. It is a scenario of its own, so that the other
 /// one runs on a platform that has no Table yet.
 pub const CHOSEN_ROWS: Scenario = Scenario {

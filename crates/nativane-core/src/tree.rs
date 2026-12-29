@@ -693,7 +693,7 @@ impl Tree {
         let node = self.node_mut(id)?;
         node.check_property(property)?;
         property.check(&value)?;
-        let value = property.normalize(value);
+        let value = property.normalize(node.kind, value);
         let old = node.value(property);
         if old == value {
             return Ok(());
@@ -728,7 +728,7 @@ impl Tree {
     /// sent the value.
     pub fn store_edit(&mut self, id: NodeId, property: PropertyId, shown: Value) -> Option<Value> {
         let node = self.nodes.get_mut(id)?;
-        let value = property.normalize(shown.clone());
+        let value = property.normalize(node.kind, shown.clone());
         node.sent.properties.retain(|(sent, _)| *sent != property);
         let changed = node.value(property) != value;
         node.store(property, value.clone());
