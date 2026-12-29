@@ -18,13 +18,51 @@ use objc2_foundation::{NSNotification, NSRange, NSString, NSUInteger, NSUndoMana
 
 use super::classes::Listener;
 
+/// Whether the caret is at the beginning of the selection. AppKit does not say.
+#[derive(Default)]
+pub(crate) struct Caret {
+    is_first: Cell<bool>,
+}
+
+impl Caret {
+    /// For a selection that is put back.
+    pub fn set_first(&self, is_first: bool) {
+        self.is_first.set(is_first);
+    }
+
+    pub fn is_first(&self) -> bool {
+        self.is_first.get()
+    }
+
+    /// The place of the caret in the text.
+    pub fn place(&self, editor: &NSTextView) -> usize {
+        let selected = selected(editor);
+        match self.is_first() {
+            true => selected.start,
+            false => selected.end,
+        }
+    }
+
+    /// The selection was another one before. The end that has moved is the caret.
+    pub fn follow(&self, old: NSRange, new: NSRange) {
+        let (old, new) = (range(old), range(new));
+        self.is_first.set(if new.is_empty() {
+            false
+        } else if new.end == old.end {
+            new.start != old.start || self.is_first()
+        } else {
+            // From behind the place where the selection began to before it.
+            new.end == old.start && !old.is_empty()
+        });
+    }
+}
+
 /// What only the field of a TextInput has.
 #[derive(Default)]
 pub(crate) struct Own {
     /// What the user can take back.
     undo: OnceCell<Retained<NSUndoManager>>,
-    /// Whether the caret is at the beginning of the selection. AppKit does not say.
-    is_caret_first: Cell<bool>,
+    caret: Caret,
     /// Whether an input method was composing when that was looked at last.
     was_marked: Cell<bool>,
 }
@@ -128,27 +166,8 @@ impl TextField {
         }
     }
 
-    /// Which end of the selection the caret is at, for one that is put back.
-    pub fn set_caret_first(&self, is_first: bool) {
-        self.ivars().is_caret_first.set(is_first);
-    }
-
-    pub fn is_caret_first(&self) -> bool {
-        self.ivars().is_caret_first.get()
-    }
-
-    /// The selection was another one before. The end that has moved is the caret.
-    pub fn selection_changed(&self, old: NSRange, new: NSRange) {
-        let (old, new) = (range(old), range(new));
-        let is_first = if new.is_empty() {
-            false
-        } else if new.end == old.end {
-            new.start != old.start || self.is_caret_first()
-        } else {
-            // From behind the place where the selection began to before it.
-            new.end == old.start && !old.is_empty()
-        };
-        self.ivars().is_caret_first.set(is_first);
+    pub fn caret(&self) -> &Caret {
+        &self.ivars().caret
     }
 
     /// Whether an input method is composing now or was before.

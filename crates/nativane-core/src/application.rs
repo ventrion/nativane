@@ -625,14 +625,18 @@ impl Application {
                 return Err(ActionError::Failed(reason.into()));
             }
         }
-        // An option is one line, and so is what an action chooses.
-        let line = match action {
-            Action::SetValue(value) if self.kind(node).is_ok_and(WidgetKind::has_options) => {
-                Some(Action::SetValue(PropertyId::Value.normalize(value.clone())))
+        // An option is one line, and so is what an action chooses. A TextArea gets the
+        // line breaks that it would have in the end.
+        let normal = match (action, self.kind(node)) {
+            (Action::SetValue(value), Ok(kind))
+                if kind.has_options() || kind == WidgetKind::TextArea =>
+            {
+                let value = PropertyId::Value.normalize(kind, value.clone());
+                Some(Action::SetValue(value))
             }
             _ => None,
         };
-        let action = line.as_ref().unwrap_or(action);
+        let action = normal.as_ref().unwrap_or(action);
         {
             let tree = self.inner.tree.borrow();
             tree.node(node).map_err(|_| ActionError::StaleNode(node))?;

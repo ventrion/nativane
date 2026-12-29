@@ -9,6 +9,7 @@
 //! before they return. Nothing may be borrowed then.
 #![allow(unsafe_code)]
 
+mod area;
 mod automation;
 mod check;
 mod class;
@@ -46,6 +47,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging as wm;
 use windows::core::PCWSTR;
 
+pub(crate) use area::{
+    Scrolled, copy_selection, draw_border, draw_dark_lines, is_changing, is_on_bar, put_caret,
+    scroll_back, scrolled, value as area_value, write as write_area,
+};
 pub(crate) use automation::Numbers;
 use check::is_themed;
 pub(crate) use check::{
@@ -57,7 +62,8 @@ pub(crate) use class::{
     start_timer, stop_timer, take_panic,
 };
 pub(crate) use edit::{
-    allow_long_texts, caret, content, draw_dark, drop_composition, move_caret, set_placeholder,
+    allow_long_texts, caret, content, draw_dark, drop_composition, end_composition, move_caret,
+    set_placeholder,
 };
 pub(crate) use files::{OpenFiles, Wish, wait_for};
 pub(crate) use host::{

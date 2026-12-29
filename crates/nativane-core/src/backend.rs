@@ -254,7 +254,7 @@ pub enum Op {
     /// Change a property. A batch has at most one `Set` per node and property,
     /// and the value differs from the one the mirror has.
     ///
-    /// For the text of a TextInput, compare with the control's content
+    /// For the text of a TextInput or a TextArea, compare with the control's content
     /// nevertheless, and touch the control only if it differs, so that the
     /// caret and an ongoing input-method composition survive.
     Set {
@@ -582,7 +582,10 @@ impl Action {
             Action::SetValue(_) => {
                 matches!(
                     kind,
-                    WidgetKind::TextInput | WidgetKind::Slider | WidgetKind::Table
+                    WidgetKind::TextInput
+                        | WidgetKind::TextArea
+                        | WidgetKind::Slider
+                        | WidgetKind::Table
                 ) || kind.has_options()
                     || kind.is_file_dialog()
             }

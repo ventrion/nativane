@@ -104,12 +104,27 @@ impl Drop for Font {
 
 /// The height of a line.
 pub(crate) fn line_height(font: &Font) -> i32 {
-    font.with_context(|context| {
-        let mut metrics = TEXTMETRICW::default();
-        // SAFETY: `metrics` is there for the call to write into.
-        let _ = unsafe { GetTextMetricsW(context, &mut metrics) };
-        metrics.tmHeight
-    })
+    font.with_context(height)
+}
+
+/// The same of the font that a control has.
+pub(super) fn font_height(font: HFONT) -> i32 {
+    // SAFETY: the context is given back once, with the font that it had.
+    unsafe {
+        let context = GetDC(None);
+        let before = SelectObject(context, font.into());
+        let height = height(context);
+        SelectObject(context, before);
+        ReleaseDC(None, context);
+        height
+    }
+}
+
+fn height(context: HDC) -> i32 {
+    let mut metrics = TEXTMETRICW::default();
+    // SAFETY: `metrics` is there for the call to write into.
+    let _ = unsafe { GetTextMetricsW(context, &mut metrics) };
+    metrics.tmHeight
 }
 
 /// The width of the digit 0.

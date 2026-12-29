@@ -12,7 +12,7 @@ use nativane::untyped::{Action, Answer, Application, NodeId, Rect};
 use nativane::{
     Align, AlignSelf, App, Button, Checkbox, Child, Column, Grid, Justify, Label, List, MenuItem,
     MenuRole, ProgressBar, RadioGroup, Row, RunError, Select, Separator, Slider, SortOrder, State,
-    Table, TextAlign, TextInput, Toggle, Ui, Window,
+    Table, TextAlign, TextArea, TextInput, Toggle, Ui, Window,
 };
 
 /// Builds an interface without a wrong call, and shows it.
@@ -169,6 +169,21 @@ fn text_input(ui: Ui) -> TextInput {
         .on_submit(move || entered.set(name.get()));
     // end: TextInput
     input
+}
+
+fn text_area(ui: Ui) -> TextArea {
+    // snippet: TextArea
+    let notes = ui.state(String::from("Milk\nBread"));
+    let area = ui
+        .text_area()
+        .id("notes")
+        .accessible_label("Notes")
+        // Four lines high without this.
+        .grow(1)
+        .value(notes)
+        .on_change(move |text| notes.set(text));
+    // end: TextArea
+    area
 }
 
 fn checkbox(ui: Ui) -> Checkbox {
@@ -674,6 +689,7 @@ fn every_kind_of_node_runs() {
     show(label);
     show(button);
     show(text_input);
+    show(text_area);
     show(checkbox);
     show(toggle);
     show(slider);

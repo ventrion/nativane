@@ -66,7 +66,7 @@ thread_local! {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Signal {
     Click,
-    /// The text of a TextInput, the mark of a Checkbox, the state of a Toggle, the
+    /// The text of a TextInput or a TextArea, the mark of a Checkbox, the state of a Toggle, the
     /// option of a Select or a RadioGroup or what is selected in a Table is another
     /// one.
     Change,
@@ -98,7 +98,7 @@ pub(crate) struct Node {
     pub is_in_group: bool,
     /// Of a Column or Row with a name, once somebody has asked.
     pub group: Option<Retained<Group>>,
-    /// Of a TextInput, Checkbox or Toggle, as the core knows it. Of a Select or a
+    /// Of a TextInput, TextArea, Checkbox or Toggle, as the core knows it. Of a Select or a
     /// RadioGroup it is what the user has chosen as soon as that is so.
     value: Option<Value>,
     options: Strings,
@@ -1115,9 +1115,10 @@ impl Shared {
             is_in_group: false,
             group: None,
             value: match kind {
-                WidgetKind::TextInput | WidgetKind::Select | WidgetKind::RadioGroup => {
-                    Some(Value::String(String::new()))
-                }
+                WidgetKind::TextInput
+                | WidgetKind::TextArea
+                | WidgetKind::Select
+                | WidgetKind::RadioGroup => Some(Value::String(String::new())),
                 WidgetKind::Checkbox | WidgetKind::Toggle => Some(Value::Bool(false)),
                 _ => None,
             },
@@ -1428,7 +1429,8 @@ impl Shared {
             self.with_node(node, |entry| entry.range.number = slider.value());
         }
         // Not for what is typed itself.
-        if !(is_edit && matches!(native, Some(Native::TextInput(_)))) {
+        let is_text = matches!(native, Some(Native::TextInput(_) | Native::TextArea(_)));
+        if !(is_edit && is_text) {
             self.accept_composition(node);
         }
         if self.busy.get() > 0 {
@@ -1579,12 +1581,19 @@ impl Shared {
         let window = window.and_then(|window| self.window(window));
         let focus = window.and_then(|window| self.focus_in(&window));
         if let Some(focus) = focus
-            && let Some(Native::TextInput(field)) = self.native(focus)
-            && text::is_composing(&field)
+            && let Some(native) = self.native(focus)
+            && text::is_composing_in(&native)
         {
-            text::accept(&field);
+            text::accept_in(&native);
             self.signal(focus, Signal::Change);
         }
+    }
+
+    /// All controls.
+    pub fn natives(&self) -> Vec<Native> {
+        let nodes = self.nodes.borrow();
+        let controls = nodes.values().filter_map(|entry| entry.control.as_ref());
+        controls.map(|control| control.native.clone()).collect()
     }
 
     /// The control of a node.
@@ -1785,6 +1794,16 @@ impl Shared {
                 allowed.map_err(|error| ActionError::Failed(error.to_string()))?;
                 if let Value::String(value) = value {
                     text::type_in(&field, value);
+                }
+            }
+            (Action::SetValue(value), _, Some(Native::TextArea(frame))) => {
+                if !frame.area().isEditable() {
+                    return Err(ActionError::Failed("AppKit has it disabled".into()));
+                }
+                let allowed = PropertyId::Value.check(value);
+                allowed.map_err(|error| ActionError::Failed(error.to_string()))?;
+                if let Value::String(value) = value {
+                    text::type_in_area(frame.area(), value);
                 }
             }
             (Action::SetValue(value), _, Some(Native::Select(select))) => {

@@ -271,7 +271,9 @@ impl Shared {
         match (key, kind) {
             // A text field and an input method see them first, see `is_command_taken`.
             // What is in a NativeHost keeps them.
-            (_, Some(WidgetKind::TextInput | WidgetKind::NativeHost)) => false,
+            (_, Some(WidgetKind::TextInput | WidgetKind::TextArea | WidgetKind::NativeHost)) => {
+                false
+            }
             // It presses itself, once for a key that is held down.
             (Key::Return, _) if button.is_some() => {
                 if is_first && let Some(button) = button {

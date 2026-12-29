@@ -9,7 +9,7 @@ use nativane_core::{
 };
 
 use crate::support::{Ui, gtk_test, px, text, wait_until};
-use crate::x11::{BACKSPACE, DEAD_ACUTE, LEFT, RETURN, TAB, User};
+use crate::x11::{BACKSPACE, CONTROL, DEAD_ACUTE, LEFT, RETURN, TAB, User};
 
 /// A window with a title, which the simulated user needs, and a column.
 fn form(ui: &Ui) -> (NodeId, NodeId) {
@@ -389,6 +389,39 @@ fn a_new_value_keeps_the_caret_and_drops_the_selection() {
             let case = (old, anchor, caret, new);
             assert_eq!(entry.position(), expected, "{case:?}");
             assert_eq!(entry.selection_bounds(), None, "{case:?}");
+        }
+    });
+}
+
+/// The steps before a value of the application were about another text.
+#[test]
+fn undo_ends_at_a_value_of_the_application() {
+    gtk_test(|| {
+        let ui = Ui::new();
+        let (window, column) = form(&ui);
+        let input = ui.add(column, WidgetKind::TextInput, &[]);
+        ui.settle();
+        let entry: gtk4::Entry = ui.widget(input);
+        entry.grab_focus_without_selecting();
+        let user = User::at(&ui.gtk_window(window));
+        let wait_for = |value: &str| {
+            wait_until("the text", || {
+                ui.value(input, PropertyId::Value) == text(value)
+            });
+            ui.settle();
+            assert_eq!(entry.text(), value);
+        };
+        user.type_text("ab");
+        wait_for("ab");
+        for value in ["abc", "other", ""] {
+            ui.set(input, PropertyId::Value, value);
+            ui.settle();
+            user.chord(&[CONTROL], u32::from('z'));
+            // It has arrived when this has, and is one step of its own.
+            user.type_text("d");
+            wait_for(&format!("{value}d"));
+            user.chord(&[CONTROL], u32::from('z'));
+            wait_for(value);
         }
     });
 }

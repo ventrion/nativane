@@ -21,6 +21,7 @@ use crate::select::Select;
 use crate::separator::Separator;
 use crate::slider::Slider;
 use crate::table::{Column, Heard, Table};
+use crate::text_area::TextArea;
 use crate::toggle::Toggle;
 
 /// The natural width of a Slider and of a ProgressBar, in logical pixels, as
@@ -234,6 +235,21 @@ pub(crate) fn create(
             entry.connect_activate(move |_| submit());
             (entry.upcast(), None)
         }
+        WidgetKind::TextArea => {
+            let changing = shared.clone();
+            let changed = move || {
+                if let Some(shared) = changing.upgrade() {
+                    shared.signal_step(node);
+                }
+            };
+            let shared = shared.clone();
+            let scrolled = move || {
+                if let Some(shared) = shared.upgrade() {
+                    shared.outdate(node);
+                }
+            };
+            (TextArea::new(changed, scrolled).upcast(), None)
+        }
         WidgetKind::Checkbox => {
             let check = gtk4::CheckButton::new();
             let change = report(Signal::Change);
@@ -380,6 +396,8 @@ pub(crate) fn text(value: &Value) -> String {
 pub(crate) fn content(widget: &gtk4::Widget) -> Option<Value> {
     if let Some(entry) = widget.downcast_ref::<gtk4::Entry>() {
         Some(Value::String(entry.text().into()))
+    } else if let Some(area) = widget.downcast_ref::<TextArea>() {
+        Some(Value::String(area.text()))
     } else if let Some(toggle) = widget.downcast_ref::<Toggle>() {
         Some(Value::Bool(toggle.switch().is_active()))
     } else if let Some(select) = widget.downcast_ref::<Select>() {
@@ -402,30 +420,57 @@ pub(crate) fn caret_after(
     property: PropertyId,
     value: &Value,
 ) -> Option<i32> {
-    let entry = widget.downcast_ref::<gtk4::Entry>()?;
-    let old = entry.text();
-    if property != PropertyId::Value || old == text(value).as_str() {
+    if property != PropertyId::Value {
         return None;
     }
+    let area = widget.downcast_ref::<TextArea>();
     // GTK counts in characters, and takes -1 as the end. A position past the
     // end it limits to the end.
-    let caret = entry.position();
+    let (old, caret) = match (widget.downcast_ref::<gtk4::Entry>(), area) {
+        (Some(entry), _) => (entry.text().into(), entry.position()),
+        (None, Some(area)) => (area.text(), area.caret()),
+        (None, None) => return None,
+    };
+    if old == text(value) {
+        return None;
+    }
     let is_at_end = usize::try_from(caret).is_ok_and(|caret| caret == old.chars().count());
-    // The core has removed the line breaks the user put in, so those before
-    // the caret are not among the characters it stays behind.
+    if is_at_end {
+        return Some(-1);
+    }
+    // The core has removed the line breaks the user put in, or made one character of
+    // CR LF, so what is gone before the caret is not among the characters it stays
+    // behind.
     let before = old.chars().take(usize::try_from(caret).unwrap_or(0));
-    let breaks = before.map(|c| i32::from(matches!(c, '\r' | '\n')));
-    Some(if is_at_end {
-        -1
-    } else {
-        caret - breaks.sum::<i32>()
-    })
+    let mut last = '\0';
+    let gone = before.filter(|&c| {
+        let is_pair = (std::mem::replace(&mut last, c), c) == ('\r', '\n');
+        if area.is_some() {
+            is_pair
+        } else {
+            matches!(c, '\r' | '\n')
+        }
+    });
+    Some(caret - i32::try_from(gone.count()).unwrap_or(0))
+}
+
+/// Before `value` replaces the content of a TextArea.
+pub(crate) fn end_composition(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
+    if let Some(area) = widget.downcast_ref::<TextArea>()
+        && property == PropertyId::Value
+        && area.is_composing()
+        && area.text() != text(value)
+    {
+        area.end_composition();
+    }
 }
 
 /// Puts the caret of a text control at a position, without a selection.
 pub(crate) fn move_caret(widget: &gtk4::Widget, position: i32) {
     if let Some(entry) = widget.downcast_ref::<gtk4::Entry>() {
         entry.set_position(position);
+    } else if let Some(area) = widget.downcast_ref::<TextArea>() {
+        area.put_caret(position);
     }
 }
 
@@ -484,6 +529,8 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
         PropertyId::Wrap => {
             if let Some(label) = widget.downcast_ref::<gtk4::Label>() {
                 label.set_wrap(is_on);
+            } else if let Some(area) = widget.downcast_ref::<TextArea>() {
+                area.set_wrap(is_on);
             }
         }
         PropertyId::Value => {
@@ -492,6 +539,11 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
                 let text = text(value);
                 if entry.text() != text.as_str() {
                     entry.set_text(&text);
+                }
+            } else if let Some(area) = widget.downcast_ref::<TextArea>() {
+                let (old, new) = (area.text(), text(value));
+                if old != new {
+                    area.write(&old, &new);
                 }
             } else if let Some(select) = widget.downcast_ref::<Select>()
                 && let Value::String(value) = value
@@ -610,6 +662,10 @@ pub(crate) fn describe(widget: &gtk4::Widget, label: &str, description: &str, te
     }
     if let Some(table) = widget.downcast_ref::<Table>() {
         describe_one(table.view().upcast_ref(), label, description);
+        return;
+    }
+    if let Some(area) = widget.downcast_ref::<TextArea>() {
+        describe_one(area.view().upcast_ref(), label, description);
         return;
     }
     if let Some(rows) = list::rows_of(widget) {
@@ -731,6 +787,13 @@ pub(crate) fn measure(widget: &gtk4::Widget, request: MeasureRequest) -> Size {
         let is_least = request == MeasureRequest::MinContent;
         return Size {
             width: if is_least { 0 } else { width }.into(),
+            height: height.into(),
+        };
+    }
+    if let Some(area) = widget.downcast_ref::<TextArea>() {
+        let (width, height) = area.natural_size();
+        return Size {
+            width: width.into(),
             height: height.into(),
         };
     }

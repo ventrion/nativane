@@ -148,6 +148,10 @@ const NO_EFFECT: &[(&str, &str)] = &[
         "the inspection does not see the dialog of the platform",
     ),
     (
+        "TextArea.wrap",
+        "it changes no size, and the inspection does not see the lines",
+    ),
+    (
         "accessible_label",
         "missing_accessible_name goes by the value of the core",
     ),

@@ -550,3 +550,49 @@ fn a_bound_text_input_settles_without_the_line_breaks_of_its_source() {
     both("cd");
     assert_eq!(*text.value.borrow(), "c\nd");
 }
+
+/// A TextArea has several lines, and `\n` alone between them. The control may show the
+/// user's line breaks written in another way, as after a paste: it gets those of the
+/// core. The source keeps its own, and the two agree all the same.
+#[test]
+fn a_bound_text_area_settles_with_line_feeds_alone() {
+    let harness = Harness::new();
+    let (_, column) = harness.window();
+    let area = harness.child(column, WidgetKind::TextArea);
+    let app = &harness.app;
+    let text = Text::new(app, "a\r\nb");
+    text.bind(app, area, PropertyId::Value);
+    let value = Rc::clone(&text.value);
+    let source = text.source;
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let log = Rc::clone(&seen);
+    let weak = app.downgrade();
+    let take_over = move |event: &nativane_core::Event| {
+        if let Some(Value::String(new)) = &event.value {
+            log.borrow_mut().push(new.clone());
+            value.borrow_mut().clone_from(new);
+            weak.upgrade().unwrap().source_changed(source).unwrap();
+        }
+    };
+    app.set_handler(area, EventKind::Change, take_over).unwrap();
+    let both = |expected: &str| {
+        harness.turn();
+        assert_eq!(harness.value(area, PropertyId::Value), expected.into());
+        let shown = harness.platform.control(area, |control| {
+            control.properties.get(&PropertyId::Value).cloned()
+        });
+        assert_eq!(shown, Some(expected.into()));
+        assert!(!app.is_turn_requested());
+    };
+    both("a\nb");
+
+    harness.platform.edit(area, "a\r\nb\rc\r\n");
+    both("a\nb\nc\n");
+    assert_eq!(seen.take(), ["a\nb\nc\n"]);
+    assert_eq!(*text.value.borrow(), "a\nb\nc\n");
+
+    // The same lines, written in another way: no change, and the control gets the LF.
+    harness.platform.edit(area, "a\r\nb\nc\n");
+    both("a\nb\nc\n");
+    assert_eq!(seen.take(), Vec::<String>::new());
+}

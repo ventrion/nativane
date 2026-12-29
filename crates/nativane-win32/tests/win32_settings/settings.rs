@@ -11,7 +11,7 @@ use nativane_win32::windows::Win32::System::Registry::{
 };
 use nativane_win32::windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use nativane_win32::windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
-use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
+use nativane_win32::windows::Win32::UI::WindowsAndMessaging::{self as wm, NONCLIENTMETRICSW};
 use nativane_win32::windows::core::{BOOL, PCWSTR, PWSTR, w};
 
 use crate::support::{PATIENCE, Ui, alone, send, thread};
@@ -74,6 +74,54 @@ fn write_light(value: u32) {
         )
     };
     written.ok().unwrap();
+}
+
+/// Other sizes and fonts of what Windows draws while this lives, as a user may choose
+/// them. Nothing is written into the profile, so Windows announces nothing.
+pub struct Metrics(NONCLIENTMETRICSW);
+
+impl Metrics {
+    pub fn choose(how: impl FnOnce(&mut NONCLIENTMETRICSW)) -> Metrics {
+        let mut before = NONCLIENTMETRICSW {
+            cbSize: size_of::<NONCLIENTMETRICSW>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: it says how large it is, and is there for the call to write into.
+        let read = unsafe {
+            wm::SystemParametersInfoW(
+                wm::SPI_GETNONCLIENTMETRICS,
+                before.cbSize,
+                Some((&raw mut before).cast()),
+                wm::SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+            )
+        };
+        read.unwrap();
+        let mut other = before;
+        how(&mut other);
+        // Made before the choice, so that it is taken back whatever follows.
+        let chosen = Metrics(before);
+        choose_metrics(&other);
+        chosen
+    }
+}
+
+impl Drop for Metrics {
+    fn drop(&mut self) {
+        choose_metrics(&self.0);
+    }
+}
+
+fn choose_metrics(metrics: &NONCLIENTMETRICSW) {
+    // SAFETY: it says how large it is, and is there until the call returns.
+    let written = unsafe {
+        wm::SystemParametersInfoW(
+            wm::SPI_SETNONCLIENTMETRICS,
+            metrics.cbSize,
+            Some((&raw const *metrics).cast_mut().cast()),
+            wm::SPIF_SENDCHANGE,
+        )
+    };
+    written.unwrap();
 }
 
 /// Has the user choose a contrast theme, while it lives.

@@ -137,6 +137,20 @@ func exampleTextInput(ui nativane.UI) nativane.Child {
 	return input
 }
 
+func exampleTextArea(ui nativane.UI) nativane.Child {
+	// snippet: TextArea
+	notes := nativane.NewState(ui, "Milk\nBread")
+	area := ui.TextArea().
+		ID("notes").
+		AccessibleLabel("Notes").
+		// Four lines high without this.
+		Grow(1).
+		BindValue(notes).
+		OnChange(notes.Set)
+	// end: TextArea
+	return area
+}
+
 func exampleCheckbox(ui nativane.UI) nativane.Child {
 	// snippet: Checkbox
 	isAccepted := nativane.NewState(ui, false)
@@ -511,7 +525,7 @@ func TestReferenceKinds(t *testing.T) {
 		below.Child(ui.Menu().Child(exampleMenuItem(ui)))
 		window(ui,
 			exampleColumn(ui), exampleRow(ui), exampleGrid(ui), exampleScrollView(ui), exampleLabel(ui),
-			exampleButton(ui), exampleTextInput(ui), exampleCheckbox(ui), exampleToggle(ui),
+			exampleButton(ui), exampleTextInput(ui), exampleTextArea(ui), exampleCheckbox(ui), exampleToggle(ui),
 			exampleSlider(ui), exampleProgressBar(ui), exampleSelect(ui), exampleRadioGroup(ui), exampleTable(ui), exampleSortedTable(ui),
 			exampleList(ui),
 			exampleSeparator(ui),

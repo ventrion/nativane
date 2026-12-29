@@ -20,6 +20,7 @@ use crate::host::Host;
 use crate::list;
 use crate::radio::RadioGroup;
 use crate::select::Select;
+use crate::text_area::TextArea;
 use crate::toggle::Toggle;
 
 /// A Dialog that is open.
@@ -367,6 +368,11 @@ impl Shared {
         {
             return glib::Propagation::Stop;
         }
+        if self.comes_before_text(window, key)
+            && self.shortcut_pressed(root, window, event, Some(WidgetKind::TextArea))
+        {
+            return glib::Propagation::Stop;
+        }
         let is_space = matches!(key, gdk::Key::space | gdk::Key::KP_Space);
         // A Space matters only where it repeats.
         if !(is_enter(key) || is_space && is_repeat) {
@@ -398,6 +404,8 @@ impl Shared {
             // It presses itself, and the widget of the application does what it
             // does.
             Some((_, WidgetKind::Button | WidgetKind::NativeHost)) => glib::Propagation::Proceed,
+            // Each one is a new line, also of a key that is held down.
+            Some((_, WidgetKind::TextArea)) => glib::Propagation::Proceed,
             // It reports `submit`, once for a key that is held down.
             Some((_, WidgetKind::TextInput)) if !is_repeat => glib::Propagation::Proceed,
             Some((_, WidgetKind::TextInput)) => glib::Propagation::Stop,
@@ -412,6 +420,17 @@ impl Shared {
                 glib::Propagation::Stop
             }
         }
+    }
+
+    /// Whether the focus is in a TextArea that would take a key which is an item's first:
+    /// a `GtkTextView` makes a line of Enter whatever is held with it, and hides its caret
+    /// with F7. It leaves all others that are not its own.
+    fn comes_before_text(&self, window: &gtk4::Window, key: gdk::Key) -> bool {
+        (is_enter(key) || key == gdk::Key::F7)
+            && gtk4::prelude::GtkWindowExt::focus(window)
+                .and_then(|focus| focus.ancestor(TextArea::static_type()))
+                .and_downcast::<TextArea>()
+                .is_some_and(|area| !area.is_composing())
     }
 
     /// Has a control get its keys before the Menus of its window do, and these before what

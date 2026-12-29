@@ -3,7 +3,7 @@
 //!
 //! The window looks at a click before AppKit gives it to a view: a Label or what is
 //! disabled does nothing with it, and a button would take one with Ctrl for a click. Only
-//! the view in a NativeHost, and the text of a TextInput, get it first.
+//! the view in a NativeHost, and the text of a TextInput or a TextArea, get it first.
 //!
 //! While a menu is open, AppKit runs a loop of its own, and the call that has opened it
 //! returns when it is closed. Turns run meanwhile, see [`crate::event_loop`].
@@ -147,9 +147,9 @@ impl Shared {
         match kind {
             Some(WidgetKind::NativeHost) if !is_left => return false,
             // It has a menu of its own.
-            Some(WidgetKind::TextInput) if owner != node => return false,
+            Some(WidgetKind::TextInput | WidgetKind::TextArea) if owner != node => return false,
             // The editing roles act on it.
-            Some(WidgetKind::TextInput) => {
+            Some(WidgetKind::TextInput | WidgetKind::TextArea) => {
                 let _ = self.give_focus(node);
             }
             Some(WidgetKind::Table) => {

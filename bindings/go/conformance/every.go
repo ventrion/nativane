@@ -172,6 +172,22 @@ func every(ui nativane.UI) error {
 		Placeholder("placeholder of TextInput é🙂").
 		OnChange(func(value string) { log.eventWith("text_input", "change", value) }).
 		OnSubmit(func() { log.event("text_input", "submit") }))
+	all.Child(ui.TextArea().ID("text_area").
+		AccessibleLabel("accessible_label of TextArea é🙂").
+		AccessibleDescription("accessible_description of TextArea é🙂").
+		Width(105).
+		Height(106).
+		MinWidth(107).
+		MinHeight(108).
+		MaxWidth(109).
+		MaxHeight(110).
+		Grow(13).
+		Shrink(14).
+		AlignSelf(nativane.AlignSelfStart).
+		ColumnSpan(23).
+		Value("value of TextArea é🙂").
+		Wrap(false).
+		OnChange(func(value string) { log.eventWith("text_area", "change", value) }))
 	all.Child(ui.Checkbox().ID("checkbox").
 		AccessibleLabel("accessible_label of Checkbox é🙂").
 		AccessibleDescription("accessible_description of Checkbox é🙂").
@@ -270,7 +286,7 @@ func every(ui nativane.UI) error {
 		Options("value of RadioGroup é🙂", "options of RadioGroup é🙂", "last of RadioGroup é🙂").
 		Value("value of RadioGroup é🙂").
 		OnChange(func(value string) { log.eventWith("radio_group", "change", value) }))
-	table14 := ui.Table().ID("table").
+	table15 := ui.Table().ID("table").
 		AccessibleLabel("accessible_label of Table é🙂").
 		AccessibleDescription("accessible_description of Table é🙂").
 		Width(105).
@@ -312,11 +328,11 @@ func every(ui nativane.UI) error {
 			Sort(nativane.SortOrderAscending)).
 		Child(ui.TableColumn().ID("sort_descending").
 			Sort(nativane.SortOrderDescending))
-	records14 := nativane.NewRecords(ui, []string{"a", "b"}, func(key string) string { return key })
-	nativane.TableRecords(table14, records14, func(key string) []string {
+	records15 := nativane.NewRecords(ui, []string{"a", "b"}, func(key string) string { return key })
+	nativane.TableRecords(table15, records15, func(key string) []string {
 		return []string{key, key, key, key, key, key, key, key}
 	})
-	all.Child(table14)
+	all.Child(table15)
 	all.Child(ui.Separator().ID("separator").
 		AccessibleLabel("accessible_label of Separator é🙂").
 		AccessibleDescription("accessible_description of Separator é🙂").
@@ -330,7 +346,7 @@ func every(ui nativane.UI) error {
 		Shrink(14).
 		AlignSelf(nativane.AlignSelfStart).
 		ColumnSpan(23))
-	list16 := ui.List().ID("list").
+	list17 := ui.List().ID("list").
 		AccessibleLabel("accessible_label of List é🙂").
 		AccessibleDescription("accessible_description of List é🙂").
 		Width(105).
@@ -344,11 +360,11 @@ func every(ui nativane.UI) error {
 		AlignSelf(nativane.AlignSelfStart).
 		ColumnSpan(23).
 		RowHeight(139)
-	rows16 := nativane.NewRecords(ui, []string{"a", "b"}, func(key string) string { return key })
-	nativane.ListRecords(list16, rows16, func(key nativane.Signal[string]) nativane.Child {
+	rows17 := nativane.NewRecords(ui, []string{"a", "b"}, func(key string) string { return key })
+	nativane.ListRecords(list17, rows17, func(key nativane.Signal[string]) nativane.Child {
 		return ui.Label().BindText(key)
 	})
-	all.Child(list16)
+	all.Child(list17)
 	all.Child(ui.NativeHost().ID("native_host").
 		AccessibleLabel("accessible_label of NativeHost é🙂").
 		AccessibleDescription("accessible_description of NativeHost é🙂").
@@ -394,6 +410,10 @@ func every(ui nativane.UI) error {
 		Visible(false))
 	all.Child(ui.TextInput().ID("text_input_enabled").
 		Enabled(false))
+	all.Child(ui.TextArea().ID("text_area_visible").
+		Visible(false))
+	all.Child(ui.TextArea().ID("text_area_enabled").
+		Enabled(false))
 	all.Child(ui.Checkbox().ID("checkbox_visible").
 		Visible(false))
 	all.Child(ui.Checkbox().ID("checkbox_enabled").
@@ -426,20 +446,20 @@ func every(ui nativane.UI) error {
 		Visible(false))
 	all.Child(ui.Separator().ID("separator_enabled").
 		Enabled(false))
-	list50 := ui.List().ID("list_visible").
+	list53 := ui.List().ID("list_visible").
 		Visible(false)
-	rows50 := nativane.NewRecords(ui, []string{"a", "b"}, func(key string) string { return key })
-	nativane.ListRecords(list50, rows50, func(key nativane.Signal[string]) nativane.Child {
+	rows53 := nativane.NewRecords(ui, []string{"a", "b"}, func(key string) string { return key })
+	nativane.ListRecords(list53, rows53, func(key nativane.Signal[string]) nativane.Child {
 		return ui.Label().BindText(key)
 	})
-	all.Child(list50)
-	list51 := ui.List().ID("list_enabled").
+	all.Child(list53)
+	list54 := ui.List().ID("list_enabled").
 		Enabled(false)
-	rows51 := nativane.NewRecords(ui, []string{"a", "b"}, func(key string) string { return key })
-	nativane.ListRecords(list51, rows51, func(key nativane.Signal[string]) nativane.Child {
+	rows54 := nativane.NewRecords(ui, []string{"a", "b"}, func(key string) string { return key })
+	nativane.ListRecords(list54, rows54, func(key nativane.Signal[string]) nativane.Child {
 		return ui.Label().BindText(key)
 	})
-	all.Child(list51)
+	all.Child(list54)
 	all.Child(ui.NativeHost().ID("native_host_visible").
 		Visible(false))
 	all.Child(ui.NativeHost().ID("native_host_enabled").

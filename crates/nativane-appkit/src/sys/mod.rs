@@ -2,6 +2,7 @@
 //! functions that decide nothing. All `unsafe` code of the crate is in this module.
 #![allow(unsafe_code)]
 
+mod area;
 mod classes;
 mod files;
 mod group;
@@ -37,6 +38,7 @@ use objc2_core_foundation::{
 };
 use objc2_foundation::{NSCopying as _, NSDictionary, NSPoint, NSRect, NSSize, NSString};
 
+pub(crate) use area::{AreaFrame, AreaView, area_height};
 use classes::{Button, TabWindow};
 pub(crate) use classes::{Listener, ProcessListener, new_content_view, open_menu, take_panic};
 pub(crate) use files::{Panel, Wish};

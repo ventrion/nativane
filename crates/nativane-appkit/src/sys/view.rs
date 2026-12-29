@@ -284,13 +284,8 @@ impl ScrollingView {
     /// movement of the fingers stays with the view that its first step is for.
     fn passes_on(&self, event: &NSEvent) -> bool {
         // Each turn of a wheel is a movement of its own.
-        let is_new = event.momentumPhase() == NSEventPhase::None
-            && (event.phase() == NSEventPhase::None
-                || event
-                    .phase()
-                    .intersects(NSEventPhase::Began | NSEventPhase::MayBegin));
         let passes_on = &self.ivars().passes_on;
-        if is_new {
+        if is_new(event) {
             passes_on.set(None);
         }
         let (x, y) = (event.scrollingDeltaX(), event.scrollingDeltaY());
@@ -308,6 +303,52 @@ impl ScrollingView {
         }
         passes_on.get().unwrap_or(false)
     }
+}
+
+/// For whom the user scrolls in a view that keeps the wheel at its ends, and leaves it to
+/// the view around it where it has nothing to scroll.
+#[derive(Default)]
+pub(super) struct Fingers {
+    /// Whether that is for the view around it, once that is decided.
+    passes_on: Cell<Option<bool>>,
+}
+
+impl Fingers {
+    /// Whether an event of the wheel or a touchpad is for the view around the one that can
+    /// be scrolled so far. A movement of the fingers stays with the view that its first step
+    /// is for.
+    pub fn pass_on(&self, event: &NSEvent, last: NSPoint) -> bool {
+        // Each turn of a wheel is a movement of its own.
+        if is_new(event) {
+            self.passes_on.set(None);
+        }
+        let (x, y) = (event.scrollingDeltaX(), event.scrollingDeltaY());
+        // Fingers that rest on the touchpad do not say yet where they go.
+        if self.passes_on.get().is_none() && (x != 0.0 || y != 0.0) {
+            let end = if y.abs() >= x.abs() { last.y } else { last.x };
+            self.passes_on.set(Some(end == 0.0));
+        }
+        self.passes_on.get().unwrap_or(false)
+    }
+}
+
+/// Whether a movement of the fingers begins with this event, or it is of a wheel.
+fn is_new(event: &NSEvent) -> bool {
+    let begins = NSEventPhase::Began | NSEventPhase::MayBegin;
+    let phase = event.phase();
+    event.momentumPhase() == NSEventPhase::None
+        && (phase == NSEventPhase::None || phase.intersects(begins))
+}
+
+/// What the ring of the focus lies around in a view that scrolls: what is in view of it.
+pub(super) fn ring(view: &NSView) -> NSRect {
+    const WIDTH: f64 = 4.0;
+    let mut ring = view.visibleRect();
+    ring.origin.x += WIDTH;
+    ring.origin.y += WIDTH;
+    ring.size.width = (ring.size.width - 2.0 * WIDTH).max(0.0);
+    ring.size.height = (ring.size.height - 2.0 * WIDTH).max(0.0);
+    ring
 }
 
 /// The width of a vertical bar and the height of a horizontal one, if it takes room.
@@ -358,12 +399,12 @@ define_class!(
         /// The ring of the focus is drawn around this, and is to be in view.
         #[unsafe(method(focusRingMaskBounds))]
         fn focus_ring_mask_bounds(&self) -> NSRect {
-            self.ring()
+            ring(self)
         }
 
         #[unsafe(method(drawFocusRingMask))]
         fn draw_focus_ring_mask(&self) {
-            NSBezierPath::fillRect(self.ring());
+            NSBezierPath::fillRect(ring(self));
         }
 
         /// What a screen reader finds in it: the groups too, which are no views.
@@ -419,16 +460,6 @@ impl DocumentView {
         let this: Retained<DocumentView> = unsafe { msg_send![super(this), init] };
         this.setFocusRingType(NSFocusRingType::Exterior);
         this
-    }
-
-    fn ring(&self) -> NSRect {
-        const WIDTH: f64 = 4.0;
-        let mut ring = self.visibleRect();
-        ring.origin.x += WIDTH;
-        ring.origin.y += WIDTH;
-        ring.size.width = (ring.size.width - 2.0 * WIDTH).max(0.0);
-        ring.size.height = (ring.size.height - 2.0 * WIDTH).max(0.0);
-        ring
     }
 
     /// Whether Tab stops here. That is for the setting "Keyboard navigation" alone:

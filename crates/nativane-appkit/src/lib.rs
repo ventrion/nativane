@@ -32,6 +32,7 @@ nativane_appkit::run(|app| {
 | Label | `NSTextField`, not editable |
 | Button | `NSButton` |
 | TextInput | `NSTextField` with one line |
+| TextArea | `NSTextView` in an `NSScrollView` |
 | Checkbox | `NSButton`, as `checkboxWithTitle` makes it |
 | Toggle | a label and an `NSSwitch` in one view |
 | Select | `NSPopUpButton` |
@@ -52,6 +53,11 @@ those of the user's settings. What an input method is still composing is no part
 `value`, and becomes one when the user does something else in the window, such as a
 click on a Button.
 
+A TextArea takes the text as it is typed and pasted, whatever the settings of the user
+say of substitutions and corrections. Control or Option with Return begins a line like
+Return alone, Tab leaves the text, and Page Up and Down, Home and End scroll it without
+moving the caret.
+
 The frame of a control is its alignment rectangle, so what one sees of it without
 its shadow. Dark mode and the accent colour are AppKit's own business. ADR 0018 has
 the reasons.
@@ -61,7 +67,7 @@ screen, not its size, so neighbours neither overlap nor drift apart. No window a
 no control is wider or higher than 10,000 points. What a ScrollView scrolls may be
 16,777,216 long, and the rows of a List 33,554,432.
 
-Tab reaches every TextInput, Table and List, but a Button, Checkbox, Toggle, Slider, Select
+Tab reaches every TextInput, TextArea, Table and List, but a Button, Checkbox, Toggle, Slider, Select
 or RadioGroup only with the setting "Keyboard navigation" of macOS, and Space presses
 the one that has the focus, or chooses the option of a RadioGroup that has it. Return
 does so too, but not in a RadioGroup, which is the backend's doing: elsewhere on macOS

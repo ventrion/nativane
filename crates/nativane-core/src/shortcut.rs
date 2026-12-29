@@ -219,6 +219,7 @@ impl WidgetKind {
         let is_page = matches!(key, Key::PageUp | Key::PageDown);
         match self {
             WidgetKind::TextInput => !is_page && key != Key::Enter,
+            WidgetKind::TextArea => key != Key::Enter,
             // They open its list on Windows.
             WidgetKind::Select if shortcut.alt => matches!(key, Key::Up | Key::Down),
             WidgetKind::Table

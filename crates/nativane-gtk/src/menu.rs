@@ -850,7 +850,10 @@ impl Shared {
                 let kind = self.kind_with_focus(root, window);
                 // They get the key first: an input method may take it, or the widget of
                 // the application.
-                if matches!(kind, Some(WidgetKind::TextInput | WidgetKind::NativeHost)) {
+                if matches!(
+                    kind,
+                    Some(WidgetKind::TextInput | WidgetKind::TextArea | WidgetKind::NativeHost)
+                ) {
                     return false;
                 }
                 kind
