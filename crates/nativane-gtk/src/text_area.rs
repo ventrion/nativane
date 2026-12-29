@@ -124,6 +124,7 @@ impl TextArea {
         view.set_top_margin(MARGINS[1]);
         view.set_bottom_margin(MARGINS[1]);
         view.update_property(&[accessible::Property::MultiLine(true)]);
+        crate::clipboard::copy_from_area(view);
         imp.scrolled.set_child(Some(view));
         imp.scrolled.set_parent(&area);
         area.set_wrap(true);
