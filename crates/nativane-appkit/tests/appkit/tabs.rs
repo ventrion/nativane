@@ -4,7 +4,7 @@
 use nativane_appkit::objc2_app_kit::{
     NSAccessibility, NSAccessibilityTabButtonSubrole, NSAccessibilityTabGroupRole, NSAppearance,
     NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSControl,
-    NSEventModifierFlags, NSEventType, NSSegmentedControl, NSView,
+    NSEventModifierFlags, NSEventType, NSSegmentedControl, NSTextField, NSView,
 };
 use nativane_core::{Action, ActionError, Align, EventKind, NodeId, PropertyId, Value, WidgetKind};
 use objc2::msg_send;
@@ -159,13 +159,13 @@ impl Scene {
     fn tab(&self, is_forward: bool) {
         let native = self.ui.native(self.window);
         let focus = native.firstResponder().unwrap();
-        // The editor of a field stands for that.
         let view = focus.downcast::<NSView>().unwrap();
-        let of_field = self
-            .pages
-            .iter()
-            .find(|page| self.ui.is_focused(page.input));
-        let view = of_field.map_or(view, |page| self.ui.view(page.input));
+        // The editor of a field is in that, and stands for it.
+        // SAFETY: the returned pointer holds the view.
+        let around = |view: &Retained<NSView>| unsafe { view.superview() };
+        let mut above = std::iter::successors(Some(view.clone()), around);
+        let field = above.find(|view| view.downcast_ref::<NSTextField>().is_some());
+        let view = field.unwrap_or(view);
         match is_forward {
             true => native.selectKeyViewFollowingView(&view),
             false => native.selectKeyViewPrecedingView(&view),
@@ -207,6 +207,8 @@ fn click(ui: &Ui, window: NodeId, place: NSPoint) {
     ui.wait_for_mouse(window);
     ui.mouse(window, NSEventType::LeftMouseDown, place);
     ui.mouse(window, NSEventType::LeftMouseUp, place);
+    // It has reached the control once a later one has arrived.
+    ui.wait_for_mouse(window);
     ui.settle();
 }
 
@@ -262,6 +264,7 @@ fn a_click_chooses_a_page_unless_it_is_disabled() {
     ui.settle();
     scene.click_tab(0);
     assert_eq!(scene.shown(), Some(1));
+    assert_eq!(ui.take_events(), [], "a disabled row");
     let refused = ui.app.perform(scene.tabs, &Action::SetValue("One".into()));
     assert!(refused.is_err());
     // Nor does the box do anything.
@@ -638,9 +641,16 @@ fn a_dialog_gives_its_first_focus_to_what_tab_reaches() {
         false => scene.pages[1].input,
     };
     assert!(ui.is_focused(first));
-    handled(ui.app.close(dialog));
-    ui.settle();
+    let scene = Scene::new(&["One", "Two"]);
+    let ui = &scene.ui;
     let _navigation = Buttons::new(&scene.row());
+    // As the sheet comes up, AppKit itself prefers a text field without the real setting.
+    for page in &scene.pages {
+        ui.app.destroy(page.input).unwrap();
+    }
+    let dialog = ui.app.create(WidgetKind::Dialog).unwrap();
+    ui.set(dialog, PropertyId::Title, "Choose");
+    handled(ui.app.append(dialog, scene.tabs));
     ui.app.open(dialog, scene.window).unwrap();
     ui.settle();
     assert!(ui.is_focused(scene.tabs));
@@ -755,8 +765,9 @@ fn a_screen_reader_finds_the_tabs_and_the_page() {
     let content = ui.native(scene.window).contentView().unwrap();
     let outline = || crate::input::outline(&content);
     let before = outline();
+    let has_page = |outline: &str, name: &str| outline.contains(&format!("{name}("));
     assert!(
-        before.contains("The first one") && !before.contains("(R&D"),
+        has_page(&before, "The first one") && !has_page(&before, "R&D"),
         "{before}"
     );
     // A tool presses a tab as the user does.
@@ -769,8 +780,8 @@ fn a_screen_reader_finds_the_tabs_and_the_page() {
     ui.set(scene.column, PropertyId::AccessibleLabel, "All");
     ui.settle();
     let after = outline();
-    assert!(after.contains("(All") && after.contains("(R&D"), "{after}");
-    assert!(!after.contains("(The first one"), "{after}");
+    assert!(after.contains("(All") && has_page(&after, "R&D"), "{after}");
+    assert!(!has_page(&after, "The first one"), "{after}");
     // The names follow the pages.
     ui.app.destroy(first).unwrap();
     ui.settle();

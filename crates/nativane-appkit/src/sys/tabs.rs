@@ -1,8 +1,9 @@
 //! The views of Tabs: the row of tabs with the box around the pages, and a page.
 //!
-//! `NSTabView` is on the screen a row of segments over the edge of a box, but it keeps the
-//! row to itself: no tab of it can be disabled. So here it draws the box alone, and says
-//! where a page is in it, and the row is an `NSSegmentedControl` of the backend.
+//! An `NSTabView` shows a row of segments over the edge of a box, but it keeps the row to
+//! itself: no tab of it can be disabled. So here it draws the box alone, and says where a
+//! page is in it, and the row is an `NSSegmentedControl` of the backend. That lets through
+//! what is behind it, so the box has a hole there: it is drawn in three parts around it.
 
 use std::rc::Weak;
 
@@ -34,13 +35,86 @@ pub(crate) struct TabLook {
 /// an `NSTabView`.
 const EDGE: f64 = 4.0;
 
+/// AppKit makes no segment narrower than this, whatever is left of its text then.
+const LEAST: f64 = 24.0;
+
 /// The size of the box of which AppKit is asked where a page is in it.
 const LENGTH: f64 = 1000.0;
 
 /// What the views of Tabs know.
 pub(crate) struct OfTabs {
-    frame: Retained<NSTabView>,
-    row: Retained<NSSegmentedControl>,
+    /// To the left of the row, to the right of it and below it.
+    parts: [Retained<BoxPart>; 3],
+    row: Retained<TabRow>,
+}
+
+define_class!(
+    /// The row of tabs. The backend knows what its keys do.
+    // SAFETY: `NSSegmentedControl` has no requirements for these methods, and there is no
+    // `Drop`.
+    #[unsafe(super = NSSegmentedControl)]
+    #[thread_kind = MainThreadOnly]
+    pub(crate) struct TabRow;
+
+    impl TabRow {
+        /// There is nothing to choose without a page.
+        #[unsafe(method(acceptsFirstResponder))]
+        fn accepts_first_responder(&self) -> bool {
+            // SAFETY: with what this method was called with.
+            let own: bool = unsafe { msg_send![super(self), acceptsFirstResponder] };
+            own && self.selectedSegment() >= 0
+        }
+    }
+);
+
+impl TabRow {
+    fn new(main: MainThreadMarker) -> Retained<TabRow> {
+        let this = TabRow::alloc(main).set_ivars(());
+        // SAFETY: the initializer of `NSSegmentedControl`.
+        unsafe { msg_send![super(this), init] }
+    }
+}
+
+define_class!(
+    /// Shows a part of the box, and cuts off the rest.
+    // SAFETY: `NSView` has no requirements for these methods, and there is no `Drop`.
+    #[unsafe(super = NSView)]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = Retained<NSTabView>]
+    struct BoxPart;
+
+    impl BoxPart {
+        #[unsafe(method(isFlipped))]
+        fn is_flipped(&self) -> bool {
+            true
+        }
+    }
+);
+
+impl BoxPart {
+    fn new(main: MainThreadMarker) -> Retained<BoxPart> {
+        let this = BoxPart::alloc(main).set_ivars(new_box(main));
+        // SAFETY: the initializer of `NSView`.
+        let this: Retained<BoxPart> = unsafe { msg_send![super(this), init] };
+        this.setClipsToBounds(true);
+        // It is no `NSTabView` with tabs for a screen reader.
+        this.ivars().setAccessibilityElement(false);
+        this.addSubview(this.ivars());
+        this
+    }
+
+    /// Shows this part of a box of a size, in the place where that has it.
+    fn show(&self, part: NSRect, size: NSSize) {
+        if self.frame() != part {
+            self.setFrame(part);
+        }
+        let own = self.ivars();
+        let corner = NSPoint::new(-part.origin.x, -part.origin.y);
+        let place = own.frameForAlignmentRect(NSRect::new(corner, size));
+        if own.frame() != place {
+            own.setFrame(place);
+        }
+    }
 }
 
 define_class!(
@@ -74,8 +148,8 @@ define_class!(
 impl TabsView {
     /// Without tabs. The row tells `listener` which tab the user has chosen.
     pub fn new(main: MainThreadMarker, listener: &Listener) -> Retained<TabsView> {
-        let frame = new_box(main);
-        let row = NSSegmentedControl::new(main);
+        let parts = [(); 3].map(|()| BoxPart::new(main));
+        let row = TabRow::new(main);
         row.setTrackingMode(NSSegmentSwitchTracking::SelectOne);
         row.setSegmentCount(0);
         // SAFETY: the method takes the sender. The row does not hold its target, and the
@@ -84,13 +158,14 @@ impl TabsView {
             row.setTarget(Some(listener));
             row.setAction(Some(sel!(pageChosen:)));
         }
-        let this = TabsView::alloc(main).set_ivars(OfTabs { frame, row });
+        let this = TabsView::alloc(main).set_ivars(OfTabs { parts, row });
         // SAFETY: the initializer of `NSView`.
         let this: Retained<TabsView> = unsafe { msg_send![super(this), init] };
-        this.addSubview(&this.ivars().frame);
+        this.ivars()
+            .parts
+            .iter()
+            .for_each(|part| this.addSubview(part));
         this.addSubview(&this.ivars().row);
-        // It is the box alone, without a tab.
-        this.ivars().frame.setAccessibilityElement(false);
         if let Some(cell) = this.ivars().row.cell() {
             // SAFETY: a constant of the system.
             cell.setAccessibilityRole(Some(unsafe { NSAccessibilityTabGroupRole }));
@@ -98,7 +173,7 @@ impl TabsView {
         this
     }
 
-    pub fn row(&self) -> &NSSegmentedControl {
+    pub fn row(&self) -> &TabRow {
         &self.ivars().row
     }
 
@@ -143,23 +218,32 @@ impl TabsView {
     /// Puts the row and the box into their places. Where the row has too little room,
     /// AppKit shortens the texts.
     pub fn arrange(&self) {
-        let OfTabs { frame, row } = self.ivars();
+        let OfTabs { parts, row } = self.ivars();
         let size = self.bounds().size;
-        let around = frame.frameForAlignmentRect(NSRect::new(NSPoint::ZERO, size));
-        if frame.frame() != around {
-            frame.setFrame(around);
-        }
         let natural = row.intrinsicContentSize();
         let width = (size.width - 2.0 * EDGE).min(natural.width.ceil()).max(0.0);
         let left = ((size.width - width) / 2.0).floor();
-        let place = NSRect::new(NSPoint::new(left, 0.0), NSSize::new(width, natural.height));
-        let place = row.frameForAlignmentRect(place);
+        let rect = |x: f64, y: f64, width: f64, height: f64| {
+            NSRect::new(NSPoint::new(x, y), NSSize::new(width, height))
+        };
+        let place = rect(left, 0.0, width, natural.height);
         if row.frame() != place {
             row.setFrame(place);
         }
+        let (right, height) = (left + width, natural.height);
+        let below = (size.height - height).max(0.0);
+        let places = [
+            rect(0.0, 0.0, left, height),
+            rect(right, 0.0, (size.width - right).max(0.0), height),
+            rect(0.0, height, size.width, below),
+        ];
+        for (part, place) in parts.iter().zip(places) {
+            part.show(place, size);
+        }
         // Nothing of it is to lie over a neighbour. Where it has room it is not cut, which
         // would take from the ring of the focus.
-        self.setClipsToBounds(size.height < natural.height || size.width < 2.0 * EDGE);
+        let least = row.segmentCount() as f64 * LEAST + 2.0 * EDGE;
+        self.setClipsToBounds(size.height < height || size.width < least);
     }
 }
 
@@ -173,19 +257,19 @@ fn new_box(main: MainThreadMarker) -> Retained<NSTabView> {
 pub(crate) fn tabs_insets(main: MainThreadMarker) -> [f64; 4] {
     let frame = new_box(main);
     let all = NSRect::new(NSPoint::ZERO, NSSize::new(LENGTH, LENGTH));
-    frame.setFrame(frame.frameForAlignmentRect(all));
-    let (own, outer) = (
-        frame.contentRect(),
-        frame.alignmentRectForFrame(frame.bounds()),
-    );
-    let row = NSSegmentedControl::new(main).intrinsicContentSize().height;
-    let top = (own.origin.y - outer.origin.y).max(row);
-    let left = own.origin.x - outer.origin.x;
+    frame.setFrame(all);
+    let row = NSSegmentedControl::new(main);
+    row.setSegmentCount(1);
+    let row = row.intrinsicContentSize().height;
+    // It counts from the top.
+    let (page, edges) = (frame.contentRect(), frame.alignmentRectInsets());
+    let right = page.origin.x + page.size.width;
+    let bottom = page.origin.y + page.size.height;
     [
-        top,
-        outer.size.width - own.size.width - left,
-        outer.size.height - own.size.height - top,
-        left,
+        (page.origin.y - edges.top).max(row),
+        LENGTH - right - edges.right,
+        LENGTH - bottom - edges.bottom,
+        page.origin.x - edges.left,
     ]
 }
 

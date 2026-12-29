@@ -658,7 +658,8 @@ impl Buttons {
             if HAS_NAVIGATION.load(Ordering::Relaxed) {
                 // SAFETY: the method is that of a class of buttons.
                 let button = unsafe { &*view.cast::<NSControl>() };
-                return Bool::new(!button.isHiddenOrHasHiddenAncestor() && button.isEnabled());
+                let is_there = !button.isHiddenOrHasHiddenAncestor() && button.isEnabled();
+                return Bool::new(is_there && button.acceptsFirstResponder());
             }
             // SAFETY: the method that was there before, with what this was called with.
             unsafe {

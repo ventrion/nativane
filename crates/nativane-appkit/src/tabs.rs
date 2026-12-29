@@ -194,6 +194,7 @@ impl Shared {
                 // button.
                 self.accept_composition(node);
                 self.turn_page(node, Some(page));
+                self.close_lost_menu();
                 self.animate();
                 self.with_node(node, |entry| entry.is_untold = true);
                 self.signal(node, Signal::Change);
