@@ -85,6 +85,7 @@ fn main() -> std::process::ExitCode {
             .chain(clipboard::CHILDREN)
             .chain(context_menu::CHILDREN)
             .chain(scale::CHILDREN)
+            .chain(image::CHILDREN)
             .chain(menu::CHILDREN);
         let (_, run) = all.find(|(found, _)| *found == name).expect("a function");
         objc2::rc::autoreleasepool(|_| run());

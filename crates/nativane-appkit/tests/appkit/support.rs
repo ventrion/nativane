@@ -156,6 +156,9 @@ pub fn in_its_own_process(name: &str, in_background: bool) {
     let program = std::env::current_exe().unwrap();
     let output = Command::new(program)
         .env(CHILD, name)
+        // On macOS 26 `malloc` keeps hundreds of megabytes that are free again until another
+        // process needs them, and nobody can tell those from what is still in use.
+        .env("MallocLargeCache", "0")
         .env("NATIVANE_BACKGROUND", if in_background { "1" } else { "0" })
         .output()
         .unwrap();

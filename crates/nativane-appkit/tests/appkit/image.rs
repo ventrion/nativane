@@ -8,7 +8,9 @@ use nativane_appkit::objc2_app_kit::{
 };
 use nativane_core::{Bytes, ImageFileError, ImageFit, NodeId, PropertyId, WidgetKind};
 
-use crate::support::{Ui, main_thread};
+use crate::support::{Test, Ui, in_its_own_process, main_thread};
+
+pub const CHILDREN: &[Test] = &[("show_a_large_picture", show_a_large_picture)];
 
 crate::tests![
     a_picture_lies_in_its_frame_as_fit_says,
@@ -251,9 +253,14 @@ fn memory() -> usize {
     usage[9] as usize
 }
 
+/// In a process without the cache of `malloc`, see there.
+fn a_large_picture_does_not_hold_up_the_interface() {
+    in_its_own_process("show_a_large_picture", true);
+}
+
 /// While a large picture is decoded, the loop goes on, and the window is not current.
 /// One stays in memory however many Images show it, and it goes with the last.
-fn a_large_picture_does_not_hold_up_the_interface() {
+fn show_a_large_picture() {
     let ui = Ui::new();
     let file = grey(8_000, 6_000, |_, _| 0);
     let (window, column) = ui.window(&[]);
@@ -284,8 +291,8 @@ fn a_large_picture_does_not_hold_up_the_interface() {
     let most = most.saturating_sub(before);
     assert!(held_up * 4 < all, "held up for {held_up:?} of {all:?}");
     assert!(longest * 2 < all, "a wait of {longest:?} of {all:?}");
-    // What AppKit needs to draw goes a moment later, but on macOS 26 not all of it.
-    ui.wait_for("the memory for one", || memory() < before + picture * 3 / 2);
+    // What AppKit needs to draw goes a moment later.
+    ui.wait_for("the memory for one", || memory() < before + picture * 5 / 4);
     assert!(most < picture * 5 / 2, "{most} for {picture}");
     assert_eq!(ui.app.image_error(images[0]).unwrap(), None);
     expect_colors(&ui, images[0], [(0.5, 0.5)], [[0; 3]]);
@@ -293,9 +300,8 @@ fn a_large_picture_does_not_hold_up_the_interface() {
         ui.app.destroy(node).unwrap();
     }
     ui.settle();
-    // AppKit lets go of what it has drawn when it draws the window again. On macOS 26 the
-    // process keeps as much as the file has pixels, with a byte for each.
-    ui.wait_for("the memory", || memory() < before + picture / 3);
+    // AppKit lets go of what it has drawn when it draws the window again.
+    ui.wait_for("the memory", || memory() < before + picture / 4);
 }
 
 fn a_damaged_file_shows_nothing_and_takes_no_room() {
