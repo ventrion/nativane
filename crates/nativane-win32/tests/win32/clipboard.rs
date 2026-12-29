@@ -4,17 +4,20 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::mpsc::{Sender, channel};
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 use nativane_core::{Action, EventKind, PropertyId, TurnError, WidgetKind};
-use nativane_win32::windows::Win32::Foundation::{HANDLE, HGLOBAL};
+use nativane_win32::windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, WPARAM};
 use nativane_win32::windows::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, RegisterClipboardFormatW,
-    SetClipboardData,
+    CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
+    RegisterClipboardFormatW, SetClipboardData,
 };
 use nativane_win32::windows::Win32::System::Memory::{
     GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
 };
 use nativane_win32::windows::Win32::System::Ole::CF_UNICODETEXT;
+use nativane_win32::windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 use nativane_win32::windows::core::w;
 
 use crate::support::{Ui, handled, send};
@@ -34,20 +37,28 @@ fn with_clipboard<T>(work: impl FnOnce() -> T) -> T {
     }
 }
 
-/// Puts these units there and nothing else, not even a NUL.
-fn give(format: u32, units: &[u16]) {
-    // SAFETY: the memory is as large as the units, and belongs to the clipboard once it has
-    // it.
+/// These units, as the clipboard takes them.
+fn memory_with(units: &[u16]) -> HANDLE {
+    // SAFETY: the memory is as large as the units.
     unsafe {
         let memory = GlobalAlloc(GMEM_MOVEABLE, size_of_val(units)).unwrap();
         let place = GlobalLock(memory).cast::<u16>();
         place.copy_from_nonoverlapping(units.as_ptr(), units.len());
         let _ = GlobalUnlock(memory);
-        with_clipboard(|| {
-            EmptyClipboard().unwrap();
-            SetClipboardData(format, Some(HANDLE(memory.0))).unwrap();
-        });
+        HANDLE(memory.0)
     }
+}
+
+/// Puts these units there and nothing else, not even a NUL.
+fn give(format: u32, units: &[u16]) {
+    let memory = memory_with(units);
+    with_clipboard(|| {
+        // SAFETY: it is open, and the memory belongs to it once it has it.
+        unsafe {
+            EmptyClipboard().unwrap();
+            SetClipboardData(format, Some(memory)).unwrap();
+        }
+    });
 }
 
 /// The text with its NUL, as another program finds it.
@@ -199,6 +210,131 @@ fn a_program_that_keeps_the_clipboard_is_told_of() {
     drop(go_on);
     holder.join().unwrap();
     assert_eq!(paste(&ui), "a");
+    ui.settle();
+}
+
+/// The window of [`promise`] makes its text when it is asked for.
+unsafe extern "system" fn renders(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _id: usize,
+    _data: usize,
+) -> LRESULT {
+    // SAFETY: Windows calls it on the thread of the window, and for `WM_RENDERFORMAT` with
+    // the clipboard ready to take the text. The other calls pass on what they got.
+    unsafe {
+        match message {
+            wm::WM_RENDERFORMAT => {
+                let units: Vec<u16> = "promised\0".encode_utf16().collect();
+                let _ = SetClipboardData(TEXT, Some(memory_with(&units)));
+                LRESULT(0)
+            }
+            wm::WM_DESTROY => {
+                wm::PostQuitMessage(0);
+                LRESULT(0)
+            }
+            _ => DefSubclassProc(window, message, wparam, lparam),
+        }
+    }
+}
+
+/// Another program that has put a text on the clipboard without giving it: Windows asks for
+/// it when somebody wants it. The program hears nothing until it is told to go on, as one
+/// that hangs, and ends when the second sender is told or dropped.
+fn promise() -> (Sender<()>, Sender<()>, JoinHandle<()>) {
+    let (is_there, ready) = channel();
+    let (go_on, hangs) = channel::<()>();
+    let (end, ending) = channel::<()>();
+    let owner = std::thread::spawn(move || {
+        // SAFETY: the class is one of Windows, the window belongs to this thread, and its
+        // function is there for as long as the program. `message` is there to write into.
+        unsafe {
+            let window = wm::CreateWindowExW(
+                wm::WINDOW_EX_STYLE::default(),
+                w!("STATIC"),
+                None,
+                wm::WINDOW_STYLE::default(),
+                0,
+                0,
+                0,
+                0,
+                Some(wm::HWND_MESSAGE),
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            assert!(SetWindowSubclass(window, Some(renders), 0, 0).as_bool());
+            while OpenClipboard(Some(window)).is_err() {
+                std::thread::yield_now();
+            }
+            EmptyClipboard().unwrap();
+            // Returns no handle also when it succeeds.
+            let _ = SetClipboardData(TEXT, None);
+            CloseClipboard().unwrap();
+            IsClipboardFormatAvailable(TEXT).unwrap();
+            is_there.send(()).unwrap();
+            let _ = hangs.recv();
+            let mut message = wm::MSG::default();
+            while ending.try_recv() == Err(std::sync::mpsc::TryRecvError::Empty) {
+                // Answers what is sent, such as the question for the text.
+                wm::MsgWaitForMultipleObjects(None, false, 10, wm::QS_ALLINPUT);
+                while wm::PeekMessageW(&mut message, None, 0, 0, wm::PM_REMOVE).as_bool() {
+                    wm::DispatchMessageW(&message);
+                }
+            }
+            wm::DestroyWindow(window).unwrap();
+        }
+    });
+    ready.recv().unwrap();
+    (go_on, end, owner)
+}
+
+#[test]
+fn a_text_that_is_only_promised_is_pasted() {
+    let ui = Ui::new();
+    let (go_on, end, owner) = promise();
+    let pasted = ask(&ui);
+    ui.settle();
+    assert!(pasted.borrow().is_empty());
+    go_on.send(()).unwrap();
+    ui.wait_for("the answer", || !pasted.borrow().is_empty());
+    assert_eq!(pasted.take(), ["promised"]);
+    drop(end);
+    owner.join().unwrap();
+    assert_eq!(ui.win32.take_errors(), []);
+}
+
+#[test]
+fn a_program_that_does_not_give_its_text_is_not_waited_for_without_end() {
+    let ui = Ui::new();
+    // More than a request waits for a clipboard that another has open.
+    ui.win32.set_clipboard_patience(Duration::from_secs(2));
+    let (go_on, end, owner) = promise();
+    let errors = RefCell::new(Vec::new());
+    let wait_for_error = || {
+        ui.wait_for("an error", || {
+            errors.borrow_mut().extend(ui.win32.take_errors());
+            !errors.borrow().is_empty()
+        });
+        errors.take()
+    };
+    assert_eq!(paste(&ui), "");
+    let reason = "the program that has the text does not give it".to_owned();
+    assert_eq!(wait_for_error(), [TurnError::NotPasted(reason)]);
+    // The question still has the clipboard open.
+    handled(ui.app.copy_text("secret"));
+    let reason = "another program keeps it open".to_owned();
+    assert_eq!(wait_for_error(), [TurnError::NotCopied(reason)]);
+    go_on.send(()).unwrap();
+    // The other program goes on, and the clipboard is free again.
+    assert_eq!(paste(&ui), "promised");
+    handled(ui.app.copy_text("after all"));
+    assert_eq!(paste(&ui), "after all");
+    drop(end);
+    owner.join().unwrap();
     ui.settle();
 }
 

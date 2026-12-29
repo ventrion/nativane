@@ -3,7 +3,8 @@
 //! Only one program can have it open at a time, and Windows does not say when it is free:
 //! who finds it taken tries again. A text that another program has only promised is made
 //! when somebody asks for it, and Windows lets the caller wait for that. So a thread of its
-//! own does both, one request after the other.
+//! own does both, one request after the other, and has each text read by one more thread, which
+//! it can leave behind.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -30,11 +31,15 @@ use super::files::wait_for;
 const PATIENCE: Duration = Duration::from_secs(1);
 /// How long until the next try.
 const PAUSE: Duration = Duration::from_millis(10);
+/// How long a program may take to give a text that it has only promised, as with GTK.
+const PROMISE: Duration = Duration::from_secs(30);
 
 /// The thread that uses the clipboard, once something was asked for.
 #[derive(Default)]
 pub(crate) struct Clipboard {
     worker: Option<Worker>,
+    /// What a test has chosen instead of [`PROMISE`].
+    patience: Option<Duration>,
 }
 
 struct Worker {
@@ -46,7 +51,8 @@ struct Worker {
 
 enum Request {
     Copy(CopyRequest),
-    Paste(PasteRequest),
+    /// With how long the text may take.
+    Paste(PasteRequest, Duration),
 }
 
 impl Clipboard {
@@ -55,7 +61,12 @@ impl Clipboard {
     }
 
     pub fn paste(&mut self, request: PasteRequest) {
-        self.ask(Request::Paste(request));
+        let patience = self.patience.unwrap_or(PROMISE);
+        self.ask(Request::Paste(request, patience));
+    }
+
+    pub fn set_patience(&mut self, patience: Duration) {
+        self.patience = Some(patience);
     }
 
     fn ask(&mut self, request: Request) {
@@ -97,10 +108,11 @@ fn start() -> std::io::Result<Worker> {
         .spawn(move || {
             for request in waiting {
                 match request {
-                    Request::Paste(_) if is_late.load(Ordering::SeqCst) => {}
-                    Request::Paste(request) => match read() {
-                        Ok(text) => request.answer(text),
-                        Err(error) => request.fail(reason(&error)),
+                    Request::Paste(..) if is_late.load(Ordering::SeqCst) => {}
+                    Request::Paste(request, patience) => match read_within(patience) {
+                        Some(Ok(text)) => request.answer(text),
+                        Some(Err(reason)) => request.fail(reason),
+                        None => request.fail("the program that has the text does not give it"),
                     },
                     Request::Copy(request) => {
                         if let Err(error) = write(request.text()) {
@@ -121,7 +133,7 @@ impl Request {
     fn fail(self, reason: &str) {
         match self {
             Request::Copy(request) => request.fail(reason),
-            Request::Paste(request) => request.fail(reason),
+            Request::Paste(request, _) => request.fail(reason),
         }
     }
 }
@@ -178,6 +190,25 @@ impl Drop for Open {
             let _ = CloseClipboard();
             let _ = wm::DestroyWindow(self.0);
         }
+    }
+}
+
+/// What [`read`] says, or why it failed, from a thread of its own: `GetClipboardData` waits
+/// for a program that has only promised its text, and nothing ends that wait. `None` after
+/// `patience`. The thread is then left to itself, as it shares nothing with the application but
+/// the clipboard. It has that open until Windows returns, so until then nobody else can use it,
+/// and a later request of the application is told so.
+fn read_within(patience: Duration) -> Option<std::result::Result<String, String>> {
+    let (answer, waiting) = channel();
+    let thread = std::thread::Builder::new()
+        .name("nativane-paste".into())
+        .spawn(move || {
+            // Nobody hears it if it is late.
+            let _ = answer.send(read().map_err(|error| reason(&error)));
+        });
+    match thread {
+        Ok(_) => waiting.recv_timeout(patience).ok(),
+        Err(error) => Some(Err(format!("there is no thread for it: {error}"))),
     }
 }
 

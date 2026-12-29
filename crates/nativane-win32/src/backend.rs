@@ -237,6 +237,14 @@ impl Win32 {
         self.0.upgrade()?.handle(node)
     }
 
+    /// For tests: how long a paste waits for a program that has only promised its text.
+    #[doc(hidden)]
+    pub fn set_clipboard_patience(&self, patience: std::time::Duration) {
+        if let Some(shared) = self.0.upgrade() {
+            shared.clipboard.borrow_mut().set_patience(patience);
+        }
+    }
+
     /// The errors that turns and layout have returned since the last call.
     pub fn take_errors(&self) -> Vec<TurnError> {
         let shared = self.0.upgrade();
