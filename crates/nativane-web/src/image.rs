@@ -70,6 +70,8 @@ impl ImageView {
         // The element around it has the name.
         img.set_attribute("alt", "").map_err(failed)?;
         img.set_draggable(false);
+        // The browser would stretch the picture.
+        show_as(&img, ImageFit::Contain)?;
         for child in [&width, &height, &img] {
             element.append_child(child).map_err(failed)?;
         }
@@ -139,8 +141,7 @@ impl ImageView {
     }
 
     pub fn set_fit(&self, fit: ImageFit) -> Result<(), BackendError> {
-        let style = self.img.style();
-        style.set_property("object-fit", fit.name()).map_err(failed)
+        show_as(&self.img, fit)
     }
 
     pub fn is_decoding(&self) -> bool {
@@ -150,4 +151,9 @@ impl ImageView {
     pub fn is_broken(&self) -> bool {
         self.state.get() == State::Broken
     }
+}
+
+fn show_as(img: &HtmlElement, fit: ImageFit) -> Result<(), BackendError> {
+    let style = img.style();
+    style.set_property("object-fit", fit.name()).map_err(failed)
 }
