@@ -1,6 +1,6 @@
 //! The looks of Tabs that need a setting of the session, and a change of it.
 
-use nativane_core::{NodeId, PropertyId};
+use nativane_core::{NodeId, PropertyId, WidgetKind};
 use nativane_win32::windows::Win32::Foundation::HWND;
 
 use crate::common::layout::rescale;
@@ -15,6 +15,8 @@ struct Shown {
     window: NodeId,
     tabs: NodeId,
     pages: Vec<Page>,
+    /// A label that is on no page.
+    beside: NodeId,
 }
 
 /// Three pages, of which the last is disabled.
@@ -22,13 +24,15 @@ fn shown(ui: &Ui) -> Shown {
     let (node, pages) = tabs(ui, &["Some words", "Some words ", "Some words  "]);
     ui.set(pages[2].tab, PropertyId::Enabled, false);
     ui.length(node, PropertyId::Width, 330.0);
-    let (window, _) = ui.window(&[node]);
+    let beside = ui.text(WidgetKind::Label, "Some words");
+    let (window, _) = ui.window(&[node, beside]);
     ui.settle();
     move_the_pointer_away();
     Shown {
         window,
         tabs: node,
         pages,
+        beside,
     }
 }
 
@@ -116,25 +120,32 @@ fn tabs_have_the_colours_of_a_contrast_theme() {
     );
     let page = ui.picture(shown.pages[0].tab);
     assert_eq!(page[page.len() - 1][page[0].len() - 1], ground);
+    // Light or dark is then what Windows has for the theme before.
     ui.choose_contrast(false);
-    check(&ui, &shown, true);
+    check_beside(&ui, &shown);
 }
 
-/// A page is not of the colour of the window there.
+/// The same with the look that the window has, where a light page has a colour of its own.
+#[track_caller]
+fn check_beside(ui: &Ui, shown: &Shown) {
+    let ground = |node| {
+        let picture = ui.picture(node);
+        contrast(&picture, 0..picture[0].len()).0
+    };
+    let around = ground(shown.beside);
+    let is_dark = luminance(around) < 0.1;
+    check(ui, shown, is_dark);
+    assert_eq!(ground(shown.pages[0].label) != around, !is_dark);
+}
+
 #[test]
 fn a_light_page_has_its_own_colour_again_after_a_contrast_theme() {
     let ui = Ui::new();
     let shown = shown(&ui);
-    let ground = || {
-        let page = ui.picture(shown.pages[0].tab);
-        page[page.len() - 1][page[0].len() - 1]
-    };
-    let before = ground();
+    check_beside(&ui, &shown);
     for _ in 0..2 {
         ui.choose_contrast(true);
-        assert_ne!(ground(), before);
         ui.choose_contrast(false);
-        check(&ui, &shown, false);
-        assert_eq!(ground(), before);
+        check_beside(&ui, &shown);
     }
 }

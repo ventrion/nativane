@@ -406,7 +406,8 @@ impl Shared {
             | WidgetKind::Checkbox
             | WidgetKind::Toggle
             | WidgetKind::RadioGroup => !is_arrow,
-            WidgetKind::TextInput => matches!(key.way, Way::Page(_)),
+            // The arrows, Home and End are their own.
+            WidgetKind::TextInput | WidgetKind::Tabs => matches!(key.way, Way::Page(_)),
             _ => false,
         };
         if !is_free {

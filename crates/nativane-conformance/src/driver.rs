@@ -438,6 +438,19 @@ impl Driver {
         self.expect_equal(&format!("{target} has a frame"), &has_frame, &is_shown);
     }
 
+    /// Expects that a node is visible and has no frame: a Tab whose page is not shown.
+    #[track_caller]
+    pub fn expect_without_frame(&mut self, target: &str) {
+        let node = self.node(target);
+        self.expect_equal(&format!("visible of {target}"), &node.visible, &true);
+        self.expect_equal(&format!("frame of {target}"), &node.frame, &None);
+        self.expect_equal(
+            &format!("window_frame of {target}"),
+            &node.window_frame,
+            &None,
+        );
+    }
+
     /// Expects that a node is shown, and that some of it is in view, or that the
     /// user would have to scroll to it.
     #[track_caller]

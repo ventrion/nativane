@@ -414,6 +414,7 @@ struct Wanted {
     value: Option<Value>,
     holder: Holder,
     place: Area,
+    in_content: Area,
     is_beyond: bool,
     is_visible: bool,
     had: Option<Control>,
@@ -570,7 +571,10 @@ impl Shared {
     /// Whether a node is in a window and shown there, as far as the application and the
     /// pages of Tabs say.
     pub fn is_shown_by_application(&self, nodes: &HashMap<NodeId, Node>, node: NodeId) -> bool {
-        self.is_visible_in_tree(nodes, node) && self.surroundings(nodes, node).is_on_shown_page
+        let is_own_shown = |entry| Self::is_page_shown(nodes, node, entry);
+        self.is_visible_in_tree(nodes, node)
+            && nodes.get(&node).is_some_and(is_own_shown)
+            && self.surroundings(nodes, node).is_on_shown_page
     }
 
     /// Whether what has the focus may keep it: it is shown in a Window and not
@@ -710,6 +714,7 @@ impl Shared {
                 },
                 holder: step.holder,
                 place,
+                in_content: area,
                 is_beyond,
                 is_visible,
                 had: entry.control.clone(),
@@ -751,6 +756,7 @@ impl Shared {
                 value,
                 holder,
                 place,
+                in_content,
                 is_beyond,
                 is_visible,
                 had,
@@ -909,6 +915,7 @@ impl Shared {
                     },
                     dpi,
                     place,
+                    in_content,
                     is_beyond,
                     is_visible,
                     runs: had.is_some_and(|had| had.runs),
@@ -1074,11 +1081,15 @@ impl Shared {
         self.keep_contents();
         let theme = self.theme();
         let is_dark = is_dark();
-        let has_new_look = is_dark != theme.is_dark || Colors::new(is_dark) != theme.colors;
+        // Windows may tell of new colours before it has the look for them, and with that a
+        // page gets another one.
+        let of_page = Theme::of_page(is_dark, self.hub);
+        let has_new_look = is_dark != theme.is_dark
+            || Colors::new(is_dark) != theme.colors
+            || of_page.colors != self.page_theme().colors;
         if has_new_look {
             // The menus have its brush.
             let _old = self.theme.replace(Rc::new(Theme::new(is_dark)));
-            let of_page = Theme::of_page(is_dark, self.hub);
             let _old_of_page = self.page_theme.replace(Rc::new(of_page));
             self.renew_menus();
             let theme = self.theme();
@@ -2199,7 +2210,10 @@ impl Shared {
         let Some(((kind, control), window)) = found else {
             return false;
         };
-        let has_nodes = matches!(kind, WidgetKind::ScrollView | WidgetKind::List);
+        let has_nodes = matches!(
+            kind,
+            WidgetKind::ScrollView | WidgetKind::List | WidgetKind::Tab
+        );
         let is_at = self
             .focus_in(window)
             .is_some_and(|focus| focus == control || !has_nodes && sys::contains(control, focus));

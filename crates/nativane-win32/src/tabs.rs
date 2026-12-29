@@ -117,15 +117,17 @@ impl Shared {
                 }
             });
             let shown = entry.pages.shown;
-            let place = shown.and_then(|page| Some(nodes.get(&page)?.control.as_ref()?.place));
+            // While both are out of view, their places say nothing about each other.
+            let page = shown.and_then(|page| nodes.get(&page)?.control.as_ref());
+            let place = page.map(|page| page.in_content);
             (new.collect::<Vec<_>>(), shown, place)
         };
         let tabs = control.handle;
         let size = (control.place.width, control.place.height);
         let room = page_place.map(|page| {
             let page = Area {
-                x: page.x - control.place.x,
-                y: page.y - control.place.y,
+                x: page.x - control.in_content.x,
+                y: page.y - control.in_content.y,
                 ..page
             };
             (size, page)

@@ -143,6 +143,8 @@ pub(crate) struct Control {
     /// The scale of its font.
     pub dpi: u32,
     pub place: Area,
+    /// Where it is in the content of a ScrollView, whatever that shows of it.
+    pub in_content: Area,
     /// Whether it is out of view in a ScrollView, and so only somewhere there.
     pub is_beyond: bool,
     pub is_visible: bool,

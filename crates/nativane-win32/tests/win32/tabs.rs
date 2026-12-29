@@ -128,8 +128,8 @@ fn the_page_that_the_value_names_is_shown_where_the_control_leaves_room() {
         assert!(page.left > all.left && page.right < all.right);
         assert!(page.bottom < all.bottom);
     }
-    // All have the room of the largest, also one that is not shown.
-    assert!(ui.observe(scene.pages[1].tab).frame.height > 160.0);
+    // It has the room of the largest one.
+    assert!(ui.observe(scene.pages[0].tab).frame.height > 160.0);
     assert_eq!(ui.take_events(), []);
 }
 

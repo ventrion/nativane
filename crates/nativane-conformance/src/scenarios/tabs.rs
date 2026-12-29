@@ -105,7 +105,10 @@ fn check(ui: &mut Driver) {
     ui.expect("settings", PropertyId::Value, "general");
     ui.expect("general", PropertyId::Key, "general");
     ui.expect_shown("name", true);
+    ui.expect_shown("general", true);
     ui.expect_shown("address", false);
+    // Its tab can be seen, but the Tab is the page.
+    ui.expect_without_frame("server");
     ui.expect_refused("address", ActionKind::Focus, Refusal::Hidden);
     ui.expect_refused("address", ActionKind::SetValue, Refusal::Hidden);
     ui.expect("general", PropertyId::Text, "General");
