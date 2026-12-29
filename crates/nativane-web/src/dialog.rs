@@ -14,9 +14,8 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 use web_sys::{FocusOptions, HtmlDialogElement, HtmlElement, KeyboardEvent, ResizeObserver};
 
-use crate::backend::{Page, focused_element, is_inert, is_shown};
+use crate::backend::{Node, Page, focused_element, is_inert, is_shown};
 use crate::input::{Input, Listener};
-use crate::radio;
 
 thread_local! {
     /// The modal Dialogs of every application in the page, in the order in
@@ -272,7 +271,7 @@ impl Page {
     fn give_first_focus(&self, dialog: NodeId) {
         let mut waiting = vec![dialog];
         while let Some(id) = waiting.pop() {
-            let (kind, control) = {
+            let (kind, target) = {
                 let nodes = self.nodes.borrow();
                 let Some(node) = nodes.get(&id) else {
                     continue;
@@ -282,7 +281,8 @@ impl Page {
                     continue;
                 }
                 waiting.extend(node.children.iter().rev());
-                (node.kind, node.control.clone())
+                // There is nothing to go to in a group without options.
+                (node.kind, node.focus_target())
             };
             if kind == WidgetKind::Message {
                 // Enter there does the same as anywhere else in it.
@@ -299,20 +299,10 @@ impl Page {
             if kind == WidgetKind::NativeHost && self.hosts.give_focus(id).is_ok() {
                 return;
             }
-            // There is nothing to go to in a group without options.
-            let control = match kind {
-                WidgetKind::RadioGroup => radio::target(&control).map(HtmlElement::from),
-                _ => Some(control),
-            };
-            if let Some(control) = control.filter(|_| kind.is_focusable()) {
+            if let Some(control) = target.filter(|_| kind.is_focusable()) {
                 let target = self.input.initial_focus(id);
                 let nodes = self.nodes.borrow();
-                let target = match nodes.get(&target) {
-                    Some(node) if node.kind == WidgetKind::RadioGroup => {
-                        radio::target(&node.control).map(HtmlElement::from)
-                    }
-                    node => node.map(|node| node.control.clone()),
-                };
+                let target = nodes.get(&target).and_then(Node::focus_target);
                 drop(nodes);
                 let target = target.unwrap_or(control);
                 let _ = target.focus();

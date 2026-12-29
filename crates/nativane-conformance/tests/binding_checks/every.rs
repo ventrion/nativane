@@ -83,6 +83,14 @@ fn cause(ui: &mut Driver, node: &SampleNode, event: &SampleEvent) {
             };
             ui.set_value(id, &options[1], &[&format!("{line}: {}", options[1])]);
         }
+        // The first page is shown, as the `value` of the sample names none.
+        ("change", Some("String")) if node.kind == "Tabs" => {
+            let page = node.parts.last().expect("a page");
+            let Some(PropertyValue::String(key)) = expected(page).remove("key") else {
+                panic!("{id} has a page without a key");
+            };
+            ui.set_value(id, &key, &[&format!("{line}: {key}")]);
+        }
         ("change", Some("String")) => {
             ui.set_value(id, "typed é", &[&format!("{line}: typed é")]);
         }

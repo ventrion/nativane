@@ -145,6 +145,7 @@ impl World {
             Step::Edit(node, choice) => {
                 // The control may exist although the node does not any more.
                 let node = self.node(node)?;
+                platform.choose_page(node, choice);
                 platform.edit(node, value(platform.edited_property(node)?, choice));
                 Ok(())
             }

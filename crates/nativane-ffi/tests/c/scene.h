@@ -62,9 +62,14 @@ static inline struct scene scene_new(void)
         if (kind != KIND_window && kind != KIND_dialog && kind != KIND_message
             && kind != KIND_open_dialog && kind != KIND_save_dialog
             && kind != KIND_column && kind != KIND_table_column && kind != KIND_menu
-            && kind != KIND_menu_item)
+            && kind != KIND_menu_item && kind != KIND_tab)
             CHECK(nva_node_append(scene.nodes[KIND_column], scene.nodes[kind]) == NVA_OK);
     CHECK(nva_node_append(scene.nodes[KIND_table], scene.nodes[KIND_table_column]) == NVA_OK);
+    /* The first page is shown, and the second is there to be chosen. */
+    nva_node page = nva_tab_new(scene.app);
+    CHECK(nva_tab_set_key(page, "W\303\266rter", NVA_STRLEN) == NVA_OK);
+    CHECK(nva_node_append(scene.nodes[KIND_tabs], scene.nodes[KIND_tab]) == NVA_OK);
+    CHECK(nva_node_append(scene.nodes[KIND_tabs], page) == NVA_OK);
     CHECK(nva_node_append(scene.nodes[KIND_window], scene.nodes[KIND_menu]) == NVA_OK);
     CHECK(nva_node_append(scene.nodes[KIND_menu], scene.nodes[KIND_menu_item]) == NVA_OK);
     return scene;

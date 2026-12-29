@@ -132,13 +132,18 @@ impl Shared {
             let children = match entry.kind {
                 // Its headings are no place of their own for a menu.
                 WidgetKind::Table => Vec::new(),
+                WidgetKind::Tabs => entry.pages.shown.into_iter().collect(),
                 _ => entry.children.clone(),
             };
             (entry.kind, children)
         };
         let is_in = self.places(node)?.0.contains(place);
-        // What is scrolled out of view may have its place over something else.
-        if matches!(kind, WidgetKind::ScrollView | WidgetKind::List) && !is_in {
+        // What is scrolled out of view or cut off may have its place over something else.
+        let cuts_off = matches!(
+            kind,
+            WidgetKind::ScrollView | WidgetKind::List | WidgetKind::Tab
+        );
+        if cuts_off && !is_in {
             return None;
         }
         let mut children = children.into_iter().rev();

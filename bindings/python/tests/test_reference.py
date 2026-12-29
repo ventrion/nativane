@@ -39,6 +39,7 @@ from nativane import (
     SortOrder,
     State,
     Table,
+    Tabs,
     TextAlign,
     TextArea,
     TextInput,
@@ -148,6 +149,39 @@ def scroll_view(ui: Ui) -> Column:
     column = ui.column().align(Align.STRETCH).child(log).child(add)
     # end: ScrollView
     return column
+
+
+def tabs(ui: Ui) -> Tabs:
+    # snippet: Tabs
+    server = ui.column().padding(16).gap(8)
+    general = ui.column().padding(16).child(ui.checkbox().text("Start at login"))
+    page = ui.state("general")
+    settings = (
+        ui.tabs()
+        .id("settings")
+        # Which page is shown. Without a `value` it is the first, and the user
+        # chooses: an application needs this only to know or to change the page.
+        .value(page)
+        .on_change(page.set)
+        .child(ui.tab().text("General").key("general").child(general))
+        .child(ui.tab().text("Server").key("server").child(server))
+    )
+    # Shows the other page. What is on the first one stays as it is.
+    page.set("server")
+    # end: Tabs
+    return settings
+
+
+def tab(ui: Ui) -> Tabs:
+    # snippet: Tab
+    unread = ui.state(3)
+    # The `key` stays the same while the text changes. Without one, the text is the key.
+    inbox = ui.tab().key("inbox").text(unread.map(lambda unread: f"Inbox ({unread})"))
+    inbox.child(ui.scroll_view().child(ui.column()))
+    sent = ui.tab().text("Sent").child(ui.column())
+    mail = ui.tabs().value("Sent").child(inbox).child(sent)
+    # end: Tab
+    return mail
 
 
 def label(ui: Ui) -> Label:
@@ -632,6 +666,8 @@ class Reference(unittest.TestCase):
             column,
             grid,
             scroll_view,
+            tabs,
+            tab,
             row,
             label,
             button,

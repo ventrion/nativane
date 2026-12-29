@@ -302,11 +302,11 @@ impl Shared {
                     height,
                     ..Area::default()
                 };
-                self.theme().erase(context, all);
+                self.theme_at(host).erase(context, all);
                 Some(1)
             }
             Message::Colors(context, control) => {
-                let theme = self.theme();
+                let theme = self.theme_at(host);
                 match sys::class_name(control).as_str() {
                     "Edit" => theme.color_input(context, sys::is_enabled(control)),
                     _ => Some(theme.color(context)),

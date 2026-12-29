@@ -97,6 +97,24 @@ impl Ui {
         ScrollView(self.create(WidgetKind::ScrollView, "scroll_view"))
     }
 
+    /// Makes a [`Tabs`]. Shows one of several pages, and a row of tabs with which the user chooses another. Without a `value` that names one, it is the first.
+    ///
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn tabs(&self) -> Tabs {
+        Tabs(self.create(WidgetKind::Tabs, "tabs"))
+    }
+
+    /// Makes a [`Tab`]. A page of Tabs, with the text of its tab.
+    ///
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn tab(&self) -> Tab {
+        Tab(self.create(WidgetKind::Tab, "tab"))
+    }
+
     /// Makes a [`Label`]. A piece of read-only text.
     ///
     /// It is not shown until it is the child of another node. One that never is stays,
@@ -2022,6 +2040,387 @@ impl Child for ScrollView {
     }
 }
 
+/// Shows one of several pages, and a row of tabs with which the user chooses another. Without a `value` that names one, it is the first.
+///
+/// Made by [`Ui::tabs`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tabs(Node);
+
+impl Tabs {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> Tabs {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> Tabs {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> Tabs {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> Tabs {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> Tabs {
+        self.0.set(PropertyId::Enabled, enabled.into_property());
+        *self
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn width(&self, width: impl IntoProperty<Length>) -> Tabs {
+        self.0.set(PropertyId::Width, width.into_property());
+        *self
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn height(&self, height: impl IntoProperty<Length>) -> Tabs {
+        self.0.set(PropertyId::Height, height.into_property());
+        *self
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_width(&self, min_width: impl IntoProperty<Length>) -> Tabs {
+        self.0.set(PropertyId::MinWidth, min_width.into_property());
+        *self
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_height(&self, min_height: impl IntoProperty<Length>) -> Tabs {
+        self.0
+            .set(PropertyId::MinHeight, min_height.into_property());
+        *self
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_width(&self, max_width: impl IntoProperty<Length>) -> Tabs {
+        self.0.set(PropertyId::MaxWidth, max_width.into_property());
+        *self
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_height(&self, max_height: impl IntoProperty<Length>) -> Tabs {
+        self.0
+            .set(PropertyId::MaxHeight, max_height.into_property());
+        *self
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    #[track_caller]
+    pub fn grow(&self, grow: impl IntoProperty<f64>) -> Tabs {
+        self.0.set(PropertyId::Grow, grow.into_property());
+        *self
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    #[track_caller]
+    pub fn shrink(&self, shrink: impl IntoProperty<f64>) -> Tabs {
+        self.0.set(PropertyId::Shrink, shrink.into_property());
+        *self
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: [`AlignSelf::Auto`].
+    #[track_caller]
+    pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> Tabs {
+        self.0
+            .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> Tabs {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
+        *self
+    }
+
+    /// What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn value(&self, value: impl IntoProperty<String>) -> Tabs {
+        self.0.set(PropertyId::Value, value.into_property());
+        *self
+    }
+
+    /// The user changed the node's value.
+    ///
+    /// The handler gets `value`: What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_change(&self, handler: impl FnMut(String) + 'static) -> Tabs {
+        self.0.on_value(EventKind::Change, "on_change", handler);
+        *self
+    }
+
+    /// Adds a [`Tab`] after the others. One that is in it already, or in another
+    /// one, is moved.
+    #[track_caller]
+    pub fn child(&self, child: Tab) -> Tabs {
+        self.0.insert("child", &child.0, None);
+        *self
+    }
+
+    /// Adds several, as [`child`](Self::child) does.
+    #[track_caller]
+    pub fn children(&self, children: impl IntoIterator<Item = Tab>) -> Tabs {
+        for child in children {
+            self.0.insert("children", &child.0, None);
+        }
+        *self
+    }
+
+    /// The same as [`child`](Self::child), but it is at `index` afterwards, counted
+    /// from 0.
+    #[track_caller]
+    pub fn insert(&self, index: usize, child: Tab) -> Tabs {
+        self.0.insert("insert", &child.0, Some(index));
+        *self
+    }
+
+    /// Destroys all its children.
+    #[track_caller]
+    pub fn clear(&self) -> Tabs {
+        self.0.clear();
+        *self
+    }
+
+    /// Gives it the keyboard focus, when all changes made so far are shown. The last
+    /// call before that counts. Without effect if it is not shown or not enabled by then.
+    #[track_caller]
+    pub fn focus(&self) -> Tabs {
+        self.0.focus();
+        *self
+    }
+
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> Tabs {
+        self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> Tabs {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> Tabs {
+        self.0.remove_context_menu();
+        *self
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
+    #[track_caller]
+    pub fn detach(&self) {
+        self.0.detach();
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
+impl Child for Tabs {
+    fn node(&self) -> &Node {
+        &self.0
+    }
+}
+
+/// A page of Tabs, with the text of its tab.
+///
+/// Made by [`Ui::tab`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tab(Node);
+
+impl Tab {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> Tab {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> Tab {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> Tab {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(&self, accessible_description: impl IntoProperty<String>) -> Tab {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> Tab {
+        self.0.set(PropertyId::Enabled, enabled.into_property());
+        *self
+    }
+
+    /// Text the node shows.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn text(&self, text: impl IntoProperty<String>) -> Tab {
+        self.0.set(PropertyId::Text, text.into_property());
+        *self
+    }
+
+    /// What the `value` of the Tabs calls this page; empty means its `text`. It is one line: the core removes line breaks (CR and LF).
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn key(&self, key: impl IntoProperty<String>) -> Tab {
+        self.0.set(PropertyId::Key, key.into_property());
+        *self
+    }
+
+    /// Puts a node into it. It takes only one, so take the present one out first with
+    /// its `destroy` or `detach`.
+    #[track_caller]
+    pub fn child(&self, child: impl Child) -> Tab {
+        self.0.insert("child", child.node(), None);
+        *self
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
+    #[track_caller]
+    pub fn detach(&self) {
+        self.0.detach();
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
 /// A piece of read-only text.
 ///
 /// Made by [`Ui::label`]. This is a handle: copies refer to the same node, and every
@@ -2657,7 +3056,7 @@ impl TextInput {
         *self
     }
 
-    /// What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+    /// What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
     ///
     /// Default: `""`.
     #[track_caller]
@@ -2678,7 +3077,7 @@ impl TextInput {
 
     /// The user changed the node's value.
     ///
-    /// The handler gets `value`: What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+    /// The handler gets `value`: What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
     ///
     /// It replaces the handler set before.
     #[track_caller]
@@ -2917,7 +3316,7 @@ impl TextArea {
         *self
     }
 
-    /// What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+    /// What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
     ///
     /// Default: `""`.
     #[track_caller]
@@ -2937,7 +3336,7 @@ impl TextArea {
 
     /// The user changed the node's value.
     ///
-    /// The handler gets `value`: What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+    /// The handler gets `value`: What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
     ///
     /// It replaces the handler set before.
     #[track_caller]
@@ -4185,7 +4584,7 @@ impl Select {
         *self
     }
 
-    /// What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+    /// What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
     ///
     /// Default: `""`.
     #[track_caller]
@@ -4196,7 +4595,7 @@ impl Select {
 
     /// The user changed the node's value.
     ///
-    /// The handler gets `value`: What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+    /// The handler gets `value`: What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
     ///
     /// It replaces the handler set before.
     #[track_caller]
@@ -4435,7 +4834,7 @@ impl RadioGroup {
         *self
     }
 
-    /// What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+    /// What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
     ///
     /// Default: `""`.
     #[track_caller]
@@ -4446,7 +4845,7 @@ impl RadioGroup {
 
     /// The user changed the node's value.
     ///
-    /// The handler gets `value`: What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+    /// The handler gets `value`: What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
     ///
     /// It replaces the handler set before.
     #[track_caller]

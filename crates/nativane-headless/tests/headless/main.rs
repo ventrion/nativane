@@ -17,5 +17,6 @@ mod scrolling;
 mod select;
 mod support;
 mod table;
+mod tabs;
 mod text_area;
 mod turns;

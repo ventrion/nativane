@@ -211,6 +211,13 @@ fn the_spec_holds_the_first_widget_set() {
         ("Row", &widget, "gap padding align justify", ""),
         ("Grid", &widget, "columns gap padding align", ""),
         ("ScrollView", &widget, "axis", ""),
+        ("Tabs", &widget, "value", "change"),
+        (
+            "Tab",
+            "id visible accessible_label accessible_description enabled",
+            "text key",
+            "",
+        ),
         ("Label", &widget, "text wrap", ""),
         ("Button", &widget, "text primary", "click"),
         ("TextInput", &widget, "value placeholder", "change submit"),
@@ -294,6 +301,7 @@ fn the_spec_holds_the_first_widget_set() {
             ("column_span", Default::F64(1.0), Some(1.0)),
             value("axis", "vertical"),
             text("text"),
+            text("key"),
             yes("wrap"),
             ("primary", Default::Bool(false), None),
             text("value"),
@@ -907,6 +915,7 @@ fn the_kinds_that_can_take_the_focus_are_marked() {
     assert_eq!(
         marked,
         [
+            "Tabs",
             "Button",
             "TextInput",
             "TextArea",
@@ -970,7 +979,7 @@ fn the_binding_has_only_the_methods_that_fit_a_kind() {
     );
     assert_eq!(
         methods(NATIVANE, "Ui"),
-        "window dialog message open_dialog save_dialog column row grid scroll_view label \
+        "window dialog message open_dialog save_dialog column row grid scroll_view tabs tab label \
          button text_input text_area checkbox toggle slider progress_bar select radio_group table table_column separator menu menu_item \
          list native_host"
     );

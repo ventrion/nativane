@@ -44,6 +44,7 @@ use crate::scale::Scale;
 use crate::scroll::Kept;
 use crate::sys::{self, Group, Listener, Observer, RowView, TURNS};
 use crate::table::{Column, Table, inside};
+use crate::tabs::{Pages, is_hidden_page};
 use crate::text;
 use crate::window::Window;
 
@@ -102,9 +103,11 @@ pub(crate) struct Node {
     /// RadioGroup it is what the user has chosen as soon as that is so.
     value: Option<Value>,
     options: Strings,
-    /// Of a Select or a RadioGroup: the user has chosen the value, and the core
-    /// does not know yet.
-    is_untold: bool,
+    /// Of a Select, a RadioGroup or Tabs: the user has chosen the value or the page, and
+    /// the core does not know yet.
+    pub is_untold: bool,
+    /// Of Tabs.
+    pub pages: Pages,
     padding: [f64; 4],
     /// Of a Slider or a ProgressBar.
     range: Range,
@@ -183,7 +186,7 @@ pub(crate) struct Shared {
     /// The nodes of the controls and windows, by the address of the object.
     objects: RefCell<HashMap<usize, NodeId>>,
     pub listener: Retained<Listener>,
-    rulers: Rulers,
+    pub rulers: Rulers,
     /// How many methods of [`Backend`] are running, `perform` not counted.
     pub busy: Cell<u32>,
     /// Whether `perform` is running.
@@ -388,8 +391,8 @@ impl Drop for AppKitBackend {
 pub(crate) enum Holder {
     /// The content view of the window.
     Window,
-    /// That of this ScrollView, the innermost one, or of a List, which has nothing but the
-    /// views around its rows right in it.
+    /// That of this ScrollView or page of Tabs, the innermost one, or of a List, which has
+    /// nothing but the views around its rows right in it.
     View(NodeId),
     /// The view around this row of a List.
     Row(NodeId),
@@ -404,6 +407,9 @@ pub(crate) struct Surroundings {
     /// The corner of the parent in what the holder scrolls or shows.
     corner: (f64, f64),
     pub is_visible: bool,
+    /// The same whichever pages Tabs show. What is on a page stays as it is while the view
+    /// of that is hidden.
+    pub is_wanted: bool,
     is_enabled: bool,
 }
 
@@ -451,6 +457,8 @@ pub(crate) struct Batch {
     toggled: Vec<NodeId>,
     /// Messages that show something else than before.
     asked: HashSet<NodeId>,
+    /// Tabs that show this page from now on.
+    pages: Vec<(NodeId, Option<NodeId>)>,
     /// Windows with Menus that have changed.
     pub menus: HashSet<NodeId>,
     /// Context menus that have changed.
@@ -499,6 +507,7 @@ impl Shared {
             holder: Holder::Window,
             corner: (0.0, 0.0),
             is_visible: true,
+            is_wanted: true,
             is_enabled: true,
         };
         if is_row(nodes, node)
@@ -522,7 +531,7 @@ impl Shared {
                 return around;
             }
             if around.holder == Holder::Window {
-                if entry.kind == WidgetKind::ScrollView {
+                if matches!(entry.kind, WidgetKind::ScrollView | WidgetKind::Tab) {
                     around.holder = Holder::View(*node);
                 } else if is_row(nodes, *node) {
                     around.holder = Holder::Row(*node);
@@ -531,12 +540,13 @@ impl Shared {
                     around.corner.1 += entry.frame.y;
                 }
             }
-            around.is_visible &= entry.shows_children();
+            around.is_wanted &= entry.shows_children();
+            around.is_visible &= entry.shows_children() && !is_hidden_page(nodes, *node);
             around.is_enabled &= entry.enabled;
             above = entry.parent;
         }
         // It is in no window.
-        around.is_visible = false;
+        (around.is_visible, around.is_wanted) = (false, false);
         around
     }
 
@@ -551,7 +561,7 @@ impl Shared {
 
     /// Whether what has the focus may keep it: it is shown in a Window and not
     /// disabled. A ScrollView scrolls also then, so Tab gives it the focus.
-    fn keeps_focus(&self, node: NodeId) -> bool {
+    pub fn keeps_focus(&self, node: NodeId) -> bool {
         let nodes = self.nodes.borrow();
         let around = Self::surroundings(&nodes, node);
         let Some(entry) = nodes.get(&node) else {
@@ -559,7 +569,8 @@ impl Shared {
         };
         let is_enabled = entry.kind == WidgetKind::ScrollView || around.is_enabled && entry.enabled;
         // There is nothing in it that could have it.
-        let is_empty = entry.kind == WidgetKind::RadioGroup && entry.options.is_empty();
+        let is_empty = entry.kind == WidgetKind::RadioGroup && entry.options.is_empty()
+            || entry.kind == WidgetKind::Tabs && entry.pages.shown.is_none();
         around.is_visible && entry.visible && is_enabled && !is_empty
     }
 
@@ -575,7 +586,7 @@ impl Shared {
             node,
             holder: around.holder,
             corner: around.corner,
-            is_visible: around.is_visible,
+            is_visible: around.is_wanted,
             is_enabled: around.is_enabled,
             is_in_menu: nodes
                 .get(&node)
@@ -594,7 +605,7 @@ impl Shared {
             let own = (x + entry.frame.x, y + entry.frame.y);
             let (holder, corner) = match entry.kind {
                 WidgetKind::Window => (Holder::Window, (0.0, 0.0)),
-                WidgetKind::ScrollView => (Holder::View(node), (0.0, 0.0)),
+                WidgetKind::ScrollView | WidgetKind::Tab => (Holder::View(node), (0.0, 0.0)),
                 _ => (step.holder, own),
             };
             waiting.extend(entry.children.iter().map(|child| {
@@ -634,7 +645,7 @@ impl Shared {
                     },
                     holder: step.holder,
                     place: area(around.scale, own, entry.frame),
-                    is_visible: is_visible && !step.is_in_menu,
+                    is_visible: is_visible && !step.is_in_menu && !is_hidden_page(&nodes, node),
                 });
             }
         }
@@ -714,7 +725,7 @@ impl Shared {
                 control.native.end_drag();
             }
             if control.inside != inside {
-                self.keep_focus(node, &control);
+                self.keep_focus(node, &control.native);
                 control.native.view().removeFromSuperview();
                 control.native.unchain();
                 control.inside.clone_from(&inside);
@@ -743,7 +754,8 @@ impl Shared {
         let bars: Vec<NodeId> = nodes.iter().filter(is_bar).map(|(node, _)| *node).collect();
         for bar in bars {
             let window = Self::top(&nodes, bar);
-            let is_shown = window.is_some_and(|window| self.is_shown(&nodes, window));
+            let is_shown = window.is_some_and(|window| self.is_shown(&nodes, window))
+                && Self::surroundings(&nodes, bar).is_visible;
             if let Some(control) = nodes.get_mut(&bar).and_then(|entry| entry.control.as_mut()) {
                 control.animate(is_shown);
             }
@@ -754,7 +766,7 @@ impl Shared {
         self.nodes.borrow_mut().get_mut(&node).map(work)
     }
 
-    /// Puts the controls of a window, and those in each ScrollView in it, into the
+    /// Puts the controls of a window, and those in each ScrollView and page in it, into the
     /// order of the tree. It is the order in which they are drawn, in which Tab goes and
     /// in which a screen reader finds them.
     fn arrange(&self, window: NodeId) {
@@ -801,7 +813,7 @@ impl Shared {
         }
     }
 
-    /// The content view of a window and of each ScrollView in it, and the views around the
+    /// The content view of a window and of each ScrollView and page in it, and those around the
     /// rows of Lists, with the views that belong right in them, in the order of the tree. And
     /// the views around rows, each after that of its List.
     fn containers_of(&self, window: NodeId) -> (Vec<Container>, Vec<[Retained<NSView>; 2]>) {
@@ -813,6 +825,7 @@ impl Shared {
             let content = match (&entry.window, native) {
                 (Some(window), _) => window.content.clone(),
                 (None, Some(Native::View(view))) => retain(view.content()),
+                (None, Some(Native::Page(page))) => retain(page),
                 _ => return None,
             };
             Some((content, entry.children.clone()))
@@ -828,7 +841,7 @@ impl Shared {
                 };
                 let control = entry.control.as_ref();
                 views.extend(control.map(|control| retain(control.native.view())));
-                if entry.kind == WidgetKind::ScrollView {
+                if matches!(entry.kind, WidgetKind::ScrollView | WidgetKind::Tab) {
                     containers.extend(content(node));
                 } else if entry.kind == WidgetKind::List {
                     let Some((rows, children)) = content(node) else {
@@ -910,6 +923,7 @@ impl Shared {
             let view = match self.native(node) {
                 // Tab goes into it. The links of `NSScrollView` itself stay.
                 Some(Native::View(scrolled)) if !scrolled.content().is_stop() => continue,
+                Some(Native::Page(_)) => continue,
                 Some(native) => {
                     // Tab stops at one button of a RadioGroup only.
                     if let Native::RadioGroup(_) = native {
@@ -1077,6 +1091,7 @@ impl Shared {
             Op::SetListRows { node, ref rows } => {
                 self.with_node(node, |entry| entry.list.rows = rows.clone());
             }
+            Op::ShowPage { node, page } => batch.pages.push((node, page)),
             Op::SetClickable { node, is_clickable } => {
                 self.with_node(node, |entry| entry.column.is_clickable = is_clickable);
             }
@@ -1124,6 +1139,7 @@ impl Shared {
             },
             options: Strings::default(),
             is_untold: false,
+            pages: Pages::default(),
             padding: [0.0; 4],
             range: Range::default(),
             axis: ScrollAxis::Vertical,
@@ -1252,6 +1268,10 @@ impl Shared {
             self.change(op, &mut batch)?;
             self.note_menus(op, &mut batch);
         }
+        for (tabs, page) in std::mem::take(&mut batch.pages) {
+            self.with_node(tabs, |entry| entry.is_untold = false);
+            self.turn_page(tabs, page);
+        }
         self.close_lost_menu();
         self.drop_lost_focus();
         let topmost: Vec<NodeId> = {
@@ -1275,6 +1295,7 @@ impl Shared {
         topmost.into_iter().for_each(|node| self.sync(node));
         self.drop_empty_items(batch.inserted.iter().copied());
         self.settle_tables();
+        self.settle_tabs();
         self.settle_views();
         self.settle_lists();
         self.take_sheets_down();
@@ -1538,6 +1559,16 @@ impl Shared {
                 };
                 InputEvent::Edit { node, value }
             }
+            Signal::Change if matches!(self.native(node), Some(Native::Tabs(_))) => {
+                let untold = self.with_node(node, |entry| {
+                    let is_untold = std::mem::take(&mut entry.is_untold);
+                    entry.pages.shown.filter(|_| is_untold)
+                });
+                let Some(page) = untold.flatten() else {
+                    return;
+                };
+                InputEvent::ShowPage { node, page }
+            }
             // A Slider tells only of a value that it did not show.
             Signal::Change if matches!(self.native(node), Some(Native::Slider(_))) => {
                 let Some(number) = self.with_node(node, |entry| entry.range.number) else {
@@ -1576,7 +1607,7 @@ impl Shared {
     /// once the user does something else there, such as a click on a button. That does
     /// not take the focus in macOS, so nothing else would end the composition, and the
     /// application would get a text without what the user sees in it.
-    fn accept_composition(&self, node: NodeId) {
+    pub fn accept_composition(&self, node: NodeId) {
         let window = Self::top(&self.nodes.borrow(), node);
         let window = window.and_then(|window| self.window(window));
         let focus = window.and_then(|window| self.focus_in(&window));
@@ -1694,7 +1725,10 @@ impl Shared {
         let root = Self::top(&nodes, node)?;
         nodes.get(&root)?.window.as_ref()?;
         let around = Self::surroundings(&nodes, node);
-        let is_shown = self.is_shown(&nodes, root) && entry.visible && around.is_visible;
+        let is_shown = self.is_shown(&nodes, root)
+            && entry.visible
+            && around.is_visible
+            && !is_hidden_page(&nodes, node);
         if !is_shown {
             return None;
         }
@@ -1717,7 +1751,9 @@ impl Shared {
             width: place.size.width,
             height: place.size.height,
         };
-        let content_size = match &entry.control {
+        // What sticks out of a page does so out of the Tab.
+        let control = entry.control.as_ref();
+        let content_size = match control.filter(|_| entry.kind != WidgetKind::Tab) {
             Some(control) if entry.kind == WidgetKind::ScrollView => {
                 self.size_with_content(&nodes, entry, control)
             }
@@ -1889,6 +1925,14 @@ impl Shared {
                 if let Some(window) = native.view().window() {
                     self.show_focus(&window);
                 }
+            }
+            (&Action::ShowPage(page), WidgetKind::Tabs, Some(_)) => {
+                if !self.choose_page(node, page) {
+                    return Err(ActionError::Failed("AppKit has it disabled".into()));
+                }
+            }
+            (Action::Focus, WidgetKind::Tabs, Some(native)) if !native.takes_focus() => {
+                return Err(ActionError::Failed("the Tabs have no page".into()));
             }
             (Action::Focus, WidgetKind::List, Some(_)) => self.give_focus(node)?,
             (Action::Focus, _, Some(native)) if native.takes_focus() => self.give_focus(node)?,

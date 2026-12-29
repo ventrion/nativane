@@ -344,6 +344,32 @@ fn duplicate_id() {
     assert_eq!(ui.issues(), []);
 }
 
+/// Its tab is on the screen, whichever page is shown.
+#[test]
+fn a_tab_without_a_name_is_reported_and_what_is_on_a_hidden_page_is_not() {
+    let ui = Ui::new();
+    let (_, column) = ui.window("main");
+    let tabs = ui.add(column, WidgetKind::Tabs, "tabs", "");
+    let shown = ui.add(tabs, WidgetKind::Tab, "shown", "One");
+    let hidden = ui.add(tabs, WidgetKind::Tab, "hidden", "");
+    ui.add(shown, WidgetKind::Label, "", "text");
+    ui.add(hidden, WidgetKind::TextInput, "input", "");
+    let nameless = |path: &str| {
+        let issue = json!({ "type": "missing_accessible_name" });
+        (path.to_owned(), issue)
+    };
+    assert_eq!(ui.issues(), [nameless("main/column[0]/tabs[0]/tab[1]")]);
+    ui.set(hidden, PropertyId::Key, "hidden");
+    assert_eq!(ui.issues(), [nameless("main/column[0]/tabs[0]/tab[1]")]);
+    ui.set(hidden, PropertyId::AccessibleLabel, "Two");
+    assert_eq!(ui.issues(), []);
+    ui.set(tabs, PropertyId::Value, "hidden");
+    assert_eq!(
+        ui.issues(),
+        [nameless("main/column[0]/tabs[0]/tab[1]/text_input[0]")]
+    );
+}
+
 #[test]
 fn duplicate_shortcut_and_names_in_a_menu() {
     let ui = Ui::new();

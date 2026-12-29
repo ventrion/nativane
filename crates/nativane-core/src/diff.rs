@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::mem;
 
 use crate::tree::{Destroyed, Tree};
-use crate::{NodeId, Op, PropertyId};
+use crate::{NodeId, Op, PropertyId, WidgetKind};
 
 impl Tree {
     /// The ops that make the mirror equal to the tree, and from now on counts
@@ -136,6 +136,10 @@ impl Tree {
         ops.extend(in_order.into_iter().map(|node| Op::Destroy { node }));
 
         for id in unsent {
+            let page = self.shown_page(id).filter(|page| {
+                let page = self.nodes.get(*page);
+                !finished || page.is_some_and(|page| page.sent.created)
+            });
             let Some(node) = self.nodes.get_mut(id) else {
                 continue;
             };
@@ -169,6 +173,15 @@ impl Tree {
                     is_clickable,
                 });
             }
+            if node.kind() == WidgetKind::Tabs && node.sent.page != page {
+                if held.contains(&(id, PropertyId::Value)) {
+                    node.sent.queued = true;
+                    self.unsent.push(id);
+                    continue;
+                }
+                node.sent.page = page;
+                shown.push(Op::ShowPage { node: id, page });
+            }
             if let Some(rows) = &mut node.rows
                 && let Some(rows) = rows.take_change(held.contains(&(id, PropertyId::Selection)))
             {
@@ -191,7 +204,7 @@ impl Tree {
 
         ops.extend(inserts);
         ops.extend(menus);
-        // They say where each child is.
+        // They are about the children that are there now.
         ops.extend(shown);
         for id in self.roots().to_vec() {
             if let Some(node) = self.nodes.get_mut(id)

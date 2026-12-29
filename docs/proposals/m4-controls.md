@@ -319,6 +319,7 @@ ui.Tabs().Grow(1).Children(
 - **`value` names the page shown:** the `key` of a Tab, or its `text` if it has none. A key is needed only where the text changes, as in "Inbox (3)". With `value` empty or without a match, the first page is shown. Most programs never touch `value`.
 - **Pages keep their nodes** and their state while another is shown. Nodes on a hidden page count as not shown: no frame, no issues, no actions.
 - **The size** is that of the largest page, so the window does not jump. For that, hidden pages are laid out too, at the width of the one that is shown. This is an exception to section 5 of the architecture document, by which nothing invisible is measured. In CSS all pages lie in the one cell of a grid, the hidden ones with [`visibility: hidden`](https://developer.mozilla.org/en-US/docs/Web/CSS/visibility): that keeps the room, but takes no focus and is not read aloud. A page with `display: none` would have no size.
+- **The core finds the page** and sends the backend its node, not `value` ([ADR 0029](../adr/0029-hidden-pages-of-tabs-are-laid-out.md)). Of two Tabs with one name only the first can be shown. A Table or List asks for records only once its page is shown.
 - **Not included:** tabs with a button to close them, and tabs that the user can move.
 
 ### Grid

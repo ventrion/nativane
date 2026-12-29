@@ -347,6 +347,23 @@ pub enum Op {
         /// All its rows.
         rows: ListRows,
     },
+    /// Show this page of Tabs, one of its Tabs, and no other; `None` if there is none that
+    /// is visible. It comes after the last `Insert` of the batch, when the page is another
+    /// one than before, and what the user has chosen counts as that. The page stays the same
+    /// whatever else happens to the Tabs: where a platform goes to another one by itself, as
+    /// when the page moves, the backend goes back.
+    ///
+    /// The focus that was on the page that goes is that of the Tabs from now on, unless the
+    /// application has hidden, disabled or destroyed that page: then it is lost. All pages
+    /// are laid out and have their frames, so with [`LayoutMode::Core`] the control can
+    /// show one at once, before the core has heard of it. Which page it is follows from
+    /// the `value` of the Tabs, which the backend is not sent.
+    ShowPage {
+        /// The Tabs.
+        node: NodeId,
+        /// The Tab.
+        page: Option<NodeId>,
+    },
     /// Whether the header of a TableColumn reacts to the user, because the application
     /// hears its `click`. It does not until this says so.
     SetClickable {
@@ -544,6 +561,9 @@ pub enum Action {
     /// order, and no more than one without `multiple`. For the backend alone, which
     /// gets it for a [`SetValue`](Self::SetValue) with keys.
     SelectRows(Arc<[Range<usize>]>),
+    /// Choose this page of Tabs, as with a click on its tab. For the backend alone, which
+    /// gets it for a [`SetValue`](Self::SetValue) with the name of a page.
+    ShowPage(NodeId),
     /// Press this button of a Message. The core refuses one that is not there.
     Answer(Answer),
     /// Ask to close the window, like its close button. An OpenDialog or a SaveDialog is
@@ -586,6 +606,7 @@ impl Action {
                         | WidgetKind::TextArea
                         | WidgetKind::Slider
                         | WidgetKind::Table
+                        | WidgetKind::Tabs
                 ) || kind.has_options()
                     || kind.is_file_dialog()
             }
@@ -595,7 +616,7 @@ impl Action {
             Action::ScrollToKey(_) => matches!(kind, WidgetKind::Table | WidgetKind::List),
             Action::Answer(_) => kind == WidgetKind::Message,
             // The core makes them itself.
-            Action::ScrollToRow(_) | Action::SelectRows(_) => false,
+            Action::ScrollToRow(_) | Action::SelectRows(_) | Action::ShowPage(_) => false,
             Action::Close => kind.is_window() || kind.is_file_dialog(),
             Action::Resize { .. } => kind.is_window(),
         };

@@ -21,6 +21,7 @@ use crate::select::Select;
 use crate::separator::Separator;
 use crate::slider::Slider;
 use crate::table::{Column, Heard, Table};
+use crate::tabs::Tabs;
 use crate::text_area::TextArea;
 use crate::toggle::Toggle;
 
@@ -159,6 +160,13 @@ pub(crate) fn create(
             (window.upcast(), Some(content))
         }
         WidgetKind::List => (list::create(shared.clone(), node).upcast(), None),
+        WidgetKind::Tabs => (Tabs::new(report(Signal::Change)).upcast(), None),
+        WidgetKind::Tab => {
+            let widget = container(false);
+            // What sticks out of a page is cut off.
+            widget.set_overflow(gtk4::Overflow::Hidden);
+            (widget.clone().upcast(), Some(widget))
+        }
         WidgetKind::Column | WidgetKind::Row | WidgetKind::Grid => {
             let widget = container(false);
             (widget.clone().upcast(), Some(widget))
@@ -664,6 +672,10 @@ pub(crate) fn describe(widget: &gtk4::Widget, label: &str, description: &str, te
         describe_one(table.view().upcast_ref(), label, description);
         return;
     }
+    if let Some(tabs) = widget.downcast_ref::<Tabs>() {
+        tabs.describe(label, description);
+        return;
+    }
     if let Some(area) = widget.downcast_ref::<TextArea>() {
         describe_one(area.view().upcast_ref(), label, description);
         return;
@@ -788,6 +800,13 @@ pub(crate) fn measure(widget: &gtk4::Widget, request: MeasureRequest) -> Size {
         return Size {
             width: if is_least { 0 } else { width }.into(),
             height: height.into(),
+        };
+    }
+    if let Some(tabs) = widget.downcast_ref::<Tabs>() {
+        // Only the row of tabs, the core knows the pages.
+        return Size {
+            width: tabs.row_width().into(),
+            height: 0.0,
         };
     }
     if let Some(area) = widget.downcast_ref::<TextArea>() {
