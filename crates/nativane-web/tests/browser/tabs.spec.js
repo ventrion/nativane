@@ -246,6 +246,23 @@ test('a row that is too narrow scrolls, and shows the tab of its page', async ({
   expect(Math.abs(last - row)).toBeLessThan(1);
 });
 
+test('shift and tab bring the row of tabs into view, also of tabs that cover it', async ({ page }) => {
+  await load(page);
+  await mount(page, ['Window', {}, ['ScrollView', { name: 'view', height: 100 },
+    ['Tabs', { name: 'tabs', accessible_label: 'Settings', height: 400 }, pageOf('One', 0)]]]);
+  await input(page, 'One').focus();
+  const scroll = (to) => page.evaluate((to) => {
+    const scroller = document.querySelector('nativane-app').shadowRoot.querySelector('.nv-scroller');
+    if (to !== null) scroller.scrollTop = to;
+    return scroller.scrollTop;
+  }, to ?? null);
+  await scroll(150);
+  await page.keyboard.press('Shift+Tab');
+  await expect(tab(page, 'One')).toBeFocused();
+  await expect(tab(page, 'One')).toBeInViewport({ ratio: 1 });
+  expect(await scroll()).toBeLessThan(40);
+});
+
 test('nothing sticks out of tabs that are too small, nor of a page', async ({ page }) => {
   await start(page);
   await set(page, 'tabs', 'width', 40);

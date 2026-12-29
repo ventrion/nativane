@@ -516,6 +516,22 @@ impl Shared {
             Some(WidgetKind::NativeHost | WidgetKind::RadioGroup) => {
                 self.show_within(node, control, focus);
             }
+            // Its tabs have it, and the page may be larger than the view.
+            Some(WidgetKind::Tabs) => {
+                let width = self
+                    .nodes
+                    .borrow()
+                    .get(&node)
+                    .map(|entry| entry.frame.width);
+                let row = width.zip(self.tabs_insets(node));
+                let row = row.map(|(width, insets)| Rect {
+                    x: 0.0,
+                    y: 0.0,
+                    width,
+                    height: insets.top(),
+                });
+                self.show_part(node, row);
+            }
             _ => self.show_part(node, None),
         }
     }
