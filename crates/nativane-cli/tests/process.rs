@@ -285,6 +285,29 @@ fn a_refusal_says_why_and_what_to_do() {
     assert!(!place.path().join("unused.png").exists());
 }
 
+/// `failed` is also what a request gets that asks for what there is not, so the advice
+/// must not put it down to the platform.
+#[test]
+fn a_key_that_no_record_has_is_not_the_platforms_failure() {
+    let place = Place::new();
+    let _app = FakeApp::start(&place, |_| {
+        Err(json!({
+            "code": -32003,
+            "message": r#"files: no record has the key "gone""#,
+            "data": { "reason": "failed" },
+        }))
+    });
+    let output = place.run(&["set-value", "files", "gone"]);
+    assert_eq!(code(&output), 3);
+    let printed = err(&output);
+    assert!(
+        printed.contains(r#"files: no record has the key "gone""#),
+        "{printed}"
+    );
+    assert!(printed.contains("`nativane tree`"), "{printed}");
+    assert!(!printed.contains("platform"), "{printed}");
+}
+
 #[test]
 fn several_applications_need_a_choice() {
     let place = Place::new();

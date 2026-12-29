@@ -1,0 +1,665 @@
+17:06:12 start [exit 1, 1.4s]
+It does not build:
+# example.com/app
+./main.go:520:20: records.All undefined (type *nativane.Records[Packet] has no field or method All)
+17:06:22 start [exit 0, 3.4s]
+The application is running.
+17:06:25 nativane "issues" [exit 0, 0.3s]
+nativane: no issues
+17:06:25 nativane "tree" [exit 0, 0.2s]
+main  Window  "Seed box"  0,0 520x560
+  'main/menu[0]'  Menu  "File"  (4 items)
+  'main/menu[1]'  Menu  "Packet"  (2 items)
+  'main/column[0]'  Column  0,0 520x560
+    tabs  Tabs  value=""  12,12 496x510  focused
+      'main/column[0]/tabs[0]/tab[0]'  Tab  "Packets"  1,38 494x471
+        'main/column[0]/tabs[0]/tab[0]/column[0]'  Column  0,0 494x471
+          packets  Table  0 rows  12,12 470x203
+            'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  (context menu, 2 items)
+            col-name  TableColumn  "Name"  sort="ascending"  0,0 280x25
+            col-kind  TableColumn  "Kind"  280,0 110x25
+            col-seeds  TableColumn  "Seeds"  390,0 80x25
+          'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]'  Grid  12,225 470x118
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[0]'  Label  "Name"  0,8 44x18
+            name  TextInput  value=""  53,0 417x34
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[1]'  Label  "Kind"  0,50 33x18
+            kind  Select  value="Vegetable"  53,42 417x34
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[2]'  Label  "Seeds"  0,92 45x18
+            seeds  TextInput  value=""  53,84 417x34
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[0]'  Row  12,353 470x34
+            add  Button  "Add"  407,0 63x34  disabled
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[1]'  Row  12,397 470x34
+            test  Button  "Germination test"  0,0 158x34  disabled
+            progress  ProgressBar  166,15 304x4
+          result  Label  12,441 470x18
+      'main/column[0]/tabs[0]/tab[1]'  Tab  "Plan"  not-shown
+        'main/column[0]/tabs[0]/tab[1]/column[0]'  Column  hidden
+          'main/column[0]/tabs[0]/tab[1]/column[0]/scroll_view[0]'  ScrollView  hidden
+            'main/column[0]/tabs[0]/tab[1]/column[0]/scroll_view[0]/column[0]'  Column  hidden
+          notes  TextArea  value=""  hidden
+          'main/column[0]/tabs[0]/tab[1]/column[0]/row[0]'  Row  hidden
+            copy  Button  "Copy plan"  disabled  hidden
+            paste  Button  "Paste into notes"  hidden
+    status  Label  12,530 496x18
+17:06:32 nativane "set-value" "name" "Basil;" [exit 0, 0.3s]
+name  TextInput  value="Basil;"  53,0 417x34
+17:06:32 nativane "set-value" "seeds" "50" [exit 0, 0.3s]
+seeds  TextInput  value="50"  53,84 417x34
+17:06:33 nativane "node" "add" [exit 0, 0.4s]
+add  Button  "Add"  enabled=false  407,0 63x34  disabled
+17:06:33 nativane "set-value" "name" "  Basil  " [exit 0, 0.3s]
+name  TextInput  value="  Basil  "  53,0 417x34
+17:06:34 nativane "set-value" "seeds" "0" [exit 0, 0.3s]
+seeds  TextInput  value="0"  53,84 417x34
+17:06:34 nativane "node" "add" [exit 0, 0.3s]
+add  Button  "Add"  enabled=false  407,0 63x34  disabled
+17:06:34 nativane "set-value" "seeds" "10000" [exit 0, 0.2s]
+seeds  TextInput  value="10000"  53,84 417x34
+17:06:35 nativane "node" "add" [exit 0, 0.3s]
+add  Button  "Add"  enabled=false  407,0 63x34  disabled
+17:06:35 nativane "set-value" "seeds" "50" [exit 0, 0.3s]
+seeds  TextInput  value="50"  53,84 417x34
+17:06:35 nativane "set-value" "kind" "Herb" [exit 0, 0.3s]
+kind  Select  value="Herb"  53,42 417x34
+17:06:36 nativane "node" "add" [exit 0, 0.3s]
+add  Button  "Add"  407,0 63x34
+17:06:43 nativane "submit" "seeds" [exit 0, 0.2s]
+seeds  TextInput  value=""  53,84 417x34
+17:06:44 nativane "node" "main" [exit 0, 0.3s]
+main  Window  "Seed box *"  height=560  width=520  0,0 520x560
+  'main/menu[0]'  Menu  "File"  (4 items)
+  'main/menu[1]'  Menu  "Packet"  (2 items)
+  'main/column[0]'  Column  align="stretch"  gap=8  padding=[12,12,12,12]  0,0 520x560
+    tabs  Tabs  value=""  grow=1  12,12 496x510
+      'main/column[0]/tabs[0]/tab[0]'  Tab  "Packets"  1,38 494x471
+        'main/column[0]/tabs[0]/tab[0]/column[0]'  Column  align="stretch"  gap=10  padding=[12,12,12,12]  0,0 494x471
+          packets  Table  accessible_label="Packets"  grow=1  min_height=150  1 rows, 0-0 shown  12,12 470x203
+            row "1": "Basil", "Herb", "50"
+            'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  (context menu, 2 items)
+            col-name  TableColumn  "Name"  sort="ascending"  grow=1  0,0 280x25
+            col-kind  TableColumn  "Kind"  width=110  280,0 110x25
+            col-seeds  TableColumn  "Seeds"  text_align="end"  width=80  390,0 80x25
+          'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]'  Grid  align="center"  columns=2  gap=8  12,225 470x118
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[0]'  Label  "Name"  0,8 44x18
+            name  TextInput  value=""  accessible_label="Name"  grow=1  53,0 417x34  focused
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[1]'  Label  "Kind"  0,50 33x18
+            kind  Select  value="Herb"  accessible_label="Kind"  grow=1  options=["Vegetable","Herb","Flower"]  53,42 417x34
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[2]'  Label  "Seeds"  0,92 45x18
+            seeds  TextInput  value=""  accessible_label="Seeds"  grow=1  53,84 417x34
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[0]'  Row  justify="end"  12,353 470x34
+            add  Button  "Add"  enabled=false  407,0 63x34  disabled
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[1]'  Row  align="center"  gap=8  12,397 470x34
+            test  Button  "Germination test"  enabled=false  0,0 158x34  disabled
+            progress  ProgressBar  accessible_label="Germination progress"  grow=1  166,15 304x4
+          result  Label  12,441 470x18
+      'main/column[0]/tabs[0]/tab[1]'  Tab  "Plan"  not-shown
+        'main/column[0]/tabs[0]/tab[1]/column[0]'  Column  align="stretch"  gap=10  padding=[12,12,12,12]  hidden
+          'main/column[0]/tabs[0]/tab[1]/column[0]/scroll_view[0]'  ScrollView  grow=1  min_height=80  hidden
+            'main/column[0]/tabs[0]/tab[1]/column[0]/scroll_view[0]/column[0]'  Column  align="stretch"  gap=4  hidden
+          notes  TextArea  value=""  accessible_label="Notes"  grow=1  hidden
+          'main/column[0]/tabs[0]/tab[1]/column[0]/row[0]'  Row  gap=8  hidden
+            copy  Button  "Copy plan"  enabled=false  disabled  hidden
+            paste  Button  "Paste into notes"  hidden
+    status  Label  12,530 496x18
+17:06:44 nativane "node" "name" [exit 0, 0.3s]
+name  TextInput  value=""  accessible_label="Name"  grow=1  53,0 417x34  focused
+17:06:44 nativane "node" "kind" [exit 0, 0.3s]
+kind  Select  value="Herb"  accessible_label="Kind"  grow=1  options=["Vegetable","Herb","Flower"]  53,42 417x34
+17:06:45 nativane "node" "seeds" [exit 0, 0.2s]
+seeds  TextInput  value=""  accessible_label="Seeds"  grow=1  53,84 417x34
+17:06:45 nativane "node" "packets" [exit 0, 0.2s]
+packets  Table  accessible_label="Packets"  grow=1  min_height=150  1 rows, 0-0 shown  12,12 470x203
+  row "1": "Basil", "Herb", "50"
+  'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  (context menu, 2 items)
+  col-name  TableColumn  "Name"  sort="ascending"  grow=1  0,0 280x25
+  col-kind  TableColumn  "Kind"  width=110  280,0 110x25
+  col-seeds  TableColumn  "Seeds"  text_align="end"  width=80  390,0 80x25
+17:06:47 nativane "set-value" "name" "apple" [exit 0, 0.2s]
+name  TextInput  value="apple"  53,0 417x34  focused
+17:06:47 nativane "set-value" "kind" "Flower" [exit 0, 0.2s]
+kind  Select  value="Flower"  53,42 417x34
+17:06:48 nativane "set-value" "seeds" "3" [exit 0, 0.3s]
+seeds  TextInput  value="3"  53,84 417x34
+17:06:48 nativane "click" "add" [exit 0, 0.4s]
+add  Button  "Add"  407,0 63x34  disabled
+17:06:49 nativane "set-value" "name" "Carrot" [exit 0, 0.3s]
+name  TextInput  value="Carrot"  53,0 417x34  focused
+17:06:49 nativane "set-value" "kind" "Vegetable" [exit 0, 0.3s]
+kind  Select  value="Vegetable"  53,42 417x34
+17:06:49 nativane "set-value" "seeds" "100" [exit 0, 0.2s]
+seeds  TextInput  value="100"  53,84 417x34
+17:06:50 nativane "click" "add" [exit 0, 0.3s]
+add  Button  "Add"  407,0 63x34  disabled
+17:06:50 nativane "node" "packets" [exit 0, 0.3s]
+packets  Table  accessible_label="Packets"  grow=1  min_height=150  3 rows, 0-2 shown  12,12 470x203
+  row "2": "apple", "Flower", "3"
+  row "1": "Basil", "Herb", "50"
+  row "3": "Carrot", "Vegetable", "100"
+  'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  (context menu, 2 items)
+  col-name  TableColumn  "Name"  sort="ascending"  grow=1  0,0 280x25
+  col-kind  TableColumn  "Kind"  width=110  280,0 110x25
+  col-seeds  TableColumn  "Seeds"  text_align="end"  width=80  390,0 80x25
+17:06:52 nativane "set-value" "packets" "1" [exit 0, 0.2s]
+packets  Table  selection=["1"]  3 rows, 0-2 shown  12,12 470x203
+17:06:53 nativane "click" "col-seeds" [exit 0, 0.2s]
+col-seeds  TableColumn  "Seeds"  sort="ascending"  390,0 80x25
+17:06:53 nativane "node" "packets" [exit 0, 0.2s]
+packets  Table  selection=["1"]  accessible_label="Packets"  grow=1  min_height=150  3 rows, 0-2 shown  12,12 470x203
+  row "2": "apple", "Flower", "3"
+  row "1": "Basil", "Herb", "50"  selected
+  row "3": "Carrot", "Vegetable", "100"
+  'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  (context menu, 2 items)
+  col-name  TableColumn  "Name"  grow=1  0,0 280x25
+  col-kind  TableColumn  "Kind"  width=110  280,0 110x25
+  col-seeds  TableColumn  "Seeds"  sort="ascending"  text_align="end"  width=80  390,0 80x25
+17:06:53 nativane "click" "col-seeds" [exit 0, 0.2s]
+col-seeds  TableColumn  "Seeds"  sort="descending"  390,0 80x25
+17:06:54 nativane "node" "packets" [exit 0, 0.3s]
+packets  Table  selection=["1"]  accessible_label="Packets"  grow=1  min_height=150  3 rows, 0-2 shown  12,12 470x203
+  row "3": "Carrot", "Vegetable", "100"
+  row "1": "Basil", "Herb", "50"  selected
+  row "2": "apple", "Flower", "3"
+  'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  (context menu, 2 items)
+  col-name  TableColumn  "Name"  grow=1  0,0 280x25
+  col-kind  TableColumn  "Kind"  width=110  280,0 110x25
+  col-seeds  TableColumn  "Seeds"  sort="descending"  text_align="end"  width=80  390,0 80x25
+17:06:54 nativane "click" "col-kind" [exit 0, 0.2s]
+col-kind  TableColumn  "Kind"  sort="ascending"  280,0 110x25
+17:06:54 nativane "node" "packets" [exit 0, 0.3s]
+packets  Table  selection=["1"]  accessible_label="Packets"  grow=1  min_height=150  3 rows, 0-2 shown  12,12 470x203
+  row "2": "apple", "Flower", "3"
+  row "1": "Basil", "Herb", "50"  selected
+  row "3": "Carrot", "Vegetable", "100"
+  'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  (context menu, 2 items)
+  col-name  TableColumn  "Name"  grow=1  0,0 280x25
+  col-kind  TableColumn  "Kind"  sort="ascending"  width=110  280,0 110x25
+  col-seeds  TableColumn  "Seeds"  text_align="end"  width=80  390,0 80x25
+17:06:56 nativane "click" "test" [exit 0, 0.2s]
+test  Button  "Germination test"  0,0 158x34  disabled
+17:06:57 nativane "node" "result" [exit 0, 0.3s]
+result  Label  "Testing Basil ..."  12,441 470x18
+17:06:57 nativane "node" "test" [exit 0, 0.2s]
+test  Button  "Germination test"  enabled=false  0,0 158x34  disabled
+17:06:58 nativane "node" "progress" [exit 0, 0.2s]
+progress  ProgressBar  value=90  accessible_label="Germination progress"  grow=1  166,15 304x4
+17:07:00 nativane "node" "progress" [exit 0, 0.2s]
+progress  ProgressBar  value=100  accessible_label="Germination progress"  grow=1  166,15 304x4
+17:07:00 nativane "node" "result" [exit 0, 0.2s]
+result  Label  "Basil: 80 % germinate"  12,441 470x18
+17:07:00 nativane "node" "test" [exit 0, 0.2s]
+test  Button  "Germination test"  0,0 158x34
+17:07:02 nativane "click" "menu-plan" [exit 0, 0.2s]
+menu-plan  MenuItem  "Add to plan"  shortcut="Ctrl+P"  disabled
+17:07:03 nativane "node" "menu-plan" [exit 0, 0.2s]
+menu-plan  MenuItem  "Add to plan"  shortcut="Ctrl+P"  enabled=false  disabled
+17:07:03 nativane "node" "ctx-plan" [exit 0, 0.2s]
+ctx-plan  MenuItem  "Add to plan"  enabled=false  disabled
+17:07:03 nativane "set-value" "packets" "2" [exit 0, 0.2s]
+packets  Table  selection=["2"]  3 rows, 0-2 shown  12,12 470x203
+17:07:03 nativane "click" "ctx-plan" [exit 0, 0.2s]
+ctx-plan  MenuItem  "Add to plan"  disabled
+17:07:04 nativane "set-value" "tabs" "Plan" [exit 0, 0.2s]
+tabs  Tabs  value="Plan"  12,12 496x510  focused
+17:07:04 nativane "tree" [exit 0, 0.4s]
+main  Window  "Seed box *"  0,0 520x560
+  'main/menu[0]'  Menu  "File"  (4 items)
+  'main/menu[1]'  Menu  "Packet"  (2 items)
+  'main/column[0]'  Column  0,0 520x560
+    tabs  Tabs  value="Plan"  12,12 496x510  focused
+      'main/column[0]/tabs[0]/tab[0]'  Tab  "Packets"  not-shown
+        'main/column[0]/tabs[0]/tab[0]/column[0]'  Column  hidden
+          packets  Table  selection=["2"]  3 rows, 0-2 shown  hidden
+            row "2": "apple", "Flower", "3"  selected
+            row "1": "Basil", "Herb", "50"
+            row "3": "Carrot", "Vegetable", "100"
+            'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  hidden  (context menu, 2 items)
+            col-name  TableColumn  "Name"  hidden
+            col-kind  TableColumn  "Kind"  sort="ascending"  hidden
+            col-seeds  TableColumn  "Seeds"  hidden
+          'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]'  Grid  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[0]'  Label  "Name"  hidden
+            name  TextInput  value=""  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[1]'  Label  "Kind"  hidden
+            kind  Select  value="Vegetable"  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[2]'  Label  "Seeds"  hidden
+            seeds  TextInput  value=""  hidden
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[0]'  Row  hidden
+            add  Button  "Add"  disabled  hidden
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[1]'  Row  hidden
+            test  Button  "Germination test"  hidden
+            progress  ProgressBar  value=100  hidden
+          result  Label  "Basil: 80 % germinate"  hidden
+      'main/column[0]/tabs[0]/tab[1]'  Tab  "Plan"  1,38 494x471
+        'main/column[0]/tabs[0]/tab[1]/column[0]'  Column  0,0 494x471
+          'main/column[0]/tabs[0]/tab[1]/column[0]/scroll_view[0]'  ScrollView  12,12 470x204
+            'main/column[0]/tabs[0]/tab[1]/column[0]/scroll_view[0]/column[0]'  Column  0,0 470x204
+              'main/column[0]/tabs[0]/tab[1]/column[0]/scroll_view[0]/column[0]/row[0]'  Row  0,0 470x34
+                plan-1  Label  "Basil: 1"  0,8 177x18
+                less-1  Button  "-"  185,0 50x34  disabled
+                more-1  Button  "+"  243,0 50x34
+                drop-1  Button  "Remove from plan"  301,0 169x34
+              'main/column[0]/tabs[0]/tab[1]/column[0]/scroll_view[0]/column[0]/row[1]'  Row  0,38 470x34
+                plan-2  Label  "apple: 1"  0,8 177x18
+                less-2  Button  "-"  185,0 50x34  disabled
+                more-2  Button  "+"  243,0 50x34
+                drop-2  Button  "Remove from plan"  301,0 169x34
+          notes  TextArea  value=""  12,226 470x189
+          'main/column[0]/tabs[0]/tab[1]/column[0]/row[0]'  Row  12,425 470x34
+            copy  Button  "Copy plan"  0,0 108x34
+            paste  Button  "Paste into notes"  116,0 152x34
+    status  Label  12,530 496x18
+17:07:06 nativane "click" "more-2" [exit 0, 0.3s]
+more-2  Button  "+"  243,0 50x34
+17:07:07 nativane "click" "more-2" [exit 0, 0.2s]
+more-2  Button  "+"  243,0 50x34  disabled
+17:07:07 nativane "node" "plan-2" [exit 0, 0.3s]
+plan-2  Label  "apple: 3"  grow=1  0,8 177x18
+17:07:07 nativane "node" "more-2" [exit 0, 0.2s]
+more-2  Button  "+"  enabled=false  243,0 50x34  disabled
+17:07:08 nativane "node" "less-2" [exit 0, 0.2s]
+less-2  Button  "-"  185,0 50x34
+17:07:08 nativane "click" "less-2" [exit 0, 0.2s]
+less-2  Button  "-"  185,0 50x34
+17:07:08 nativane "node" "plan-2" [exit 0, 0.2s]
+plan-2  Label  "apple: 2"  grow=1  0,8 177x18
+17:07:08 nativane "click" "copy" [exit 0, 0.2s]
+copy  Button  "Copy plan"  0,0 108x34
+17:07:08 nativane "node" "status" [exit 0, 0.3s]
+status  Label  "Copied"  12,530 496x18
+17:07:09 nativane "click" "paste" [exit 0, 0.3s]
+paste  Button  "Paste into notes"  116,0 152x34
+17:07:09 nativane "node" "notes" [exit 0, 0.2s]
+notes  TextArea  value="Basil: 1\napple: 2"  accessible_label="Notes"  grow=1  12,226 470x189
+17:07:09 nativane "click" "paste" [exit 0, 0.2s]
+paste  Button  "Paste into notes"  116,0 152x34
+17:07:10 nativane "node" "notes" [exit 0, 0.4s]
+notes  TextArea  value="Basil: 1\napple: 2\nBasil: 1\napple: 2"  accessible_label="Notes"  grow=1  12,226 470x189
+17:07:12 nativane "click" "drop-2" [exit 0, 0.4s]
+nativane: drop-2 is gone
+17:07:12 nativane "set-value" "notes" "Row 1\\nRow 2" [exit 0, 0.2s]
+notes  TextArea  value="Row 1\\nRow 2"  12,226 470x189
+17:07:13 nativane "click" "save" [exit 0, 0.4s]
+save  MenuItem  "Save as…"  shortcut="Ctrl+S"
+17:07:13 nativane "tree" [exit 0, 0.3s]
+main  Window  "Seed box *"  0,0 520x560
+  'main/menu[0]'  Menu  "File"  (4 items)
+  'main/menu[1]'  Menu  "Packet"  (2 items)
+  'main/column[0]'  Column  0,0 520x560
+    tabs  Tabs  value="Plan"  12,12 496x510
+      'main/column[0]/tabs[0]/tab[0]'  Tab  "Packets"  not-shown
+        'main/column[0]/tabs[0]/tab[0]/column[0]'  Column  hidden
+          packets  Table  selection=["2"]  3 rows, 0-2 shown  hidden
+            row "2": "apple", "Flower", "3"  selected
+            row "1": "Basil", "Herb", "50"
+            row "3": "Carrot", "Vegetable", "100"
+            'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  hidden  (context menu, 2 items)
+            col-name  TableColumn  "Name"  hidden
+            col-kind  TableColumn  "Kind"  sort="ascending"  hidden
+            col-seeds  TableColumn  "Seeds"  hidden
+          'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]'  Grid  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[0]'  Label  "Name"  hidden
+            name  TextInput  value=""  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[1]'  Label  "Kind"  hidden
+            kind  Select  value="Vegetable"  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[2]'  Label  "Seeds"  hidden
+            seeds  TextInput  value=""  hidden
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[0]'  Row  hidden
+            add  Button  "Add"  disabled  hidden
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[1]'  Row  hidden
+            test  Button  "Germination test"  hidden
+            progress  ProgressBar  value=100  hidden
+          result  Label  "Basil: 80 % germinate"  hidden
+      'main/column[0]/tabs[0]/tab[1]'  Tab  "Plan"  1,38 494x471
+        'main/column[0]/tabs[0]/tab[1]/column[0]'  Column  0,0 494x471
+          'main/column[0]/tabs[0]/tab[1]/column[0]/scroll_view[0]'  ScrollView  12,12 470x204
+            'main/column[0]/tabs[0]/tab[1]/column[0]/scroll_view[0]/column[0]'  Column  0,0 470x204
+              'main/column[0]/tabs[0]/tab[1]/column[0]/scroll_view[0]/column[0]/row[0]'  Row  0,0 470x34
+                plan-1  Label  "Basil: 1"  0,8 177x18
+                less-1  Button  "-"  185,0 50x34  disabled
+                more-1  Button  "+"  243,0 50x34
+                drop-1  Button  "Remove from plan"  301,0 169x34
+          notes  TextArea  value="Row 1\\nRow 2"  12,226 470x189
+          'main/column[0]/tabs[0]/tab[1]/column[0]/row[0]'  Row  12,425 470x34
+            copy  Button  "Copy plan"  0,0 108x34
+            paste  Button  "Paste into notes"  116,0 152x34
+    status  Label  "Copied"  12,530 496x18
+save-dialog  SaveDialog  owner=main  file_name="seeds.txt"  0,0 0x0
+17:07:15 nativane "set-value" "save-dialog" "/trial/output/test_seeds.txt" [exit 0, 0.3s]
+nativane: save-dialog is gone
+17:07:15 nativane "node" "main" [exit 0, 0.2s]
+main  Window  "Seed box"  height=560  width=520  0,0 520x560
+  'main/menu[0]'  Menu  "File"  (4 items)
+  'main/menu[1]'  Menu  "Packet"  (2 items)
+  'main/column[0]'  Column  align="stretch"  gap=8  padding=[12,12,12,12]  0,0 520x560
+    tabs  Tabs  value="Plan"  grow=1  12,12 496x510  focused
+      'main/column[0]/tabs[0]/tab[0]'  Tab  "Packets"  not-shown
+        'main/column[0]/tabs[0]/tab[0]/column[0]'  Column  align="stretch"  gap=10  padding=[12,12,12,12]  hidden
+          packets  Table  selection=["2"]  accessible_label="Packets"  grow=1  min_height=150  3 rows, 0-2 shown  hidden
+            row "2": "apple", "Flower", "3"  selected
+            row "1": "Basil", "Herb", "50"
+            row "3": "Carrot", "Vegetable", "100"
+            'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  hidden  (context menu, 2 items)
+            col-name  TableColumn  "Name"  grow=1  hidden
+            col-kind  TableColumn  "Kind"  sort="ascending"  width=110  hidden
+            col-seeds  TableColumn  "Seeds"  text_align="end"  width=80  hidden
+          'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]'  Grid  align="center"  columns=2  gap=8  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[0]'  Label  "Name"  hidden
+            name  TextInput  value=""  accessible_label="Name"  grow=1  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[1]'  Label  "Kind"  hidden
+            kind  Select  value="Vegetable"  accessible_label="Kind"  grow=1  options=["Vegetable","Herb","Flower"]  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[2]'  Label  "Seeds"  hidden
+            seeds  TextInput  value=""  accessible_label="Seeds"  grow=1  hidden
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[0]'  Row  justify="end"  hidden
+            add  Button  "Add"  enabled=false  disabled  hidden
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[1]'  Row  align="center"  gap=8  hidden
+            test  Button  "Germination test"  hidden
+            progress  ProgressBar  value=100  accessible_label="Germination progress"  grow=1  hidden
+          result  Label  "Basil: 80 % germinate"  hidden
+      'main/column[0]/tabs[0]/tab[1]'  Tab  "Plan"  1,38 494x471
+        'main/column[0]/tabs[0]/tab[1]/column[0]'  Column  align="stretch"  gap=10  padding=[12,12,12,12]  0,0 494x471
+          'main/column[0]/tabs[0]/tab[1]/column[0]/scroll_view[0]'  ScrollView  grow=1  min_height=80  12,12 470x204
+            'main/column[0]/tabs[0]/tab[1]/column[0]/scroll_view[0]/column[0]'  Column  align="stretch"  gap=4  0,0 470x204
+              'main/column[0]/tabs[0]/tab[1]/column[0]/scroll_view[0]/column[0]/row[0]'  Row  align="center"  gap=8  0,0 470x34
+                plan-1  Label  "Basil: 1"  grow=1  0,8 177x18
+                less-1  Button  "-"  enabled=false  185,0 50x34  disabled
+                more-1  Button  "+"  243,0 50x34
+                drop-1  Button  "Remove from plan"  301,0 169x34
+          notes  TextArea  value="Row 1\\nRow 2"  accessible_label="Notes"  grow=1  12,226 470x189
+          'main/column[0]/tabs[0]/tab[1]/column[0]/row[0]'  Row  gap=8  12,425 470x34
+            copy  Button  "Copy plan"  0,0 108x34
+            paste  Button  "Paste into notes"  116,0 152x34
+    status  Label  "Saved test_seeds.txt"  12,530 496x18
+17:07:16 nativane "node" "status" [exit 0, 0.2s]
+status  Label  "Saved test_seeds.txt"  12,530 496x18
+17:07:24 nativane "click" "save" [exit 0, 0.3s]
+save  MenuItem  "Save as…"  shortcut="Ctrl+S"
+17:07:24 nativane "set-value" "save-dialog" "/trial/test_seeds.txt" [exit 0, 0.2s]
+nativane: save-dialog is gone
+17:07:34 nativane "set-value" "notes" "Changed" [exit 0, 0.2s]
+notes  TextArea  value="Changed"  12,226 470x189
+17:07:35 nativane "node" "main" [exit 0, 0.2s]
+main  Window  "Seed box *"  height=560  width=520  0,0 520x560
+  'main/menu[0]'  Menu  "File"  (4 items)
+  'main/menu[1]'  Menu  "Packet"  (2 items)
+  'main/column[0]'  Column  align="stretch"  gap=8  padding=[12,12,12,12]  0,0 520x560
+    tabs  Tabs  value="Plan"  grow=1  12,12 496x510  focused
+      'main/column[0]/tabs[0]/tab[0]'  Tab  "Packets"  not-shown
+        'main/column[0]/tabs[0]/tab[0]/column[0]'  Column  align="stretch"  gap=10  padding=[12,12,12,12]  hidden
+          packets  Table  selection=["2"]  accessible_label="Packets"  grow=1  min_height=150  3 rows, 0-2 shown  hidden
+            row "2": "apple", "Flower", "3"  selected
+            row "1": "Basil", "Herb", "50"
+            row "3": "Carrot", "Vegetable", "100"
+            'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  hidden  (context menu, 2 items)
+            col-name  TableColumn  "Name"  grow=1  hidden
+            col-kind  TableColumn  "Kind"  sort="ascending"  width=110  hidden
+            col-seeds  TableColumn  "Seeds"  text_align="end"  width=80  hidden
+          'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]'  Grid  align="center"  columns=2  gap=8  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[0]'  Label  "Name"  hidden
+            name  TextInput  value=""  accessible_label="Name"  grow=1  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[1]'  Label  "Kind"  hidden
+            kind  Select  value="Vegetable"  accessible_label="Kind"  grow=1  options=["Vegetable","Herb","Flower"]  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[2]'  Label  "Seeds"  hidden
+            seeds  TextInput  value=""  accessible_label="Seeds"  grow=1  hidden
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[0]'  Row  justify="end"  hidden
+            add  Button  "Add"  enabled=false  disabled  hidden
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[1]'  Row  align="center"  gap=8  hidden
+            test  Button  "Germination test"  hidden
+            progress  ProgressBar  value=100  accessible_label="Germination progress"  grow=1  hidden
+          result  Label  "Basil: 80 % germinate"  hidden
+      'main/column[0]/tabs[0]/tab[1]'  Tab  "Plan"  1,38 494x471
+        'main/column[0]/tabs[0]/tab[1]/column[0]'  Column  align="stretch"  gap=10  padding=[12,12,12,12]  0,0 494x471
+          'main/column[0]/tabs[0]/tab[1]/column[0]/scroll_view[0]'  ScrollView  grow=1  min_height=80  12,12 470x204
+            'main/column[0]/tabs[0]/tab[1]/column[0]/scroll_view[0]/column[0]'  Column  align="stretch"  gap=4  0,0 470x204
+              'main/column[0]/tabs[0]/tab[1]/column[0]/scroll_view[0]/column[0]/row[0]'  Row  align="center"  gap=8  0,0 470x34
+                plan-1  Label  "Basil: 1"  grow=1  0,8 177x18
+                less-1  Button  "-"  enabled=false  185,0 50x34  disabled
+                more-1  Button  "+"  243,0 50x34
+                drop-1  Button  "Remove from plan"  301,0 169x34
+          notes  TextArea  value="Changed"  accessible_label="Notes"  grow=1  12,226 470x189
+          'main/column[0]/tabs[0]/tab[1]/column[0]/row[0]'  Row  gap=8  12,425 470x34
+            copy  Button  "Copy plan"  0,0 108x34
+            paste  Button  "Paste into notes"  116,0 152x34
+    status  Label  "Saved test_seeds.txt"  12,530 496x18
+17:07:35 nativane "click" "new" [exit 0, 0.2s]
+new  MenuItem  "New"  shortcut="Ctrl+N"
+17:07:35 nativane "node" "discard" [exit 0, 0.2s]
+discard  Message  owner=main  "Discard the changes?"  confirm="Discard"  cancel="Cancel"  0,0 180x131
+17:07:35 nativane "click" "discard" "cancel" [exit 0, 0.2s]
+nativane: discard is gone
+17:07:36 nativane "node" "notes" [exit 0, 0.2s]
+notes  TextArea  value="Changed"  accessible_label="Notes"  grow=1  12,226 470x189
+17:07:36 nativane "click" "new" [exit 0, 0.2s]
+new  MenuItem  "New"  shortcut="Ctrl+N"
+17:07:36 nativane "click" "discard" "confirm" [exit 0, 0.2s]
+nativane: discard is gone
+17:07:36 nativane "node" "notes" [exit 0, 0.2s]
+notes  TextArea  value=""  accessible_label="Notes"  grow=1  12,226 470x189
+17:07:37 nativane "node" "main" [exit 0, 0.2s]
+main  Window  "Seed box"  height=560  width=520  0,0 520x560
+  'main/menu[0]'  Menu  "File"  (4 items)
+  'main/menu[1]'  Menu  "Packet"  (2 items)
+  'main/column[0]'  Column  align="stretch"  gap=8  padding=[12,12,12,12]  0,0 520x560
+    tabs  Tabs  value="Plan"  grow=1  12,12 496x510  focused
+      'main/column[0]/tabs[0]/tab[0]'  Tab  "Packets"  not-shown
+        'main/column[0]/tabs[0]/tab[0]/column[0]'  Column  align="stretch"  gap=10  padding=[12,12,12,12]  hidden
+          packets  Table  accessible_label="Packets"  grow=1  min_height=150  0 rows  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  hidden  (context menu, 2 items)
+            col-name  TableColumn  "Name"  grow=1  hidden
+            col-kind  TableColumn  "Kind"  sort="ascending"  width=110  hidden
+            col-seeds  TableColumn  "Seeds"  text_align="end"  width=80  hidden
+          'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]'  Grid  align="center"  columns=2  gap=8  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[0]'  Label  "Name"  hidden
+            name  TextInput  value=""  accessible_label="Name"  grow=1  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[1]'  Label  "Kind"  hidden
+            kind  Select  value="Vegetable"  accessible_label="Kind"  grow=1  options=["Vegetable","Herb","Flower"]  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[2]'  Label  "Seeds"  hidden
+            seeds  TextInput  value=""  accessible_label="Seeds"  grow=1  hidden
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[0]'  Row  justify="end"  hidden
+            add  Button  "Add"  enabled=false  disabled  hidden
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[1]'  Row  align="center"  gap=8  hidden
+            test  Button  "Germination test"  enabled=false  disabled  hidden
+            progress  ProgressBar  value=100  accessible_label="Germination progress"  grow=1  hidden
+          result  Label  "Basil: 80 % germinate"  hidden
+      'main/column[0]/tabs[0]/tab[1]'  Tab  "Plan"  1,38 494x471
+        'main/column[0]/tabs[0]/tab[1]/column[0]'  Column  align="stretch"  gap=10  padding=[12,12,12,12]  0,0 494x471
+          'main/column[0]/tabs[0]/tab[1]/column[0]/scroll_view[0]'  ScrollView  grow=1  min_height=80  12,12 470x204
+            'main/column[0]/tabs[0]/tab[1]/column[0]/scroll_view[0]/column[0]'  Column  align="stretch"  gap=4  0,0 470x204
+          notes  TextArea  value=""  accessible_label="Notes"  grow=1  12,226 470x189
+          'main/column[0]/tabs[0]/tab[1]/column[0]/row[0]'  Row  gap=8  12,425 470x34
+            copy  Button  "Copy plan"  enabled=false  0,0 108x34  disabled
+            paste  Button  "Paste into notes"  116,0 152x34
+    status  Label  "Saved test_seeds.txt"  12,530 496x18
+17:07:39 nativane "click" "open" [exit 0, 0.3s]
+open  MenuItem  "Open…"  shortcut="Ctrl+O"
+17:07:39 nativane "node" "open-dialog" [exit 0, 0.3s]
+open-dialog  OpenDialog  owner=main  0,0 0x0
+17:07:39 nativane "set-value" "open-dialog" "/trial/test_seeds.txt" [exit 0, 0.2s]
+nativane: open-dialog is gone
+17:07:40 nativane "node" "status" [exit 0, 0.2s]
+status  Label  "Opened test_seeds.txt"  12,530 496x18
+17:07:40 nativane "node" "notes" [exit 0, 0.2s]
+notes  TextArea  value="Row 1\\nRow 2"  accessible_label="Notes"  grow=1  12,226 470x189
+17:07:40 nativane "tree" [exit 0, 0.3s]
+main  Window  "Seed box"  0,0 520x560
+  'main/menu[0]'  Menu  "File"  (4 items)
+  'main/menu[1]'  Menu  "Packet"  (2 items)
+  'main/column[0]'  Column  0,0 520x560
+    tabs  Tabs  value="Plan"  12,12 496x510  focused
+      'main/column[0]/tabs[0]/tab[0]'  Tab  "Packets"  not-shown
+        'main/column[0]/tabs[0]/tab[0]/column[0]'  Column  hidden
+          packets  Table  3 rows, 0-2 shown  hidden
+            row "5": "apple", "Flower", "3"
+            row "4": "Basil", "Herb", "50"
+            row "6": "Carrot", "Vegetable", "100"
+            'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  hidden  (context menu, 2 items)
+            col-name  TableColumn  "Name"  hidden
+            col-kind  TableColumn  "Kind"  sort="ascending"  hidden
+            col-seeds  TableColumn  "Seeds"  hidden
+          'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]'  Grid  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[0]'  Label  "Name"  hidden
+            name  TextInput  value=""  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[1]'  Label  "Kind"  hidden
+            kind  Select  value="Vegetable"  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[2]'  Label  "Seeds"  hidden
+            seeds  TextInput  value=""  hidden
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[0]'  Row  hidden
+            add  Button  "Add"  disabled  hidden
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[1]'  Row  hidden
+            test  Button  "Germination test"  disabled  hidden
+            progress  ProgressBar  value=100  hidden
+          result  Label  "Basil: 80 % germinate"  hidden
+      'main/column[0]/tabs[0]/tab[1]'  Tab  "Plan"  1,38 494x471
+        'main/column[0]/tabs[0]/tab[1]/column[0]'  Column  0,0 494x471
+          'main/column[0]/tabs[0]/tab[1]/column[0]/scroll_view[0]'  ScrollView  12,12 470x204
+            'main/column[0]/tabs[0]/tab[1]/column[0]/scroll_view[0]/column[0]'  Column  0,0 470x204
+              'main/column[0]/tabs[0]/tab[1]/column[0]/scroll_view[0]/column[0]/row[0]'  Row  0,0 470x34
+                plan-4  Label  "Basil: 1"  0,8 177x18
+                less-4  Button  "-"  185,0 50x34  disabled
+                more-4  Button  "+"  243,0 50x34
+                drop-4  Button  "Remove from plan"  301,0 169x34
+          notes  TextArea  value="Row 1\\nRow 2"  12,226 470x189
+          'main/column[0]/tabs[0]/tab[1]/column[0]/row[0]'  Row  12,425 470x34
+            copy  Button  "Copy plan"  0,0 108x34
+            paste  Button  "Paste into notes"  116,0 152x34
+    status  Label  "Opened test_seeds.txt"  12,530 496x18
+17:07:42 nativane "set-value" "tabs" "Packets" [exit 0, 0.3s]
+tabs  Tabs  value="Packets"  12,12 496x510  focused
+17:07:43 nativane "set-value" "packets" "4" [exit 0, 0.2s]
+packets  Table  selection=["4"]  3 rows, 0-2 shown  12,12 470x203
+17:07:43 nativane "click" "menu-remove" [exit 0, 0.2s]
+menu-remove  MenuItem  "Remove"  shortcut="Delete"  disabled
+17:07:43 nativane "set-value" "tabs" "Plan" [exit 0, 0.3s]
+tabs  Tabs  value="Plan"  12,12 496x510  focused
+17:07:44 nativane "tree" [exit 0, 0.3s]
+main  Window  "Seed box *"  0,0 520x560
+  'main/menu[0]'  Menu  "File"  (4 items)
+  'main/menu[1]'  Menu  "Packet"  (2 items)
+  'main/column[0]'  Column  0,0 520x560
+    tabs  Tabs  value="Plan"  12,12 496x510  focused
+      'main/column[0]/tabs[0]/tab[0]'  Tab  "Packets"  not-shown
+        'main/column[0]/tabs[0]/tab[0]/column[0]'  Column  hidden
+          packets  Table  2 rows, 0-1 shown  hidden
+            row "5": "apple", "Flower", "3"
+            row "6": "Carrot", "Vegetable", "100"
+            'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  hidden  (context menu, 2 items)
+            col-name  TableColumn  "Name"  hidden
+            col-kind  TableColumn  "Kind"  sort="ascending"  hidden
+            col-seeds  TableColumn  "Seeds"  hidden
+          'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]'  Grid  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[0]'  Label  "Name"  hidden
+            name  TextInput  value=""  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[1]'  Label  "Kind"  hidden
+            kind  Select  value="Vegetable"  hidden
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[2]'  Label  "Seeds"  hidden
+            seeds  TextInput  value=""  hidden
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[0]'  Row  hidden
+            add  Button  "Add"  disabled  hidden
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[1]'  Row  hidden
+            test  Button  "Germination test"  disabled  hidden
+            progress  ProgressBar  value=100  hidden
+          result  Label  "Basil: 80 % germinate"  hidden
+      'main/column[0]/tabs[0]/tab[1]'  Tab  "Plan"  1,38 494x471
+        'main/column[0]/tabs[0]/tab[1]/column[0]'  Column  0,0 494x471
+          'main/column[0]/tabs[0]/tab[1]/column[0]/scroll_view[0]'  ScrollView  12,12 470x204
+            'main/column[0]/tabs[0]/tab[1]/column[0]/scroll_view[0]/column[0]'  Column  0,0 470x204
+          notes  TextArea  value="Row 1\\nRow 2"  12,226 470x189
+          'main/column[0]/tabs[0]/tab[1]/column[0]/row[0]'  Row  12,425 470x34
+            copy  Button  "Copy plan"  0,0 108x34  disabled
+            paste  Button  "Paste into notes"  116,0 152x34
+    status  Label  "Opened test_seeds.txt"  12,530 496x18
+17:07:46 nativane "click" "open" [exit 0, 0.4s]
+open  MenuItem  "Open…"  shortcut="Ctrl+O"
+17:07:46 nativane "node" "discard" [exit 0, 0.3s]
+discard  Message  owner=main  "Discard the changes?"  confirm="Discard"  cancel="Cancel"  0,0 180x131
+17:07:47 nativane "click" "discard" "confirm" [exit 0, 0.3s]
+nativane: discard is gone
+17:07:47 nativane "node" "open-dialog" [exit 0, 0.3s]
+open-dialog  OpenDialog  owner=main  0,0 0x0
+17:07:47 nativane "set-value" "open-dialog" "/trial/go.mod" [exit 0, 0.3s]
+nativane: open-dialog is gone
+17:07:48 nativane "node" "status" [exit 0, 0.3s]
+status  Label  "Cannot open go.mod"  12,530 496x18
+17:07:48 nativane "node" "notes" [exit 0, 0.3s]
+notes  TextArea  value="Row 1\\nRow 2"  accessible_label="Notes"  grow=1  12,226 470x189
+17:07:49 nativane "set-value" "tabs" "Packets" [exit 0, 0.4s]
+tabs  Tabs  value="Packets"  12,12 496x510  focused
+17:07:49 nativane "node" "packets" [exit 0, 0.4s]
+packets  Table  accessible_label="Packets"  grow=1  min_height=150  2 rows, 0-1 shown  12,12 470x203
+  row "5": "apple", "Flower", "3"
+  row "6": "Carrot", "Vegetable", "100"
+  'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  (context menu, 2 items)
+  col-name  TableColumn  "Name"  grow=1  0,0 280x25
+  col-kind  TableColumn  "Kind"  sort="ascending"  width=110  280,0 110x25
+  col-seeds  TableColumn  "Seeds"  text_align="end"  width=80  390,0 80x25
+17:07:52 nativane "resize" "main" "900x600" [exit 0, 0.3s]
+main  Window  "Seed box *"  0,0 900x600
+17:07:52 nativane "issues" [exit 0, 0.2s]
+nativane: no issues
+17:07:52 nativane "node" "packets" [exit 0, 0.3s]
+packets  Table  accessible_label="Packets"  grow=1  min_height=150  2 rows, 0-1 shown  12,12 850x243
+  row "5": "apple", "Flower", "3"
+  row "6": "Carrot", "Vegetable", "100"
+  'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  (context menu, 2 items)
+  col-name  TableColumn  "Name"  grow=1  0,0 660x25
+  col-kind  TableColumn  "Kind"  sort="ascending"  width=110  660,0 110x25
+  col-seeds  TableColumn  "Seeds"  text_align="end"  width=80  770,0 80x25
+17:07:53 nativane "set-value" "tabs" "Plan" [exit 0, 0.2s]
+tabs  Tabs  value="Plan"  12,12 876x550  focused
+17:07:53 nativane "node" "notes" [exit 0, 0.2s]
+notes  TextArea  value="Row 1\\nRow 2"  accessible_label="Notes"  grow=1  12,246 850x209
+17:07:53 nativane "resize" "main" "400x500" [exit 0, 0.2s]
+main  Window  "Seed box *"  0,0 400x507
+17:07:53 nativane "issues" [exit 0, 0.2s]
+nativane: no issues
+17:07:54 nativane "set-value" "tabs" "Packets" [exit 0, 0.2s]
+tabs  Tabs  value="Packets"  12,12 376x457  focused
+17:07:54 nativane "issues" [exit 0, 0.3s]
+nativane: no issues
+17:07:59 nativane "click" "quit" [exit 0, 0.3s]
+quit  MenuItem  role="quit"
+17:07:59 nativane "node" "discard" [exit 0, 0.2s]
+discard  Message  owner=main  "Discard the changes?"  confirm="Discard"  cancel="Cancel"  0,0 180x131
+17:07:59 nativane "click" "discard" "cancel" [exit 0, 0.2s]
+nativane: discard is gone
+17:08:00 nativane "node" "main" [exit 0, 0.2s]
+main  Window  "Seed box *"  height=560  width=520  0,0 400x507
+  'main/menu[0]'  Menu  "File"  (4 items)
+  'main/menu[1]'  Menu  "Packet"  (2 items)
+  'main/column[0]'  Column  align="stretch"  gap=8  padding=[12,12,12,12]  0,0 400x507
+    tabs  Tabs  value="Packets"  grow=1  12,12 376x457  focused
+      'main/column[0]/tabs[0]/tab[0]'  Tab  "Packets"  1,38 374x418
+        'main/column[0]/tabs[0]/tab[0]/column[0]'  Column  align="stretch"  gap=10  padding=[12,12,12,12]  0,0 374x418
+          packets  Table  accessible_label="Packets"  grow=1  min_height=150  2 rows, 0-1 shown  12,12 350x150
+            row "5": "apple", "Flower", "3"
+            row "6": "Carrot", "Vegetable", "100"
+            'main/column[0]/tabs[0]/tab[0]/column[0]/table[0]/menu[0]'  Menu  (context menu, 2 items)
+            col-name  TableColumn  "Name"  grow=1  0,0 160x25
+            col-kind  TableColumn  "Kind"  sort="ascending"  width=110  160,0 110x25
+            col-seeds  TableColumn  "Seeds"  text_align="end"  width=80  270,0 80x25
+          'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]'  Grid  align="center"  columns=2  gap=8  12,172 350x118
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[0]'  Label  "Name"  0,8 44x18
+            name  TextInput  value=""  accessible_label="Name"  grow=1  53,0 297x34
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[1]'  Label  "Kind"  0,50 33x18
+            kind  Select  value="Vegetable"  accessible_label="Kind"  grow=1  options=["Vegetable","Herb","Flower"]  53,42 297x34
+            'main/column[0]/tabs[0]/tab[0]/column[0]/grid[0]/label[2]'  Label  "Seeds"  0,92 45x18
+            seeds  TextInput  value=""  accessible_label="Seeds"  grow=1  53,84 297x34
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[0]'  Row  justify="end"  12,300 350x34
+            add  Button  "Add"  enabled=false  287,0 63x34  disabled
+          'main/column[0]/tabs[0]/tab[0]/column[0]/row[1]'  Row  align="center"  gap=8  12,344 350x34
+            test  Button  "Germination test"  enabled=false  0,0 158x34  disabled
+            progress  ProgressBar  value=100  accessible_label="Germination progress"  grow=1  166,15 184x4
+          result  Label  "Basil: 80 % germinate"  12,388 350x18
+      'main/column[0]/tabs[0]/tab[1]'  Tab  "Plan"  not-shown
+        'main/column[0]/tabs[0]/tab[1]/column[0]'  Column  align="stretch"  gap=10  padding=[12,12,12,12]  hidden
+          'main/column[0]/tabs[0]/tab[1]/column[0]/scroll_view[0]'  ScrollView  grow=1  min_height=80  hidden
+            'main/column[0]/tabs[0]/tab[1]/column[0]/scroll_view[0]/column[0]'  Column  align="stretch"  gap=4  hidden
+          notes  TextArea  value="Row 1\\nRow 2"  accessible_label="Notes"  grow=1  hidden
+          'main/column[0]/tabs[0]/tab[1]/column[0]/row[0]'  Row  gap=8  hidden
+            copy  Button  "Copy plan"  enabled=false  disabled  hidden
+            paste  Button  "Paste into notes"  hidden
+    status  Label  "Cannot open go.mod"  12,477 376x18
+17:08:00 nativane "click" "quit" [exit 0, 0.2s]
+quit  MenuItem  role="quit"
+17:08:00 nativane "click" "discard" "confirm" [exit 0, 0.2s]
+nativane: discard is gone
+17:08:00 stop [exit 0, 0.1s]

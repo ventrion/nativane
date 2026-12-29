@@ -580,7 +580,7 @@ class Errors(Test):
             ui, tasks, list_ = scene.ui, scene.tasks, scene.list
             wrong: list[tuple[Any, str]] = [
                 (lambda _: None, "the function has to return a node, not None"),
-                (lambda _: "t0", "the function has to return a node, not 't0'"),
+                (lambda _: "t0", "the function has to return a node, not a str"),
                 (lambda _: foreign[0], "belong to different applications"),
                 (lambda a, b: ui.label(), "takes a function with one parameter"),
             ]
@@ -612,7 +612,7 @@ class Errors(Test):
             told = self.told()
             self.assertEqual(len(told), 3)
             self.assertIn("List.records: takes records", told[0])
-            self.assertIn("List.records: takes a function, not 'title'", told[1])
+            self.assertIn("List.records: takes a function, not a str", told[1])
             self.assertIn("List.scroll_to: takes a key", told[2])
             yield from self.expect(scene, "t0")
 

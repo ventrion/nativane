@@ -339,11 +339,11 @@ fn the_keyboard_selects_all_and_moves_by_pages() {
         user.press(DOWN);
         scene.expect_change(&["n1"]);
         user.press(PAGE_DOWN);
-        wait_until("a page", || scene.position() > 0.0);
-        let [key] = &scene.selection()[..] else {
-            panic!("one row is selected");
-        };
-        assert_ne!(key, "n1");
+        // The Table scrolls before it has the selection moved.
+        wait_until("a page", || {
+            scene.position() > 0.0 && scene.selection() != ["n1"]
+        });
+        assert_eq!(scene.selection().len(), 1);
         scene.ui.take_events();
         user.while_held(CONTROL, || user.type_text("a"));
         wait_until("all", || scene.selection().len() == 100_000);

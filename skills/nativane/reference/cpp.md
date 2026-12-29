@@ -201,7 +201,7 @@ int main()
 - `nativane::app(id)` takes an id with at least two parts, such as `org.example.Notes`. `run` calls the function that builds the interface, shows it, and returns the exit status for `main` when the last window has closed.
 - `ui` makes everything: a method for each kind of node, `state`, `records` for a table, `post` and `quit`.
 - A property takes a value, or a state or signal that it follows: that is `const property<T> &` in the signatures.
-- A node is a handle with a method for each property and event. Each returns the handle, so calls can be chained, and the same call changes the node later: `label.text("Done")`.
+- A node is a handle with a method for each property and event. Each returns the handle, so calls can be chained, and the same call changes the node later: `label.text("Done")`. A handle has no default constructor: one that comes later goes into a `std::optional`, and a `std::map` of handles takes them with `insert_or_assign` and gives them with `at`, not with `[]`.
 - `ui`, nodes, signals and states are small handles that are copied. **Capture them by value, `[=]`, never `[&]`**: a handler runs when the function that built the interface has long returned.
 - A window takes one child, usually a column. A node is shown only once it is in a window.
 - A function that makes a part of an interface returns the type of the node, or `nativane::child`.
@@ -212,7 +212,7 @@ int main()
 
 ## States and signals
 
-`ui.state(value)` makes a `nativane::state<T>`, which `set` and `update` change and `get` reads. The function of `update` gets a copy of the value by reference and returns nothing. `map` and `combine` derive a `nativane::signal<T>`, which is read only. A `state` is a `signal` too, and every signal has `get`. A property that is given a state or a signal follows it; a property that is given a value stops following.
+`ui.state(value)` makes a `nativane::state<T>`, which `set` and `update` change and `get` reads. The function of `update` gets a copy of the value by reference and returns nothing. `map` and `combine` derive a `nativane::signal<T>`, which is read only. A derived signal is computed again only when one of its inputs changes: what else its function reads, such as another state with `get`, is not followed, so name it as an input. A `state` is a `signal` too, and every signal has `get`. A property that is given a state or a signal follows it; a property that is given a value stops following. `get` returns a copy: keep it in a variable before you take iterators of it.
 
 State goes one way. A control that the user changes, such as a text input, check box, select or slider, and that follows a state needs `on_change` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
 
@@ -269,7 +269,7 @@ list.clear();
 
 ## Many records
 
-A [table](#table) shows texts of 100,000 items as easily as of ten: it asks only for those in view. The items are `nativane::records<T>`, made by `ui.records(items, key)`; `items` is any range, and `key` returns a text that belongs to one item alone, such as a path, or points to the member that has it. Everything about one of them uses this key, never a position. A change copies only the item that it is about, so do not keep such a list in a state.
+A [table](#table) shows texts of 100,000 items as easily as of ten: it asks only for those in view. The items are `nativane::records<T>`, made by `ui.records(items, key)`; `items` is any range, and `key` returns a text that belongs to one item alone, such as a path, or points to the `std::string` member that has it. Everything about one of them uses this key, never a position. A change copies only the item that it is about, so do not keep such a list in a state.
 
 The function of `records(files, ...)` returns the texts of one record, one for each column, in a `std::vector` or `std::array`. It only computes: it changes nothing. If it uses something else, such as a unit that the user chooses, call `records` again when that changes; selection and position stay.
 
@@ -300,6 +300,7 @@ files.update("src/main.rs", [](file& f) { f.size = 14; });
 | `remove(key)` | Takes it out, and returns whether there was one. |
 | `sort_by(by)` | Sorts them by a member, `&file::name`, by what a function of one record returns, or with a function of two that says whether the first comes before the second. Records that come later are not sorted in. |
 | `set(records)` | Replaces all, by those of any range. |
+| `all()` | A copy of all of them, a `std::vector<T>` in their order, as to save them. |
 | `map([](const std::vector<T>& records) { ... })` | A signal of all of them, for example for their number. |
 
 `records<T>` is a small handle like a state, to be captured by value. The records live as long as a copy, a signal or a table needs them, so a table goes on to show them without one. A type that can only be moved works too, without `get` and `update`, which copy.

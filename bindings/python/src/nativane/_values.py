@@ -81,6 +81,19 @@ def shown(value: object) -> str:
     return text if len(text) <= 60 else f"{text[:57]}..."
 
 
+def kind_of(value: object) -> str:
+    """A value for a message that must not show it, as it may be what the user has
+    typed or pasted: its type, unless a value of that type can hold no text."""
+    if (
+        value is None
+        or type(value) in (bool, int, float)
+        or isinstance(value, enum.Enum)
+    ):
+        return shown(value)
+    name = type(value).__name__
+    return f"{'an' if name[0] in 'AEIOUaeio' else 'a'} {name}"
+
+
 def utf8(value: object) -> bytes:
     if not isinstance(value, str):
         raise Refused("a str")

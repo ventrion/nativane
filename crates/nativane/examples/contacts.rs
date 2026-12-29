@@ -452,8 +452,7 @@ impl Book {
     }
 
     fn write(self, path: String, then: Then) {
-        // Records cannot be read all at once: a signal of them, made for one look.
-        match std::fs::write(&path, self.people.map(to_text).get()) {
+        match std::fs::write(&path, to_text(&self.people.all())) {
             Ok(()) => {
                 self.file.set(path);
                 self.is_changed.set(false);

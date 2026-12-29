@@ -941,7 +941,7 @@
           "const": "not_ready"
         },
         {
-          "description": "The platform failed.",
+          "description": "The request asks for what cannot be done, such as a key that no record has, or the\nplatform failed. The message says which.",
           "type": "string",
           "const": "failed"
         }

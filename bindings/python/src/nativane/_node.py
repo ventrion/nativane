@@ -20,7 +20,7 @@ from ._callbacks import (
 from ._errors import Call, Error, Given
 from ._library import library
 from ._signal import Cell, Signal
-from ._values import PropertyType, Refused, shown
+from ._values import PropertyType, Refused
 
 if TYPE_CHECKING:
     from ._ui import UiBase
@@ -162,9 +162,8 @@ class TakesChildren(Node):
         except TypeError:
             nodes = None
         if nodes is None:
-            message = (
-                f"takes several nodes, in a list for example, not {shown(children)}"
-            )
+            what = self._ui._shown(children)
+            message = f"takes several nodes, in a list for example, not {what}"
             self._ui._report(self._call("children").error(message))
             return self
         for child in nodes:
@@ -178,7 +177,7 @@ class TakesChildren(Node):
             return self
         # A bool is an int in Python, but True is no position.
         if not isinstance(index, int) or isinstance(index, bool) or index < 0:
-            message = f"takes a position counted from 0, not {shown(index)}"
+            message = f"takes a position counted from 0, not {self._ui._shown(index)}"
             self._ui._report(self._call("insert").error(message))
         elif child._id:
             # What is too large for the library is too large for any node.
@@ -233,7 +232,7 @@ class Openable(Node):
         if not self._id or self._is_out_of_reach("open"):
             return
         if not isinstance(owner, Closable):
-            message = f"takes a Window or Dialog, not {shown(owner)}"
+            message = f"takes a Window or Dialog, not {self._ui._shown(owner)}"
             self._ui._report(self._call("open").error(message))
         elif owner._id:
             self._change("open", library.nva_node_open, owner._id)
@@ -249,7 +248,7 @@ def _is_node(parent: Node, method: str, child: object) -> bool:
         return False
     if isinstance(child, Node):
         return True
-    message = f"takes a node, not {shown(child)}"
+    message = f"takes a node, not {parent._ui._shown(child)}"
     parent._ui._report(parent._call(method).error(message))
     return False
 
@@ -281,7 +280,7 @@ def set_property(
     try:
         arguments = ty.arguments(value)
     except Refused as refused:
-        node._ui._report(_wrong(node._call(method), refused, value))
+        node._ui._report(_wrong(node._ui, node._call(method), refused, value))
         return
     if set_value(node._id, *arguments) != OK:
         node._ui._refused(node._call(method))
@@ -321,13 +320,13 @@ class _BoundValue:
             if self._pass_on(out, *self._type.arguments(value)) != OK:
                 self._ui._refused(self._call)
         except Refused as refused:
-            self._ui._report(_wrong(self._call, refused, value))
+            self._ui._report(_wrong(self._ui, self._call, refused, value))
         except BaseException as error:
             self._ui._failed(self._call, error)
 
 
-def _wrong(call: Call, takes: Refused, value: object) -> Error:
-    message = f'property "{call.method}" takes {takes}, not {shown(value)}'
+def _wrong(ui: UiBase, call: Call, takes: Refused, value: object) -> Error:
+    message = f'property "{call.method}" takes {takes}, not {ui._shown(value)}'
     return call.error(message)
 
 
@@ -360,7 +359,7 @@ def set_handler(
         return
     call = node._call(method)
     if not callable(handler):
-        message = f"takes a function, not {shown(handler)}"
+        message = f"takes a function, not {node._ui._shown(handler)}"
         if handler is None:
             message += " (is it called here, as in `save()`, instead of named?)"
         node._ui._report(call.error(message))

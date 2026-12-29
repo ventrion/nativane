@@ -338,7 +338,8 @@ pub enum Refusal {
     Unsupported,
     /// The application did not settle, so that the control is not up to date.
     NotReady,
-    /// The platform failed.
+    /// The request asks for what cannot be done, such as a key that no record has, or the
+    /// platform failed. The message says which.
     Failed,
 }
 

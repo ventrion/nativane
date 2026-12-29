@@ -56,6 +56,9 @@ test('a label is as wide and as high in both', async ({ page }) => {
 // Trees that differed before the core gave Taffy other input, and rules of one
 // kind.
 const fixed = {
+  'an empty horizontal ScrollView is as high as its bar': [
+    'Window', {}, ['ScrollView', { axis: 'horizontal' }, ['Column', {}]],
+  ],
   'a Separator lies across its container, whatever the align says': [
     'Window', { width: 100 }, ['Column', { align: 'center' },
       ['Separator', {}],
@@ -178,5 +181,7 @@ for (const seed of seeds) {
 test('the web backend lays containers out as the core does', async ({ page }) => {
   await load(page);
   const result = await page.evaluate(() => window.compare.runWeb(1, 50));
-  expect(result).toEqual({ compared: 50, failed: null });
+  expect(result).toEqual({ compared: 50, sideways: expect.any(Number), failed: null });
+  // Else the bar that lies along the bottom is never compared.
+  expect(result.sideways).toBeGreaterThan(5);
 });

@@ -8,12 +8,18 @@ use std::time::{Duration, Instant};
 
 use nativane_core::{Action, EventKind, NodeId, PropertyId, Value, WidgetKind};
 use nativane_win32::run_until;
-use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use nativane_win32::windows::Win32::Foundation::{
+    CloseHandle, GENERIC_READ, HWND, LPARAM, LRESULT, WPARAM,
+};
+use nativane_win32::windows::Win32::Storage::FileSystem::{
+    CREATE_NEW, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_CREATION_DISPOSITION, FILE_SHARE_READ,
+    OPEN_EXISTING,
+};
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
     IsWindowEnabled, VK_ESCAPE, VK_RETURN, VK_Y,
 };
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
-use nativane_win32::windows::core::{BOOL, w};
+use nativane_win32::windows::core::{self as windows_of, BOOL, HSTRING, w};
 
 use crate::support::{PATIENCE, Ui, content, handled};
 use crate::user::{bring_to_front, click_elsewhere, middle, press, type_text};
@@ -79,7 +85,9 @@ impl Scene {
         node
     }
 
-    /// The dialog of Windows, once the user can type a name in it.
+    /// The dialog of Windows, once the user can type a name in it. It has to be on the
+    /// screen, not only in front with the keyboard in its field: Windows does that before
+    /// it has read the folder, and uses an Escape for nothing while it reads.
     #[track_caller]
     fn dialog(&self) -> HWND {
         let mut found = None;
@@ -741,35 +749,109 @@ fn a_dialog_that_hangs_keeps_nothing_waiting_as_it_is_taken_back() {
 }
 
 #[test]
-fn a_path_longer_than_260_characters_arrives() {
+fn a_path_longer_than_260_characters_arrives_in_a_form_that_opens() {
     let scene = Scene::new();
     let ui = &scene.ui;
     let folder = Folder::new("long");
     let deep = ["a", "b", "c"].map(|letter| letter.repeat(100)).join(r"\");
     std::fs::create_dir_all(folder.0.join(&deep)).unwrap();
-    let path = folder.path(&format!(r"{deep}\deep.txt"));
-    std::fs::write(&path, "").unwrap();
-    assert!(path.len() > 300, "{path}");
-    let node = scene.open(WidgetKind::OpenDialog, &[]);
-    let dialog = scene.dialog();
-    // The field takes no more than 260 characters, so the user opens one folder after
-    // the other.
-    for part in std::iter::once(folder.0.to_str().unwrap()).chain(deep.split('\\')) {
-        scene.enter(dialog, part);
-        let field = focus_in(dialog);
-        ui.wait_for("the folder is open", || content(field).is_empty());
+    // Names that have short ones, with other extensions.
+    let names = ["a first long name.document", "a second long name.markdown"];
+    let paths = names.map(|name| folder.path(&format!(r"{deep}\{name}")));
+    for path in &paths {
+        std::fs::write(path, "").unwrap();
+        assert!(path.len() > 300, "{path}");
     }
-    scene.enter(dialog, "deep.txt");
-    let events = ui.events(1);
-    let [(chooser, EventKind::Confirm, Some(Value::Strings(paths)))] = &events[..] else {
-        panic!("{events:?}");
-    };
-    assert_eq!((*chooser, paths.len()), (node, 1));
-    // Windows gives such a path with the short names of its folders, which fits.
-    let given = paths[0].as_str();
-    assert!(given.len() < 260 && given.contains('~'), "{given}");
-    let long = |path: &str| std::fs::canonicalize(path).unwrap();
-    assert_eq!(long(given), long(&path));
+    let new = folder.path(&format!(r"{deep}\a name that is new.document"));
+    let quoted = format!("\"{}\" \"{}\"", names[0], names[1]);
+    let cases: [(WidgetKind, bool, &str, Vec<&String>); 4] = [
+        (WidgetKind::OpenDialog, false, names[0], vec![&paths[0]]),
+        (
+            WidgetKind::OpenDialog,
+            true,
+            &quoted,
+            vec![&paths[0], &paths[1]],
+        ),
+        (
+            WidgetKind::SaveDialog,
+            false,
+            "a name that is new.document",
+            vec![&new],
+        ),
+        (WidgetKind::SaveDialog, false, names[1], vec![&paths[1]]),
+    ];
+    for (kind, is_multiple, name, expected) in cases {
+        let set: &[_] = match kind {
+            WidgetKind::OpenDialog => &[(PropertyId::Multiple, is_multiple.into())],
+            _ => &[],
+        };
+        let node = scene.open(kind, set);
+        let dialog = scene.dialog();
+        // The field takes no more than 260 characters, so the user opens one folder
+        // after the other.
+        for part in std::iter::once(folder.0.to_str().unwrap()).chain(deep.split('\\')) {
+            let field = focus_in(dialog);
+            let before = content(field);
+            scene.enter(dialog, part);
+            ui.wait_for("the folder is open", || {
+                let now = content(focus_in(dialog));
+                now.is_empty() || now == before
+            });
+        }
+        scene.enter(dialog, name);
+        if name == names[1] {
+            ui.wait_for("the question of Windows", || dialogs().len() == 2);
+            ui.wait_for("its keyboard", || front() == dialogs()[0]);
+            press(&[], VK_Y);
+        }
+        let events = ui.events(1);
+        let [(chooser, EventKind::Confirm, Some(value))] = &events[..] else {
+            panic!("{events:?}");
+        };
+        assert_eq!(*chooser, node);
+        assert!(ui.app.kind(node).is_err(), "it is gone");
+        let given = match value {
+            Value::String(one) => vec![one.to_string()],
+            Value::Strings(all) => all.to_vec(),
+            other => panic!("{other:?}"),
+        };
+        // What the application does with it: the file that a SaveDialog names is made.
+        for path in &given {
+            let disposition =
+                if *path.rsplit('\\').next().unwrap() == *"a name that is new.document" {
+                    CREATE_NEW
+                } else {
+                    OPEN_EXISTING
+                };
+            // This program has no manifest that makes it aware of long paths, so without
+            // the prefix Windows does not open it, whatever the registry says.
+            let plain = path.trim_start_matches(r"\\?\");
+            assert!(open(plain, disposition).is_err(), "{plain}");
+            open(path, disposition).unwrap_or_else(|error| panic!("{path}: {error}"));
+        }
+        let expected: Vec<_> = expected.iter().map(|p| format!(r"\\?\{p}")).collect();
+        assert_eq!(given, expected);
+        scene.wait_until_it_is_gone();
+        scene.expect_the_owner_back();
+    }
+}
+
+/// `CreateFileW` as it is: `std` would put `\\?\` before a long path itself.
+fn open(path: &str, disposition: FILE_CREATION_DISPOSITION) -> windows_of::Result<()> {
+    let name = HSTRING::from(path);
+    // SAFETY: the name ends with a zero, and the handle is closed at once.
+    unsafe {
+        let file = CreateFileW(
+            &name,
+            GENERIC_READ.0,
+            FILE_SHARE_READ,
+            None,
+            disposition,
+            FILE_ATTRIBUTE_NORMAL,
+            None,
+        )?;
+        CloseHandle(file)
+    }
 }
 
 fn is_on_screen(window: HWND) -> bool {

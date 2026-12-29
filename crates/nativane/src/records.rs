@@ -234,6 +234,26 @@ impl<T: 'static> Records<T> {
         })
     }
 
+    /// A copy of all records, in their order.
+    ///
+    /// ```
+    /// # #[derive(Clone)]
+    /// # struct Task { title: String }
+    /// # fn build(ui: nativane::Ui, tasks: nativane::Records<Task>) {
+    /// ui.button().text("Print").on_click(move || {
+    ///     for task in tasks.all() {
+    ///         println!("{}", task.title);
+    ///     }
+    /// });
+    /// # }
+    /// ```
+    pub fn all(&self) -> Vec<T>
+    where
+        T: Clone,
+    {
+        self.compute(|| self.0.items.borrow().all.clone())
+    }
+
     /// A signal whose value is `f` of all records, in their order. It is computed
     /// again after every change of one of them.
     ///
