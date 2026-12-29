@@ -232,11 +232,16 @@ fn the_user_chooses_files_and_folders_in_every_form() {
             let dialog = scene.dialog();
             assert_eq!(content(dialog), "Which one?");
             assert!(!is_enabled(scene.ui.handle(scene.window)));
-            let count = if is_multiple { 2 } else { 1 };
+            // A folder that is typed is chosen where folders can be, and else opened.
+            let count = if is_multiple && !is_folder { 2 } else { 1 };
             let paths: Vec<_> = names[..count].iter().map(|n| folder.path(n)).collect();
-            if is_multiple {
-                let quoted: Vec<_> = paths.iter().map(|path| format!("\"{path}\"")).collect();
-                scene.enter(dialog, &quoted.join(" "));
+            if count == 2 {
+                scene.enter(dialog, folder.0.to_str().unwrap());
+                let field = focus_in(dialog);
+                scene
+                    .ui
+                    .wait_for("the folder is open", || content(field).is_empty());
+                scene.enter(dialog, "\"a.txt\" \"b.txt\"");
             } else {
                 scene.enter(dialog, &paths[0]);
             }
@@ -454,8 +459,18 @@ fn measure_a_dialog_that_hangs() {
     use nativane_win32::windows::Win32::System::Threading::{
         OpenThread, ResumeThread, SuspendThread, THREAD_SUSPEND_RESUME,
     };
+    use std::io::Write as _;
+    let folder = Folder::new("measure");
     let scene = Scene::new();
     let ui = &scene.ui;
+    for typed in ["v1.2", "x.foo", "dot."] {
+        let set = [(PropertyId::Extensions, texts(&["txt", "md"]))];
+        scene.open(WidgetKind::SaveDialog, &set);
+        let dialog = scene.dialog();
+        scene.enter(dialog, &folder.path(typed));
+        let _ = writeln!(std::io::stderr(), "MEASURED {typed} {:?}", ui.events(1));
+        scene.wait_until_it_is_gone();
+    }
     let elsewhere = ui.node(WidgetKind::TextInput, &[]);
     let (other, _) = ui.window(&[elsewhere]);
     ui.settle();
@@ -474,10 +489,18 @@ fn measure_a_dialog_that_hangs() {
     let (sender, receiver) = std::sync::mpsc::channel();
     let _ = ui.app.poster().post(move |_| sender.send(()).unwrap());
     ui.wait_for("posted", || receiver.try_recv().is_ok());
-    println!("MEASURED posted after {:?}", start.elapsed());
+    let _ = writeln!(
+        std::io::stderr(),
+        "MEASURED posted after {:?}",
+        start.elapsed()
+    );
     type_text("yes");
     ui.wait_for("typed", || {
         ui.value(elsewhere, PropertyId::Value) == "yes".into()
     });
-    println!("MEASURED typed after {:?}", start.elapsed());
+    let _ = writeln!(
+        std::io::stderr(),
+        "MEASURED typed after {:?}",
+        start.elapsed()
+    );
 }

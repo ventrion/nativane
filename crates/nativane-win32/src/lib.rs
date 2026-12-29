@@ -69,6 +69,10 @@ control with the focus whether it wants Enter or Escape, as the dialogs of Windo
 do, and presses the primary Button or closes the Dialog itself. It disables the
 windows behind a Dialog, and enables the next one before the Dialog goes.
 
+A dialog for files runs on a thread of its own, on which nothing of the application is
+called. Windows ties the input of a window to that of its owner, also across threads. One
+that is still closing when the application goes is waited for, for two seconds at most.
+
 Menus are as Windows has them: a bar without room breaks into lines, a Separator shows
 wherever it is, and a menu that is open changes at once, but closes when the menu of an
 entry in it goes away. The names of keys are those of the keyboard, such as "Strg". The
