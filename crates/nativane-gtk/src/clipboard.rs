@@ -76,9 +76,7 @@ pub fn copy_from_area(view: &gtk4::TextView) {
         buffer.begin_user_action();
         buffer.delete_selection(true, view.is_editable());
         buffer.end_user_action();
-        if std::env::var_os("NOSCROLL").is_none() {
-            view.scroll_mark_onscreen(&buffer.get_insert());
-        }
+        view.scroll_mark_onscreen(&buffer.get_insert());
     });
     offer_selection(view);
 }
