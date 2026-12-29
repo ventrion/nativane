@@ -15,7 +15,7 @@ Read the reference of your language before you write code. It has how to depend 
 
 ## What there is
 
-The kinds of node are `Window`, `Dialog`, `Message`, `Column`, `Row`, `Grid`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `List`, `NativeHost`. A `NativeHost` takes a widget of the platform, which is how anything else gets into an interface.
+The kinds of node are `Window`, `Dialog`, `Message`, `Column`, `Row`, `Grid`, `ScrollView`, `Tabs`, `Tab`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `List`, `NativeHost`. A `NativeHost` takes a widget of the platform, which is how anything else gets into an interface.
 
 ## What there is not
 
@@ -52,7 +52,8 @@ Layout is CSS flexbox. A Column places its children from top to bottom, a Row fr
 - **Do** hide a node with `visible` false: it takes no space and no gap. It keeps its state.
 - **Do** ask a question with up to three answers, or tell something, with a Message: it looks as the platform has it, and each button has a handler. The first answer destroys it, so make a new one each time. **Don't** look for a call that waits for the answer: it would stop the whole interface meanwhile, and a browser cannot do it at all.
 - **Do** ask for anything else that the user has to say before going on with a Dialog: make it, give it one child, and `open` it over the window. What follows belongs into the handlers of its buttons, which call `close`. Mark the button that confirms with `primary`, so that Enter presses it.
-- **Don't** put a second child into a Window, a Dialog or a ScrollView. Put a Column into it.
+- **Do** give a Tab a `key` where its text changes, as in "Inbox (3)": `value` of the Tabs names the page by its `key`, or by its text without one. All pages exist at once; the Tabs are as large as the largest, so put a long page into a ScrollView.
+- **Don't** put a second child into a Window, a Dialog, a ScrollView or a Tab. Put a Column into it.
 
 ## The loop: start, look, operate, correct
 

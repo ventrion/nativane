@@ -42,9 +42,9 @@ Capabilities: `multiple_windows`, `screenshot`, `native_host`, `menus`.
 
 A capability and a value of an enum have a `code`, their number in the C ABI (section 8), which never changes once it was released.
 
-A kind is marked `focusable` if its control can take the keyboard focus: Button, TextInput, Checkbox, Toggle, Slider, Select, RadioGroup, Table and NativeHost. A NativeHost passes it on to the widget it contains (section 6).
+A kind is marked `focusable` if its control can take the keyboard focus: Button, TextInput, Checkbox, Toggle, Slider, Select, RadioGroup, Tabs, Table, List and NativeHost. A NativeHost passes it on to the widget it contains (section 6).
 
-A kind with `only_in` can be only in the kinds that it names, and is never a root: a TableColumn in a Table, a Menu in a Window or a Menu, a MenuItem in a Menu. A kind with `takes` has no other children than those: a Table has TableColumns, a Menu has MenuItems, Menus and Separators. Anything else is an error of the insertion.
+A kind with `only_in` can be only in the kinds that it names, and is never a root: a TableColumn in a Table, a Tab in Tabs, a Menu in a Window or a Menu, a MenuItem in a Menu. A kind with `takes` has no other children than those: a Table has TableColumns, Tabs have only Tab nodes, a Menu has MenuItems, Menus and Separators. Anything else is an error of the insertion.
 
 A property is defined once, under one name, and the kinds that have it refer to it. So `width` and `height` are the same properties on a Window and on every other kind. A property or kind whose name a binding could not use for a method, because it is a keyword (`type`) or one of its fixed methods (`focus`, section 10), is refused.
 
@@ -54,7 +54,7 @@ While a milestone is built, a kind may name the backends that do not have it yet
 
 ### First widget set
 
-Every kind has the properties `id` ("", meaning none), `visible` (true), `accessible_label` (""), `accessible_description` (""). Every kind except Window, Dialog, Message and TableColumn also has `enabled` (true), and all of these but Menu and MenuItem the item properties of section 5.
+Every kind has the properties `id` ("", meaning none), `visible` (true), `accessible_label` (""), `accessible_description` (""). Every kind except Window, Dialog, Message and TableColumn also has `enabled` (true), and all of these but Tab, Menu and MenuItem the item properties of section 5.
 
 | Kind | Children | Properties (default) | Events |
 |---|---|---|---|
@@ -64,6 +64,8 @@ Every kind has the properties `id` ("", meaning none), `visible` (true), `access
 | Column, Row | any | `gap` (0), `padding` (0), `align` (start), `justify` (start) | |
 | Grid | any | `columns` (1), `gap` (0), `padding` (0), `align` (start) | |
 | ScrollView | one | `axis` (vertical; or horizontal) | |
+| Tabs | Tab only | `value` ("") | `change(value: string)` |
+| Tab | one | `text` (""), `key` ("") | |
 | Label | none | `text` (""), `wrap` (true) | |
 | Button | none | `text` (""), `primary` (false) | `click` |
 | TextInput | none | `value` (""), `placeholder` ("") | `change(value: string)`, `submit` |
@@ -99,6 +101,17 @@ A RadioGroup shows all of its `options` one below the other, each with a radio b
 - **Two groups know nothing of each other,** also in one window.
 - **Screen readers** hear the group with `accessible_label` as its name, and of each option its text, its place among them and whether it is chosen.
 - **Inspection.** The options are no nodes. `set_value` chooses one through its button.
+
+Tabs show one of several pages, each a Tab with one child, and a row of tabs with which the user chooses another ([ADR 0029](adr/0029-hidden-pages-of-tabs-are-laid-out.md)).
+
+- **`value` names the page that is shown:** its `key`, or its `text` if it has none. Both are compared without line breaks. With an empty `value`, or one that no visible Tab has, the first visible page is shown and the value stays; when a Tab has that name again, it is shown again. So the Tabs and `value` may change in any order. A `key` is needed where the text changes, as in "Inbox (3)": without one, the page that is shown has another name then. Of several with one name only the first is ever shown.
+- **`change` comes when the user has chosen another page,** with its name. What is shown already can be chosen without a `change`. The application may show a page that is disabled, the user cannot choose it, and nothing on it can be used.
+- **All pages keep their nodes and their state:** texts, carets, what is scrolled. What is on a page that is not shown counts as hidden: it has no frame for the application and the inspection, no issue and no action, takes no focus and is not read aloud, and a primary button on it is not pressed. The Tab itself counts as visible, as its tab is there. A composition that runs ends as when the focus goes.
+- **The focus** of a page that goes, because the user or the application has chosen another, is that of the Tabs from then on. If the application hides, moves or destroys the Tab, or what has the focus, the focus is lost as everywhere (section 3). Tab goes to the row of tabs, on to what is on the page that is shown, and then out. Tabs without a visible page take no focus.
+- **Keys.** With the focus in the row of tabs, the left and the right arrow go to the next page that is enabled, and what else the platform has. A control on the page keeps its keys, and a shortcut of the application comes before the keys that change the page from inside it. The wheel over the row of tabs changes no page.
+- **Its size** is that of the largest page with the row of tabs, whichever is shown, so that nothing moves with a choice. By nature it is at least as wide as all tabs. Where it is narrower, the user can reach every tab the way the platform does it, and none lies over a neighbour.
+- **A Table or a List** on a page that was never shown asks for no records and builds no row.
+- **Inspection.** `set_value` with the name of a page that the user could choose. Only the Tab that is shown has a frame, the area of its page.
 
 A Table shows the texts of many records as rows, below the headers of its columns, which are its TableColumns. The records stay with the application ([ADR 0022](adr/0022-records-change-in-place.md), section 4), whose function makes the texts of one: the n-th text is that of the n-th column, also of one that is not visible; there is one for each. In Rust one that is missing at the end is empty, and one too many is left out; in the other languages, as in the C ABI, another number is an error of that function, and the rows stay empty. A text is on one line, with a space for each line break, and is cut off where its column ends, with an ellipsis on GTK4, macOS and the web. The web shows only the first 2,000 characters of a text, also of the text of a header. All rows are equally high, whatever their texts are.
 
@@ -231,12 +244,14 @@ pub enum Op {
     SetMinSize { node: NodeId, size: Size },       // roots only
     SetRows { node: NodeId, rows: TableRows },     // of a Table: all that it is to show
     SetListRows { node: NodeId, rows: ListRows },  // of a List: number, height, place of each child
+    ShowPage { node: NodeId, page: Option<NodeId> }, // of Tabs, whose `value` is not sent
     SetClickable { node: NodeId, is_clickable: bool }, // whether the header reacts
 }
 
 pub enum InputEvent {
     Edit { node: NodeId, value: Value },           // the property is the one in EventSignature
     SelectRows { node: NodeId, rows: Arc<[Range<usize>]> }, // of a Table
+    ShowPage { node: NodeId, page: NodeId },       // of Tabs: the Tab that the user has chosen
     Click { node: NodeId },                        // of a MenuItem not for the editing roles, which the backend carries out
     Submit { node: NodeId },                       // of a Table: a double click
     Enter { node: NodeId },                        // in a root where no control takes the key, or in a Table
@@ -264,6 +279,7 @@ It must:
 - return from the function of `turn_requester` without running the turn, and never lose a request. The core calls it from any thread, and not again before the requested turn has started;
 - write every spec default explicitly at `Create` where the platform's own differs;
 - for a Table, show what the last `SetRows` says: that many rows, the texts of those that it holds, the others empty, and those selected that it names, which the control takes over like any value. It reports the rows in view with `rows_in_view`, and pushes `SelectRows` with all rows that are selected when the user has changed that ([Rows](#rows));
+- show of Tabs the page of the last `ShowPage`, or the one that the user has chosen since, whatever else changes in them, and give the Tabs the focus that was on the page that goes. A platform that shows another page by itself, as when the page moves, is set back without an event. The wheel over the row of tabs changes no page;
 - take Menus among the children of a Window: `Insert` counts all children, also in a Window, and in any order with the content. A backend without `menus` keeps their place and shows nothing;
 - take a node that still has a parent away from it at `Destroy`; there is no `Remove` for it;
 - keep the control and its state, with the whole subtree, between `Remove` and `Insert`: that is how a node moves;
@@ -312,7 +328,7 @@ A handle consists of a slot and its generation, of 22 bits each. A slot whose ge
 
 **Into view.** `scroll_into_view(node)` scrolls the ScrollViews around a node, from the inner to the outer ones, no further than needed to show it: as a step after the focus, with the same rules. In each ScrollView the last call before that counts. What the change of focus causes comes before it: if a handler changes something or calls `focus` again, or the control that had the focus reports an edit, the turn settles that first. A node that is in none, or not shown by then, is no error, and nothing happens; one that is disabled can be shown. Only a Window, which is never in one, is refused. The application can neither read nor set the position otherwise. `focus` shows its node too, and so does the user who reaches a control with Tab, but not the focus that a node keeps when it moves.
 
-A node that moves within its window keeps the focus. One that is destroyed, detached, hidden or disabled, itself or with a node around it, loses it, and nobody inherits it: no other control may get what the user types next. An application that knows a better place calls `focus`. A platform may remember the focus of a window that is hidden as a whole.
+A node that moves within its window keeps the focus. One that is destroyed, detached, hidden or disabled, itself or with a node around it, loses it, and nobody inherits it, except where Tabs show another page (section 2): no other control may get what the user types next. An application that knows a better place calls `focus`. A platform may remember the focus of a window that is hidden as a whole.
 
 **Closing.** `close` lets the `closed` handler run in the same or the next turn, and then destroys the window with its subtree. Closing a window again before that does nothing. What the user does to a window that is closing, or to a Dialog over it, comes too late: clicks, submits, Enter and requests to close are dropped, so the second click of a double click on "OK" does not do its work twice. An edit is stored, as always, with its `change`, also the selection of a Table. The application is finished when the last root is gone; one that never had a root is not.
 
@@ -469,6 +485,14 @@ A **ScrollView** shows one child, which may be larger than the view on its `axis
 - **Keys.** Tab and `scroll_into_view` bring a node into view. A List takes the focus whatever is in it (section 2). A ScrollView with something to scroll in which nothing takes the focus can be reached and scrolled with the keyboard, on macOS with the setting "Keyboard navigation", as a Button is. A control that uses a key keeps it. Which keys scroll a view is up to the platform. A ScrollView that has the focus itself counts as focused, for the application and the inspection; with the focus in a control in it, only that control does.
 - The position stays when the content changes, as far as it still exists, and when the ScrollView is hidden or moved.
 
+**Tabs** put all their pages into the same place, what the row of tabs and a frame around the pages leave ([ADR 0029](adr/0029-hidden-pages-of-tabs-are-laid-out.md)):
+
+- They are as wide as the widest and as high as the highest of the pages whose Tab is visible, also of those that are not shown, all at the width that they share. This is the exception to the rule that nothing invisible is measured. Every page has the whole place.
+- By nature they are at least as wide as the row of tabs. For the smallest width that does not count.
+- The child of a Tab fills it like the child of a Window. What sticks out of a page is cut off.
+- A page with a vertical ScrollView, a Table or a List in it makes the Tabs give way like any container, and the other pages with them.
+- A List that was never shown and has no `row_height` counts with no rows until then.
+
 A length above 33,554,432 counts as this number, so that a frame is always finite. Browsers have such a limit too, but not the same one.
 
 **A List places its rows relative to the view,** not in a control that is as high as all of them: that may be 33,554,432 pixels, more than GTK4, Windows and browsers give a control or a place in one. On macOS, which counts in `f64`, it is such a control. So what follows limits only a single row, and what is in it. The rows of a List can all be reached on every platform.
@@ -497,6 +521,7 @@ A length above 33,554,432 counts as this number, so that a frame is always finit
 | vertical ScrollView | `min-height: 0` where `auto`; in it an element with `flex: 1 1 auto; overflow: hidden auto; scrollbar-gutter: stable`, with a column whose one item has `flex: 1 0 auto` |
 | the same if it fills its container on its axis | that element has `flex: 1 1 100px`. A `height` would do the same, but switch off `stretch` |
 | what has a vertical ScrollView in it that is measured by its content | `min-height: 0` where `auto`, except in a view of the row above |
+| Tabs | `display: flex; flex-direction: column`; in it the row of tabs, which has no `min-content` width, as a horizontal ScrollView, and an element with `flex: 1 1 auto; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr)`. A Tab in it is `grid-area: 1 / 1; display: flex; flex-direction: column; overflow: hidden`, with `visibility: hidden` where it is not shown, and `display: none` if its `visible` is false |
 | Table | `display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; min-height: 0`; in it what scrolls, with `contain: size` and its natural size as `contain-intrinsic-size`. What has a Table in it gives way as it does for a vertical ScrollView |
 | List | to what is around it as a Table, with 240 pixels and the height of up to ten rows as its natural size. What scrolls in it has one box, `position: relative` and as high as all rows; each row is in an element with `position: absolute; left: 0; right: 0; overflow: hidden`, of the height of a row and at its place, and fills it. While the height is not known the first row that is shown is laid out by its nature, and the box is as high as that. Where the box would be higher than a browser allows, the scroll bar stands for a place among all rows, as in a Table, and the rows are placed relative to the view |
 | horizontal ScrollView | `display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0`, which has no `min-content` width; in it `overflow: scroll hidden`, with a row whose one item has `flex: 1 0 auto` |
@@ -543,10 +568,10 @@ On the web an application is an element in the page, and that element decides th
 
 ### Core layout
 
-- The core lays out what has been sent to the backend, after the ops of the round, because `measure` asks the real control. Leaves (kinds without children) are measured, containers never. Nothing invisible is measured, and an invisible root is not laid out at all. The backend answers three questions: the `min-content` width, the `max-content` width, and the height at a given width. It does not limit an answer to the available space; the core applies the rules above. Answers are kept until a property changes that the spec marks `affects_size` (`text`, `wrap`, `options`), until `invalidate_measurement(node)` says that one is out of date, as the content of a NativeHost has changed, or until `invalidate_measurements()` says so of all, after a change of fonts or scale.
-- **What a container keeps for itself** at each edge, such as the room of a scroll bar, the backend says with `insets(node)`. The children get what is left, and it counts in the size of the container, but not in that from which `shrink` counts, as with the border of a control. A frame stays relative to the outer edge of the parent. The answer depends neither on the size nor on the content of the node. It is kept like a measurement, until the property `axis` changes. Asked are only ScrollViews and Lists. For a kind whose insets depend on its children, as the row of tabs of Tabs will on their texts, the change of such a child has to clear them too.
+- The core lays out what has been sent to the backend, after the ops of the round, because `measure` asks the real control. Leaves (kinds without children) are measured, containers never, except for the row of tabs of Tabs, whose width by nature the backend is asked for. Nothing invisible is measured but the pages of Tabs that are not shown, and an invisible root is not laid out at all. The backend answers three questions: the `min-content` width, the `max-content` width, and the height at a given width. It does not limit an answer to the available space; the core applies the rules above. Answers are kept until a property changes that the spec marks `affects_size` (`text`, `wrap`, `options`), until `invalidate_measurement(node)` says that one is out of date, as the content of a NativeHost has changed, or until `invalidate_measurements()` says so of all, after a change of fonts or scale.
+- **What a container keeps for itself** at each edge, such as the room of a scroll bar, the backend says with `insets(node)`. The children get what is left, and it counts in the size of the container, but not in that from which `shrink` counts, as with the border of a control. A frame stays relative to the outer edge of the parent. The answer depends neither on the size nor on the content of the node. It is kept like a measurement, until the property `axis` changes. Asked are only ScrollViews, Lists and Tabs. Those of Tabs depend on their children, so a Tab that comes, goes, is hidden or has another `text` clears them too.
 - The frames follow from the tree and the sizes of the roots alone, not from what was shown before. A test resizes random trees there and back.
-- `SetFrame` is sent only for a frame that changed. A node keeps its frame until the next one; an invisible node gets none. A frame is relative to the parent. A root's frame is the size of its content area at the origin (for a root that is no Window, its own size in that area): the first says which size to open with. Every root gets this first frame, even if the backend has reported the same size before.
+- `SetFrame` is sent only for a frame that changed. A node keeps its frame until the next one; an invisible node gets none, but what is on a page of Tabs that is not shown does, so that the platform can show it at once. A frame is relative to the parent. A root's frame is the size of its content area at the origin (for a root that is no Window, its own size in that area): the first says which size to open with. Every root gets this first frame, even if the backend has reported the same size before.
 - `SetMinSize` gives for each visible root the `min-content` width of CSS, and the height the content needs at the current width, so that the backend can limit resizing. For that height, what scrolls vertically and is measured by its content needs no more than its `min_height`, if it and all around it can get lower. One that fills its container on its axis counts with its 100 pixels. Content that refuses to shrink, with `shrink` 0 for example, may still overflow at this width. The height holds for the width it was computed at: where the platform resizes to a greater width in one step, the backend does not apply it there and, if the root ends up lower than the height of the last `SetMinSize` after the layout at that width, changed or not, asks the platform for that height once. It is sent only when it changes, and is zero until then.
 - The backend reports every size the platform gives a root with `resize(root, size)`, also a refusal of a requested size. That size is not sent back, except as the first frame. A root that is no Window and is not as large as its area gets its own frame again after such a report, also if the size is the one it had. Outside a turn and a backend call, `resize` computes the layout and applies the frames before it returns, for platforms that allocate synchronously. Inside, it only records the size, and the turn lays out.
 

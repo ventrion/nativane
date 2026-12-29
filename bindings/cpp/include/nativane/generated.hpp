@@ -1632,6 +1632,397 @@ private:
     explicit scroll_view(nva_node handle) noexcept : nativane::child(handle) {}
 };
 
+/// Shows one of several pages, and a row of tabs with which the user chooses another. Without a `value` that names one, it is the first.
+///
+/// Made by `ui::tabs`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class tabs : public nativane::child {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::tabs id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_tabs_set_id, &nva_tabs_bind_id,
+            {"tabs", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::tabs visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_tabs_set_visible, &nva_tabs_bind_visible,
+            {"tabs", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::tabs accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_tabs_set_accessible_label, &nva_tabs_bind_accessible_label,
+            {"tabs", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::tabs accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_tabs_set_accessible_description, &nva_tabs_bind_accessible_description,
+            {"tabs", "accessible_description", where});
+        return *this;
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    nativane::tabs enabled(const property<bool>& enabled,
+        std::source_location where = std::source_location::current()) const
+    {
+        enabled.apply(handle(), &nva_tabs_set_enabled, &nva_tabs_bind_enabled,
+            {"tabs", "enabled", where});
+        return *this;
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: `length::auto_`.
+    nativane::tabs width(const property<nativane::length>& width,
+        std::source_location where = std::source_location::current()) const
+    {
+        width.apply(handle(), &nva_tabs_set_width, &nva_tabs_bind_width,
+            {"tabs", "width", where});
+        return *this;
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: `length::auto_`.
+    nativane::tabs height(const property<nativane::length>& height,
+        std::source_location where = std::source_location::current()) const
+    {
+        height.apply(handle(), &nva_tabs_set_height, &nva_tabs_bind_height,
+            {"tabs", "height", where});
+        return *this;
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::tabs min_width(const property<nativane::length>& min_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_width.apply(handle(), &nva_tabs_set_min_width, &nva_tabs_bind_min_width,
+            {"tabs", "min_width", where});
+        return *this;
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::tabs min_height(const property<nativane::length>& min_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_height.apply(handle(), &nva_tabs_set_min_height, &nva_tabs_bind_min_height,
+            {"tabs", "min_height", where});
+        return *this;
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::tabs max_width(const property<nativane::length>& max_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_width.apply(handle(), &nva_tabs_set_max_width, &nva_tabs_bind_max_width,
+            {"tabs", "max_width", where});
+        return *this;
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::tabs max_height(const property<nativane::length>& max_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_height.apply(handle(), &nva_tabs_set_max_height, &nva_tabs_bind_max_height,
+            {"tabs", "max_height", where});
+        return *this;
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    nativane::tabs grow(const property<double>& grow,
+        std::source_location where = std::source_location::current()) const
+    {
+        grow.apply(handle(), &nva_tabs_set_grow, &nva_tabs_bind_grow,
+            {"tabs", "grow", where});
+        return *this;
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    nativane::tabs shrink(const property<double>& shrink,
+        std::source_location where = std::source_location::current()) const
+    {
+        shrink.apply(handle(), &nva_tabs_set_shrink, &nva_tabs_bind_shrink,
+            {"tabs", "shrink", where});
+        return *this;
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: `align_self::auto_`.
+    nativane::tabs align_self(const property<nativane::align_self>& align_self,
+        std::source_location where = std::source_location::current()) const
+    {
+        align_self.apply(handle(), &nva_tabs_set_align_self, &nva_tabs_bind_align_self,
+            {"tabs", "align_self", where});
+        return *this;
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::tabs column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_tabs_set_column_span, &nva_tabs_bind_column_span,
+            {"tabs", "column_span", where});
+        return *this;
+    }
+
+    /// What the user edits: the content of a text input, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. It is one line: the core removes line breaks (CR and LF).
+    ///
+    /// Default: `""`.
+    nativane::tabs value(const property<std::string>& value,
+        std::source_location where = std::source_location::current()) const
+    {
+        value.apply(handle(), &nva_tabs_set_value, &nva_tabs_bind_value,
+            {"tabs", "value", where});
+        return *this;
+    }
+
+    /// The user changed the node's value.
+    ///
+    /// The handler gets `value`, a `std::string`: What the user edits: the content of a text input, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. It is one line: the core removes line breaks (CR and LF).
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F, std::string>
+    nativane::tabs on_change(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_tabs_on_change, &detail::run_string_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"tabs", "on_change", where});
+        return *this;
+    }
+
+    /// Adds a node after its other children. One that is a child already, here or
+    /// elsewhere, is moved.
+    nativane::tabs child(nativane::child child,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::append(handle(), child, {"tabs", "child", where});
+        return *this;
+    }
+
+    /// Adds several nodes, as `child` does: `children({ok, cancel})`.
+    nativane::tabs children(std::initializer_list<nativane::child> children,
+        std::source_location where = std::source_location::current()) const
+    {
+        for (const nativane::child& child : children)
+            detail::append(handle(), child, {"tabs", "children", where});
+        return *this;
+    }
+
+    /// The same with a container of nodes, such as a `std::vector<nativane::label>`.
+    template <detail::children R>
+    nativane::tabs children(const R& children,
+        std::source_location where = std::source_location::current()) const
+    {
+        for (const nativane::child& child : children)
+            detail::append(handle(), child, {"tabs", "children", where});
+        return *this;
+    }
+
+    /// The same as `child`, but the node is at `index` afterwards, counted from 0.
+    nativane::tabs insert(std::size_t index, nativane::child child,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::insert(handle(), index, child, {"tabs", "insert", where});
+        return *this;
+    }
+
+    /// Destroys all its children.
+    nativane::tabs clear(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_clear, {"tabs", "clear", where});
+        return *this;
+    }
+
+    /// Gives it the keyboard focus, when all changes made so far are shown. The last
+    /// call before that counts. Without effect if it is not shown or not enabled by
+    /// then.
+    nativane::tabs focus(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_focus, {"tabs", "focus", where});
+        return *this;
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::tabs scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"tabs", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use `destroy` if
+    /// it is not needed again.
+    void detach(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_detach, {"tabs", "detach", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"tabs", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit tabs(nva_node handle) noexcept : nativane::child(handle) {}
+};
+
+/// A page of Tabs, with the text of its tab.
+///
+/// Made by `ui::tab`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class tab : public nativane::child {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::tab id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_tab_set_id, &nva_tab_bind_id,
+            {"tab", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::tab visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_tab_set_visible, &nva_tab_bind_visible,
+            {"tab", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::tab accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_tab_set_accessible_label, &nva_tab_bind_accessible_label,
+            {"tab", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::tab accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_tab_set_accessible_description, &nva_tab_bind_accessible_description,
+            {"tab", "accessible_description", where});
+        return *this;
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    nativane::tab enabled(const property<bool>& enabled,
+        std::source_location where = std::source_location::current()) const
+    {
+        enabled.apply(handle(), &nva_tab_set_enabled, &nva_tab_bind_enabled,
+            {"tab", "enabled", where});
+        return *this;
+    }
+
+    /// Text the node shows.
+    ///
+    /// Default: `""`.
+    nativane::tab text(const property<std::string>& text,
+        std::source_location where = std::source_location::current()) const
+    {
+        text.apply(handle(), &nva_tab_set_text, &nva_tab_bind_text,
+            {"tab", "text", where});
+        return *this;
+    }
+
+    /// What the `value` of the Tabs calls this page; empty means its `text`. It is one line: the core removes line breaks (CR and LF).
+    ///
+    /// Default: `""`.
+    nativane::tab key(const property<std::string>& key,
+        std::source_location where = std::source_location::current()) const
+    {
+        key.apply(handle(), &nva_tab_set_key, &nva_tab_bind_key,
+            {"tab", "key", where});
+        return *this;
+    }
+
+    /// Puts a node into it. It takes only one, so take the present one out first with
+    /// its `destroy` or `detach`.
+    nativane::tab child(nativane::child child,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::append(handle(), child, {"tab", "child", where});
+        return *this;
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use `destroy` if
+    /// it is not needed again.
+    void detach(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_detach, {"tab", "detach", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"tab", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit tab(nva_node handle) noexcept : nativane::child(handle) {}
+};
+
 /// A piece of read-only text.
 ///
 /// Made by `ui::label`. This is a handle: copies refer to the same node, and every
@@ -2271,7 +2662,7 @@ public:
         return *this;
     }
 
-    /// What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
+    /// What the user edits: the content of a text input, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. It is one line: the core removes line breaks (CR and LF).
     ///
     /// Default: `""`.
     nativane::text_input value(const property<std::string>& value,
@@ -2295,7 +2686,7 @@ public:
 
     /// The user changed the node's value.
     ///
-    /// The handler gets `value`, a `std::string`: What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
+    /// The handler gets `value`, a `std::string`: What the user edits: the content of a text input, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. It is one line: the core removes line breaks (CR and LF).
     /// It replaces the handler set before.
     template <class F>
         requires detail::handler_of<F, std::string>
@@ -3535,7 +3926,7 @@ public:
         return *this;
     }
 
-    /// What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
+    /// What the user edits: the content of a text input, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. It is one line: the core removes line breaks (CR and LF).
     ///
     /// Default: `""`.
     nativane::select value(const property<std::string>& value,
@@ -3548,7 +3939,7 @@ public:
 
     /// The user changed the node's value.
     ///
-    /// The handler gets `value`, a `std::string`: What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
+    /// The handler gets `value`, a `std::string`: What the user edits: the content of a text input, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. It is one line: the core removes line breaks (CR and LF).
     /// It replaces the handler set before.
     template <class F>
         requires detail::handler_of<F, std::string>
@@ -3781,7 +4172,7 @@ public:
         return *this;
     }
 
-    /// What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
+    /// What the user edits: the content of a text input, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. It is one line: the core removes line breaks (CR and LF).
     ///
     /// Default: `""`.
     nativane::radio_group value(const property<std::string>& value,
@@ -3794,7 +4185,7 @@ public:
 
     /// The user changed the node's value.
     ///
-    /// The handler gets `value`, a `std::string`: What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
+    /// The handler gets `value`, a `std::string`: What the user edits: the content of a text input, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. It is one line: the core removes line breaks (CR and LF).
     /// It replaces the handler set before.
     template <class F>
         requires detail::handler_of<F, std::string>
@@ -5368,6 +5759,24 @@ public:
     nativane::scroll_view scroll_view(std::source_location where = std::source_location::current()) const
     {
         return nativane::scroll_view(make(&nva_scroll_view_new, {"ui", "scroll_view", where}));
+    }
+
+    /// Makes a `tabs`. Shows one of several pages, and a row of tabs with which the user chooses another. Without a `value` that names one, it is the first.
+    ///
+    /// It is not shown until it is the child of another node. One that never is
+    /// stays, with its handlers, until it is destroyed or the application ends.
+    nativane::tabs tabs(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::tabs(make(&nva_tabs_new, {"ui", "tabs", where}));
+    }
+
+    /// Makes a `tab`. A page of Tabs, with the text of its tab.
+    ///
+    /// It is not shown until it is the child of another node. One that never is
+    /// stays, with its handlers, until it is destroyed or the application ends.
+    nativane::tab tab(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::tab(make(&nva_tab_new, {"ui", "tab", where}));
     }
 
     /// Makes a `label`. A piece of read-only text.

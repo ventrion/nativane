@@ -201,7 +201,9 @@ fn size(entry: &Entry) -> Option<Issue> {
 fn name(entry: &Entry) -> Option<Issue> {
     let is_blank = |property| entry.text(property).trim().is_empty();
     let has_role = entry.properties.contains_key("role");
-    let is_nameless = (is_control(entry.kind) || is_of_menu(entry.kind) && !has_role)
+    let is_nameless = (is_control(entry.kind)
+        || entry.kind == WidgetKind::Tab
+        || is_of_menu(entry.kind) && !has_role)
         && is_blank(PropertyId::Text)
         && is_blank(PropertyId::AccessibleLabel);
     let advice = match entry.kind {

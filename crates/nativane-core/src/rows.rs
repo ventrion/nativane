@@ -144,6 +144,8 @@ enum Direction {
 /// The records of a Table as the core knows them.
 #[derive(Default)]
 pub(crate) struct RowState {
+    /// Whether it asks for rows at all, see [`Tree::wake_rows`](crate::tree::Tree::wake_rows).
+    pub is_awake: bool,
     source: Option<Source>,
     /// Raised when there are other records, or they have another order.
     version: u64,
@@ -236,7 +238,8 @@ impl RowState {
         let known = self.known.first..self.known.first + self.known.rows.len();
         let needed = self.around(|margin| margin / 2);
         let is_known = needed.is_empty() || known.start <= needed.start && needed.end <= known.end;
-        self.source.is_some() && (self.is_outdated || !self.outdated.is_empty() || !is_known)
+        let may_ask = self.is_awake && self.source.is_some();
+        may_ask && (self.is_outdated || !self.outdated.is_empty() || !is_known)
     }
 
     /// Whether the next round has to ask the application for anything.
@@ -548,6 +551,7 @@ impl Application {
     /// Brings the Tables up to date that the next batch is about: once in a batch, the
     /// application is asked for the rows that are missing.
     pub(crate) fn fetch_rows(&self) {
+        self.inner.tree.borrow_mut().wake_rows();
         let tables = {
             let tree = self.inner.tree.borrow();
             let is_table = |id: &NodeId| tree.node(*id).is_ok_and(|node| node.rows.is_some());

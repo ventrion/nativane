@@ -60,6 +60,16 @@ fn build(ui: Ui) {
                     .on_change(move |value| log.event_with("checkbox", "change", value)),
             )
             .child(
+                ui.tabs()
+                    .id("tabs")
+                    .accessible_label(words)
+                    .enabled(is_on)
+                    .visible(is_shown)
+                    .on_change(move |page| log.event_with("tabs", "change", &page))
+                    .child(ui.tab().text("First").child(ui.column()))
+                    .child(ui.tab().text("Second").child(ui.column())),
+            )
+            .child(
                 ui.toggle()
                     .id("toggle")
                     .text(words)
@@ -147,6 +157,7 @@ fn check(ui: &mut Driver) {
         ui.toggle("toggle", &["toggle.change: true"]);
         ui.set_value("select", "second", &["select.change: second"]);
         ui.set_value("radio_group", "second", &["radio_group.change: second"]);
+        ui.set_value("tabs", "Second", &["tabs.change: Second"]);
         ui.set_value("input", "after", &["input.change: after"]);
         for button in buttons {
             ui.click(button, &[&format!("{button}.click")]);
@@ -158,6 +169,7 @@ fn check(ui: &mut Driver) {
         ui.toggle("toggle", &["toggle.change: false"]);
         ui.set_value("select", "first", &["select.change: first"]);
         ui.set_value("radio_group", "first", &["radio_group.change: first"]);
+        ui.set_value("tabs", "First", &["tabs.change: First"]);
         ui.set_value("input", "before", &["input.change: before"]);
     }
     ui.expect("slider", PropertyId::Maximum, 200.0);

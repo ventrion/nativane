@@ -27,6 +27,7 @@ mod select;
 mod separator;
 mod slider;
 mod table;
+mod tabs;
 mod text;
 mod text_input;
 mod toggle;
@@ -49,6 +50,7 @@ pub static SCENARIOS: &[Scenario] = &[
     menus::MENUS_CHANGING,
     select::SELECT,
     radio_group::RADIO_GROUP,
+    tabs::TABS,
     separator::SEPARATOR,
     slider::SLIDER,
     table::TABLE,
@@ -78,6 +80,7 @@ pub static SCENARIOS: &[Scenario] = &[
     items::TOGGLE,
     items::SELECT,
     items::RADIO_GROUP,
+    items::TABS,
     table::TABLE_ITEMS,
     items::SEPARATOR,
     items::SLIDER,

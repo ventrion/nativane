@@ -40,6 +40,8 @@ struct FlexBox {
     leaf: Option<Leaf>,
     /// Whether its children lie in cells.
     is_grid: bool,
+    /// Whether its children are the pages of Tabs, which all lie in the same place.
+    pages: Option<Pages>,
     /// The `min-content` and the `max-content` width. For a container they
     /// follow from the subtree and go with the cache.
     widths: [Option<f32>; 2],
@@ -72,6 +74,12 @@ struct Leaf {
     heights: Vec<(f32, f32)>,
 }
 
+struct Pages {
+    tabs: NodeId,
+    /// How wide the row of tabs is by nature, once that was measured.
+    row: Option<f32>,
+}
+
 impl Way {
     /// The automatic size on one axis, if it is not the one of the content.
     fn natural_on(&self, axis: tf::FlexDirection) -> Option<f32> {
@@ -93,6 +101,7 @@ impl FlexBox {
             children: Vec::new(),
             leaf,
             is_grid: false,
+            pages: None,
             widths: [None; 2],
             cache: taffy::Cache::new(),
             least_cache: None,
@@ -177,6 +186,13 @@ impl Boxes {
         self.0.remove(&id(node));
     }
 
+    /// Makes the children of a box lie in the same place, as the pages of Tabs do.
+    pub fn stack_pages(&mut self, tabs: NodeId) {
+        if let Some(entry) = self.0.get_mut(&id(tabs)) {
+            entry.pages = Some(Pages { tabs, row: None });
+        }
+    }
+
     /// Gives the cell of a child of a Grid its style.
     pub fn set_cell(&mut self, child: NodeId, style: tf::Style) {
         self.restyle(cell_of(id(child)), style, Way::default());
@@ -252,8 +268,13 @@ impl Boxes {
         }
     }
 
-    /// A leaf has to be measured again.
+    /// A leaf, or the row of tabs of Tabs, has to be measured again.
     pub fn content_changed(&mut self, node: NodeId) {
+        let entry = self.0.get_mut(&id(node));
+        if let Some(pages) = entry.and_then(|entry| entry.pages.as_mut()) {
+            pages.row = None;
+            self.outdate(id(node));
+        }
         if let Some(entry) = self.0.get_mut(&id(node))
             && let Some(leaf) = &mut entry.leaf
         {
@@ -263,9 +284,13 @@ impl Boxes {
         }
     }
 
-    pub fn leaves(&self) -> Vec<NodeId> {
-        let leaves = self.0.values().filter_map(|entry| entry.leaf.as_ref());
-        leaves.map(|leaf| leaf.node).collect()
+    /// All that is measured.
+    pub fn measured(&self) -> Vec<NodeId> {
+        let measured = self.0.values().filter_map(|entry| {
+            let leaf = entry.leaf.as_ref().map(|leaf| leaf.node);
+            leaf.or(entry.pages.as_ref().map(|pages| pages.tabs))
+        });
+        measured.collect()
     }
 
     pub fn children(&self, node: NodeId) -> impl DoubleEndedIterator<Item = NodeId> {
@@ -444,6 +469,8 @@ impl Solver<'_> {
                 MeasureRequest::MinContent
             };
             (self.measure)(leaf, request).width as f32
+        } else if entry.pages.is_some() {
+            self.pages_width(node, which)
         } else {
             let is_grid = entry.is_grid;
             let was_set = mem::replace(&mut self.only_widths, true);
@@ -460,6 +487,76 @@ impl Solver<'_> {
             entry.widths[usize::from(is_max)] = Some(width);
         }
         width
+    }
+
+    /// The pages of a box that are visible, and what its control keeps at the left and
+    /// the top, and in both directions.
+    fn pages(&self, node: tf::NodeId) -> (Vec<tf::NodeId>, [f32; 2], [f32; 2]) {
+        let entry = self.entry(node);
+        let pages = entry.children.iter().copied();
+        let is_visible = |page: &tf::NodeId| self.entry(*page).style.display != tf::Display::None;
+        let insets = entry.way.insets;
+        let corner = [insets.left(), insets.top()].map(|px| px.max(0.0) as f32);
+        let kept = style::padding(&entry.container_style);
+        (pages.filter(is_visible).collect(), corner, kept)
+    }
+
+    /// Tabs are as wide as the widest page, and by nature no narrower than their row of
+    /// tabs. Where there is less room, the user can reach all tabs all the same, so the
+    /// row does not count for the smallest width.
+    fn pages_width(&mut self, node: tf::NodeId, which: tf::AvailableSpace) -> f32 {
+        let (pages, _, [kept, _]) = self.pages(node);
+        let widths = pages
+            .into_iter()
+            .map(|page| self.content_width(page, which));
+        let widest = widths.fold(0.0, f32::max) + kept;
+        if which != tf::AvailableSpace::MaxContent {
+            return widest;
+        }
+        let Some((tabs, row)) = self.entry(node).pages.as_ref().map(|p| (p.tabs, p.row)) else {
+            return widest;
+        };
+        let row =
+            row.unwrap_or_else(|| (self.measure)(tabs, MeasureRequest::MaxContent).width as f32);
+        if let Some(entry) = self.boxes.0.get_mut(&node) {
+            entry.pages = Some(Pages {
+                tabs,
+                row: Some(row),
+            });
+        }
+        widest.max(row)
+    }
+
+    /// All pages of Tabs get the whole room that the control leaves, also those that are
+    /// not shown, and the highest one decides how much that is.
+    fn compute_pages(&mut self, node: tf::NodeId, inputs: LayoutInput) -> LayoutOutput {
+        let (pages, [left, top], [kept_width, kept_height]) = self.pages(node);
+        let width = inputs.known_dimensions.width.unwrap_or_default();
+        let inner_width = (width - kept_width).max(0.0);
+        let height = inputs.known_dimensions.height.unwrap_or_else(|| {
+            let heights = pages.iter().map(|page| self.height(*page, inner_width));
+            heights.fold(0.0, f32::max) + kept_height
+        });
+        if inputs.run_mode == taffy::RunMode::PerformLayout {
+            let inner_height = (height - kept_height).max(0.0);
+            let known = tf::Size {
+                width: Some(inner_width),
+                height: Some(inner_height),
+            };
+            for page in pages {
+                self.compute_child_layout(
+                    page,
+                    LayoutInput {
+                        known_dimensions: known,
+                        ..inputs
+                    },
+                );
+                if let Some(entry) = self.boxes.0.get_mut(&page) {
+                    entry.frame = [left, top, inner_width, inner_height];
+                }
+            }
+        }
+        LayoutOutput::from_outer_size(tf::Size { width, height })
     }
 
     /// CSS takes an item out of the distribution of free space, with the size
@@ -712,6 +809,9 @@ impl LayoutPartialTree for Solver<'_> {
                 output.size.width = width;
                 output.size.height = known_height.unwrap_or(output.size.height);
                 return output;
+            }
+            if solver.entry(node).pages.is_some() {
+                return solver.compute_pages(node, inputs);
             }
             if solver.entry(node).leaf.is_none() {
                 // First, as it asks for a content width, which depends on the

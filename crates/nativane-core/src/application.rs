@@ -579,7 +579,11 @@ impl Application {
         }
         // An option is one line, and so is what an action chooses.
         let line = match action {
-            Action::SetValue(value) if self.kind(node).is_ok_and(WidgetKind::has_options) => {
+            Action::SetValue(value)
+                if self
+                    .kind(node)
+                    .is_ok_and(|kind| kind.has_options() || kind == WidgetKind::Tabs) =>
+            {
                 Some(Action::SetValue(PropertyId::Value.normalize(value.clone())))
             }
             _ => None,
@@ -634,6 +638,10 @@ impl Application {
         }
         let places = match self.kind(node) {
             Ok(WidgetKind::Table) => self.with_places(node, action)?,
+            Ok(WidgetKind::Tabs) => match action {
+                Action::SetValue(Value::String(name)) => Some(self.page_action(node, name)?),
+                _ => None,
+            },
             Ok(WidgetKind::List) => match action {
                 Action::ScrollToKey(key) => {
                     let place = self.find_row(node, key).map_err(ActionError::Failed)?;
@@ -662,6 +670,34 @@ impl Application {
         self.inner
             .with_backend(Caller::User, |backend| backend.perform(node, action))
             .unwrap_or(Err(ActionError::NotReady))
+    }
+
+    fn page_action(&self, tabs: NodeId, name: &str) -> Result<Action, ActionError> {
+        let tree = self.inner.tree.borrow();
+        let failed = |reason: String| Err(ActionError::Failed(reason));
+        let Some(page) = tree.page_named(tabs, name) else {
+            return failed(format!("there is no Tab {name:?}"));
+        };
+        let is_on = |page: &Node| page.value(PropertyId::Enabled) == Value::Bool(true);
+        if !tree.node(page).is_ok_and(is_on) {
+            return failed(format!("the Tab {name:?} is disabled"));
+        }
+        Ok(Action::ShowPage(page))
+    }
+
+    /// The page that Tabs show, one of their Tabs: the first that is visible and has their
+    /// `value` as its `key`, or as its `text` without one, or else the first visible one.
+    /// `None` if there is none. An error if the node is gone or of another kind.
+    pub fn shown_page(&self, tabs: NodeId) -> Result<Option<NodeId>, UsageError> {
+        let tree = self.inner.tree.borrow();
+        let kind = tree.node(tabs)?.kind();
+        match kind {
+            WidgetKind::Tabs => Ok(tree.shown_page(tabs)),
+            _ => Err(UsageError::NoSuchProperty {
+                kind,
+                property: PropertyId::Value,
+            }),
+        }
     }
 
     /// Before another action, which is refused itself if the node cannot be shown.

@@ -146,13 +146,13 @@ impl PropertyId {
 
     /// Whether a text of it is one line.
     fn is_one_line(self) -> bool {
-        use PropertyId::{Cancel, Confirm, Options, Placeholder, Reject, Value};
+        use PropertyId::{Cancel, Confirm, Key, Options, Placeholder, Reject, Value};
         let is_button = matches!(self, Confirm | Reject | Cancel);
-        is_button || matches!(self, Value | Placeholder | Options)
+        is_button || matches!(self, Value | Placeholder | Options | Key)
     }
 
     /// The value as a node stores it, whoever sets it. A TextInput has one
-    /// line, and so have an option and a button of a Message, so CR and LF go from
+    /// line, and so have an option, a key and a button of a Message, so CR and LF go from
     /// them. A Message always has the button that confirms, so that it can be
     /// answered: without a text of its own it is called as by default. A shortcut is
     /// written in one way.

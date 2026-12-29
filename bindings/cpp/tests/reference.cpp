@@ -116,6 +116,39 @@ nativane::column scroll_view(nativane::ui ui)
     return column;
 }
 
+nativane::tabs tabs(nativane::ui ui)
+{
+    // snippet: Tabs
+    auto server = ui.column().padding(16).gap(8);
+    auto general = ui.column().padding(16).child(ui.checkbox().text("Start at login"));
+    auto page = ui.state(std::string("general"));
+    // Which page is shown. Without a `value` it is the first, and the user
+    // chooses: an application needs this only to know or to change the page.
+    auto settings = ui.tabs().id("settings").value(page).on_change([=](std::string key) {
+        page.set(std::move(key));
+    });
+    settings.child(ui.tab().text("General").key("general").child(general));
+    settings.child(ui.tab().text("Server").key("server").child(server));
+    // Shows the other page. What is on the first one stays as it is.
+    page.set("server");
+    // end: Tabs
+    return settings;
+}
+
+nativane::tabs tab(nativane::ui ui)
+{
+    // snippet: Tab
+    auto unread = ui.state(3);
+    // The `key` stays the same while the text changes. Without one, the text is the key.
+    auto inbox = ui.tab().key("inbox").text(
+        unread.map([](int count) { return "Inbox (" + std::to_string(count) + ")"; }));
+    inbox.child(ui.scroll_view().child(ui.column()));
+    auto sent = ui.tab().text("Sent").child(ui.column());
+    auto mail = ui.tabs().value("Sent").child(inbox).child(sent);
+    // end: Tab
+    return mail;
+}
+
 nativane::label label(nativane::ui ui)
 {
     // snippet: Label
@@ -504,7 +537,7 @@ void every_kind_of_node_runs()
     const int status = app.run([](nativane::ui ui) {
         settings_window(ui);
         auto window = ui.window();
-        window.child(ui.column().children({dialog(ui, window), column(ui), row(ui), grid(ui), scroll_view(ui), label(ui),
+        window.child(ui.column().children({dialog(ui, window), column(ui), row(ui), grid(ui), scroll_view(ui), tabs(ui), tab(ui), label(ui),
             button(ui), text_input(ui), checkbox(ui), toggle(ui), slider(ui), progress_bar(ui),
             select(ui), radio_group(ui), table(ui), sorted_table(ui), list(ui), separator(ui), states(ui),
             children(ui)}));

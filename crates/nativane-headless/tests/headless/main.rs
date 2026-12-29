@@ -15,4 +15,5 @@ mod scrolling;
 mod select;
 mod support;
 mod table;
+mod tabs;
 mod turns;

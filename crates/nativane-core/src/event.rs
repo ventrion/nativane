@@ -50,6 +50,13 @@ pub enum InputEvent {
         /// which record was there, also if the records have changed since.
         rows: Arc<[Range<usize>]>,
     },
+    /// The user chose a page of Tabs. The control shows it already.
+    ShowPage {
+        /// The Tabs.
+        node: NodeId,
+        /// The Tab.
+        page: NodeId,
+    },
     /// The user activated a Button, or the header of a TableColumn that is
     /// [clickable](crate::Op::SetClickable), by pointer, keyboard or otherwise.
     Click {
@@ -101,6 +108,7 @@ impl InputEvent {
         match self {
             InputEvent::Edit { node, .. }
             | InputEvent::SelectRows { node, .. }
+            | InputEvent::ShowPage { node, .. }
             | InputEvent::Click { node }
             | InputEvent::Submit { node }
             | InputEvent::Enter { node }
@@ -114,7 +122,11 @@ impl InputEvent {
         match self {
             // A kind has at most one editable property; a test checks this.
             InputEvent::SelectRows { .. } if kind != WidgetKind::Table => None,
-            InputEvent::Edit { .. } | InputEvent::SelectRows { .. } => {
+            InputEvent::ShowPage { .. } if kind != WidgetKind::Tabs => None,
+            InputEvent::Edit { .. } if kind == WidgetKind::Tabs => None,
+            InputEvent::Edit { .. }
+            | InputEvent::SelectRows { .. }
+            | InputEvent::ShowPage { .. } => {
                 let mut events = kind.events().iter().copied();
                 events.find(|event| event.property.is_some())
             }

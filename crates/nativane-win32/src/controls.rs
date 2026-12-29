@@ -296,6 +296,8 @@ pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
         WidgetKind::NativeHost => Some(Sort::Host),
         WidgetKind::ScrollView => Some(Sort::View),
         WidgetKind::Table => Some(Sort::Table),
+        // Not built yet.
+        WidgetKind::Tabs | WidgetKind::Tab => None,
         // Its heading is a part of the control of the Table.
         WidgetKind::TableColumn => None,
         WidgetKind::List => Some(Sort::List),

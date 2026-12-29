@@ -494,6 +494,101 @@ FUNCTIONS: Final[dict[str, str]] = {
     "nva_scroll_view_bind_axis": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
     ),
+    "nva_tabs_new": "Node(App)",
+    "nva_tabs_set_id": "Status(Node, Text, Size)",
+    "nva_tabs_bind_id": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_tabs_set_visible": "Status(Node, Bool)",
+    "nva_tabs_bind_visible": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_tabs_set_accessible_label": "Status(Node, Text, Size)",
+    "nva_tabs_bind_accessible_label": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_tabs_set_accessible_description": "Status(Node, Text, Size)",
+    "nva_tabs_bind_accessible_description": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_tabs_set_enabled": "Status(Node, Bool)",
+    "nva_tabs_bind_enabled": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_tabs_set_width": "Status(Node, F64)",
+    "nva_tabs_bind_width": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_tabs_set_height": "Status(Node, F64)",
+    "nva_tabs_bind_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_tabs_set_min_width": "Status(Node, F64)",
+    "nva_tabs_bind_min_width": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_tabs_set_min_height": "Status(Node, F64)",
+    "nva_tabs_bind_min_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_tabs_set_max_width": "Status(Node, F64)",
+    "nva_tabs_bind_max_width": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_tabs_set_max_height": "Status(Node, F64)",
+    "nva_tabs_bind_max_height": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_tabs_set_grow": "Status(Node, F64)",
+    "nva_tabs_bind_grow": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_tabs_set_shrink": "Status(Node, F64)",
+    "nva_tabs_bind_shrink": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_tabs_set_align_self": "Status(Node, I32)",
+    "nva_tabs_bind_align_self": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_tabs_set_column_span": "Status(Node, F64)",
+    "nva_tabs_bind_column_span": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_tabs_set_value": "Status(Node, Text, Size)",
+    "nva_tabs_bind_value": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_tabs_on_change": "Status(Node, nva_string_event_fn, UserData, nva_release_fn)",
+    "nva_tab_new": "Node(App)",
+    "nva_tab_set_id": "Status(Node, Text, Size)",
+    "nva_tab_bind_id": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_tab_set_visible": "Status(Node, Bool)",
+    "nva_tab_bind_visible": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_tab_set_accessible_label": "Status(Node, Text, Size)",
+    "nva_tab_bind_accessible_label": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_tab_set_accessible_description": "Status(Node, Text, Size)",
+    "nva_tab_bind_accessible_description": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_tab_set_enabled": "Status(Node, Bool)",
+    "nva_tab_bind_enabled": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_tab_set_text": "Status(Node, Text, Size)",
+    "nva_tab_bind_text": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_tab_set_key": "Status(Node, Text, Size)",
+    "nva_tab_bind_key": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
     "nva_label_new": "Node(App)",
     "nva_label_set_id": "Status(Node, Text, Size)",
     "nva_label_bind_id": (

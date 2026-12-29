@@ -38,6 +38,14 @@ _Avoid_: Form, table
 The place of a child in a Grid: a row, and one or more columns of it. Also where a Table shows one text.
 _Avoid_: Slot, area
 
+**Tabs**:
+The widget kind that shows one of several pages, with a row of tabs above it. Which one is its `value`.
+_Avoid_: Notebook, tab view, tab control, TabBar
+
+**Tab**:
+A page of Tabs: a node with one child, and the text by which the user chooses it. The page that is not shown is a hidden page.
+_Avoid_: Tab item, panel
+
 **Table**:
 The widget kind that shows the texts of many records as rows, which the user can select.
 _Avoid_: List view, grid, tree view
@@ -145,7 +153,7 @@ A list of the application whose items change in place and are found by their key
 _Avoid_: Model, data source, collection, items
 
 **Key**:
-The text by which the application names a record. No two records of a list have the same.
+The text by which the application names a record, of which no two in a list have the same, or a page of Tabs, which without one is named by its text.
 _Avoid_: Index, id (which names a node), position
 
 **Row**:

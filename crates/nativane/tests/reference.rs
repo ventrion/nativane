@@ -12,7 +12,7 @@ use nativane::untyped::{Action, Answer, Application, NodeId, Rect};
 use nativane::{
     Align, AlignSelf, App, Button, Checkbox, Child, Column, Grid, Justify, Label, List, MenuItem,
     MenuRole, ProgressBar, RadioGroup, Row, RunError, Select, Separator, Slider, SortOrder, State,
-    Table, TextAlign, TextInput, Toggle, Ui, Window,
+    Table, Tabs, TextAlign, TextInput, Toggle, Ui, Window,
 };
 
 /// Builds an interface without a wrong call, and shows it.
@@ -127,6 +127,42 @@ fn scroll_view(ui: Ui) -> Column {
     let column = ui.column().align(Align::Stretch).child(log).child(add);
     // end: ScrollView
     column
+}
+
+fn tabs(ui: Ui) -> Tabs {
+    // snippet: Tabs
+    let server = ui.column().padding(16).gap(8);
+    let general = ui.column().padding(16);
+    general.child(ui.checkbox().text("Start at login"));
+    let page = ui.state(String::from("general"));
+    let settings = ui
+        .tabs()
+        .id("settings")
+        // Which page is shown. Without a `value` it is the first, and the user
+        // chooses: an application needs this only to know or to change the page.
+        .value(page)
+        .on_change(move |key| page.set(key))
+        .child(ui.tab().text("General").key("general").child(general))
+        .child(ui.tab().text("Server").key("server").child(server));
+    // Shows the other page. What is on the first one stays as it is.
+    page.set("server".into());
+    // end: Tabs
+    settings
+}
+
+fn tab(ui: Ui) -> Tabs {
+    // snippet: Tab
+    let unread = ui.state(3);
+    // The `key` stays the same while the text changes. Without one, the text is the key.
+    let inbox = ui
+        .tab()
+        .key("inbox")
+        .text(unread.map(|unread| format!("Inbox ({unread})")))
+        .child(ui.scroll_view().child(ui.column()));
+    let sent = ui.tab().text("Sent").child(ui.column());
+    let mail = ui.tabs().value("Sent").child(inbox).child(sent);
+    // end: Tab
+    mail
 }
 
 fn label(ui: Ui) -> Label {
@@ -617,6 +653,8 @@ fn every_kind_of_node_runs() {
     show(row);
     show(grid);
     show(scroll_view);
+    show(tabs);
+    show(tab);
     show(label);
     show(button);
     show(text_input);

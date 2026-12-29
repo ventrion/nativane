@@ -117,12 +117,13 @@ impl FaultyBackend {
         let mut rows_shown = Vec::new();
         for (list, rows) in &self.lists {
             let copy = self.copy(*list).map_err(|error| fail(&error))?;
-            let Ok(Some(observed)) = self.layout.observe(copy) else {
+            // Also on a page of Tabs that is not shown, which the copy does not know.
+            let Ok(Some(frame)) = self.layout.computed_frame(copy) else {
                 continue;
             };
             let children = self.controls.0.control(*list).map(|list| list.children);
             let insets = self.controls.insets(*list);
-            let width = observed.frame.width - insets.left() - insets.right();
+            let width = frame.width - insets.left() - insets.right();
             for (row, place) in children.iter().flatten().zip(&rows.places) {
                 let copy = self.copy(*row).map_err(|error| fail(&error))?;
                 rows_shown.push((*row, *place, copy, width, rows.height));
@@ -165,7 +166,7 @@ impl FaultyBackend {
         self.resize(sizes)?;
         let copies = self.copies.iter();
         let frames = copies.filter_map(|(node, copy)| {
-            let mut frame: Rect = self.layout.observe(*copy).ok()??.frame;
+            let mut frame: Rect = self.layout.computed_frame(*copy).ok()??;
             frame.y += tops.get(node).copied().unwrap_or_default();
             Some(Op::SetFrame { node: *node, frame })
         });
@@ -278,6 +279,16 @@ impl FaultyBackend {
             | Op::SetMinSize { .. }
             | Op::SetRows { .. }
             | Op::SetClickable { .. } => {}
+            // The frames are those of all pages, whichever is shown. The backend gets the
+            // `value` of Tabs as the page, so that is where it is ignored.
+            Op::ShowPage { node, .. } => {
+                let of = (WidgetKind::Tabs, PropertyId::Value);
+                match self.fault {
+                    Fault::Without(k, p) if (k, p) == of => return Ok(false),
+                    Fault::OnlyAtFirst(k, p) if (k, p) == of => return Ok(created.contains(&node)),
+                    _ => {}
+                }
+            }
         }
         Ok(true)
     }

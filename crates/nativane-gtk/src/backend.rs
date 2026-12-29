@@ -1151,6 +1151,8 @@ impl Shared {
                     list.show(rows);
                 }
             }
+            // Its pages are not shown yet.
+            Op::ShowPage { .. } => {}
             Op::SetClickable { node, is_clickable } => {
                 if let Some(column) = self.widget(node).and_downcast::<Column>() {
                     column.set_clickable(is_clickable);
@@ -2006,7 +2008,8 @@ fn node_of(op: &Op) -> NodeId {
         | Op::SetMinSize { node, .. }
         | Op::SetRows { node, .. }
         | Op::SetListRows { node, .. }
-        | Op::SetClickable { node, .. } => node,
+        | Op::SetClickable { node, .. }
+        | Op::ShowPage { node, .. } => node,
         Op::Insert { child, .. } | Op::Remove { child, .. } => child,
     }
 }

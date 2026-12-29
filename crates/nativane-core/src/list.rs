@@ -114,6 +114,8 @@ pub(crate) struct ListState {
     view: Option<Range<usize>>,
     /// Ascending by place.
     rows: Vec<Row>,
+    /// Whether it asks for rows at all, see [`Tree::wake_rows`](crate::tree::Tree::wake_rows).
+    pub is_awake: bool,
     /// Whether the places have to be looked up again.
     is_outdated: bool,
     /// Whether rows are missing that have to be built.
@@ -191,7 +193,8 @@ impl ListState {
     /// Whether rows have to be built. Half the margin may be used up before that, so
     /// that not every step of scrolling does.
     pub fn lacks_rows(&self) -> bool {
-        self.source.is_some()
+        self.is_awake
+            && self.source.is_some()
             && (self.is_outdated
                 || self.is_filling
                 || self
@@ -532,6 +535,7 @@ impl Application {
     }
 
     fn unsent_lists(&self) -> Vec<NodeId> {
+        self.inner.tree.borrow_mut().wake_rows();
         let tree = self.inner.tree.borrow();
         let is_list = |id: &NodeId| tree.node(*id).is_ok_and(|node| node.list.is_some());
         tree.unsent.iter().copied().filter(is_list).collect()

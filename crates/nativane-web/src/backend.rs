@@ -494,6 +494,11 @@ impl Page {
                 message = Some(parts);
                 (element.clone(), element, "nv-dialog nv-message", listeners)
             }
+            // Not built yet: the place stays empty, see `style`.
+            WidgetKind::Tabs | WidgetKind::Tab => {
+                let element = create_element(document, "div")?;
+                (element.clone(), element, "nv-column", Vec::new())
+            }
             WidgetKind::Column | WidgetKind::Row | WidgetKind::Grid => {
                 let element = create_element(document, "div")?;
                 let class = match kind {
@@ -765,6 +770,8 @@ impl Page {
                     self.unsettled_lists.borrow_mut().push(Rc::clone(list));
                 }
             }
+            // Its pages are not shown yet.
+            Op::ShowPage { .. } => {}
             Op::SetClickable { node, is_clickable } => {
                 let state = nodes.get(&node).ok_or_else(|| unknown(node))?;
                 if let Some(column) = &state.column {
@@ -1015,6 +1022,8 @@ impl Page {
             PropertyId::Selection | PropertyId::RowHeight => {}
             // Of a TableColumn, which has taken it.
             PropertyId::TextAlign | PropertyId::Sort | PropertyId::Shortcut | PropertyId::Role => {}
+            // The core finds the page.
+            PropertyId::Key => {}
             PropertyId::Align => {
                 node.is_unstyled.set(true);
                 // It says whether a ScrollView or a List fills it, and where a child

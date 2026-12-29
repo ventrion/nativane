@@ -54,6 +54,8 @@ pub struct Control {
     pub caret: usize,
     /// Of a text control: whether an input method is composing.
     pub composing: bool,
+    /// Of Tabs: the page that they show.
+    pub page: Option<NodeId>,
 }
 
 struct RecordingBackend(Rc<Platform>);
@@ -102,7 +104,14 @@ impl Harness {
             assert_eq!(app.kind(node), Ok(control.kind));
             assert_eq!(app.parent(node), Ok(control.parent));
             assert_eq!(app.children(node).as_ref(), Ok(&control.children));
+            if control.kind == WidgetKind::Tabs {
+                assert_eq!(app.shown_page(node), Ok(control.page));
+            }
             for (&property, value) in &control.properties {
+                // The backend is sent the page instead.
+                if control.kind == WidgetKind::Tabs && property == PropertyId::Value {
+                    continue;
+                }
                 // It holds keys, and the backend is sent the places of these.
                 if matches!(property, PropertyId::Selection | PropertyId::RowHeight) {
                     continue;
@@ -222,6 +231,18 @@ impl Platform {
         });
     }
 
+    /// The user chooses one of the pages of Tabs, if this is what the node is.
+    pub fn choose_page(&self, node: NodeId, choice: usize) {
+        let mut controls = self.controls.borrow_mut();
+        let tabs = controls.get_mut(&node);
+        if let Some(tabs) = tabs.filter(|tabs| tabs.kind == WidgetKind::Tabs)
+            && let Some(&page) = tabs.children.get(choice)
+        {
+            tabs.page = Some(page);
+            self.sink.push(InputEvent::ShowPage { node, page });
+        }
+    }
+
     /// The property the user can edit in a control, if it exists.
     pub fn edited_property(&self, node: NodeId) -> Option<PropertyId> {
         edited_property(self.controls.borrow().get(&node)?.kind)
@@ -265,6 +286,16 @@ impl Platform {
             | Op::SetClickable { node, .. } => {
                 known(&controls, node)?;
             }
+            Op::ShowPage { node, page } => {
+                known(&controls, node)?;
+                if let Some(control) = controls.get_mut(&node) {
+                    let is_there = page.is_none_or(|page| control.children.contains(&page));
+                    is_there
+                        .then_some(())
+                        .ok_or("it is no page of these Tabs")?;
+                    control.page = page;
+                }
+            }
             Op::Create { node, kind } => {
                 let properties = kind.properties().iter();
                 let control = Control {
@@ -274,6 +305,7 @@ impl Platform {
                     properties: properties.map(|p| (*p, p.default_value())).collect(),
                     caret: 0,
                     composing: false,
+                    page: None,
                 };
                 if controls.insert(node, control).is_some() {
                     return Err(format!("{node:?} is created twice"));
@@ -370,7 +402,9 @@ impl Platform {
 
 /// The property the user can edit in a control of this kind.
 fn edited_property(kind: WidgetKind) -> Option<PropertyId> {
-    kind.events().iter().find_map(|event| event.property)
+    // The user chooses a page of Tabs, and the core finds its name.
+    let mut events = kind.events().iter().filter(|_| kind != WidgetKind::Tabs);
+    events.find_map(|event| event.property)
 }
 
 fn unlink(controls: &mut HashMap<NodeId, Control>, child: NodeId) {

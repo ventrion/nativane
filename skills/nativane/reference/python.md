@@ -391,7 +391,7 @@ On macOS it is a view of AppKit, made with PyObjC (`pyobjc-framework-Cocoa`): `u
 
 ## Node kinds
 
-The kinds are `Window`, `Dialog`, `Message`, `Column`, `Row`, `Grid`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `List`, `NativeHost`. Signatures are without `self`, and each method returns the node.
+The kinds are `Window`, `Dialog`, `Message`, `Column`, `Row`, `Grid`, `ScrollView`, `Tabs`, `Tab`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `List`, `NativeHost`. Signatures are without `self`, and each method returns the node.
 
 ### Window
 
@@ -661,6 +661,66 @@ add = ui.button().text("Add a line").on_click(add_line)
 column = ui.column().align(Align.STRETCH).child(log).child(add)
 ```
 
+### Tabs
+
+Shows one of several pages, and a row of tabs with which the user chooses another. Without a `value` that names one, it is the first.
+
+`ui.tabs()` makes one, a `Tabs`. It takes any number of children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `value(value: str \| Signal[str])` | `""` | What the user edits: the content of a text input, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. It is one line: the core removes line breaks (CR and LF). |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_change(handler)` | `Callable[[str], object]` | The user changed the node's value. The handler gets `value`: What the user edits: the content of a text input, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. It is one line: the core removes line breaks (CR and LF). |
+
+[Other methods](#other-methods): `child(node)`, `children([first, second])`, `insert(index, node)`, `clear()`, `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
+
+```python
+server = ui.column().padding(16).gap(8)
+general = ui.column().padding(16).child(ui.checkbox().text("Start at login"))
+page = ui.state("general")
+settings = (
+    ui.tabs()
+    .id("settings")
+    # Which page is shown. Without a `value` it is the first, and the user
+    # chooses: an application needs this only to know or to change the page.
+    .value(page)
+    .on_change(page.set)
+    .child(ui.tab().text("General").key("general").child(general))
+    .child(ui.tab().text("Server").key("server").child(server))
+)
+# Shows the other page. What is on the first one stays as it is.
+page.set("server")
+```
+
+### Tab
+
+A page of Tabs, with the text of its tab.
+
+`ui.tab()` makes one, a `Tab`. It takes one child.
+
+| Property | Default | What it is |
+|---|---|---|
+| `text(text: str \| Signal[str])` | `""` | Text the node shows. |
+| `key(key: str \| Signal[str])` | `""` | What the `value` of the Tabs calls this page; empty means its `text`. It is one line: the core removes line breaks (CR and LF). |
+
+Shared properties: [common](#shared-common), [control](#shared-control).
+
+[Other methods](#other-methods): `child(node)`, `detach()`, `destroy()`.
+
+```python
+unread = ui.state(3)
+# The `key` stays the same while the text changes. Without one, the text is the key.
+inbox = ui.tab().key("inbox").text(unread.map(lambda unread: f"Inbox ({unread})"))
+inbox.child(ui.scroll_view().child(ui.column()))
+sent = ui.tab().text("Sent").child(ui.column())
+mail = ui.tabs().value("Sent").child(inbox).child(sent)
+```
+
 ### Label
 
 A piece of read-only text.
@@ -719,14 +779,14 @@ A single-line text field.
 
 | Property | Default | What it is |
 |---|---|---|
-| `value(value: str \| Signal[str])` | `""` | What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF). |
+| `value(value: str \| Signal[str])` | `""` | What the user edits: the content of a text input, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. It is one line: the core removes line breaks (CR and LF). |
 | `placeholder(placeholder: str \| Signal[str])` | `""` | Hint shown while the text input is empty. The core removes line breaks (CR and LF). |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
 | Event | The handler | When |
 |---|---|---|
-| `on_change(handler)` | `Callable[[str], object]` | The user changed the node's value. The handler gets `value`: What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF). |
+| `on_change(handler)` | `Callable[[str], object]` | The user changed the node's value. The handler gets `value`: What the user edits: the content of a text input, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. It is one line: the core removes line breaks (CR and LF). |
 | `on_submit(handler)` | `Callable[[], object]` | The user confirmed the text input, or the selected rows. |
 
 [Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
@@ -868,13 +928,13 @@ Shows one of several options and lets the user choose another from a list.
 | Property | Default | What it is |
 |---|---|---|
 | `options(options: Texts \| Signal[Texts])` | `[]` | Texts to choose from, all different and none empty. Each is one line: the core removes line breaks (CR and LF). |
-| `value(value: str \| Signal[str])` | `""` | What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF). |
+| `value(value: str \| Signal[str])` | `""` | What the user edits: the content of a text input, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. It is one line: the core removes line breaks (CR and LF). |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
 | Event | The handler | When |
 |---|---|---|
-| `on_change(handler)` | `Callable[[str], object]` | The user changed the node's value. The handler gets `value`: What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF). |
+| `on_change(handler)` | `Callable[[str], object]` | The user changed the node's value. The handler gets `value`: What the user edits: the content of a text input, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. It is one line: the core removes line breaks (CR and LF). |
 
 [Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
 
@@ -899,13 +959,13 @@ Shows several options one below the other, each with a radio button, of which th
 | Property | Default | What it is |
 |---|---|---|
 | `options(options: Texts \| Signal[Texts])` | `[]` | Texts to choose from, all different and none empty. Each is one line: the core removes line breaks (CR and LF). |
-| `value(value: str \| Signal[str])` | `""` | What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF). |
+| `value(value: str \| Signal[str])` | `""` | What the user edits: the content of a text input, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. It is one line: the core removes line breaks (CR and LF). |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
 | Event | The handler | When |
 |---|---|---|
-| `on_change(handler)` | `Callable[[str], object]` | The user changed the node's value. The handler gets `value`: What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF). |
+| `on_change(handler)` | `Callable[[str], object]` | The user changed the node's value. The handler gets `value`: What the user edits: the content of a text input, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. It is one line: the core removes line breaks (CR and LF). |
 
 [Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
 
@@ -1176,7 +1236,7 @@ Every kind except `Window` and `Dialog` and `Message` and `TableColumn` has thes
 
 ### Shared: item
 
-How a node takes part in its container's layout. Every kind except `Window` and `Dialog` and `Message` and `TableColumn` and `Menu` and `MenuItem` has these.
+How a node takes part in its container's layout. Every kind except `Window` and `Dialog` and `Message` and `Tab` and `TableColumn` and `Menu` and `MenuItem` has these.
 
 | Property | Default | What it is |
 |---|---|---|
@@ -1195,19 +1255,19 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 
 | Method | Kinds | What it does |
 |---|---|---|
-| `child(node)` | Window, Dialog, Column, Row, Grid, ScrollView, Table, Menu | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window, a Dialog and a ScrollView take one only. |
-| `children([first, second])` | Column, Row, Grid, Table, Menu | Adds several nodes, as `child` does. |
-| `insert(index, node)` | Column, Row, Grid, Table, Menu | The same as `child`, but the node is at `index` afterwards, counted from 0. |
-| `clear()` | Column, Row, Grid, Table, Menu | Destroys all children. |
-| `focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, RadioGroup, Table, List, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
-| `scroll_into_view()` | Column, Row, Grid, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, List, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
+| `child(node)` | Window, Dialog, Column, Row, Grid, ScrollView, Tabs, Tab, Table, Menu | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window, a Dialog and a ScrollView take one only. |
+| `children([first, second])` | Column, Row, Grid, Tabs, Table, Menu | Adds several nodes, as `child` does. |
+| `insert(index, node)` | Column, Row, Grid, Tabs, Table, Menu | The same as `child`, but the node is at `index` afterwards, counted from 0. |
+| `clear()` | Column, Row, Grid, Tabs, Table, Menu | Destroys all children. |
+| `focus()` | Tabs, Button, TextInput, Checkbox, Toggle, Slider, Select, RadioGroup, Table, List, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
+| `scroll_into_view()` | Column, Row, Grid, ScrollView, Tabs, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, List, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
 | `open(window)` | Dialog, Message | Shows it over a Window or a Dialog, its owner, and returns at once. While it is shown, the user cannot operate the windows that it is in front of; handlers, posted work and other windows go on. It is open until it is closed or, for a Message, answered, and goes with its owner. Opening it again is an error: make a new one. |
 | `records(records, function)` | Table | Shows these records, each as a row, in place of those that it has. The function returns the texts of one, in the order of the columns. It is called again when the record has changed. Selection and position stay. |
 | `records(records, function)` | List | Shows these records, each as a row of nodes, in place of those that it has. The function builds the row of one from the signal of its record and returns its node. It runs for the rows in view and some around them, and what it makes goes with the row. |
 | `scroll_to(key)` | Table, List | Scrolls to the record with this key, as far as needed to show its row, when all changes made so far are shown. Without effect if there is no such record then. |
 | `close()` | Window, Dialog | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. The Dialogs over it are closed before it, and a Message over it goes without an answer. It does not ask `close_requested`. |
-| `detach()` | Column, Row, Grid, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, List, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
-| `destroy()` | Message, Column, Row, Grid, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, List, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
+| `detach()` | Column, Row, Grid, ScrollView, Tabs, Tab, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, List, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
+| `destroy()` | Message, Column, Row, Grid, ScrollView, Tabs, Tab, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, List, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
 | `content(widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `remove_content()` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
 

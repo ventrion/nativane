@@ -1063,6 +1063,8 @@ impl Shared {
             Op::SetListRows { node, ref rows } => {
                 self.with_node(node, |entry| entry.list.rows = rows.clone());
             }
+            // Its pages are not shown yet.
+            Op::ShowPage { .. } => {}
             Op::SetClickable { node, is_clickable } => {
                 self.with_node(node, |entry| entry.column.is_clickable = is_clickable);
             }

@@ -154,6 +154,14 @@ pub(crate) fn create(
             (window.upcast(), Some(content))
         }
         WidgetKind::List => (list::create(shared.clone(), node).upcast(), None),
+        // Not built yet: the place stays empty.
+        WidgetKind::Tabs | WidgetKind::Tab => {
+            let widget = container(false);
+            widget.set_opacity(0.0);
+            widget.set_can_focus(false);
+            widget.set_can_target(false);
+            (widget.clone().upcast(), Some(widget))
+        }
         WidgetKind::Column | WidgetKind::Row | WidgetKind::Grid => {
             let widget = container(false);
             (widget.clone().upcast(), Some(widget))

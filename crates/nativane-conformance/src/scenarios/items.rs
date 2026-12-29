@@ -424,6 +424,22 @@ items!(
 );
 
 items!(
+    "tabs_items", build_tabs, check_tabs, TABS,
+    is_host: false,
+    traits: Traits { text: false, operated: Some(("enabled", ActionKind::SetValue)), is_line: false },
+    make: |ui| ui.tabs().accessible_label("x").child(ui.tab().text("x")),
+    more: |column, boxed, changed| column.child(boxed("enabled").child(
+        ui.tabs()
+            .id("enabled")
+            .accessible_label("x")
+            .value("x")
+            .enabled(enabled(changed))
+            .child(ui.tab().text("refused"))
+            .child(ui.tab().text("x")),
+    ))
+);
+
+items!(
     "slider_items", build_slider, check_slider, SLIDER,
     is_host: false,
     traits: Traits { text: false, operated: Some(("enabled", ActionKind::SetValue)), is_line: false },
