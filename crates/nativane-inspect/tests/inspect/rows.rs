@@ -185,6 +185,10 @@ fn actions_name_records_by_their_keys() {
             r#"files: no record has the key "gone""#,
         ),
         (
+            r#"set_value="gone""#,
+            r#"files: no record has the key "gone""#,
+        ),
+        (
             r#"set_value=["k1","gone"]"#,
             r#"files: no record has the key "gone""#,
         ),

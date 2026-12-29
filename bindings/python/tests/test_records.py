@@ -151,6 +151,10 @@ class Changes(Test):
             yield from self.expect(scene, "x1 a2")
             self.assertEqual(files.get("a"), File("a", 2))
             self.assertIsNone(files.get("b"))
+            listed = files.all()
+            self.assertEqual(listed, [File("x", 1), File("a", 2)])
+            listed.clear()
+            self.assertEqual(len(files.all()), 2)
 
         self.run_scene(steps)
         self.assertEqual(self.told(), [])
@@ -667,6 +671,7 @@ class Mistakes(Test):
         # After the end they can be read, and no longer be changed.
         records = kept[0]
         self.assertEqual((records.get("2"), repr(records)), (2, "<Records 2>"))
+        self.assertEqual(records.all(), [1, 2])
         with self.assertRaises(InterfaceError) as raised:
             App("dev.nativane.Test").run(build)
         (error,) = raised.exception.exceptions
@@ -686,6 +691,7 @@ class Threads(Test):
                 self.assertFalse(files.remove("a"))
                 self.assertFalse(files.update("a", lambda file: file))
                 self.assertIsNone(files.get("a"))
+                self.assertEqual(files.all(), [])
                 files.map(len)
                 scene.ui.records([1], str)
                 scene.table.records(files, scene.texts)
@@ -700,7 +706,7 @@ class Threads(Test):
             yield from self.expect(scene, "a4 b3 c2 d1 f1")
 
         self.run_scene(steps)
-        self.assertEqual(len(self.errors), 11)
+        self.assertEqual(len(self.errors), 12)
         for told in self.told():
             self.assertIn("the application belongs to another thread", told)
 

@@ -269,7 +269,8 @@ files.Update("src/main.rs", func(f *File) { f.Size = 14 })
 | `Remove(key)` | Takes it out, and returns whether there was one. |
 | `SortFunc(func(a, b T) int { ... })` | Sorts them. Records that come later are not sorted in. |
 | `Set(records)` | Replaces all by the elements of a slice, which it copies. |
-| `nativane.MapRecords(files, func(records []T) R { ... })` | A signal of all of them, for example for their number. The function neither changes nor keeps the slice. To read them all, as to save them, make one where the interface is built, `all := nativane.MapRecords(files, slices.Clone)`, and call `all.Get()` in the handler: they are in their order. |
+| `All()` | A copy of all of them, a `[]T` in their order, as to save them. |
+| `nativane.MapRecords(files, func(records []T) R { ... })` | A signal of all of them, for example for their number. The function neither changes nor keeps the slice. |
 
 Two records with the same key, or an empty key, are an error, which changes nothing, and so is an `Update` of a record that was replaced while its function ran. `Get`, `Update` and `Remove` of a key that is gone do nothing. If the function for the texts panics, or returns another number of them, the rows stay empty and the handler of `App.OnError` learns of it. `Insert` and `Remove` move every record after theirs, so take many out with one `Set` of those that stay.
 

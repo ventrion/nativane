@@ -153,6 +153,10 @@ void every_change_reaches_the_table()
             [=] {
                 CHECK_SHOWN(at.shown(), "x1 a2");
                 CHECK((files.get("a") == file{"a", 2}));
+                std::vector<file> all = files.all();
+                CHECK((all == std::vector<file>{{"x", 1}, {"a", 2}}));
+                all.clear();
+                CHECK(files.all().size() == 2);
                 CHECK(files.get(std::string_view("b")) == std::nullopt);
                 // Any range will do.
                 files.set(std::views::iota(0, 3)
@@ -527,6 +531,7 @@ void records_outlive_the_application()
         CHECK(kept->get("a")->size == 1);
         kept->put({"b", 1});
         CHECK(kept->get("b") == std::nullopt);
+        CHECK(kept->all().size() == 1);
     });
     CHECK(all.find("records.put: the application has ended") != std::string::npos);
 }
@@ -573,6 +578,7 @@ void another_thread_is_told_to_post()
                         CHECK(!files.remove("a"));
                         CHECK(!files.update("a", [](file&) { CHECK(false); }));
                         CHECK(files.get("a") == std::nullopt);
+                        CHECK(files.all().empty());
                         (void)at.ui.records({1}, [](int) {
                             CHECK(false);
                             return "";
@@ -581,7 +587,7 @@ void another_thread_is_told_to_post()
                         at.ui.post([=] { files.put({"f", 1}); });
                     }).join();
                 });
-                CHECK(std::ranges::count(all, '\n') == 8);
+                CHECK(std::ranges::count(all, '\n') == 9);
                 CHECK(all.find("records.put: the application belongs to another thread")
                     != std::string::npos);
                 // Only without a screen there can be a second application on that thread.

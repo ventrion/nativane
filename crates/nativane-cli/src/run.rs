@@ -660,8 +660,9 @@ fn refused(front: Front, error: &Error) -> Failure {
         Refusal::Failed => (
             "failed",
             format!(
-                "The platform failed. Look at the application's output, and at {tree} for the \
-                 state it is in now."
+                "The message says what could not be done, and {tree} shows what there is now. \
+                 If it names nothing to change in the request, look at the application's \
+                 output."
             ),
         ),
     };

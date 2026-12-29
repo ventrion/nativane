@@ -157,6 +157,22 @@ func TestEveryChangeReachesTheTable(t *testing.T) {
 	equal(t, told, "")
 }
 
+func TestAllRecordsAreReadAtOnceAsACopy(t *testing.T) {
+	told := runScene(t, func(s *scene) []func() {
+		return []func(){func() {
+			s.files.SortFunc(bySize)
+			want := []file{{"d", 1}, {"c", 2}, {"b", 3}, {"a", 4}}
+			all := s.files.All()
+			equal(t, slices.Equal(all, want), true)
+			all[0] = file{"z", 0}
+			equal(t, slices.Equal(s.files.All(), want), true)
+			s.files.Set(nil)
+			equal(t, len(s.files.All()), 0)
+		}}
+	})
+	equal(t, told, "")
+}
+
 func TestASignalFollowsTheRecords(t *testing.T) {
 	told := runScene(t, func(s *scene) []func() {
 		return []func(){func() {
@@ -487,6 +503,7 @@ func TestRecordsOfAnotherGoroutine(t *testing.T) {
 						equal(t, s.files.Update("a", func(*file) { t.Error("called") }), false)
 						_, isThere := s.files.Get("a")
 						equal(t, isThere, false)
+						equal(t, len(s.files.All()), 0)
 						nativane.NewRecords(s.ui, []int{1}, func(int) string { t.Error("called"); return "" })
 						nativane.TableRecords(s.table, s.files, s.texts)
 						s.ui.Post(func() { s.files.Put(file{"f", 1}) })
@@ -499,7 +516,7 @@ func TestRecordsOfAnotherGoroutine(t *testing.T) {
 		}
 	})
 	equal(t, told, "")
-	equal(t, strings.Count(all, "belongs to the goroutine that has called App.Run"), 8)
+	equal(t, strings.Count(all, "belongs to the goroutine that has called App.Run"), 9)
 }
 
 func TestRecordsAfterTheEnd(t *testing.T) {
@@ -517,6 +534,7 @@ func TestRecordsAfterTheEnd(t *testing.T) {
 				equal(t, isThere, true)
 				equal(t, found.name, key)
 			}
+			equal(t, len(files.All()), 5)
 			done <- true
 		}()
 	}

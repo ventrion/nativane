@@ -538,7 +538,8 @@ std::vector<T> list_of(R&& range)
 /// that is replaced or removed is destroyed at once, but a row of a List has a copy of
 /// its own, which goes with the row.
 ///
-/// T can be of any type that can be moved and assigned; `get` and `update` need a copy.
+/// T can be of any type that can be moved and assigned; `get`, `all` and `update` need a
+/// copy.
 template <class T>
 class records {
     static_assert(detail::record<T>, "a record can be moved and assigned, and is no bool");
@@ -563,6 +564,21 @@ public:
         // Nothing changes while a constructor of the application runs.
         const detail::computing now(handle_->app);
         return list().all()[*place];
+    }
+
+    /// A copy of all records, in their order. On another thread than that of the
+    /// application it is an error, and none.
+    std::vector<T> all(std::source_location where = std::source_location::current()) const
+        requires std::copy_constructible<T>
+    {
+        const detail::call from{"records", "all", where};
+        if (handle_->id != 0 && nva_signal_refresh(handle_->id) == NVA_ERROR_THREAD) {
+            detail::report(NVA_ERROR_THREAD, from);
+            return {};
+        }
+        // Nothing changes while a constructor of the application runs.
+        const detail::computing now(handle_->app);
+        return list().all();
     }
 
     /// A signal whose value is `function` of all records, in their order. It is

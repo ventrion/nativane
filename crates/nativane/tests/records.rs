@@ -149,6 +149,28 @@ fn one_change_asks_for_one_row_and_none_for_nothing() {
 }
 
 #[test]
+fn all_records_are_read_at_once_as_a_copy() {
+    let scene = scene();
+    let files = scene.files;
+    files.sort_by(|a, b| a.size.cmp(&b.size));
+    let mut all = files.all();
+    let sorted = [file("d", 1), file("c", 2), file("b", 3), file("a", 4)];
+    assert_eq!(all, sorted);
+    all.clear();
+    assert_eq!(files.all(), sorted);
+
+    // Where `get` may be called: also in what only computes.
+    files.sort_by(|a, b| {
+        assert_eq!(files.all().len(), 4);
+        b.size.cmp(&a.size)
+    });
+    assert_eq!(scene.shown(), "a4 b3 c2 d1");
+    files.set([]);
+    assert_eq!(files.all(), []);
+    assert_eq!(scene.errors(), [""; 0]);
+}
+
+#[test]
 fn a_signal_follows_the_records() {
     let scene = scene();
     let runs = Rc::new(Cell::new(0));
@@ -411,6 +433,8 @@ fn records_that_go_are_freed_and_those_in_use_outlive_the_application() {
     let (files, errors) = (scene.files, Rc::clone(&scene.errors));
     drop(scene);
     assert_eq!(files.get("a"), Some(file("a", 4)));
+    assert_eq!(files.all().first(), Some(&file("a", 4)));
+    assert_eq!(files.all().len(), 4);
     assert_eq!(errors.take(), [""; 0]);
 }
 
