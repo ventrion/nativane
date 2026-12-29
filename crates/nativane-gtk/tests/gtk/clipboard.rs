@@ -403,7 +403,7 @@ fn copy_and_cut_in_the_menu_of_a_text_area_give_a_long_text() {
         }
         let area = scene.control.unwrap();
         wait_until("the cut", || {
-            scene.ui.value(area, PropertyId::Value) == Value::String(String::new().into())
+            scene.ui.value(area, PropertyId::Value) == Value::String(String::new())
         });
         // As in the test of the keys, and the warning of a menu after another.
         take_warnings();
