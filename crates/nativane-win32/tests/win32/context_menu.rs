@@ -643,18 +643,13 @@ fn the_rows_of_a_list_and_what_is_in_them_have_menus_of_their_own() {
 }
 
 #[test]
-fn a_menu_goes_with_its_row_and_stays_with_one_that_has_the_focus() {
+fn a_menu_goes_with_its_row() {
     let scene = Scene::new();
     let ui = &scene.ui;
     let (_, list, records) = with_list(&scene);
     scene.give(list, "List");
     scene.show();
     scene.focus_input();
-    let poster = ui.app.poster();
-    let scroll = move |app: &Application| {
-        let end = Action::ScrollToKey("99".to_owned());
-        app.perform(list, &end).unwrap();
-    };
 
     // Scrolled away, and the records gone.
     type Leave = fn(&Application, NodeId);
@@ -680,21 +675,26 @@ fn a_menu_goes_with_its_row_and_stays_with_one_that_has_the_focus() {
         assert!(ui.app.kind(row.row).is_err(), "{number}");
         assert!(ui.is_focused(scene.input), "{number}");
     }
+}
 
-    // The row with the focus stays, and its menu with it.
-    ui.app.reset_records(list, 100).unwrap();
-    ui.settle();
-    let start = Action::ScrollToKey("0".to_owned());
-    ui.app.perform(list, &start).unwrap();
-    ui.settle();
+#[test]
+fn a_menu_stays_with_a_row_that_has_the_focus() {
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let (_, list, records) = with_list(&scene);
+    scene.show();
     let row = records.row(0);
     let (_, item) = scene.give(row.other, "Delete");
     ui.app.perform(row.other, &Action::Focus).unwrap();
     ui.settle();
+    let poster = ui.app.poster();
     press(&[VK_SHIFT], VK_F10);
     scene.with_menu(move |user| {
         user.wait_open(1);
-        change(&poster, scroll);
+        change(&poster, move |app| {
+            let end = Action::ScrollToKey("99".to_owned());
+            app.perform(list, &end).unwrap();
+        });
         change(&poster, |_| {});
         assert_eq!(user.open(), 1);
         user.press_for(VK_DOWN, || user.menu().is_marked(0));
@@ -825,6 +825,8 @@ fn what_is_held_of_the_keys_for_a_menu_reaches_a_widget_and_without_shift_a_cont
     let style = wm::WS_TABSTOP;
     let field = control("Edit", "", style, 100.0, 24.0).unwrap();
     attach(&ui.app, host, field).unwrap();
+    // Else Windows takes F10 for the bar.
+    ui.app.destroy(scene.file).unwrap();
     scene.show();
     let count = Box::leak(Box::new(0_usize));
     let place = &raw mut *count as usize;
