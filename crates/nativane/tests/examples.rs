@@ -364,7 +364,7 @@ fn the_contacts_are_edited_saved_and_opened_again() {
     let number = format!("number-{first}");
     book.act(&number, ActionKind::SetValue, text("+44 20 7946 0321"));
     book.act(&format!("remove-{second}"), ActionKind::Click, None);
-    assert_eq!(book.keys("phones"), [first.clone()]);
+    assert_eq!(book.keys("phones"), std::slice::from_ref(first));
     assert_eq!(book.value(&number), "+44 20 7946 0321");
 
     let notes = "Met in London.\nWrote the first program.";
