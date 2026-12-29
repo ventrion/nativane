@@ -2196,6 +2196,9 @@ impl Backend for GtkBackend {
             self.0.awaited_focus.take();
         }
         self.0.act(node, action)?;
+        if matches!(action, Action::Focus) {
+            self.0.keep_given_focus();
+        }
         self.0.outdate(node);
         Ok(())
     }

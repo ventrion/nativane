@@ -28,8 +28,8 @@ pub(crate) struct Open {
     popover: gtk4::PopoverMenu,
     /// What had the focus, which gets it back.
     before: glib::WeakRef<gtk4::Widget>,
-    /// Whether it had the focus as GTK closed it. With the next drawing GTK gives that to
-    /// any other control.
+    /// Whether it had the focus as GTK closed it, and the application has given it to
+    /// nothing since. With the next drawing GTK gives that to any other control.
     had_focus: Cell<bool>,
 }
 
@@ -147,6 +147,8 @@ impl Shared {
     /// The user asks for a menu at a place of a node that has one. Returns whether it
     /// opens.
     fn menu_asked(&self, node: NodeId, x: f64, y: f64) -> bool {
+        // One that still waits for a turn is not to open over what is asked for now.
+        self.menus.asked.take();
         let is_own = |(owner, _): &(NodeId, NodeId)| *owner == node;
         let Some((_, menu)) = self.sink.context_menu_at(node).filter(is_own) else {
             return false;
@@ -270,6 +272,7 @@ impl Shared {
         let below = graphene::Point::new(0.0, below as f32);
         let at = control.compute_point(&widget, &below);
         if self.keys.borrow_mut().take() {
+            self.menus.asked.take();
             let waits = part.is_some() && self.is_turn_asked();
             if waits && self.open_after_turn(node, &control, &below) {
                 return true;
@@ -347,6 +350,14 @@ impl Shared {
         let open = self.menus.open.borrow().as_ref().map(|o| o.popover.clone());
         if open.is_some_and(|open| self.removed(ops).any(|widget| open.is_ancestor(&widget))) {
             self.close_context_menu();
+        }
+    }
+
+    /// The application has given the focus, as with the handler of an item: it stays
+    /// there, also if the menu has yet to close.
+    pub fn keep_given_focus(&self) {
+        if let Some(open) = self.menus.open.borrow().as_ref() {
+            open.had_focus.set(false);
         }
     }
 

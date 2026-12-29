@@ -2,7 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gtk4::glib::translate::IntoGlib as _;
 use gtk4::prelude::*;
@@ -469,7 +469,9 @@ impl User {
         self.send(KEY_RELEASE, code, 0, 0);
         // One that was pressed again while it was down may stay so, also for the tests of
         // the next program, for which it then never goes down.
+        let deadline = Instant::now() + Duration::from_secs(10);
         while is_down() {
+            assert!(Instant::now() < deadline, "the key stays down");
             self.send(KEY_RELEASE, code, 0, 0);
         }
         self.held.borrow_mut().retain(|held| *held != code);

@@ -797,3 +797,107 @@ fn the_menu_key_opens_at_the_row_and_only_after_the_widget_in_a_native_host() {
         assert!(scene.open_at(host).is_none());
     });
 }
+
+#[test]
+fn a_menu_that_waits_for_a_turn_gives_way_to_the_next_one() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let ui = &scene.ui;
+        ui.set(scene.window, PropertyId::Height, px(400.0));
+        let (table, _) = scene.table(3);
+        scene.give(table, "First");
+        let second = ui.add(scene.column, WidgetKind::Button, &[titled("Other")]);
+        scene.give(second, "Second");
+        let user = std::rc::Rc::new(scene.user());
+        let row = scene.row(table, 1);
+        let (gtk, clicks) = (scene.gtk(), user.clone());
+        let other: gtk4::Widget = ui.widget(second);
+        let is_done = std::rc::Rc::new(std::cell::Cell::new(false));
+        let done = is_done.clone();
+        ui.app
+            .set_handler(scene.button, EventKind::Click, move |_| {
+                clicks.right_click(&gtk, &row);
+                let context = gtk4::glib::MainContext::default();
+                while !row.state_flags().contains(gtk4::StateFlags::SELECTED) {
+                    context.iteration(true);
+                }
+                // Its menu opens at once, before the turn that the row waits for.
+                clicks.right_click(&gtk, &other);
+                while menu_in(&other).is_none() {
+                    context.iteration(true);
+                }
+                done.set(true);
+            })
+            .unwrap();
+        ui.app.perform(scene.button, &Action::Click).unwrap();
+        wait_until("the handler", || is_done.get());
+        ui.settle();
+        assert!(scene.open_at(table).is_none(), "the one that waited");
+        assert!(scene.open_at(second).is_some());
+    });
+}
+
+#[test]
+fn the_focus_that_the_handler_of_an_item_sets_stays() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let ui = &scene.ui;
+        let (_, item) = scene.give(scene.column, "Rename");
+        let (app, input) = (ui.app.clone(), scene.input);
+        ui.app
+            .set_handler(item, EventKind::Click, move |_| app.focus(input).unwrap())
+            .unwrap();
+        let user = scene.user();
+        scene.focus_on(scene.button);
+        user.press(MENU);
+        scene.wait_for_menu(scene.column);
+        // A turn that is asked for by now runs the handler before the menu has closed.
+        ui.app.poster().post(|_| {}).unwrap();
+        assert!(scene.focus().unwrap().activate(), "the entry");
+        scene.wait_for_no_menu(scene.column);
+        assert!(scene.has_focus(scene.input));
+    });
+}
+
+#[test]
+fn a_grid_and_what_is_in_it_have_menus_of_their_own() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let ui = &scene.ui;
+        ui.set(scene.window, PropertyId::Height, px(400.0));
+        let set = [(PropertyId::Columns, 2.0.into())];
+        let grid = ui.add(scene.column, WidgetKind::Grid, &set);
+        let [name, value] =
+            ["Name", "Value"].map(|title| ui.add(grid, WidgetKind::Label, &[titled(title)]));
+        let button = ui.add(grid, WidgetKind::Button, &[titled("Go")]);
+        scene.give(scene.column, "Outer");
+        scene.give(grid, "Grid");
+        scene.give(name, "Cell");
+        let user = scene.user();
+        let expect = |node: NodeId| {
+            scene.wait_for_menu(node);
+            user.press(ESCAPE);
+            scene.wait_for_no_menu(node);
+        };
+        scene.right_click(&user, name);
+        expect(name);
+        scene.right_click(&user, value);
+        expect(grid);
+        // The cell after the last one is empty.
+        let widget: gtk4::Widget = ui.widget(grid);
+        let bounds = |node| {
+            let inner: gtk4::Widget = ui.widget(node);
+            inner.compute_bounds(&widget).unwrap()
+        };
+        let (above, beside) = (bounds(value), bounds(button));
+        let place = (
+            above.x() + above.width() / 2.0,
+            beside.y() + beside.height() / 2.0,
+        );
+        user.right_click_at(&scene.gtk(), &widget, place);
+        expect(grid);
+        scene.focus_on(button);
+        user.press(MENU);
+        expect(grid);
+    });
+}
