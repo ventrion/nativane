@@ -13,7 +13,8 @@ use nativane_win32::windows::Win32::System::Threading::GetCurrentProcessId;
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
     GetCapture, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
     KEYEVENTF_UNICODE, MOUSE_EVENT_FLAGS, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
-    MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput, VIRTUAL_KEY, VK_F24,
+    MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput,
+    VIRTUAL_KEY, VK_F24,
 };
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 
@@ -164,7 +165,7 @@ pub fn click(control: HWND, times: usize) {
     point_at("nothing covers the control", place, |under| {
         under == control
     });
-    inject_clicks(&[], place, times);
+    inject_clicks(LEFT, &[], place, times);
 }
 
 /// Clicks somewhere on the screen, on a window of the test.
@@ -177,7 +178,14 @@ pub fn click_at(place: POINT) {
 #[track_caller]
 pub fn click_with(held: &[VIRTUAL_KEY], place: POINT, times: usize) {
     point_at("a window of the test is there", place, is_ours);
-    inject_clicks(held, place, times);
+    inject_clicks(LEFT, held, place, times);
+}
+
+/// Clicks with the right button somewhere on a window of the test.
+#[track_caller]
+pub fn right_click_at(place: POINT) {
+    point_at("a window of the test is there", place, is_ours);
+    inject_clicks(RIGHT, &[], place, 1);
 }
 
 fn mouse(flags: MOUSE_EVENT_FLAGS, data: i32) -> INPUT {
@@ -199,9 +207,13 @@ pub fn is_a_button_waiting() -> bool {
     waiting & wm::QS_MOUSEBUTTON.0 != 0
 }
 
+type Button = [MOUSE_EVENT_FLAGS; 2];
+const LEFT: Button = [MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP];
+const RIGHT: Button = [MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP];
+
 #[track_caller]
-fn inject_clicks(held: &[VIRTUAL_KEY], place: POINT, times: usize) {
-    let one = [mouse(MOUSEEVENTF_LEFTDOWN, 0), mouse(MOUSEEVENTF_LEFTUP, 0)];
+fn inject_clicks(button: Button, held: &[VIRTUAL_KEY], place: POINT, times: usize) {
+    let one = button.map(|flags| mouse(flags, 0));
     let clicks = std::iter::repeat_n(one, times).flatten();
     let down = held.iter().map(|key| keyboard(*key, false));
     let up = held.iter().rev().map(|key| keyboard(*key, true));

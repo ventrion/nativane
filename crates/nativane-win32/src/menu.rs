@@ -62,6 +62,11 @@ impl MenuEntry {
         })
     }
 
+    /// The menu of Windows of a Menu.
+    pub fn popup(&self) -> Option<&Popup> {
+        self.popup.as_ref()
+    }
+
     /// A `shortcut` or a `role`.
     pub fn set(&mut self, value: &Value) {
         match value {
@@ -165,8 +170,13 @@ impl Shared {
             Op::Set { node, .. } | Op::Destroy { node } => (nodes.get(node)?.parent?, *node),
             _ => return None,
         };
-        let is_menu = [kind(&parent), kind(&child)].contains(&Some(WidgetKind::Menu));
-        is_menu.then_some(parent)
+        // One that a Button has is its context menu, which it does not show itself.
+        let has_menus = match kind(&parent)? {
+            WidgetKind::Menu => true,
+            WidgetKind::Window => kind(&child) == Some(WidgetKind::Menu),
+            _ => false,
+        };
+        has_menus.then_some(parent)
     }
 
     /// To be called before the window of a bar is destroyed: the Menus outlive it, and
@@ -550,6 +560,11 @@ impl Shared {
         if self.is_used_up(press) {
             return true;
         }
+        // A widget of the application gets its keys before a menu does.
+        let kind = || sys::find_above(target, |handle| self.kind_of(handle));
+        if press.is_menu_key_held() && kind() != Some(WidgetKind::NativeHost) {
+            return true;
+        }
         let Some(root) = self.node_of(window).filter(|root| self.has_bar(*root)) else {
             return false;
         };
@@ -582,7 +597,7 @@ impl Shared {
         let Some(press) = message.press() else {
             return false;
         };
-        if self.is_used_up(press) {
+        if self.is_used_up(press) || press.is_menu_key_held() {
             return true;
         }
         let Some(item) = self.item_for(window, press, None) else {

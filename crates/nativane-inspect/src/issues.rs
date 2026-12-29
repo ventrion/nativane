@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use nativane_core::{PropertyId, Rect, WidgetKind};
 
 use crate::protocol::{Defect, Issue, Pixels, Side};
-use crate::snapshot::{Entry, Snapshot, frame};
+use crate::snapshot::{Entry, InContextMenu, Snapshot, frame};
 
 /// How many pixels a frame may be off.
 const TOLERANCE: f64 = 1.0;
@@ -55,7 +55,11 @@ pub(crate) fn find(snapshot: &mut Snapshot) {
 fn shortcuts(snapshot: &Snapshot, found: &mut Vec<(usize, Issue)>) {
     let mut items: BTreeMap<(usize, &str), Vec<usize>> = BTreeMap::new();
     for (index, entry) in snapshot.entries.iter().enumerate() {
-        let is_item = entry.kind == WidgetKind::MenuItem && entry.visible && entry.enabled;
+        // The shortcuts in a context menu are only shown.
+        let is_item = entry.kind == WidgetKind::MenuItem
+            && entry.visible
+            && entry.enabled
+            && entry.place_in_context_menu.is_none();
         let shortcut = entry.text(PropertyId::Shortcut);
         if is_item && !shortcut.is_empty() {
             let same = items.entry((snapshot.root(index), shortcut)).or_default();
@@ -206,7 +210,10 @@ fn size(entry: &Entry) -> Option<Issue> {
 fn name(entry: &Entry) -> Option<Issue> {
     let is_blank = |property| entry.text(property).trim().is_empty();
     let has_role = entry.properties.contains_key("role");
-    let is_nameless = (is_control(entry.kind) || is_of_menu(entry.kind) && !has_role)
+    // Nothing shows the text of the Menu itself, which opens at another node.
+    let is_shown = entry.place_in_context_menu != Some(InContextMenu::Itself);
+    let is_nameless = is_shown
+        && (is_control(entry.kind) || is_of_menu(entry.kind) && !has_role)
         && is_blank(PropertyId::Text)
         && is_blank(PropertyId::AccessibleLabel);
     let advice = match entry.kind {

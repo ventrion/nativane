@@ -717,7 +717,7 @@ table.ContextMenu(ui.Menu().Children(ui.MenuItem().Text("Delete").OnClick(remove
 | Menu | MenuItem, Menu, Separator | `text` (""), `enabled` | |
 | MenuItem | none | `text` (""), `enabled`, `checked` (false), `shortcut`: shortcut (none), `role`: MenuRole (none; about, settings, quit, undo, redo, cut, copy, paste, select_all) | `click` |
 
-A Window takes any number of Menus besides its one child. Every node of the group `item` has the method `context_menu(menu)`, except TextInput and TextArea, which keep the menu of the platform.
+A Window takes any number of Menus besides its one child. Every node of the group `item` has the methods `context_menu(menu)` and `remove_context_menu()`. A TextInput or a TextArea without one keeps the menu of the platform, and with one shows that instead.
 
 | | GTK4 | Win32 | AppKit | Web |
 |---|---|---|---|---|

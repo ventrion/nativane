@@ -66,12 +66,14 @@ const HANDLE_METHODS: &[&str] = &[
     "children",
     "clear",
     "close",
+    "context_menu",
     "destroy",
     "detach",
     "focus",
     "insert",
     "node_id",
     "open",
+    "remove_context_menu",
     "scroll_into_view",
     // Written by hand: of a Table, and of the extension traits for a NativeHost.
     "records",
@@ -250,6 +252,21 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind) {
              /// counts. Without effect if it is not shown by then.\n\
              #[track_caller]\n\
              pub fn scroll_into_view(&self) -> {name} {{ self.0.scroll_into_view(); *self }}\n"
+        );
+    }
+    if spec.has_context_menu(kind) {
+        let _ = writeln!(
+            out,
+            "/// Opens this Menu when the user asks for one here, as with the right button. Where\n\
+             /// several nodes at one place have one, it is that of the innermost. A Menu that is\n\
+             /// in a Window or belongs to another node is an error.\n///\n\
+             /// It goes with this node, and the one that this had so far is destroyed. A\n\
+             /// shortcut in it is shown and does nothing: give it to an item of the bar.\n\
+             #[track_caller]\n\
+             pub fn context_menu(&self, menu: Menu) -> {name} {{ self.0.context_menu(&menu.0); *self }}\n\n\
+             /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.\n\
+             #[track_caller]\n\
+             pub fn remove_context_menu(&self) -> {name} {{ self.0.remove_context_menu(); *self }}\n"
         );
     }
     if kind.is_child() {

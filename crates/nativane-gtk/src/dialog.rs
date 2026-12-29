@@ -304,7 +304,7 @@ impl Shared {
 
     /// The node whose control a widget is or is in, unless a list or another
     /// popover is open around it.
-    fn holder(&self, focus: gtk4::Widget) -> Option<(NodeId, WidgetKind)> {
+    pub fn holder(&self, focus: gtk4::Widget) -> Option<(NodeId, WidgetKind)> {
         let nodes = self.nodes.borrow();
         for widget in std::iter::successors(Some(focus), WidgetExt::parent) {
             if widget.is::<gtk4::Popover>() {
@@ -333,7 +333,10 @@ impl Shared {
             let mut keys = self.keys.borrow_mut();
             (keys.press(code, event.time()), keys.is_taken)
         };
-        if is_repeat && is_taken || self.shortcut_pressed(root, window, event, None) {
+        if is_repeat && is_taken
+            || self.shortcut_pressed(root, window, event, None)
+            || self.menu_key_pressed(window, event, None)
+        {
             return glib::Propagation::Stop;
         }
         if self.comes_before_text(window, key)
@@ -351,7 +354,8 @@ impl Shared {
             && focus.ancestor(gtk4::Popover::static_type()).is_some()
         {
             // The entries of GTK's menus act on each press of a key, repeats included.
-            return if is_repeat && self.is_in_bar(root, focus) {
+            let is_menu = self.is_in_bar(root, focus) || self.is_in_context_menu(focus);
+            return if is_repeat && is_menu {
                 glib::Propagation::Stop
             } else {
                 glib::Propagation::Proceed
@@ -415,6 +419,7 @@ impl Shared {
                     let root = root.and_then(|root| Some((root, shared.gtk_window(root)?)));
                     root.is_some_and(|(root, window)| {
                         shared.shortcut_pressed(root, &window, &event, Some(kind))
+                            || shared.menu_key_pressed(&window, &event, Some(node))
                     })
                 });
             if is_taken {

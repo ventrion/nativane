@@ -478,6 +478,8 @@
     FUNCTION(nva_node_clear) \
     FUNCTION(nva_node_focus) \
     FUNCTION(nva_node_scroll_into_view) \
+    FUNCTION(nva_node_set_context_menu) \
+    FUNCTION(nva_node_remove_context_menu) \
     FUNCTION(nva_node_close) \
     FUNCTION(nva_node_open) \
     FUNCTION(nva_table_set_records) \

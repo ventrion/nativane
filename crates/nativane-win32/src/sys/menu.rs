@@ -18,9 +18,9 @@ use windows::Win32::UI::Controls::{
 use windows::Win32::UI::HiDpi::AdjustWindowRectExForDpi;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyNameTextW, GetKeyState, GetKeyboardLayout, MAPVK_VK_TO_VSC, MapVirtualKeyW, ToUnicodeEx,
-    VIRTUAL_KEY, VK_ADD, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_F1, VK_HOME, VK_LEFT, VK_LWIN,
-    VK_MENU, VK_NEXT, VK_NUMPAD0, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_RWIN, VK_SHIFT, VK_SUBTRACT,
-    VK_UP,
+    VIRTUAL_KEY, VK_ADD, VK_APPS, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_F1, VK_F10, VK_HOME,
+    VK_LEFT, VK_LWIN, VK_MENU, VK_NEXT, VK_NUMPAD0, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_RWIN,
+    VK_SHIFT, VK_SUBTRACT, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging as wm;
 use windows::core::PWSTR;
@@ -228,6 +228,35 @@ pub(crate) fn command(window: HWND, id: u32) {
     let id = Some(WPARAM(id as usize));
     // SAFETY: the message has no pointers.
     unsafe { wm::SendMessageW(window, wm::WM_COMMAND, id, None) };
+}
+
+/// The place that a `WM_CONTEXTMENU` is about, on the screen. `None` if it came from the
+/// keyboard.
+pub(super) fn place_asked(lparam: LPARAM) -> Option<(i32, i32)> {
+    let half = |bits: isize| i32::from(bits as u16 as i16);
+    let place = (half(lparam.0), half(lparam.0 >> 16));
+    (place != (-1, -1)).then_some(place)
+}
+
+/// Opens a menu at a place on the screen, and returns once it is closed. Windows tells
+/// the window of it as of one of its bar.
+pub(crate) fn open_menu(window: HWND, menu: Handle, (x, y): (i32, i32)) {
+    // SAFETY: takes a number.
+    let is_to_the_left = unsafe { wm::GetSystemMetrics(wm::SM_MENUDROPALIGNMENT) } != 0;
+    let side = if is_to_the_left {
+        wm::TPM_RIGHTALIGN
+    } else {
+        wm::TPM_LEFTALIGN
+    };
+    let flags = (side | wm::TPM_RIGHTBUTTON).0;
+    // SAFETY: takes handles, valid or not, and numbers. Windows refuses a second one.
+    let _ = unsafe { wm::TrackPopupMenuEx(menu, flags, x, y, window, None) };
+}
+
+/// Closes the menu that is open.
+pub(crate) fn close_menu() {
+    // SAFETY: takes nothing. It fails if there is none.
+    let _ = unsafe { wm::EndMenu() };
 }
 
 /// Closes the menu that the user has open in a window, or in a control in it.
@@ -557,6 +586,12 @@ pub(crate) struct Press {
 }
 
 impl Press {
+    /// Whether these are the keys that open a menu, the menu key or Shift and F10, and are
+    /// still held. Each repetition would close that menu or open the next one.
+    pub fn is_menu_key_held(&self) -> bool {
+        !self.is_first && (self.key == VK_APPS || self.key == VK_F10 && self.shift)
+    }
+
     /// Which key it is, to know it again.
     pub fn number(&self) -> u16 {
         self.key.0

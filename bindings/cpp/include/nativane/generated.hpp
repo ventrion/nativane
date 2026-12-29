@@ -6,6 +6,7 @@
 #ifndef NATIVANE_GENERATED_HPP
 #define NATIVANE_GENERATED_HPP
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
@@ -106,6 +107,8 @@ enum class menu_role : std::int32_t {
     /// Selects all in the control with the focus.
     select_all = NVA_MENU_ROLE_SELECT_ALL,
 };
+
+class menu;
 
 /// A top-level window of the application.
 ///
@@ -814,6 +817,27 @@ public:
         return *this;
     }
 
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::column context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"column", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::column remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"column", "remove_context_menu", where});
+        return *this;
+    }
+
     /// Takes it out of its parent. It keeps its state and can be a child again.
     ///
     /// Until then it is alive, with its handlers and what they hold: use `destroy` if
@@ -1099,6 +1123,27 @@ public:
     nativane::row scroll_into_view(std::source_location where = std::source_location::current()) const
     {
         change(&nva_node_scroll_into_view, {"row", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::row context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"row", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::row remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"row", "remove_context_menu", where});
         return *this;
     }
 
@@ -1390,6 +1435,27 @@ public:
         return *this;
     }
 
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::grid context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"grid", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::grid remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"grid", "remove_context_menu", where});
+        return *this;
+    }
+
     /// Takes it out of its parent. It keeps its state and can be a child again.
     ///
     /// Until then it is alive, with its handlers and what they hold: use `destroy` if
@@ -1608,6 +1674,27 @@ public:
     nativane::scroll_view scroll_into_view(std::source_location where = std::source_location::current()) const
     {
         change(&nva_node_scroll_into_view, {"scroll_view", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::scroll_view context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"scroll_view", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::scroll_view remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"scroll_view", "remove_context_menu", where});
         return *this;
     }
 
@@ -1831,6 +1918,27 @@ public:
     nativane::label scroll_into_view(std::source_location where = std::source_location::current()) const
     {
         change(&nva_node_scroll_into_view, {"label", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::label context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"label", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::label remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"label", "remove_context_menu", where});
         return *this;
     }
 
@@ -2076,6 +2184,27 @@ public:
     nativane::button scroll_into_view(std::source_location where = std::source_location::current()) const
     {
         change(&nva_node_scroll_into_view, {"button", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::button context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"button", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::button remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"button", "remove_context_menu", where});
         return *this;
     }
 
@@ -2338,6 +2467,27 @@ public:
         return *this;
     }
 
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::text_input context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"text_input", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::text_input remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"text_input", "remove_context_menu", where});
+        return *this;
+    }
+
     /// Takes it out of its parent. It keeps its state and can be a child again.
     ///
     /// Until then it is alive, with its handlers and what they hold: use `destroy` if
@@ -2581,6 +2731,27 @@ public:
     nativane::text_area scroll_into_view(std::source_location where = std::source_location::current()) const
     {
         change(&nva_node_scroll_into_view, {"text_area", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::text_area context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"text_area", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::text_area remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"text_area", "remove_context_menu", where});
         return *this;
     }
 
@@ -2830,6 +3001,27 @@ public:
         return *this;
     }
 
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::checkbox context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"checkbox", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::checkbox remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"checkbox", "remove_context_menu", where});
+        return *this;
+    }
+
     /// Takes it out of its parent. It keeps its state and can be a child again.
     ///
     /// Until then it is alive, with its handlers and what they hold: use `destroy` if
@@ -3073,6 +3265,27 @@ public:
     nativane::toggle scroll_into_view(std::source_location where = std::source_location::current()) const
     {
         change(&nva_node_scroll_into_view, {"toggle", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::toggle context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"toggle", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::toggle remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"toggle", "remove_context_menu", where});
         return *this;
     }
 
@@ -3344,6 +3557,27 @@ public:
         return *this;
     }
 
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::slider context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"slider", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::slider remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"slider", "remove_context_menu", where});
+        return *this;
+    }
+
     /// Takes it out of its parent. It keeps its state and can be a child again.
     ///
     /// Until then it is alive, with its handlers and what they hold: use `destroy` if
@@ -3575,6 +3809,27 @@ public:
     nativane::progress_bar scroll_into_view(std::source_location where = std::source_location::current()) const
     {
         change(&nva_node_scroll_into_view, {"progress_bar", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::progress_bar context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"progress_bar", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::progress_bar remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"progress_bar", "remove_context_menu", where});
         return *this;
     }
 
@@ -3824,6 +4079,27 @@ public:
         return *this;
     }
 
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::select context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"select", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::select remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"select", "remove_context_menu", where});
+        return *this;
+    }
+
     /// Takes it out of its parent. It keeps its state and can be a child again.
     ///
     /// Until then it is alive, with its handlers and what they hold: use `destroy` if
@@ -4067,6 +4343,27 @@ public:
     nativane::radio_group scroll_into_view(std::source_location where = std::source_location::current()) const
     {
         change(&nva_node_scroll_into_view, {"radio_group", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::radio_group context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"radio_group", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::radio_group remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"radio_group", "remove_context_menu", where});
         return *this;
     }
 
@@ -4369,6 +4666,27 @@ public:
     nativane::table scroll_into_view(std::source_location where = std::source_location::current()) const
     {
         change(&nva_node_scroll_into_view, {"table", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::table context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"table", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::table remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"table", "remove_context_menu", where});
         return *this;
     }
 
@@ -4748,6 +5066,27 @@ public:
     nativane::separator scroll_into_view(std::source_location where = std::source_location::current()) const
     {
         change(&nva_node_scroll_into_view, {"separator", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::separator context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"separator", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::separator remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"separator", "remove_context_menu", where});
         return *this;
     }
 
@@ -5247,6 +5586,27 @@ public:
         return *this;
     }
 
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::list context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"list", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::list remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"list", "remove_context_menu", where});
+        return *this;
+    }
+
     /// Shows these records, each as a row, in place of those that it has. `row` builds
     /// the row of one: it gets a signal of the record, which changes with it, and returns
     /// a node of any kind that can be in another one. The position stays.
@@ -5496,6 +5856,27 @@ public:
     nativane::native_host scroll_into_view(std::source_location where = std::source_location::current()) const
     {
         change(&nva_node_scroll_into_view, {"native_host", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::native_host context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"native_host", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::native_host remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"native_host", "remove_context_menu", where});
         return *this;
     }
 

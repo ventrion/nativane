@@ -342,6 +342,8 @@ list.scroll_to("3");
 
 The [Menus](#menu) of a Window are its menu bar; on macOS they are in the bar of the screen while the window is in front. A Window takes any number of them besides its one child. A [MenuItem](#menuitem) with a `role` such as "quit" or "copy" has the text and the shortcut of the platform, and does its work without a handler; only the roles "about" and "settings" need one. The guidelines of GNOME want no menu bar but a button in the title bar; Nativane shows a bar there too for now.
 
+`context_menu` gives any node that is in a container a Menu of its own, which opens with the right button; the [Table](#table) has an example. It is no child of the node, goes with it, and needs no `text`. Its items are those of the bar, but a shortcut there is only shown.
+
 A shortcut is a text such as `"Ctrl+Shift+S"`: `Ctrl` (Command on macOS), `Alt` and `Shift`, then a letter, a digit, `Plus`, `Minus`, `F1` to `F12`, `Delete`, `Enter`, an arrow (`Up`, `Down`, `Left`, `Right`), `Home`, `End`, `PageUp` or `PageDown`. A letter, a digit, `Plus` and `Minus` need `Ctrl`. Those of text fields, such as `Ctrl+C`, and `Ctrl+Q` belong to the roles and are an error here. The control with the focus comes first, so `Delete` deletes a character while the user types in a TextInput. On the web there are no menus and no shortcuts, and the same program runs without them.
 
 ## Other threads
@@ -567,7 +569,7 @@ Lays out its children from top to bottom.
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `child(node)`, `children({first, second})`, `insert(index, node)`, `clear()`, `scroll_into_view()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `child(node)`, `children({first, second})`, `insert(index, node)`, `clear()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```cpp
 auto column = ui.column()
@@ -596,7 +598,7 @@ Lays out its children from left to right.
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `child(node)`, `children({first, second})`, `insert(index, node)`, `clear()`, `scroll_into_view()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `child(node)`, `children({first, second})`, `insert(index, node)`, `clear()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```cpp
 auto row = ui.row()
@@ -621,7 +623,7 @@ Lays out its children in rows and columns, which they fill row by row. A column 
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `child(node)`, `children({first, second})`, `insert(index, node)`, `clear()`, `scroll_into_view()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `child(node)`, `children({first, second})`, `insert(index, node)`, `clear()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```cpp
 auto news = ui.state(false);
@@ -656,7 +658,7 @@ Shows one child, which may be larger than the view, and lets the user scroll it.
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `child(node)`, `scroll_into_view()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `child(node)`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```cpp
 auto lines = ui.column();
@@ -684,7 +686,7 @@ A piece of read-only text.
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `scroll_into_view()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```cpp
 auto files = ui.state(3);
@@ -709,7 +711,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 |---|---|---|
 | `on_click(handler)` | `void()` | The user activated the button, the header of a column or the item of a menu. |
 
-[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```cpp
 auto saved = ui.state(0);
@@ -738,7 +740,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 | `on_change(handler)` | `void(std::string)` | The user changed the node's value. The handler gets `value`: What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF). |
 | `on_submit(handler)` | `void()` | The user confirmed the text input, or the selected rows. |
 
-[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```cpp
 auto name = ui.state(std::string{});
@@ -772,7 +774,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 |---|---|---|
 | `on_change(handler)` | `void(std::string)` | The user changed the node's value. The handler gets `value`: What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF). |
 
-[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```cpp
 auto notes = ui.state(std::string{"Milk\nBread"});
@@ -802,7 +804,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 |---|---|---|
 | `on_change(handler)` | `void(bool)` | The user changed the node's value. The handler gets `checked`: Whether the box, the switch or the item of a menu is checked. |
 
-[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```cpp
 auto is_accepted = ui.state(false);
@@ -830,7 +832,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 |---|---|---|
 | `on_change(handler)` | `void(bool)` | The user changed the node's value. The handler gets `checked`: Whether the box, the switch or the item of a menu is checked. |
 
-[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```cpp
 auto is_dark = ui.state(false);
@@ -860,7 +862,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 |---|---|---|
 | `on_change(handler)` | `void(double)` | The user changed the node's value. The handler gets `value`: The number the control shows: where a Slider stands, or how far a ProgressBar is. |
 
-[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```cpp
 auto volume = ui.state(30.0);
@@ -886,7 +888,7 @@ A bar that shows how far some work is.
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `scroll_into_view()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```cpp
 auto done = ui.state(3.0);
@@ -910,7 +912,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 |---|---|---|
 | `on_change(handler)` | `void(std::string)` | The user changed the node's value. The handler gets `value`: What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF). |
 
-[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```cpp
 auto paper = ui.state(std::string("A4"));
@@ -939,7 +941,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 |---|---|---|
 | `on_change(handler)` | `void(std::string)` | The user changed the node's value. The handler gets `value`: What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF). |
 
-[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```cpp
 auto sides = ui.state(std::string("One"));
@@ -969,7 +971,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 | `on_change(handler)` | `void(std::vector<std::string>)` | The user changed the node's value. The handler gets `selection`: Keys of the selected records. A key that no record has is kept and shows nothing. |
 | `on_submit(handler)` | `void()` | The user confirmed the text input, or the selected rows. |
 
-[Other methods](#other-methods): `child(node)`, `children({first, second})`, `insert(index, node)`, `clear()`, `focus()`, `scroll_into_view()`, `records(records, function)`, `scroll_to(key)`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `child(node)`, `children({first, second})`, `insert(index, node)`, `clear()`, `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `records(records, function)`, `scroll_to(key)`, `detach()`, `destroy()`.
 
 ```cpp
 // Each has a key, a text that no other one has.
@@ -993,6 +995,12 @@ auto count = files.map(
     [](const std::vector<file>& all) { return std::to_string(all.size()) + " files"; });
 // Changes one row, and copies nothing else.
 files.update("src/main.rs", [](file& f) { f.size = 13; });
+// A right click selects the row first, so it is among the chosen ones.
+auto remove = ui.menu_item().text("Delete").on_click([=] {
+    for (const auto& key : chosen.get())
+        files.remove(key);
+});
+table.context_menu(ui.menu().child(remove));
 ```
 
 ### TableColumn
@@ -1043,7 +1051,7 @@ A line across its container, between what comes before and after it.
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `scroll_into_view()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```cpp
 auto line = ui.separator().id("line");
@@ -1128,7 +1136,7 @@ Shows many records as rows of nodes, which a function of the application builds:
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `records(records, function)`, `scroll_to(key)`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `records(records, function)`, `scroll_to(key)`, `detach()`, `destroy()`.
 
 ```cpp
 auto tasks = ui.records(read_tasks(), &task::key);
@@ -1153,7 +1161,7 @@ Hosts one platform widget supplied by the application.
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `detach()`, `destroy()`, `content(widget)`, `remove_content()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`, `content(widget)`, `remove_content()`.
 
 ```cpp
 // With <nativane/gtk.hpp>, and `nativane::gtk` to link in CMake.
@@ -1221,6 +1229,8 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 | `clear()` | Column, Row, Grid, Table, Menu | Destroys all children. |
 | `focus()` | Button, TextInput, TextArea, Checkbox, Toggle, Slider, Select, RadioGroup, Table, List, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
 | `scroll_into_view()` | Column, Row, Grid, ScrollView, Label, Button, TextInput, TextArea, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, List, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
+| `context_menu(menu)` | Column, Row, Grid, ScrollView, Label, Button, TextInput, TextArea, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, List, NativeHost | Opens this Menu when the user asks for one here: with the right button, with Ctrl and a click on macOS, or with the key for it on Windows and Linux. Of several nodes at one place the innermost one with a menu counts. The Menu is no child, but goes with the node, and with another one in its place. A right click in a Table selects the row first, so the handler of an item finds it in the selection. |
+| `remove_context_menu()` | Column, Row, Grid, ScrollView, Label, Button, TextInput, TextArea, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, List, NativeHost | Destroys the Menu that `context_menu` has set. |
 | `open(window)` | Dialog, Message | Shows it over a Window or a Dialog, its owner, and returns at once. While it is shown, the user cannot operate the windows that it is in front of; handlers, posted work and other windows go on. It is open until it is closed or, for a Message, answered, and goes with its owner. Opening it again is an error: make a new one. |
 | `records(records, function)` | Table | Shows these records, each as a row, in place of those that it has. The function returns the texts of one, in the order of the columns. It is called again when the record has changed. Selection and position stay. |
 | `records(records, function)` | List | Shows these records, each as a row of nodes, in place of those that it has. The function builds the row of one from the signal of its record and returns its node. It runs for the rows in view and some around them, and what it makes goes with the row. |

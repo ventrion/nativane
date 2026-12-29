@@ -35,6 +35,9 @@ pub(crate) struct Entry {
     /// The type of the widget in a NativeHost, as the platform names it.
     pub content: Option<String>,
     pub children: Vec<usize>,
+    context_menu: Option<usize>,
+    /// `None` for what is in no context menu.
+    pub place_in_context_menu: Option<InContextMenu>,
     pub id: String,
     /// See [`Snapshot::path`].
     path: String,
@@ -58,6 +61,15 @@ struct Above {
     path: String,
     visible: bool,
     enabled: bool,
+    place_in_context_menu: Option<InContextMenu>,
+}
+
+/// What a node is in a context menu.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum InContextMenu {
+    /// The Menu that belongs to another node.
+    Itself,
+    Entry,
 }
 
 impl Entry {
@@ -96,6 +108,7 @@ impl Snapshot {
                 path,
                 visible: owner.is_none_or(|owner| snapshot.entries[owner].visible),
                 enabled: true,
+                place_in_context_menu: None,
             };
             let root = snapshot.add(app, root, above);
             if let Some(root) = root {
@@ -217,6 +230,8 @@ impl Snapshot {
             content: None,
             owner: None,
             children: Vec::new(),
+            context_menu: None,
+            place_in_context_menu: above.place_in_context_menu,
             id,
             path: above.path.clone(),
             visible,
@@ -228,6 +243,18 @@ impl Snapshot {
             properties: properties(app, node, kind),
             rows: None,
         });
+        // No child of the same kind can be next to it.
+        if let Ok(Some(menu)) = app.context_menu(node) {
+            let of_menu = Above {
+                path: format!("{}/menu[0]", above.path),
+                visible,
+                enabled,
+                place_in_context_menu: Some(InContextMenu::Itself),
+            };
+            self.entries[index].context_menu = self.add(app, menu, of_menu);
+        }
+        let in_context_menu = above.place_in_context_menu;
+        let in_context_menu = in_context_menu.map(|_| InContextMenu::Entry);
         let children = app.children(node).unwrap_or_default();
         let segments = segments(app, &children);
         for (child, segment) in children.into_iter().zip(segments) {
@@ -235,6 +262,7 @@ impl Snapshot {
                 path: format!("{}/{segment}", above.path),
                 visible,
                 enabled,
+                place_in_context_menu: in_context_menu,
             };
             let child = self.add(app, child, below);
             self.entries[index].children.extend(child);
@@ -324,6 +352,9 @@ impl Snapshot {
             properties: entry.properties.clone(),
             rows: entry.rows.clone(),
             issues: entry.issues.clone(),
+            context_menu: entry
+                .context_menu
+                .map(|menu| Box::new(self.report_below(menu))),
             children: entry
                 .children
                 .iter()

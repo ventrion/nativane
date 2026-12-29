@@ -123,6 +123,10 @@ pub(crate) enum Message<'a> {
     KeyInMenu(&'a Taken),
     /// The user has moved the thumb of a trackbar.
     Scrolled(HWND),
+    /// The user asks for a context menu, at a place on the screen or with the keyboard.
+    MenuAsked(Option<(i32, i32)>),
+    /// Whether a right click beside the rows of a Table leaves the selection.
+    KeepsRows,
     /// The user scrolls with the bar of a ScrollView.
     Bar(ScrollAxis, Way),
     /// The user turns the wheel over a ScrollView, or something in it that does
@@ -596,6 +600,7 @@ unsafe fn read<'a>(message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Messa
                 let (id, context, area, state) = menu::entry_to_draw(asked)?;
                 Message::DrawEntry(id, context, area, state)
             }
+            wm::WM_CONTEXTMENU => Message::MenuAsked(menu::place_asked(lparam)),
             wm::WM_ENTERMENULOOP => Message::MenuLoop(true),
             wm::WM_EXITMENULOOP => Message::MenuLoop(false),
             wm::WM_HSCROLL if lparam.0 != 0 => Message::Scrolled(HWND(lparam.0 as *mut _)),

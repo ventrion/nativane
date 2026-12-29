@@ -109,6 +109,11 @@ impl Entry {
         }
     }
 
+    /// The menu of AppKit of a Menu.
+    pub fn menu(&self) -> Option<Retained<NSMenu>> {
+        self.menu.clone()
+    }
+
     /// A `shortcut` or a `role`.
     pub fn set(&mut self, value: &Value) {
         match value {
@@ -258,7 +263,8 @@ impl Node {
 }
 
 impl Shared {
-    /// Notes the Window whose Menus an op changes, for [`write_menus`](Self::write_menus).
+    /// Notes the Window whose Menus an op changes, for [`write_menus`](Self::write_menus),
+    /// or the context menu, for [`write_context_menu`](Self::write_context_menu).
     /// Called before and after it.
     pub fn note_menus(&self, op: &Op, batch: &mut Batch) {
         let (Op::Insert { child: node, .. }
@@ -269,7 +275,9 @@ impl Shared {
             return;
         };
         let nodes = self.nodes.borrow();
-        if Self::is_entry(&nodes, *node) {
+        if let Some(menu) = Self::context_menu_around(&nodes, *node) {
+            batch.context_menus.insert(menu);
+        } else if Self::is_entry(&nodes, *node) {
             let top = Self::top(&nodes, *node);
             batch.menus.extend(top.filter(|top| {
                 let kind = nodes.get(top).map(|entry| entry.kind);
@@ -303,34 +311,44 @@ impl Shared {
             });
             children
         };
-        let line = |node: NodeId| {
-            let line = self.with_node(node, |entry| {
-                let is_checked = entry.has_mark();
-                let own = entry.entry.get_or_insert_with(|| {
-                    Entry::around(NSMenuItem::separatorItem(self.main), None)
-                });
-                Line {
-                    node,
-                    kind: entry.kind,
-                    role: own.role,
-                    item: own.item.clone(),
-                    menu: own.menu.clone(),
-                    text: match entry.text.is_empty() {
-                        true => text_of(own.role),
-                        false => entry.text.replace("\r\n", " ").replace(['\r', '\n'], " "),
-                    },
-                    names: (entry.label.clone(), entry.description.clone()),
-                    shortcut: own.shortcut.or_else(|| keys::of_role(own.role)),
-                    is_checked: is_checked && own.role == MenuRole::None,
-                    lines: Vec::new(),
-                }
-            })?;
-            Some(Line {
-                lines: self.lines(node),
-                ..line
-            })
-        };
+        let line = |node| self.line(node);
         children.into_iter().filter_map(line).collect()
+    }
+
+    /// An entry as it is to be shown, and those in it.
+    fn line(&self, node: NodeId) -> Option<Line> {
+        let line = self.with_node(node, |entry| {
+            let is_checked = entry.has_mark();
+            let own = entry
+                .entry
+                .get_or_insert_with(|| Entry::around(NSMenuItem::separatorItem(self.main), None));
+            Line {
+                node,
+                kind: entry.kind,
+                role: own.role,
+                item: own.item.clone(),
+                menu: own.menu.clone(),
+                text: match entry.text.is_empty() {
+                    true => text_of(own.role),
+                    false => entry.text.replace("\r\n", " ").replace(['\r', '\n'], " "),
+                },
+                names: (entry.label.clone(), entry.description.clone()),
+                shortcut: own.shortcut.or_else(|| keys::of_role(own.role)),
+                is_checked: is_checked && own.role == MenuRole::None,
+                lines: Vec::new(),
+            }
+        })?;
+        Some(Line {
+            lines: self.lines(node),
+            ..line
+        })
+    }
+
+    /// Writes a Menu that is in no other, and what is in it. Returns whether a menu in it
+    /// has gone, which may be open.
+    pub fn write_entry(&self, menu: NodeId) -> bool {
+        let line = self.line(menu);
+        line.is_some_and(|line| self.write_line(&line))
     }
 
     /// Has the entries of a Window follow the state. The bar follows with
@@ -549,7 +567,31 @@ impl Shared {
             }
             self.chosen_with.set(Some(key));
         }
+        // AppKit goes by the shortcuts of any menu that is open. Those of a context menu
+        // are only shown, so it is asked for the one that the bar has.
+        let context_menu = Self::context_menu_around(&self.nodes.borrow(), node);
+        if !self.is_acting.get()
+            && context_menu.is_some()
+            && let Some(event) = self.shortcut_at_hand(node)
+        {
+            if let Some(bar) = NSApplication::sharedApplication(self.main).mainMenu() {
+                bar.performKeyEquivalent(&event);
+            }
+            return;
+        }
         self.choose_item(node, item);
+    }
+
+    /// The event that AppKit is at, if it is the shortcut of an item.
+    fn shortcut_at_hand(&self, node: NodeId) -> Option<Retained<NSEvent>> {
+        let shortcut = self.with_node(node, |entry| {
+            let own = entry.entry.as_ref()?;
+            let of_role = keys::of_role(own.role).filter(|_| sys::edit_of(own.role).is_none());
+            own.shortcut.or(of_role)
+        });
+        let event = NSApplication::sharedApplication(self.main).currentEvent()?;
+        let shortcut = shortcut.flatten()?;
+        (sys::repeats(&event).is_some() && keys::fits(&event, shortcut)).then_some(event)
     }
 
     fn choose_item(&self, node: NodeId, item: &NSMenuItem) {

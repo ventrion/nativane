@@ -80,6 +80,11 @@ application. "Edit" and "Window" of macOS stay, "Edit" behind the first Menu, un
 has an item with the role `copy`. A program with a bar of its own gets it back while no
 Window with Menus is in front.
 
+A context menu opens for the right button, and for the left one with Ctrl, which then does
+nothing else. The window looks at such a click before AppKit gives it to a control. What is
+in it stays there, also `about`, `settings` and `quit`. The view in a NativeHost gets the
+click first, and the menu opens if it hands that on, as every `NSView` does by itself.
+
 With the environment variable `NATIVANE_BACKGROUND=1` the windows open behind those
 of other applications and never take the keyboard from them, for tests and tools.
 
@@ -90,6 +95,7 @@ window has no API yet.
 #![cfg(target_os = "macos")]
 
 mod backend;
+mod context_menu;
 mod controls;
 mod dialog;
 mod event_loop;

@@ -10,7 +10,7 @@ use std::io::Write as _;
 use std::ops::Range;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use gtk4::prelude::*;
 use gtk4::{gdk, glib, graphene};
@@ -125,6 +125,8 @@ pub(crate) struct Shared {
     pub unsettled: RefCell<Vec<(NodeId, Host)>>,
     /// Real input that arrived during one of them.
     held: RefCell<Vec<(NodeId, Signal)>>,
+    /// Whether a turn was asked for, by any thread, and has not begun.
+    is_turn_asked: Arc<AtomicBool>,
     /// Set while the backend writes a value into a control, which then fires
     /// its change signal.
     writing: Cell<Option<NodeId>>,
@@ -227,6 +229,7 @@ impl GtkBackend {
             awaited_focus: RefCell::default(),
             unsettled: RefCell::default(),
             held: RefCell::default(),
+            is_turn_asked: Arc::default(),
             writing: Cell::new(None),
             allocating: Cell::new(0),
             errors: RefCell::default(),
@@ -275,6 +278,7 @@ impl Drop for GtkBackend {
         hosts.iter().for_each(|host| host.set_content(None));
         let shared = Rc::clone(shared);
         let take_apart = move || {
+            shared.close_context_menu();
             shared.busy(|| {
                 let nodes = shared.nodes.take();
                 // GTK keeps a window alive until it is destroyed.
@@ -352,13 +356,16 @@ fn run_turn(id: u64) {
     // First, for the turn to measure it.
     shared.settle();
     shared.flush();
+    shared.is_turn_asked.store(false, Ordering::SeqCst);
     let result = shared.sink.run_turn();
     shared.drop_unused();
-    match result {
-        // A handler runs a loop of its own. The core asks again afterwards.
-        Err(TurnError::Reentrant) => {}
-        Err(error) => shared.report(error),
-        Ok(()) => {}
+    // A handler runs a loop of its own. The core asks again afterwards, and what the user
+    // has done waits for that.
+    if result != Err(TurnError::Reentrant) {
+        shared.open_asked_menu();
+        if let Err(error) = result {
+            shared.report(error);
+        }
     }
     if shared.sink.is_finished() {
         shared.quit();
@@ -753,6 +760,10 @@ impl Shared {
         });
     }
 
+    pub fn is_turn_asked(&self) -> bool {
+        self.is_turn_asked.load(Ordering::SeqCst)
+    }
+
     /// Pushes the input that was held, in its order.
     fn flush(&self) {
         if self.busy.get() == 0 {
@@ -852,7 +863,7 @@ impl Shared {
         self.sink.invalidate_measurements();
     }
 
-    fn kind(&self, node: NodeId) -> Option<WidgetKind> {
+    pub fn kind(&self, node: NodeId) -> Option<WidgetKind> {
         self.nodes.borrow().get(&node).map(|entry| entry.kind)
     }
 
@@ -1055,17 +1066,21 @@ impl Shared {
         }
     }
 
+    /// The widgets of the nodes that these ops take out of their parents.
+    pub fn removed(&self, ops: &[Op]) -> impl Iterator<Item = gtk4::Widget> {
+        ops.iter().filter_map(|op| match *op {
+            Op::Remove { child: node, .. } | Op::Destroy { node } => self.widget(node),
+            _ => None,
+        })
+    }
+
     /// Takes the focus from what is in a node that these ops take out of its
     /// parent, and returns the widgets that had it, each with its window and the
     /// RadioGroup that it is an option of. GTK would hand it on to another
     /// control, also if the node gets a parent again at once, as one that moves
     /// does.
     fn take_focus_from_removed(&self, ops: &[Op]) -> Vec<Taken> {
-        let removed = ops.iter().filter_map(|op| match *op {
-            Op::Remove { child: node, .. } | Op::Destroy { node } => self.widget(node),
-            _ => None,
-        });
-        removed
+        self.removed(ops)
             .filter_map(|widget| {
                 let window = widget.root().and_downcast::<gtk4::Window>()?;
                 let focus = gtk4::prelude::GtkWindowExt::focus(&window)?;
@@ -1175,6 +1190,12 @@ impl Shared {
                     list.show(rows);
                 }
             }
+            Op::SetContextMenu { node, menu } => {
+                self.set_context_menu(node, menu);
+                if let Some(menu) = menu {
+                    self.outdate_menus(menu);
+                }
+            }
             Op::SetClickable { node, is_clickable } => {
                 if let Some(column) = self.widget(node).and_downcast::<Column>() {
                     column.set_clickable(is_clickable);
@@ -1210,6 +1231,9 @@ impl Shared {
             Some(host) => (host.upcast(), None, None),
             None => controls::create(Rc::downgrade(self), node, kind),
         };
+        if matches!(kind, WidgetKind::Slider | WidgetKind::Table) {
+            self.listen_before(node, &widget);
+        }
         if let Some(window) = widget.downcast_ref::<gtk4::Window>() {
             let id = self.id;
             window.connect_realize(move |window| {
@@ -1776,6 +1800,9 @@ impl Shared {
         let Some(focus) = gtk4::prelude::GtkWindowExt::focus(window) else {
             return;
         };
+        if self.is_in_context_menu(&focus) {
+            return;
+        }
         let above = std::iter::successors(Some(focus.clone()), WidgetExt::parent);
         let found = {
             let nodes = self.nodes.borrow();
@@ -2034,7 +2061,8 @@ fn node_of(op: &Op) -> NodeId {
         | Op::SetMinSize { node, .. }
         | Op::SetRows { node, .. }
         | Op::SetListRows { node, .. }
-        | Op::SetClickable { node, .. } => node,
+        | Op::SetClickable { node, .. }
+        | Op::SetContextMenu { node, .. } => node,
         Op::Insert { child, .. } | Op::Remove { child, .. } => child,
     }
 }
@@ -2089,11 +2117,13 @@ impl Backend for GtkBackend {
 
     fn turn_requester(&self) -> Box<dyn Fn() + Send + Sync> {
         let id = self.0.id;
+        let is_asked = Arc::clone(&self.0.is_turn_asked);
         // A source of the default main context, which the UI thread runs. An idle
         // source comes after GDK's for input and for drawing (`GDK_PRIORITY_EVENTS`
         // and `GDK_PRIORITY_REDRAW`), so these get theirs between two turns, also
         // if there is always another turn to run.
         Box::new(move || {
+            is_asked.store(true, Ordering::SeqCst);
             glib::idle_add_once(move || run_turn(id));
         })
     }
@@ -2101,6 +2131,8 @@ impl Backend for GtkBackend {
     fn apply(&mut self, ops: &[Op]) -> Result<(), BackendError> {
         let shared = &self.0;
         shared.busy(|| {
+            // First, as it gives the focus back, which may then be in what goes too.
+            shared.close_menu_of_removed(ops);
             let had_focus = shared.take_focus_from_removed(ops);
             for op in ops {
                 // It may take the node from one window to another.
@@ -2192,6 +2224,9 @@ impl Backend for GtkBackend {
             self.0.awaited_focus.take();
         }
         self.0.act(node, action)?;
+        if matches!(action, Action::Focus) {
+            self.0.keep_given_focus();
+        }
         self.0.outdate(node);
         Ok(())
     }

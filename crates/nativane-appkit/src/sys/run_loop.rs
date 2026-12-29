@@ -1,5 +1,6 @@
 //! The run loop of the main thread.
 
+use std::cell::Cell;
 use std::ptr::NonNull;
 
 use block2::RcBlock;
@@ -92,6 +93,26 @@ pub(crate) fn pass_once() {
     // SAFETY: a constant of the system.
     let usual = unsafe { kCFRunLoopDefaultMode };
     CFRunLoop::run_in_mode(usual, 0.0, false);
+}
+
+/// Does something on the main thread, which this is, when its loop goes on, also in one of
+/// AppKit that follows the mouse. The observers are told meanwhile, as they are of an event.
+pub(crate) fn later(work: impl FnOnce() + 'static) {
+    let work = Cell::new(Some(work));
+    let block = RcBlock::new(move || {
+        if let Some(work) = work.take() {
+            super::classes::guard(work);
+        }
+    });
+    if let Some(main) = CFRunLoop::main() {
+        // SAFETY: the modes are a constant of the system, and the loop holds a copy of the
+        // block, which it calls on this thread.
+        unsafe {
+            let modes = kCFRunLoopCommonModes.map(|modes| modes.as_ref());
+            main.perform_block(modes, Some(&block));
+        }
+        main.wake_up();
+    }
 }
 
 /// Wakes the loop of the main thread, from any thread. If it is not asleep, it does

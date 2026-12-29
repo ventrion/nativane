@@ -355,6 +355,22 @@ pub enum Op {
         /// Whether it does.
         is_clickable: bool,
     },
+    /// Give a node this Menu as its context menu, or take away the one that it has. The
+    /// Menu has no parent and is the context menu of no other node, and the node has none:
+    /// `None` always comes before another Menu, and before the `Destroy` of the node or of
+    /// the Menu. An open menu closes then.
+    ///
+    /// The Menu opens when the user asks for it as the platform has it: with the right
+    /// button at the pointer, or with a key at the control that has the focus. Which one
+    /// it is that opens at a node says
+    /// [`InputSink::context_menu_at`](crate::InputSink::context_menu_at). A backend without
+    /// the capability `menus` ignores it.
+    SetContextMenu {
+        /// The node.
+        node: NodeId,
+        /// Its Menu.
+        menu: Option<NodeId>,
+    },
     /// Move and size the control. Only with [`LayoutMode::Core`], and always
     /// in a batch of its own, with `SetMinSize`, that follows the changes the
     /// layout is based on.

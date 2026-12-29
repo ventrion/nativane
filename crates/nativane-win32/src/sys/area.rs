@@ -109,6 +109,13 @@ fn same_line(old: &[u16], line: usize, new: &[u16]) -> usize {
     }
 }
 
+/// Whether a place of the screen is on a scroll bar of a control.
+pub(crate) fn is_on_bar(control: HWND, (x, y): (i32, i32)) -> bool {
+    let place = (y as u16 as isize) << 16 | x as u16 as isize;
+    let part = u32::try_from(send(control, wm::WM_NCHITTEST, 0, place));
+    matches!(part, Ok(wm::HTVSCROLL | wm::HTHSCROLL))
+}
+
 /// How far a control is scrolled.
 #[derive(Clone, Copy)]
 pub(crate) struct Scrolled {

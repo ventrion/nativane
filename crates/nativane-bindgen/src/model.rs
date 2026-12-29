@@ -5,6 +5,8 @@
 pub struct Spec {
     /// The version of the C ABI.
     pub abi: AbiVersion,
+    /// The backends that open no context menus yet, each one of [`BACKENDS`].
+    pub without_context_menus: Vec<String>,
     /// Features a backend may or may not have.
     pub capabilities: Vec<Capability>,
     /// The enums properties and payloads may use.
@@ -30,6 +32,11 @@ impl Spec {
     pub(crate) fn has_guests(&self, kind: &Kind) -> bool {
         let mut kinds = self.kinds.iter();
         kinds.any(|other| other.only_in.contains(&kind.name))
+    }
+
+    /// Whether a Menu can open at nodes of this kind.
+    pub(crate) fn has_context_menu(&self, kind: &Kind) -> bool {
+        kind.is_item() && self.kinds.iter().any(|kind| kind.name == MENU)
     }
 
     /// All properties of `kind`: those of its groups, then its own.
@@ -265,6 +272,9 @@ const CLOSED: &str = "closed";
 
 /// The group of the kinds that every container takes.
 const ITEM: &str = "item";
+
+/// The kind that a context menu is.
+const MENU: &str = "Menu";
 
 /// An event as one widget kind emits it.
 #[derive(Clone, Debug, PartialEq)]

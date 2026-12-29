@@ -135,8 +135,8 @@ thread_local! {
     static IS_DROPPING: Cell<bool> = const { Cell::new(false) };
 }
 
-/// What both text controls tell the backend: that they have drawn themselves, and what an
-/// input method does. `None` if the message is about something else, or if the control is
+/// What both text controls tell the backend: that they have drawn themselves, that the user
+/// asks for a menu, and what an input method does. `None` if the message is about something else, or if the control is
 /// still to get it.
 pub(super) fn text_message(
     control: HWND,
@@ -157,6 +157,16 @@ pub(super) fn text_message(
             let answer = default();
             tell(control, Message::DrawnInput(HDC(wparam.0 as *mut _)));
             return Some(answer);
+        }
+        // Else it opens its own, which has Cut, Copy and Paste, or that of its scroll bar.
+        wm::WM_CONTEXTMENU
+            if tell(
+                control,
+                Message::MenuAsked(super::menu::place_asked(lparam)),
+            )
+            .is_some() =>
+        {
+            return Some(LRESULT(0));
         }
         wm::WM_IME_CHAR if IS_DROPPING.get() => return Some(LRESULT(0)),
         wm::WM_IME_STARTCOMPOSITION => {

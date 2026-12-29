@@ -181,6 +181,25 @@ impl Node {
     }
 
     #[track_caller]
+    pub(crate) fn context_menu(&self, menu: &Node) {
+        let of_this = menu.ui == self.ui;
+        // One that could not be made was reported.
+        let Some(menu) = menu.id else {
+            return;
+        };
+        self.change("context_menu", |app, id, _| match of_this {
+            true => app.set_context_menu(id, Some(menu)),
+            false => Err(UsageError::OtherApplication),
+        });
+    }
+
+    #[track_caller]
+    pub(crate) fn remove_context_menu(&self) {
+        let remove = |app: &Application, id, _| app.set_context_menu(id, None);
+        self.change("remove_context_menu", remove);
+    }
+
+    #[track_caller]
     pub(crate) fn detach(&self) {
         self.change("detach", |app, id, _| app.detach(id));
     }

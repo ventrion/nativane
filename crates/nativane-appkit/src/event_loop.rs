@@ -36,6 +36,10 @@ impl Requests {
         sys::wake();
     }
 
+    pub fn is_asked(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+
     fn take(&self) -> bool {
         self.0.swap(false, Ordering::SeqCst)
     }
@@ -62,15 +66,20 @@ impl Shared {
             self.look_at_contents();
             self.flush();
             if self.requests.take() {
-                match self.sink.run_turn() {
-                    // A handler runs a loop of its own. The core asks again
-                    // afterwards.
-                    Ok(()) | Err(TurnError::Reentrant) => {}
-                    Err(error) => self.report(error),
+                let result = self.sink.run_turn();
+                // A handler runs a loop of its own. The core asks again afterwards.
+                let is_refused = matches!(result, Err(TurnError::Reentrant));
+                if let Err(error) = result
+                    && !is_refused
+                {
+                    self.report(error);
                 }
                 // What was destroyed before its first turn the core has not mentioned.
                 self.release_destroyed();
                 self.keep_minimum_sizes();
+                if !is_refused {
+                    self.open_asked_menu();
+                }
             }
             self.tell_drawn();
         });

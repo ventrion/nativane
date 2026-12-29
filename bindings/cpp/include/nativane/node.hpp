@@ -135,6 +135,12 @@ inline void open(nva_node dialog, const owner& owner, const call& from)
         check(nva_node_open(dialog, owner.handle()), from);
 }
 
+inline void context_menu(nva_node node, const child& menu, const call& from)
+{
+    if (node != 0 && menu.handle() != 0)
+        check(nva_node_set_context_menu(node, menu.handle()), from);
+}
+
 inline void append(nva_node parent, const child& child, const call& from)
 {
     if (parent != 0 && child.handle() != 0)

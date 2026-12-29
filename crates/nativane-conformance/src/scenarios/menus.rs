@@ -231,3 +231,106 @@ fn check_changing(ui: &mut Driver) {
         keeps_its_size(ui);
     }
 }
+
+/// Context menus: at nodes of several kinds, replaced, taken away and gone with the node.
+pub const CONTEXT_MENUS: Scenario = Scenario {
+    name: "context_menus",
+    needs: &[Capability::Menus],
+    build: build_context,
+    check: check_context,
+};
+
+/// What a platform without menus has to take as well.
+pub const CONTEXT_MENUS_ANYWHERE: Scenario = Scenario {
+    name: "context_menus_anywhere",
+    needs: &[],
+    build: build_context,
+    check: check_context_anywhere,
+};
+
+fn build_context(ui: Ui) {
+    let log = Log::new(ui);
+    let menu = move |id: &'static str, item: &'static str| {
+        let entry = ui.menu_item().id(item).text(item).shortcut("Ctrl+D");
+        let more = ui.menu().text("More");
+        ui.menu()
+            .id(id)
+            .child(entry.on_click(move || log.event(item, "click")))
+            .child(ui.separator())
+            .child(more.child(ui.menu_item().role(MenuRole::Copy)))
+    };
+    let is_enabled = ui.state(true);
+    let button = |id: &'static str, run: Box<dyn Fn()>| {
+        let button = ui.button().id(id).text(id);
+        button.on_click(move || {
+            log.event(id, "click");
+            run();
+        })
+    };
+    let place = ui.label().id("place").text("place");
+    place.context_menu(menu("at_place", "first"));
+    let input = ui.text_input().id("input").accessible_label("Name");
+    let row = ui.row().id("row").enabled(is_enabled).child(input);
+    let around = ui.column().id("around").child(place).child(row);
+    // Set before and after the node is in its container.
+    row.context_menu(menu("at_row", "of_row"));
+    input.context_menu(menu("at_input", "of_input"));
+    let other = move || {
+        place.context_menu(menu("at_place", "second"));
+    };
+    let none = move || {
+        place.remove_context_menu();
+    };
+    let buttons = ui.row().children([
+        button("other", Box::new(other)),
+        button("none", Box::new(none)),
+        button("disable", Box::new(move || is_enabled.set(false))),
+        button("destroy", Box::new(move || around.destroy())),
+    ]);
+    let content = ui.column().id("content").child(around);
+    ui.window()
+        .id("main")
+        .width(400)
+        .height(300)
+        .child(ui.menu().text("Bar").child(ui.menu_item().text("Bar")))
+        .child(content.child(buttons).child(log.label()));
+    // It belongs to a node that is there already.
+    content.context_menu(menu("at_content", "of_content"));
+}
+
+fn check_context(ui: &mut Driver) {
+    // It is no child, takes no place, and needs no text.
+    ui.expect_children("around", &["place", "row"]);
+    for item in ["first", "of_row", "of_input", "of_content"] {
+        ui.click(item, &[&format!("{item}.click")]);
+    }
+    ui.click("other", &["other.click"]);
+    ui.expect_gone("first");
+    ui.click("second", &["second.click"]);
+    ui.click("disable", &["disable.click"]);
+    for item in ["of_row", "of_input"] {
+        ui.expect_refused(item, ActionKind::Click, Refusal::Disabled);
+    }
+    ui.click("none", &["none.click"]);
+    ui.expect_gone("second");
+    ui.expect_gone("at_place");
+    ui.expect_issues(&[]);
+    ui.click("destroy", &["destroy.click"]);
+    ui.expect_gone("of_input");
+    ui.expect_gone("at_row");
+    ui.click("of_content", &["of_content.click"]);
+}
+
+fn check_context_anywhere(ui: &mut Driver) {
+    if !ui.has(Capability::Menus) {
+        ui.expect_refused("first", ActionKind::Click, Refusal::Unsupported);
+    }
+    ui.expect("first", PropertyId::Text, "first");
+    ui.expect("first", PropertyId::Shortcut, "Ctrl+D");
+    ui.click("other", &["other.click"]);
+    ui.expect_gone("first");
+    ui.expect("second", PropertyId::Text, "second");
+    ui.expect_issues(&[]);
+    ui.click("destroy", &["destroy.click"]);
+    ui.expect_gone("second");
+}

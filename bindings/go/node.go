@@ -171,6 +171,17 @@ func (n node) open(of, method string, owner Owner) {
 	}
 }
 
+func (n node) contextMenu(of, method string, menu node) {
+	if !n.isUsable(of, method) {
+		return
+	}
+	if menu.app == nil {
+		n.app.complain(&call{of, method, here()}, "the Menu is a zero value")
+	} else if menu.id != 0 {
+		n.app.check(C.nativane_go_set_context_menu(n.id, menu.id), of, method)
+	}
+}
+
 // nodeOfOwner is what [nodeOf] is for a child.
 func nodeOfOwner(owner Owner) (of node) {
 	defer func() { _ = recover() }()

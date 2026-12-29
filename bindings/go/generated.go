@@ -943,6 +943,23 @@ func (n Column) ScrollIntoView() Column {
 	return n
 }
 
+// ContextMenu opens this Menu when the user asks for one here, as with the right button.
+// Where several nodes at one place have one, it is that of the innermost. A Menu that
+// is in a Window or belongs to another node is an error.
+//
+// It goes with this node, and the one that this had so far is destroyed. A shortcut in
+// it is shown and does nothing: give it to an item of the bar.
+func (n Column) ContextMenu(menu Menu) Column {
+	n.contextMenu("Column", "ContextMenu", menu.node)
+	return n
+}
+
+// RemoveContextMenu destroys the Menu that ContextMenu has set.
+func (n Column) RemoveContextMenu() Column {
+	n.change(C.nativane_go_node_fn(C.nva_node_remove_context_menu), "Column", "RemoveContextMenu")
+	return n
+}
+
 // Detach takes it out of its parent. It keeps its state and can be a child again.
 //
 // Until then it is alive, with its handlers and what they hold: use [Column.Destroy]
@@ -1295,6 +1312,23 @@ func (n Row) Clear() Row {
 // counts. Without effect if it is not shown by then.
 func (n Row) ScrollIntoView() Row {
 	n.change(C.nativane_go_node_fn(C.nva_node_scroll_into_view), "Row", "ScrollIntoView")
+	return n
+}
+
+// ContextMenu opens this Menu when the user asks for one here, as with the right button.
+// Where several nodes at one place have one, it is that of the innermost. A Menu that
+// is in a Window or belongs to another node is an error.
+//
+// It goes with this node, and the one that this had so far is destroyed. A shortcut in
+// it is shown and does nothing: give it to an item of the bar.
+func (n Row) ContextMenu(menu Menu) Row {
+	n.contextMenu("Row", "ContextMenu", menu.node)
+	return n
+}
+
+// RemoveContextMenu destroys the Menu that ContextMenu has set.
+func (n Row) RemoveContextMenu() Row {
+	n.change(C.nativane_go_node_fn(C.nva_node_remove_context_menu), "Row", "RemoveContextMenu")
 	return n
 }
 
@@ -1653,6 +1687,23 @@ func (n Grid) ScrollIntoView() Grid {
 	return n
 }
 
+// ContextMenu opens this Menu when the user asks for one here, as with the right button.
+// Where several nodes at one place have one, it is that of the innermost. A Menu that
+// is in a Window or belongs to another node is an error.
+//
+// It goes with this node, and the one that this had so far is destroyed. A shortcut in
+// it is shown and does nothing: give it to an item of the bar.
+func (n Grid) ContextMenu(menu Menu) Grid {
+	n.contextMenu("Grid", "ContextMenu", menu.node)
+	return n
+}
+
+// RemoveContextMenu destroys the Menu that ContextMenu has set.
+func (n Grid) RemoveContextMenu() Grid {
+	n.change(C.nativane_go_node_fn(C.nva_node_remove_context_menu), "Grid", "RemoveContextMenu")
+	return n
+}
+
 // Detach takes it out of its parent. It keeps its state and can be a child again.
 //
 // Until then it is alive, with its handlers and what they hold: use [Grid.Destroy]
@@ -1933,6 +1984,23 @@ func (n ScrollView) Child(child Child) ScrollView {
 // counts. Without effect if it is not shown by then.
 func (n ScrollView) ScrollIntoView() ScrollView {
 	n.change(C.nativane_go_node_fn(C.nva_node_scroll_into_view), "ScrollView", "ScrollIntoView")
+	return n
+}
+
+// ContextMenu opens this Menu when the user asks for one here, as with the right button.
+// Where several nodes at one place have one, it is that of the innermost. A Menu that
+// is in a Window or belongs to another node is an error.
+//
+// It goes with this node, and the one that this had so far is destroyed. A shortcut in
+// it is shown and does nothing: give it to an item of the bar.
+func (n ScrollView) ContextMenu(menu Menu) ScrollView {
+	n.contextMenu("ScrollView", "ContextMenu", menu.node)
+	return n
+}
+
+// RemoveContextMenu destroys the Menu that ContextMenu has set.
+func (n ScrollView) RemoveContextMenu() ScrollView {
+	n.change(C.nativane_go_node_fn(C.nva_node_remove_context_menu), "ScrollView", "RemoveContextMenu")
 	return n
 }
 
@@ -2224,6 +2292,23 @@ func (n Label) BindWrap(value Signal[bool]) Label {
 // counts. Without effect if it is not shown by then.
 func (n Label) ScrollIntoView() Label {
 	n.change(C.nativane_go_node_fn(C.nva_node_scroll_into_view), "Label", "ScrollIntoView")
+	return n
+}
+
+// ContextMenu opens this Menu when the user asks for one here, as with the right button.
+// Where several nodes at one place have one, it is that of the innermost. A Menu that
+// is in a Window or belongs to another node is an error.
+//
+// It goes with this node, and the one that this had so far is destroyed. A shortcut in
+// it is shown and does nothing: give it to an item of the bar.
+func (n Label) ContextMenu(menu Menu) Label {
+	n.contextMenu("Label", "ContextMenu", menu.node)
+	return n
+}
+
+// RemoveContextMenu destroys the Menu that ContextMenu has set.
+func (n Label) RemoveContextMenu() Label {
+	n.change(C.nativane_go_node_fn(C.nva_node_remove_context_menu), "Label", "RemoveContextMenu")
 	return n
 }
 
@@ -2530,6 +2615,23 @@ func (n Button) Focus() Button {
 // counts. Without effect if it is not shown by then.
 func (n Button) ScrollIntoView() Button {
 	n.change(C.nativane_go_node_fn(C.nva_node_scroll_into_view), "Button", "ScrollIntoView")
+	return n
+}
+
+// ContextMenu opens this Menu when the user asks for one here, as with the right button.
+// Where several nodes at one place have one, it is that of the innermost. A Menu that
+// is in a Window or belongs to another node is an error.
+//
+// It goes with this node, and the one that this had so far is destroyed. A shortcut in
+// it is shown and does nothing: give it to an item of the bar.
+func (n Button) ContextMenu(menu Menu) Button {
+	n.contextMenu("Button", "ContextMenu", menu.node)
+	return n
+}
+
+// RemoveContextMenu destroys the Menu that ContextMenu has set.
+func (n Button) RemoveContextMenu() Button {
+	n.change(C.nativane_go_node_fn(C.nva_node_remove_context_menu), "Button", "RemoveContextMenu")
 	return n
 }
 
@@ -2847,6 +2949,23 @@ func (n TextInput) ScrollIntoView() TextInput {
 	return n
 }
 
+// ContextMenu opens this Menu when the user asks for one here, as with the right button.
+// Where several nodes at one place have one, it is that of the innermost. A Menu that
+// is in a Window or belongs to another node is an error.
+//
+// It goes with this node, and the one that this had so far is destroyed. A shortcut in
+// it is shown and does nothing: give it to an item of the bar.
+func (n TextInput) ContextMenu(menu Menu) TextInput {
+	n.contextMenu("TextInput", "ContextMenu", menu.node)
+	return n
+}
+
+// RemoveContextMenu destroys the Menu that ContextMenu has set.
+func (n TextInput) RemoveContextMenu() TextInput {
+	n.change(C.nativane_go_node_fn(C.nva_node_remove_context_menu), "TextInput", "RemoveContextMenu")
+	return n
+}
+
 // Detach takes it out of its parent. It keeps its state and can be a child again.
 //
 // Until then it is alive, with its handlers and what they hold: use [TextInput.Destroy]
@@ -3150,6 +3269,23 @@ func (n TextArea) Focus() TextArea {
 // counts. Without effect if it is not shown by then.
 func (n TextArea) ScrollIntoView() TextArea {
 	n.change(C.nativane_go_node_fn(C.nva_node_scroll_into_view), "TextArea", "ScrollIntoView")
+	return n
+}
+
+// ContextMenu opens this Menu when the user asks for one here, as with the right button.
+// Where several nodes at one place have one, it is that of the innermost. A Menu that
+// is in a Window or belongs to another node is an error.
+//
+// It goes with this node, and the one that this had so far is destroyed. A shortcut in
+// it is shown and does nothing: give it to an item of the bar.
+func (n TextArea) ContextMenu(menu Menu) TextArea {
+	n.contextMenu("TextArea", "ContextMenu", menu.node)
+	return n
+}
+
+// RemoveContextMenu destroys the Menu that ContextMenu has set.
+func (n TextArea) RemoveContextMenu() TextArea {
+	n.change(C.nativane_go_node_fn(C.nva_node_remove_context_menu), "TextArea", "RemoveContextMenu")
 	return n
 }
 
@@ -3459,6 +3595,23 @@ func (n Checkbox) ScrollIntoView() Checkbox {
 	return n
 }
 
+// ContextMenu opens this Menu when the user asks for one here, as with the right button.
+// Where several nodes at one place have one, it is that of the innermost. A Menu that
+// is in a Window or belongs to another node is an error.
+//
+// It goes with this node, and the one that this had so far is destroyed. A shortcut in
+// it is shown and does nothing: give it to an item of the bar.
+func (n Checkbox) ContextMenu(menu Menu) Checkbox {
+	n.contextMenu("Checkbox", "ContextMenu", menu.node)
+	return n
+}
+
+// RemoveContextMenu destroys the Menu that ContextMenu has set.
+func (n Checkbox) RemoveContextMenu() Checkbox {
+	n.change(C.nativane_go_node_fn(C.nva_node_remove_context_menu), "Checkbox", "RemoveContextMenu")
+	return n
+}
+
 // Detach takes it out of its parent. It keeps its state and can be a child again.
 //
 // Until then it is alive, with its handlers and what they hold: use [Checkbox.Destroy]
@@ -3762,6 +3915,23 @@ func (n Toggle) Focus() Toggle {
 // counts. Without effect if it is not shown by then.
 func (n Toggle) ScrollIntoView() Toggle {
 	n.change(C.nativane_go_node_fn(C.nva_node_scroll_into_view), "Toggle", "ScrollIntoView")
+	return n
+}
+
+// ContextMenu opens this Menu when the user asks for one here, as with the right button.
+// Where several nodes at one place have one, it is that of the innermost. A Menu that
+// is in a Window or belongs to another node is an error.
+//
+// It goes with this node, and the one that this had so far is destroyed. A shortcut in
+// it is shown and does nothing: give it to an item of the bar.
+func (n Toggle) ContextMenu(menu Menu) Toggle {
+	n.contextMenu("Toggle", "ContextMenu", menu.node)
+	return n
+}
+
+// RemoveContextMenu destroys the Menu that ContextMenu has set.
+func (n Toggle) RemoveContextMenu() Toggle {
+	n.change(C.nativane_go_node_fn(C.nva_node_remove_context_menu), "Toggle", "RemoveContextMenu")
 	return n
 }
 
@@ -4101,6 +4271,23 @@ func (n Slider) ScrollIntoView() Slider {
 	return n
 }
 
+// ContextMenu opens this Menu when the user asks for one here, as with the right button.
+// Where several nodes at one place have one, it is that of the innermost. A Menu that
+// is in a Window or belongs to another node is an error.
+//
+// It goes with this node, and the one that this had so far is destroyed. A shortcut in
+// it is shown and does nothing: give it to an item of the bar.
+func (n Slider) ContextMenu(menu Menu) Slider {
+	n.contextMenu("Slider", "ContextMenu", menu.node)
+	return n
+}
+
+// RemoveContextMenu destroys the Menu that ContextMenu has set.
+func (n Slider) RemoveContextMenu() Slider {
+	n.change(C.nativane_go_node_fn(C.nva_node_remove_context_menu), "Slider", "RemoveContextMenu")
+	return n
+}
+
 // Detach takes it out of its parent. It keeps its state and can be a child again.
 //
 // Until then it is alive, with its handlers and what they hold: use [Slider.Destroy]
@@ -4404,6 +4591,23 @@ func (n ProgressBar) BindIndeterminate(value Signal[bool]) ProgressBar {
 // counts. Without effect if it is not shown by then.
 func (n ProgressBar) ScrollIntoView() ProgressBar {
 	n.change(C.nativane_go_node_fn(C.nva_node_scroll_into_view), "ProgressBar", "ScrollIntoView")
+	return n
+}
+
+// ContextMenu opens this Menu when the user asks for one here, as with the right button.
+// Where several nodes at one place have one, it is that of the innermost. A Menu that
+// is in a Window or belongs to another node is an error.
+//
+// It goes with this node, and the one that this had so far is destroyed. A shortcut in
+// it is shown and does nothing: give it to an item of the bar.
+func (n ProgressBar) ContextMenu(menu Menu) ProgressBar {
+	n.contextMenu("ProgressBar", "ContextMenu", menu.node)
+	return n
+}
+
+// RemoveContextMenu destroys the Menu that ContextMenu has set.
+func (n ProgressBar) RemoveContextMenu() ProgressBar {
+	n.change(C.nativane_go_node_fn(C.nva_node_remove_context_menu), "ProgressBar", "RemoveContextMenu")
 	return n
 }
 
@@ -4713,6 +4917,23 @@ func (n Select) ScrollIntoView() Select {
 	return n
 }
 
+// ContextMenu opens this Menu when the user asks for one here, as with the right button.
+// Where several nodes at one place have one, it is that of the innermost. A Menu that
+// is in a Window or belongs to another node is an error.
+//
+// It goes with this node, and the one that this had so far is destroyed. A shortcut in
+// it is shown and does nothing: give it to an item of the bar.
+func (n Select) ContextMenu(menu Menu) Select {
+	n.contextMenu("Select", "ContextMenu", menu.node)
+	return n
+}
+
+// RemoveContextMenu destroys the Menu that ContextMenu has set.
+func (n Select) RemoveContextMenu() Select {
+	n.change(C.nativane_go_node_fn(C.nva_node_remove_context_menu), "Select", "RemoveContextMenu")
+	return n
+}
+
 // Detach takes it out of its parent. It keeps its state and can be a child again.
 //
 // Until then it is alive, with its handlers and what they hold: use [Select.Destroy]
@@ -5016,6 +5237,23 @@ func (n RadioGroup) Focus() RadioGroup {
 // counts. Without effect if it is not shown by then.
 func (n RadioGroup) ScrollIntoView() RadioGroup {
 	n.change(C.nativane_go_node_fn(C.nva_node_scroll_into_view), "RadioGroup", "ScrollIntoView")
+	return n
+}
+
+// ContextMenu opens this Menu when the user asks for one here, as with the right button.
+// Where several nodes at one place have one, it is that of the innermost. A Menu that
+// is in a Window or belongs to another node is an error.
+//
+// It goes with this node, and the one that this had so far is destroyed. A shortcut in
+// it is shown and does nothing: give it to an item of the bar.
+func (n RadioGroup) ContextMenu(menu Menu) RadioGroup {
+	n.contextMenu("RadioGroup", "ContextMenu", menu.node)
+	return n
+}
+
+// RemoveContextMenu destroys the Menu that ContextMenu has set.
+func (n RadioGroup) RemoveContextMenu() RadioGroup {
+	n.change(C.nativane_go_node_fn(C.nva_node_remove_context_menu), "RadioGroup", "RemoveContextMenu")
 	return n
 }
 
@@ -5357,6 +5595,23 @@ func (n Table) Focus() Table {
 // counts. Without effect if it is not shown by then.
 func (n Table) ScrollIntoView() Table {
 	n.change(C.nativane_go_node_fn(C.nva_node_scroll_into_view), "Table", "ScrollIntoView")
+	return n
+}
+
+// ContextMenu opens this Menu when the user asks for one here, as with the right button.
+// Where several nodes at one place have one, it is that of the innermost. A Menu that
+// is in a Window or belongs to another node is an error.
+//
+// It goes with this node, and the one that this had so far is destroyed. A shortcut in
+// it is shown and does nothing: give it to an item of the bar.
+func (n Table) ContextMenu(menu Menu) Table {
+	n.contextMenu("Table", "ContextMenu", menu.node)
+	return n
+}
+
+// RemoveContextMenu destroys the Menu that ContextMenu has set.
+func (n Table) RemoveContextMenu() Table {
+	n.change(C.nativane_go_node_fn(C.nva_node_remove_context_menu), "Table", "RemoveContextMenu")
 	return n
 }
 
@@ -5798,6 +6053,23 @@ func (n Separator) BindColumnSpan(value Signal[float64]) Separator {
 // counts. Without effect if it is not shown by then.
 func (n Separator) ScrollIntoView() Separator {
 	n.change(C.nativane_go_node_fn(C.nva_node_scroll_into_view), "Separator", "ScrollIntoView")
+	return n
+}
+
+// ContextMenu opens this Menu when the user asks for one here, as with the right button.
+// Where several nodes at one place have one, it is that of the innermost. A Menu that
+// is in a Window or belongs to another node is an error.
+//
+// It goes with this node, and the one that this had so far is destroyed. A shortcut in
+// it is shown and does nothing: give it to an item of the bar.
+func (n Separator) ContextMenu(menu Menu) Separator {
+	n.contextMenu("Separator", "ContextMenu", menu.node)
+	return n
+}
+
+// RemoveContextMenu destroys the Menu that ContextMenu has set.
+func (n Separator) RemoveContextMenu() Separator {
+	n.change(C.nativane_go_node_fn(C.nva_node_remove_context_menu), "Separator", "RemoveContextMenu")
 	return n
 }
 
@@ -6400,6 +6672,23 @@ func (n List) ScrollIntoView() List {
 	return n
 }
 
+// ContextMenu opens this Menu when the user asks for one here, as with the right button.
+// Where several nodes at one place have one, it is that of the innermost. A Menu that
+// is in a Window or belongs to another node is an error.
+//
+// It goes with this node, and the one that this had so far is destroyed. A shortcut in
+// it is shown and does nothing: give it to an item of the bar.
+func (n List) ContextMenu(menu Menu) List {
+	n.contextMenu("List", "ContextMenu", menu.node)
+	return n
+}
+
+// RemoveContextMenu destroys the Menu that ContextMenu has set.
+func (n List) RemoveContextMenu() List {
+	n.change(C.nativane_go_node_fn(C.nva_node_remove_context_menu), "List", "RemoveContextMenu")
+	return n
+}
+
 // ScrollTo scrolls to the record with this key, no further than needed to show its row,
 // when all changes made so far are shown. So it can be called right after the record was
 // put in. The last call before that counts. Without effect if there is no such record
@@ -6674,6 +6963,23 @@ func (n NativeHost) Focus() NativeHost {
 // counts. Without effect if it is not shown by then.
 func (n NativeHost) ScrollIntoView() NativeHost {
 	n.change(C.nativane_go_node_fn(C.nva_node_scroll_into_view), "NativeHost", "ScrollIntoView")
+	return n
+}
+
+// ContextMenu opens this Menu when the user asks for one here, as with the right button.
+// Where several nodes at one place have one, it is that of the innermost. A Menu that
+// is in a Window or belongs to another node is an error.
+//
+// It goes with this node, and the one that this had so far is destroyed. A shortcut in
+// it is shown and does nothing: give it to an item of the bar.
+func (n NativeHost) ContextMenu(menu Menu) NativeHost {
+	n.contextMenu("NativeHost", "ContextMenu", menu.node)
+	return n
+}
+
+// RemoveContextMenu destroys the Menu that ContextMenu has set.
+func (n NativeHost) RemoveContextMenu() NativeHost {
+	n.change(C.nativane_go_node_fn(C.nva_node_remove_context_menu), "NativeHost", "RemoveContextMenu")
 	return n
 }
 
