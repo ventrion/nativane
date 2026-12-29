@@ -32,13 +32,33 @@ crate::tests![
     what_the_user_chooses_arrives,
 ];
 
-/// What has more than one panel runs in a process of its own: in a run of all tests on a Mac
-/// with a locked screen, `openPanel` returned nil from the fifteenth panel of the process on.
-pub const CHILDREN: &[crate::support::Test] = &[
-    ("choose_in_panels", choose_in_panels),
-    ("behind_another_window", behind_another_window),
-    ("by_what_they_lead_to", by_what_they_lead_to),
-    ("after_its_owner_was_hidden", after_its_owner_was_hidden),
+/// In a run of all tests on a Mac with a locked screen, `openPanel` returned nil from about
+/// the fifteenth panel of the process on. So each test that has a panel runs in a process of
+/// its own.
+macro_rules! in_processes_of_their_own {
+    ($($test:ident => $body:ident,)*) => {
+        $(
+            fn $test() {
+                in_its_own_process(stringify!($body), true);
+            }
+        )*
+
+        pub const CHILDREN: &[crate::support::Test] = &[
+            ("choose_in_panels", choose_in_panels),
+            $((stringify!($body), $body),)*
+        ];
+    };
+}
+
+in_processes_of_their_own![
+    a_panel_is_a_sheet_with_the_properties => sheet_with_the_properties,
+    the_user_cancels => cancel_panels,
+    a_panel_offers_and_names_files_by_their_extensions => by_their_extensions,
+    a_panel_goes_without_an_answer => go_without_an_answer,
+    a_panel_keeps_its_place_among_the_sheets => place_among_the_sheets,
+    a_panel_behind_another_window_takes_no_input => behind_another_window,
+    a_panel_offers_aliases_and_links_by_what_they_lead_to => by_what_they_lead_to,
+    a_panel_comes_back_with_its_properties_after_its_owner_was_hidden => after_its_owner_was_hidden,
 ];
 
 struct Scene {
@@ -117,7 +137,7 @@ fn texts(all: &[&str]) -> Value {
     Value::Strings(all.into())
 }
 
-fn a_panel_is_a_sheet_with_the_properties() {
+fn sheet_with_the_properties() {
     let scene = Scene::new();
     for is_folder in [false, true] {
         for is_multiple in [false, true] {
@@ -146,7 +166,7 @@ fn a_panel_is_a_sheet_with_the_properties() {
     assert_eq!(scene.ui.take_events(), []);
 }
 
-fn the_user_cancels() {
+fn cancel_panels() {
     let scene = Scene::new();
     for kind in [WidgetKind::OpenDialog, WidgetKind::SaveDialog] {
         let node = scene.open(kind, &[]);
@@ -159,7 +179,7 @@ fn the_user_cancels() {
     }
 }
 
-fn a_panel_offers_and_names_files_by_their_extensions() {
+fn by_their_extensions() {
     let scene = Scene::new();
     let folder = Folder::new("offer");
     let set = [(PropertyId::Extensions, texts(&["txt", "md"]))];
@@ -210,7 +230,7 @@ fn a_panel_offers_and_names_files_by_their_extensions() {
     assert_eq!(name("photo.txt", true), "photo.txt");
 }
 
-fn a_panel_goes_without_an_answer() {
+fn go_without_an_answer() {
     let scene = Scene::new();
     let node = scene.open(WidgetKind::OpenDialog, &[]);
     scene.ui.set(node, PropertyId::Visible, false);
@@ -247,7 +267,7 @@ fn a_panel_goes_without_an_answer() {
     }
 }
 
-fn a_panel_keeps_its_place_among_the_sheets() {
+fn place_among_the_sheets() {
     let scene = Scene::new();
     let ui = &scene.ui;
     let below = ui.node(WidgetKind::Dialog, &[]);
@@ -276,10 +296,6 @@ fn a_panel_keeps_its_place_among_the_sheets() {
 
 /// AppKit keeps the user from what has a sheet, and each that comes later is the sheet of
 /// the one before.
-fn a_panel_behind_another_window_takes_no_input() {
-    in_its_own_process("behind_another_window", true);
-}
-
 fn behind_another_window() {
     let in_front = [
         WidgetKind::Message,
@@ -309,10 +325,6 @@ fn behind_another_window() {
         assert!(panel.isVisible());
         assert_eq!(scene.ui.take_events(), []);
     }
-}
-
-fn a_panel_offers_aliases_and_links_by_what_they_lead_to() {
-    in_its_own_process("by_what_they_lead_to", true);
 }
 
 fn by_what_they_lead_to() {
@@ -363,10 +375,6 @@ fn by_what_they_lead_to() {
 
 /// Hidden means closed, also where it is the owner that is hidden: what has changed
 /// meanwhile counts for the new panel.
-fn a_panel_comes_back_with_its_properties_after_its_owner_was_hidden() {
-    in_its_own_process("after_its_owner_was_hidden", true);
-}
-
 fn after_its_owner_was_hidden() {
     let folder = Folder::new("hidden");
     // What is hidden: the owner, or the Window that the owner is over.
