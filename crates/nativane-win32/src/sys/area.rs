@@ -20,7 +20,8 @@ use windows::core::PCWSTR;
 
 use super::class::{Message, tell};
 use super::edit::{
-    clipboard_text, content, delete_word, replace_selection, selection, send, text_message,
+    clipboard_text, content, delete_word, drop_composition, replace_selection, selection, send,
+    text_message,
 };
 use super::text::font_height;
 use super::view::{bar_of, wheel};
@@ -89,7 +90,7 @@ fn same_character(old: &[u16], place: usize, new: &[u16]) -> usize {
 
 /// Where the beginning of a line is in a text that replaces another one. A line that is
 /// in both stays the same one. For one within what has changed it is that with the same
-/// number, or the last.
+/// number, or the last, and as far in it if the control has broken the line, or at its end.
 fn same_line(old: &[u16], line: usize, new: &[u16]) -> usize {
     let same = |(a, b): &(&u16, &u16)| a == b;
     let start = old.iter().zip(new).take_while(same).count();
@@ -102,10 +103,15 @@ fn same_line(old: &[u16], line: usize, new: &[u16]) -> usize {
         line + new.len() - old.len()
     } else {
         let is_break = |unit: &u16| *unit == LINE_FEED;
-        let number = old[..line].iter().filter(|unit| is_break(unit)).count();
+        let before = &old[..line];
+        let number = before.iter().filter(|unit| is_break(unit)).count();
+        let within = before.iter().rev().take_while(|unit| !is_break(unit));
+        let within = within.count();
         let breaks = new.iter().enumerate().filter(|(_, unit)| is_break(unit));
         let last = breaks.take(number).last();
-        last.map_or(0, |(place, _)| place + 1)
+        let start = last.map_or(0, |(place, _)| place + 1);
+        let length = new[start..].iter().take_while(|unit| **unit != RETURN);
+        start + within.min(length.count())
     }
 }
 
@@ -208,8 +214,9 @@ fn painted_once(control: HWND, work: impl FnOnce()) {
 }
 
 /// Writes another text into a control, which stays scrolled where it was. Returns where
-/// the caret belongs now. `None` if it has the text already.
-pub(crate) fn write(control: HWND, text: &str) -> Option<usize> {
+/// the caret belongs now. `None` if it has the text already. A letter that is composed in
+/// the old text is in the new one or not, as the application wants.
+pub(crate) fn write(control: HWND, text: &str, is_composed: bool) -> Option<usize> {
     let (old, new) = (content(control), as_held(text));
     if old == new {
         return None;
@@ -217,6 +224,10 @@ pub(crate) fn write(control: HWND, text: &str) -> Option<usize> {
     let caret = same_character(&old, super::caret(control), &new);
     let mut place = scrolled(control);
     place.line = same_line(&old, place.line, &new);
+    if is_composed {
+        // Windows takes the letter out of the old text, so not before it is read.
+        drop_composition(control);
+    }
     painted_once(control, || {
         set_text(control, text);
         scroll_back(control, place);
@@ -433,8 +444,9 @@ pub(super) unsafe extern "system" fn area_procedure(
 
 fn received(control: HWND, message: u32, wparam: WPARAM, lparam: LPARAM, id: usize) -> LRESULT {
     const ENTER: usize = VK_RETURN.0 as usize;
-    /// What Ctrl makes with A, with Enter and with Backspace.
+    /// What Ctrl makes with A, with I, with Enter and with Backspace.
     const ALL: usize = 0x01;
+    const TAB: usize = 0x09;
     const CONTROL_ENTER: usize = 0x0a;
     const DELETE: usize = 0x7f;
     // SAFETY: the calls get what this function was called with, or a text that ends with
@@ -458,6 +470,7 @@ fn received(control: HWND, message: u32, wparam: WPARAM, lparam: LPARAM, id: usi
             send(control, EM_SETSEL, 0, -1);
             return LRESULT(0);
         }
+        wm::WM_CHAR if wparam.0 == TAB => return LRESULT(0),
         wm::WM_CHAR if wparam.0 == DELETE => {
             delete_word(control);
             return LRESULT(0);
@@ -552,6 +565,10 @@ mod tests {
             (["ab\r\ncd\r\n", "ef"], ["AB\r\nCD\r\n", "EF"]),
             (["ab\r\ncd\r\n", "ef"], ["AB\r\n", "CD"]),
             (["ab\r\n", "cd"], ["", "short"]),
+            // Within a long line, that the control has broken.
+            (["ab\r\nlong ", "line"], ["AB\r\nLONG ", "LINE"]),
+            (["ab\r\nlong ", "line"], ["AB\r\nLO", "\r\nLINE"]),
+            (["long ", "line"], ["LON", ""]),
         ] {
             let (all, place) = (units(&old.concat()), units(old[0]).len());
             let found = same_line(&all, place, &units(&new.concat()));

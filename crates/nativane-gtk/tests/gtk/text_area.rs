@@ -241,6 +241,23 @@ fn it_stays_scrolled_where_it_was_when_the_application_writes() {
     });
 }
 
+/// All of a line that begins above the view and is broken into many becomes another one.
+#[test]
+fn a_long_line_that_is_replaced_stays_scrolled() {
+    gtk_test(|| {
+        let scene = Scene::new(&"word ".repeat(1000));
+        let down = scene.view().vadjustment().unwrap();
+        wait_until("the lines", || down.upper() > 600.0);
+        let height = down.upper();
+        down.set_value(200.0);
+        scene.ui.settle();
+        scene.write(&"WORD ".repeat(1000));
+        wait_until("the lines", || down.upper() >= height);
+        scene.ui.settle();
+        assert_eq!(scene.place(), 200.0);
+    });
+}
+
 #[test]
 fn a_composition_survives_changes_around_it_and_ends_with_a_new_value() {
     gtk_test(|| {

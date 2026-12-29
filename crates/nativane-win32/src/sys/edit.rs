@@ -1,7 +1,7 @@
 //! The text control of a TextInput, and what that of a TextArea has in common with it.
 //! They count in UTF-16 units.
 
-use std::cell::Cell;
+use std::cell::RefCell;
 
 use windows::Win32::Foundation::{HGLOBAL, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
@@ -131,8 +131,9 @@ pub(crate) fn draw_dark(control: HWND, context: HDC, text: Option<&str>, font: &
 }
 
 thread_local! {
-    /// Whether what an input method puts in is to be forgotten.
-    static IS_DROPPING: Cell<bool> = const { Cell::new(false) };
+    /// What an input method puts in while it is told to end, which the control does not
+    /// get then.
+    static ENDED: RefCell<Option<Vec<u16>>> = const { RefCell::new(None) };
 }
 
 /// What both text controls tell the backend: that they have drawn themselves, that the user
@@ -168,7 +169,7 @@ pub(super) fn text_message(
         {
             return Some(LRESULT(0));
         }
-        wm::WM_IME_CHAR if IS_DROPPING.get() => return Some(LRESULT(0)),
+        wm::WM_IME_CHAR if is_ending(wparam) => return Some(LRESULT(0)),
         wm::WM_IME_STARTCOMPOSITION => {
             tell(control, Message::Composing(Composition::Beside));
         }
@@ -185,23 +186,39 @@ pub(super) fn text_message(
     None
 }
 
-/// Has an input method end what it composes in a control, which gets it.
-pub(crate) fn end_composition(control: HWND) {
+/// Keeps a letter of an input method that is told to end.
+fn is_ending(letter: WPARAM) -> bool {
+    ENDED.with_borrow_mut(|ended| {
+        let Some(ended) = ended else {
+            return false;
+        };
+        ended.push(letter.0 as u16);
+        true
+    })
+}
+
+/// Has an input method end what it composes in a control, which gets nothing of it, and
+/// returns that. To cancel it (`CPS_CANCEL`) is not enough: the one for Korean goes on
+/// with the same letter.
+pub(crate) fn drop_composition(control: HWND) -> Vec<u16> {
+    ENDED.set(Some(Vec::new()));
     // SAFETY: the context is given back once, and Windows refuses one that is none.
     unsafe {
         let context = ImmGetContext(control);
         let _ = ImmNotifyIME(context, NI_COMPOSITIONSTR, CPS_COMPLETE, 0);
         let _ = ImmReleaseContext(control, context);
     }
+    ENDED.take().unwrap_or_default()
 }
 
-/// Has an input method end what it composes in a control, which gets nothing of it.
-/// To cancel it (`CPS_CANCEL`) is not enough: the one for Korean goes on with the
-/// same letter.
-pub(crate) fn drop_composition(control: HWND) {
-    IS_DROPPING.set(true);
-    end_composition(control);
-    IS_DROPPING.set(false);
+/// Has an input method end what it composes beside the text of a control, which has it at
+/// once. Windows would type it, which comes later.
+pub(crate) fn end_composition(control: HWND) {
+    let mut text = drop_composition(control);
+    if !text.is_empty() {
+        text.push(0);
+        replace_selection(control, &text);
+    }
 }
 
 /// Deletes what is selected, or else from the caret back to the beginning of the

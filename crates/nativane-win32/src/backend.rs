@@ -1603,12 +1603,8 @@ impl Shared {
                 None
             }
             Value::String(new) if self.kind_of(control) == Some(WidgetKind::TextArea) => {
-                if self.composition(node) == Composition::Within
-                    && Some(value) != controls::content(WidgetKind::TextArea, control).as_ref()
-                {
-                    sys::drop_composition(control);
-                }
-                sys::write_area(control, new)
+                let is_composed = self.composition(node) == Composition::Within;
+                sys::write_area(control, new, is_composed)
             }
             Value::String(new) => {
                 let old = sys::content(control);
