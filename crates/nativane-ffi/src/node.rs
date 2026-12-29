@@ -34,7 +34,11 @@ pub(crate) fn with_kind(
     with_node(handle, |app, node| {
         let found = app.core.kind(node)?;
         if found != kind {
-            let message = format!("the node is a {}, not a {}", found.name(), kind.name());
+            let message = format!(
+                "the node is {}, not {}",
+                found.with_article(),
+                kind.with_article()
+            );
             return Err(Failure::new(status::KIND, message));
         }
         call(app, node)

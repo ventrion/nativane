@@ -9,7 +9,8 @@ expression: "json(&ui, \"tree\", \"{}\")"
     "backend": "headless",
     "capabilities": [
       "multiple_windows",
-      "menus"
+      "menus",
+      "file_dialogs"
     ],
     "roots": [
       {

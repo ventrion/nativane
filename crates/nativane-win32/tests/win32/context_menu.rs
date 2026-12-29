@@ -23,7 +23,8 @@ use crate::common::resize::until;
 use crate::common::table::{cell_area, files, header, heading_area, middle_of, selected};
 use crate::support::{handled, is_in_menu, outer, post, select, selection, thread};
 use crate::user::{
-    bring_to_front, click, hold, middle, move_pointer, press, press_button, release, right_click_at,
+    bring_to_front, click, click_at, hold, middle, move_pointer, press, press_button, release,
+    right_click_at,
 };
 
 impl Scene {
@@ -64,11 +65,23 @@ impl Scene {
     /// Nothing opens because of a right click here.
     #[track_caller]
     fn expect_none(&self, place: POINT) {
-        // As the messages say that this thread has handled: each press changes the first
-        // bit, and the last one is set while it is down.
-        // SAFETY: takes a number.
-        let button = || unsafe { GetKeyState(VK_RBUTTON.0.into()) };
-        let before = button() & 1;
+        self.expect_no_menu(|| {
+            // As the messages say that this thread has handled: each press changes the
+            // first bit, and the last one is set while it is down.
+            // SAFETY: takes a number.
+            let button = || unsafe { GetKeyState(VK_RBUTTON.0.into()) };
+            let before = button() & 1;
+            right_click_at(place);
+            self.ui.wait_for("the click is handled", || {
+                button() >= 0 && button() & 1 != before
+            });
+        });
+    }
+
+    /// No menu of this thread opens while `act` runs, which returns once what the user
+    /// has done there is handled.
+    #[track_caller]
+    fn expect_no_menu(&self, act: impl FnOnce()) {
         let own = thread();
         let is_done = Arc::new(AtomicBool::new(false));
         let window = self.handle().0 as isize;
@@ -84,10 +97,7 @@ impl Scene {
             }
             has_opened
         });
-        right_click_at(place);
-        self.ui.wait_for("the click is handled", || {
-            button() >= 0 && button() & 1 != before
-        });
+        act();
         self.ui.settle();
         is_done.store(true, Ordering::SeqCst);
         assert!(!watch.join().unwrap(), "a menu has opened");
@@ -920,4 +930,62 @@ fn what_is_held_of_the_keys_for_a_menu_reaches_a_widget_and_without_shift_a_cont
     ui.settle();
     held(&[], VK_APPS, "the menu key");
     held(&[VK_SHIFT], VK_F10, "Shift+F10");
+}
+
+#[test]
+fn neither_a_context_menu_nor_the_bar_opens_behind_a_dialog_for_files() {
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let button = scene.add(scene.column, WidgetKind::Button, &[titled("Go")]);
+    scene.give(button, "Inner");
+    scene.item(scene.file, &[titled("Save")]);
+    scene.show();
+    let node = ui.app.create(WidgetKind::OpenDialog).unwrap();
+    ui.listen(node, EventKind::Cancel);
+    handled(ui.app.open(node, scene.window));
+    let mut dialog = HWND::default();
+    // Until its field for the name has the keyboard, no key does anything there.
+    ui.wait_for("the dialog of Windows is ready", || {
+        // SAFETY: takes nothing.
+        dialog = unsafe { wm::GetForegroundWindow() };
+        dialog != scene.handle() && has_the_keyboard_in_a_field(dialog)
+    });
+    // The user moves it out of the way of what is in the Window.
+    let below = outer(scene.handle()).bottom + 10;
+    let flags = wm::SWP_NOSIZE | wm::SWP_NOZORDER;
+    // SAFETY: takes a handle and numbers.
+    unsafe { wm::SetWindowPos(dialog, None, 0, below, 0, 0, flags) }.unwrap();
+    let bar = scene.bar().middle(Some(scene.handle()), 0);
+    scene.expect_no_menu(|| {
+        right_click_at(scene.place(button));
+        click_at(bar);
+        // It arrives after the clicks, in the dialog.
+        press(&[], VK_ESCAPE);
+        assert_eq!(ui.events(1), [(node, EventKind::Cancel, None)]);
+    });
+    scene.show();
+    scene.right_click(button);
+    scene.expect_menu(&["Inner"]);
+    click_at(bar);
+    scene.with_menu(|user| {
+        user.wait_open(1);
+        user.press_for(VK_ESCAPE, || user.open() == 0);
+        user.press_for(VK_ESCAPE, || user.is_over());
+    });
+}
+
+fn has_the_keyboard_in_a_field(window: HWND) -> bool {
+    let mut info = wm::GUITHREADINFO {
+        cbSize: size_of::<wm::GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    let mut class = [0; 80];
+    // SAFETY: take handles, valid or not, and places for the answers, one of which says how
+    // large it is.
+    let length = unsafe {
+        let thread = wm::GetWindowThreadProcessId(window, None);
+        let _ = wm::GetGUIThreadInfo(thread, &mut info);
+        wm::GetClassNameW(info.hwndFocus, &mut class)
+    };
+    String::from_utf16_lossy(&class[..length as usize]).eq_ignore_ascii_case("edit")
 }

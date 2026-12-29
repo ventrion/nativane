@@ -318,6 +318,13 @@ impl Driver {
         self.act_to_end(target, ActionKind::Click, Some(value));
     }
 
+    /// The same with a path for an OpenDialog or a SaveDialog.
+    #[track_caller]
+    pub fn set_value_to_end(&mut self, target: &str, value: &str) {
+        let value = Argument::String(value.into());
+        self.act_to_end(target, ActionKind::SetValue, Some(value));
+    }
+
     /// Expects that an action is refused for this reason, and does nothing.
     #[track_caller]
     pub fn expect_refused(&mut self, target: &str, action: ActionKind, reason: Refusal) {

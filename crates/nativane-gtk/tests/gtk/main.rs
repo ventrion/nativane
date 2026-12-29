@@ -9,6 +9,7 @@ mod context_menu;
 mod dialog;
 mod direction;
 mod drawing;
+mod files;
 mod focus;
 mod image;
 mod input;

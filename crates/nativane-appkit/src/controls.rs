@@ -436,6 +436,8 @@ pub(crate) fn has_control(kind: WidgetKind) -> bool {
             WidgetKind::Window
                 | WidgetKind::Dialog
                 | WidgetKind::Message
+                | WidgetKind::OpenDialog
+                | WidgetKind::SaveDialog
                 | WidgetKind::Column
                 | WidgetKind::Grid
                 | WidgetKind::Row

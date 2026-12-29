@@ -7,7 +7,7 @@
 //! generator of a binding reads the list for the declarations of its language.
 //! Section 8 of the architecture document is the contract.
 
-use crate::rust::snake;
+use crate::rust::{article, snake};
 use crate::{Default, Kind, KindEvent, Payload, Property, Spec, Type};
 
 /// The type of a parameter or a result.
@@ -1047,7 +1047,11 @@ fn of_kind<'a>(spec: &'a Spec, kind: &'a Kind) -> Section<'a> {
     let prefix = format!("nva_{}", snake(&kind.name));
     let mut functions = vec![Function {
         name: format!("{prefix}_new"),
-        doc: format!("Makes a {}. Returns 0 if it fails.", kind.name),
+        doc: format!(
+            "Makes {} {}. Returns 0 if it fails.",
+            article(&kind.name),
+            kind.name
+        ),
         parameters: vec![parameter("app", CType::App)],
         returns: CType::Node,
         body: Body::Create(kind),

@@ -236,6 +236,8 @@ impl WidgetKind {
             WidgetKind::Window
             | WidgetKind::Dialog
             | WidgetKind::Message
+            | WidgetKind::OpenDialog
+            | WidgetKind::SaveDialog
             | WidgetKind::Column
             | WidgetKind::Row
             | WidgetKind::Grid

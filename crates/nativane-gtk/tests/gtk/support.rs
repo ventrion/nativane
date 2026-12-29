@@ -284,10 +284,11 @@ impl Ui {
         for _ in 0..3 {
             drain();
             for root in self.app.roots() {
-                let window: gtk4::Window = self.widget(root);
-                if !window.is_mapped() {
+                // A dialog for files has a window that is GTK's own business.
+                let window = self.gtk.widget(root).unwrap().downcast::<gtk4::Window>();
+                let Some(window) = window.ok().filter(|window| window.is_mapped()) else {
                     continue;
-                }
+                };
                 let clock = window.frame_clock().unwrap();
                 let painted = Rc::new(Cell::new(false));
                 let paint = Rc::clone(&painted);

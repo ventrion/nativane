@@ -33,7 +33,7 @@ pub use backend::{
     LayoutMode, MeasureRequest, Observed, Op,
 };
 pub use error::{ApplicationGone, InputError, TurnError, UsageError};
-pub use event::{Event, InputEvent, InputSink};
+pub use event::{Event, Files, InputEvent, InputSink};
 pub use generated::*;
 pub use image_file::{
     DecodedFile, FileShown, FilesShown, ImageFile, ImageFileError, Pictures, ShownFile,

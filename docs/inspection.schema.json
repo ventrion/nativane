@@ -69,7 +69,7 @@
           "type": "string"
         },
         "value": {
-          "description": "The new value for `set_value`, the size for `resize`: `400x300`,\n`400x` (keeps the height) or `x300` (keeps the width). `scroll_to` may have\none for a Table or a List: the key of the record to scroll to. For a Message,\n`click` needs the button: `confirm`, `reject` or `cancel`. No other action takes one.",
+          "description": "The new value for `set_value`, the size for `resize`: `400x300`,\n`400x` (keeps the height) or `x300` (keeps the width). `scroll_to` may have\none for a Table or a List: the key of the record to scroll to. For a Message,\n`click` needs the button: `confirm`, `reject` or `cancel`. No other action takes one.\nFor an OpenDialog, `set_value` takes the full path that the user is to have chosen, or\na list of them, and for a SaveDialog one path. Whether it exists is not checked.",
           "anyOf": [
             {
               "$ref": "#/$defs/Argument"
@@ -921,7 +921,7 @@
           "const": "hidden"
         },
         {
-          "description": "A Dialog or a Message is in front of the window of the node, and has to be closed\nor answered first.",
+          "description": "A Dialog, a Message or a dialog for files is in front of the window of the node, and\nhas to be closed or answered first.",
           "type": "string",
           "const": "covered"
         },

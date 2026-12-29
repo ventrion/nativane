@@ -5,7 +5,7 @@
 use std::fmt::Write as _;
 
 use crate::c_abi::codes;
-use crate::rust::snake;
+use crate::rust::{article, snake};
 use crate::{Children, Default, Kind, KindEvent, Payload, Property, Spec, Type};
 
 /// The first lines of every generated file.
@@ -255,9 +255,10 @@ fn ui(out: &mut String, spec: &Spec) {
         let name = name(&kind.name);
         let _ = writeln!(
             out,
-            "    /// Makes a `{name}`. {}\n    ///\n    /// {shown}\n    \
+            "    /// Makes {} `{name}`. {}\n    ///\n    /// {shown}\n    \
              nativane::{name} {name}({WHERE}) const\n    {{\n        \
              return nativane::{name}(make(&nva_{}_new, {{\"ui\", \"{name}\", where}}));\n    }}\n",
+            article(&kind.name),
             kind.doc,
             snake(&kind.name),
         );

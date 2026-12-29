@@ -374,7 +374,7 @@ func every(ui nativane.UI) error {
 		Shrink(14).
 		AlignSelf(nativane.AlignSelfStart).
 		ColumnSpan(23).
-		RowHeight(136)
+		RowHeight(139)
 	rows18 := nativane.NewRecords(ui, []string{"a", "b"}, func(key string) string { return key })
 	nativane.ListRecords(list18, rows18, func(key nativane.Signal[string]) nativane.Child {
 		return ui.Label().BindText(key)
@@ -557,6 +557,20 @@ func every(ui nativane.UI) error {
 		Reject("reject of Message é🙂").
 		Cancel("cancel of Message é🙂").
 		Open(owner)
+	ui.OpenDialog().ID("open_dialog").
+		AccessibleLabel("accessible_label of OpenDialog é🙂").
+		AccessibleDescription("accessible_description of OpenDialog é🙂").
+		Title("title of OpenDialog é🙂").
+		Extensions("txt", "md").
+		Multiple(true).
+		Open(owner)
+	ui.SaveDialog().ID("save_dialog").
+		AccessibleLabel("accessible_label of SaveDialog é🙂").
+		AccessibleDescription("accessible_description of SaveDialog é🙂").
+		Title("title of SaveDialog é🙂").
+		Extensions("txt", "md").
+		FileName("file_name of SaveDialog é🙂").
+		Open(owner)
 	ui.Dialog().ID("dialog_visible").
 		Visible(false).
 		Open(owner)
@@ -577,6 +591,27 @@ func every(ui nativane.UI) error {
 	ui.Message().ID("message_cancel").
 		Cancel("cancel of Message é🙂").
 		OnCancel(func() { log.event("message_cancel", "cancel") }).
+		Open(owner)
+	ui.OpenDialog().ID("open_dialog_visible").
+		Visible(false).
+		Open(owner)
+	ui.OpenDialog().ID("open_dialog_folder").
+		Folder(true).
+		Open(owner)
+	ui.OpenDialog().ID("open_dialog_confirm").
+		OnConfirm(func(value []string) { log.eventWith("open_dialog_confirm", "confirm", value) }).
+		Open(owner)
+	ui.OpenDialog().ID("open_dialog_cancel").
+		OnCancel(func() { log.event("open_dialog_cancel", "cancel") }).
+		Open(owner)
+	ui.SaveDialog().ID("save_dialog_visible").
+		Visible(false).
+		Open(owner)
+	ui.SaveDialog().ID("save_dialog_confirm").
+		OnConfirm(func(value string) { log.eventWith("save_dialog_confirm", "confirm", value) }).
+		Open(owner)
+	ui.SaveDialog().ID("save_dialog_cancel").
+		OnCancel(func() { log.event("save_dialog_cancel", "cancel") }).
 		Open(owner)
 	all.Child(log.label())
 	return nil

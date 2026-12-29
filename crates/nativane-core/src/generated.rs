@@ -421,6 +421,8 @@ pub enum Capability {
     NativeHost,
     /// The backend shows the Menus of a Window, and their shortcuts work.
     Menus,
+    /// The backend shows an OpenDialog and a SaveDialog. Without it, each counts as cancelled when it is opened.
+    FileDialogs,
 }
 
 impl Capability {
@@ -430,6 +432,7 @@ impl Capability {
         Capability::Screenshot,
         Capability::NativeHost,
         Capability::Menus,
+        Capability::FileDialogs,
     ];
 
     /// The name in the API spec.
@@ -439,6 +442,7 @@ impl Capability {
             Capability::Screenshot => "screenshot",
             Capability::NativeHost => "native_host",
             Capability::Menus => "menus",
+            Capability::FileDialogs => "file_dialogs",
         }
     }
 }
@@ -456,11 +460,11 @@ pub enum EventKind {
     Change,
     /// The user confirmed the text input, or the selected rows.
     Submit,
-    /// The user confirmed, with the button or with Enter.
+    /// The user confirmed, with the button or with Enter, or chose files or a place for one.
     Confirm,
     /// The user chose the button that says no.
     Reject,
-    /// The user cancelled, with the button or with Escape.
+    /// The user cancelled, with the button or with Escape. Also a dialog for files that chose nothing which can be used.
     Cancel,
 }
 
@@ -523,7 +527,7 @@ pub enum PropertyId {
     Shrink,
     /// Placement on the cross axis, overriding the container's `align`.
     AlignSelf,
-    /// Title of the window; of a Message, the question or what has happened, in a few words.
+    /// Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words.
     Title,
     /// Space between adjacent children in logical pixels.
     Gap,
@@ -563,8 +567,14 @@ pub enum PropertyId {
     Step,
     /// Keys of the selected records. A key that no record has is kept and shows nothing.
     Selection,
-    /// Whether several rows can be selected. Without it, the first of several in `selection` is shown.
+    /// Whether several rows can be selected, or several files chosen. Without it, a Table shows the first of several in `selection`.
     Multiple,
+    /// Which files are offered, by what comes after the last dot of their names, such as `txt`, without a dot. Without any, all.
+    Extensions,
+    /// Whether the user chooses folders instead of files; `extensions` has no meaning then.
+    Folder,
+    /// The name that the file has if the user gives no other: a name alone, without a folder.
+    FileName,
     /// Where the texts of the column and its header are.
     TextAlign,
     /// Height of each row in logical pixels; `auto` is that of the first row that the List makes, at the width that it has then, and stays so. A row that needs more is cut off, and its own size has no effect.
@@ -627,6 +637,9 @@ impl PropertyId {
         PropertyId::Step,
         PropertyId::Selection,
         PropertyId::Multiple,
+        PropertyId::Extensions,
+        PropertyId::Folder,
+        PropertyId::FileName,
         PropertyId::TextAlign,
         PropertyId::RowHeight,
         PropertyId::Sort,
@@ -678,6 +691,9 @@ impl PropertyId {
             PropertyId::Step => "step",
             PropertyId::Selection => "selection",
             PropertyId::Multiple => "multiple",
+            PropertyId::Extensions => "extensions",
+            PropertyId::Folder => "folder",
+            PropertyId::FileName => "file_name",
             PropertyId::TextAlign => "text_align",
             PropertyId::RowHeight => "row_height",
             PropertyId::Sort => "sort",
@@ -732,6 +748,9 @@ impl PropertyId {
             PropertyId::Step => ValueType::F64,
             PropertyId::Selection => ValueType::Strings,
             PropertyId::Multiple => ValueType::Bool,
+            PropertyId::Extensions => ValueType::Strings,
+            PropertyId::Folder => ValueType::Bool,
+            PropertyId::FileName => ValueType::String,
             PropertyId::TextAlign => ValueType::Enum(EnumId::TextAlign),
             PropertyId::RowHeight => ValueType::Length,
             PropertyId::Sort => ValueType::Enum(EnumId::SortOrder),
@@ -784,6 +803,9 @@ impl PropertyId {
             PropertyId::Step => Some(0.0),
             PropertyId::Selection => None,
             PropertyId::Multiple => None,
+            PropertyId::Extensions => None,
+            PropertyId::Folder => None,
+            PropertyId::FileName => None,
             PropertyId::TextAlign => None,
             PropertyId::RowHeight => None,
             PropertyId::Sort => None,
@@ -836,6 +858,9 @@ impl PropertyId {
             PropertyId::Step => false,
             PropertyId::Selection => false,
             PropertyId::Multiple => false,
+            PropertyId::Extensions => false,
+            PropertyId::Folder => false,
+            PropertyId::FileName => false,
             PropertyId::TextAlign => false,
             PropertyId::RowHeight => false,
             PropertyId::Sort => false,
@@ -888,6 +913,9 @@ impl PropertyId {
             PropertyId::Step => false,
             PropertyId::Selection => false,
             PropertyId::Multiple => false,
+            PropertyId::Extensions => false,
+            PropertyId::Folder => false,
+            PropertyId::FileName => false,
             PropertyId::TextAlign => false,
             PropertyId::RowHeight => false,
             PropertyId::Sort => false,
@@ -941,6 +969,9 @@ impl PropertyId {
             PropertyId::Step => false,
             PropertyId::Selection => false,
             PropertyId::Multiple => false,
+            PropertyId::Extensions => false,
+            PropertyId::Folder => false,
+            PropertyId::FileName => false,
             PropertyId::TextAlign => false,
             PropertyId::RowHeight => false,
             PropertyId::Sort => false,
@@ -993,6 +1024,9 @@ impl PropertyId {
             PropertyId::Step => Value::F64(1.0),
             PropertyId::Selection => Value::Strings(Strings::default()),
             PropertyId::Multiple => Value::Bool(false),
+            PropertyId::Extensions => Value::Strings(Strings::default()),
+            PropertyId::Folder => Value::Bool(false),
+            PropertyId::FileName => Value::String(String::new()),
             PropertyId::TextAlign => Value::from(TextAlign::Start),
             PropertyId::RowHeight => Value::Length(Length::AUTO),
             PropertyId::Sort => Value::from(SortOrder::None),
@@ -1039,6 +1073,10 @@ pub enum WidgetKind {
     Dialog,
     /// A question to the user, or something to tell, in the platform's own form, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
     Message,
+    /// The platform's dialog in which the user chooses files or folders that there are, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
+    OpenDialog,
+    /// The platform's dialog in which the user says where a file goes and what it is called, over a window that cannot be operated meanwhile. It writes nothing. The first answer destroys it, after its handler.
+    SaveDialog,
     /// Lays out its children from top to bottom.
     Column,
     /// Lays out its children from left to right.
@@ -1091,6 +1129,8 @@ impl WidgetKind {
         WidgetKind::Window,
         WidgetKind::Dialog,
         WidgetKind::Message,
+        WidgetKind::OpenDialog,
+        WidgetKind::SaveDialog,
         WidgetKind::Column,
         WidgetKind::Row,
         WidgetKind::Grid,
@@ -1121,6 +1161,8 @@ impl WidgetKind {
             WidgetKind::Window => "Window",
             WidgetKind::Dialog => "Dialog",
             WidgetKind::Message => "Message",
+            WidgetKind::OpenDialog => "OpenDialog",
+            WidgetKind::SaveDialog => "SaveDialog",
             WidgetKind::Column => "Column",
             WidgetKind::Row => "Row",
             WidgetKind::Grid => "Grid",
@@ -1154,6 +1196,8 @@ impl WidgetKind {
             WidgetKind::Window => Children::One,
             WidgetKind::Dialog => Children::One,
             WidgetKind::Message => Children::None,
+            WidgetKind::OpenDialog => Children::None,
+            WidgetKind::SaveDialog => Children::None,
             WidgetKind::Column => Children::Any,
             WidgetKind::Row => Children::Any,
             WidgetKind::Grid => Children::Any,
@@ -1185,6 +1229,8 @@ impl WidgetKind {
             WidgetKind::Window => false,
             WidgetKind::Dialog => false,
             WidgetKind::Message => false,
+            WidgetKind::OpenDialog => false,
+            WidgetKind::SaveDialog => false,
             WidgetKind::Column => false,
             WidgetKind::Row => false,
             WidgetKind::Grid => false,
@@ -1217,6 +1263,8 @@ impl WidgetKind {
             WidgetKind::Window => false,
             WidgetKind::Dialog => true,
             WidgetKind::Message => true,
+            WidgetKind::OpenDialog => true,
+            WidgetKind::SaveDialog => true,
             WidgetKind::Column => false,
             WidgetKind::Row => false,
             WidgetKind::Grid => false,
@@ -1249,6 +1297,8 @@ impl WidgetKind {
             WidgetKind::Window => false,
             WidgetKind::Dialog => false,
             WidgetKind::Message => false,
+            WidgetKind::OpenDialog => false,
+            WidgetKind::SaveDialog => false,
             WidgetKind::Column => true,
             WidgetKind::Row => true,
             WidgetKind::Grid => true,
@@ -1281,6 +1331,8 @@ impl WidgetKind {
             WidgetKind::Window => &[],
             WidgetKind::Dialog => &[],
             WidgetKind::Message => &[],
+            WidgetKind::OpenDialog => &[],
+            WidgetKind::SaveDialog => &[],
             WidgetKind::Column => &[],
             WidgetKind::Row => &[],
             WidgetKind::Grid => &[],
@@ -1313,6 +1365,8 @@ impl WidgetKind {
             WidgetKind::Window => &[],
             WidgetKind::Dialog => &[],
             WidgetKind::Message => &[],
+            WidgetKind::OpenDialog => &[],
+            WidgetKind::SaveDialog => &[],
             WidgetKind::Column => &[],
             WidgetKind::Row => &[],
             WidgetKind::Grid => &[],
@@ -1349,6 +1403,8 @@ impl WidgetKind {
             WidgetKind::Window => &[],
             WidgetKind::Dialog => &[],
             WidgetKind::Message => &[],
+            WidgetKind::OpenDialog => &[],
+            WidgetKind::SaveDialog => &[],
             WidgetKind::Column => &[],
             WidgetKind::Row => &[],
             WidgetKind::Grid => &[],
@@ -1405,6 +1461,25 @@ impl WidgetKind {
                 PropertyId::Confirm,
                 PropertyId::Reject,
                 PropertyId::Cancel,
+            ],
+            WidgetKind::OpenDialog => &[
+                PropertyId::Id,
+                PropertyId::Visible,
+                PropertyId::AccessibleLabel,
+                PropertyId::AccessibleDescription,
+                PropertyId::Title,
+                PropertyId::Extensions,
+                PropertyId::Multiple,
+                PropertyId::Folder,
+            ],
+            WidgetKind::SaveDialog => &[
+                PropertyId::Id,
+                PropertyId::Visible,
+                PropertyId::AccessibleLabel,
+                PropertyId::AccessibleDescription,
+                PropertyId::Title,
+                PropertyId::Extensions,
+                PropertyId::FileName,
             ],
             WidgetKind::Column => &[
                 PropertyId::Id,
@@ -1839,6 +1914,30 @@ impl WidgetKind {
                 EventSignature {
                     kind: EventKind::Reject,
                     payload: None,
+                    property: None,
+                },
+                EventSignature {
+                    kind: EventKind::Cancel,
+                    payload: None,
+                    property: None,
+                },
+            ],
+            WidgetKind::OpenDialog => &[
+                EventSignature {
+                    kind: EventKind::Confirm,
+                    payload: Some(ValueType::Strings),
+                    property: None,
+                },
+                EventSignature {
+                    kind: EventKind::Cancel,
+                    payload: None,
+                    property: None,
+                },
+            ],
+            WidgetKind::SaveDialog => &[
+                EventSignature {
+                    kind: EventKind::Confirm,
+                    payload: Some(ValueType::String),
                     property: None,
                 },
                 EventSignature {

@@ -138,6 +138,9 @@ typedef int32_t nva_capability;
 #define NVA_CAPABILITY_NATIVE_HOST 3
 /* The backend shows the Menus of a Window, and their shortcuts work. */
 #define NVA_CAPABILITY_MENUS 4
+/* The backend shows an OpenDialog and a SaveDialog. Without it, each counts as
+   cancelled when it is opened. */
+#define NVA_CAPABILITY_FILE_DIALOGS 5
 
 /* How a container places its children on the cross axis. */
 typedef int32_t nva_align;
@@ -633,7 +636,8 @@ nva_status nva_window_bind_accessible_description(nva_node node,
         void *user_data, nva_release_fn release);
 
 /* Title of the window; of a Message, the question or what has happened, in a
-   few words. Default: "". */
+   few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing
+   for the platform's own words. Default: "". */
 nva_status nva_window_set_title(nva_node node, const char *value,
         size_t value_len);
 
@@ -719,7 +723,8 @@ nva_status nva_dialog_bind_accessible_description(nva_node node,
         void *user_data, nva_release_fn release);
 
 /* Title of the window; of a Message, the question or what has happened, in a
-   few words. Default: "". */
+   few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing
+   for the platform's own words. Default: "". */
 nva_status nva_dialog_set_title(nva_node node, const char *value,
         size_t value_len);
 
@@ -807,7 +812,8 @@ nva_status nva_message_bind_accessible_description(nva_node node,
         void *user_data, nva_release_fn release);
 
 /* Title of the window; of a Message, the question or what has happened, in a
-   few words. Default: "". */
+   few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing
+   for the platform's own words. Default: "". */
 nva_status nva_message_set_title(nva_node node, const char *value,
         size_t value_len);
 
@@ -860,7 +866,8 @@ nva_status nva_message_bind_cancel(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* The user confirmed, with the button or with Enter. */
+/* The user confirmed, with the button or with Enter, or chose files or a place
+   for one. */
 nva_status nva_message_on_confirm(nva_node node, nva_event_fn handler,
         void *user_data, nva_release_fn release);
 
@@ -868,8 +875,206 @@ nva_status nva_message_on_confirm(nva_node node, nva_event_fn handler,
 nva_status nva_message_on_reject(nva_node node, nva_event_fn handler,
         void *user_data, nva_release_fn release);
 
-/* The user cancelled, with the button or with Escape. */
+/* The user cancelled, with the button or with Escape. Also a dialog for files
+   that chose nothing which can be used. */
 nva_status nva_message_on_cancel(nva_node node, nva_event_fn handler,
+        void *user_data, nva_release_fn release);
+
+/* ---- OpenDialog ----------------------------------------------------------- */
+
+/* The platform's dialog in which the user chooses files or folders that there
+   are, over a window that cannot be operated meanwhile. The first answer
+   destroys it, after its handler. */
+
+/* Makes an OpenDialog. Returns 0 if it fails. */
+nva_node nva_open_dialog_new(nva_app app);
+
+/* Application-chosen name of the node for tests and agents; empty means none.
+   Default: "". */
+nva_status nva_open_dialog_set_id(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `id` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_open_dialog_bind_id(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Whether the node is shown; an invisible node takes no space. Default: 1. */
+nva_status nva_open_dialog_set_visible(nva_node node, nva_bool value);
+
+/* Has `visible` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_open_dialog_bind_visible(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Name of the node for assistive technology. Default: "". */
+nva_status nva_open_dialog_set_accessible_label(nva_node node,
+        const char *value, size_t value_len);
+
+/* Has `accessible_label` follow signals, through nva_value_set_string, until it
+   is set or bound again. */
+nva_status nva_open_dialog_bind_accessible_label(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Longer description of the node for assistive technology. Default: "". */
+nva_status nva_open_dialog_set_accessible_description(nva_node node,
+        const char *value, size_t value_len);
+
+/* Has `accessible_description` follow signals, through nva_value_set_string,
+   until it is set or bound again. */
+nva_status nva_open_dialog_bind_accessible_description(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Title of the window; of a Message, the question or what has happened, in a
+   few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing
+   for the platform's own words. Default: "". */
+nva_status nva_open_dialog_set_title(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `title` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_open_dialog_bind_title(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Which files are offered, by what comes after the last dot of their names,
+   such as `txt`, without a dot. Without any, all. Default: none. */
+nva_status nva_open_dialog_set_extensions(nva_node node,
+        const char *const *texts, const size_t *lengths, size_t count);
+
+/* Has `extensions` follow signals, through nva_value_set_strings, until it is
+   set or bound again. */
+nva_status nva_open_dialog_bind_extensions(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Whether several rows can be selected, or several files chosen. Without it, a
+   Table shows the first of several in `selection`. Default: 0. */
+nva_status nva_open_dialog_set_multiple(nva_node node, nva_bool value);
+
+/* Has `multiple` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_open_dialog_bind_multiple(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Whether the user chooses folders instead of files; `extensions` has no
+   meaning then. Default: 0. */
+nva_status nva_open_dialog_set_folder(nva_node node, nva_bool value);
+
+/* Has `folder` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_open_dialog_bind_folder(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* The user confirmed, with the button or with Enter, or chose files or a place
+   for one. Gets `paths`: The full path of each file or folder that was chosen,
+   at least one. */
+nva_status nva_open_dialog_on_confirm(nva_node node,
+        nva_strings_event_fn handler, void *user_data, nva_release_fn release);
+
+/* The user cancelled, with the button or with Escape. Also a dialog for files
+   that chose nothing which can be used. */
+nva_status nva_open_dialog_on_cancel(nva_node node, nva_event_fn handler,
+        void *user_data, nva_release_fn release);
+
+/* ---- SaveDialog ----------------------------------------------------------- */
+
+/* The platform's dialog in which the user says where a file goes and what it is
+   called, over a window that cannot be operated meanwhile. It writes nothing.
+   The first answer destroys it, after its handler. */
+
+/* Makes a SaveDialog. Returns 0 if it fails. */
+nva_node nva_save_dialog_new(nva_app app);
+
+/* Application-chosen name of the node for tests and agents; empty means none.
+   Default: "". */
+nva_status nva_save_dialog_set_id(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `id` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_save_dialog_bind_id(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Whether the node is shown; an invisible node takes no space. Default: 1. */
+nva_status nva_save_dialog_set_visible(nva_node node, nva_bool value);
+
+/* Has `visible` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_save_dialog_bind_visible(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Name of the node for assistive technology. Default: "". */
+nva_status nva_save_dialog_set_accessible_label(nva_node node,
+        const char *value, size_t value_len);
+
+/* Has `accessible_label` follow signals, through nva_value_set_string, until it
+   is set or bound again. */
+nva_status nva_save_dialog_bind_accessible_label(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Longer description of the node for assistive technology. Default: "". */
+nva_status nva_save_dialog_set_accessible_description(nva_node node,
+        const char *value, size_t value_len);
+
+/* Has `accessible_description` follow signals, through nva_value_set_string,
+   until it is set or bound again. */
+nva_status nva_save_dialog_bind_accessible_description(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Title of the window; of a Message, the question or what has happened, in a
+   few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing
+   for the platform's own words. Default: "". */
+nva_status nva_save_dialog_set_title(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `title` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_save_dialog_bind_title(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Which files are offered, by what comes after the last dot of their names,
+   such as `txt`, without a dot. Without any, all. Default: none. */
+nva_status nva_save_dialog_set_extensions(nva_node node,
+        const char *const *texts, const size_t *lengths, size_t count);
+
+/* Has `extensions` follow signals, through nva_value_set_strings, until it is
+   set or bound again. */
+nva_status nva_save_dialog_bind_extensions(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* The name that the file has if the user gives no other: a name alone, without
+   a folder. Default: "". */
+nva_status nva_save_dialog_set_file_name(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `file_name` follow signals, through nva_value_set_string, until it is set
+   or bound again. */
+nva_status nva_save_dialog_bind_file_name(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* The user confirmed, with the button or with Enter, or chose files or a place
+   for one. Gets `path`: The full path of the file, which need not exist. The
+   user has agreed to replace it if it does. */
+nva_status nva_save_dialog_on_confirm(nva_node node,
+        nva_string_event_fn handler, void *user_data, nva_release_fn release);
+
+/* The user cancelled, with the button or with Escape. Also a dialog for files
+   that chose nothing which can be used. */
+nva_status nva_save_dialog_on_cancel(nva_node node, nva_event_fn handler,
         void *user_data, nva_release_fn release);
 
 /* ---- Column --------------------------------------------------------------- */
@@ -3075,7 +3280,7 @@ nva_status nva_progress_bar_bind_indeterminate(nva_node node,
 /* A picture. Without an `accessible_label` it is decoration, which screen
    readers pass over. */
 
-/* Makes a Image. Returns 0 if it fails. */
+/* Makes an Image. Returns 0 if it fails. */
 nva_node nva_image_new(nva_app app);
 
 /* Application-chosen name of the node for tests and agents; empty means none.
@@ -3778,8 +3983,8 @@ nva_status nva_table_bind_selection(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Whether several rows can be selected. Without it, the first of several in
-   `selection` is shown. Default: 0. */
+/* Whether several rows can be selected, or several files chosen. Without it, a
+   Table shows the first of several in `selection`. Default: 0. */
 nva_status nva_table_set_multiple(nva_node node, nva_bool value);
 
 /* Has `multiple` follow signals, through nva_value_set_bool, until it is set or

@@ -16,9 +16,10 @@ use gtk4::prelude::*;
 use gtk4::{gdk, glib, graphene};
 use nativane_core::{
     Action, ActionError, Answer, Application, Around, Backend, BackendError, BackendInfo,
-    Capability, CaptureError, DecodedFile, EnumValue, FilesShown, Image, InputEvent, InputSink,
-    Insets, LayoutMode, MeasureRequest, NodeId, Observed, Op, PropertyId, Rect, ScrollAxis, Size,
-    TurnError, UsageError, Value, View, WidgetKind, cut_to_row, positions_to_show,
+    Capability, CaptureError, DecodedFile, EnumValue, Files, FilesShown, Image, InputEvent,
+    InputSink, Insets, LayoutMode, MeasureRequest, NodeId, Observed, Op, PropertyId, Rect,
+    ScrollAxis, Size, TurnError, UsageError, Value, View, WidgetKind, cut_to_row,
+    positions_to_show,
 };
 
 use crate::click::Clicks;
@@ -26,6 +27,7 @@ use crate::container::{Container, Role};
 use crate::controls;
 use crate::dialog::{Change, Keys, Opened};
 use crate::drawing::{Drawing, is_laid_out};
+use crate::files::{self, FileDialog};
 use crate::host::Host;
 use crate::image::{self, ImageView};
 use crate::list::{self, Rows};
@@ -151,6 +153,7 @@ pub(crate) struct Shared {
     pub keys: RefCell<Keys>,
     pub clicks: Clicks,
     pub menus: Menus,
+    pub file_dialogs: RefCell<HashMap<NodeId, FileDialog>>,
     settings: RefCell<Vec<(gtk4::Settings, glib::SignalHandlerId)>>,
 }
 
@@ -219,6 +222,7 @@ impl GtkBackend {
         if !gtk4::is_initialized_main_thread() {
             return Err(BackendError::new("GTK is not initialized on this thread"));
         }
+        files::name_program();
         let Some(display) = gdk::Display::default() else {
             return Err(BackendError::new("there is no display"));
         };
@@ -249,6 +253,7 @@ impl GtkBackend {
             keys: RefCell::default(),
             clicks: Clicks::default(),
             menus: Menus::default(),
+            file_dialogs: RefCell::default(),
             settings: RefCell::default(),
         });
         BACKENDS.with_borrow_mut(|all| all.insert(shared.id, Rc::downgrade(&shared)));
@@ -820,6 +825,17 @@ impl Shared {
         self.sink.push(event);
     }
 
+    /// For what GTK keeps and calls later.
+    pub fn weak(&self) -> Weak<Shared> {
+        let own = BACKENDS.with_borrow(|all| all.get(&self.id).cloned());
+        own.unwrap_or_default()
+    }
+
+    /// The user has answered an OpenDialog or a SaveDialog.
+    pub fn answer_files(&self, node: NodeId, files: Files) {
+        self.sink.push(InputEvent::Files { node, files });
+    }
+
     fn report(&self, error: TurnError) {
         let handler = self.on_error.borrow().clone();
         match handler {
@@ -1157,6 +1173,7 @@ impl Shared {
                 }
                 self.unlink(node);
                 self.forget_dialog(node);
+                self.file_dialogs.borrow_mut().remove(&node);
                 self.forget_entry(node);
                 self.decoding.borrow_mut().remove(&node);
                 let entry = self.nodes.borrow_mut().remove(&node);
@@ -1260,6 +1277,10 @@ impl Shared {
         }
         match kind {
             WidgetKind::Menu | WidgetKind::MenuItem => self.create_entry(node, kind),
+            WidgetKind::OpenDialog | WidgetKind::SaveDialog => {
+                let mut dialogs = self.file_dialogs.borrow_mut();
+                dialogs.insert(node, FileDialog::default());
+            }
             WidgetKind::TextInput | WidgetKind::TextArea | WidgetKind::NativeHost => {
                 self.listen_before_menus(node, kind, &widget);
             }
@@ -1363,6 +1384,9 @@ impl Shared {
         }
         // Shown by `follow_dialogs`.
         if kind.is_owned() && property == PropertyId::Visible {
+            return;
+        }
+        if self.set_file_dialog(node, property, value) {
             return;
         }
         if kind == WidgetKind::Message {
@@ -2157,6 +2181,7 @@ impl Backend for GtkBackend {
                 Capability::Screenshot,
                 Capability::NativeHost,
                 Capability::Menus,
+                Capability::FileDialogs,
             ],
             layout: LayoutMode::Core,
         }

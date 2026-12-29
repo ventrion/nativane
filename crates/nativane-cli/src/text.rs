@@ -284,7 +284,8 @@ pub(crate) fn line(node: &Node, targets: &Targets, all_properties: bool) -> Stri
     }
     let owner = node.owner.as_ref();
     parts.extend(owner.map(|owner| format!("owner={}", targets.of("", owner))));
-    let text = if ["Window", "Dialog", "Message"].contains(&node.kind.as_str()) {
+    let with_title = ["Window", "Dialog", "Message", "OpenDialog", "SaveDialog"];
+    let text = if with_title.contains(&node.kind.as_str()) {
         "title"
     } else {
         "text"
@@ -293,11 +294,14 @@ pub(crate) fn line(node: &Node, targets: &Targets, all_properties: bool) -> Stri
         parts.push(value(text));
     }
     // The buttons by the names that `click` takes, and only those that there are.
-    let of_message: &[&str] = match node.kind.as_str() {
+    let of_question: &[&str] = match node.kind.as_str() {
         "Message" => &["text", "confirm", "reject", "cancel"],
+        // What can be answered.
+        "OpenDialog" => &["extensions", "multiple", "folder"],
+        "SaveDialog" => &["extensions", "file_name"],
         _ => &[],
     };
-    for name in of_message {
+    for name in of_question {
         let empty = PropertyValue::String(String::new());
         let given = node.properties.get(*name).filter(|text| **text != empty);
         parts.extend(given.map(|text| format!("{name}={}", value(text))));
@@ -330,7 +334,9 @@ pub(crate) fn line(node: &Node, targets: &Targets, all_properties: bool) -> Stri
             text,
         ];
         let others = node.properties.iter();
-        let others = others.filter(|(name, _)| !shown.contains(&name.as_str()));
+        let others = others.filter(|(name, _)| {
+            !shown.contains(&name.as_str()) && !of_question.contains(&name.as_str())
+        });
         parts.extend(others.map(|(name, set)| format!("{}={}", visible(name), value(set))));
     }
     if let Some(rows) = &node.rows {

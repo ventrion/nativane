@@ -297,6 +297,58 @@ void message(nativane::ui ui, nativane::window window)
     // end: Message
 }
 
+nativane::button open_dialog(nativane::ui ui, nativane::window window)
+{
+    auto load = [](const std::string &path) { std::puts(path.c_str()); };
+    // snippet: OpenDialog
+    auto open = [=] {
+        ui.open_dialog()
+            .extensions({"txt", "md"})
+            .multiple(true)
+            // Runs only if the user has chosen something, so `paths` has at least one.
+            .on_confirm([=](const std::vector<std::string> &paths) {
+                for (const auto &path : paths) {
+                    load(path);
+                }
+            })
+            // Returns at once: the platform shows its dialog after this turn.
+            .open(window);
+    };
+    auto button = ui.button().id("open").text("Open…").on_click(open);
+    // end: OpenDialog
+    return button;
+}
+
+void save_dialog(nativane::ui ui, nativane::window window)
+{
+    auto save = [](const std::string &path) { std::puts(path.c_str()); };
+    // snippet: SaveDialog
+    auto save_as = [=] {
+        ui.save_dialog()
+            .file_name("notes.txt")
+            .extensions({"txt"})
+            .on_confirm([=](const std::string &path) {
+                // The platform has asked already whether to replace a file.
+                save(path);
+                window.close();
+            })
+            // Without a handler for `cancel`, all stays as it is.
+            .open(window);
+    };
+    window.on_close_requested([=] {
+        ui.message()
+            .title("Save the changes?")
+            .text("They are lost otherwise.")
+            .confirm("Save…")
+            .on_confirm(save_as)
+            .reject("Don't save")
+            .on_reject([=] { window.close(); })
+            .cancel("Cancel")
+            .open(window);
+    });
+    // end: SaveDialog
+}
+
 void menus(nativane::ui ui, nativane::window window, nativane::state<bool> is_changed)
 {
     auto save = [=] { is_changed.set(false); };
@@ -552,6 +604,8 @@ void every_kind_of_node_runs()
             select(ui), radio_group(ui), table(ui), sorted_table(ui), list(ui), separator(ui), states(ui),
             children(ui)}));
         message(ui, window);
+        open_dialog(ui, window).destroy();
+        save_dialog(ui, window);
         menus(ui, window, ui.state(true));
         window.child(ui.menu().child(menu_item(ui)));
         ui.post([=] { ui.quit(); });

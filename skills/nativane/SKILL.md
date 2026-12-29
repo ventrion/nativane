@@ -15,14 +15,14 @@ Read the reference of your language before you write code. It has how to depend 
 
 ## What there is
 
-The kinds of node are `Window`, `Dialog`, `Message`, `Column`, `Row`, `Grid`, `ScrollView`, `Label`, `Button`, `TextInput`, `TextArea`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Image`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `List`, `NativeHost`. A `NativeHost` takes a widget of the platform, which is how anything else gets into an interface.
+The kinds of node are `Window`, `Dialog`, `Message`, `OpenDialog`, `SaveDialog`, `Column`, `Row`, `Grid`, `ScrollView`, `Label`, `Button`, `TextInput`, `TextArea`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Image`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `List`, `NativeHost`. A `NativeHost` takes a widget of the platform, which is how anything else gets into an interface.
 
 ## What there is not
 
 Do not search for these, they do not exist yet:
 
 - No other controls: no tree view, tabs, image or text field with several lines, and no list of many entries with controls in each. A list is a Column with a Row for each entry, and many records of texts are a Table. For the rest, put a widget of the platform into a NativeHost.
-- No file dialogs, tooltips, timers or drag and drop. No way to read or set how far a ScrollView is scrolled, only to scroll to a node.
+- No tooltips, timers or drag and drop. No way to read or set how far a ScrollView is scrolled, only to scroll to a node.
 - No styling: no fonts, colors or borders. Controls look as the platform draws them.
 - The browser has only Rust, and shows no Menus, also no context menus: the same program runs without them there. Applications in C++, Python and Go run on Linux, Windows and macOS.
 - Nothing is published in a registry: depend on a checkout or the repository, `https://github.com/ventrion/nativane`.
@@ -51,6 +51,7 @@ Layout is CSS flexbox. A Column places its children from top to bottom, a Row fr
 - **Don't** make lists of thousands of nodes. Every node has a control, also one that is out of view. Show many records in a Table, whose rows are no nodes: it names them by keys, the selection is a list of keys, and the application sorts them when a header is clicked.
 - **Do** hide a node with `visible` false: it takes no space and no gap. It keeps its state.
 - **Do** ask a question with up to three answers, or tell something, with a Message: it looks as the platform has it, and each button has a handler. The first answer destroys it, so make a new one each time. **Don't** look for a call that waits for the answer: it would stop the whole interface meanwhile, and a browser cannot do it at all.
+- **Do** let the user choose files with an OpenDialog, and the place for one with a SaveDialog. The handler of `confirm` gets full paths; reading and writing is up to you. Opening one is no error on the web, but only runs `cancel`, as a page never learns a path.
 - **Do** ask for anything else that the user has to say before going on with a Dialog: make it, give it one child, and `open` it over the window. What follows belongs into the handlers of its buttons, which call `close`. Mark the button that confirms with `primary`, so that Enter presses it.
 - **Don't** put a second child into a Window, a Dialog or a ScrollView. Put a Column into it.
 
@@ -126,6 +127,7 @@ What is not obvious about the actions:
 
 - A Table prints a line for each row in view, with its key and texts; `node <target> --rows 500-599` prints others. `set-value <target> <key>...` selects the rows with these keys as the user would (several need `multiple`), `submit` is Enter on them, `scroll-to <target> <key>` brings a row into view, and `click` on a TableColumn is a click on its header.
 - A Message is answered with its button: `click <target> confirm`, `reject` or `cancel`. What is behind a Message or a Dialog is refused as `covered`.
+- An OpenDialog or a SaveDialog is answered with `set-value <target> <path>...` and full paths, as if the user had chosen them, or with `close`, which cancels. Do that also where a person could see the dialog: nothing else here reaches it, and it is in no screenshot.
 - `close` asks, like a user who closes the window: the handler for `close_requested` runs, and the window stays unless it closes it. A window without that handler closes.
 - `set-value` replaces the whole text as if the user had typed it: the change handler runs once, with the new text, which in a TextArea may have line breaks. On a Slider it takes a number within the limits, which goes to the nearest step.
 - `click`, `set-value`, `toggle` and `submit` do not move the focus. `focus` does.

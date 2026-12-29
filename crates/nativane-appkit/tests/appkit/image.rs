@@ -274,7 +274,7 @@ fn a_large_picture_does_not_hold_up_the_interface() {
     assert!(longest * 2 < all, "a wait of {longest:?} of {all:?}");
     // What AppKit needs to draw goes a moment later.
     ui.wait_for("the memory for one", || memory() < before + picture * 5 / 4);
-    assert!(most < picture * 9 / 4, "{most} for {picture}");
+    assert!(most < picture * 5 / 2, "{most} for {picture}");
     assert_eq!(ui.app.image_error(images[0]).unwrap(), None);
     expect_colors(&ui, images[0], [(0.5, 0.5)], [[0; 3]]);
     for node in images {

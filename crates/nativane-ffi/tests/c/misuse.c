@@ -462,6 +462,18 @@ static void explain(const char *function, const char *wrong)
         CHECK(condition);                 \
     } while (0)
 
+/* Whether it also takes another kind than its own: a Dialog closes as well, all that is
+   opened is, and the functions for records that are not those of a kind are for a List. */
+static int takes_too(const struct target *target, int kind)
+{
+    if (strcmp(target->name, "nva_node_close") == 0)
+        return kind == KIND_dialog;
+    if (strcmp(target->name, "nva_node_open") == 0)
+        return kind == KIND_message || kind == KIND_open_dialog || kind == KIND_save_dialog;
+    return target->kind == KIND_table && strncmp(target->name, "nva_node", 8) == 0
+        && kind == KIND_list;
+}
+
 static void refuse(const struct target *target, const char *wrong, uint64_t handle,
                    nva_status expected, enum tells tells)
 {
@@ -618,15 +630,8 @@ static void every_wrong_handle_is_refused(void)
         if (target->of == OF_CHILD)
             refuse(target, "a node of another application", other.nodes[KIND_label],
                    NVA_ERROR_OTHER_APPLICATION, TELLS_THE_HANDLER);
-        /* A Dialog closes as well, a Message is opened, and the functions for records that
-           are not those of a kind are for a List too. */
-        int also = strcmp(target->name, "nva_node_close") == 0 ? KIND_dialog
-            : strcmp(target->name, "nva_node_open") == 0       ? KIND_message
-            : target->kind == KIND_table && strncmp(target->name, "nva_node", 8) == 0
-                ? KIND_list
-                : target->kind;
         for (int wrong = 0; target->kind != KINDS && wrong < KINDS; wrong++)
-            if (wrong != target->kind && wrong != also)
+            if (wrong != target->kind && !takes_too(target, wrong))
                 refuse(target, kinds[wrong].name, scene.nodes[wrong], NVA_ERROR_KIND,
                        TELLS_THE_HANDLER);
         if (strcmp(target->name, "nva_node_focus") == 0)

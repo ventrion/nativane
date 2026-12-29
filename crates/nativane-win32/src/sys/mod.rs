@@ -14,6 +14,7 @@ mod automation;
 mod check;
 mod class;
 mod edit;
+mod files;
 mod host;
 mod image;
 mod looks;
@@ -65,6 +66,7 @@ pub(crate) use edit::{
     allow_long_texts, caret, content, draw_dark, drop_composition, end_composition, move_caret,
     set_placeholder,
 };
+pub(crate) use files::{OpenFiles, Wish, wait_for};
 pub(crate) use host::{
     class_name, fill, first_tab_stop, follow_content, has_font, is_child, is_in_no_window,
     is_own_window, keep_place, leave_content, parent, tab_stop_in, take_font, take_out,
@@ -411,6 +413,13 @@ pub(crate) fn place_behind(window: HWND, above: HWND) {
 pub(crate) fn activate(window: HWND) {
     // SAFETY: takes a handle, valid or not.
     let _ = unsafe { SetActiveWindow(window) };
+}
+
+/// The same, and also brings it in front of the windows of other programs. Windows allows it
+/// as the last input was for this one.
+pub(crate) fn bring_to_front(window: HWND) {
+    // SAFETY: takes a handle, valid or not.
+    let _ = unsafe { wm::SetForegroundWindow(window) };
 }
 
 /// Ends what the user does with a mouse button that is held in a control of a window.
