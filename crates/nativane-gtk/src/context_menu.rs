@@ -6,9 +6,12 @@
 //! innermost one opens, and the widget in a NativeHost keeps the clicks that it uses.
 //! GTK gives nothing to a disabled control, but goes on with what is around it.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gtk4::prelude::*;
 use gtk4::{gdk, glib, graphene};
-use nativane_core::{NodeId, WidgetKind};
+use nativane_core::{NodeId, Op, WidgetKind};
 
 use crate::backend::{Shared, find};
 use crate::menu::GROUP;
@@ -25,6 +28,9 @@ pub(crate) struct Open {
     popover: gtk4::PopoverMenu,
     /// What had the focus, which gets it back.
     before: glib::WeakRef<gtk4::Widget>,
+    /// Whether it had the focus as GTK closed it. With the next drawing GTK gives that to
+    /// any other control.
+    had_focus: Cell<bool>,
 }
 
 impl Open {
@@ -116,6 +122,28 @@ impl Shared {
         }
     }
 
+    /// Has a Slider or a Table leave the right button to the menu that opens there, its own
+    /// or that of a node around it. The handle and the headers of GTK would keep it.
+    pub fn listen_before(&self, node: NodeId, widget: &gtk4::Widget) {
+        let id = self.id;
+        let click = gtk4::GestureClick::new();
+        click.set_button(gdk::BUTTON_SECONDARY);
+        click.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        click.connect_pressed(move |click, _, x, y| {
+            let opens = |shared: Rc<Shared>| {
+                let (owner, _) = shared.sink.context_menu_at(node)?;
+                let widget = shared.widget(node).zip(shared.widget(owner));
+                let place = graphene::Point::new(x as f32, y as f32);
+                let place = widget.and_then(|(from, to)| from.compute_point(&to, &place))?;
+                Some(shared.menu_asked(owner, place.x().into(), place.y().into()))
+            };
+            if find(id).and_then(opens) == Some(true) {
+                click.set_state(gtk4::EventSequenceState::Claimed);
+            }
+        });
+        widget.add_controller(click);
+    }
+
     /// The user asks for a menu at a place of a node that has one. Returns whether it
     /// opens.
     fn menu_asked(&self, node: NodeId, x: f64, y: f64) -> bool {
@@ -126,6 +154,12 @@ impl Shared {
         let Some(widget) = self.widget(node) else {
             return false;
         };
+        let under = widget.pick(x, y, gtk4::PickFlags::DEFAULT);
+        let holder = under.clone().and_then(|under| self.holder(under));
+        if holder.is_some_and(|(under, kind)| kind == WidgetKind::TextInput && under != node) {
+            // It has a menu of its own. At its edge, beside the text, none opens.
+            return false;
+        }
         let at = graphene::Point::new(x as f32, y as f32);
         if let Some(text) = text_of(&widget)
             && !text.has_focus()
@@ -133,31 +167,47 @@ impl Shared {
             // The caret stays, and so does what is selected.
             text.grab_focus_without_selecting();
         }
-        let under = widget.pick(x, y, gtk4::PickFlags::DEFAULT);
-        let table = under.and_then(|under| {
-            let table = under.ancestor(Table::static_type());
-            table.and_downcast::<Table>()
-        });
-        if let Some(table) = table
+        let is_bar =
+            |under: &gtk4::Widget| under.ancestor(gtk4::Scrollbar::static_type()).is_some();
+        if under.as_ref().is_some_and(is_bar) {
+            // GTK does what it does with it.
+            return false;
+        }
+        let table = under.and_then(|under| under.ancestor(Table::static_type()));
+        if let Some(table) = table.and_downcast::<Table>()
             && let Some(place) = widget.compute_point(&table, &at)
             && let Some(row) = table.row_at(f64::from(place.y()))
         {
+            // That it is the row with the focus gives it to nobody who has none.
             table.focus_row(row);
+            table.take_focus();
             let selected = table.selected();
-            if !selected.iter().any(|rows| rows.contains(&row)) {
+            let is_new = !selected.iter().any(|rows| rows.contains(&row));
+            if is_new {
                 table.choose(std::iter::once(row..row + 1).collect());
-                // Its `change` comes first, and may change the menu.
-                if let Some(root) = widget.root()
-                    && let Some(at) = widget.compute_point(&root, &at)
-                {
-                    let root = root.upcast::<gtk4::Widget>().downgrade();
-                    self.menus.asked.replace(Some(Asked { node, root, at }));
-                    return true;
-                }
+            }
+            let node = holder.map_or(node, |(under, _)| under);
+            if (is_new || self.is_turn_asked()) && self.open_after_turn(node, &widget, &at) {
+                return true;
             }
         }
         self.open_context_menu(node, menu, &at);
         true
+    }
+
+    /// Has a menu open at a place in a widget once a turn has told the application what the
+    /// user has selected in a Table: the handler may change which menu there is.
+    fn open_after_turn(&self, node: NodeId, widget: &gtk4::Widget, at: &graphene::Point) -> bool {
+        let root = widget.root();
+        let place = root.and_then(|root| Some((widget.compute_point(&root, at)?, root)));
+        let asked = place.map(|(at, root)| Asked {
+            node,
+            root: root.upcast::<gtk4::Widget>().downgrade(),
+            at,
+        });
+        let is_asked = asked.is_some();
+        self.menus.asked.replace(asked);
+        is_asked
     }
 
     /// Opens the menu that waits for a turn, after one.
@@ -217,8 +267,13 @@ impl Shared {
             None => f64::from(control.height()),
         };
         let below = below.clamp(0.0, f64::from(control.height()));
-        let at = control.compute_point(&widget, &graphene::Point::new(0.0, below as f32));
+        let below = graphene::Point::new(0.0, below as f32);
+        let at = control.compute_point(&widget, &below);
         if self.keys.borrow_mut().take() {
+            let waits = part.is_some() && self.is_turn_asked();
+            if waits && self.open_after_turn(node, &control, &below) {
+                return true;
+            }
             self.open_context_menu(owner, menu, &at.unwrap_or_else(graphene::Point::zero));
         }
         true
@@ -254,9 +309,16 @@ impl Shared {
             menu,
             popover: popover.clone(),
             before,
+            had_focus: Cell::new(false),
         }));
         let id = self.id;
         popover.connect_closed(move |popover| {
+            if let Some(shared) = find(id) {
+                let open = shared.menus.open.borrow();
+                let open = open.as_ref().filter(|open| open.popover == *popover);
+                let focus = popover.root().and_then(|root| root.focus());
+                open.inspect(|open| open.had_focus.set(open.has_focus(focus.as_ref())));
+            }
             let popover = popover.downgrade();
             // GTK is not done with it: it is about to activate the item.
             let close = move |shared: &Shared| {
@@ -279,6 +341,15 @@ impl Shared {
         popover.popup();
     }
 
+    /// Closes the context menu that is open in a node that these ops take out of its
+    /// parent, while the focus can still go back to the rest of the window.
+    pub fn close_menu_of_removed(&self, ops: &[Op]) {
+        let open = self.menus.open.borrow().as_ref().map(|o| o.popover.clone());
+        if open.is_some_and(|open| self.removed(ops).any(|widget| open.is_ancestor(&widget))) {
+            self.close_context_menu();
+        }
+    }
+
     /// Closes the context menu that is open, and gives the focus back.
     pub fn close_context_menu(&self) {
         let Some(open) = self.menus.open.take() else {
@@ -286,7 +357,7 @@ impl Shared {
         };
         let root = open.popover.root();
         let focus = root.as_ref().and_then(|root| root.focus());
-        let is_lost = open.has_focus(focus.as_ref());
+        let is_lost = open.had_focus.get() || open.has_focus(focus.as_ref());
         open.popover.popdown();
         let before = open.before.upgrade();
         let is_usable = |widget: &gtk4::Widget| {

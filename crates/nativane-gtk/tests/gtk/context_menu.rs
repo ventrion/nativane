@@ -4,12 +4,13 @@
 use gtk4::gdk;
 use gtk4::prelude::*;
 use nativane_core::{
-    EnumValue, EventKind, MenuRole, NodeId, PropertyId, Strings, Value, WidgetKind,
+    Action, EnumValue, EventKind, MenuRole, NodeId, PropertyId, Strings, Value, WidgetKind,
 };
 
+use crate::list::list_in;
 use crate::support::{Ui, gtk_test, px, text, wait_until};
 use crate::table::Names;
-use crate::x11::{ESCAPE, F10, RETURN, User};
+use crate::x11::{DOWN, ESCAPE, F10, RETURN, User};
 
 const MENU: u32 = 0xff67;
 
@@ -66,10 +67,36 @@ impl Scene {
 
     /// The menu that is open at a node.
     fn open_at(&self, node: NodeId) -> Option<gtk4::PopoverMenu> {
-        let widget: gtk4::Widget = self.ui.widget(node);
-        let mut children = std::iter::successors(widget.first_child(), WidgetExt::next_sibling);
-        let menu = children.find_map(|child| child.downcast::<gtk4::PopoverMenu>().ok());
-        menu.filter(|menu| menu.is_mapped())
+        menu_in(&self.ui.widget(node))
+    }
+
+    /// A Table with the records n0, n1 and so on, and its handler for `change`.
+    fn table(&self, count: usize) -> (NodeId, Names) {
+        let set = [
+            (PropertyId::Height, px(200.0)),
+            (PropertyId::Multiple, true.into()),
+        ];
+        let table = self.ui.add(self.column, WidgetKind::Table, &set);
+        self.ui
+            .add(table, WidgetKind::TableColumn, &[titled("Name")]);
+        let names = Names::default();
+        let all = (0..count).map(|n| format!("n{n}")).collect();
+        names.all.replace(all);
+        let app = &self.ui.app;
+        app.set_records(table, count, names.clone()).unwrap();
+        self.ui.listen(table, EventKind::Change);
+        (table, names)
+    }
+
+    fn row(&self, table: NodeId, row: usize) -> gtk4::Widget {
+        // The header is such a row too.
+        let view: gtk4::Widget = self.ui.widget(table);
+        find(&view, "ColumnViewRow", &mut Vec::new())[row + 1].clone()
+    }
+
+    fn right_click_row(&self, user: &User, table: NodeId, row: usize) {
+        user.right_click(&self.gtk(), &self.row(table, row));
+        self.ui.settle();
     }
 
     #[track_caller]
@@ -99,6 +126,11 @@ impl Scene {
 
     fn focus(&self) -> Option<gtk4::Widget> {
         gtk4::prelude::GtkWindowExt::focus(&self.gtk())
+    }
+
+    /// As the application knows it, for which a menu does not have the focus.
+    fn has_focus(&self, node: NodeId) -> bool {
+        self.ui.app.observe(node).unwrap().unwrap().focused
     }
 
     fn focus_on(&self, node: NodeId) -> gtk4::Widget {
@@ -232,7 +264,7 @@ fn a_table_selects_the_row_before_its_menu_opens() {
         ui.add(table, WidgetKind::TableColumn, &[titled("Name")]);
         let names = Names::default();
         names.all.replace(["a", "b", "c"].map(String::from).into());
-        ui.app.set_records(table, 3, names).unwrap();
+        ui.app.set_records(table, 3, names.clone()).unwrap();
         ui.listen(table, EventKind::Change);
         let (menu, item) = scene.give(table, "Delete");
         // The menu depends on the selection.
@@ -258,13 +290,35 @@ fn a_table_selects_the_row_before_its_menu_opens() {
         scene.wait_for_menu(table);
         let events = ui.take_events();
         assert_eq!(events, [(table, EventKind::Change, Some(keys(&["c"])))]);
+        assert!(scene.has_focus(table));
         let popover = scene.open_at(table).unwrap();
         let entries = find(popover.upcast_ref(), "GtkModelButton", &mut Vec::new());
         assert_eq!(entries.len(), 2, "what the handler has changed is there");
+        // It stays while the rows change.
+        names.all.borrow_mut().push("d".into());
+        ui.app.reset_records(table, 4).unwrap();
+        ui.set(table, PropertyId::Selection, Strings::from_iter(["b"]));
+        ui.settle();
+        assert!(scene.open_at(table).is_some());
+        user.press(ESCAPE);
+        scene.wait_for_no_menu(table);
+
+        // With the keys, both of which arrive before a turn runs.
+        ui.set(item, PropertyId::Visible, false);
+        ui.settle();
+        user.press(DOWN);
+        user.shift_press(F10);
+        scene.wait_for_menu(table);
+        let popover = scene.open_at(table).unwrap();
+        let entries = find(popover.upcast_ref(), "GtkModelButton", &mut Vec::new());
+        assert_eq!(entries.len(), 2, "what the handler has changed is there");
+        assert_eq!(ui.take_events().len(), 1);
         user.press(ESCAPE);
         scene.wait_for_no_menu(table);
 
         // One that is selected keeps the others, and so does the room below the rows.
+        names.all.borrow_mut().pop();
+        ui.app.reset_records(table, 3).unwrap();
         ui.set(table, PropertyId::Selection, Strings::from_iter(["a", "b"]));
         ui.settle();
         click(1);
@@ -280,6 +334,13 @@ fn a_table_selects_the_row_before_its_menu_opens() {
         ui.settle();
         assert!(ui.app.kind(other).is_err());
     });
+}
+
+/// The menu that is open at a widget.
+fn menu_in(widget: &gtk4::Widget) -> Option<gtk4::PopoverMenu> {
+    let mut children = std::iter::successors(widget.first_child(), WidgetExt::next_sibling);
+    let menu = children.find_map(|child| child.downcast::<gtk4::PopoverMenu>().ok());
+    menu.filter(|menu| menu.is_mapped())
 }
 
 fn find(widget: &gtk4::Widget, name: &str, found: &mut Vec<gtk4::Widget>) -> Vec<gtk4::Widget> {
@@ -359,7 +420,380 @@ fn an_open_one_follows_changes_and_goes_with_its_node_and_its_window() {
         scene.ui.settle();
         scene.right_click(&user, scene.column);
         scene.wait_for_menu(scene.column);
+        let popover = scene.open_at(scene.column).unwrap().downgrade();
+        let owner = scene.ui.window(200.0, 100.0);
         scene.ui.app.destroy(scene.window).unwrap();
         scene.ui.settle();
+        wait_until("the menu to be gone", || popover.upgrade().is_none());
+        assert_eq!(scene.ui.app.roots(), [owner]);
+    });
+}
+
+#[test]
+fn the_focus_comes_back_however_the_node_leaves_its_window() {
+    gtk_test(|| {
+        type Leave = fn(&Scene);
+        let ways: [(&str, Leave); 4] = [
+            ("the node", |scene| {
+                scene.ui.app.detach(scene.button).unwrap();
+            }),
+            ("what is around it", |scene| {
+                let row = scene.ui.app.parent(scene.button).unwrap().unwrap();
+                scene.ui.app.detach(row).unwrap();
+            }),
+            ("moved", |scene| {
+                scene.ui.app.append(scene.column, scene.button).unwrap();
+            }),
+            ("hidden", |scene| {
+                scene.ui.set(scene.button, PropertyId::Visible, false);
+            }),
+        ];
+        for (way, leave) in ways {
+            let scene = Scene::new();
+            let row = scene.ui.add(scene.column, WidgetKind::Row, &[]);
+            scene.ui.app.append(row, scene.button).unwrap();
+            scene.give(scene.button, "One");
+            let user = scene.user();
+            let focus = scene.focus_on(scene.input);
+            scene.right_click(&user, scene.button);
+            scene.wait_for_menu(scene.button);
+            leave(&scene);
+            scene.ui.settle();
+            assert!(scene.open_at(scene.button).is_none(), "{way}");
+            assert_eq!(scene.focus(), Some(focus), "{way}");
+        }
+    });
+}
+
+#[test]
+fn a_menu_goes_with_the_row_of_a_list_and_with_its_table() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        scene.ui.set(scene.window, PropertyId::Height, px(400.0));
+        let kind = WidgetKind::Button;
+        let (list, records) = list_in(&scene.ui, scene.column, 30, 40.0, kind, None);
+        let user = scene.user();
+        let focus = scene.focus_on(scene.input);
+        let row = records.row(1);
+        let (_, item) = scene.give(row.row, "Row");
+        scene.give(list, "List");
+        scene.ui.settle();
+        // The Checkbox is in the row, so its menu opens and not that of the List.
+        scene.right_click(&user, row.check);
+        scene.wait_for_menu(row.row);
+        user.press(RETURN);
+        scene.wait_for_no_menu(row.row);
+        scene.expect_clicks(&[item]);
+        scene.right_click(&user, row.check);
+        scene.wait_for_menu(row.row);
+        // All its rows are others now.
+        records.first.set(100);
+        scene.ui.app.reset_records(list, 30).unwrap();
+        scene.ui.settle();
+        assert!(scene.ui.app.kind(row.row).is_err());
+        assert_eq!(scene.focus(), Some(focus.clone()));
+
+        scene.right_click(&user, records.row(101).check);
+        scene.wait_for_menu(list);
+        scene.ui.app.detach(list).unwrap();
+        scene.ui.settle();
+        assert_eq!(scene.focus(), Some(focus.clone()));
+
+        let (table, _) = scene.table(3);
+        scene.give(table, "Table");
+        scene.ui.settle();
+        scene.focus_on(scene.input);
+        scene
+            .ui
+            .set(table, PropertyId::Selection, Strings::from_iter(["n1"]));
+        scene.ui.settle();
+        scene.right_click_row(&user, table, 1);
+        scene.wait_for_menu(table);
+        assert!(scene.has_focus(table));
+        scene.ui.app.detach(table).unwrap();
+        scene.ui.settle();
+        // The click had given the focus to the row, which is gone.
+        assert_eq!(scene.focus(), None);
+    });
+}
+
+#[test]
+fn a_dialog_that_closes_takes_its_open_menu_along() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let owner = scene.user();
+        let focus = scene.focus_on(scene.input);
+        let dialog = scene.ui.app.create(WidgetKind::Dialog).unwrap();
+        scene.ui.set(dialog, PropertyId::Title, "dialog");
+        let set = [titled("Go")];
+        let button = scene.ui.add(dialog, WidgetKind::Button, &set);
+        let (menu, _) = scene.give(button, "One");
+        scene.ui.app.open(dialog, scene.window).unwrap();
+        scene.ui.settle();
+        let gtk = scene.ui.gtk_window(dialog);
+        let user = User::at(&gtk);
+        user.right_click(&gtk, &scene.ui.widget::<gtk4::Widget>(button));
+        scene.wait_for_menu(button);
+        scene.ui.app.close(dialog).unwrap();
+        scene.ui.settle();
+        assert!(scene.ui.app.kind(menu).is_err());
+        drop(owner);
+        let user = User::at(&scene.gtk());
+        scene.ui.settle();
+        assert_eq!(scene.focus(), Some(focus));
+        // And the next one opens.
+        scene.give(scene.button, "Next");
+        scene.ui.settle();
+        scene.right_click(&user, scene.button);
+        scene.wait_for_menu(scene.button);
+    });
+}
+
+#[test]
+fn the_edge_of_a_text_input_does_not_open_the_menu_around_it() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        scene.give(scene.column, "Outer");
+        let user = scene.user();
+        let entry: gtk4::Entry = scene.ui.widget(scene.input);
+        let text = entry.delegate().and_downcast::<gtk4::Text>().unwrap();
+        // The text has a border around it on all sides, which belongs to the entry.
+        let (inner, bounds) = (
+            text.compute_bounds(&entry).unwrap(),
+            entry.compute_bounds(&entry).unwrap(),
+        );
+        assert!(bounds.x() < inner.x() - 4.0, "{bounds:?} {inner:?}");
+        let middle = bounds.height() / 2.0;
+        let places = [(2.0, middle), (bounds.width() - 2.0, middle)];
+        for place in places {
+            user.right_click_at(&scene.gtk(), &entry, place);
+            scene.ui.settle();
+            assert!(scene.open_at(scene.column).is_none(), "{place:?}");
+        }
+        // One that is disabled is passed over, as any other control.
+        scene.ui.set(scene.input, PropertyId::Enabled, false);
+        scene.ui.settle();
+        scene.right_click(&user, scene.input);
+        scene.wait_for_menu(scene.column);
+        user.press(ESCAPE);
+        scene.wait_for_no_menu(scene.column);
+
+        // Its own opens at the edge too.
+        scene.ui.set(scene.input, PropertyId::Enabled, true);
+        scene.give(scene.input, "Own");
+        scene.ui.settle();
+        user.right_click_at(&scene.gtk(), &entry, places[0]);
+        scene.wait_for_menu(scene.input);
+    });
+}
+
+#[test]
+fn a_row_waits_for_its_change_also_while_a_handler_runs_a_loop() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let ui = &scene.ui;
+        ui.set(scene.window, PropertyId::Height, px(400.0));
+        let (table, _) = scene.table(3);
+        let (_, item) = scene.give(table, "Delete");
+        ui.set(item, PropertyId::Visible, false);
+        scene.give(scene.column, "Outer");
+        let app = ui.app.clone();
+        ui.app
+            .set_handler(table, EventKind::Change, move |_| {
+                app.set(item, PropertyId::Visible, true).unwrap();
+            })
+            .unwrap();
+        let user = std::rc::Rc::new(scene.user());
+        let row = scene.row(table, 1);
+        let poster = ui.app.poster();
+        let (gtk, clicks) = (scene.gtk(), user.clone());
+        let is_open = {
+            let column: gtk4::Widget = ui.widget(scene.column);
+            let table: gtk4::Widget = ui.widget(table);
+            move || {
+                [&column, &table]
+                    .iter()
+                    .any(|widget| menu_in(widget).is_some())
+            }
+        };
+        let opened = std::rc::Rc::new(std::cell::Cell::new(None));
+        let early = opened.clone();
+        ui.app
+            .set_handler(scene.button, EventKind::Click, move |_| {
+                clicks.right_click(&gtk, &row);
+                let context = gtk4::glib::MainContext::default();
+                let is_selected = || {
+                    let flags = row.state_flags();
+                    flags.contains(gtk4::StateFlags::SELECTED)
+                };
+                while !is_selected() {
+                    context.iteration(true);
+                }
+                // The turn that this asks for is refused, and has come by the second of these.
+                poster.post(|_| {}).unwrap();
+                let idle = std::rc::Rc::new(std::cell::Cell::new(0));
+                let counts = idle.clone();
+                gtk4::glib::idle_add_local(move || {
+                    counts.set(counts.get() + 1);
+                    gtk4::glib::ControlFlow::from(counts.get() < 3)
+                });
+                while idle.get() < 3 {
+                    context.iteration(true);
+                }
+                early.set(Some(is_open()));
+            })
+            .unwrap();
+        ui.app.perform(scene.button, &Action::Click).unwrap();
+        wait_until("the handler", || opened.get().is_some());
+        assert_eq!(opened.get(), Some(false));
+        scene.wait_for_menu(table);
+        assert!(scene.open_at(scene.column).is_none());
+    });
+}
+
+#[test]
+fn a_right_click_on_a_bar_of_a_table_is_for_the_bar() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let ui = &scene.ui;
+        ui.set(scene.window, PropertyId::Height, px(400.0));
+        let (table, _) = scene.table(1000);
+        scene.give(table, "Delete");
+        let user = scene.user();
+        let widget: gtk4::Widget = ui.widget(table);
+        let bar = find(&widget, "GtkScrollbar", &mut Vec::new());
+        let bar = bar.iter().find(|bar| bar.height() > bar.width()).unwrap();
+        let bounds = bar.compute_bounds(&widget).unwrap();
+        let place = (
+            bounds.x() + bounds.width() - 2.0,
+            bounds.y() + bounds.height() * 0.7,
+        );
+        user.right_click_at(&scene.gtk(), &widget, place);
+        ui.settle();
+        assert!(scene.open_at(table).is_none());
+        assert_eq!(ui.take_events(), []);
+    });
+}
+
+#[test]
+fn a_right_click_on_a_header_selects_none() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let ui = &scene.ui;
+        let (table, _) = scene.table(3);
+        scene.give(table, "Delete");
+        let user = scene.user();
+        let widget: gtk4::Widget = ui.widget(table);
+        let header = find(&widget, "ColumnViewTitle", &mut Vec::new())[0].clone();
+        user.right_click(&scene.gtk(), &header);
+        scene.wait_for_menu(table);
+        user.press(ESCAPE);
+        scene.wait_for_no_menu(table);
+        assert_eq!(ui.take_events(), []);
+    });
+}
+
+#[test]
+fn a_long_press_opens_it_too() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        scene.give(scene.button, "One");
+        let user = scene.user();
+        let widget: gtk4::Widget = scene.ui.widget(scene.button);
+        let controllers = widget.observe_controllers();
+        let all = (0..controllers.n_items()).filter_map(|place| controllers.item(place));
+        let mut all = all.filter_map(|one| one.downcast::<gtk4::GestureLongPress>().ok());
+        let press = all.next().expect("one that listens for it");
+        // The X server of the tests has no finger.
+        press.emit_by_name::<()>("pressed", &[&5.0, &5.0]);
+        scene.wait_for_menu(scene.button);
+        user.press(ESCAPE);
+        scene.wait_for_no_menu(scene.button);
+    });
+}
+
+#[test]
+fn a_slider_keeps_its_value_and_the_focus_its_place() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let set = [
+            (PropertyId::Number, 50.0.into()),
+            (PropertyId::Width, px(200.0)),
+        ];
+        let slider = scene.ui.add(scene.column, WidgetKind::Slider, &set);
+        scene.ui.listen(slider, EventKind::Change);
+        let user = scene.user();
+        let focus = scene.focus_on(scene.input);
+        let widget: gtk4::Widget = scene.ui.widget(slider);
+        for owner in [scene.column, slider] {
+            scene.give(owner, "One");
+            scene.ui.settle();
+            for x in [20.0, 100.0, 180.0] {
+                let place = (x, widget.height() as f32 / 2.0);
+                user.right_click_at(&scene.gtk(), &widget, place);
+                scene.wait_for_menu(owner);
+                user.press(ESCAPE);
+                scene.wait_for_no_menu(owner);
+                assert_eq!(scene.ui.take_events(), [], "at {x}");
+                assert_eq!(scene.focus(), Some(focus.clone()), "at {x}");
+            }
+        }
+    });
+}
+
+#[test]
+fn the_menu_key_opens_at_the_row_and_only_after_the_widget_in_a_native_host() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let ui = &scene.ui;
+        ui.set(scene.window, PropertyId::Height, px(500.0));
+        let (table, _) = scene.table(3);
+        scene.give(table, "Delete");
+        let set = [
+            (PropertyId::Width, px(80.0)),
+            (PropertyId::Height, px(40.0)),
+        ];
+        let host = ui.add(scene.column, WidgetKind::NativeHost, &set);
+        let area = gtk4::DrawingArea::new();
+        area.set_focusable(true);
+        nativane_gtk::attach(&ui.app, host, &area).unwrap();
+        scene.give(host, "Host");
+        let user = scene.user();
+        scene.focus_on(table);
+        user.press(DOWN);
+        ui.settle();
+        user.press(DOWN);
+        ui.settle();
+        let row = scene.focus().unwrap();
+        user.shift_press(F10);
+        scene.wait_for_menu(table);
+        let widget: gtk4::Widget = ui.widget(table);
+        let (_, rect) = scene.open_at(table).unwrap().pointing_to();
+        let bounds = row.compute_bounds(&widget).unwrap();
+        assert_eq!(rect.y(), (bounds.y() + bounds.height()) as i32);
+        user.press(ESCAPE);
+        scene.wait_for_no_menu(table);
+        assert_eq!(scene.focus(), Some(row));
+
+        area.grab_focus();
+        ui.settle();
+        user.shift_press(F10);
+        scene.wait_for_menu(host);
+        user.press(ESCAPE);
+        scene.wait_for_no_menu(host);
+        assert!(area.has_focus());
+        let uses = std::rc::Rc::new(std::cell::Cell::new(0));
+        let counts = uses.clone();
+        let keys = gtk4::EventControllerKey::new();
+        keys.connect_key_pressed(move |_, _, _, _| {
+            counts.set(counts.get() + 1);
+            gtk4::glib::Propagation::Stop
+        });
+        area.add_controller(keys);
+        user.shift_press(F10);
+        // Shift and F10.
+        wait_until("the keys", || uses.get() == 2);
+        ui.settle();
+        assert!(scene.open_at(host).is_none());
     });
 }
