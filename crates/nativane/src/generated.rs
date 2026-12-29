@@ -913,6 +913,25 @@ impl Column {
         *self
     }
 
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> Column {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> Column {
+        self.0.remove_context_menu();
+        *self
+    }
+
     /// Takes it out of its parent. It keeps its state and can be a child again.
     ///
     /// Until then it is alive, with its handlers and what they hold: use
@@ -1169,6 +1188,25 @@ impl Row {
     #[track_caller]
     pub fn scroll_into_view(&self) -> Row {
         self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> Row {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> Row {
+        self.0.remove_context_menu();
         *self
     }
 
@@ -1434,6 +1472,25 @@ impl Grid {
         *self
     }
 
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> Grid {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> Grid {
+        self.0.remove_context_menu();
+        *self
+    }
+
     /// Takes it out of its parent. It keeps its state and can be a child again.
     ///
     /// Until then it is alive, with its handlers and what they hold: use
@@ -1642,6 +1699,25 @@ impl ScrollView {
     #[track_caller]
     pub fn scroll_into_view(&self) -> ScrollView {
         self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> ScrollView {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> ScrollView {
+        self.0.remove_context_menu();
         *self
     }
 
@@ -1896,6 +1972,25 @@ impl Tabs {
     #[track_caller]
     pub fn scroll_into_view(&self) -> Tabs {
         self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> Tabs {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> Tabs {
+        self.0.remove_context_menu();
         *self
     }
 
@@ -2219,6 +2314,25 @@ impl Label {
         *self
     }
 
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> Label {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> Label {
+        self.0.remove_context_menu();
+        *self
+    }
+
     /// Takes it out of its parent. It keeps its state and can be a child again.
     ///
     /// Until then it is alive, with its handlers and what they hold: use
@@ -2445,6 +2559,25 @@ impl Button {
     #[track_caller]
     pub fn scroll_into_view(&self) -> Button {
         self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> Button {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> Button {
+        self.0.remove_context_menu();
         *self
     }
 
@@ -2689,6 +2822,25 @@ impl TextInput {
         *self
     }
 
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> TextInput {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> TextInput {
+        self.0.remove_context_menu();
+        *self
+    }
+
     /// Takes it out of its parent. It keeps its state and can be a child again.
     ///
     /// Until then it is alive, with its handlers and what they hold: use
@@ -2920,6 +3072,25 @@ impl Checkbox {
         *self
     }
 
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> Checkbox {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> Checkbox {
+        self.0.remove_context_menu();
+        *self
+    }
+
     /// Takes it out of its parent. It keeps its state and can be a child again.
     ///
     /// Until then it is alive, with its handlers and what they hold: use
@@ -3148,6 +3319,25 @@ impl Toggle {
     #[track_caller]
     pub fn scroll_into_view(&self) -> Toggle {
         self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> Toggle {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> Toggle {
+        self.0.remove_context_menu();
         *self
     }
 
@@ -3400,6 +3590,25 @@ impl Slider {
         *self
     }
 
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> Slider {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> Slider {
+        self.0.remove_context_menu();
+        *self
+    }
+
     /// Takes it out of its parent. It keeps its state and can be a child again.
     ///
     /// Until then it is alive, with its handlers and what they hold: use
@@ -3619,6 +3828,25 @@ impl ProgressBar {
     #[track_caller]
     pub fn scroll_into_view(&self) -> ProgressBar {
         self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> ProgressBar {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> ProgressBar {
+        self.0.remove_context_menu();
         *self
     }
 
@@ -3853,6 +4081,25 @@ impl Select {
         *self
     }
 
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> Select {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> Select {
+        self.0.remove_context_menu();
+        *self
+    }
+
     /// Takes it out of its parent. It keeps its state and can be a child again.
     ///
     /// Until then it is alive, with its handlers and what they hold: use
@@ -4081,6 +4328,25 @@ impl RadioGroup {
     #[track_caller]
     pub fn scroll_into_view(&self) -> RadioGroup {
         self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> RadioGroup {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> RadioGroup {
+        self.0.remove_context_menu();
         *self
     }
 
@@ -4353,6 +4619,25 @@ impl Table {
     #[track_caller]
     pub fn scroll_into_view(&self) -> Table {
         self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> Table {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> Table {
+        self.0.remove_context_menu();
         *self
     }
 
@@ -4678,6 +4963,25 @@ impl Separator {
     #[track_caller]
     pub fn scroll_into_view(&self) -> Separator {
         self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> Separator {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> Separator {
+        self.0.remove_context_menu();
         *self
     }
 
@@ -5177,6 +5481,25 @@ impl List {
         *self
     }
 
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> List {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> List {
+        self.0.remove_context_menu();
+        *self
+    }
+
     /// Takes it out of its parent. It keeps its state and can be a child again.
     ///
     /// Until then it is alive, with its handlers and what they hold: use
@@ -5376,6 +5699,25 @@ impl NativeHost {
     #[track_caller]
     pub fn scroll_into_view(&self) -> NativeHost {
         self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> NativeHost {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> NativeHost {
+        self.0.remove_context_menu();
         *self
     }
 

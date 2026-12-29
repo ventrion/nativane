@@ -67,29 +67,29 @@ const F5: Key = Key("\u{f708}", 96);
 const UP: Key = Key("\u{f700}", 126);
 const DOWN: Key = Key("\u{f701}", 125);
 
-fn role(role: MenuRole) -> (PropertyId, Value) {
+pub fn role(role: MenuRole) -> (PropertyId, Value) {
     (PropertyId::Role, Value::Enum(EnumValue::MenuRole(role)))
 }
 
-fn keys(text: &str) -> (PropertyId, Value) {
+pub fn keys(text: &str) -> (PropertyId, Value) {
     (PropertyId::Shortcut, text.into())
 }
 
-fn titled(title: &str) -> (PropertyId, Value) {
+pub fn titled(title: &str) -> (PropertyId, Value) {
     (PropertyId::Text, title.into())
 }
 
 /// A window of 300 by 200 with a TextInput and the Menu "File".
-struct Scene {
-    ui: Ui,
-    window: NodeId,
-    column: NodeId,
-    input: NodeId,
-    file: NodeId,
+pub struct Scene {
+    pub ui: Ui,
+    pub window: NodeId,
+    pub column: NodeId,
+    pub input: NodeId,
+    pub file: NodeId,
 }
 
 impl Scene {
-    fn new() -> Scene {
+    pub fn new() -> Scene {
         let ui = Ui::new();
         let input = ui.node(WidgetKind::TextInput, &[]);
         ui.listen(input, EventKind::Change);
@@ -107,19 +107,19 @@ impl Scene {
         }
     }
 
-    fn add(&self, to: NodeId, kind: WidgetKind, set: &[(PropertyId, Value)]) -> NodeId {
+    pub fn add(&self, to: NodeId, kind: WidgetKind, set: &[(PropertyId, Value)]) -> NodeId {
         let node = self.ui.node(kind, set);
         self.ui.app.append(to, node).unwrap();
         node
     }
 
-    fn item(&self, menu: NodeId, set: &[(PropertyId, Value)]) -> NodeId {
+    pub fn item(&self, menu: NodeId, set: &[(PropertyId, Value)]) -> NodeId {
         let item = self.add(menu, WidgetKind::MenuItem, set);
         self.ui.listen(item, EventKind::Click);
         item
     }
 
-    fn focus(&self, node: NodeId) {
+    pub fn focus(&self, node: NodeId) {
         handled(self.ui.app.focus(node));
         self.ui.settle();
         assert!(self.ui.is_focused(node));
@@ -127,7 +127,7 @@ impl Scene {
 
     /// Which items were chosen, once this many were.
     #[track_caller]
-    fn chosen(&self, count: usize) -> Vec<NodeId> {
+    pub fn chosen(&self, count: usize) -> Vec<NodeId> {
         self.ui.events(count).iter().map(|event| event.0).collect()
     }
 
@@ -178,13 +178,13 @@ fn bar() -> Retained<NSMenu> {
     platform().mainMenu().expect("a bar")
 }
 
-fn entries(menu: &NSMenu) -> Vec<Retained<NSMenuItem>> {
+pub fn entries(menu: &NSMenu) -> Vec<Retained<NSMenuItem>> {
     let shown = menu.itemArray().to_vec().into_iter();
     shown.filter(|item| !item.isHidden()).collect()
 }
 
 /// The texts of a menu, with `-` for a line.
-fn texts(menu: &NSMenu) -> Vec<String> {
+pub fn texts(menu: &NSMenu) -> Vec<String> {
     let text = |item: &Retained<NSMenuItem>| match item.isSeparatorItem() {
         true => "-".into(),
         false => item.title().to_string(),
@@ -208,7 +208,7 @@ fn menu(text: &str) -> Retained<NSMenu> {
 }
 
 /// That of the application.
-fn own_menu() -> Retained<NSMenu> {
+pub fn own_menu() -> Retained<NSMenu> {
     entries(&bar())[0].submenu().unwrap()
 }
 
@@ -238,7 +238,7 @@ fn choose(menu: &NSMenu, text: &str) {
 }
 
 /// What AppKit says when the user turns to a window.
-fn turn_to(window: &NSWindow) {
+pub fn turn_to(window: &NSWindow) {
     let center = NSNotificationCenter::defaultCenter();
     // SAFETY: the name is a constant of AppKit, with the object that it has with it.
     unsafe { center.postNotificationName_object(NSWindowDidBecomeMainNotification, Some(window)) };

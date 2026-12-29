@@ -81,15 +81,27 @@ impl Shared {
         }
         sys::stop_timer(self.hub);
         self.flush();
-        match self.sink.run_turn() {
-            // A handler runs a loop of its own. The core asks again afterwards.
-            Ok(()) | Err(TurnError::Reentrant) => {}
-            Err(error) => self.report(error),
+        let result = self.sink.run_turn();
+        // A handler runs a loop of its own. The core asks again afterwards.
+        let is_refused = matches!(result, Err(TurnError::Reentrant));
+        if let Err(error) = result
+            && !is_refused
+        {
+            self.report(error);
         }
         // What was destroyed before its first turn the core has not mentioned.
         self.release_destroyed();
         self.keep_minimum_sizes();
+        if !is_refused {
+            // Returns once that is closed.
+            self.open_asked_menu();
+        }
         true
+    }
+
+    /// Whether something that the user has done waits for a turn.
+    pub fn is_input_waiting(&self) -> bool {
+        self.requests.is_requested() || !self.held.borrow().is_empty()
     }
 }
 

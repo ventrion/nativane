@@ -95,6 +95,8 @@ A [List](#list) shows the same records as rows of nodes: the function of `list.r
 
 The [Menus](#menu) of a Window are its menu bar; on macOS they are in the bar of the screen while the window is in front. A Window takes any number of them besides its one child. A [MenuItem](#menuitem) with a `role` such as "quit" or "copy" has the text and the shortcut of the platform, and does its work without a handler; only the roles "about" and "settings" need one. The guidelines of GNOME want no menu bar but a button in the title bar; Nativane shows a bar there too for now.
 
+`context_menu` gives any node that is in a container a Menu of its own, which opens with the right button; the [Table](#table) has an example. It is no child of the node, goes with it, and needs no `text`. Its items are those of the bar, but a shortcut there is only shown.
+
 A shortcut is a text such as `"Ctrl+Shift+S"`: `Ctrl` (Command on macOS), `Alt` and `Shift`, then a letter, a digit, `Plus`, `Minus`, `F1` to `F12`, `Delete`, `Enter`, an arrow (`Up`, `Down`, `Left`, `Right`), `Home`, `End`, `PageUp` or `PageDown`. A letter, a digit, `Plus` and `Minus` need `Ctrl`. Those of text fields, such as `Ctrl+C`, and `Ctrl+Q` belong to the roles and are an error here. The control with the focus comes first, so `Delete` deletes a character while the user types in a TextInput. On the web there are no menus and no shortcuts, and the same program runs without them.
 
 ## Other threads

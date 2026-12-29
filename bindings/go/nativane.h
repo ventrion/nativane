@@ -401,8 +401,8 @@ nva_status nva_node_append(nva_node parent, nva_node child);
 /* The same, but the child is at `index` afterwards, counted from 0. */
 nva_status nva_node_insert(nva_node parent, nva_node child, size_t index);
 
-/* Takes a node out of its parent. It keeps its state and its handlers, and can
-   be put into a node again. */
+/* Takes a node out of its parent, or a Menu from the node whose context menu it
+   is. It keeps its state and its handlers, and can be put into a node again. */
 nva_status nva_node_detach(nva_node node);
 
 /* Destroys a node with all that is in it. No event tells of it. */
@@ -421,6 +421,17 @@ nva_status nva_node_focus(nva_node node);
    call before that counts. Without effect if the node is not shown by then. One
    with a window of its own, which is never in one, is NVA_ERROR_TREE. */
 nva_status nva_node_scroll_into_view(nva_node node);
+
+/* Opens a Menu when the user asks for one at the node, as with the right
+   button. The Menu is no child of the node, but is destroyed with it. The one
+   that the node had so far is destroyed. A node with a window of its own, a
+   TableColumn, a Menu and a MenuItem have none, and nothing but a Menu can be
+   one: NVA_ERROR_KIND. NVA_ERROR_TREE if the Menu has a parent or belongs to
+   another node. */
+nva_status nva_node_set_context_menu(nva_node node, nva_node menu);
+
+/* Destroys the context menu of a node, if it has one. */
+nva_status nva_node_remove_context_menu(nva_node node);
 
 /* Closes a Window or Dialog: its handler for `closed` runs, and then it is
    destroyed with all that is in it. What is open over it goes before it: a

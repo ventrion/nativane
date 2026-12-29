@@ -24,6 +24,7 @@ from ._values import PropertyType, Refused, shown
 
 if TYPE_CHECKING:
     from ._ui import UiBase
+    from ._widgets import Menu
 
     Function = Callable[..., Any]
 
@@ -102,6 +103,29 @@ class Child(Destroyable):
         ``destroy`` if it is not needed again.
         """
         self._change("detach", library.nva_node_detach)
+
+
+class HasContextMenu(Node):
+    """The kinds at which a menu can open."""
+
+    __slots__ = ()
+
+    def context_menu(self, menu: Menu) -> Self:
+        """Opens this ``Menu`` when the user asks for one here, as with the right
+        button. Where several nodes at one place have one, it is that of the
+        innermost. A ``Menu`` that is in a ``Window`` or belongs to another node is an
+        error.
+
+        It goes with this node, and the one that this had so far is destroyed. A
+        shortcut in it is shown and does nothing: give it to an item of the bar."""
+        if self._id and _is_node(self, "context_menu", menu) and menu._id:
+            self._change("context_menu", library.nva_node_set_context_menu, menu._id)
+        return self
+
+    def remove_context_menu(self) -> Self:
+        """Destroys the ``Menu`` that ``context_menu`` has set."""
+        self._change("remove_context_menu", library.nva_node_remove_context_menu)
+        return self
 
 
 class TakesChild(Node):

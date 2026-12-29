@@ -877,6 +877,26 @@ fn a_menu_is_one_line_until_it_is_asked_for() {
 }
 
 #[test]
+fn a_context_menu_is_a_line_below_its_node() {
+    let place = Place::new();
+    let mut delete = button("", "main/button[0]/menu[0]/menu_item[0]");
+    delete["kind"] = json!("MenuItem");
+    let mut menu = button("", "main/button[0]/menu[0]");
+    menu["kind"] = json!("Menu");
+    menu["properties"] = json!({});
+    menu["children"] = json!([delete]);
+    let mut node = button("go", "main/button[0]");
+    node["context_menu"] = menu;
+    let _app = FakeApp::start(&place, move |_| {
+        Ok(json!({ "backend": "fake", "roots": [node] }))
+    });
+    let tree = out(&place.run(&["tree"]));
+    let second = tree.lines().nth(1);
+    let line = "  'main/button[0]/menu[0]'  Menu  (context menu, 1 item)";
+    assert_eq!(second, Some(line), "{tree}");
+}
+
+#[test]
 fn a_table_is_shown_with_its_rows_and_takes_keys() {
     let place = Place::new();
     let table = |first: usize| {

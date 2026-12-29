@@ -275,6 +275,7 @@ ONLY_HANDLE(nva_node_destroy)
 ONLY_HANDLE(nva_node_clear)
 ONLY_HANDLE(nva_node_focus)
 ONLY_HANDLE(nva_node_scroll_into_view)
+ONLY_HANDLE(nva_node_remove_context_menu)
 ONLY_HANDLE(nva_node_close)
 
 /* A window over which a Dialog can be opened. */
@@ -311,6 +312,18 @@ static nva_status insert_child(uint64_t handle, struct data *data)
 {
     (void)data;
     return nva_node_insert(parent, handle, 0);
+}
+
+static nva_status menu_at(uint64_t handle, struct data *data)
+{
+    (void)data;
+    return nva_node_set_context_menu(handle, child);
+}
+
+static nva_status menu_of(uint64_t handle, struct data *data)
+{
+    (void)data;
+    return nva_node_set_context_menu(parent, handle);
 }
 
 static const struct target targets[] = {
@@ -365,6 +378,9 @@ static const struct target targets[] = {
     {"nva_node_open", OF_NODE, KIND_dialog, 0, open_it},
     {"nva_node_insert", OF_NODE, KINDS, 0, insert_into},
     {"nva_node_insert", OF_CHILD, KINDS, 0, insert_child},
+    {"nva_node_set_context_menu", OF_NODE, KINDS, 0, menu_at},
+    {"nva_node_set_context_menu", OF_CHILD, KINDS, 0, menu_of},
+    {"nva_node_remove_context_menu", OF_NODE, KINDS, 0, call_nva_node_remove_context_menu},
     {"nva_node_detach", OF_NODE, KINDS, 0, call_nva_node_detach},
     {"nva_node_destroy", OF_NODE, KINDS, 0, call_nva_node_destroy},
     {"nva_node_clear", OF_NODE, KINDS, 0, call_nva_node_clear},
@@ -660,6 +676,19 @@ static void no_node_takes_what_makes_no_tree(void)
     CHECK(nva_node_open(dialog, window) == NVA_OK);
     CHECK_REFUSED(nva_node_open(dialog, window), NVA_ERROR_TREE);
     CHECK_REFUSED(nva_node_scroll_into_view(window), NVA_ERROR_TREE);
+    nva_node menu = nva_menu_new(scene.app), label = nva_label_new(scene.app);
+    const int without_menu[] = {KIND_window, KIND_table_column, KIND_menu, KIND_menu_item};
+    for (size_t i = 0; i < COUNT(without_menu); i++) {
+        nva_node node = scene.nodes[without_menu[i]];
+        CHECK_REFUSED(nva_node_set_context_menu(node, menu), NVA_ERROR_KIND);
+        CHECK_REFUSED(nva_node_remove_context_menu(node), NVA_ERROR_KIND);
+    }
+    CHECK_REFUSED(nva_node_set_context_menu(dialog, menu), NVA_ERROR_KIND);
+    CHECK_REFUSED(nva_node_set_context_menu(label, extra), NVA_ERROR_KIND);
+    CHECK_REFUSED(nva_node_set_context_menu(label, scene.nodes[KIND_menu]), NVA_ERROR_TREE);
+    CHECK(nva_node_set_context_menu(label, menu) == NVA_OK);
+    CHECK_REFUSED(nva_node_set_context_menu(extra, menu), NVA_ERROR_TREE);
+    CHECK_REFUSED(nva_node_append(window, menu), NVA_ERROR_TREE);
     CHECK_TEXT(nva_test_describe(scene.nodes[KIND_window]), before);
     free(before);
     CHECK(nva_app_destroy(scene.app) == NVA_OK);

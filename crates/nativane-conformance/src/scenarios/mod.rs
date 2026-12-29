@@ -48,6 +48,8 @@ pub static SCENARIOS: &[Scenario] = &[
     menus::MENUS,
     menus::MENUS_ANYWHERE,
     menus::MENUS_CHANGING,
+    menus::CONTEXT_MENUS,
+    menus::CONTEXT_MENUS_ANYWHERE,
     select::SELECT,
     radio_group::RADIO_GROUP,
     tabs::TABS,

@@ -67,9 +67,9 @@ pub(crate) use looks::{
 };
 pub(crate) use menu::{
     Entry, EntryKind, EntryState, Handle as MenuHandle, Popup, Press, add_bar, bar_height,
-    can_edit, change_entry, clear_bar, close_menu_in, color_menu, command, draw_bar,
-    draw_below_bar, draw_entry, edit, entry_size, grow_when_restored, insert_entry, remove_bar,
-    remove_entry, shown_keys,
+    can_edit, change_entry, clear_bar, close_menu, close_menu_in, color_menu, command, draw_bar,
+    draw_below_bar, draw_entry, edit, entry_size, grow_when_restored, insert_entry, open_menu,
+    remove_bar, remove_entry, shown_keys,
 };
 pub(crate) use names::Names;
 pub(crate) use picture::{Pixels, copy, print, print_minimized};
@@ -90,8 +90,9 @@ pub(crate) use table::{
     ASK_FOR_HEADINGS, ASK_FOR_ROWS, HEADING_MARGIN, HeaderPart, Heading, NOT_FOUND, Notice,
     click_heading, color_table, draw_behind_headings, draw_heading, dress_table, has_selection,
     header, heading_area, is_heading_dragged, is_selected, prepare_table, quietly, redraw_row,
-    rows_in_view, select_all_rows, select_rows, selected_rows, set_column_width, set_columns,
-    set_heading, set_multiple, set_row_count, show_row, table_heights, takes_all_rows,
+    row_at, rows_in_view, select_all_rows, select_rows, selected_rows, set_column_width,
+    set_columns, set_heading, set_multiple, set_row_count, show_focused_row, show_row,
+    table_heights, takes_all_rows,
 };
 pub(crate) use text::{
     Font, FontKey, draw_line, draw_text, font_key, ideal_size, line_height, menu_font, set_margins,
@@ -110,6 +111,13 @@ pub(crate) struct Area {
     pub y: i32,
     pub width: i32,
     pub height: i32,
+}
+
+impl Area {
+    pub fn contains(&self, (x, y): (i32, i32)) -> bool {
+        let is_in = |place: i32, start: i32, length: i32| (start..start + length).contains(&place);
+        is_in(x, self.x, self.width) && is_in(y, self.y, self.height)
+    }
 }
 
 impl From<RECT> for Area {
@@ -176,6 +184,27 @@ pub(crate) fn place_in(window: HWND, control: HWND) -> Area {
         y: corner[0].y,
         ..area
     }
+}
+
+/// Where the content area of a window is on the screen.
+pub(crate) fn content_on_screen(window: HWND) -> Area {
+    let (width, height) = client_size(window);
+    let mut corner = [POINT::default()];
+    // SAFETY: the slice is there for the call to write into.
+    unsafe { MapWindowPoints(Some(window), None, &mut corner) };
+    Area {
+        x: corner[0].x,
+        y: corner[0].y,
+        width,
+        height,
+    }
+}
+
+/// A place on the screen as one in the content area of a window, if it is there.
+pub(crate) fn place_in_content(window: HWND, place: (i32, i32)) -> Option<(i32, i32)> {
+    let content = content_on_screen(window);
+    let is_in = content.contains(place);
+    is_in.then(|| (place.0 - content.x, place.1 - content.y))
 }
 
 /// The part of the screen of a window that no task bar covers.

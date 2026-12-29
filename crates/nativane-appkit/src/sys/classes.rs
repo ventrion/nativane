@@ -74,6 +74,23 @@ define_class!(
             true
         }
 
+        /// What a view of the application has no use for.
+        #[unsafe(method(rightMouseDown:))]
+        fn right_mouse_down(&self, event: &NSEvent) {
+            if !self.is_for_menu(event) {
+                // SAFETY: with what this method was called with.
+                unsafe { msg_send![super(self), rightMouseDown: event] }
+            }
+        }
+
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, event: &NSEvent) {
+            if !self.is_for_menu(event) {
+                // SAFETY: with what this method was called with.
+                unsafe { msg_send![super(self), mouseDown: event] }
+            }
+        }
+
         /// What a screen reader finds in the window: the groups too, which are no views.
         #[unsafe(method_id(accessibilityChildren))]
         fn accessibility_children(&self) -> Option<Retained<NSArray>> {
@@ -91,6 +108,15 @@ define_class!(
         }
     }
 );
+
+impl ContentView {
+    fn is_for_menu(&self, event: &NSEvent) -> bool {
+        guard(|| {
+            let found = self.ivars().upgrade().zip(self.window());
+            found.is_some_and(|(shared, window)| shared.menu_asked(&window, event, true))
+        })
+    }
+}
 
 pub(crate) fn new_content_view(main: MainThreadMarker, listener: &Listener) -> Retained<NSView> {
     let this = ContentView::alloc(main).set_ivars(listener.ivars().clone());
@@ -143,6 +169,9 @@ define_class!(
             // List has changed since.
             if guard(|| super::is_tab(event)) {
                 self.order_tab();
+            }
+            if self.asks(|shared| shared.menu_asked(self, event, false)) {
+                return;
             }
             let press = self.press(event, false);
             if press == Press::Taken || self.asks(|shared| shared.is_key_taken(self, event)) {

@@ -17,17 +17,18 @@ use windows::Win32::UI::Controls::{
     HDITEMW, HDLAYOUT, HDM_GETITEM, HDM_GETITEMCOUNT, HDM_GETITEMRECT, HDM_HITTEST, HDM_LAYOUT,
     HDM_SETITEM, HDN_ITEMCHANGEDA, HDN_ITEMCHANGEDW, HDN_ITEMCLICKW, HHT_ONHEADER,
     LIST_VIEW_ITEM_STATE_FLAGS, LVCF_FMT, LVCF_TEXT, LVCF_WIDTH, LVCFMT_CENTER, LVCFMT_LEFT,
-    LVCFMT_RIGHT, LVCOLUMNW, LVIF_STATE, LVIF_TEXT, LVIR_BOUNDS, LVIS_FOCUSED, LVIS_SELECTED,
-    LVITEMW, LVM_APPROXIMATEVIEWRECT, LVM_DELETECOLUMN, LVM_ENSUREVISIBLE, LVM_GETCOLUMNWIDTH,
+    LVCFMT_RIGHT, LVCOLUMNW, LVHITTESTINFO, LVHT_ONITEMICON, LVHT_ONITEMLABEL,
+    LVHT_ONITEMSTATEICON, LVIF_STATE, LVIF_TEXT, LVIR_BOUNDS, LVIS_FOCUSED, LVIS_SELECTED, LVITEMW,
+    LVM_APPROXIMATEVIEWRECT, LVM_DELETECOLUMN, LVM_ENSUREVISIBLE, LVM_GETCOLUMNWIDTH,
     LVM_GETCOUNTPERPAGE, LVM_GETHEADER, LVM_GETITEMCOUNT, LVM_GETITEMRECT, LVM_GETITEMSTATE,
     LVM_GETNEXTITEM, LVM_GETSELECTEDCOUNT, LVM_GETTOPINDEX, LVM_INSERTCOLUMN, LVM_REDRAWITEMS,
     LVM_SCROLL, LVM_SETBKCOLOR, LVM_SETCOLUMN, LVM_SETCOLUMNWIDTH, LVM_SETEXTENDEDLISTVIEWSTYLE,
     LVM_SETITEMCOUNT, LVM_SETITEMSTATE, LVM_SETSELECTIONMARK, LVM_SETTEXTBKCOLOR, LVM_SETTEXTCOLOR,
-    LVN_COLUMNCLICK, LVN_ENDSCROLL, LVN_GETDISPINFO, LVN_ITEMCHANGED, LVN_ODCACHEHINT,
-    LVN_ODFINDITEM, LVN_ODSTATECHANGED, LVNI_FOCUSED, LVNI_SELECTED, LVS_EX_DOUBLEBUFFER,
-    LVS_EX_FULLROWSELECT, LVS_SINGLESEL, LVSICF_NOSCROLL, NM_CUSTOMDRAW, NM_DBLCLK, NMCUSTOMDRAW,
-    NMHDR, NMHEADERW, NMLISTVIEW, NMLVCUSTOMDRAW, NMLVDISPINFOW, NMLVODSTATECHANGE, SetWindowTheme,
-    WM_MOUSELEAVE,
+    LVM_SUBITEMHITTEST, LVN_COLUMNCLICK, LVN_ENDSCROLL, LVN_GETDISPINFO, LVN_ITEMCHANGED,
+    LVN_ODCACHEHINT, LVN_ODFINDITEM, LVN_ODSTATECHANGED, LVNI_FOCUSED, LVNI_SELECTED,
+    LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT, LVS_SINGLESEL, LVSICF_NOSCROLL, NM_CUSTOMDRAW,
+    NM_DBLCLK, NMCUSTOMDRAW, NMHDR, NMHEADERW, NMLISTVIEW, NMLVCUSTOMDRAW, NMLVDISPINFOW,
+    NMLVODSTATECHANGE, SetWindowTheme, WM_MOUSELEAVE,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetCapture, GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT,
@@ -556,6 +557,33 @@ pub(crate) fn redraw_row(list: HWND, row: usize) {
     send(list, LVM_REDRAWITEMS, row, row as isize);
 }
 
+/// The row at a place on the screen, which may be behind its last cell.
+pub(crate) fn row_at(list: HWND, place: (i32, i32)) -> Option<usize> {
+    let (x, y) = super::place_in_content(list, place)?;
+    row_under(list, POINT { x, y })
+}
+
+fn row_under(list: HWND, pt: POINT) -> Option<usize> {
+    let mut hit = LVHITTESTINFO {
+        pt,
+        ..Default::default()
+    };
+    send(list, LVM_SUBITEMHITTEST, 0, &raw mut hit as isize);
+    let on_item = LVHT_ONITEMICON.0 | LVHT_ONITEMLABEL.0 | LVHT_ONITEMSTATEICON.0;
+    let is_on = hit.flags.0 & on_item != 0;
+    usize::try_from(hit.iItem).ok().filter(|_| is_on)
+}
+
+/// Scrolls to the row that the keyboard is on, or the first that is selected, and
+/// returns how far below the top of the Table it ends.
+pub(crate) fn show_focused_row(list: HWND) -> Option<i32> {
+    let next = |state: u32| send(list, LVM_GETNEXTITEM, NO_ROW, state as isize);
+    let row = [LVNI_FOCUSED, LVNI_SELECTED].into_iter().map(next);
+    let row = row.filter_map(|row| usize::try_from(row).ok()).next()?;
+    show_row(list, row);
+    row_area(list, row).map(|(top, height)| top + height)
+}
+
 /// Scrolls no further than needed to show a row whole.
 pub(crate) fn show_row(list: HWND, row: usize) {
     send(list, LVM_ENSUREVISIBLE, row, 0);
@@ -797,6 +825,14 @@ pub(super) unsafe extern "system" fn table_procedure(
                 }
             }
             wm::WM_CHAR => return LRESULT(0),
+            // It would select none, and then the menu opens.
+            wm::WM_RBUTTONDOWN | wm::WM_RBUTTONDBLCLK
+                if row_under(list, place_in(lparam)).is_none()
+                    && tell(list, Message::KeepsRows) == Some(1) =>
+            {
+                super::set_focus(list);
+                return LRESULT(0);
+            }
             // Sideways and in parts of a row, the list view does it itself.
             wm::WM_MOUSEWHEEL => {
                 let (is_there, can_scroll) = has_rows_left(list, wparam);
@@ -868,6 +904,14 @@ pub(super) unsafe extern "system" fn table_procedure(
     }
 }
 
+/// Where in a control a message of the mouse is about.
+fn place_in(lparam: LPARAM) -> POINT {
+    POINT {
+        x: (lparam.0 as u16 as i16).into(),
+        y: ((lparam.0 >> 16) as u16 as i16).into(),
+    }
+}
+
 /// Lets the backend draw a part of the header, if it wants to.
 fn draw_part(list: HWND, draw: &NMCUSTOMDRAW) -> Option<isize> {
     let header = draw.hdr.hwndFrom;
@@ -923,10 +967,7 @@ unsafe extern "system" fn header_procedure(
                 return false;
             }
             let mut hit = HDHITTESTINFO {
-                pt: POINT {
-                    x: (lparam.0 as u16 as i16).into(),
-                    y: ((lparam.0 >> 16) as u16 as i16).into(),
-                },
+                pt: place_in(lparam),
                 ..Default::default()
             };
             send(header, HDM_HITTEST, 0, &raw mut hit as isize);

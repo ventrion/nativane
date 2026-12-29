@@ -261,7 +261,10 @@ impl Engine {
             // Else the layout would be computed for each step of scrolling.
             self.is_stale |= !matches!(
                 op,
-                Op::SetRows { .. } | Op::SetClickable { .. } | Op::ShowPage { .. }
+                Op::SetRows { .. }
+                    | Op::SetClickable { .. }
+                    | Op::SetContextMenu { .. }
+                    | Op::ShowPage { .. }
             );
             if self.is_of_menus(op) {
                 continue;
@@ -382,7 +385,8 @@ impl Engine {
                 | Op::SetFrame { .. }
                 | Op::SetMinSize { .. }
                 | Op::SetRows { .. }
-                | Op::SetClickable { .. } => {}
+                | Op::SetClickable { .. }
+                | Op::SetContextMenu { .. } => {}
             }
         }
         self.place_cells();

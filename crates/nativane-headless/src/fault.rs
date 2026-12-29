@@ -278,7 +278,8 @@ impl FaultyBackend {
             Op::SetFrame { .. }
             | Op::SetMinSize { .. }
             | Op::SetRows { .. }
-            | Op::SetClickable { .. } => {}
+            | Op::SetClickable { .. }
+            | Op::SetContextMenu { .. } => {}
             // The frames are those of all pages, whichever is shown. The backend gets the
             // `value` of Tabs as the page, so that is where it is ignored.
             Op::ShowPage { node, .. } => {

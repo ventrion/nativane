@@ -965,6 +965,19 @@ impl TableFrame {
         self.scroll_to(self.position());
     }
 
+    /// The row that an event of the mouse is on, which may be behind its last cell.
+    pub fn row_under(&self, event: &NSEvent) -> Option<usize> {
+        let table = self.table();
+        let place = table.convertPoint_fromView(event.locationInWindow(), None);
+        let page = self.page();
+        let at = self.position();
+        // Not under the header or a bar.
+        let is_in = (at.x..at.x + page.width).contains(&place.x)
+            && (at.y..at.y + page.height).contains(&place.y);
+        let row = table.rowAtPoint(NSPoint::new(at.x, place.y));
+        usize::try_from(row).ok().filter(|_| is_in)
+    }
+
     /// Scrolls no further than needed to show a row whole.
     pub fn show_row(&self, row: usize) {
         let height = self.heights().1;

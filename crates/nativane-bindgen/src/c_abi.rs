@@ -764,7 +764,7 @@ fn by_hand() -> Vec<Section<'static>> {
                     "node_detach",
                     Status,
                     vec![node()],
-                    "Takes a node out of its parent. It keeps its state and its handlers, and can \
+                    "Takes a node out of its parent, or a Menu from the node whose context menu it is. It keeps its state and its handlers, and can \
                      be put into a node again.",
                 ),
                 function(
@@ -795,6 +795,23 @@ fn by_hand() -> Vec<Section<'static>> {
                      when all changes made so far are shown. In each ScrollView the last call before \
                      that counts. Without effect if the node is not shown by then. One with \
                      a window of its own, which is never in one, is NVA_ERROR_TREE.",
+                ),
+                function(
+                    "node_set_context_menu",
+                    Status,
+                    vec![node(), parameter("menu", Node)],
+                    "Opens a Menu when the user asks for one at the node, as with the right button. \
+                     The Menu is no child of the node, but is destroyed with it. The one that the \
+                     node had so far is destroyed. A node with a window of its own, a TableColumn, \
+                     a Menu and a MenuItem have none, and nothing but a Menu can be one: \
+                     NVA_ERROR_KIND. NVA_ERROR_TREE if the Menu has a parent or belongs to \
+                     another node.",
+                ),
+                function(
+                    "node_remove_context_menu",
+                    Status,
+                    vec![node()],
+                    "Destroys the context menu of a node, if it has one.",
                 ),
                 function(
                     "node_close",

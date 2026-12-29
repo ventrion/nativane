@@ -2,6 +2,7 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod context_menus;
 mod dialogs;
 mod frames;
 mod grid;

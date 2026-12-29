@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 
 from log import Log
 
-from nativane import Align, Button, Label, Row, Signal, State, Ui, Window
+from nativane import Align, Button, Label, Menu, Row, Signal, State, Ui, Window
 
 
 @dataclass(frozen=True)
@@ -259,6 +259,23 @@ def scrolling(ui: Ui) -> None:
     view = ui.scroll_view().id("view").height(100).child(ui.column().children(lines))
     ui.window().id("main").child(
         ui.column().children(buttons).child(view).child(log.label())
+    )
+
+
+def context_menu(ui: Ui) -> None:
+    log = Log(ui)
+
+    def menu(id: str) -> Menu:
+        item = ui.menu_item().id(id).text(id).on_click(lambda: log.event(id, "click"))
+        return ui.menu().child(item)
+
+    label = ui.label().id("label").text("Label").context_menu(menu("old"))
+    buttons = [
+        button(ui, log, "replace", lambda: label.context_menu(menu("new"))),
+        button(ui, log, "remove", label.remove_context_menu),
+    ]
+    ui.window().id("main").child(
+        ui.column().child(label).children(buttons).child(log.label())
     )
 
 

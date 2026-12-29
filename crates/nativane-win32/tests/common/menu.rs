@@ -219,6 +219,13 @@ impl User {
         self.popups().len()
     }
 
+    /// The first menu that is open, which may be none of the bar.
+    pub fn menu(self) -> Menu {
+        const GET_MENU: u32 = 0x01e1;
+        let popup = HWND(self.popups()[0] as *mut _);
+        Menu(send(popup, GET_MENU, 0, 0))
+    }
+
     pub fn wait_open(self, count: usize) {
         until(|| self.open() == count);
     }

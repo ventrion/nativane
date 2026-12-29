@@ -433,6 +433,14 @@ fn table(ui: Ui) -> Table {
     let count = files.map(|files| format!("{} files", files.len()));
     // Changes one row, and copies nothing else.
     files.update("src/main.rs", |file| file.size = 13);
+    // A right click selects the row first, so it is among the chosen ones.
+    let delete = move || {
+        for key in chosen.get() {
+            files.remove(&key);
+        }
+    };
+    let delete = ui.menu_item().text("Delete").on_click(delete);
+    table.context_menu(ui.menu().child(delete));
     // end: Table
     ui.label().text(count);
     table

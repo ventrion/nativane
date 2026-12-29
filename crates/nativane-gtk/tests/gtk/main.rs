@@ -5,6 +5,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod appearance;
+mod context_menu;
 mod dialog;
 mod direction;
 mod drawing;
