@@ -128,7 +128,8 @@ impl ImageView {
     }
 
     pub(crate) fn is_broken(&self) -> bool {
-        self.file().is_some_and(|file| file.is_broken())
+        self.file()
+            .is_some_and(|file| file.decode_error().is_some())
     }
 
     pub(crate) fn is_decoding(&self) -> bool {
