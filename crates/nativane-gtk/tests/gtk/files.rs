@@ -400,12 +400,19 @@ fn point_at_cancel(dialog: &gtk4::Window) -> (User, gtk4::Button) {
 
 /// The same, and a click on it, which nothing keeps from the dialog.
 fn click_cancel(dialog: &gtk4::Window) {
+    let clicks = releases(dialog);
     let (user, button) = point_at_cancel(dialog);
-    // A press right behind the move is lost at times in this server.
+    // A press right behind the move is lost at times in this server, and one behind a
+    // change of the windows too.
     wait_until("the pointer on the button", || {
         button.state_flags().contains(gtk4::StateFlags::PRELIGHT)
     });
-    user.click_again();
+    wait_until("a click that arrives", || {
+        if clicks.get() == 0 {
+            user.click_again();
+        }
+        clicks.get() > 0
+    });
 }
 
 /// How often a button of the pointer has come up in a window.
