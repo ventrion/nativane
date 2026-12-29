@@ -438,9 +438,11 @@ fn paths_of(items: &[IShellItem]) -> Files {
     }
 }
 
-/// The path with the long names of its folders and of the file. The shell gives short
-/// ones, such as `NATIVA~1`, for a path of more than 260 characters.
+/// The path with the long names of its folders and of the file, and without `\\?\`.
+/// The shell gives short names, such as `NATIVA~1`, for a path of more than 260
+/// characters, and that prefix for a long one of a file that is not there yet.
 fn long_names(path: Vec<u16>) -> Vec<u16> {
+    let path = without_prefix(path);
     if !path.contains(&u16::from(b'~')) {
         return path;
     }
@@ -460,17 +462,27 @@ fn long_names(path: Vec<u16>) -> Vec<u16> {
     }
 }
 
+/// The usual form of a path of a disk or a share that begins with `\\?\`.
+fn without_prefix(mut path: Vec<u16>) -> Vec<u16> {
+    if starts_with(&path, r"\\?\UNC\") {
+        path.drain(2..8);
+    } else if starts_with(&path, r"\\?\") && path.get(5) == Some(&u16::from(b':')) {
+        path.drain(..4);
+    }
+    path
+}
+
+fn starts_with(path: &[u16], prefix: &str) -> bool {
+    path.len() >= prefix.len() && prefix.encode_utf16().zip(path).all(|(a, &b)| a == b)
+}
+
 /// `GetLongPathNameW` of something that is there, in the form in which it was given.
 fn long_path(path: &[u16]) -> Option<Vec<u16>> {
-    let starts = |prefix: &str| {
-        let units = prefix.encode_utf16();
-        path.len() >= prefix.len() && units.zip(path).all(|(a, &b)| a == b)
-    };
     // Windows takes more than 260 characters only after `\\?\`, so it is put before
     // the path for the question and taken from the answer.
-    let (prefix, skipped) = if starts(r"\\?\") || starts(r"\\.\") {
+    let (prefix, skipped) = if starts_with(path, r"\\?\") || starts_with(path, r"\\.\") {
         ("", 0)
-    } else if starts(r"\\") {
+    } else if starts_with(path, r"\\") {
         (r"\\?\UNC\", 2)
     } else {
         (r"\\?\", 0)
@@ -725,7 +737,12 @@ mod tests {
         let new = |folder: &str| format!(r"{folder}\new~1.document");
         let results = [
             (long(&short_file), file.clone()),
-            (long(&format!(r"\\?\{short_file}")), format!(r"\\?\{file}")),
+            (long(&format!(r"\\?\{short_file}")), file.clone()),
+            (long(&format!(r"\\?\{}", new(&deep))), new(&deep)),
+            (
+                long(&format!(r"\\?\UNC\{}", &share(&new(&deep))[2..])),
+                share(&new(&deep)),
+            ),
             (long(&share(&short_file)), share(&file)),
             (long(&new(&short(&deep))), new(&deep)),
             (long(&new(&share(&short(&deep)))), new(&share(&deep))),
