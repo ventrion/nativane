@@ -180,7 +180,7 @@ fn row(
 
 `ui.state(value)` makes a `State<T>`, which `set` and `update` change and `get` reads. `map` and `combine` derive a `Signal<T>`, which is read only. A `State` can be used wherever a `&Signal` is taken, and both have `get`. A property that is given a state or a signal follows it; a property that is given a value stops following.
 
-State goes one way. A text input or check box that follows a state needs `on_change` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
+State goes one way. A control that the user changes, such as a text input, check box, select or slider, and that follows a state needs `on_change` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
 
 ```rust
 let name = ui.state(String::new());
@@ -225,7 +225,7 @@ A `State` is `Copy`. A `Signal` is not: give a property `&signal`, and `clone` i
 
 ## Rows that come and go
 
-A list is a column that gets a row for each entry, made in a handler and removed with `destroy`. A state is never freed, so **do not make a state for each row**: keep the data of all rows in one state, with an id for each, as `Tasks` above. What removes a row changes the state and destroys the row.
+A few entries are a column that gets a row for each, made in a handler and removed with `destroy`; for many there are [records](#many-records). A state is never freed, so **do not make a state for each row**: keep the data of all rows in one state, with an id for each, as `Tasks` above. What removes a row changes the state and destroys the row.
 
 ```rust
 let list = ui.column().gap(4);
@@ -385,11 +385,11 @@ The application ends when its last window closes. `ui.quit()` closes all windows
 let quit = ui.button().text("Quit").on_click(move || ui.quit());
 ```
 
-`window.close()` closes one window. To ask before a window closes, give it `on_close_requested`, as in the example of [Window](#window).
+`window.close()` closes one window, without asking. To ask before the user closes a window, give it `on_close_requested`, as in the example of [Window](#window). A MenuItem with the role "quit" asks each window in the same way.
 
 ## Widgets of the platform
 
-What no kind of node offers, such as a slider, a drawing or a browser view, is a widget of the platform in a `NativeHost`. The method `content` comes from a trait in the module of the platform, `nativane::gtk`, `nativane::win32`, `nativane::appkit` or `nativane::web`, and takes the widget type of that platform: a `gtk4` widget, an `HWND`, an `NSView` or a `web_sys::Element`. Use the `gtk4`, `windows`, `objc2_app_kit` and `web_sys` that these modules export, so that both sides have the same version. The example for GTK is under [NativeHost](#nativehost). In a browser:
+What no kind of node offers, such as a drawing, a video or a browser view, is a widget of the platform in a `NativeHost`. The method `content` comes from a trait in the module of the platform, `nativane::gtk`, `nativane::win32`, `nativane::appkit` or `nativane::web`, and takes the widget type of that platform: a `gtk4` widget, an `HWND`, an `NSView` or a `web_sys::Element`. Use the `gtk4`, `windows`, `objc2_app_kit` and `web_sys` that these modules export, so that both sides have the same version. The example for GTK is under [NativeHost](#nativehost). In a browser:
 
 ```rust
 use nativane::web::HostContent;

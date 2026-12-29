@@ -182,7 +182,7 @@ func row(
 
 `nativane.NewState(ui, value)` makes a `*nativane.State[T]`, which `Set` and `Update` change and `Get` reads. The function of `Update` returns the new value. `nativane.Map` and `nativane.Combine` derive a `nativane.Signal[T]`, which is read only. A `*State[T]` is a `Signal[T]` too: give it to any `Bind...` method, `Map` or `Combine`. Every `Signal` has `Get`. A property that is given a signal with `Bind...` follows it; a property that is given a value stops following.
 
-State goes one way. A text input or check box that follows a state needs `OnChange` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
+State goes one way. A control that the user changes, such as a text input, check box, select or slider, and that follows a state needs `OnChange` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
 
 A value that Go cannot compare, such as a map or a slice, always counts as a change. Copy a map before you change it, as the example does with `maps.Clone`.
 
@@ -218,7 +218,7 @@ column := ui.Column().Children(
 
 ## Rows that come and go
 
-A list is a column that gets a row for each entry, made in a handler and removed with `Destroy`. Keep the data of all rows in one state, with an id for each, as `tasks` above; what removes a row changes the state and destroys the row.
+A few entries are a column that gets a row for each, made in a handler and removed with `Destroy`; for many there are [records](#many-records). Keep the data of all rows in one state, with an id for each, as `tasks` above; what removes a row changes the state and destroys the row.
 
 ```go
 list := ui.Column().Gap(4)
@@ -384,11 +384,11 @@ The application ends when its last window closes. `ui.Quit` closes all windows w
 quit := ui.Button().Text("Quit").OnClick(ui.Quit)
 ```
 
-`window.Close()` closes one window. To ask before a window closes, give it `OnCloseRequested`, as in the example of [Window](#window). Ctrl-C ends a Go program at once; catch it with `os/signal` and call `ui.Quit` if something has to be saved.
+`window.Close()` closes one window, without asking. To ask before the user closes a window, give it `OnCloseRequested`, as in the example of [Window](#window). A MenuItem with the role "quit" asks each window in the same way. Ctrl-C ends a Go program at once; catch it with `os/signal` and call `ui.Quit` if something has to be saved.
 
 ## Widgets of the platform
 
-What no kind of node offers, such as a slider or a drawing, is a widget of the platform in a `NativeHost`.
+What no kind of node offers, such as a drawing or a video, is a widget of the platform in a `NativeHost`.
 
 On Linux it is one of GTK, with the package `github.com/ventrion/nativane/bindings/go/gtk`. `gtk.Content(host, widget)` takes the address of a `GtkWidget`, so it works with any binding of GTK4 for Go and with cgo. The example is under [NativeHost](#nativehost).
 

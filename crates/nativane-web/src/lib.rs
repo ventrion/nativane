@@ -104,10 +104,10 @@
 //!
 //! # What is missing
 //!
-//! The capabilities `multiple_windows` and `screenshot`: there is one Window,
-//! and Dialogs over it. A
-//! root that is no Window has no element to be embedded in yet, and is not
-//! shown.
+//! The capabilities `multiple_windows`, `screenshot`, `menus` and `file_dialogs`:
+//! there is one Window, and Dialogs over it; Menus are not shown, and a dialog
+//! for files is cancelled at once, as a page learns no path. A root that is no
+//! Window has no element to be embedded in yet, and is not shown.
 
 mod backend;
 mod clipboard;
