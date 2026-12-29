@@ -10,6 +10,7 @@ mod common;
 use common::{support, user};
 
 mod dialog;
+mod image;
 mod list;
 mod looks;
 mod menu;

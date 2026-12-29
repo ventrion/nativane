@@ -4,11 +4,11 @@ use std::time::{Duration, Instant};
 
 use nativane_appkit::objc2_app_kit::{
     NSAccessibility, NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua,
-    NSAppearanceNameDarkAqua,
+    NSAppearanceNameDarkAqua, NSScreen,
 };
 use nativane_core::{Bytes, ImageFileError, ImageFit, NodeId, PropertyId, WidgetKind};
 
-use crate::support::Ui;
+use crate::support::{Ui, main_thread};
 
 crate::tests![
     a_picture_lies_in_its_frame_as_fit_says,
@@ -193,7 +193,8 @@ fn unusual_files_have_the_same_colors() {
     assert!(white.iter().all(|part| *part > 250), "{white:?}");
 }
 
-/// Each pixel of the file is one on the screen where the scale leads to that.
+/// On a screen of each scale that there is, as far as the Mac has screens. A bitmap of
+/// another scale would prove nothing: the view takes the scale of its window.
 fn a_picture_is_as_sharp_as_the_screen() {
     let ui = Ui::new();
     let board = grey(80, 40, |x, y| if (x + y) % 2 == 0 { 0 } else { 255 });
@@ -202,26 +203,37 @@ fn a_picture_is_as_sharp_as_the_screen() {
     let above = ui.text(WidgetKind::Label, "Above");
     let (window, _) = ui.window(&[above, node]);
     ui.settle();
-    let scale = ui.native(window).backingScaleFactor();
-    ui.length(node, PropertyId::Width, 80.0 / scale);
-    ui.settle();
-    let picture = ui.picture(node);
-    assert_eq!((picture[0].len(), picture.len()), (80, 40), "{scale}");
-    for (y, row) in picture.iter().enumerate() {
-        for (x, pixel) in row.iter().enumerate() {
-            let shade = if (x + y) % 2 == 0 { 0 } else { 255 };
-            assert_eq!(*pixel, [shade; 3], "{x}, {y} at {scale}");
+    let native = ui.native(window);
+    let mut scales = Vec::new();
+    for screen in NSScreen::screens(main_thread()) {
+        let scale = screen.backingScaleFactor();
+        if scales.contains(&scale) {
+            continue;
+        }
+        scales.push(scale);
+        native.setFrameOrigin(screen.visibleFrame().origin);
+        ui.length(node, PropertyId::Width, 80.0 / scale);
+        ui.settle();
+        assert_eq!(native.backingScaleFactor(), scale);
+        let picture = ui.picture(node);
+        assert_eq!((picture[0].len(), picture.len()), (80, 40), "{scale}");
+        for (y, row) in picture.iter().enumerate() {
+            for (x, pixel) in row.iter().enumerate() {
+                let shade = if (x + y) % 2 == 0 { 0 } else { 255 };
+                assert_eq!(*pixel, [shade; 3], "{x}, {y} at {scale}");
+            }
+        }
+        // An odd size, larger and smaller than the file: a grey, and nothing around it.
+        for width in [33.0, 101.0] {
+            ui.length(node, PropertyId::Width, width);
+            ui.settle();
+            let picture = ui.picture(node);
+            let sum: usize = picture.iter().flatten().map(|p| usize::from(p[0])).sum();
+            let mean = sum / (picture.len() * picture[0].len());
+            assert!((100..156).contains(&mean), "{mean} at {scale}");
         }
     }
-    // An odd size, larger and smaller than the file: a grey, and nothing around it.
-    for width in [33.0, 101.0] {
-        ui.length(node, PropertyId::Width, width);
-        ui.settle();
-        let picture = ui.picture(node);
-        let sum: usize = picture.iter().flatten().map(|p| usize::from(p[0])).sum();
-        let mean = sum / (picture.len() * picture[0].len());
-        assert!((100..156).contains(&mean), "{mean}");
-    }
+    assert!(!scales.is_empty());
 }
 
 unsafe extern "C" {
