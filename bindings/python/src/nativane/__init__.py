@@ -56,6 +56,7 @@ from ._widgets import *  # noqa: F403
 __all__ = [
     "App",
     "Child",
+    "Data",
     "Error",
     "Insets",
     "InterfaceError",
@@ -66,6 +67,5 @@ __all__ = [
     "Signal",
     "State",
     "Texts",
-    "Data",
 ]
 __all__ += _widgets.__all__

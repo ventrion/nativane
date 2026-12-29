@@ -47,7 +47,7 @@ Texts.__module__ = "nativane"
 
 
 Data: TypeAlias = "bytes | bytearray | memoryview"
-"""The content of a file, as ``Path("logo.png").read_bytes()`` gives it. It is copied."""
+"""The content of a file, as ``Path("logo.png").read_bytes()`` gives it."""
 
 
 class Refused(Exception):

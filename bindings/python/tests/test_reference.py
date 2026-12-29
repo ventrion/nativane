@@ -10,6 +10,7 @@ import unittest
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import redirect_stdout
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 import support
 
@@ -232,8 +233,10 @@ def progress_bar(ui: Ui) -> ProgressBar:
 
 def image(ui: Ui) -> Image:
     # snippet: Image
-    file = Path("logo.png").read_bytes()
-    logo = ui.image().id("logo").accessible_label("Logo of Example").data(file).width(120)
+    file = Path(__file__).with_name("logo.png").read_bytes()
+    logo = (
+        ui.image().id("logo").accessible_label("Logo of Example").data(file).width(120)
+    )
     # end: Image
     return logo
 

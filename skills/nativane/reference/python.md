@@ -877,8 +877,10 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 [Other methods](#other-methods): `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```python
-file = Path("logo.png").read_bytes()
-logo = ui.image().id("logo").accessible_label("Logo of Example").data(file).width(120)
+file = Path(__file__).with_name("logo.png").read_bytes()
+logo = (
+    ui.image().id("logo").accessible_label("Logo of Example").data(file).width(120)
+)
 ```
 
 ### Select

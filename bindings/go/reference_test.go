@@ -5,8 +5,8 @@
 package nativane_test
 
 import (
-	_ "embed"
 	"cmp"
+	_ "embed"
 	"errors"
 	"fmt"
 	"log"
