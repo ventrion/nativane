@@ -10,8 +10,8 @@ use nativane_core::{
 };
 use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, IsWindowEnabled, VIRTUAL_KEY, VK_APPS, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_F10,
-    VK_RBUTTON, VK_RETURN, VK_SHIFT,
+    GetKeyState, VIRTUAL_KEY, VK_APPS, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_F10, VK_RBUTTON,
+    VK_RETURN, VK_SHIFT,
 };
 use nativane_win32::windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
@@ -916,11 +916,6 @@ fn neither_a_context_menu_nor_the_bar_opens_behind_a_dialog_for_files() {
         user.press_for(VK_ESCAPE, || user.open() == 0);
         user.press_for(VK_ESCAPE, || user.is_over());
     });
-}
-
-fn is_enabled(window: HWND) -> bool {
-    // SAFETY: takes a handle.
-    unsafe { IsWindowEnabled(window) }.as_bool()
 }
 
 fn has_the_keyboard_in_a_field(window: HWND) -> bool {
