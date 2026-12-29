@@ -74,6 +74,7 @@ fn main() -> std::process::ExitCode {
         let mut all = lifecycle::CHILDREN
             .iter()
             .chain(files::CHILDREN)
+            .chain(context_menu::CHILDREN)
             .chain(scale::CHILDREN)
             .chain(menu::CHILDREN);
         let (_, run) = all.find(|(found, _)| *found == name).expect("a function");

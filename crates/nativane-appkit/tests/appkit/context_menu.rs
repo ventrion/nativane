@@ -23,7 +23,9 @@ use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSPoint, NSRect, NSRunLoop,
 
 use crate::list::{Records, list_of};
 use crate::menu::{Scene, enabled, keys, menu, own_menu, role, texts, titled, turn_to};
-use crate::support::{Key, click_event, handled, is_tracking, key_events, main_thread, platform};
+use crate::support::{
+    Key, click_event, handled, in_its_own_process, is_tracking, key_events, main_thread, platform,
+};
 use crate::table::{changed, files, selected};
 
 crate::tests![
@@ -44,6 +46,8 @@ crate::tests![
     a_real_menu_opens_changes_and_goes_with_its_node,
     neither_a_context_menu_nor_the_bar_acts_behind_a_panel,
 ];
+
+pub const CHILDREN: &[crate::support::Test] = &[("behind_a_panel", behind_a_panel)];
 
 const NONE: NSEventModifierFlags = NSEventModifierFlags::empty();
 const CONTROL: NSEventModifierFlags = NSEventModifierFlags::Control;
@@ -973,6 +977,11 @@ fn a_real_menu_opens_changes_and_goes_with_its_node() {
 
 /// The bar is that of the screen, and stays, as behind a Dialog: its items do nothing.
 fn neither_a_context_menu_nor_the_bar_acts_behind_a_panel() {
+    // For the panel, see `files::CHILDREN`.
+    in_its_own_process("behind_a_panel", true);
+}
+
+fn behind_a_panel() {
     stand_in();
     let scene = Scene::new();
     let ui = &scene.ui;

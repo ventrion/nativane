@@ -32,7 +32,14 @@ crate::tests![
     what_the_user_chooses_arrives,
 ];
 
-pub const CHILDREN: &[crate::support::Test] = &[("choose_in_panels", choose_in_panels)];
+/// What has more than one panel runs in a process of its own: in a run of all tests on a Mac
+/// with a locked screen, `openPanel` returned nil from the fifteenth panel of the process on.
+pub const CHILDREN: &[crate::support::Test] = &[
+    ("choose_in_panels", choose_in_panels),
+    ("behind_another_window", behind_another_window),
+    ("by_what_they_lead_to", by_what_they_lead_to),
+    ("after_its_owner_was_hidden", after_its_owner_was_hidden),
+];
 
 struct Scene {
     ui: Ui,
@@ -270,6 +277,10 @@ fn a_panel_keeps_its_place_among_the_sheets() {
 /// AppKit keeps the user from what has a sheet, and each that comes later is the sheet of
 /// the one before.
 fn a_panel_behind_another_window_takes_no_input() {
+    in_its_own_process("behind_another_window", true);
+}
+
+fn behind_another_window() {
     let in_front = [
         WidgetKind::Message,
         WidgetKind::Dialog,
@@ -301,6 +312,10 @@ fn a_panel_behind_another_window_takes_no_input() {
 }
 
 fn a_panel_offers_aliases_and_links_by_what_they_lead_to() {
+    in_its_own_process("by_what_they_lead_to", true);
+}
+
+fn by_what_they_lead_to() {
     let scene = Scene::new();
     let folder = Folder::new("aliases");
     std::fs::write(folder.path("b.png"), "").unwrap();
@@ -349,6 +364,10 @@ fn a_panel_offers_aliases_and_links_by_what_they_lead_to() {
 /// Hidden means closed, also where it is the owner that is hidden: what has changed
 /// meanwhile counts for the new panel.
 fn a_panel_comes_back_with_its_properties_after_its_owner_was_hidden() {
+    in_its_own_process("after_its_owner_was_hidden", true);
+}
+
+fn after_its_owner_was_hidden() {
     let folder = Folder::new("hidden");
     // What is hidden: the owner, or the Window that the owner is over.
     for (over_dialog, hides_window) in [(false, true), (true, false), (true, true)] {
@@ -419,7 +438,9 @@ fn what_the_user_chooses_arrives() {
 
 /// AppKit still has the panels that draw themselves in the application, and takes them if this
 /// setting says so. They have the methods with which a program can press their buttons. They
-/// also store what the user has chosen last, which nobody wants from a test.
+/// also store what the user has chosen last, which nobody wants from a test, so the two
+/// methods of `NSUserDefaults` that set an object by a key do nothing here. That is all that is
+/// held back: nothing shows that a panel could not store something in another way.
 fn use_panels_of_this_process() {
     extern "C-unwind" fn store(_: *const AnyObject, _: Sel) {}
     let name = NSString::from_str("NSUseRemoteSavePanel");
