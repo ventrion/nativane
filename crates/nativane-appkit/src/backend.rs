@@ -26,6 +26,7 @@ use objc2::runtime::{AnyObject, NSObject};
 use objc2_app_kit::{NSAccessibility, NSControl, NSControlStateValueOn, NSView, NSWindow};
 use objc2_foundation::{NSArray, NSPoint, NSRect, NSString};
 
+use crate::context_menu::{Asked, Open};
 use crate::controls::{
     Control, Look, Native, Range, Rulers, area, chosen_radio, focused_radio, has_control, logical,
     radio_target, whole_area,
@@ -79,6 +80,7 @@ pub(crate) struct Node {
     pub kind: WidgetKind,
     pub parent: Option<NodeId>,
     pub children: Vec<NodeId>,
+    pub context_menu: Option<NodeId>,
     /// As the core has sent it, but for a Window the size that it has.
     pub frame: Rect,
     pub has_frame: bool,
@@ -139,7 +141,7 @@ impl Node {
         self.is_wanted() && (is_up || self.kind == WidgetKind::Window)
     }
 
-    fn shows_children(&self) -> bool {
+    pub fn shows_children(&self) -> bool {
         self.visible && self.kind != WidgetKind::Menu && !is_unfinished(self.kind)
     }
 
@@ -164,6 +166,9 @@ pub(crate) struct Shared {
     pub is_key_held: Cell<bool>,
     /// The key that has chosen an item of a Menu, until another one goes down.
     pub chosen_with: Cell<Option<u16>>,
+    /// The context menu that is open.
+    pub open_menu: RefCell<Option<Open>>,
+    pub asked_menu: RefCell<Option<Asked>>,
     /// The window in which the last row of clicks has begun, or `None` after a key.
     pub first_click: Cell<Option<NodeId>>,
     /// The nodes of the controls and windows, by the address of the object.
@@ -284,6 +289,8 @@ impl AppKitBackend {
                 sheets: RefCell::default(),
                 is_key_held: Cell::new(false),
                 chosen_with: Cell::new(None),
+                open_menu: RefCell::default(),
+                asked_menu: RefCell::default(),
                 first_click: Cell::new(None),
                 objects: RefCell::default(),
                 listener: Listener::new(main, Weak::clone(shared)),
@@ -368,7 +375,7 @@ pub(crate) struct Surroundings {
     /// The corner of the parent in what that scrolls, or in the content area of the
     /// window.
     corner: (f64, f64),
-    is_visible: bool,
+    pub is_visible: bool,
     is_enabled: bool,
 }
 
@@ -417,6 +424,8 @@ pub(crate) struct Batch {
     asked: HashSet<NodeId>,
     /// Windows with Menus that have changed.
     pub menus: HashSet<NodeId>,
+    /// Context menus that have changed.
+    pub context_menus: HashSet<NodeId>,
     destroyed: Vec<(NodeId, Node)>,
 }
 
@@ -495,7 +504,7 @@ impl Shared {
 
     /// Whether the user can reach a node: it is in a Window, and neither it nor
     /// what it is in is invisible or disabled. The Window itself may be hidden.
-    fn is_reachable(&self, node: NodeId) -> bool {
+    pub fn is_reachable(&self, node: NodeId) -> bool {
         let nodes = self.nodes.borrow();
         let around = Self::surroundings(&nodes, node);
         let own = nodes.get(&node).map(|e| e.visible && e.enabled);
@@ -953,8 +962,7 @@ impl Shared {
             }
             // For the List, which this backend does not have yet.
             Op::SetListRows { .. } => {}
-            // This backend opens none yet, see `WITHOUT_CONTEXT_MENUS`.
-            Op::SetContextMenu { .. } => {}
+            Op::SetContextMenu { node, menu } => self.set_context_menu(node, menu, batch),
             Op::SetClickable { node, is_clickable } => {
                 self.with_node(node, |entry| entry.column.is_clickable = is_clickable);
             }
@@ -979,6 +987,7 @@ impl Shared {
             kind,
             parent: None,
             children: Vec::new(),
+            context_menu: None,
             frame: Rect::default(),
             has_frame: false,
             visible: true,
@@ -1120,6 +1129,7 @@ impl Shared {
             self.change(op, &mut batch)?;
             self.note_menus(op, &mut batch);
         }
+        self.close_lost_menu();
         self.drop_lost_focus();
         let topmost: Vec<NodeId> = {
             let nodes = self.nodes.borrow();
@@ -1165,6 +1175,9 @@ impl Shared {
             .for_each(|window| self.arrange_groups(window));
         for window in batch.menus {
             self.write_menus(window);
+        }
+        for menu in batch.context_menus {
+            self.write_context_menu(menu);
         }
         // At last, so that nobody sees a window that is not complete.
         for node in batch.toggled {
@@ -1222,7 +1235,7 @@ impl Shared {
         }
     }
 
-    fn give_focus(&self, node: NodeId) -> Result<(), ActionError> {
+    pub fn give_focus(&self, node: NodeId) -> Result<(), ActionError> {
         let (window, view) = {
             let nodes = self.nodes.borrow();
             let window = Self::top(&nodes, node).and_then(|window| nodes.get(&window));
@@ -1311,6 +1324,7 @@ impl Shared {
     /// Closes the menus of a window and of the Selects in it.
     pub fn close_menus_in(&self, window: NodeId) {
         self.close_bar(window);
+        self.close_context_menu_in(window);
         let selects: Vec<_> = {
             let nodes = self.nodes.borrow();
             let selects = nodes.keys().filter(|node| {
@@ -1347,6 +1361,11 @@ impl Shared {
     }
 
     /// Pushes the input that was held, in its order.
+    /// Whether something that the user has done was not pushed yet.
+    pub fn has_input(&self) -> bool {
+        !self.held.borrow().is_empty()
+    }
+
     pub fn flush(&self) {
         if self.busy.get() == 0 {
             for (node, signal) in self.held.take() {

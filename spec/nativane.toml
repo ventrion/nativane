@@ -34,7 +34,7 @@ minor = 6
 
 # Which backends do not open context menus yet. It goes like `unfinished` at a kind.
 [context_menu]
-unfinished = ["appkit"]
+unfinished = []
 
 [[capability]]
 name = "multiple_windows"

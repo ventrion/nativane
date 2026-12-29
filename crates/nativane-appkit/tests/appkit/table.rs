@@ -164,7 +164,7 @@ fn submitted(node: NodeId) -> Seen {
 }
 
 /// The selected rows, as the control has them.
-fn selected(table: &NSTableView) -> Vec<usize> {
+pub fn selected(table: &NSTableView) -> Vec<usize> {
     let rows = table.numberOfRows();
     let all = (0..rows).filter(|row| table.isRowSelected(*row));
     all.map(|row| row as usize).collect()
