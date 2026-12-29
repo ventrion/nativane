@@ -423,6 +423,12 @@ nativane::table table(nativane::ui ui)
         [](const std::vector<file>& all) { return std::to_string(all.size()) + " files"; });
     // Changes one row, and copies nothing else.
     files.update("src/main.rs", [](file& f) { f.size = 13; });
+    // A right click selects the row first, so it is among the chosen ones.
+    auto remove = ui.menu_item().text("Delete").on_click([=] {
+        for (const auto& key : chosen.get())
+            files.remove(key);
+    });
+    table.context_menu(ui.menu().child(remove));
     // end: Table
     ui.label().text(count);
     return table;

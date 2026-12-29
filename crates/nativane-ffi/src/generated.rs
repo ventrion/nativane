@@ -236,6 +236,20 @@ extern "C" fn nva_node_scroll_into_view(node: u64) -> i32 {
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn nva_node_set_context_menu(node: u64, menu: u64) -> i32 {
+    export(c"nva_node_set_context_menu", node, move || {
+        by_hand::node_set_context_menu(node, menu)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_node_remove_context_menu(node: u64) -> i32 {
+    export(c"nva_node_remove_context_menu", node, move || {
+        by_hand::node_remove_context_menu(node)
+    })
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn nva_node_close(node: u64) -> i32 {
     export(c"nva_node_close", node, move || by_hand::node_close(node))
 }

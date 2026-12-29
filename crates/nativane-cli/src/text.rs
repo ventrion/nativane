@@ -187,6 +187,7 @@ impl Targets {
         while let Some(node) = left.pop() {
             nodes.push(node);
             left.extend(&node.children);
+            left.extend(node.context_menu.as_deref());
         }
         let mut uses: HashMap<&str, usize> = HashMap::new();
         for node in &nodes {
@@ -227,10 +228,10 @@ impl Targets {
 
 /// A line for each node, indented by its depth.
 pub(crate) fn subtree(out: &mut String, node: &Node, targets: &Targets, all_properties: bool) {
-    let mut left = vec![(node, 0)];
+    let mut left = vec![(node, 0, "")];
     // By the path of its node. A row of a List has a line for that already.
     let mut keys: HashMap<&str, &str> = HashMap::new();
-    while let Some((node, depth)) = left.pop() {
+    while let Some((node, depth, note)) = left.pop() {
         out.extend(std::iter::repeat_n("  ", depth));
         out.push_str(&line(node, targets, all_properties));
         if let Some(key) = keys.get(node.path.as_str()) {
@@ -241,7 +242,7 @@ pub(crate) fn subtree(out: &mut String, node: &Node, targets: &Targets, all_prop
             let items = node.children.iter();
             let count = items.filter(|item| item.kind != "Separator").count();
             let s = if count == 1 { "" } else { "s" };
-            let _ = writeln!(out, "  ({count} item{s})");
+            let _ = writeln!(out, "  ({note}{count} item{s})");
             continue;
         }
         out.push('\n');
@@ -254,7 +255,10 @@ pub(crate) fn subtree(out: &mut String, node: &Node, targets: &Targets, all_prop
             out.push_str(&self::row(row));
             out.push('\n');
         }
-        left.extend(node.children.iter().rev().map(|child| (child, depth + 1)));
+        let children = node.children.iter().rev();
+        left.extend(children.map(|child| (child, depth + 1, "")));
+        let menu = node.context_menu.as_deref();
+        left.extend(menu.map(|menu| (menu, depth + 1, "context menu, ")));
     }
 }
 

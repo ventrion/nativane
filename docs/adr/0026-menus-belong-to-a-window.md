@@ -27,4 +27,11 @@ A Window can have a menu bar. The three platforms with menus disagree about near
 
 **On the web there are none.** A browser keeps many shortcuts for itself, and has no control for a menu bar. A program with Menus runs there unchanged: the nodes exist and nothing shows them. An error, as for a second Window, would force every program to ask first.
 
-**A context menu** will be a Menu that belongs to a node instead of a Window, with the same items. Nothing here speaks against it: a Menu is alive without a parent, like any node.
+**A context menu** is a Menu that belongs to a node instead of a Window, with the same items and the same code in the backends.
+
+- **Not a child.** As one, it would have a place in the order of the children, take a slot in a ScrollView, and be refused in a Label. So a node has one next to its children, and the backend is told of it with an op of its own, `SetContextMenu`. The core always sends `None` before it destroys the node or the Menu or gives the node another one. A node that is only taken away or hidden keeps its menu, so a backend also closes an open one when its node leaves its parent or is hidden, where the toolkit does not do that itself.
+- **The core says which one opens,** with `InputSink::context_menu_at`. The platforms agree on the innermost one, but not on what a disabled control does, and none of them knows that a Menu has no visible entry.
+- **A Menu in use is refused,** where a child would be moved. Who gives one Menu to several nodes means a menu for each, and would find it at the last one only.
+- **The row is selected first.** On macOS a right click leaves the selection and marks the row, so a handler would have to ask which row was meant. That needs an event with a record, and the same program would delete other rows on another platform.
+- **Its shortcuts are only shown.** They belong to the bar, where the user can look them up. If they worked, it would have to be decided for each node with the focus which menu counts, and the same key twice, in the bar and here, is the usual case.
+- **A TextInput keeps the menu of its platform** inside a node that has one: without Cut, Copy and Paste there, a menu on a form would take something away from each field in it.

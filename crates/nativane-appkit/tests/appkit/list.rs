@@ -58,10 +58,10 @@ fn px(pixels: f64) -> Value {
 
 /// The nodes of a row: a Row with a Checkbox and another control.
 #[derive(Clone, Copy, Debug)]
-struct Nodes {
-    row: NodeId,
-    check: NodeId,
-    other: NodeId,
+pub struct Nodes {
+    pub row: NodeId,
+    pub check: NodeId,
+    pub other: NodeId,
 }
 
 struct Source {
@@ -136,7 +136,7 @@ impl RowSource for Source {
 
 /// What a test knows about the records of a List: which numbers they have, and the rows
 /// that were built.
-struct Records {
+pub struct Records {
     first: Rc<Cell<usize>>,
     built: Rc<RefCell<Vec<(usize, Nodes)>>>,
 }
@@ -144,7 +144,7 @@ struct Records {
 impl Records {
     /// The row of the record with this number that was built last.
     #[track_caller]
-    fn row(&self, number: usize) -> Nodes {
+    pub fn row(&self, number: usize) -> Nodes {
         let built = self.built.borrow();
         let mut rows = built.iter().rev();
         rows.find(|(n, _)| *n == number).expect("the row").1
@@ -153,7 +153,7 @@ impl Records {
 
 /// A List of 300 by 200 points with `count` records, and in each row a Checkbox and a
 /// control of `kind`.
-fn list_of(
+pub fn list_of(
     ui: &Ui,
     count: usize,
     height: f64,

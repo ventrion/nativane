@@ -4,7 +4,10 @@ use nativane_core::MenuRole;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
-use objc2_app_kit::{NSApplication, NSEventType, NSMenu, NSMenuItem, NSTextView, NSWindow};
+use objc2_app_kit::{
+    NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSMenu, NSMenuItem, NSScroller,
+    NSTextView, NSView, NSWindow,
+};
 
 use super::classes::guard;
 use super::{Listener, new_item, repeats};
@@ -32,6 +35,40 @@ pub(crate) fn new_menu_entry(
     let item = new_item(main, "", None, "");
     item.setSubmenu(Some(&menu));
     (item, menu)
+}
+
+/// Whether an event of the mouse asks for a context menu: one of the right button, or of
+/// the left one with Ctrl.
+pub(crate) fn asks_for_menu(event: &NSEvent) -> bool {
+    match event.r#type() {
+        NSEventType::RightMouseDown => true,
+        NSEventType::LeftMouseDown => {
+            let held = event.modifierFlags();
+            held.contains(NSEventModifierFlags::Control)
+        }
+        _ => false,
+    }
+}
+
+/// Whether an event of the mouse is on a scroll bar.
+pub(crate) fn is_on_bar(window: &NSWindow, event: &NSEvent) -> bool {
+    let content = window.contentView();
+    // SAFETY: the returned pointer holds the view.
+    let around = content
+        .as_ref()
+        .and_then(|view| unsafe { view.superview() });
+    let under = content.zip(around).and_then(|(content, around)| {
+        // The place is one in the view around it.
+        content.hitTest(around.convertPoint_fromView(event.locationInWindow(), None))
+    });
+    under.is_some_and(|under| under.downcast_ref::<NSScroller>().is_some())
+}
+
+/// Opens a menu where the event is, and returns once it is closed.
+pub(crate) fn pop_up(menu: &NSMenu, event: &NSEvent, content: &NSView) {
+    // The programs of the user have no entries in it.
+    menu.setAllowsContextMenuPlugIns(false);
+    NSMenu::popUpContextMenu_withEvent_forView(menu, event, content);
 }
 
 /// Has an entry, and the menu that opens from it, tell nobody any more.

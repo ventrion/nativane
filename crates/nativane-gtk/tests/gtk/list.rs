@@ -21,10 +21,10 @@ use crate::x11::{
 
 /// The nodes of a row: a Row with a Checkbox and another control.
 #[derive(Clone, Copy)]
-struct Nodes {
-    row: NodeId,
-    check: NodeId,
-    other: NodeId,
+pub struct Nodes {
+    pub row: NodeId,
+    pub check: NodeId,
+    pub other: NodeId,
 }
 
 struct Source {
@@ -95,15 +95,15 @@ struct Scene {
 }
 
 /// What a test knows about the records of a List.
-struct Records {
+pub struct Records {
     /// The number of the record at the first place.
-    first: Rc<Cell<usize>>,
+    pub first: Rc<Cell<usize>>,
     built: Rc<RefCell<Vec<(usize, Nodes)>>>,
 }
 
 impl Records {
     /// The row of the record with this number that was built last.
-    fn row(&self, number: usize) -> Nodes {
+    pub fn row(&self, number: usize) -> Nodes {
         let built = self.built.borrow();
         let mut rows = built.iter().rev();
         rows.find(|(n, _)| *n == number).expect("the row").1
@@ -112,7 +112,7 @@ impl Records {
 
 /// A List of 300 by 200 pixels in `parent`, with `count` records and in each row a
 /// Checkbox and a control of `kind`.
-fn list_in(
+pub fn list_in(
     ui: &Ui,
     parent: NodeId,
     count: usize,

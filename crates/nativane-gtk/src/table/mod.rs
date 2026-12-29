@@ -368,6 +368,21 @@ impl Table {
         Some((f64::from(header) + top - position, f64::from(row)))
     }
 
+    /// The place of the row at this height in the Table, if there is one.
+    pub(crate) fn row_at(&self, y: f64) -> Option<usize> {
+        let place = self.view().vadjustment()?;
+        let y = y - f64::from(self.header_height());
+        let row = (y + place.value()) / f64::from(self.sizes().1.max(1));
+        let is_row = y >= 0.0 && row < f64::from(self.imp().rows.n_items());
+        is_row.then_some(row as usize)
+    }
+
+    /// Gives the focus to a row that is in view.
+    pub(crate) fn focus_row(&self, row: usize) {
+        let flags = gtk4::ListScrollFlags::FOCUS;
+        self.view().scroll_to(to_u32(row), None, flags, None);
+    }
+
     // ------------------------------------------------------------ columns -----
 
     /// Ends a drag of a column's edge. GTK knows the column by its place, so after a

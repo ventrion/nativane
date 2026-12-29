@@ -200,7 +200,33 @@ impl Application {
         self.change(|tree| tree.insert(parent, child, None))
     }
 
-    /// Takes a node with its subtree away from its parent, or from the roots.
+    /// Gives a node a context menu: a [`Menu`](WidgetKind::Menu) that opens at the pointer,
+    /// or at the node, when the user asks for it there, as with the right button. Any node
+    /// can have one that takes part in the layout, so all but a Window, a Dialog, a Message,
+    /// a TableColumn, a Menu and a MenuItem.
+    ///
+    /// The Menu is no child of the node, but belongs to it and is destroyed with it. The
+    /// one that the node has had is destroyed, also if `None` puts nothing in its place;
+    /// [`detach`](Self::detach) takes a Menu away and keeps it. One that has a parent or
+    /// belongs to another node is an error.
+    ///
+    /// Without the capability `menus` nothing shows it.
+    pub fn set_context_menu(&self, node: NodeId, menu: Option<NodeId>) -> Result<(), UsageError> {
+        match self.change(|tree| tree.set_context_menu(node, menu))? {
+            Some(old) => self.destroy(old),
+            None => Ok(()),
+        }
+    }
+
+    /// The [context menu](Self::set_context_menu) of a node.
+    pub fn context_menu(&self, node: NodeId) -> Result<Option<NodeId>, UsageError> {
+        let tree = self.inner.tree.borrow();
+        tree.node(node)?;
+        Ok(tree.context_menu(node))
+    }
+
+    /// Takes a node with its subtree away from its parent, or from the roots, and a Menu
+    /// from the node whose context menu it is.
     /// It stays alive, is not shown, and can be inserted again. Does nothing
     /// if the node has no parent and is no root. A Window or Dialog cannot be detached.
     pub fn detach(&self, node: NodeId) -> Result<(), UsageError> {
@@ -397,9 +423,9 @@ impl Application {
         Ok(self.inner.tree.borrow().node(node)?.kind())
     }
 
-    /// The parent of a node, if it has one.
+    /// The parent of a node, if it has one. A [context menu](Self::set_context_menu) has none.
     pub fn parent(&self, node: NodeId) -> Result<Option<NodeId>, UsageError> {
-        Ok(self.inner.tree.borrow().node(node)?.parent())
+        self.inner.tree.borrow().parent(node)
     }
 
     /// The children of a node, in order.
@@ -669,18 +695,22 @@ impl Application {
             _ => None,
         };
         let action = places.as_ref().unwrap_or(action);
-        let views = self.inner.tree.borrow().views_around(node);
+        // An item of a context menu is reached at the node that has that.
+        let place = self.inner.tree.borrow().shown_at(node);
+        let views = self.inner.tree.borrow().views_around(place);
         let is_in_none = views.is_ok_and(|views| views.is_empty());
         match action {
             // About the rows, wherever the Table is.
             Action::ScrollToRow(_) => {}
-            Action::ScrollTo if is_in_none => return Err(ActionError::Unsupported),
+            Action::ScrollTo if is_in_none || place != node => {
+                return Err(ActionError::Unsupported);
+            }
             Action::ScrollTo => {}
             _ if is_in_none => {}
             Action::Focus => self.scroll_to(node),
             // It may be so new that the platform has not laid it out.
-            _ if self.is_out_of_view(node) != Ok(false) || self.observe(node) == Ok(None) => {
-                self.scroll_to(node);
+            _ if self.is_out_of_view(place) != Ok(false) || self.observe(place) == Ok(None) => {
+                self.scroll_to(place);
             }
             _ => {}
         }

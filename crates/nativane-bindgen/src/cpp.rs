@@ -187,11 +187,14 @@ pub fn generate(spec: &Spec) -> String {
         "{HEADER}//\n// The widget kinds of the API spec as types. Part of nativane.hpp, which has\n\
          // the documentation.\n\
          #ifndef NATIVANE_GENERATED_HPP\n#define NATIVANE_GENERATED_HPP\n\n\
-         #include <cstddef>\n#include <cstdint>\n#include <initializer_list>\n\
+         #include <concepts>\n#include <cstddef>\n#include <cstdint>\n#include <initializer_list>\n\
          #include <source_location>\n#include <string>\n#include <utility>\n\n\
          #include \"node.hpp\"\n\nnamespace nativane {{\n\n"
     );
     enums(&mut out, spec);
+    if spec.kinds.iter().any(|kind| spec.has_context_menu(kind)) {
+        out.push_str("class menu;\n\n");
+    }
     for kind in &spec.kinds {
         class(&mut out, spec, kind);
     }
@@ -351,6 +354,32 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
             &format!(
                 "        change(&nva_node_scroll_into_view, {});\n",
                 class.call("scroll_into_view")
+            ),
+        );
+    }
+    if spec.has_context_menu(kind) {
+        class.method(
+            out,
+            "Opens this Menu when the user asks for one here, as with the right button. Where\n\
+             several nodes at one place have one, it is that of the innermost. A Menu that is\n\
+             in a window or belongs to another node is an error.\n\n\
+             It goes with this node, and the one that this had so far is destroyed. A\n\
+             shortcut in it is shown and does nothing: give it to an item of the bar.",
+            "    template <std::same_as<nativane::menu> M>\n",
+            &format!("context_menu(const M& menu,\n        {WHERE})"),
+            &format!(
+                "        detail::context_menu(handle(), menu, {});\n",
+                class.call("context_menu")
+            ),
+        );
+        class.method(
+            out,
+            "Destroys the Menu that `context_menu` has set.",
+            "",
+            &format!("remove_context_menu({WHERE})"),
+            &format!(
+                "        change(&nva_node_remove_context_menu, {});\n",
+                class.call("remove_context_menu")
             ),
         );
     }

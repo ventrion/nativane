@@ -478,6 +478,13 @@ def table(ui: Ui) -> Table:
     count = files.map(lambda files: f"{len(files)} files")
     # Changes one row, and looks at nothing else.
     files.update("src/main.rs", lambda file: replace(file, size=13))
+
+    # A right click selects the row first, so it is among the chosen ones.
+    def delete() -> None:
+        for key in chosen.get():
+            files.remove(key)
+
+    table.context_menu(ui.menu().child(ui.menu_item().text("Delete").on_click(delete)))
     # end: Table
     ui.label().text(count)
     return table

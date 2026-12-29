@@ -484,6 +484,13 @@ fn a_kind_names_the_backends_that_do_not_have_it_yet() {
         Spec::parse(&with("windows")).unwrap_err().to_string(),
         "kind \"Button\": unknown backend \"windows\""
     );
+    let menus = |backend: &str| format!("[context_menu]\nunfinished = [\"{backend}\"]\n{SMALL}");
+    let spec = Spec::parse(&menus("win32")).unwrap();
+    assert_eq!(spec.without_context_menus, ["win32"]);
+    assert_eq!(
+        Spec::parse(&menus("windows")).unwrap_err().to_string(),
+        "context_menu: unknown backend \"windows\""
+    );
 }
 
 #[test]

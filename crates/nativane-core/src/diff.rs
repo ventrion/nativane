@@ -30,7 +30,16 @@ impl Tree {
             self.destroyed.extend(row.nodes);
         }
         let unsent = mem::take(&mut self.unsent);
-        let destroyed: Vec<_> = mem::take(&mut self.destroyed)
+        let destroyed = mem::take(&mut self.destroyed);
+        let mut ops = Vec::new();
+        // Before its Menu may go, or move.
+        ops.extend(destroyed.iter().filter_map(|node| {
+            node.context_menu.map(|_| Op::SetContextMenu {
+                node: node.node,
+                menu: None,
+            })
+        }));
+        let destroyed: Vec<_> = destroyed
             .into_iter()
             .map(|node| (node.node, node.children))
             .collect();
@@ -40,8 +49,8 @@ impl Tree {
             .collect();
         let is_destroyed = |node: &NodeId| destroyed_children.contains_key(node);
 
-        let mut ops = Vec::new();
         let mut inserts = Vec::new();
+        let mut menus = Vec::new();
         let mut shown = Vec::new();
         for &parent in &unsent {
             let Some(node) = self.nodes.get(parent) else {
@@ -55,10 +64,22 @@ impl Tree {
             };
             let mut children = node.children.clone();
             children.retain(|child| !is_left_out(child));
+            let menu = self.context_menu(parent);
+            let menu = menu.filter(|menu| !is_left_out(menu));
             let is_partial = children.len() < node.children.len();
             let Some(node) = self.nodes.get_mut(parent) else {
                 continue;
             };
+            if node.sent.context_menu != menu {
+                if node.sent.context_menu.is_some() {
+                    let menu = None;
+                    ops.push(Op::SetContextMenu { node: parent, menu });
+                }
+                if menu.is_some() {
+                    menus.push(Op::SetContextMenu { node: parent, menu });
+                }
+                node.sent.context_menu = menu;
+            }
             let Some(old) = node.sent.children.take() else {
                 continue;
             };
@@ -90,7 +111,16 @@ impl Tree {
         for row in self.leaving.iter_mut().filter(|row| !row.is_apart) {
             row.is_apart = true;
             let own: HashSet<NodeId> = row.nodes.iter().map(|node| node.node).collect();
-            for Destroyed { node, children } in &mut row.nodes {
+            for Destroyed {
+                node,
+                children,
+                context_menu,
+            } in &mut row.nodes
+            {
+                if context_menu.take().is_some() {
+                    let menu = None;
+                    ops.push(Op::SetContextMenu { node: *node, menu });
+                }
                 let others = children.extract_if(.., |child| !own.contains(child));
                 // One that is destroyed now needs no op of its own for that.
                 let others = others.filter(|child| !is_destroyed(child));
@@ -160,6 +190,7 @@ impl Tree {
         }
 
         ops.extend(inserts);
+        ops.extend(menus);
         // They say where each child is.
         ops.extend(shown);
         for id in self.roots().to_vec() {

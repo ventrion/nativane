@@ -66,6 +66,8 @@ impl From<UsageError> for Failure {
             | UsageError::NotOpened(_)
             | UsageError::InvalidOwner(_)
             | UsageError::NotFocusable(_)
+            | UsageError::NoContextMenu(_)
+            | UsageError::NotAMenu(_)
             | UsageError::NotAHost(_)
             | UsageError::TakesNoRecords(_)
             | UsageError::NotASource(_)
@@ -84,6 +86,7 @@ impl From<UsageError> for Failure {
             | UsageError::TooDeep
             | UsageError::IndexOutOfRange { .. }
             | UsageError::HasParent
+            | UsageError::MenuInUse
             | UsageError::AlwaysRoot(_)
             | UsageError::NeverRoot(_)
             | UsageError::NeedsOwner(_)

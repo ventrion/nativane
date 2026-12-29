@@ -378,6 +378,13 @@ func exampleTable(ui nativane.UI) nativane.Child {
 	})
 	// Changes one row, and copies nothing else.
 	files.Update("src/main.rs", func(f *File) { f.Size = 13 })
+	// A right click selects the row first, so it is among the chosen ones.
+	remove := ui.MenuItem().Text("Delete").OnClick(func() {
+		for _, key := range chosen.Get() {
+			files.Remove(key)
+		}
+	})
+	table.ContextMenu(ui.Menu().Child(remove))
 	// end: Table
 	ui.Label().BindText(count)
 	return table

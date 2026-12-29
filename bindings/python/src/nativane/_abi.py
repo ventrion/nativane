@@ -63,6 +63,8 @@ FUNCTIONS: Final[dict[str, str]] = {
     "nva_node_clear": "Status(Node)",
     "nva_node_focus": "Status(Node)",
     "nva_node_scroll_into_view": "Status(Node)",
+    "nva_node_set_context_menu": "Status(Node, Node)",
+    "nva_node_remove_context_menu": "Status(Node)",
     "nva_node_close": "Status(Node)",
     "nva_node_open": "Status(Node, Node)",
     "nva_table_set_records": (

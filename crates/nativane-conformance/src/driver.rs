@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 use std::fmt::Display;
 use std::time::{Duration, Instant};
 
-use nativane::untyped::{Capability, PropertyId, ScrollAxis, Value, ValueType, WidgetKind};
+use nativane::untyped::{
+    Capability, PropertyId, ScrollAxis, Value, ValueType, WITHOUT_CONTEXT_MENUS, WidgetKind,
+};
 use nativane_inspect::protocol::{
     ActionKind, ActionParams, ActionResult, Argument, Call, Defect, Error, Frame, Issue, Issues,
     Node, NodeParams, PropertyValue, Refusal, Row, Rows, Screenshot, ScreenshotParams, Tree, codes,
@@ -110,15 +112,19 @@ impl Driver {
         kind.is_some_and(|kind| is_unfinished(*kind, &self.backend))
     }
 
-    /// The first kind in the interface that the backend does not have yet. Then
-    /// the scenario is left out.
-    pub fn unfinished(&mut self) -> Option<WidgetKind> {
+    /// The first kind in the interface that the backend does not have yet, or that it opens
+    /// no context menus, if there is one. Then the scenario is left out.
+    pub fn unfinished(&mut self) -> Option<&'static str> {
         let tree = self.tree();
         let mut waiting: Vec<&Node> = tree.roots.iter().collect();
         while let Some(node) = waiting.pop() {
             if self.lacks(&node.kind) {
                 let kind = WidgetKind::ALL.iter().find(|kind| kind.name() == node.kind);
-                return kind.copied();
+                return kind.map(|kind| kind.name());
+            }
+            let is_without = WITHOUT_CONTEXT_MENUS.contains(&self.backend.as_str());
+            if node.context_menu.is_some() && is_without {
+                return Some("context menu");
             }
             waiting.extend(&node.children);
         }

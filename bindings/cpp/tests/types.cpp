@@ -83,6 +83,11 @@ void test()
     IMPOSSIBLE(u.ui().label().focus());
     POSSIBLE(u.ui().label().scroll_into_view());
     IMPOSSIBLE(u.ui().window().scroll_into_view());
+    POSSIBLE(u.ui().label().context_menu(u.ui().menu()));
+    POSSIBLE(u.ui().label().remove_context_menu());
+    IMPOSSIBLE(u.ui().label().context_menu(u.ui().menu_item()));
+    IMPOSSIBLE(u.ui().window().context_menu(u.ui().menu()));
+    IMPOSSIBLE(u.ui().menu_item().context_menu(u.ui().menu()));
     IMPOSSIBLE(u.ui().scroll_view().children({u.ui().label(), u.ui().button()}));
 
     // Owners: a window and a dialog, but no message.

@@ -22,6 +22,7 @@ enum Step {
     Append(usize, usize),
     Detach(usize),
     AddRoot(usize),
+    SetContextMenu(usize, Option<usize>),
     Destroy(usize),
     Close(usize),
     Edit(usize, usize),
@@ -62,6 +63,9 @@ fn steps() -> impl Strategy<Value = Vec<Step>> {
         10 => (node(), node()).prop_map(|(p, c)| Step::Append(p, c)),
         2 => node().prop_map(Step::Detach),
         1 => node().prop_map(Step::AddRoot),
+        // Few of all kinds are a Menu, so most of them get a new one.
+        2 => (node(), prop::option::weighted(0.8, node()))
+            .prop_map(|(n, m)| Step::SetContextMenu(n, m)),
         2 => node().prop_map(Step::Destroy),
         1 => node().prop_map(Step::Close),
         8 => (node(), 0..4_usize).prop_map(|(n, v)| Step::Edit(n, v)),
@@ -105,7 +109,7 @@ impl World {
     fn step(&self, step: &Step) -> Option<()> {
         let app = &self.harness.app;
         let platform = &self.harness.platform;
-        let before = self.snapshot();
+        let mut before = self.snapshot();
         let result = match *step {
             Step::Turn => {
                 self.turn();
@@ -123,6 +127,19 @@ impl World {
             Step::Append(parent, child) => app.append(self.node(parent)?, self.node(child)?),
             Step::Detach(node) => app.detach(self.node(node)?),
             Step::AddRoot(node) => app.add_root(self.node(node)?),
+            Step::SetContextMenu(node, menu) => {
+                let menu = match menu {
+                    Some(menu) if menu % 2 == 0 => {
+                        let menu = app.create(WidgetKind::Menu).unwrap();
+                        self.nodes.borrow_mut().push(menu);
+                        Some(menu)
+                    }
+                    Some(menu) => self.node(menu),
+                    None => None,
+                };
+                before = self.snapshot();
+                app.set_context_menu(self.node(node)?, menu)
+            }
             Step::Destroy(node) => app.destroy(self.node(node)?),
             Step::Close(node) => app.close(self.node(node)?),
             Step::Edit(node, choice) => {
@@ -178,6 +195,9 @@ impl World {
             for child in app.children(node).unwrap_or_default() {
                 assert_eq!(app.parent(child), Ok(Some(node)));
             }
+            if let Ok(Some(menu)) = app.context_menu(node) {
+                assert_eq!(app.parent(menu), Ok(None));
+            }
             if let Ok(Some(parent)) = app.parent(node) {
                 assert!(app.children(parent).unwrap().contains(&node));
             }
@@ -194,7 +214,7 @@ impl World {
             let values: Vec<_> = properties.map(|p| app.property(node, *p)).collect();
             let events = kind.events().iter();
             let handlers: Vec<_> = events.map(|e| app.has_handler(node, e.kind)).collect();
-            let links = (app.parent(node), app.children(node));
+            let links = (app.parent(node), app.children(node), app.context_menu(node));
             Some((node, kind, links, values, handlers))
         });
         format!("{:?} {:?}", app.roots(), states.collect::<Vec<_>>())

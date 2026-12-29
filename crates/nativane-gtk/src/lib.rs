@@ -41,7 +41,7 @@
 //! | List | a `gtk::ScrolledWindow` with a widget of our own, which holds the rows that there are |
 //! | TableColumn | a `gtk::ColumnViewColumn` |
 //! | Separator | a `gtk::Separator` in a box, with the line in its middle |
-//! | Menu, MenuItem | an entry of a `gtk::PopoverMenuBar`, or of a menu in it, with a `gio::SimpleAction` |
+//! | Menu, MenuItem | an entry of a `gtk::PopoverMenuBar`, of a menu in it, or of the `gtk::PopoverMenu` at a node, with a `gio::SimpleAction` |
 //! | NativeHost | a container for the widget given to [`attach`]; empty it has the size zero |
 //!
 //! Tab moves the focus in the order of the tree, not by position as GTK
@@ -87,6 +87,7 @@
 mod backend;
 mod click;
 mod container;
+mod context_menu;
 mod controls;
 mod dialog;
 mod drawing;

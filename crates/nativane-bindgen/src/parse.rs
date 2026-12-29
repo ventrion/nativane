@@ -92,11 +92,20 @@ fn check_name(entry: &str, expected: Option<&'static str>) -> Result<(), SpecErr
     }
 }
 
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawContextMenu {
+    #[serde(default)]
+    unfinished: Vec<String>,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawSpec {
     #[serde(default)]
     abi: AbiVersion,
+    #[serde(default)]
+    context_menu: RawContextMenu,
     #[serde(default, rename = "capability")]
     capabilities: Vec<RawCoded>,
     #[serde(default, rename = "enum")]
@@ -306,8 +315,13 @@ impl Spec {
             })
             .collect::<Result<_, SpecError>>()?;
 
+        let backends = BACKENDS.iter().copied().collect();
+        let without_context_menus = raw.context_menu.unfinished;
+        references("context_menu", "backend", &without_context_menus, &backends)?;
+
         Ok(Spec {
             abi: raw.abi,
+            without_context_menus,
             capabilities,
             enums,
             properties,

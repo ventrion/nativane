@@ -21,6 +21,14 @@ fn source(spec: &Spec) -> String {
          use crate::{{Insets, Length, Strings, Value, ValueType}};\n\n"
     );
 
+    let _ = writeln!(
+        out,
+        "/// The names of the backends that open no context menus yet. There are some only\n\
+         /// while a milestone is built.\n\
+         pub const WITHOUT_CONTEXT_MENUS: &[&str] = &{:?};\n",
+        spec.without_context_menus
+    );
+
     for e in &spec.enums {
         let values = e
             .values

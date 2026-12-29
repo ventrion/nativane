@@ -44,11 +44,11 @@ pub(crate) use group::{Group, put_into_group, told, told_around};
 pub(crate) use host::{HostView, class_name, next_in_chain};
 pub(crate) use list::RowView;
 pub(crate) use menu::{
-    EditKeys, can_edit, choose_entry, edit, edit_of, is_composing, key_at_hand, menu_of, new_entry,
-    new_menu_entry, silence_entry,
+    EditKeys, asks_for_menu, can_edit, choose_entry, edit, edit_of, is_composing, is_on_bar,
+    key_at_hand, menu_of, new_entry, new_menu_entry, pop_up, silence_entry,
 };
 pub(crate) use radio::{RadioView, new_radio};
-pub(crate) use run_loop::{LAST, Observer, TURNS, is_outermost, pass_once, stop, wake};
+pub(crate) use run_loop::{LAST, Observer, TURNS, is_outermost, later, pass_once, stop, wake};
 pub(crate) use screen::{composed, draw_part, is_drawn_elsewhere};
 pub(crate) use select::{choose, chosen, close_menu, fill as fill_menu, new_select};
 pub(crate) use slider::SliderView;

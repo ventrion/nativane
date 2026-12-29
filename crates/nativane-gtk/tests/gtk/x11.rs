@@ -2,8 +2,9 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use gtk4::glib::translate::IntoGlib as _;
 use gtk4::prelude::*;
 use gtk4::{gdk, glib};
 use x11rb::connection::Connection;
@@ -291,6 +292,12 @@ impl User {
             .unwrap()
             .check()
             .unwrap();
+        // Else GTK may look the key up in what it knew before.
+        let display = gdk::Display::default().unwrap();
+        wait_until("GTK to know the key", || {
+            let keys = display.map_keycode(code.into()).unwrap_or_default();
+            keys.iter().any(|(_, key)| key.into_glib() == symbol)
+        });
         (code, false)
     }
 
@@ -338,10 +345,17 @@ impl User {
     /// Moves the pointer to the middle of a widget.
     pub fn point(&self, window: &gtk4::Window, widget: &impl IsA<gtk4::Widget>) {
         let bounds = widget.compute_bounds(window).unwrap();
+        let middle = (bounds.width() / 2.0, bounds.height() / 2.0);
+        self.point_at(window, widget, middle);
+    }
+
+    /// Moves the pointer to a place in a widget, from its top left corner.
+    fn point_at(&self, window: &gtk4::Window, widget: &impl IsA<gtk4::Widget>, (x, y): (f32, f32)) {
+        let bounds = widget.compute_bounds(window).unwrap();
         let (dx, dy) = window.surface_transform();
         let [left, top] = self.origin(window);
-        let x = f64::from(bounds.x() + bounds.width() / 2.0) + dx;
-        let y = f64::from(bounds.y() + bounds.height() / 2.0) + dy;
+        let x = f64::from(bounds.x() + x) + dx;
+        let y = f64::from(bounds.y() + y) + dy;
         self.send(MOTION, 0, x as i16 + left, y as i16 + top);
     }
 
@@ -363,6 +377,28 @@ impl User {
     pub fn click(&self, window: &gtk4::Window, widget: &impl IsA<gtk4::Widget>) {
         self.point(window, widget);
         self.click_again();
+    }
+
+    /// Clicks with the right button in the middle of a widget.
+    pub fn right_click(&self, window: &gtk4::Window, widget: &impl IsA<gtk4::Widget>) {
+        self.point(window, widget);
+        self.right_click_here();
+    }
+
+    /// The same at a place in the widget, from its top left corner.
+    pub fn right_click_at(
+        &self,
+        window: &gtk4::Window,
+        widget: &impl IsA<gtk4::Widget>,
+        place: (f32, f32),
+    ) {
+        self.point_at(window, widget, place);
+        self.right_click_here();
+    }
+
+    fn right_click_here(&self) {
+        self.send(BUTTON_PRESS, 3, 0, 0);
+        self.send(BUTTON_RELEASE, 3, 0, 0);
     }
 
     /// Where on the screen a window is.
@@ -433,7 +469,18 @@ impl User {
 
     pub fn release(&self, symbol: u32) {
         let code = self.key(symbol).0;
+        let is_down = || {
+            let keys = self.x.query_keymap().unwrap().reply().unwrap().keys;
+            keys[usize::from(code / 8)] & (1 << (code % 8)) != 0
+        };
         self.send(KEY_RELEASE, code, 0, 0);
+        // One that was pressed again while it was down may stay so, also for the tests of
+        // the next program, for which it then never goes down.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while is_down() {
+            assert!(Instant::now() < deadline, "the key stays down");
+            self.send(KEY_RELEASE, code, 0, 0);
+        }
         self.held.borrow_mut().retain(|held| *held != code);
     }
 

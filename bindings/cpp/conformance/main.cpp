@@ -278,6 +278,25 @@ void scrolling(nativane::ui ui)
             .child(log.label()));
 }
 
+/// A label with a context menu, which is replaced and taken away.
+void context_menu(nativane::ui ui)
+{
+    event_log log(ui);
+    auto menu = [=](const char* id) {
+        return ui.menu().child(
+            ui.menu_item().id(id).text(id).on_click([=] { log.event(id, "click"); }));
+    };
+    auto label = ui.label().id("label").text("Label").context_menu(menu("old"));
+    ui.window().id("main").child(
+        ui.column()
+            .child(label)
+            .children({
+                button(ui, log, "replace", [=] { label.context_menu(menu("new")); }),
+                button(ui, log, "remove", [=] { label.remove_context_menu(); }),
+            })
+            .child(log.label()));
+}
+
 /// Ends the application from inside, with a window whose handler would keep it. What
 /// is posted before that must not run.
 void quit(nativane::ui ui)
@@ -565,6 +584,8 @@ int main(int count, char** arguments)
         return app.run(list);
     if (scenario == "scrolling")
         return app.run(scrolling);
+    if (scenario == "context_menu")
+        return app.run(context_menu);
     if (scenario == "quit")
         return app.run(quit);
     if (scenario == "errors")

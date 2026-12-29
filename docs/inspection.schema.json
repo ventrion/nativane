@@ -704,6 +704,17 @@
             "null"
           ]
         },
+        "context_menu": {
+          "description": "The Menu that opens at the node when the user asks for it there, as with the right\nbutton. It is none of the `children`. Left out if there is none.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Node"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "enabled": {
           "description": "Whether the node and all its ancestors are enabled.",
           "type": "boolean"
