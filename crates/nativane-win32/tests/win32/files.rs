@@ -79,7 +79,9 @@ impl Scene {
         node
     }
 
-    /// The dialog of Windows, once the user can type a name in it.
+    /// The dialog of Windows, once the user can type a name in it. It has to be on the
+    /// screen, not only in front with the keyboard in its field: Windows does that before
+    /// it has read the folder, and uses an Escape for nothing while it reads.
     #[track_caller]
     fn dialog(&self) -> HWND {
         let mut found = None;

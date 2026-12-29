@@ -996,11 +996,15 @@ fn neither_a_context_menu_nor_the_bar_opens_behind_a_dialog_for_files() {
     ui.listen(node, EventKind::Cancel);
     handled(ui.app.open(node, scene.window));
     let mut dialog = HWND::default();
-    // Until its field for the name has the keyboard, no key does anything there.
+    // Windows puts it in front and gives its field the keyboard before it has read the
+    // folder, and uses an Escape for nothing while it reads. It shows the dialog after.
     ui.wait_for("the dialog of Windows is ready", || {
-        // SAFETY: takes nothing.
-        dialog = unsafe { wm::GetForegroundWindow() };
-        dialog != scene.handle() && has_the_keyboard_in_a_field(dialog)
+        // SAFETY: takes nothing, and then a handle.
+        let is_shown = unsafe {
+            dialog = wm::GetForegroundWindow();
+            wm::IsWindowVisible(dialog).as_bool()
+        };
+        dialog != scene.handle() && is_shown && has_the_keyboard_in_a_field(dialog)
     });
     // The user moves it out of the way of what is in the Window.
     let below = outer(scene.handle()).bottom + 10;
