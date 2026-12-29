@@ -947,6 +947,7 @@ impl Page {
                 node.element.set_hidden(!node.is_on(property));
                 if node.kind == WidgetKind::Tab {
                     node.control.set_hidden(!node.is_on(property));
+                    row_changed(nodes, node);
                 }
                 cells_changed(nodes, id);
                 if let Some(table) = &node.table {
@@ -980,7 +981,10 @@ impl Page {
             }
             // The column has taken its own.
             PropertyId::Text if node.column.is_some() => {}
-            PropertyId::Text => set_text(node),
+            PropertyId::Text => {
+                set_text(node);
+                row_changed(nodes, node);
+            }
             PropertyId::Value => {
                 // Writing the content it has would move the caret and end a
                 // composition.
@@ -1659,6 +1663,14 @@ fn cells_changed(nodes: &HashMap<NodeId, Node>, child: NodeId) {
     }
 }
 
+/// Has the Tabs around a Tab look where their tabs are now.
+fn row_changed(nodes: &HashMap<NodeId, Node>, node: &Node) {
+    let parent = node.parent.and_then(|parent| nodes.get(&parent));
+    if let Some(tabs) = parent.and_then(|parent| parent.tabs.as_ref()) {
+        tabs.unsettle();
+    }
+}
+
 /// The `align` of a Grid.
 fn align_of(grid: &Node) -> Align {
     match grid.properties.get(&PropertyId::Align) {
@@ -1989,6 +2001,12 @@ impl Backend for WebBackend {
                 let group = groups.find(|node| node.control.contains(Some(focused)));
                 group.map(|node| node.control.clone())
             });
+            // The Tabs whose row of tabs it is in, which may show another page then.
+            let row = focused.as_ref().and_then(|focused| {
+                let nodes = page.nodes.borrow();
+                let mut tabs = nodes.values().filter_map(|node| node.tabs.as_ref());
+                tabs.find(|tabs| tabs.row.contains(Some(focused))).cloned()
+            });
             let may_hide = ops.iter().any(|op| {
                 matches!(
                     op,
@@ -2015,31 +2033,35 @@ impl Backend for WebBackend {
                 page.restore_positions();
             }
             page.settle_tables();
-            for op in ops {
-                if let Op::ShowPage { node, .. } = op
-                    && let Some(node) = page.nodes.borrow().get(node)
-                {
-                    node.tabs.iter().for_each(|tabs| tabs.reveal());
-                }
-            }
+            let nodes = page.nodes.borrow();
+            let tabs = nodes.values().filter_map(|node| node.tabs.as_ref());
+            tabs.for_each(|tabs| tabs.settle());
+            drop(nodes);
             // A node that moves leaves the document for a moment, and loses
             // the focus with it. That scrolls nothing.
             let focused = focused.and_then(|e| e.dyn_into::<HtmlElement>().ok());
             // A RadioGroup has it on the chosen option, which may be a new one.
-            let focused = match group {
-                Some(group) => radio::chosen(&group)
+            let focused = match (group, &row) {
+                (Some(group), _) => radio::chosen(&group)
                     .map(HtmlElement::from)
                     .filter(|chosen| chosen.is_connected())
                     .or_else(|| focused.filter(|old| old.is_connected()))
                     .or_else(|| radio::target(&group).map(HtmlElement::from)),
-                None => focused,
+                // The Tabs keep it as long as they can take it, at the tab of their page.
+                (None, Some(tabs)) => tabs.target(),
+                (None, None) => focused,
+            };
+            // Not from where a RadioGroup with other options or the Tabs around have moved it.
+            let is_free = match page.shadow.active_element() {
+                Some(active) => row.as_ref().is_some_and(|t| t.row.contains(Some(&active))),
+                None => true,
             };
             if let Some(focused) = focused
                 && focused.is_connected()
-                // Not from where a RadioGroup with other options has moved it.
-                && page.shadow.active_element().is_none()
-                // Only a Table and a List have it, which are no control that the browser disables.
-                && !focused.has_attribute("aria-disabled")
+                && is_free
+                // A Table and a List have it, which are no control that the browser disables.
+                // So has the tab of a page that is disabled, which the Tabs may well show.
+                && (row.is_some() || !focused.has_attribute("aria-disabled"))
             {
                 // Or it has moved with its page, which is no longer shown.
                 let nodes = page.nodes.borrow();

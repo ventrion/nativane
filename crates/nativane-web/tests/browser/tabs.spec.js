@@ -155,6 +155,55 @@ test('the focus of a page goes to the tabs only when another one is shown', asyn
   expect(await log(page)).toEqual([]);
 });
 
+test('the focus in the row of tabs stays there, at the tab of the page that is shown', async ({ page }) => {
+  await start(page, ['One', 'Two', 'Three', 'Two']);
+  const hasFocus = async (name) => {
+    await expect(tab(page, name).first()).toBeFocused();
+    await expect(tab(page, name).first()).toHaveAttribute('aria-selected', 'true');
+    expect((await observe(page, 'tabs')).focused).toBe(true);
+  };
+  await tab(page, 'One').focus();
+  await set(page, 'tabs', 'value', 'Two');
+  await hasFocus('Two');
+  // Neither key goes back to where the focus was.
+  await page.keyboard.press(' ');
+  expect(await log(page)).toEqual([]);
+  await page.keyboard.press('Tab');
+  await expect(input(page, 'Two').first()).toBeFocused();
+  // The second one of a name is never shown.
+  await tab(page, 'Two').nth(1).click();
+  await hasFocus('Two');
+  await call(page, 'destroy', '@tab3');
+  await log(page);
+  // The one that is shown first moves, is hidden and goes.
+  await set(page, 'tabs', 'value', '');
+  await hasFocus('One');
+  await call(page, 'insert', '@tabs', '@tab0', 2);
+  await hasFocus('Two');
+  await set(page, 'tab1', 'visible', false);
+  await hasFocus('Three');
+  await call(page, 'destroy', '@tab2');
+  await hasFocus('One');
+  // Also at the tab of a page that is disabled, which moves and is still shown.
+  await set(page, 'tab1', 'visible', true);
+  await set(page, 'tabs', 'value', 'One');
+  await set(page, 'tab0', 'enabled', false);
+  await hasFocus('One');
+  await call(page, 'insert', '@tabs', '@tab0', 0);
+  await hasFocus('One');
+  expect(await log(page)).toEqual([]);
+  // Not if they cannot take it, and it does not come back.
+  await call(page, 'destroy', '@tab0');
+  await hasFocus('Two');
+  await set(page, 'tab1', 'visible', false);
+  await expect.poll(async () => (await observe(page, 'tabs')).focused).toBe(false);
+  await set(page, 'tab1', 'visible', true);
+  expect((await observe(page, 'tabs')).focused).toBe(false);
+  await tab(page, 'Two').focus();
+  await set(page, 'tabs', 'enabled', false);
+  await expect.poll(async () => (await observe(page, 'tabs')).focused).toBe(false);
+});
+
 test('a row that is too narrow scrolls, and shows the tab of its page', async ({ page }) => {
   await start(page, ['Appearance', 'Notifications', 'Accounts', 'Privacy'], { width: 150 });
   const isInView = (name) => tab(page, name).evaluate((tab) => {
@@ -171,6 +220,18 @@ test('a row that is too narrow scrolls, and shows the tab of its page', async ({
   expect(await isInView('Accounts')).toBe(true);
   await set(page, 'tabs', 'value', 'Appearance');
   expect(await isInView('Appearance')).toBe(true);
+  // And when its place or its text is another.
+  await call(page, 'insert', '@tabs', '@tab0', 3);
+  expect(await shown(page)).toBe('Appearance');
+  expect(await isInView('Appearance')).toBe(true);
+  await set(page, 'tab1', 'text', 'Notifications and much more');
+  expect(await isInView('Appearance')).toBe(true);
+  await set(page, 'tab1', 'visible', false);
+  await set(page, 'tab1', 'visible', true);
+  expect(await isInView('Appearance')).toBe(true);
+  await call(page, 'insert', '@tabs', '@tab0', 0);
+  expect(await isInView('Appearance')).toBe(true);
+  await set(page, 'tab1', 'text', 'Notifications');
   // Also when it gets narrower.
   await set(page, 'tabs', 'width', 600);
   await set(page, 'tabs', 'value', 'Privacy');

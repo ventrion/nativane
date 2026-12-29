@@ -44,6 +44,8 @@ pub(crate) struct Tabs {
     entries: RefCell<Vec<Entry>>,
     /// The page that the core has named or the user has chosen, whichever came last.
     shown: Cell<Option<NodeId>>,
+    /// Whether the tab of that page may be at another place since `settle`.
+    is_unsettled: Cell<bool>,
     input: Rc<Input>,
 }
 
@@ -90,6 +92,7 @@ impl Tabs {
             pages,
             entries: RefCell::default(),
             shown: Cell::new(None),
+            is_unsettled: Cell::new(false),
             input: Rc::clone(input),
         });
         let listeners = Tabs::listen(&tabs);
@@ -176,6 +179,7 @@ impl Tabs {
         };
         entries.insert(index, entry);
         drop(entries);
+        self.unsettle();
         self.refresh();
         Ok(())
     }
@@ -189,6 +193,20 @@ impl Tabs {
             }
             stays
         });
+        self.unsettle();
+    }
+
+    /// Has [`settle`](Self::settle) look where the tab of the page is.
+    pub fn unsettle(&self) {
+        self.is_unsettled.set(true);
+    }
+
+    /// Shows the tab of the page after a batch that has changed the row. Where the user
+    /// has scrolled to stays otherwise.
+    pub fn settle(&self) {
+        if self.is_unsettled.take() {
+            self.reveal();
+        }
     }
 
     /// Shows a page. The focus that was on the one that goes is that of the tabs, before
@@ -196,6 +214,7 @@ impl Tabs {
     pub fn show(&self, page: Option<NodeId>) {
         let had_focus = self.shown.get() != page && self.has_focus_on_page();
         self.shown.set(page);
+        self.unsettle();
         if had_focus {
             self.focus();
         }
@@ -211,7 +230,7 @@ impl Tabs {
         };
         if is_open && self.shown.get() != Some(page) {
             self.show(Some(page));
-            self.reveal();
+            self.settle();
             self.input.show_page(self.node, page);
         }
     }
@@ -291,7 +310,7 @@ impl Tabs {
     }
 
     /// Scrolls the row, if it has too little room, until the tab of the page is in view.
-    pub fn reveal(&self) {
+    fn reveal(&self) {
         let Some(tab) = self.target() else {
             return;
         };
