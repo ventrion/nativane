@@ -5,6 +5,7 @@
 //! page is in it, and the row is an `NSSegmentedControl` of the backend. That lets through
 //! what is behind it, so the box has a hole there: it is drawn in three parts around it.
 
+use std::cell::Cell;
 use std::rc::Weak;
 
 use nativane_core::NodeId;
@@ -12,12 +13,13 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSAccessibilityTabButtonSubrole, NSAccessibilityTabGroupRole,
+    NSAccessibility, NSAccessibilityTabButtonSubrole, NSAccessibilityTabGroupRole, NSEvent,
     NSSegmentSwitchTracking, NSSegmentedControl, NSTabView, NSView,
 };
 use objc2_foundation::{NSArray, NSInteger, NSPoint, NSRect, NSSize, NSString};
 
 use super::classes::{Listener, guard};
+use super::view::Fingers;
 use crate::backend::{Shared, retain};
 
 /// A tab as the row and a screen reader have it.
@@ -38,6 +40,12 @@ const EDGE: f64 = 4.0;
 /// AppKit makes no segment narrower than this, whatever is left of its text then.
 const LEAST: f64 = 24.0;
 
+/// What the narrowest segments can take beside each other on top of that for each of them.
+const SPARE: f64 = 2.0;
+
+/// How far one line of the wheel shifts a row that is cut off.
+const LINE: f64 = 20.0;
+
 /// The size of the box of which AppKit is asked where a page is in it.
 const LENGTH: f64 = 1000.0;
 
@@ -46,6 +54,12 @@ pub(crate) struct OfTabs {
     /// To the left of the row, to the right of it and below it.
     parts: [Retained<BoxPart>; 3],
     row: Retained<TabRow>,
+    /// How far a row that is cut off is shifted towards its start.
+    shift: Cell<f64>,
+    /// The width for which the chosen tab was last brought into view, or not a number if the
+    /// tabs are others since.
+    laid: Cell<f64>,
+    fingers: Fingers,
 }
 
 define_class!(
@@ -63,6 +77,23 @@ define_class!(
             // SAFETY: with what this method was called with.
             let own: bool = unsafe { msg_send![super(self), acceptsFirstResponder] };
             own && self.selectedSegment() >= 0
+        }
+
+        /// Shifts a row that is cut off, as in a browser, and changes no page.
+        #[unsafe(method(scrollWheel:))]
+        fn scroll_wheel(&self, event: &NSEvent) {
+            let passes_on = guard(|| {
+                // SAFETY: the returned pointer holds the view.
+                let around = unsafe { self.superview() };
+                let tabs = around.and_then(|around| around.downcast::<TabsView>().ok());
+                tabs.is_none_or(|tabs| tabs.passes_on(event))
+            });
+            if passes_on {
+                // SAFETY: the view around this one lives longer than the call.
+                if let Some(next) = unsafe { self.nextResponder() } {
+                    next.scrollWheel(event);
+                }
+            }
         }
     }
 );
@@ -158,7 +189,13 @@ impl TabsView {
             row.setTarget(Some(listener));
             row.setAction(Some(sel!(pageChosen:)));
         }
-        let this = TabsView::alloc(main).set_ivars(OfTabs { parts, row });
+        let this = TabsView::alloc(main).set_ivars(OfTabs {
+            parts,
+            row,
+            shift: Cell::new(0.0),
+            laid: Cell::new(f64::NAN),
+            fingers: Fingers::default(),
+        });
         // SAFETY: the initializer of `NSView`.
         let this: Retained<TabsView> = unsafe { msg_send![super(this), init] };
         this.ivars()
@@ -179,6 +216,7 @@ impl TabsView {
 
     /// Gives the row these tabs.
     pub fn set_tabs(&self, tabs: &[TabLook]) {
+        self.ivars().laid.set(f64::NAN);
         let row = self.row();
         row.setSegmentCount(tabs.len().cast_signed());
         for (place, tab) in tabs.iter().enumerate() {
@@ -204,6 +242,7 @@ impl TabsView {
             let none: NSInteger = -1;
             self.row()
                 .setSelectedSegment(tab.map_or(none, usize::cast_signed));
+            self.reveal();
         }
     }
 
@@ -216,25 +255,93 @@ impl TabsView {
     }
 
     /// Puts the row and the box into their places. Where the row has too little room,
-    /// AppKit shortens the texts.
+    /// AppKit shortens the texts, and where even that is not enough, the row is cut off and
+    /// shifted so that the chosen tab is in view.
     pub fn arrange(&self) {
-        let OfTabs { parts, row } = self.ivars();
+        let width = self.bounds().size.width;
+        if self.ivars().laid.replace(width).to_bits() == width.to_bits() {
+            self.place();
+        } else {
+            self.reveal();
+        }
+    }
+
+    /// The width of the row, and the room that the Tabs have for it.
+    fn widths(&self) -> (f64, f64) {
+        let row = self.row();
+        let natural = row.intrinsicContentSize().width.ceil();
+        let room = (self.bounds().size.width - 2.0 * EDGE).max(0.0);
+        let least = row.segmentCount() as f64 * LEAST + SPARE;
+        (room.min(natural).max(least.min(natural)), room)
+    }
+
+    /// Shifts a row that is cut off as little as has the chosen tab in view.
+    pub fn reveal(&self) {
+        if let Some(chosen) = self.chosen() {
+            let (width, room) = self.widths();
+            // They are all as narrow as AppKit makes them, where there is something to
+            // shift.
+            let segment = width / self.row().segmentCount() as f64;
+            let start = chosen as f64 * segment;
+            let shift = &self.ivars().shift;
+            shift.set(shift.get().max(start + segment - room).min(start));
+        }
+        self.place();
+    }
+
+    /// Shifts a row that is cut off with the wheel or the fingers. Returns whether the
+    /// event is for what is around the Tabs.
+    fn passes_on(&self, event: &NSEvent) -> bool {
+        let (width, room) = self.widths();
+        let last = (width - room).max(0.0);
+        let shift = self.ivars().shift.get();
+        // A positive number shifts back.
+        let has_way = |along: f64| {
+            if along > 0.0 {
+                shift > 0.0
+            } else {
+                shift < last
+            }
+        };
+        let passes_on = self.ivars().fingers.pass_on_at_end(event, has_way);
+        if !passes_on {
+            let (x, y) = (event.scrollingDeltaX(), event.scrollingDeltaY());
+            let by = if x.abs() > y.abs() { x } else { y };
+            let is_precise = event.hasPreciseScrollingDeltas();
+            let unit = if is_precise { 1.0 } else { LINE };
+            self.ivars().shift.set(shift - by * unit);
+            self.place();
+        }
+        passes_on
+    }
+
+    fn place(&self) {
+        let OfTabs {
+            parts, row, shift, ..
+        } = self.ivars();
         let size = self.bounds().size;
         let natural = row.intrinsicContentSize();
-        let width = (size.width - 2.0 * EDGE).min(natural.width.ceil()).max(0.0);
-        let left = ((size.width - width) / 2.0).floor();
+        let (width, room) = self.widths();
+        let last = (width - room).max(0.0);
+        shift.set(shift.get().clamp(0.0, last));
+        let left = match last > 0.0 {
+            true => (EDGE - shift.get()).floor(),
+            false => ((size.width - width) / 2.0).floor(),
+        };
         let rect = |x: f64, y: f64, width: f64, height: f64| {
             NSRect::new(NSPoint::new(x, y), NSSize::new(width, height))
         };
-        let place = rect(left, 0.0, width, natural.height);
+        // What one sees of the row, which its view can be larger than.
+        let place = row.frameForAlignmentRect(rect(left, 0.0, width, natural.height));
         if row.frame() != place {
             row.setFrame(place);
         }
-        let (right, height) = (left + width, natural.height);
+        let (start, end) = (left.max(0.0), (left + width).min(size.width));
+        let height = natural.height;
         let below = (size.height - height).max(0.0);
         let places = [
-            rect(0.0, 0.0, left, height),
-            rect(right, 0.0, (size.width - right).max(0.0), height),
+            rect(0.0, 0.0, start, height),
+            rect(end, 0.0, (size.width - end).max(0.0), height),
             rect(0.0, height, size.width, below),
         ];
         for (part, place) in parts.iter().zip(places) {
@@ -242,8 +349,7 @@ impl TabsView {
         }
         // Nothing of it is to lie over a neighbour. Where it has room it is not cut, which
         // would take from the ring of the focus.
-        let least = row.segmentCount() as f64 * LEAST + 2.0 * EDGE;
-        self.setClipsToBounds(size.height < height || size.width < least);
+        self.setClipsToBounds(size.height < height || last > 0.0);
     }
 }
 

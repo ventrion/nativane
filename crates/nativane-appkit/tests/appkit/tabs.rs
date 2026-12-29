@@ -4,7 +4,7 @@
 use nativane_appkit::objc2_app_kit::{
     NSAccessibility, NSAccessibilityTabButtonSubrole, NSAccessibilityTabGroupRole, NSAppearance,
     NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSControl,
-    NSEventModifierFlags, NSEventType, NSSegmentedControl, NSTextField, NSView,
+    NSEventModifierFlags, NSEventType, NSScrollView, NSSegmentedControl, NSTextField, NSView,
 };
 use nativane_core::{Action, ActionError, Align, EventKind, NodeId, PropertyId, Value, WidgetKind};
 use objc2::msg_send;
@@ -14,7 +14,10 @@ use objc2_foundation::{NSPoint, NSRect, NSString};
 
 use crate::list::list_of;
 use crate::slider::{DOWN, END, HOME};
-use crate::support::{Buttons, Key, RETURN, SPACE, Seen, TAB, Ui, handled};
+use crate::support::{
+    BEGAN, Buttons, ENDED, Key, RETURN, SPACE, Seen, TAB, Ui, handled, swipe, wheel,
+};
+use crate::text_area;
 use crate::text_input::{change, compose, composed, select, selection, shown};
 
 crate::tests![
@@ -27,6 +30,11 @@ crate::tests![
     the_focus_is_that_of_the_tabs_as_long_as_they_can_take_it,
     a_composition_ends_with_its_page,
     all_tabs_can_be_reached_in_a_narrow_frame,
+    tabs_that_are_cut_off_are_scrolled_into_view,
+    the_wheel_shifts_a_row_that_is_cut_off,
+    tab_brings_the_row_into_view,
+    the_row_is_placed_by_its_alignment_rectangle,
+    a_field_that_leaves_the_page_keeps_the_focus,
     nothing_sticks_out_of_a_page_or_of_the_tabs,
     pages_in_pages_views_and_rows_work_like_any_other,
     a_widget_on_a_page_that_is_not_shown_stays_there,
@@ -466,12 +474,23 @@ fn a_composition_ends_with_its_page() {
         ui.events(2),
         [change(input, "nihao"), chosen(scene.tabs, "Two")]
     );
-    // What was selected is back with the page.
+    // What was selected in a TextArea is back with its page. A field has all of its text
+    // selected by `focus`, as everywhere in macOS.
     scene.set("One");
+    let area = ui.app.create(WidgetKind::TextArea).unwrap();
+    ui.set(area, PropertyId::Value, "Some words");
+    let column = ui.app.parent(input).unwrap().unwrap();
+    handled(ui.app.append(column, area));
+    scene.focus(area);
+    text_area::select(ui, area, 2..5);
     scene.focus(input);
     select(ui, input, 1..3);
-    let range = selection(ui, input);
-    assert_eq!(range, 1..3);
+    scene.set("Two");
+    scene.set("One");
+    scene.focus(input);
+    assert_eq!(selection(ui, input), 0.."nihao".len());
+    scene.focus(area);
+    assert_eq!(text_area::selection(ui, area), 2..5);
     assert_eq!(ui.take_events(), []);
 }
 
@@ -511,6 +530,185 @@ fn all_tabs_can_be_reached_in_a_narrow_frame() {
             "{end} in {all:?}"
         );
     }
+}
+
+/// Fifteen tabs in 300 points, which have room for twelve at most.
+fn cut_off() -> Scene {
+    let names: Vec<String> = (1..=15).map(|tab| format!("Tab {tab}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let scene = Scene::new(&names);
+    scene.ui.set(scene.column, PropertyId::Align, Align::Start);
+    scene.ui.length(scene.tabs, PropertyId::Width, 300.0);
+    scene.ui.settle();
+    scene
+}
+
+#[track_caller]
+fn assert_in_view(scene: &Scene, tab: usize) {
+    assert!(is_in_view(scene, tab), "tab {tab} is not in view");
+}
+
+/// Whether all of a tab is in the Tabs.
+fn is_in_view(scene: &Scene, tab: usize) -> bool {
+    let all = scene.ui.view(scene.tabs);
+    let all = all.convertRect_toView(all.bounds(), None);
+    let place = place_of_tab(&scene.ui, scene.tabs, tab);
+    let end = |place: NSRect| place.origin.x + place.size.width;
+    place.origin.x >= all.origin.x - 0.5 && end(place) <= end(all) + 0.5
+}
+
+fn tabs_that_are_cut_off_are_scrolled_into_view() {
+    let scene = cut_off();
+    let ui = &scene.ui;
+    assert_in_view(&scene, 0);
+    assert!(!is_in_view(&scene, 14));
+    // What the value names.
+    for tab in (0..15).rev() {
+        scene.set(&format!("Tab {}", tab + 1));
+        assert_eq!(scene.shown(), Some(tab));
+        assert_in_view(&scene, tab);
+    }
+    assert_eq!(ui.take_events(), []);
+    // The arrows reach every tab.
+    scene.focus(scene.tabs);
+    for tab in (1..15).chain((0..14).rev()) {
+        let is_forward = scene.shown() < Some(tab);
+        scene.press(if is_forward { RIGHT } else { LEFT });
+        scene.assert_chosen(tab, &format!("Tab {}", tab + 1));
+        assert_in_view(&scene, tab);
+    }
+    // What is shown is in view after another width, and after other tabs.
+    scene.set("Tab 9");
+    for width in [200.0, 60.0, 300.0] {
+        ui.length(scene.tabs, PropertyId::Width, width);
+        ui.settle();
+        assert_in_view(&scene, 8);
+    }
+    for page in &scene.pages[..3] {
+        ui.set(page.tab, PropertyId::Visible, false);
+    }
+    ui.settle();
+    assert_in_view(&scene, 5);
+}
+
+fn the_wheel_shifts_a_row_that_is_cut_off() {
+    let scene = cut_off();
+    let ui = &scene.ui;
+    let row = scene.row();
+    let around = crate::slider::Around::new();
+    // SAFETY: it lives until the row has its own back.
+    let next = unsafe { row.nextResponder() };
+    // SAFETY: as above.
+    unsafe { row.setNextResponder(Some(&around)) };
+    let turn = |lines: i32| {
+        row.scrollWheel(&wheel(1, lines));
+        ui.settle();
+    };
+    // As in a browser, the end of the row is reached and then what is around it.
+    turn(-1000);
+    assert_in_view(&scene, 14);
+    assert!(!is_in_view(&scene, 0));
+    assert_eq!(around.count(), 0);
+    turn(-3);
+    assert_eq!(around.count(), 1);
+    // No page is another, and the row stays where the user has it.
+    ui.set(scene.pages[0].label, PropertyId::Text, "Other words");
+    ui.settle();
+    assert_eq!(scene.shown(), Some(0));
+    assert_in_view(&scene, 14);
+    assert_eq!(ui.take_events(), []);
+    scene.click_tab(14);
+    scene.assert_chosen(14, "Tab 15");
+    // A swipe to the side does the same, the other way.
+    row.scrollWheel(&swipe(BEGAN, 0, 10000));
+    row.scrollWheel(&swipe(ENDED, 0, 0));
+    ui.settle();
+    assert_in_view(&scene, 0);
+    scene.click_tab(0);
+    scene.assert_chosen(0, "Tab 1");
+    // Step by step every tab comes.
+    for tab in 1..15 {
+        while !is_in_view(&scene, tab) {
+            turn(-1);
+        }
+        scene.click_tab(tab);
+        scene.assert_chosen(tab, &format!("Tab {}", tab + 1));
+    }
+    // A row with room for all leaves the wheel to what is around it.
+    ui.length(scene.tabs, PropertyId::Width, 480.0);
+    scene.set("Tab 1");
+    let before = around.count();
+    let place = place_of_tab(ui, scene.tabs, 0);
+    turn(-3);
+    assert_eq!(around.count(), before + 1);
+    assert_eq!(place_of_tab(ui, scene.tabs, 0), place);
+    // SAFETY: as above.
+    unsafe { row.setNextResponder(next.as_deref()) };
+}
+
+fn tab_brings_the_row_into_view() {
+    let ui = Ui::new();
+    let (node, pages) = tabs(&ui, &["One", "Two"]);
+    ui.length(node, PropertyId::Height, 400.0);
+    let view = ui.node(WidgetKind::ScrollView, &[]);
+    ui.length(view, PropertyId::Height, 100.0);
+    handled(ui.app.append(view, node));
+    let (window, _) = ui.window(&[view]);
+    ui.length(window, PropertyId::Width, 500.0);
+    ui.settle();
+    let _navigation = Buttons::new(&row_in(&ui.view(node)));
+    handled(ui.app.focus(pages[0].input));
+    ui.settle();
+    let scrolled: Retained<NSScrollView> = ui.view(view).downcast().unwrap();
+    let clip = scrolled.contentView();
+    clip.scrollToPoint(NSPoint::new(0.0, 150.0));
+    scrolled.reflectScrolledClipView(&clip);
+    ui.settle();
+    assert_eq!(clip.bounds().origin.y, 150.0);
+    let native = ui.native(window);
+    let focus = native
+        .firstResponder()
+        .unwrap()
+        .downcast::<NSView>()
+        .unwrap();
+    // The editor of the field stands for it.
+    // SAFETY: the returned pointer holds the view.
+    let around = |view: &Retained<NSView>| unsafe { view.superview() };
+    let mut above = std::iter::successors(Some(focus), around);
+    let field = above.find(|view| view.downcast_ref::<NSTextField>().is_some());
+    native.selectKeyViewPrecedingView(&field.unwrap());
+    ui.settle();
+    assert!(ui.is_focused(node));
+    assert_eq!(clip.bounds().origin.y, 0.0);
+}
+
+fn the_row_is_placed_by_its_alignment_rectangle() {
+    let scene = Scene::new(&["One", "Two"]);
+    let row = scene.row();
+    let seen = row.alignmentRectForFrame(row.frame());
+    let natural = row.intrinsicContentSize();
+    let all = scene.ui.view(scene.tabs).bounds().size.width;
+    let left = ((all - natural.width.ceil()) / 2.0).floor();
+    assert_eq!(seen.origin, NSPoint::new(left, 0.0));
+    assert_eq!(seen.size.width, natural.width.ceil());
+    assert_eq!(seen.size.height, natural.height);
+}
+
+fn a_field_that_leaves_the_page_keeps_the_focus() {
+    let scene = Scene::new(&["One", "Two"]);
+    let ui = &scene.ui;
+    let input = scene.pages[0].input;
+    ui.set(input, PropertyId::Value, "Some text");
+    scene.focus(input);
+    select(ui, input, 2..5);
+    // As one handler does both.
+    handled(ui.app.insert(scene.column, input, 0));
+    ui.set(scene.tabs, PropertyId::Value, "Two");
+    ui.settle();
+    assert_eq!(scene.ui.app.children(scene.column).unwrap()[0], input);
+    assert!(ui.is_focused(input));
+    assert_eq!(selection(ui, input), 2..5);
+    assert_eq!(ui.take_events(), []);
 }
 
 fn nothing_sticks_out_of_a_page_or_of_the_tabs() {

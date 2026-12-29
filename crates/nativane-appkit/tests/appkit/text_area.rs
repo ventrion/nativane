@@ -75,7 +75,7 @@ fn frame(ui: &Ui, area: NodeId) -> Retained<NSScrollView> {
     ui.view(area).downcast().unwrap()
 }
 
-fn text(ui: &Ui, area: NodeId) -> Retained<NSTextView> {
+pub fn text(ui: &Ui, area: NodeId) -> Retained<NSTextView> {
     let text = frame(ui, area).documentView().unwrap();
     text.downcast().unwrap()
 }
@@ -84,12 +84,12 @@ fn shown(ui: &Ui, area: NodeId) -> String {
     text(ui, area).string().to_string()
 }
 
-fn selection(ui: &Ui, area: NodeId) -> Range<usize> {
+pub fn selection(ui: &Ui, area: NodeId) -> Range<usize> {
     let range = NSTextInputClient::selectedRange(&*text(ui, area));
     range.location..range.location + range.length
 }
 
-fn select(ui: &Ui, area: NodeId, range: Range<usize>) {
+pub fn select(ui: &Ui, area: NodeId, range: Range<usize>) {
     text(ui, area).setSelectedRange(NSRange::new(range.start, range.len()));
 }
 

@@ -132,10 +132,10 @@ With our own window all rules of the Dialog hold as they are. What it costs is t
 
 - **The box** is an `NSTabView` without tabs, so it looks as macOS has it, and says where a page is in it (`contentRect`). The segments let through what is behind them, and the line of the box would go through the texts. `NSTabView` leaves its box open there, so the backend shows it in three parts, to the left, to the right and below the row.
 - **A page** is a view that cuts off what sticks out, and is a group with the name of the page for VoiceOver. One that is not shown is hidden and stays in the window with all that is on it, so a view of the application keeps its window and a ScrollView its place.
-- **More tabs than fit:** `NSSegmentedControl` shortens the texts, those of the shorter ones first, and makes no tab narrower than 24 points.
+- **More tabs than fit:** `NSSegmentedControl` shortens the texts, those of the shorter ones first, and makes no tab narrower than 24 points. Where the row would have to be narrower than all of them at that width, it keeps it, sticks out of the Tabs, which cut it off, and is shifted so that the chosen tab is in view. A click gives a tab no focus, so the wheel and a swipe shift it too, as in a browser; at its ends they go to what is around the Tabs.
 - **Keys:** the backend takes the arrows, Home, End and Space in `sendEvent:`, as for a RadioGroup. `NSSegmentedControl` itself chose no other segment with an arrow.
 - **From inside a page** no key leads to another one. An `NSTabView` did nothing with Ctrl and Tab either, which leave a text field, as everywhere on macOS.
-- **The focus** goes to the row before the page is hidden. AppKit would give it to the next view that takes it.
+- **The focus** goes to the row before the page is hidden. AppKit would give it to the next view that takes it. The same holds for a focus that the batch moves off the page: its view is moved later, so it is noted first and given back then.
 - **VoiceOver** finds a group of tabs (`AXTabGroup`) with a button for each (`AXTabButton`), as in an `NSTabView`. The segments call themselves radio buttons, so the backend gives them the other role, the name and the description, anew after each change of the tabs.
 
 We decided against setting the tabs of an `NSTabView` disabled in the segments that it has inside. They can be found among its views, but nothing says that they stay there.

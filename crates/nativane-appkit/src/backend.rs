@@ -725,7 +725,7 @@ impl Shared {
                 control.native.end_drag();
             }
             if control.inside != inside {
-                self.keep_focus(node, &control);
+                self.keep_focus(node, &control.native);
                 control.native.view().removeFromSuperview();
                 control.native.unchain();
                 control.inside.clone_from(&inside);

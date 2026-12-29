@@ -330,6 +330,20 @@ impl Fingers {
         }
         self.passes_on.get().unwrap_or(false)
     }
+
+    /// The same for one that keeps nothing at its ends, as in a browser. `has_way` says
+    /// whether it can go where a number leads, a positive one back.
+    pub fn pass_on_at_end(&self, event: &NSEvent, has_way: impl Fn(f64) -> bool) -> bool {
+        if is_new(event) {
+            self.passes_on.set(None);
+        }
+        let (x, y) = (event.scrollingDeltaX(), event.scrollingDeltaY());
+        if self.passes_on.get().is_none() && (x != 0.0 || y != 0.0) {
+            let along = if y.abs() >= x.abs() { y } else { x };
+            self.passes_on.set(Some(!has_way(along)));
+        }
+        self.passes_on.get().unwrap_or(false)
+    }
 }
 
 /// Whether a movement of the fingers begins with this event, or it is of a wheel.

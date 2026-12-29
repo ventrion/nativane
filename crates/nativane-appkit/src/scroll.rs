@@ -170,11 +170,11 @@ impl Shared {
 
     /// Notes the focus, if it is in a control that is about to be taken out of its
     /// view, for which AppKit takes it away.
-    pub fn keep_focus(&self, node: NodeId, control: &Control) {
-        let view = control.native.view();
+    pub fn keep_focus(&self, node: NodeId, native: &Native) {
+        let view = native.view();
         // Goes on however the mouse moves. That of another control in a view that
         // moves as a whole does, too.
-        self.end_drags(node, control);
+        self.end_drags(node, native);
         let Some(window) = view.window().filter(|_| self.kept.borrow().is_none()) else {
             return;
         };
@@ -214,10 +214,10 @@ impl Shared {
     }
 
     /// Ends what the user drags in a control, or in what is in that.
-    fn end_drags(&self, node: NodeId, control: &Control) {
-        control.native.end_drag();
+    fn end_drags(&self, node: NodeId, native: &Native) {
+        native.end_drag();
         let mut found = Vec::new();
-        if let Native::View(_) | Native::Page(_) = &control.native {
+        if let Native::View(_) | Native::Page(_) = native {
             let nodes = self.nodes.borrow();
             let mut waiting = vec![node];
             while let Some(entry) = waiting.pop().and_then(|node| nodes.get(&node)) {
@@ -376,12 +376,16 @@ impl Shared {
         };
         let native = self.native(node);
         let part = match &native {
-            // It may be larger than the view.
-            Some(native @ (Native::Host(_) | Native::RadioGroup(_))) => {
+            // It may be larger than the view, and of Tabs it is the row that has the focus.
+            Some(native @ (Native::Host(_) | Native::RadioGroup(_) | Native::Tabs(_))) => {
                 let focus = window.firstResponder();
                 let focus = focus.and_then(|focus| focus.downcast::<NSView>().ok());
                 focus.map(|focus| {
-                    let place = focus.convertRect_toView(focus.bounds(), Some(native.view()));
+                    let mut place = focus.convertRect_toView(focus.bounds(), Some(native.view()));
+                    // A row that is cut off sticks out of its Tabs.
+                    if let Native::Tabs(_) = native {
+                        place = NSIntersectionRect(place, native.view().bounds());
+                    }
                     Rect {
                         x: place.origin.x,
                         y: place.origin.y,

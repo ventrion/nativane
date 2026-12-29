@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use nativane_core::{Insets, NodeId, WidgetKind};
+use objc2_app_kit::{NSView, NSWindow};
 
 use crate::backend::{Node, Shared, Signal};
 use crate::controls::Native;
@@ -122,9 +123,20 @@ impl Shared {
         // While the old one still counts as shown.
         let takes_focus = focus.is_some_and(|focus| is_on_old(focus) && self.keeps_focus(focus));
         self.with_node(tabs, |entry| entry.pages.shown = page);
-        if let (true, Some(window), Some(row)) = (takes_focus, window, self.native(tabs)) {
+        if let (true, Some(window), Some(row)) = (takes_focus, &window, self.native(tabs)) {
             // It ends a composition as when the focus goes anywhere.
             window.makeFirstResponder(Some(&row.keyed()));
+        } else if let (Some(window), Some(old)) = (&window, old)
+            && self.is_focus_in_view(window, old)
+        {
+            // What this batch takes off the page still has its view there, and AppKit
+            // would give the focus to another one when that is hidden.
+            if let Some(focus) = focus.filter(|focus| self.keeps_focus(*focus))
+                && let Some(native) = self.native(focus)
+            {
+                self.keep_focus(focus, &native);
+            }
+            window.makeFirstResponder(None);
         }
         if let Some(old) = old {
             self.leave_page(old);
@@ -149,6 +161,15 @@ impl Shared {
                 native.view().setHidden(!is_shown);
             }
         }
+    }
+
+    /// Whether the view of a node has the first responder of a window in it.
+    fn is_focus_in_view(&self, window: &NSWindow, node: NodeId) -> bool {
+        let responder = window.firstResponder();
+        let view = responder.and_then(|responder| responder.downcast::<NSView>().ok());
+        let around = self.native(node);
+        view.zip(around)
+            .is_some_and(|(view, around)| view.isDescendantOf(around.view()))
     }
 
     /// Ends what the user does with the mouse on a page that goes.
@@ -201,6 +222,8 @@ impl Shared {
             }
             _ => view.choose(place),
         }
+        // Also after a click on a tab of which only a part was in view.
+        view.reveal();
     }
 
     /// Chooses a page as the user does. Returns whether the user can.
