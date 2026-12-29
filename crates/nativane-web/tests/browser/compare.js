@@ -856,12 +856,27 @@ export function runResized(seed, count, report) {
 
 // ------------------------------------------------------- the web backend ----
 
-/** The tree with empty Columns in place of the leaves, whose sizes the platform decides. */
+/**
+ * The tree with empty Columns in place of the leaves whose sizes the platform
+ * decides. That of an Image follows from its file.
+ */
 function containersOnly([kind, properties, ...children]) {
   if (['Window', 'Column', 'Row', 'Grid', 'ScrollView'].includes(kind)) return [kind, properties, ...children.map(containersOnly)];
+  if (kind === 'Image') return [kind, properties];
   const { text, wrap, options, control_padding, control_border, ...item } = properties;
   const [min_width, min_height] = controlSize(kind, properties) ?? [(text ?? '').length, 16];
   return ['Column', { min_width, min_height, ...item }];
+}
+
+/** The tree with a file for each Image in place of the size of its picture. */
+async function withFiles([kind, properties, ...children]) {
+  const own = { ...properties };
+  if (own.data) {
+    const canvas = new OffscreenCanvas(...own.data);
+    canvas.getContext('2d');
+    own.data = new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer());
+  }
+  return [kind, own, ...await Promise.all(children.map(withFiles))];
 }
 
 /**
@@ -888,7 +903,7 @@ export async function runWeb(seed, count) {
       for (const child of children) app.append(node, build(child));
       return node;
     };
-    build(containers);
+    build(await withFiles(containers));
     cases.push({ tree: containers, core, element, app, nodes });
   }
   await new Promise((resolve) => setTimeout(resolve));
