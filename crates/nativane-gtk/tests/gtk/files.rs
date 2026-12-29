@@ -388,13 +388,40 @@ fn cancel_button(widget: &gtk4::Widget) -> Option<gtk4::Button> {
     children.find_map(|child| cancel_button(&child))
 }
 
-/// The user clicks on the button to cancel of a dialog, above all other windows.
-fn click_cancel(dialog: &gtk4::Window) {
+/// The user goes to the button to cancel of a dialog, above all other windows.
+fn point_at_cancel(dialog: &gtk4::Window) -> (User, gtk4::Button) {
     let user = User::at(dialog);
     user.raise(dialog);
     let button = cancel_button(dialog.upcast_ref()).unwrap();
     wait_until("the button to be there", || button.width() > 0);
-    user.click(dialog, &button);
+    user.point(dialog, &button);
+    (user, button)
+}
+
+/// The same, and a click on it, which nothing keeps from the dialog.
+fn click_cancel(dialog: &gtk4::Window) {
+    let (user, button) = point_at_cancel(dialog);
+    // A press right behind the move is lost at times in this server.
+    wait_until("the pointer on the button", || {
+        button.state_flags().contains(gtk4::StateFlags::PRELIGHT)
+    });
+    user.click_again();
+}
+
+/// How often a button of the pointer has come up in a window.
+fn releases(window: &gtk4::Window) -> Rc<Cell<usize>> {
+    let count = Rc::new(Cell::new(0));
+    let watch = gtk4::EventControllerLegacy::new();
+    watch.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    let counted = Rc::clone(&count);
+    watch.connect_event(move |_, event| {
+        if event.event_type() == gtk4::gdk::EventType::ButtonRelease {
+            counted.set(counted.get() + 1);
+        }
+        gtk4::glib::Propagation::Proceed
+    });
+    window.add_controller(watch);
+    count
 }
 
 #[test]
@@ -423,6 +450,8 @@ fn a_dialog_behind_another_window_takes_no_input() {
             let (other, input) = match kind {
                 WidgetKind::Dialog => {
                     let (other, input) = scene.open_dialog();
+                    // The user finds a window by its title.
+                    ui.set(other, PropertyId::Title, text("in front"));
                     (other, Some(input))
                 }
                 _ => {
@@ -441,7 +470,15 @@ fn a_dialog_behind_another_window_takes_no_input() {
             wait_until("the front one", || front.is_mapped());
             // Where it does not cover the other one.
             User::at(&front).move_to(&front, 700, 500);
-            click_cancel(&behind);
+            // Under a grab, GTK gives a click to the window that has it.
+            let clicks = releases(&front);
+            let (user, _) = point_at_cancel(&behind);
+            wait_until("a click that arrives", || {
+                if clicks.get() == 0 {
+                    user.click_again();
+                }
+                clicks.get() > 0
+            });
             // What the user does in the front one is handled after that click.
             match input {
                 Some(input) => {

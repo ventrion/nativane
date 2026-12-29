@@ -38,11 +38,15 @@ pub(crate) struct FileDialog {
 }
 
 /// The dialog on the screen, which goes with this.
-struct Shown(gio::Cancellable);
+struct Shown {
+    cancellable: gio::Cancellable,
+    /// The window of the dialog that GTK has by itself. None is there for a portal.
+    window: Option<glib::WeakRef<gtk4::Window>>,
+}
 
 impl Drop for Shown {
     fn drop(&mut self) {
-        self.0.cancel();
+        self.cancellable.cancel();
     }
 }
 
@@ -104,7 +108,10 @@ impl Shared {
             let Some(dialog) = dialogs.get_mut(&node) else {
                 return;
             };
-            dialog.shown = Some(Shown(cancellable.clone()));
+            dialog.shown = Some(Shown {
+                cancellable: cancellable.clone(),
+                window: None,
+            });
             (dialog.make(), dialog.is_multiple, dialog.is_for_folders)
         };
         let (parent, stop) = (Some(&owner), Some(&cancellable));
@@ -114,6 +121,7 @@ impl Shared {
             cancellable: cancellable.clone(),
         };
         let one = |file: gio::File| vec![file];
+        let before = gtk4::Window::list_toplevels();
         match (kind, is_for_folders, is_multiple) {
             (WidgetKind::SaveDialog, ..) => {
                 made.save(parent, stop, move |result| end.with(result.map(one)));
@@ -132,6 +140,30 @@ impl Shared {
             }
         }
         self.group_files_with(&owner);
+        let window = gtk4::Window::list_toplevels()
+            .into_iter()
+            .filter(|window| !before.contains(window))
+            .filter_map(|window| window.downcast::<gtk4::Window>().ok())
+            .find(|window| window.transient_for().as_ref() == Some(&owner));
+        let mut dialogs = self.file_dialogs.borrow_mut();
+        let shown = dialogs
+            .get_mut(&node)
+            .and_then(|dialog| dialog.shown.as_mut());
+        if let Some(shown) = shown {
+            shown.window = window.map(|window| window.downgrade());
+        }
+    }
+
+    /// The window of the dialog for files of a node, if GTK shows one of its own.
+    pub fn files_window(&self, node: NodeId) -> Option<gtk4::Window> {
+        let dialogs = self.file_dialogs.borrow();
+        dialogs
+            .get(&node)?
+            .shown
+            .as_ref()?
+            .window
+            .as_ref()?
+            .upgrade()
     }
 
     /// Takes the dialog of the platform from the screen, if it is there, without an answer.

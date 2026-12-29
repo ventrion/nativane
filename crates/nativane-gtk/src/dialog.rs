@@ -208,7 +208,8 @@ impl Shared {
             // Each after those that it is in front of.
             Some(first) => {
                 for (index, node) in up.into_iter().filter(|(index, _)| *index >= first) {
-                    let Some(window) = self.gtk_window(node) else {
+                    let window = self.gtk_window(node).or_else(|| self.files_window(node));
+                    let Some(window) = window else {
                         continue;
                     };
                     // The one that was mapped last has the grab.
@@ -222,7 +223,8 @@ impl Shared {
             // Back to what is in front now. Not if the user was elsewhere.
             None if change.took_keyboard => {
                 let front = up.last().map_or(change.window, |(_, node)| *node);
-                if let Some(window) = self.gtk_window(front).filter(|w| w.is_visible()) {
+                let window = self.gtk_window(front).or_else(|| self.files_window(front));
+                if let Some(window) = window.filter(|w| w.is_visible()) {
                     window.present();
                 }
             }
