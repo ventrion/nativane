@@ -105,6 +105,12 @@ impl RowSource for Source {
                 let options = Value::Strings(["One", "Two"].map(str::to_owned).to_vec().into());
                 app.set(other, PropertyId::Options, options).unwrap();
             }
+            WidgetKind::Tabs => {
+                for name in ["One", "Two"] {
+                    let tab = add(other, WidgetKind::Tab, &[(PropertyId::Text, name.into())]);
+                    add(tab, WidgetKind::Label, &[(PropertyId::Text, name.into())]);
+                }
+            }
             WidgetKind::Table => {
                 add(
                     other,

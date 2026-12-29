@@ -26,12 +26,15 @@ use crate::menu::{Scene, keys, own_menu, role, texts, titled, turn_to};
 use crate::scrolling::Bars;
 use crate::support::{Key, click_event, handled, is_tracking, key_events, main_thread, platform};
 use crate::table::{changed, files, selected};
+use crate::tabs::{middle_of_tab, tabs};
 
 crate::tests![
     the_right_button_and_ctrl_open_the_innermost_one,
     a_text_input_has_its_own_menu_until_it_gets_another,
     a_text_area_has_its_own_menu_until_it_gets_another,
     a_table_selects_the_row_before_its_menu_opens,
+    the_menu_of_tabs_opens_on_a_tab_and_on_the_page_that_is_shown,
+    what_a_page_cuts_off_opens_no_menu_beside_the_tabs,
     a_right_click_on_a_bar_of_a_table_is_for_the_bar,
     a_row_waits_for_its_change_also_while_a_handler_runs_a_loop,
     a_menu_goes_with_its_node_and_the_focus_stays,
@@ -1015,4 +1018,56 @@ fn a_real_menu_opens_changes_and_goes_with_its_node() {
     assert_eq!(done.get(), 2, "it closes by itself");
     assert!(ui.app.kind(menu).is_err());
     assert!(ui.is_focused(scene.input));
+}
+
+/// The tabs and the page belong to the Tabs. What is on a page that is not shown has the
+/// same place as what is on the other, and opens nothing.
+fn the_menu_of_tabs_opens_on_a_tab_and_on_the_page_that_is_shown() {
+    stand_in();
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let (node, pages) = tabs(ui, &["One", "Two"]);
+    ui.app.append(scene.column, node).unwrap();
+    scene.give(node, "Close");
+    scene.give(pages[1].label, "Second");
+    ui.settle();
+    ui.wait_for_mouse(scene.window);
+    scene.right_click_at(scene.window, middle_of_tab(ui, node, 1));
+    assert_eq!(scene.opened(), ["Close"]);
+    scene.right_click(pages[0].label);
+    assert_eq!(scene.opened(), ["Close"]);
+    ui.set(node, PropertyId::Value, "Two");
+    ui.settle();
+    scene.right_click(pages[1].label);
+    assert_eq!(scene.opened(), ["Second"]);
+    assert_eq!(ui.take_events(), []);
+}
+
+/// What the page cuts off is beside the Tabs, where nobody sees it.
+fn what_a_page_cuts_off_opens_no_menu_beside_the_tabs() {
+    stand_in();
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let (node, pages) = tabs(ui, &["One"]);
+    ui.app.append(scene.column, node).unwrap();
+    ui.length(node, PropertyId::Width, 60.0);
+    ui.length(pages[0].label, PropertyId::Width, 200.0);
+    ui.length(scene.window, PropertyId::Width, 400.0);
+    scene.give(scene.column, "Column");
+    scene.give(pages[0].label, "Label");
+    ui.settle();
+    ui.wait_for_mouse(scene.window);
+    let label = ui.observe(pages[0].label).window_frame;
+    let tabs = ui.observe(node).window_frame;
+    let edge = tabs.x + tabs.width;
+    assert!(
+        label.x + label.width > edge + 20.0,
+        "{label:?} up to {edge}"
+    );
+    let y = label.y + label.height / 2.0;
+    for (x, expected) in [(edge + 10.0, "Column"), (edge - 20.0, "Label")] {
+        let place = scene.in_window(scene.window, NSPoint::new(x, y));
+        scene.right_click_at(scene.window, place);
+        assert_eq!(scene.opened(), [expected], "{x}");
+    }
 }

@@ -199,10 +199,16 @@ impl Shared {
         if kind == WidgetKind::NativeHost {
             return self.focus_host(node).is_ok().then_some(node);
         }
-        if kind.is_focusable() {
+        if kind == WidgetKind::Tabs {
+            // Else to what is on the page.
+            if self.page_shown(node).is_some() && view.is_some_and(|view| view.canBecomeKeyView()) {
+                return Some(node);
+            }
+        } else if kind.is_focusable() {
             return view?.canBecomeKeyView().then_some(node);
         }
-        let mut children = children.into_iter();
+        let hidden = |child: &NodeId| self.is_hidden_page(*child);
+        let mut children = children.into_iter().filter(|child| !hidden(child));
         children.find_map(|child| self.first_in_order(child))
     }
 
@@ -267,11 +273,17 @@ impl Shared {
             (Key::Space, _) if button.is_some() => !is_first,
             // The button of an option chooses it, once for a key that is held down.
             (Key::Space, Some(WidgetKind::RadioGroup)) => !is_first,
+            // The page of the tab with the focus is shown already.
+            (Key::Space, Some(WidgetKind::Tabs)) => true,
             (Key::Space, _) => false,
-            (Key::Arrow(forward), Some(WidgetKind::RadioGroup)) => {
+            (Key::Upright(forward) | Key::Sideways(forward), Some(WidgetKind::RadioGroup)) => {
                 focus.is_some_and(|focus| self.step_radio(window, focus, forward))
             }
-            (Key::Arrow(_), _) => false,
+            // The segments would only pass on which one of them Space chooses.
+            (Key::Sideways(_) | Key::Edge(_), Some(WidgetKind::Tabs)) => {
+                focus.is_some_and(|focus| self.step_page(focus, key))
+            }
+            (Key::Upright(_) | Key::Sideways(_) | Key::Edge(_), _) => false,
             // For a Table the core knows whether it has a use for it.
             (Key::Return, _) => {
                 if is_first {

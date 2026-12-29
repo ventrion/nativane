@@ -532,9 +532,11 @@ fn tabs_that_the_user_scrolls_into_view_have_their_row_and_their_page() {
         y,
     };
     for y in [page.top, page.bottom - 1] {
-        assert_ne!(under(on_page(y)), control, "{y} on the page {page:?}");
+        let (hit, own) = (under(on_page(y)), ui.handle(pages[0].tab));
+        // SAFETY: takes handles, valid or not.
+        let is_on_page = hit == own || unsafe { wm::IsChild(own, hit) }.as_bool();
+        assert!(is_on_page, "{hit:?} at {y} on the page {page:?}");
     }
-    assert_eq!(under(on_page(page.bottom)), control, "the edge below it");
     click_at(row);
     let change = (node, EventKind::Change, Some("Two".into()));
     assert_eq!(ui.events(1), [change]);

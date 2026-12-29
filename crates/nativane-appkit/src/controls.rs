@@ -20,10 +20,11 @@ use objc2_app_kit::{
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 use crate::backend::{is_unfinished, retain};
+use crate::menu::one_line;
 use crate::scale::{MAX_SIZE, Scale};
 use crate::sys::{
-    self, AreaFrame, HostView, Listener, RadioView, ScrollingView, SliderView, TableFrame,
-    TextField, ToggleView, new_radio,
+    self, AreaFrame, HostView, Listener, PageView, RadioView, ScrollingView, SliderView,
+    TableFrame, TabsView, TextField, ToggleView, new_radio,
 };
 use crate::text;
 
@@ -117,6 +118,10 @@ pub(crate) enum Native {
     View(Retained<ScrollingView>),
     /// The view that scrolls the table of a Table.
     Table(Retained<TableFrame>),
+    /// The row of tabs with the box around the pages.
+    Tabs(Retained<TabsView>),
+    /// The view with what is on the page of a Tab.
+    Page(Retained<PageView>),
 }
 
 impl Native {
@@ -134,6 +139,8 @@ impl Native {
             Native::Host(host) => host,
             Native::View(view) => view,
             Native::Table(table) => table,
+            Native::Tabs(tabs) => tabs,
+            Native::Page(page) => page,
             Native::Label(label) => label,
             Native::Button(button) | Native::Checkbox(button) => button,
             Native::Toggle(toggle) => toggle,
@@ -148,7 +155,7 @@ impl Native {
     }
 
     /// The view by which the backend knows the control: that of the control, but of a
-    /// Toggle the switch in it, and of a ScrollView, a List, a Table or a TextArea what it
+    /// Toggle the switch in it, of Tabs the row, and of a ScrollView, a List, a Table or a TextArea what it
     /// scrolls.
     pub fn told(&self) -> &NSView {
         match self {
@@ -156,6 +163,7 @@ impl Native {
             Native::View(view) => view.content(),
             Native::Table(table) => table.table(),
             Native::TextArea(frame) => frame.area(),
+            Native::Tabs(tabs) => tabs.row(),
             _ => self.view(),
         }
     }
@@ -209,6 +217,7 @@ impl Native {
             | Native::Separator(_)
             | Native::ProgressBar(_)
             | Native::TextArea(_)
+            | Native::Page(_)
             | Native::RadioGroup(_) => None,
             Native::Slider(slider) => Some(slider),
             Native::Label(label) => Some(label),
@@ -217,6 +226,7 @@ impl Native {
             Native::TextInput(field) => Some(field),
             Native::Select(select) => Some(select),
             Native::Table(table) => Some(table.table()),
+            Native::Tabs(tabs) => Some(tabs.row()),
         }
     }
 
@@ -225,6 +235,9 @@ impl Native {
         if let Native::RadioGroup(group) = self {
             // There is nothing in an empty one that could have it.
             return !group.buttons().is_empty();
+        }
+        if let Native::Tabs(tabs) = self {
+            return tabs.chosen().is_some();
         }
         matches!(
             self,
@@ -462,6 +475,8 @@ pub(crate) struct Rulers {
     progress: Retained<NSProgressIndicator>,
     select: Retained<NSPopUpButton>,
     radio: Retained<NSButton>,
+    /// What Tabs keep for the row of tabs and the edge of the page.
+    tabs: Cell<Option<[f64; 4]>>,
     /// The natural sizes of Buttons and Checkboxes with these short texts: the rows of a
     /// List often have the same.
     sizes: RefCell<HashMap<(bool, String), NSSize>>,
@@ -516,6 +531,7 @@ impl Rulers {
             progress: new_progress_bar(main),
             select: new_select(main, None),
             radio: new_ruler_radio(main),
+            tabs: Cell::new(None),
             sizes: RefCell::default(),
             widths: RefCell::default(),
         }
@@ -525,6 +541,15 @@ impl Rulers {
     pub fn forget_sizes(&self) {
         self.sizes.borrow_mut().clear();
         self.widths.borrow_mut().clear();
+        self.tabs.set(None);
+    }
+
+    /// At the top, the right, the bottom and the left.
+    pub fn tabs_insets(&self) -> [f64; 4] {
+        let insets = self.tabs.get();
+        let insets = insets.unwrap_or_else(|| sys::tabs_insets(self.label.mtm()));
+        self.tabs.set(Some(insets));
+        insets
     }
 
     /// The widths of the longest word and of the longest line of a Label that wraps.
@@ -713,6 +738,8 @@ impl Control {
             WidgetKind::ScrollView => Native::View(ScrollingView::new(main, listener)),
             WidgetKind::List => Native::View(ScrollingView::new_list(main, listener)),
             WidgetKind::Table => Native::Table(TableFrame::new(main, listener, node)),
+            WidgetKind::Tabs => Native::Tabs(TabsView::new(main, listener)),
+            WidgetKind::Tab => Native::Page(PageView::new(main, listener, node)),
             _ => Native::Label(new_label(main)),
         };
         native.view().setHidden(true);
@@ -776,6 +803,8 @@ impl Control {
                 | Native::Host(_)
                 | Native::View(_)
                 | Native::Table(_)
+                | Native::Tabs(_)
+                | Native::Page(_)
                 | Native::Separator(_)
                 | Native::Slider(_)
                 | Native::ProgressBar(_) => {}
@@ -841,6 +870,15 @@ impl Control {
             sys::make_group(host, is_named);
             host.setAccessibilityLabel(name(&new.label).as_deref());
             host.setAccessibilityHelp(name(&new.description).as_deref());
+        }
+        if let Native::Page(page) = &self.native {
+            // As its tab. What that is described with is said there.
+            let text = if new.label.is_empty() {
+                one_line(&new.text)
+            } else {
+                new.label.clone()
+            };
+            page.setAccessibilityLabel(name(&text).as_deref());
         }
         // The switch of a Toggle has its text for a name.
         if let Native::Toggle(toggle) = &self.native {
@@ -970,6 +1008,9 @@ impl Control {
         if let Native::RadioGroup(group) = &self.native {
             arrange_radios(group, shown.size.width, radio_height(&rulers.radio));
         }
+        if let Native::Tabs(tabs) = &self.native {
+            tabs.arrange();
+        }
         self.frame = frame;
     }
 
@@ -988,6 +1029,8 @@ impl Control {
     /// The answer to the core's question about a leaf.
     pub fn measure(&self, request: MeasureRequest, scale: Scale, rulers: &Rulers) -> Size {
         let width = match (&self.native, request) {
+            // Only the row of tabs: the core knows the pages.
+            (Native::Tabs(tabs), _) => tabs.natural_width(),
             (Native::Label(_), MeasureRequest::MinContent) => self.widths(rulers).0,
             (Native::Label(_), MeasureRequest::MaxContent) => self.widths(rulers).1,
             (Native::Label(_), MeasureRequest::Width(width)) => {
@@ -1020,7 +1063,11 @@ impl Control {
             },
             // They scroll in both directions.
             Native::Table(_) | Native::TextArea(_) => logical(self.place.size),
-            Native::Host(_) | Native::View(_) | Native::Separator(_) => logical(self.place.size),
+            Native::Host(_)
+            | Native::View(_)
+            | Native::Tabs(_)
+            | Native::Page(_)
+            | Native::Separator(_) => logical(self.place.size),
             Native::Button(_)
             | Native::Checkbox(_)
             | Native::Toggle(_)
@@ -1090,9 +1137,12 @@ impl Control {
                 Native::ProgressBar(_) => {
                     NSSize::new(BAR_WIDTH, rulers.progress.intrinsicContentSize().height)
                 }
-                Native::Label(_) | Native::Host(_) | Native::View(_) | Native::Table(_) => {
-                    NSSize::ZERO
-                }
+                Native::Label(_)
+                | Native::Host(_)
+                | Native::View(_)
+                | Native::Tabs(_)
+                | Native::Page(_)
+                | Native::Table(_) => NSSize::ZERO,
             };
             NSSize::new(size.width.ceil(), size.height.ceil())
         })

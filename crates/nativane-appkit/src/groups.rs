@@ -34,7 +34,8 @@ impl Shared {
         Some(entry.group.get_or_insert_with(new).clone())
     }
 
-    /// The group that a node is in. What is in a ScrollView or a List is in that first.
+    /// The group that a node is in. What is in a ScrollView, a List or on a page is in that
+    /// first.
     fn group_around(&self, node: NodeId) -> Option<NodeId> {
         let nodes = self.nodes.borrow();
         let parent = |node: &NodeId| nodes.get(node).and_then(|entry| entry.parent);
@@ -42,14 +43,19 @@ impl Shared {
         above
             .find(|above| {
                 let entry = nodes.get(above);
-                let scrolls = |kind| matches!(kind, WidgetKind::ScrollView | WidgetKind::List);
-                entry.is_some_and(|entry| is_group(entry) || scrolls(entry.kind))
+                let has_view = |kind| {
+                    matches!(
+                        kind,
+                        WidgetKind::ScrollView | WidgetKind::List | WidgetKind::Tab
+                    )
+                };
+                entry.is_some_and(|entry| is_group(entry) || has_view(entry.kind))
             })
             .filter(|above| nodes.get(above).is_some_and(is_group))
     }
 
-    /// The view that a node is right in: that of a ScrollView, around a row of a List, or of
-    /// its window.
+    /// The view that a node is right in: that of a ScrollView or a page, around a row of a
+    /// List, or of its window.
     fn container(&self, node: NodeId) -> Option<Retained<NSView>> {
         let holder = Self::surroundings(&self.nodes.borrow(), node).holder;
         match holder {
@@ -111,6 +117,8 @@ impl Shared {
                 found.push(group.into());
             } else if let Some(native) = self.native(node) {
                 found.push(native.view().into());
+                // It is beside the view of its Tabs.
+                waiting.extend(self.page_shown(node));
             } else if !self
                 .with_node(node, |entry| is_unfinished(entry.kind))
                 .unwrap_or(true)
@@ -127,7 +135,7 @@ impl Shared {
         (has_groups == Some(true)).then(|| self.accessible_in(window))
     }
 
-    /// The same for a ScrollView in such a window.
+    /// The same for a ScrollView or a page in such a window.
     pub fn accessible_in_view(&self, view: NodeId) -> Option<Retained<NSArray>> {
         let window = Self::top(&self.nodes.borrow(), view)?;
         let has_groups = self.with_window(window, |window| window.has_groups);
