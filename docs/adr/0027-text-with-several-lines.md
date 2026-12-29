@@ -8,13 +8,16 @@ The contract is in sections 2 and 3 of the architecture document. TextArea is th
 
 - **It is a rule of the kind, not of the property.** `value` is one property of TextInput, TextArea, Select and RadioGroup, and has one line in all but the TextArea. A property of its own, spelled `value` as the number of a Slider is (ADR 0020), was the alternative: the type is the same here, and a client of the inspection would see no difference.
 - **An edit with other line breaks goes back to the control** by rule 5 of section 3, so that a bound signal, the core and the control agree. That happens only after a paste of such a text on GTK4. The price is that this paste cannot be undone.
+- **The control of Windows gets CR LF from whoever writes into it:** the backend, a paste, a screen reader or another tool. It shows a line feed alone as no line at all, while the text would already equal that of the core, so that nothing would be sent back. The backend corrects the messages that carry a text, and gives the core `\n`.
 - **A signal keeps what it was given,** also with CR LF. State goes one way.
 
 ## A new value
 
-**The control is told only of what differs.** On GTK4 the backend finds the beginning and the end that both texts have and replaces what is between them. Replacing all has GTK lay out every line again, and it forgets where the text was scrolled to; so it keeps the lines in view by itself, unless the first of them is replaced. A browser replaces all, and is told the position again.
+**The control is told only of what differs.** On GTK4 the backend finds the beginning and the end that both texts have and replaces what is between them. Replacing all has GTK lay out every line again, and it forgets where the text was scrolled to; so it keeps the lines in view by itself, unless the first of them is replaced. A browser replaces all, and is told the position again. So does Windows, where the backend looks for the first line in view in the new text.
 
 **Undo ends there.** A browser forgets its steps when a program writes the text, and so does `gtk_text_buffer_set_text`, as they are about a text that is no longer there. A handler that rewrites what is typed therefore takes the undo away. It is the same in a TextInput on every platform.
+
+**Another `wrap` is another control on Windows,** which asks for that only when it makes one. The new one gets the text, the selection, the focus and the place of the old one, but not its undo.
 
 ## The keys
 

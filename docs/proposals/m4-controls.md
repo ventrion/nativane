@@ -150,6 +150,8 @@ All have the groups `common`, `control` and `item`, and no children.
   | 5 MB | 17 ms | 1 ms | 173 ms | 137 ms |
 
   The 1,000 lines were the first to be measured, right after the start. So a key is felt from about 1 MB on in a browser, most of which is the browser's own, and from about 5 MB with GTK4. The other languages copy the text once more.
+
+  On Windows, on a runner of GitHub and so not to be compared with these, it takes 1.6 ms with 60 KB, 2.5 ms with 100 KB, 7.6 ms with 1 MB and 33 ms with 5 MB, until the turn is over (`times_of_a_text` in `crates/nativane-win32/tests/win32/text_area.rs`). About two thirds of that with 1 MB or more pass while the control takes the key and the backend reads the text.
 - **Undo ends at a value of the application,** as in a TextInput.
 - **Disabled,** a browser still lets the wheel scroll it, GTK4 and Windows do not.
 - **Rule 5 holds** for caret and input methods, and the scroll position stays too. This is most of the work: for the TextInput and the Checkbox of Windows together, it took about 2,500 lines with tests.
