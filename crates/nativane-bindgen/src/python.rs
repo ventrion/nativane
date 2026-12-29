@@ -55,7 +55,15 @@ const TYPES: &[&str] = &[
 ];
 
 /// Attributes of `Ui`, which has one for each kind besides.
-const UI_METHODS: &[&str] = &["application", "post", "quit", "records", "state"];
+const UI_METHODS: &[&str] = &[
+    "application",
+    "copy_text",
+    "paste_text",
+    "post",
+    "quit",
+    "records",
+    "state",
+];
 
 /// Attributes of a typed handle, which has one for each property besides, and
 /// one that begins with `on_` for each event.

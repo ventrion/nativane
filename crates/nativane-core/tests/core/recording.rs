@@ -9,8 +9,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use nativane_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, Capability, CaptureError,
-    Children, Event, EventKind, Image, ImageFileError, InputEvent, InputSink, Insets, LayoutMode,
-    MeasureRequest, NodeId, Observed, Op, PropertyId, Rect, Size, TurnError, Value, WidgetKind,
+    Children, CopyRequest, Event, EventKind, Image, ImageFileError, InputEvent, InputSink, Insets,
+    LayoutMode, MeasureRequest, NodeId, Observed, Op, PasteRequest, PropertyId, Rect, Size,
+    TurnError, Value, WidgetKind,
 };
 
 /// An application on a recording backend.
@@ -512,6 +513,11 @@ impl Backend for RecordingBackend {
     fn content_type(&self, _: NodeId) -> Option<String> {
         None
     }
+
+    fn copy_text(&mut self, _: CopyRequest) {}
+
+    /// Forgets to answer.
+    fn paste_text(&mut self, _: PasteRequest) {}
 
     fn capture(&mut self, _: NodeId) -> Result<Image, CaptureError> {
         Err(CaptureError::Unsupported)

@@ -244,3 +244,48 @@ fn shown(text: Outcome<String>) -> *const c_char {
         last.as_ptr()
     })
 }
+
+/// What only a platform without a screen has.
+#[cfg(all(
+    feature = "headless",
+    not(any(
+        all(target_os = "linux", feature = "gtk"),
+        all(windows, feature = "win32"),
+        all(target_os = "macos", feature = "appkit")
+    ))
+))]
+mod headless {
+    use super::*;
+
+    /// Puts a text on the clipboard, as another program does. With a reason the platform
+    /// refuses the clipboard from then on, until a call without one.
+    ///
+    /// # Safety
+    ///
+    /// `text` is a string that ends with a NUL, and `refusal` is one or NULL.
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn nva_test_set_clipboard(
+        app: u64,
+        text: *const c_char,
+        refusal: *const c_char,
+    ) -> i32 {
+        // SAFETY: the caller has promised a string.
+        let text = unsafe { Text::new(text, usize::MAX) };
+        // SAFETY: the same, unless it is NULL.
+        let refusal = (!refusal.is_null()).then(|| unsafe { Text::new(refusal, usize::MAX) });
+        export(c"nva_test_set_clipboard", app, move || {
+            let app = application::of_handle(app)?;
+            let headless = app.platform.headless();
+            headless.set_clipboard(text.read()?);
+            headless.refuse_clipboard(refusal.as_ref().map(Text::read).transpose()?);
+            Ok(())
+        })
+    }
+
+    /// The text on that clipboard, until the next call on this thread.
+    #[unsafe(no_mangle)]
+    extern "C" fn nva_test_clipboard(app: u64) -> *const c_char {
+        let app = application::of_handle(app);
+        shown(app.map(|app| app.platform.headless().clipboard()))
+    }
+}

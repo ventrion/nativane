@@ -53,6 +53,7 @@ Layout is CSS flexbox. A Column places its children from top to bottom, a Row fr
 - **Do** ask a question with up to three answers, or tell something, with a Message: it looks as the platform has it, and each button has a handler. The first answer destroys it, so make a new one each time. **Don't** look for a call that waits for the answer: it would stop the whole interface meanwhile, and a browser cannot do it at all.
 - **Do** let the user choose files with an OpenDialog, and the place for one with a SaveDialog. The handler of `confirm` gets full paths; reading and writing is up to you. Opening one is no error on the web, but only runs `cancel`, as a page never learns a path.
 - **Do** ask for anything else that the user has to say before going on with a Dialog: make it, give it one child, and `open` it over the window. What follows belongs into the handlers of its buttons, which call `close`. Mark the button that confirms with `primary`, so that Enter presses it.
+- **Do** copy a link or a code with `ui.copy_text`, and read a text with `ui.paste_text`, whose handler runs later. **Don't** build copy and paste for text fields: they have both.
 - **Do** give a Tab a `key` where its text changes, as in "Inbox (3)": `value` of the Tabs names the page by its `key`, or by its text without one. All pages exist at once; the Tabs are as large as the largest, so put a long page into a ScrollView.
 - **Don't** put a second child into a Window, a Dialog, a ScrollView or a Tab. Put a Column into it.
 
@@ -64,7 +65,7 @@ The command `nativane` looks at a running application and operates it as a user 
 cargo install --locked --path ../nativane/crates/nativane-cli
 ```
 
-Start the application with the variable `NATIVANE_INSPECT=1`, as your reference shows (in Rust, with the feature `inspect`), in the background or in another terminal. It needs a display; on a machine without one, run it under `xvfb-run`. On macOS, `NATIVANE_BACKGROUND=1` keeps its windows behind those of the user. Then ask for the tree and the issues. This is a first try at a list of tasks:
+Start the application with the variable `NATIVANE_INSPECT=1`, as your reference shows (in Rust, with the feature `inspect`), in the background or in another terminal. It needs a display; on a machine without one, run it under `xvfb-run`. On macOS, `NATIVANE_BACKGROUND=1` keeps its windows behind those of the user and gives it a clipboard of its own. Then ask for the tree and the issues. This is a first try at a list of tasks:
 
 ```text
 $ nativane tree

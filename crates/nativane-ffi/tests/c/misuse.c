@@ -112,6 +112,13 @@ static void find_not_called(void *user_data, const char *const *keys, const size
     strings_not_called(user_data, 0, keys, lengths, count);
 }
 
+static void text_not_called(void *user_data, const char *text, size_t length)
+{
+    (void)text;
+    (void)length;
+    not_called(user_data);
+}
+
 static void error_not_called(void *user_data, nva_status status, nva_bool is_returned)
 {
     (void)status;
@@ -195,6 +202,8 @@ EVERY_KIND(KIND)
 #undef KIND
 
 TARGET(nva_app_post, not_called, data, data_release)
+TARGET(nva_app_copy_text, "changed", NVA_STRLEN)
+TARGET(nva_app_paste_text, text_not_called, data, data_release)
 TARGET(nva_app_on_error, error_not_called, data, data_release)
 TARGET(nva_app_has, NVA_CAPABILITY_SCREENSHOT)
 TARGET(nva_table_set_records, 1, cells_not_called, keys_not_called, find_not_called, data,
@@ -357,6 +366,8 @@ static const struct target targets[] = {
     {"nva_app_run", OF_APP, KINDS, 0, call_nva_app_run},
     {"nva_app_destroy", OF_APP, KINDS, 0, call_nva_app_destroy},
     {"nva_app_post", OF_APP, KINDS, 1, call_nva_app_post},
+    {"nva_app_copy_text", OF_APP, KINDS, 0, call_nva_app_copy_text},
+    {"nva_app_paste_text", OF_APP, KINDS, 1, call_nva_app_paste_text},
     {"nva_app_on_error", OF_APP, KINDS, 1, call_nva_app_on_error},
     {"nva_app_has", OF_APP, KINDS, 0, call_nva_app_has},
     {"nva_app_quit", OF_APP, KINDS, 0, call_nva_app_quit},
@@ -919,6 +930,12 @@ static void every_wrong_value_is_refused(void)
     CHECK_REFUSED(nva_app_post(scene.app, NULL, data_new(&counts), data_release),
                   NVA_ERROR_VALUE);
     CHECK(counts.releases == 1 && told.calls == 1);
+    CHECK_REFUSED(nva_app_paste_text(scene.app, NULL, data_new(&counts), data_release),
+                  NVA_ERROR_VALUE);
+    CHECK(counts.releases == 2 && told.calls == 2);
+    for (size_t i = 0; i < COUNT(not_utf8); i++)
+        CHECK_REFUSED(nva_app_copy_text(scene.app, not_utf8[i], NVA_STRLEN), NVA_ERROR_VALUE);
+    CHECK_REFUSED(nva_app_copy_text(scene.app, NULL, 1), NVA_ERROR_VALUE);
     CHECK(nva_app_destroy(scene.app) == NVA_OK);
 }
 

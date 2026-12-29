@@ -10,10 +10,11 @@ use objc2::runtime::ProtocolObject;
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSNormalWindowLevel, NSWindow};
 
 use crate::backend::{Signal, all_backends};
-use crate::sys::ProcessListener;
+use crate::sys::{Board, ProcessListener};
 use crate::{event_loop, menu_bar};
 
-/// With `1`, the windows stay behind those of other applications.
+/// With `1`, the windows stay behind those of other applications, and the clipboard of the
+/// user is left alone.
 const BACKGROUND: &str = "NATIVANE_BACKGROUND";
 
 thread_local! {
@@ -23,6 +24,15 @@ thread_local! {
 
 pub(crate) fn is_in_background() -> bool {
     std::env::var_os(BACKGROUND).is_some_and(|value| value == "1")
+}
+
+/// The clipboard for what the application copies and pastes. Text fields have that of the
+/// user, but then it is the user who copies.
+pub(crate) fn clipboard() -> Board {
+    match is_in_background() {
+        true => Board::Own,
+        false => Board::General,
+    }
 }
 
 /// Gives the process what it needs for windows and does not have yet.

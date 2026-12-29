@@ -6,6 +6,7 @@
 mod answers;
 mod checkbox;
 mod chosen;
+mod clipboard;
 mod closing;
 mod containers;
 mod dialogs;
@@ -74,6 +75,7 @@ pub static SCENARIOS: &[Scenario] = &[
     messages::MESSAGES,
     files::FILES,
     files::FILES_OR_NOT,
+    clipboard::CLIPBOARD,
     quit::QUIT,
     resizing::RESIZING,
     containers::CONTAINERS,

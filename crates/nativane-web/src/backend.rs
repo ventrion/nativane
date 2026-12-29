@@ -6,9 +6,9 @@ use std::rc::Rc;
 
 use nativane_core::{
     Action, ActionError, Align, Around, Backend, BackendError, BackendInfo, Capability,
-    CaptureError, EnumValue, FilesShown, Image, ImageFileError, InputSink, Insets, LayoutMode,
-    MeasureRequest, NodeId, Observed, Op, PropertyId, Rect, Scale, ScrollAxis, Size, Value, View,
-    WidgetKind, grid, positions_to_show, progress_shown,
+    CaptureError, CopyRequest, EnumValue, FilesShown, Image, ImageFileError, InputSink, Insets,
+    LayoutMode, MeasureRequest, NodeId, Observed, Op, PasteRequest, PropertyId, Rect, Scale,
+    ScrollAxis, Size, Value, View, WidgetKind, grid, positions_to_show, progress_shown,
 };
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
@@ -17,6 +17,7 @@ use web_sys::{
     ShadowRoot, ShadowRootInit, ShadowRootMode,
 };
 
+use crate::clipboard::Clipboard;
 use crate::dialog::{self, Dialogs, SizeObserver};
 use crate::host::Hosts;
 use crate::image::{Address, ImageView};
@@ -1968,11 +1969,16 @@ fn set_name(node: &Node) -> Result<(), BackendError> {
 pub(crate) struct WebBackend {
     page: Rc<Page>,
     id: u32,
+    clipboard: Clipboard,
 }
 
 impl WebBackend {
     pub fn new(page: Rc<Page>, id: u32) -> WebBackend {
-        WebBackend { page, id }
+        WebBackend {
+            page,
+            id,
+            clipboard: Clipboard::default(),
+        }
     }
 }
 
@@ -2097,6 +2103,14 @@ impl Backend for WebBackend {
             }
             result
         })
+    }
+
+    fn copy_text(&mut self, request: CopyRequest) {
+        self.clipboard.copy(request);
+    }
+
+    fn paste_text(&mut self, request: PasteRequest) {
+        self.clipboard.paste(request);
     }
 
     fn measure(&mut self, _: NodeId, _: MeasureRequest) -> Size {

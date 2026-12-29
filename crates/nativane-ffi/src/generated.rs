@@ -167,6 +167,39 @@ extern "C" fn nva_app_quit(app: u64) -> i32 {
 }
 
 #[unsafe(no_mangle)]
+unsafe extern "C" fn nva_app_copy_text(app: u64, text: *const c_char, text_len: usize) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let text = unsafe { crate::text::Text::new(text, text_len) };
+    export(c"nva_app_copy_text", app, move || {
+        by_hand::app_copy_text(app, text)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_app_paste_text(
+    app: u64,
+    handler: Option<callback::TextFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let handler = unsafe {
+        Callback::new(
+            handler,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_app_paste_text",
+                handle: app,
+            },
+        )
+    };
+    export(c"nva_app_paste_text", app, move || {
+        by_hand::app_paste_text(app, handler)
+    })
+}
+
+#[unsafe(no_mangle)]
 unsafe extern "C" fn nva_app_on_error(
     app: u64,
     handler: Option<callback::ErrorFn>,

@@ -306,6 +306,41 @@ func (ui UI) Post(function func()) bool {
 	return ui.app.post(&callback{call: from, app: ui.app, run: function})
 }
 
+// CopyText puts a text on the clipboard, in place of what is there, for a button such
+// as "Copy link". Text fields copy by themselves.
+//
+//	ui.Button().Text("Copy link").OnClick(func() { ui.CopyText(link) })
+//
+// It takes effect after the handler that is running, or when the application starts. If
+// the platform refuses the text, the error handler is told.
+func (ui UI) CopyText(text string) {
+	if ui.isUsable("UI", "CopyText") && !ui.app.isComputing("UI", "CopyText") {
+		ui.app.check(C.nativane_go_app_copy_text(ui.app.id, stringData(text),
+			C.size_t(len(text))), "UI", "CopyText")
+	}
+}
+
+// PasteText reads the text on the clipboard and gives it to a function, with "\n" for
+// each line break. Text fields paste by themselves.
+//
+//	ui.Button().Text("Paste").OnClick(func() { ui.PasteText(address.Set) })
+//
+// The function runs once and later, never inside PasteText: many platforms answer later,
+// and may ask the user first. It gets an empty text if there is none, or if it is refused.
+// If the application ends before the answer, the function does not run.
+func (ui UI) PasteText(function func(string)) {
+	if !ui.isUsable("UI", "PasteText") || ui.app.isComputing("UI", "PasteText") {
+		return
+	}
+	from := call{"UI", "PasteText", here()}
+	if function == nil {
+		ui.app.complain(&from, nilFunction)
+		return
+	}
+	handler := newHandle(&callback{call: from, app: ui.app, run: function})
+	ui.app.check(C.nativane_go_app_paste_text(ui.app.id, handler), "UI", "PasteText")
+}
+
 // Quit ends the application, for a "Quit" in a menu: it closes all windows
 // without asking their OnCloseRequested, and runs their OnClosed. A window that
 // one of these handlers opens is not shown. [App.Run] then returns.

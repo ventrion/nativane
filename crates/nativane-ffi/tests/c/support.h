@@ -34,6 +34,11 @@ nva_bool nva_test_is_unfinished(nva_node node);
 /* The child of a node at a place, such as a column of a Table or a row of a List. 0 if there
    is none. */
 nva_node nva_test_child(nva_node node, size_t index);
+/* Only without a screen: another program puts a text on the clipboard. With a reason that
+   is not NULL the platform refuses the clipboard to the application from then on. */
+nva_status nva_test_set_clipboard(nva_app app, const char *text, const char *refusal);
+/* The text on that clipboard. */
+const char *nva_test_clipboard(nva_app app);
 /* A bug in the library, at once or in the next turn. */
 nva_status nva_test_panic(nva_node node);
 nva_status nva_test_panic_in_turn(nva_app app);

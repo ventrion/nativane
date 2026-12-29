@@ -164,6 +164,21 @@ impl Fixture {
         Ok(())
     }
 
+    pub fn copy_text(&self, text: &str) -> Result<(), JsError> {
+        Ok(self.app()?.copy_text(text)?)
+    }
+
+    /// Writes the text to the log as JSON, so that nothing in it is lost.
+    pub fn paste_text(&self) -> Result<(), JsError> {
+        let log = Rc::clone(&self.log);
+        let paste = move |text: String| {
+            let text = js_sys::JSON::stringify(&text.into());
+            let text = text.map(String::from).unwrap_or_default();
+            log.borrow_mut().push(format!("pasted {text}"));
+        };
+        Ok(self.app()?.paste_text(paste)?)
+    }
+
     /// Puts an element into a NativeHost.
     pub fn focus(&self, node: f64) -> Result<(), JsError> {
         Ok(self.app()?.focus(id(node)?)?)

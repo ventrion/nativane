@@ -18,9 +18,9 @@ use std::thread::JoinHandle;
 
 use nativane_core::{
     Action, ActionError, Answer, Application, Backend, BackendError, BackendInfo, Capability,
-    CaptureError, EnumValue, Image, ImageFileError, InputEvent, InputSink, Insets, LayoutMode,
-    MeasureRequest, NodeId, Observed, Op, Pictures, PropertyId, Rect, Size, SliderMove, Strings,
-    TurnError, Value, WidgetKind,
+    CaptureError, CopyRequest, EnumValue, Image, ImageFileError, InputEvent, InputSink, Insets,
+    LayoutMode, MeasureRequest, NodeId, Observed, Op, PasteRequest, Pictures, PropertyId, Rect,
+    Size, SliderMove, Strings, TurnError, Value, WidgetKind,
 };
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -41,8 +41,8 @@ use crate::message::Question;
 use crate::scale::{MAX_SIZE, Scale};
 use crate::scroll::{Port, Scroll};
 use crate::sys::{
-    self, Area, Class, Colors, Composition, FontKey, Move, Names, OpenFiles, Picture, Popup, Sort,
-    Styles, Theme,
+    self, Area, Class, Clipboard, Colors, Composition, FontKey, Move, Names, OpenFiles, Picture,
+    Popup, Sort, Styles, Theme,
 };
 use crate::table::{Column, Table};
 use crate::tabs::Pages;
@@ -224,6 +224,7 @@ pub(crate) struct Shared {
     pub pictures: Pictures<Arc<Picture>>,
     pub styles: Styles,
     pub names: Names,
+    clipboard: RefCell<Clipboard>,
 }
 
 type ErrorHandler = Rc<dyn Fn(&TurnError)>;
@@ -243,6 +244,14 @@ impl Win32 {
     /// which has none, and for a control that was in no window yet.
     pub fn handle(&self, node: NodeId) -> Option<HWND> {
         self.0.upgrade()?.handle(node)
+    }
+
+    /// For tests: how long a paste waits for a program that has only promised its text.
+    #[doc(hidden)]
+    pub fn set_clipboard_patience(&self, patience: std::time::Duration) {
+        if let Some(shared) = self.0.upgrade() {
+            shared.clipboard.borrow_mut().set_patience(patience);
+        }
     }
 
     /// The errors that turns and layout have returned since the last call.
@@ -343,6 +352,7 @@ impl Win32Backend {
             pictures: Pictures::default(),
             styles,
             names: Names::new(),
+            clipboard: RefCell::default(),
         });
         BACKENDS.with_borrow_mut(|all| all.insert(shared.id, Rc::downgrade(&shared)));
         Ok(Win32Backend(shared))
@@ -361,6 +371,8 @@ impl Drop for Win32Backend {
         // First, so that nobody finds what is taken apart. Without the variable,
         // the thread is ending.
         let _ = BACKENDS.try_with(|all| all.borrow_mut().remove(&shared.id));
+        // Not borrowed any more, as it handles messages while it waits.
+        drop(shared.clipboard.take());
         shared.end_files();
         shared.release_all();
         // The controls go with the window that they are in.
@@ -2521,6 +2533,14 @@ impl Backend for Win32Backend {
         let result = self.0.act(node, action);
         self.0.is_acting.set(false);
         result
+    }
+
+    fn copy_text(&mut self, request: CopyRequest) {
+        self.0.clipboard.borrow_mut().copy(request);
+    }
+
+    fn paste_text(&mut self, request: PasteRequest) {
+        self.0.clipboard.borrow_mut().paste(request);
     }
 
     fn capture(&mut self, node: NodeId) -> Result<Image, CaptureError> {

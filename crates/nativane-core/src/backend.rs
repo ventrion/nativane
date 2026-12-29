@@ -4,8 +4,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::{
-    Capability, EventKind, ImageFileError, Insets, ListRows, NodeId, PropertyId, Rect, Size,
-    TableRows, Value, WidgetKind,
+    Capability, CopyRequest, EventKind, ImageFileError, Insets, ListRows, NodeId, PasteRequest,
+    PropertyId, Rect, Size, TableRows, Value, WidgetKind,
 };
 
 /// Mirrors the core's tree onto one platform's controls.
@@ -230,6 +230,22 @@ pub trait Backend {
     /// for that, and with [`Action::ScrollTo`] before another action, so that the
     /// user could reach the node.
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError>;
+
+    /// Puts a text on the clipboard of the platform, in place of what is there, also if it
+    /// is empty. Line breaks are written as the platform has them.
+    ///
+    /// It must not wait, for another program that uses the clipboard at this moment for
+    /// example: then the request is kept, and carried out later or
+    /// [refused](CopyRequest::fail). A [`paste_text`](Self::paste_text) that is called
+    /// after this gets the text. If the application ends with the next turn, the text is
+    /// copied all the same.
+    fn copy_text(&mut self, request: CopyRequest);
+
+    /// Reads the text on the clipboard of the platform and
+    /// [answers](PasteRequest::answer) with it, at once or later. It must not wait, for the
+    /// user or another program, nor run the platform's loop. A clipboard that holds
+    /// something else has no text, and that is no [failure](PasteRequest::fail).
+    fn paste_text(&mut self, request: PasteRequest);
 
     /// A picture of a node with its subtree, as the platform has drawn it last;
     /// see [`is_current`](Self::is_current). It does not wait for the next one:

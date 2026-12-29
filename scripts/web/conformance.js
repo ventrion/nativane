@@ -87,7 +87,10 @@ async function main() {
   const lines = readline.createInterface({ input: process.stdin })[Symbol.asyncIterator]();
   const stop = await serve();
   const browser = await chromium.launch();
-  const context = await browser.newContext();
+  const context = await browser.newContext({
+    // An action of the inspection is nothing that the user does in the page.
+    permissions: ['clipboard-read', 'clipboard-write'],
+  });
   for await (const line of lines) {
     const [scenario] = line.split(' ', 1);
     const directory = line.slice(scenario.length + 1);

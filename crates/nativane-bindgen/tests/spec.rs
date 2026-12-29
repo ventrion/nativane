@@ -764,7 +764,15 @@ fn a_name_that_the_binding_for_cpp_has_itself_is_refused() {
     for expected in ["app", "child", "error", "length", "property", "signal"] {
         assert!(types.contains(&expected), "{expected} is not in {types:?}");
     }
-    let methods = ["state", "post", "quit", "handle", "make"];
+    let methods = [
+        "state",
+        "post",
+        "copy_text",
+        "paste_text",
+        "quit",
+        "handle",
+        "make",
+    ];
     for name in types.into_iter().chain(methods) {
         let words = name.split('_');
         let kind: String = words.map(|w| w[..1].to_uppercase() + &w[1..]).collect();
@@ -846,7 +854,8 @@ fn a_name_that_the_binding_for_python_has_itself_is_refused() {
     assert!(methods.contains(&("UiBase", "post")) && methods.contains(&("Node", "node_id")));
     for (class, name) in methods {
         if class == "UiBase" {
-            let kind = name[..1].to_uppercase() + &name[1..];
+            let words = name.split('_');
+            let kind: String = words.map(|w| w[..1].to_uppercase() + &w[1..]).collect();
             let error = error("name = \"Button\"", &format!("name = \"{kind}\""));
             assert!(error.contains("the name must be one"), "{error}");
         } else if of_nodes.contains(&class) {

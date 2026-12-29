@@ -13,6 +13,7 @@ mod area;
 mod automation;
 mod check;
 mod class;
+mod clipboard;
 mod edit;
 mod files;
 mod host;
@@ -63,6 +64,7 @@ pub(crate) use class::{
     create_free_control, create_shown, create_window, draw_when_disabled, mark_as_default, post,
     start_timer, stop_timer, take_panic,
 };
+pub(crate) use clipboard::Clipboard;
 pub(crate) use edit::{
     allow_long_texts, caret, content, draw_dark, drop_composition, end_composition, move_caret,
     set_placeholder,

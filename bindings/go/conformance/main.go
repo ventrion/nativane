@@ -44,6 +44,8 @@ func run(scenario string) error {
 		return app.Run(scrolling)
 	case "context_menu":
 		return app.Run(contextMenu)
+	case "clipboard":
+		return app.Run(clipboard)
 	case "quit":
 		return app.Run(quit)
 	case "errors":
@@ -321,6 +323,37 @@ func contextMenu(ui nativane.UI) error {
 
 // quit ends the application from inside, with a window whose handler would keep it.
 // What is posted before that must not run.
+func clipboard(ui nativane.UI) error {
+	log := newEventLog(ui)
+	text := nativane.NewState(ui, "")
+	isBoth := nativane.NewState(ui, false)
+	found := nativane.NewState(ui, "")
+	paste := func() {
+		ui.PasteText(func(text string) { found.Set(found.Get() + "[" + text + "]") })
+	}
+	ui.Window().ID("main").Title("Main").Child(ui.Column().Children(
+		ui.TextArea().ID("text").AccessibleLabel("Text").BindValue(text).
+			OnChange(func(value string) {
+				text.Set(value)
+				log.event("text", "change")
+			}),
+		ui.Checkbox().ID("both").Text("Both").BindChecked(isBoth).OnChange(func(checked bool) {
+			isBoth.Set(checked)
+			log.event("both", "change")
+		}),
+		button(ui, log, "copy", func() {
+			ui.CopyText(text.Get())
+			if isBoth.Get() {
+				paste()
+			}
+		}),
+		button(ui, log, "paste", paste),
+		ui.Label().ID("found").BindText(found),
+		log.label(),
+	))
+	return nil
+}
+
 func quit(ui nativane.UI) error {
 	log := newEventLog(ui)
 	ui.Window().ID("main").Title("Main").Child(ui.Column().Children(

@@ -762,6 +762,50 @@ func TestReferenceErrors(t *testing.T) {
 	}
 }
 
+func TestReferenceClipboard(t *testing.T) {
+	found := ""
+	onMain(func() {
+		err := nativane.NewApp("dev.nativane.Reference").Run(func(ui nativane.UI) error {
+			// snippet: clipboard
+			copyLink := ui.Button().Text("Copy link").
+				OnClick(func() { ui.CopyText("https://nativane.dev") })
+			address := nativane.NewState(ui, "")
+			paste := ui.Button().Text("Paste address").OnClick(func() {
+				// Runs later, once. Without a text, or if the user refuses, it is empty.
+				ui.PasteText(func(text string) {
+					if text != "" {
+						address.Set(text)
+					}
+				})
+			})
+			// end: clipboard
+			ui.Window().Child(ui.Row().Children(copyLink, paste))
+			buttons := []nativane.Button{copyLink, paste}
+			var next func()
+			next = func() {
+				if len(buttons) > 0 {
+					// Refused until the button is shown.
+					if testsupport.Perform(buttons[0].Handle(), "click") == nil {
+						buttons = buttons[1:]
+					}
+				} else if found = address.Get(); found != "" {
+					ui.Quit()
+					return
+				}
+				ui.Post(next)
+			}
+			ui.Post(next)
+			return nil
+		})
+		if err != nil {
+			t.Error(err)
+		}
+	})
+	if found != "https://nativane.dev" {
+		t.Error(found)
+	}
+}
+
 func TestReferenceQuit(t *testing.T) {
 	closed := 0
 	onMain(func() {

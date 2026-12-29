@@ -151,6 +151,7 @@ const TASK: &str = "nva_task_fn";
 const ERROR: &str = "nva_error_fn";
 const RECOMPUTE: &str = "nva_recompute_fn";
 const VALUE: &str = "nva_value_fn";
+const TEXT: &str = "nva_text_fn";
 const EVENT: &str = "nva_event_fn";
 const STRING_EVENT: &str = "nva_string_event_fn";
 const BOOL_EVENT: &str = "nva_bool_event_fn";
@@ -188,7 +189,7 @@ pub const FUNCTION_TYPES: &[FunctionType] = &[
         name: RECOMPUTE,
         doc: "Computes the value of a derived signal from those of its signals, stores it in the \
               memory of the program, and returns whether it has changed: 0 if not. It may not \
-              call nva_source_changed.",
+              call nva_source_changed, and not use the clipboard.",
         parameters: &[],
         returns: Some(CType::Bool),
     },
@@ -197,6 +198,13 @@ pub const FUNCTION_TYPES: &[FunctionType] = &[
         doc: "Passes the value for a bound property to the nva_value_set_... of its type. The \
               last call counts; without one, the property stays as it is.",
         parameters: &[("out", CType::Value)],
+        returns: None,
+    },
+    FunctionType {
+        name: TEXT,
+        doc: "Gets the text that nva_app_paste_text has asked for. The text is there until the \
+              function returns, and a NUL that text_len does not count follows it.",
+        parameters: &[("text", CType::Text), ("text_len", CType::Size)],
         returns: None,
     },
     FunctionType {
@@ -361,7 +369,7 @@ const STATUSES: &[(&str, i32, &str)] = &[
         "ERROR_STATE",
         -12,
         "The call is not allowed at this moment, such as nva_app_run in a callback or \
-         nva_source_changed while a derived signal is computed.",
+         nva_source_changed or nva_app_copy_text while a derived signal is computed.",
     ),
     ("ERROR_LIMIT", -13, "There are too many of these."),
     (
@@ -721,6 +729,28 @@ fn by_hand() -> Vec<Section<'static>> {
                      thread, for example with sigwait, and calls this there.",
                 ),
                 function(
+                    "app_copy_text",
+                    Status,
+                    vec![app(), parameter("text", Text), parameter("text_len", Size)],
+                    "Puts a text on the clipboard, in place of what is there, when the callback \
+                     that is running has returned, or else in the next turn. Text fields copy by \
+                     themselves. Line breaks may be of any kind, and a NUL is left out. If the \
+                     platform refuses the text, as one does while another program keeps the \
+                     clipboard, the function of nva_app_on_error is told of a failed turn.",
+                ),
+                function(
+                    "app_paste_text",
+                    Status,
+                    with_callback("handler", TEXT),
+                    "Reads the text on the clipboard and gives it to `handler`, with \"\\n\" for each \
+                     line break. The handler runs once, in a later turn: a platform may answer \
+                     later, and ask the user first. It gets an empty text if there is none on the \
+                     clipboard, or if it is refused; if the platform says why, the function of \
+                     nva_app_on_error is told of a failed turn. It gets what an \
+                     nva_app_copy_text before this call has put there. If the application ends \
+                     before the answer, the handler is only released.",
+                ),
+                function(
                     "app_on_error",
                     Status,
                     with_callback("handler", ERROR),
@@ -842,8 +872,8 @@ fn by_hand() -> Vec<Section<'static>> {
                   around them, or for their rows. Each record has a key: a text that no other one has, and that is not \
                   empty. The user selects keys, so what is selected stays so when the order \
                   changes. The library asks in a turn, never while the platform draws. These functions only compute: like the \
-                  function of a derived signal they may not call nva_source_changed, and neither \
-                  nva_node_reset_records nor nva_node_update_record."
+                  function of a derived signal they may not call nva_source_changed or use the \
+                  clipboard, and not call nva_node_reset_records or nva_node_update_record."
                 .to_owned(),
             functions: vec![
                 function(

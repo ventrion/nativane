@@ -115,7 +115,8 @@ typedef int32_t nva_status;
 /* The platform does not have the capability that the call needs. */
 #define NVA_ERROR_CAPABILITY (-11)
 /* The call is not allowed at this moment, such as nva_app_run in a callback or
-   nva_source_changed while a derived signal is computed. */
+   nva_source_changed or nva_app_copy_text while a derived signal is
+   computed. */
 #define NVA_ERROR_STATE (-12)
 /* There are too many of these. */
 #define NVA_ERROR_LIMIT (-13)
@@ -249,12 +250,16 @@ typedef void (*nva_error_fn)(void *user_data, nva_status status,
 
 /* Computes the value of a derived signal from those of its signals, stores it
    in the memory of the program, and returns whether it has changed: 0 if not.
-   It may not call nva_source_changed. */
+   It may not call nva_source_changed, and not use the clipboard. */
 typedef nva_bool (*nva_recompute_fn)(void *user_data);
 
 /* Passes the value for a bound property to the nva_value_set_... of its type.
    The last call counts; without one, the property stays as it is. */
 typedef void (*nva_value_fn)(void *user_data, nva_value out);
+
+/* Gets the text that nva_app_paste_text has asked for. The text is there until
+   the function returns, and a NUL that text_len does not count follows it. */
+typedef void (*nva_text_fn)(void *user_data, const char *text, size_t text_len);
 
 /* Handles an event of a node. */
 typedef void (*nva_event_fn)(void *user_data, nva_node node);
@@ -388,6 +393,23 @@ nva_status nva_app_post(nva_app app, nva_task_fn task, void *user_data,
    Ctrl-C on a thread, for example with sigwait, and calls this there. */
 nva_status nva_app_quit(nva_app app);
 
+/* Puts a text on the clipboard, in place of what is there, when the callback
+   that is running has returned, or else in the next turn. Text fields copy by
+   themselves. Line breaks may be of any kind, and a NUL is left out. If the
+   platform refuses the text, as one does while another program keeps the
+   clipboard, the function of nva_app_on_error is told of a failed turn. */
+nva_status nva_app_copy_text(nva_app app, const char *text, size_t text_len);
+
+/* Reads the text on the clipboard and gives it to `handler`, with "\n" for each
+   line break. The handler runs once, in a later turn: a platform may answer
+   later, and ask the user first. It gets an empty text if there is none on the
+   clipboard, or if it is refused; if the platform says why, the function of
+   nva_app_on_error is told of a failed turn. It gets what an nva_app_copy_text
+   before this call has put there. If the application ends before the answer,
+   the handler is only released. */
+nva_status nva_app_paste_text(nva_app app, nva_text_fn handler, void *user_data,
+        nva_release_fn release);
+
 /* Sets the function that is told of every failed call with a handle of this
    application, while the call is still under way, and of every failed turn. It
    replaces the one set before. With NULL, as at the beginning, errors are
@@ -465,8 +487,8 @@ nva_status nva_node_open(nva_node node, nva_node owner);
    no other one has, and that is not empty. The user selects keys, so what is
    selected stays so when the order changes. The library asks in a turn, never
    while the platform draws. These functions only compute: like the function of
-   a derived signal they may not call nva_source_changed, and neither
-   nva_node_reset_records nor nva_node_update_record. */
+   a derived signal they may not call nva_source_changed or use the clipboard,
+   and not call nva_node_reset_records or nva_node_update_record. */
 
 /* Shows `count` records in a Table, at most 100000000, in place of those that
    it has. Selection and position stay. The three functions share the user data.

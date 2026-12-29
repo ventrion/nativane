@@ -54,6 +54,8 @@ nativane_go_result nativane_go_app_new(const char *id, size_t size);
 nativane_go_result nativane_go_app_on_error(nva_app app, uintptr_t callback);
 nativane_go_result nativane_go_app_run(nva_app app);
 nativane_go_result nativane_go_app_post(nva_app app, uintptr_t callback);
+nativane_go_result nativane_go_app_copy_text(nva_app app, const char *text, size_t size);
+nativane_go_result nativane_go_app_paste_text(nva_app app, uintptr_t callback);
 /* Whether the application can be used here and now. */
 nativane_go_result nativane_go_app_check(nva_app app);
 

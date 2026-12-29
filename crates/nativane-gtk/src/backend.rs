@@ -16,13 +16,14 @@ use gtk4::prelude::*;
 use gtk4::{gdk, glib, graphene};
 use nativane_core::{
     Action, ActionError, Answer, Application, Around, Backend, BackendError, BackendInfo,
-    Capability, CaptureError, DecodedFile, EnumValue, Files, FilesShown, Image, ImageFileError,
-    InputEvent, InputSink, Insets, LayoutMode, MeasureRequest, NodeId, Observed, Op, PropertyId,
-    Rect, ScrollAxis, Size, TurnError, UsageError, Value, View, WidgetKind, cut_to_row,
-    positions_to_show,
+    Capability, CaptureError, CopyRequest, DecodedFile, EnumValue, Files, FilesShown, Image,
+    ImageFileError, InputEvent, InputSink, Insets, LayoutMode, MeasureRequest, NodeId, Observed,
+    Op, PasteRequest, PropertyId, Rect, ScrollAxis, Size, TurnError, UsageError, Value, View,
+    WidgetKind, cut_to_row, positions_to_show,
 };
 
 use crate::click::Clicks;
+use crate::clipboard;
 use crate::container::{Container, Role};
 use crate::controls;
 use crate::dialog::{Change, Keys, Opened};
@@ -2439,6 +2440,16 @@ impl Backend for GtkBackend {
         }
         self.0.outdate(node);
         Ok(())
+    }
+
+    fn copy_text(&mut self, request: CopyRequest) {
+        if let Err(error) = self.0.busy(|| clipboard::copy(&request)) {
+            request.fail(error.to_string());
+        }
+    }
+
+    fn paste_text(&mut self, request: PasteRequest) {
+        self.0.busy(|| clipboard::paste(request));
     }
 
     fn capture(&mut self, node: NodeId) -> Result<Image, CaptureError> {

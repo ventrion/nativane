@@ -700,3 +700,41 @@ fn an_application_quits_from_inside() {
     // Nothing is left to end, which is no error.
     ui.quit();
 }
+
+#[test]
+fn a_text_goes_over_the_clipboard() {
+    let running = start(|ui| {
+        let found = ui.state(String::new());
+        let copy = ui.button().on_click(move || ui.copy_text("a link"));
+        let paste = ui.button().on_click(move || {
+            ui.paste_text(move |text| found.set(text));
+        });
+        let wrong = ui.button().on_click(move || {
+            // What computes a signal changes nothing outside of it.
+            let _ = ui.state(1).map(move |_| {
+                ui.copy_text("computed");
+                ui.paste_text(|_| ());
+            });
+        });
+        let buttons = [copy, paste, wrong];
+        ui.window().child(ui.row().children(buttons));
+        (found, buttons)
+    });
+    let (found, [copy, paste, wrong]) = &running.parts;
+    running.click(copy);
+    assert_eq!(running.headless.clipboard(), "a link");
+    running.click(paste);
+    assert_eq!(found.get(), "a link");
+    running.click(wrong);
+    let errors = running.errors.take();
+    let errors: Vec<_> = errors.iter().map(without_location).collect();
+    let refused = UsageError::Recomputing;
+    assert_eq!(
+        errors,
+        [
+            format!("Ui.copy_text: {refused}"),
+            format!("Ui.paste_text: {refused}")
+        ]
+    );
+    assert_eq!(running.headless.clipboard(), "a link");
+}
