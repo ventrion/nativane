@@ -3,7 +3,9 @@
 
 use std::time::Instant;
 
-use nativane_core::{Action, ActionError, EventKind, MenuRole, NodeId, PropertyId, WidgetKind};
+use nativane_core::{
+    Action, ActionError, Align, EventKind, MenuRole, NodeId, PropertyId, WidgetKind,
+};
 use nativane_win32::windows::Win32::Foundation::HWND;
 use nativane_win32::windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use nativane_win32::windows::Win32::UI::Accessibility::{
@@ -12,13 +14,14 @@ use nativane_win32::windows::Win32::UI::Accessibility::{
 };
 use nativane_win32::windows::Win32::UI::Controls::{EM_LINEFROMCHAR, EM_LINEINDEX, EM_UNDO};
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
-    VIRTUAL_KEY, VK_A, VK_BACK, VK_CONTROL, VK_DOWN, VK_END, VK_ESCAPE, VK_F7, VK_HOME, VK_MENU,
-    VK_NEXT, VK_PRIOR, VK_RETURN, VK_SHIFT, VK_TAB, VK_V,
+    VIRTUAL_KEY, VK_A, VK_BACK, VK_CONTROL, VK_DOWN, VK_END, VK_ESCAPE, VK_F7, VK_HOME, VK_I,
+    VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_SHIFT, VK_TAB, VK_UP, VK_V,
 };
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 use nativane_win32::windows::core::BSTR;
 
 use crate::common::layout::rescale;
+use crate::common::list::scene;
 use crate::common::scrolling::px;
 use crate::common::text_area::{area, can_scroll, first_line, lines, scroll_to_line};
 use crate::support::{Ui, content, handled, insert, select, selection, send};
@@ -71,6 +74,10 @@ fn typing_and_enter_make_lines() {
     press(&[VK_CONTROL], VK_A);
     type_text("x");
     assert_eq!(ui.events(1), [change(area, "x")]);
+    // Windows makes a tab character of it.
+    press(&[VK_CONTROL], VK_I);
+    type_text("y");
+    assert_eq!(ui.events(1), [change(area, "xy")]);
 }
 
 /// The control would show a line feed alone as nothing, and a return too.
@@ -187,6 +194,51 @@ fn it_stays_scrolled_where_it_was_when_the_application_writes() {
     assert_eq!(first_line(&ui, area), 30);
     write(&ui, area, &format!("first\n{words}more"));
     assert_eq!(first_line(&ui, area), 31);
+    // Also where all of the line is another, as far as that goes.
+    write(&ui, area, &words);
+    let one = "word ".repeat(1000);
+    write(&ui, area, &one);
+    scroll_to_line(&ui, area, 5);
+    write(&ui, area, &one.to_uppercase());
+    assert_eq!(first_line(&ui, area), 5);
+    write(&ui, area, &format!("first\n{one}"));
+    assert_eq!(first_line(&ui, area), 6);
+}
+
+/// It has the size of the row, the wheel first, and is another one in each row.
+#[test]
+fn it_is_a_text_field_in_the_row_of_a_list() {
+    let ui = Ui::new();
+    let scene = scene(&ui, 1_000, 60.0, WidgetKind::TextArea, Align::Stretch);
+    bring_to_front(&ui, scene.window);
+    let area = scene.row(1).other;
+    ui.listen(area, EventKind::Change);
+    handled(ui.app.focus(area));
+    ui.settle();
+    assert_eq!(ui.observe(area).frame.height, 60.0);
+    type_text("a");
+    press(&[], VK_RETURN);
+    assert_eq!(ui.events(2), ["a", "a\n"].map(|value| change(area, value)));
+    // The arrows and Page Down are the text's, and not those of the List.
+    let top = ui.observe(area).window_frame.y;
+    for key in [VK_UP, VK_NEXT, VK_DOWN, VK_END] {
+        press(&[], key);
+    }
+    let control = ui.handle(area);
+    ui.wait_for("the end", || selection(control) == (3, 3));
+    assert_eq!(ui.observe(area).window_frame.y, top);
+    // The text stays while the row is out of view.
+    write(&ui, area, &lines(30));
+    scroll_to_line(&ui, area, 9);
+    scene.scroll_to(&ui, 700);
+    let other = scene.row(700).other;
+    assert_eq!(shown(&ui, other), "");
+    scene.scroll_to(&ui, 0);
+    assert_eq!(shown(&ui, area), lines(30));
+    assert_eq!(first_line(&ui, area), 9);
+    assert!(ui.is_focused(area));
+    type_text("x");
+    assert_eq!(ui.events(1), [change(area, &format!("{}x", lines(30)))]);
 }
 
 /// Windows wants a new control for it.
