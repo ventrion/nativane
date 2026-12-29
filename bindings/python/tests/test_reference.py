@@ -23,6 +23,7 @@ from nativane import (
     Column,
     Error,
     Grid,
+    Image,
     InterfaceError,
     Justify,
     Label,
@@ -227,6 +228,14 @@ def progress_bar(ui: Ui) -> ProgressBar:
     )
     # end: ProgressBar
     return progress
+
+
+def image(ui: Ui) -> Image:
+    # snippet: Image
+    file = Path("logo.png").read_bytes()
+    logo = ui.image().id("logo").accessible_label("Logo of Example").data(file).width(120)
+    # end: Image
+    return logo
 
 
 def toggle(ui: Ui) -> Toggle:
@@ -561,6 +570,7 @@ class Reference(unittest.TestCase):
             toggle,
             slider,
             progress_bar,
+            image,
             select,
             radio_group,
             table,

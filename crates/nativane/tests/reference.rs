@@ -10,9 +10,9 @@
 use nativane::headless::Headless;
 use nativane::untyped::{Action, Answer, Application, NodeId, Rect};
 use nativane::{
-    Align, AlignSelf, App, Button, Checkbox, Child, Column, Grid, Justify, Label, List, MenuItem,
-    MenuRole, ProgressBar, RadioGroup, Row, RunError, Select, Separator, Slider, SortOrder, State,
-    Table, TextAlign, TextInput, Toggle, Ui, Window,
+    Align, AlignSelf, App, Button, Checkbox, Child, Column, Grid, Image, Justify, Label, List,
+    MenuItem, MenuRole, ProgressBar, RadioGroup, Row, RunError, Select, Separator, Slider,
+    SortOrder, State, Table, TextAlign, TextInput, Toggle, Ui, Window,
 };
 
 /// Builds an interface without a wrong call, and shows it.
@@ -222,6 +222,18 @@ fn progress_bar(ui: Ui) -> ProgressBar {
         .value(done);
     // end: ProgressBar
     progress
+}
+
+fn image(ui: Ui) -> Image {
+    // snippet: Image
+    let logo = ui
+        .image()
+        .id("logo")
+        .accessible_label("Logo of Example")
+        .data(include_bytes!("logo.png"))
+        .width(120);
+    // end: Image
+    logo
 }
 
 fn dialog(ui: Ui, window: Window) -> Button {
@@ -632,6 +644,7 @@ fn every_kind_of_node_runs() {
     show(toggle);
     show(slider);
     show(progress_bar);
+    show(image);
     show(select);
     show(radio_group);
     show(list);

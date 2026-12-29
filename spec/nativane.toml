@@ -1,9 +1,9 @@
 # The API spec of Nativane: the one definition of widget kinds, properties, events,
 # enums and capabilities. `cargo xtask gen` turns it into code.
 #
-# Types: bool, f64, string, strings (a list of texts), length, insets, shortcut (a
+# Types: bool, f64, string, strings (a list of texts), bytes, length, insets, shortcut (a
 # string that the core checks), or the name of an enum below.
-# Defaults: a length is "auto" or a number >= 0; insets are one number for all
+# Defaults: bytes are always [], none; a length is "auto" or a number >= 0; insets are one number for all
 # four sides, or [top, right, bottom, left]; an enum default is a value name.
 # f64 and insets properties may set `min`; all numbers are finite anyway.
 # `distinct = true` marks strings that must all be different, and none empty.
@@ -127,6 +127,15 @@ values = [
   { name = "copy", code = 708, doc = "Copies what is selected to the clipboard." },
   { name = "paste", code = 709, doc = "Puts in what the clipboard has." },
   { name = "select_all", code = 710, doc = "Selects all in the control with the focus." },
+]
+
+[[enum]]
+name = "ImageFit"
+doc = "How the picture of an Image lies in a frame of other proportions."
+values = [
+  { name = "contain", code = 801, doc = "All of it, as large as fits, in the middle." },
+  { name = "cover", code = 802, doc = "It fills the frame, and what sticks out of the middle is cut off." },
+  { name = "fill", code = 803, doc = "Stretched to the frame, out of its proportions." },
 ]
 
 [[property]]
@@ -389,6 +398,19 @@ default = false
 doc = "Whether the progress is unknown: the bar then moves by itself and shows no `value`."
 
 [[property]]
+name = "data"
+type = "bytes"
+default = []
+affects_size = true
+doc = "The file of the picture, PNG or JPEG. One pixel of it is one logical pixel, unless the Image has a `width`: then the height follows."
+
+[[property]]
+name = "fit"
+type = "ImageFit"
+default = "contain"
+doc = "How the picture lies in a frame of other proportions."
+
+[[property]]
 name = "confirm"
 type = "string"
 default = "OK"
@@ -604,6 +626,14 @@ doc = "A bar that shows how far some work is."
 children = "none"
 groups = ["common", "control", "item"]
 properties = ["number", "maximum", "indeterminate"]
+
+[[kind]]
+name = "Image"
+doc = "A picture. Without an `accessible_label` it is decoration, which screen readers pass over."
+children = "none"
+groups = ["common", "control", "item"]
+properties = ["data", "fit"]
+unfinished = ["win32", "appkit"]
 
 [[kind]]
 name = "Select"

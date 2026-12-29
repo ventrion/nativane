@@ -145,7 +145,7 @@ fn source(spec: &Spec) -> String {
          use crate::node::{{Child, Node, Owner}};\n\
          use crate::property::{{IntoProperty, enum_values}};\n\
          use crate::ui::Ui;\n\
-         use crate::{{Insets, Length}};\n\n\
+         use crate::{{Bytes, Insets, Length}};\n\n\
          enum_values!({});\n\n",
         enums.join(", "),
         enums.join(", "),
@@ -319,6 +319,7 @@ pub(crate) fn default_text(property: &Property, link: fn(&str) -> String) -> Str
         Default::Insets([t, r, b, l]) => format!("`{t}`, `{r}`, `{b}`, `{l}`"),
         Default::Strings(texts) if texts.is_empty() => "none".into(),
         Default::Strings(texts) => format!("`{texts:?}`"),
+        Default::Bytes => "none".into(),
         Default::Enum(value) => link(&enum_value(rust_type(&property.ty), value)),
     }
 }
@@ -515,6 +516,7 @@ fn rust_type(ty: &Type) -> &str {
         Type::Length => "Length",
         Type::Insets => "Insets",
         Type::Strings => "Vec<String>",
+        Type::Bytes => "Bytes",
         Type::Enum(name) => name,
     }
 }

@@ -56,6 +56,7 @@ pub(super) fn base(kind: WidgetKind) -> tf::Style {
         | WidgetKind::Toggle
         | WidgetKind::Slider
         | WidgetKind::ProgressBar
+        | WidgetKind::Image
         | WidgetKind::Select
         | WidgetKind::RadioGroup
         | WidgetKind::Table
@@ -252,6 +253,8 @@ pub(super) fn set(style: &mut tf::Style, kind: WidgetKind, property: PropertyId,
         | PropertyId::Minimum
         | PropertyId::Maximum
         | PropertyId::Step
+        | PropertyId::Data
+        | PropertyId::Fit
         | PropertyId::Indeterminate
         | PropertyId::Placeholder
         | PropertyId::Primary

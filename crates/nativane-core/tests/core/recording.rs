@@ -463,6 +463,10 @@ impl Backend for RecordingBackend {
         Ok(())
     }
 
+    fn is_broken(&self, _: NodeId) -> bool {
+        false
+    }
+
     fn is_current(&self, _: NodeId) -> bool {
         self.0.is_current.get()
     }

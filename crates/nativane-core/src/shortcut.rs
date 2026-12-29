@@ -243,6 +243,7 @@ impl WidgetKind {
             | WidgetKind::Checkbox
             | WidgetKind::Toggle
             | WidgetKind::ProgressBar
+            | WidgetKind::Image
             | WidgetKind::TableColumn
             | WidgetKind::Separator
             | WidgetKind::Menu

@@ -10,6 +10,7 @@ mod closing;
 mod containers;
 mod dialogs;
 mod grid;
+mod image;
 mod items;
 mod list;
 mod menus;
@@ -59,6 +60,7 @@ pub static SCENARIOS: &[Scenario] = &[
     table::TABLE_LARGE,
     table::TABLE_FAILING,
     table::TABLE_REST,
+    image::IMAGE,
     progress_bar::PROGRESS_BAR,
     closing::CLOSING,
     dialogs::DIALOGS,

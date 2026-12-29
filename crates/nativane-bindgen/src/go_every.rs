@@ -110,6 +110,10 @@ fn literal(value: &Sample) -> String {
         Sample::Number(value) | Sample::Uniform(value) => value.to_string(),
         Sample::Text(value) => text(value),
         Sample::Texts(texts) => crate::samples::list(texts, text),
+        Sample::Bytes(bytes) => {
+            let all: Vec<_> = bytes.iter().map(u8::to_string).collect();
+            format!("[]byte{{{}}}", all.join(", "))
+        }
         Sample::Auto => "nativane.Auto".into(),
         Sample::Insets([t, r, b, l]) => {
             format!("nativane.Insets{{Top: {t}, Right: {r}, Bottom: {b}, Left: {l}}}")

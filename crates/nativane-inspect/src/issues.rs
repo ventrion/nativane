@@ -21,7 +21,7 @@ pub(crate) fn find(snapshot: &mut Snapshot) {
     let mut found: Vec<(usize, Issue)> = Vec::new();
     for (index, entry) in snapshot.entries.iter().enumerate() {
         if entry.observed.is_some() {
-            let own = [size(entry), name(entry), mismatch(entry)];
+            let own = [size(entry), picture(entry), name(entry), mismatch(entry)];
             found.extend(own.into_iter().flatten().map(|issue| (index, issue)));
             overflows(snapshot, index, &mut found);
         } else if is_of_menu(entry.kind) && entry.visible {
@@ -128,9 +128,21 @@ fn is_zero_size(entry: &Entry) -> bool {
         WidgetKind::ScrollView => !entry.children.is_empty(),
         // Without options it is of no size on purpose.
         WidgetKind::RadioGroup => entry.has_options(),
+        WidgetKind::Image => entry.picture_error.is_none() && entry.has_file(),
         kind => is_control(kind),
     };
     has_content && !has_area(observed.frame)
+}
+
+/// `broken_image`.
+fn picture(entry: &Entry) -> Option<Issue> {
+    entry.observed?;
+    let error = entry.picture_error?;
+    let message = format!(
+        "The Image shows nothing, as {error}: give it the bytes of a PNG or JPEG file as `data`, \
+         or no `data`."
+    );
+    Some(issue(Defect::BrokenImage, message))
 }
 
 /// `zero_size`, or else `text_clipped`: a node without area clips everything.

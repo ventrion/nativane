@@ -324,6 +324,10 @@ impl Backend for FaultyBackend {
         self.controls.observe(node)
     }
 
+    fn is_broken(&self, node: NodeId) -> bool {
+        self.controls.is_broken(node)
+    }
+
     fn is_current(&self, root: NodeId) -> bool {
         self.controls.is_current(root)
     }

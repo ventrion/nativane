@@ -15,7 +15,7 @@ Read the reference of your language before you write code. It has how to depend 
 
 ## What there is
 
-The kinds of node are `Window`, `Dialog`, `Message`, `Column`, `Row`, `Grid`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `List`, `NativeHost`. A `NativeHost` takes a widget of the platform, which is how anything else gets into an interface.
+The kinds of node are `Window`, `Dialog`, `Message`, `Column`, `Row`, `Grid`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Image`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `List`, `NativeHost`. A `NativeHost` takes a widget of the platform, which is how anything else gets into an interface.
 
 ## What there is not
 

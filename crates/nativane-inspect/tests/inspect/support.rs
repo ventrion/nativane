@@ -60,6 +60,10 @@ impl Backend for Tampered {
         shown.or_else(|| self.0.observe(node))
     }
 
+    fn is_broken(&self, node: NodeId) -> bool {
+        self.0.is_broken(node)
+    }
+
     fn is_current(&self, root: NodeId) -> bool {
         self.0.is_current(root)
     }

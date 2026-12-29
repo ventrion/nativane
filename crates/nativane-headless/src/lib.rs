@@ -33,6 +33,7 @@
 //! | Toggle | a 32 x 16 switch; with a text, the text on one line and 8 of space before it: width + 40, height 16 |
 //! | Slider | 160 x 16, whatever its numbers |
 //! | ProgressBar | 160 x 8, whatever its numbers |
+//! | Image | what the header of its file says; nothing is decoded |
 //! | Table | a header 24 high and rows of 20 each. Ten of them and the header are its natural height, its visible columns its natural width, 120 for one without a `width`; it can be made as narrow as one likes |
 //! | Separator | 1 x 1, the thickness of its line |
 //! | List | 240 wide and as high as its rows, but no more than ten of them, which the core says; keeps 12 for its bar, at the right |
@@ -1396,6 +1397,7 @@ fn content_size(controls: &HashMap<NodeId, Control>, control: &Control) -> Size 
         | WidgetKind::Toggle
         | WidgetKind::Slider
         | WidgetKind::ProgressBar
+        | WidgetKind::Image
         | WidgetKind::Select
         | WidgetKind::RadioGroup
         | WidgetKind::TableColumn
@@ -1472,6 +1474,10 @@ impl Backend for HeadlessBackend {
 
     fn observe(&self, node: NodeId) -> Option<Observed> {
         self.0.observe(node)
+    }
+
+    fn is_broken(&self, _: NodeId) -> bool {
+        false
     }
 
     fn is_current(&self, root: NodeId) -> bool {

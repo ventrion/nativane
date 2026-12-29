@@ -99,6 +99,7 @@ fn literal(value: &Sample) -> String {
         Sample::Number(value) | Sample::Uniform(value) => value.to_string(),
         Sample::Text(value) => string(value),
         Sample::Texts(texts) => format!("[{}]", crate::samples::list(texts, string)),
+        Sample::Bytes(bytes) => format!("bytes({bytes:?})"),
         Sample::Auto => "Length.AUTO".into(),
         Sample::Insets([t, r, b, l]) => format!("Insets({t}, {r}, {b}, {l})"),
         Sample::Enum(name, value) => format!("{name}.{}", value.to_uppercase()),

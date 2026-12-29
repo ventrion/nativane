@@ -10,7 +10,7 @@ use crate::error::{Failure, Outcome};
 use crate::generated::{enum_value, status};
 use crate::handle;
 use crate::signal::Signals;
-use crate::text::{Pointers, Text, Texts};
+use crate::text::{Data, Pointers, Text, Texts};
 use crate::value;
 
 /// `NVA_AUTO`
@@ -91,6 +91,15 @@ pub(crate) fn set_strings(
     texts: Texts,
 ) -> Outcome<()> {
     set(kind, property, node, || Ok(texts.read()?.into()))
+}
+
+pub(crate) fn set_bytes(
+    kind: WidgetKind,
+    property: PropertyId,
+    node: u64,
+    data: Data,
+) -> Outcome<()> {
+    set(kind, property, node, || Ok(data.read()?.into()))
 }
 
 pub(crate) fn set_length(

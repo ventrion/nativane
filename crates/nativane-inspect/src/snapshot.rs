@@ -8,7 +8,9 @@
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 
-use nativane_core::{Application, NodeId, Observed, PropertyId, Rect, Value, WidgetKind};
+use nativane_core::{
+    Application, NodeId, Observed, PictureError, PropertyId, Rect, Value, WidgetKind,
+};
 
 use crate::issues;
 use crate::protocol::{
@@ -49,6 +51,8 @@ pub(crate) struct Entry {
     pub out_of_view: bool,
     /// The frame that the core has computed, if it does the layout.
     pub computed: Option<Rect>,
+    /// Why an Image shows nothing.
+    pub picture_error: Option<PictureError>,
     pub issues: Vec<Issue>,
     pub properties: BTreeMap<String, PropertyValue>,
     /// Those in view, for a Table or a List.
@@ -80,6 +84,12 @@ impl Entry {
             Some(PropertyValue::String(text)) => text,
             _ => "",
         }
+    }
+
+    /// Whether it is an Image with a file.
+    pub(crate) fn has_file(&self) -> bool {
+        let file = self.properties.get(PropertyId::Data.name());
+        matches!(file, Some(PropertyValue::Bytes { bytes }) if *bytes > 0)
     }
 
     /// Whether it has `options`, at least one.
@@ -124,6 +134,7 @@ impl Snapshot {
         for entry in &mut self.entries {
             entry.content = app.content_type(entry.node).ok().flatten();
             entry.observed = app.observe(entry.node).ok().flatten();
+            entry.picture_error = app.picture_error(entry.node).ok().flatten();
             entry.out_of_view = app.is_out_of_view(entry.node) == Ok(true);
             entry.computed = app.computed_frame(entry.node).ok().flatten();
         }
@@ -239,6 +250,7 @@ impl Snapshot {
             observed: None,
             out_of_view: false,
             computed: None,
+            picture_error: None,
             issues: Vec::new(),
             properties: properties(app, node, kind),
             rows: None,
@@ -483,6 +495,7 @@ impl From<Value> for PropertyValue {
                 [sides.top(), sides.right(), sides.bottom(), sides.left()].map(Pixels),
             ),
             Value::Strings(texts) => PropertyValue::Strings(texts.to_vec()),
+            Value::Bytes(file) => PropertyValue::Bytes { bytes: file.len() },
             Value::Enum(value) => PropertyValue::String(value.name().into()),
         }
     }

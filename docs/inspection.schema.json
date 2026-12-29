@@ -392,6 +392,19 @@
           ]
         },
         {
+          "description": "The `data` of an Image is no picture that the platform can show.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "broken_image"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
           "description": "A control has neither a text nor an accessible label.",
           "type": "object",
           "properties": {
@@ -595,6 +608,19 @@
           "required": [
             "type",
             "paths"
+          ]
+        },
+        {
+          "description": "The `data` of an Image is no picture that the platform can show.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "broken_image"
+            }
+          },
+          "required": [
+            "type"
           ]
         },
         {
@@ -838,7 +864,7 @@
       ]
     },
     "PropertyValue": {
-      "description": "The value of a property. An enum value is a string, insets are top, right,\nbottom and left, and texts to choose from are a list.",
+      "description": "The value of a property. An enum value is a string, insets are top, right,\nbottom and left, texts to choose from are a list, and of a file only the number\nof its `bytes` is told.",
       "anyOf": [
         {
           "description": "A truth value.",
@@ -868,6 +894,21 @@
           "items": {
             "type": "string"
           }
+        },
+        {
+          "description": "The content of a file, of which only the length is told.",
+          "type": "object",
+          "properties": {
+            "bytes": {
+              "description": "How many bytes it has.",
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "bytes"
+          ]
         }
       ]
     },

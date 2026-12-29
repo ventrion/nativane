@@ -182,7 +182,15 @@ pub trait Backend {
     /// drawing and draws for [`capture`](Self::capture), as Win32 does with a
     /// minimized window. A widget of the application that is still on its way into a
     /// NativeHost makes its root `false` as well.
+    ///
+    /// Also `false` while a picture of an Image that is shown is being decoded.
     fn is_current(&self, root: NodeId) -> bool;
+
+    /// Whether the platform could not decode the file of an Image whose header
+    /// is fine ([`Picture::read`](crate::Picture::read)). Such an Image shows
+    /// nothing and is nothing by nature. Files with another header need no answer,
+    /// as the backend shows none of them.
+    fn is_broken(&self, node: NodeId) -> bool;
 
     /// Somebody waits for a root to be [current](Self::is_current). If it is
     /// not, the backend has the platform draw it, also if nothing else would

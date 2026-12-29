@@ -16,6 +16,7 @@ mod generated;
 pub mod grid;
 mod layout;
 mod list;
+mod picture;
 mod post;
 mod rows;
 mod scale;
@@ -36,6 +37,7 @@ pub use event::{Event, InputEvent, InputSink};
 pub use generated::*;
 pub use layout::MAX_LENGTH;
 pub use list::{ListRows, RowSource};
+pub use picture::{Picture, PictureError, Pictures, SharedPicture};
 pub use post::{POST_BUDGET, Poster};
 pub use rows::{COLUMN_WIDTH, MAX_RECORDS, RecordSource, Row, TableRows, column_widths};
 pub use scale::{OutsideLimits, Scale, SliderMove, progress_shown};
@@ -43,4 +45,6 @@ pub use scroll::{Around, View, cut_to_row, positions_to_show};
 pub use shortcut::{InvalidShortcut, Key, Shortcut};
 pub use signals::{EffectId, SignalId, WeakApplication};
 pub use tree::{GRID_DEPTH, MAX_DEPTH};
-pub use value::{Insets, InvalidValue, Length, NodeId, Rect, Size, Strings, Value, ValueType};
+pub use value::{
+    Bytes, Insets, InvalidValue, Length, NodeId, Rect, Size, Strings, Value, ValueType,
+};
