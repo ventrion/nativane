@@ -374,18 +374,11 @@ impl Drop for AppKitBackend {
             self.shared.opened.take();
             self.shared.take_sheets_down();
             let nodes = self.shared.nodes.take();
-            let has_windows = nodes.values().any(|node| node.window.is_some());
             for node in nodes.into_values() {
                 self.shared.bury(node);
             }
             self.shared.dead.take();
             menu_bar::update_now();
-            // As at the end of `run`: nobody may run the loop from now on, and macOS takes
-            // a closed window off the screen only when it goes round. Not while a panic
-            // unwinds, as what the loop calls then could panic once more.
-            if has_windows && !std::thread::panicking() {
-                sys::pass_once();
-            }
         });
     }
 }

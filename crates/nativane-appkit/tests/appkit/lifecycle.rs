@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use nativane_appkit::objc2_app_kit::{
     NSApplicationActivationPolicy, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSView,
-    NSWindowAnimationBehavior, NSWindowOcclusionState,
+    NSWindowOcclusionState,
 };
 use nativane_core::{Action, Application, EventKind, NodeId, PropertyId, WidgetKind};
 use objc2::rc::{Retained, Weak};
@@ -30,7 +30,6 @@ crate::tests![
     a_window_is_shown_and_hidden,
     a_dropped_application_leaves_nothing,
     a_window_destroyed_outside_the_loop_is_closed_by_run,
-    a_dropped_application_leaves_no_window_on_the_screen,
     a_flood_of_posted_work_holds_up_neither_input_nor_drawing,
     a_request_of_another_thread_wakes_the_loop,
     who_stops_the_loop_closes_the_windows,
@@ -520,22 +519,6 @@ fn a_window_destroyed_outside_the_loop_is_closed_by_run() {
     handled(ui.app.destroy(window));
     nativane_appkit::run_application(&ui.app, &ui.appkit).unwrap();
     assert!(!native.isVisible());
-}
-
-/// An application that ends with its windows up, after a failure for example, or that
-/// never ran.
-fn a_dropped_application_leaves_no_window_on_the_screen() {
-    let ui = Ui::new();
-    let (window, _) = ui.window(&[]);
-    ui.length(window, PropertyId::Height, 100.0);
-    ui.settle();
-    let native = ui.native(window);
-    // Without the fade, which macOS does not finish while the screen is locked.
-    native.setAnimationBehavior(NSWindowAnimationBehavior::None);
-    let number = native.windowNumber();
-    ui.wait_for("the window is on the screen", || is_on_screen(number));
-    drop(ui);
-    wait_without_a_loop("the window is gone", || !is_on_screen(number));
 }
 
 /// Turns may follow each other for long without an event, after which AppKit empties
