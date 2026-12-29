@@ -683,6 +683,7 @@ fn a_menu_goes_with_its_row_and_stays_with_one_that_has_the_focus() {
 
     // The row with the focus stays, and its menu with it.
     ui.app.reset_records(list, 100).unwrap();
+    ui.settle();
     let start = Action::ScrollToKey("0".to_owned());
     ui.app.perform(list, &start).unwrap();
     ui.settle();

@@ -129,6 +129,8 @@ impl Shared {
         if !sys::asks_for_menu(event) || self.busy.get() > 0 || sys::is_on_bar(window, event) {
             return false;
         }
+        // One that still waits for a turn is not to open over what is asked for now.
+        self.asked_menu.take();
         let place = window.contentView();
         let place =
             place.map(|content| content.convertPoint_fromView(event.locationInWindow(), None));
@@ -192,7 +194,8 @@ impl Shared {
         let is_in = |place: f64, start: f64, length: f64| (start..start + length).contains(&place);
         let is_in = is_in(place.x, area.origin.x, area.size.width)
             && is_in(place.y, area.origin.y, area.size.height);
-        if kind == WidgetKind::ScrollView && !is_in {
+        // What is scrolled out of view may have its place over something else.
+        if matches!(kind, WidgetKind::ScrollView | WidgetKind::List) && !is_in {
             return None;
         }
         let mut children = children.into_iter().rev();

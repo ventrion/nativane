@@ -71,6 +71,8 @@ impl Shared {
         if !is_text && self.with_window(node, |_| ()).is_none() || self.busy.get() > 0 {
             return false;
         }
+        // One that still waits for a turn is not to open over what is asked for now.
+        self.asked_menu.set(None);
         let asked = match place {
             _ if is_text => Some(node),
             Some(place) => {
@@ -132,7 +134,8 @@ impl Shared {
             (entry.kind, children)
         };
         let is_in = self.places(node)?.0.contains(place);
-        if kind == WidgetKind::ScrollView && !is_in {
+        // What is scrolled out of view may have its place over something else.
+        if matches!(kind, WidgetKind::ScrollView | WidgetKind::List) && !is_in {
             return None;
         }
         let mut children = children.into_iter().rev();

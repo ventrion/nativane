@@ -107,8 +107,8 @@ fn main() -> std::process::ExitCode {
         text_input::TESTS,
         toggle::TESTS,
     ];
-    // These bring a window to the front, use the clipboard, need a permission or add a
-    // screen, so they run on their own only where nobody is disturbed: where `CI` is
+    // These bring a window to the front, use the clipboard, open a menu, need a permission
+    // or add a screen, so they run on their own only where nobody is disturbed: where `CI` is
     // set, and the one with a screen where the variable says that macOS gives it one.
     let is_left_out = |name: &str| {
         let needs = match name {
@@ -116,7 +116,9 @@ fn main() -> std::process::ExitCode {
             | "the_edit_menu_has_the_keys_for_the_clipboard"
             | "the_keys_of_a_menu_reach_an_application_in_front"
             | "pasted_line_breaks_become_spaces"
-            | "another_program_can_write_a_text" => "CI",
+            | "another_program_can_write_a_text"
+            | "a_menu_changes_while_it_is_open"
+            | "a_real_menu_opens_changes_and_goes_with_its_node" => "CI",
             // It measures, which takes a while.
             "times_of_a_list" => "NATIVANE_MEASURE",
             "a_screen_with_two_pixels_for_a_point_has_half_points" => scale::VIRTUAL_SCREEN,

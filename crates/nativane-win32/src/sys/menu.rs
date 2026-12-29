@@ -582,10 +582,10 @@ pub(crate) struct Press {
 }
 
 impl Press {
-    /// Whether it is a key that opens a menu, and is still held. Each repetition would
-    /// close that menu or open the next one.
+    /// Whether these are the keys that open a menu, the menu key or Shift and F10, and are
+    /// still held. Each repetition would close that menu or open the next one.
     pub fn is_menu_key_held(&self) -> bool {
-        !self.is_first && [VK_APPS, VK_F10].contains(&self.key)
+        !self.is_first && (self.key == VK_APPS || self.key == VK_F10 && self.shift)
     }
 
     /// Which key it is, to know it again.

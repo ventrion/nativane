@@ -1485,12 +1485,12 @@ impl Shared {
         }
     }
 
-    /// Pushes the input that was held, in its order.
     /// Whether something that the user has done was not pushed yet.
     pub fn has_input(&self) -> bool {
         !self.held.borrow().is_empty()
     }
 
+    /// Pushes the input that was held, in its order.
     pub fn flush(&self) {
         if self.busy.get() == 0 {
             for (node, signal) in self.held.take() {

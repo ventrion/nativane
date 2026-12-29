@@ -13,16 +13,17 @@ use nativane_appkit::objc2_app_kit::{
     NSScrollView, NSScrollerStyle, NSTableView, NSTextField, NSTextView, NSView,
 };
 use nativane_core::{
-    Action, Application, EnumValue, EventKind, MenuRole, NodeId, PropertyId, Strings, Value,
+    Action, Align, Application, EnumValue, EventKind, MenuRole, NodeId, PropertyId, Strings, Value,
     WidgetKind,
 };
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, Imp, Sel};
-use objc2::{ClassType, DefinedClass, MainThreadOnly, define_class, msg_send, sel};
+use objc2::{ClassType, DefinedClass, MainThreadOnly, Message as _, define_class, msg_send, sel};
 use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSPoint, NSRect, NSRunLoop, NSSize};
 
+use crate::list::{Records, list_of};
 use crate::menu::{Scene, keys, own_menu, role, texts, titled, turn_to};
-use crate::support::{Key, click_event, handled, key_events, main_thread, platform};
+use crate::support::{Key, click_event, handled, is_tracking, key_events, main_thread, platform};
 use crate::table::{changed, files, selected};
 
 crate::tests![
@@ -36,6 +37,11 @@ crate::tests![
     a_view_of_the_application_keeps_the_clicks_that_it_uses,
     items_for_the_application_stay_in_a_context_menu,
     a_shortcut_in_an_open_context_menu_is_that_of_the_bar,
+    the_rows_of_a_list_and_what_is_in_them_have_menus_of_their_own,
+    a_menu_goes_with_its_row,
+    a_grid_and_what_is_in_it_have_menus_of_their_own,
+    a_menu_that_waits_for_a_turn_gives_way_to_the_next_one,
+    a_real_menu_opens_changes_and_goes_with_its_node,
 ];
 
 const NONE: NSEventModifierFlags = NSEventModifierFlags::empty();
@@ -51,17 +57,32 @@ thread_local! {
     static STEP: RefCell<Option<Step>> = const { RefCell::new(None) };
     /// Whether an open menu was told to close.
     static IS_CANCELLED: Cell<bool> = const { Cell::new(false) };
+    /// Whether what would open a menu does, and the one that it did that with.
+    static IS_REAL: Cell<bool> = const { Cell::new(false) };
+    static REAL: RefCell<Option<Retained<NSMenu>>> = const { RefCell::new(None) };
     /// How many clicks a text field has got.
     static OF_FIELDS: Cell<usize> = const { Cell::new(0) };
 }
 
+type PopUp = extern "C-unwind" fn(*const AnyClass, Sel, &NSMenu, &NSEvent, &NSView);
+
+/// What AppKit does to open a menu.
+static POP_UP: OnceLock<Imp> = OnceLock::new();
+
 extern "C-unwind" fn pop_up(
-    _: *const AnyClass,
-    _: Sel,
+    class: *const AnyClass,
+    name: Sel,
     menu: &NSMenu,
     event: &NSEvent,
-    _: &NSView,
+    view: &NSView,
 ) {
+    if IS_REAL.get() {
+        REAL.set(Some(menu.retain()));
+        // SAFETY: what had the place of this function, with its signature.
+        let own = unsafe { std::mem::transmute::<Imp, PopUp>(*POP_UP.get().unwrap()) };
+        own(class, name, menu, event, view);
+        return;
+    }
     let delegate = menu.delegate().expect("the delegate of the backend");
     // SAFETY: the delegate has the method.
     let () = unsafe { msg_send![&*delegate, menuNeedsUpdate: menu] };
@@ -96,7 +117,7 @@ fn stand_in() {
             let class = std::ptr::from_ref(class).cast_mut();
             // SAFETY: each function has the signature of its method, and this is for the
             // process alone.
-            unsafe { objc2::ffi::class_replaceMethod(class, name, new, types.as_ptr()) };
+            unsafe { objc2::ffi::class_replaceMethod(class, name, new, types.as_ptr()) }
         };
         // SAFETY: only the type of the pointers to functions changes.
         let (pop_up, cancel, field) = unsafe {
@@ -107,7 +128,8 @@ fn stand_in() {
             )
         };
         let name = sel!(popUpContextMenu:withEvent:forView:);
-        replace(NSMenu::class().metaclass(), name, pop_up, c"v@:@@@");
+        let own = replace(NSMenu::class().metaclass(), name, pop_up, c"v@:@@@");
+        let _ = POP_UP.set(own.expect("the method of AppKit"));
         let name = sel!(rightMouseDown:);
         replace(NSTextField::class(), name, field, c"v@:@");
         // The editor that a field has while it has the focus.
@@ -701,4 +723,249 @@ fn a_shortcut_in_an_open_context_menu_is_that_of_the_bar() {
         let clicked: Vec<NodeId> = events.iter().map(|event| event.0).collect();
         assert_eq!(clicked, chosen);
     }
+}
+
+/// A List of 100 records in the scene, each row with a Checkbox and a Button, below a Label.
+fn with_list(scene: &Scene) -> (NodeId, NodeId, Records) {
+    let ui = &scene.ui;
+    ui.length(scene.window, PropertyId::Height, 500.0);
+    let above = scene.add(scene.column, WidgetKind::Label, &[titled("Above")]);
+    let (list, records) = list_of(ui, 100, 40.0, WidgetKind::Button, Align::Center);
+    handled(ui.app.append(scene.column, list));
+    ui.settle();
+    (above, list, records)
+}
+
+impl Scene {
+    /// A place in a node that nothing in it takes: at its right end.
+    fn beside(&self, node: NodeId) -> NSPoint {
+        let frame = self.ui.observe(node).window_frame;
+        let x = frame.x + frame.width - 5.0;
+        let y = frame.y + frame.height / 2.0;
+        self.in_window(self.window, NSPoint::new(x, y))
+    }
+
+    #[track_caller]
+    fn expect_at(&self, place: NSPoint, texts: &[&str]) {
+        self.right_click_at(self.window, place);
+        assert_eq!(self.opened(), texts);
+    }
+}
+
+fn the_rows_of_a_list_and_what_is_in_them_have_menus_of_their_own() {
+    stand_in();
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let (above, list, records) = with_list(&scene);
+    scene.give(scene.column, "Outer");
+    let [first, second, third] = [0, 1, 2].map(|row| records.row(row));
+    let owners = [
+        (list, "List"),
+        (first.row, "Row"),
+        (first.other, "Button"),
+        (second.check, "Checkbox"),
+    ];
+    for (node, title) in owners {
+        scene.give(node, title);
+    }
+    ui.settle();
+    let at = |node| scene.place(scene.window, node);
+
+    scene.expect_at(at(first.other), &["Button"]);
+    scene.expect_at(at(first.check), &["Row"]);
+    scene.expect_at(scene.beside(first.row), &["Row"]);
+    scene.expect_at(at(second.check), &["Checkbox"]);
+    scene.expect_at(at(second.other), &["List"]);
+    scene.expect_at(scene.beside(third.row), &["List"]);
+    // Else it would press the Button.
+    ui.listen(first.other, EventKind::Click);
+    ui.click(scene.window, at(first.other), CONTROL, 1);
+    assert_eq!(scene.opened(), ["Button"]);
+    assert_eq!(ui.take_events(), []);
+
+    // A row that the List has scrolled past is not where its place says.
+    ui.app
+        .perform(list, &Action::ScrollToKey("5".to_owned()))
+        .unwrap();
+    ui.settle();
+    assert!(ui.app.kind(first.row).is_ok(), "it is gone");
+    let place = at(above);
+    let hidden = at(first.row);
+    assert!((hidden.y - place.y).abs() < 20.0, "{hidden:?} {place:?}");
+    scene.expect_at(place, &["Outer"]);
+}
+
+fn a_menu_goes_with_its_row() {
+    stand_in();
+    type Leave = fn(&Application, NodeId);
+    let ways: [(&str, Leave); 2] = [
+        ("scrolled away", |app, list| {
+            let end = Action::ScrollToKey("99".to_owned());
+            app.perform(list, &end).unwrap();
+        }),
+        ("its records gone", |app, list| {
+            app.reset_records(list, 0).unwrap();
+        }),
+    ];
+    for (way, leave) in ways {
+        let scene = Scene::new();
+        let ui = &scene.ui;
+        let (_, list, records) = with_list(&scene);
+        scene.give(list, "List");
+        let row = records.row(0);
+        scene.give(row.row, "Row");
+        ui.settle();
+        scene.focus(scene.input);
+        let _closing = Closing::noted();
+        let app = ui.app.clone();
+        let mut is_left = false;
+        scene.while_open(scene.window, row.check, move |native| {
+            if !std::mem::replace(&mut is_left, true) {
+                assert_eq!(texts(native), ["Row"]);
+                leave(&app, list);
+            }
+            // Only that it is told to closes it.
+            false
+        });
+        ui.settle();
+        assert!(ui.app.kind(row.row).is_err(), "{way}");
+        assert!(ui.is_focused(scene.input), "{way}");
+    }
+}
+
+fn a_grid_and_what_is_in_it_have_menus_of_their_own() {
+    stand_in();
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    ui.length(scene.window, PropertyId::Height, 300.0);
+    let set = [(PropertyId::Columns, 2.0.into())];
+    let grid = scene.add(scene.column, WidgetKind::Grid, &set);
+    let [name, value] =
+        ["Name", "Value"].map(|title| scene.add(grid, WidgetKind::Label, &[titled(title)]));
+    let button = scene.add(grid, WidgetKind::Button, &[titled("Go")]);
+    scene.give(scene.column, "Outer");
+    let (menu, _) = scene.give(grid, "Grid");
+    scene.give(name, "Cell");
+    ui.settle();
+    let at = |node| scene.place(scene.window, node);
+
+    scene.expect_at(at(name), &["Cell"]);
+    scene.expect_at(at(value), &["Grid"]);
+    scene.expect_at(at(button), &["Grid"]);
+    // The cell after the last one is empty.
+    let (above, beside) = (at(value), at(button));
+    scene.expect_at(NSPoint::new(above.x, beside.y), &["Grid"]);
+    // It goes with the Grid.
+    let _closing = Closing::noted();
+    let app = ui.app.clone();
+    let mut is_gone = false;
+    scene.while_open(scene.window, value, move |_| {
+        if !std::mem::replace(&mut is_gone, true) {
+            app.destroy(grid).unwrap();
+        }
+        false
+    });
+    assert!(ui.app.kind(menu).is_err());
+}
+
+fn a_menu_that_waits_for_a_turn_gives_way_to_the_next_one() {
+    stand_in();
+    let (scene, window, table) = with_table();
+    let ui = &scene.ui;
+    scene.give(table, "First");
+    let button = scene.add(scene.column, WidgetKind::Button, &[titled("Go")]);
+    // In the window of the Table.
+    let around = ui.app.parent(table).unwrap().unwrap();
+    let second = scene.add(around, WidgetKind::Button, &[titled("Other")]);
+    scene.give(second, "Second");
+    ui.settle();
+    let list = rows(&scene, table);
+    let places = [row_place(&scene, table, 1), scene.place(window, second)];
+    let number = ui.native(window).windowNumber();
+    let is_done = Rc::new(Cell::new(false));
+    let done = Rc::clone(&is_done);
+    ui.app
+        .set_handler(button, EventKind::Click, move |_| {
+            let click = |place| {
+                let click = click_event(number, NSEventType::RightMouseDown, place, NONE, 1);
+                platform().postEvent_atStart(&click, false);
+            };
+            let until = |is_so: &dyn Fn() -> bool| {
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while !is_so() {
+                    assert!(Instant::now() < deadline, "never");
+                    let soon = NSDate::dateWithTimeIntervalSinceNow(0.01);
+                    // SAFETY: the mode is a constant of the system.
+                    let mode = unsafe { NSDefaultRunLoopMode };
+                    let event = platform().nextEventMatchingMask_untilDate_inMode_dequeue(
+                        NSEventMask::Any,
+                        Some(&soon),
+                        mode,
+                        true,
+                    );
+                    if let Some(event) = event {
+                        platform().sendEvent(&event);
+                    }
+                }
+            };
+            click(places[0]);
+            until(&|| list.isRowSelected(1));
+            // Its menu opens at once, before the turn that the row waits for.
+            click(places[1]);
+            until(&|| OPENED.with_borrow(Vec::len) == 1);
+            done.set(true);
+        })
+        .unwrap();
+    ui.app.perform(button, &Action::Click).unwrap();
+    ui.wait_for("the handler", || is_done.get());
+    assert_eq!(scene.opened(), ["Second"]);
+    scene.expect_none();
+}
+
+/// With the menu of AppKit, which comes up: it runs only where nobody is disturbed.
+fn a_real_menu_opens_changes_and_goes_with_its_node() {
+    stand_in();
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let button = scene.add(scene.column, WidgetKind::Button, &[titled("Go")]);
+    let (menu, _) = scene.give(button, "One");
+    ui.settle();
+    scene.focus(scene.input);
+
+    let app = ui.app.clone();
+    let done = Rc::new(Cell::new(0));
+    let (steps, turns) = (Rc::clone(&done), Cell::new(0));
+    let timer = crate::support::repeat(move || {
+        let Some(native) = REAL.with_borrow(Clone::clone).filter(|_| is_tracking()) else {
+            return;
+        };
+        turns.set(turns.get() + 1);
+        if steps.get() == 0 {
+            let two = app.create(WidgetKind::MenuItem).unwrap();
+            app.set(two, PropertyId::Text, "Two").unwrap();
+            app.append(menu, two).unwrap();
+            steps.set(1);
+        } else if steps.get() == 1 && texts(&native) == ["One", "Two"] {
+            app.destroy(button).unwrap();
+            steps.set(2);
+        }
+        // Not to hang if it stays open.
+        if turns.get() == 500 {
+            native.cancelTrackingWithoutAnimation();
+            steps.set(3);
+        }
+    });
+    IS_REAL.set(true);
+    // It returns once the menu is closed.
+    scene.right_click(button);
+    ui.wait_for("the menu has come and gone", || {
+        done.get() >= 2 && !is_tracking()
+    });
+    IS_REAL.set(false);
+    REAL.take();
+    timer.invalidate();
+    ui.settle();
+    assert_eq!(done.get(), 2, "it closes by itself");
+    assert!(ui.app.kind(menu).is_err());
+    assert!(ui.is_focused(scene.input));
 }

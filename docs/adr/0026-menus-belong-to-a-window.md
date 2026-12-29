@@ -29,7 +29,7 @@ A Window can have a menu bar. The three platforms with menus disagree about near
 
 **A context menu** is a Menu that belongs to a node instead of a Window, with the same items and the same code in the backends.
 
-- **Not a child.** As one, it would have a place in the order of the children, take a slot in a ScrollView, and be refused in a Label. So a node has one next to its children, and the backend is told of it with an op of its own, `SetContextMenu`. The core always sends `None` before it destroys the node or the Menu or gives the node another one, so a backend that has it open closes it there and nowhere else.
+- **Not a child.** As one, it would have a place in the order of the children, take a slot in a ScrollView, and be refused in a Label. So a node has one next to its children, and the backend is told of it with an op of its own, `SetContextMenu`. The core always sends `None` before it destroys the node or the Menu or gives the node another one. A node that is only taken away or hidden keeps its menu, so a backend also closes an open one when its node leaves its parent or is hidden, where the toolkit does not do that itself.
 - **The core says which one opens,** with `InputSink::context_menu_at`. The platforms agree on the innermost one, but not on what a disabled control does, and none of them knows that a Menu has no visible entry.
 - **A Menu in use is refused,** where a child would be moved. Who gives one Menu to several nodes means a menu for each, and would find it at the last one only.
 - **The row is selected first.** On macOS a right click leaves the selection and marks the row, so a handler would have to ask which row was meant. That needs an event with a record, and the same program would delete other rows on another platform.

@@ -555,7 +555,12 @@ impl Shared {
         let Some(press) = message.press() else {
             return false;
         };
-        if self.is_used_up(press) || press.is_menu_key_held() {
+        if self.is_used_up(press) {
+            return true;
+        }
+        // A widget of the application gets its keys before a menu does.
+        let kind = || sys::find_above(target, |handle| self.kind_of(handle));
+        if press.is_menu_key_held() && kind() != Some(WidgetKind::NativeHost) {
             return true;
         }
         let Some(root) = self.node_of(window).filter(|root| self.has_bar(*root)) else {
