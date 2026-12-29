@@ -259,6 +259,9 @@ fn what_only_computes_changes_nothing() {
         all.len()
     });
     assert_eq!(sum.get(), 4);
+    // The handler hears of it in the next turn.
+    assert_eq!(scene.errors(), [""; 0]);
+    scene.headless.run().unwrap();
     assert_eq!(scene.errors(), [format!("Records.sort_by: {refused}")]);
 }
 
