@@ -416,6 +416,10 @@ pub(crate) fn draw_below_bar(window: HWND, theme: &Theme) {
 /// Whether a control takes the messages for a selection of text, and so says what can
 /// be done with it.
 fn has_text(control: HWND) -> bool {
+    // That of a TextArea says no, or Tab would select all of its text.
+    if super::class_name(control).eq_ignore_ascii_case("Edit") {
+        return true;
+    }
     // SAFETY: the message has no pointers.
     let answer = unsafe { wm::SendMessageW(control, wm::WM_GETDLGCODE, None, None) };
     answer.0 as u32 & wm::DLGC_HASSETSEL != 0

@@ -1283,7 +1283,7 @@ impl WidgetKind {
             WidgetKind::Label => &[],
             WidgetKind::Button => &[],
             WidgetKind::TextInput => &[],
-            WidgetKind::TextArea => &["win32", "appkit"],
+            WidgetKind::TextArea => &["appkit"],
             WidgetKind::Checkbox => &[],
             WidgetKind::Toggle => &[],
             WidgetKind::Slider => &[],

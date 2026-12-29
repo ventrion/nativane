@@ -36,7 +36,7 @@ use nativane_win32::windows::Win32::UI::TextServices::{
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 
 use common::list::scene;
-use support::{Ui, content, handled, selection};
+use support::{Ui, content, handled, select, selection};
 use user::{bring_to_front, press};
 
 const PINYIN: u16 = 0x804;
@@ -287,8 +287,12 @@ impl Drop for Typist<'_> {
 }
 
 fn form(ui: &Ui, value: &str) -> (NodeId, NodeId, NodeId) {
+    form_with(ui, WidgetKind::TextInput, value)
+}
+
+fn form_with(ui: &Ui, kind: WidgetKind, value: &str) -> (NodeId, NodeId, NodeId) {
     let label = ui.text(WidgetKind::Label, "above");
-    let input = ui.node(WidgetKind::TextInput, &[(PropertyId::Value, value.into())]);
+    let input = ui.node(kind, &[(PropertyId::Value, value.into())]);
     let (window, _) = ui.window(&[label, input]);
     ui.settle();
     bring_to_front(ui, window);
@@ -409,6 +413,45 @@ fn a_syllable_in_a_text_that_is_rewritten_is_not_doubled() {
     typist.press(VK_K, "the second", is("Xㅎㅏ"));
     assert_eq!(ui.value(input, PropertyId::Value), "Xㅎㅏ".into());
     assert_eq!(selection(typist.control()), (3, 3));
+}
+
+#[test]
+fn an_input_method_writes_into_a_text_with_several_lines() {
+    let ui = Ui::new();
+    let (_, label, area) = form_with(&ui, WidgetKind::TextArea, "x\n");
+    let control = ui.handle(area);
+    select(control, 3, 3);
+    ui.listen(area, EventKind::Change);
+    if let Some(typist) = Typist::new(&ui, area, PINYIN) {
+        typist.press(VK_N, "the composition", || !typist.composed().is_empty());
+        ui.set(label, PropertyId::Text, "another");
+        ui.length(area, PropertyId::Height, 150.0);
+        ui.set(area, PropertyId::Value, "x\r\n");
+        ui.settle();
+        assert!(!typist.composed().is_empty(), "{:#?}", LOG.take());
+        // The input method takes Enter, and the letters are in the text.
+        typist.press(VK_RETURN, "the letters", || typist.composed().is_empty());
+        assert_eq!(ui.events(1), [change(area, "x\nn")]);
+        assert_eq!(content(control), "x\r\nn");
+    }
+    ui.set(area, PropertyId::Value, "x\n");
+    rewrite(&ui, area, str::to_uppercase);
+    ui.settle();
+    select(control, 3, 3);
+    let Some(typist) = Typist::new(&ui, area, KOREAN) else {
+        return;
+    };
+    let is = |text: &'static str| move || content(control) == text;
+    typist.press(VK_G, "the first letter", is("X\r\nㅎ"));
+    typist.press(VK_K, "the second", is("X\r\nㅎㅏ"));
+    assert_eq!(ui.value(area, PropertyId::Value), "X\nㅎㅏ".into());
+    assert_eq!(selection(control), (5, 5));
+    // Another `wrap` is another control, which has the letter that was composed.
+    typist.press(VK_G, "a third", is("X\r\nㅎㅏㅎ"));
+    ui.set(area, PropertyId::Wrap, false);
+    ui.settle();
+    assert_eq!(content(ui.handle(area)), "X\r\nㅎㅏㅎ");
+    assert_eq!(ui.value(area, PropertyId::Value), "X\nㅎㅏㅎ".into());
 }
 
 /// While an input method composes, Enter and Escape are its own, not those of the

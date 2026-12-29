@@ -151,7 +151,7 @@ All have the groups `common`, `control` and `item`, and no children.
 
   The 1,000 lines were the first to be measured, right after the start. So a key is felt from about 1 MB on in a browser, most of which is the browser's own, and from about 5 MB with GTK4. The other languages copy the text once more.
 - **Undo ends at a value of the application,** as in a TextInput.
-- **Disabled,** a browser still lets the wheel scroll it, GTK4 does not.
+- **Disabled,** a browser still lets the wheel scroll it, GTK4 and Windows do not.
 - **Rule 5 holds** for caret and input methods, and the scroll position stays too. This is most of the work: for the TextInput and the Checkbox of Windows together, it took about 2,500 lines with tests.
 
 **Image**

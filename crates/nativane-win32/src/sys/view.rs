@@ -145,7 +145,7 @@ pub(crate) fn bar_sizes(dpi: u32) -> (i32, i32) {
     }
 }
 
-fn bar_of(axis: ScrollAxis) -> wm::SCROLLBAR_CONSTANTS {
+pub(super) fn bar_of(axis: ScrollAxis) -> wm::SCROLLBAR_CONSTANTS {
     match axis {
         ScrollAxis::Vertical => wm::SB_VERT,
         ScrollAxis::Horizontal => wm::SB_HORZ,

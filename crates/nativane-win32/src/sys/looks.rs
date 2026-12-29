@@ -258,6 +258,12 @@ pub(crate) struct Colors {
 }
 
 impl Colors {
+    /// That of the border of a TextArea where it is dark: Windows has a dark border and dark
+    /// scroll bars for a text field, but not both at once.
+    pub fn field_border(&self) -> Option<COLORREF> {
+        self.is_dark.then_some(rgb(0x9b, 0x9b, 0x9b))
+    }
+
     /// Those of a progress bar where its look has no good ones: of what is filled
     /// and of what is not.
     pub fn progress(&self) -> Option<(COLORREF, COLORREF)> {
@@ -467,6 +473,15 @@ impl Theme {
     /// Fills a thin area as a dim line.
     pub(super) fn fill_line(&self, context: HDC, area: RECT) {
         self.fill(context, area, rgb(0x50, 0x50, 0x50));
+    }
+
+    /// What is behind the text of a text field where it is dark.
+    pub(super) fn field(&self, is_enabled: bool) -> COLORREF {
+        if is_enabled {
+            self.colors.field
+        } else {
+            self.colors.background
+        }
     }
 
     /// Fills an area with a colour.

@@ -1,8 +1,9 @@
-//! The text control of a TextInput. It counts in UTF-16 units.
+//! The text control of a TextInput, and what that of a TextArea has in common with it.
+//! They count in UTF-16 units.
 
 use std::cell::Cell;
 
-use windows::Win32::Foundation::{HGLOBAL, HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::Foundation::{HGLOBAL, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     DT_NOPREFIX, DT_SINGLELINE, DrawTextW, GetDC, HDC, OPAQUE, ReleaseDC, SelectObject, SetBkMode,
 };
@@ -14,16 +15,17 @@ use windows::Win32::UI::Controls::{
     EM_SETCUEBANNER, EM_SETLIMITTEXT, EM_SETSEL,
 };
 use windows::Win32::UI::Input::Ime::{
-    CPS_COMPLETE, ImmGetContext, ImmNotifyIME, ImmReleaseContext, NI_COMPOSITIONSTR,
+    CPS_COMPLETE, CS_INSERTCHAR, ImmGetContext, ImmNotifyIME, ImmReleaseContext, NI_COMPOSITIONSTR,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetWindowTextLengthW, GetWindowTextW, HideCaret, SendMessageW, ShowCaret,
+    self as wm, GetWindowTextLengthW, GetWindowTextW, HideCaret, SendMessageW, ShowCaret,
 };
 
+use super::class::{Composition, Message, tell};
 use super::{Font, wide};
 
 /// Sends a message without pointers.
-fn send(control: HWND, message: u32, wparam: usize, lparam: isize) -> isize {
+pub(super) fn send(control: HWND, message: u32, wparam: usize, lparam: isize) -> isize {
     // SAFETY: the callers give no pointers.
     unsafe { SendMessageW(control, message, Some(WPARAM(wparam)), Some(LPARAM(lparam))) }.0
 }
@@ -47,7 +49,7 @@ pub(crate) fn allow_long_texts(control: HWND) {
 }
 
 /// The start and the end of the selection, the same without one.
-fn selection(control: HWND) -> (usize, usize) {
+pub(super) fn selection(control: HWND) -> (usize, usize) {
     let (mut start, mut end) = (0_u32, 0_u32);
     let places = (&raw mut start as usize, &raw mut end as isize);
     // SAFETY: both numbers are there for the control to write into.
@@ -85,7 +87,7 @@ pub(crate) fn set_placeholder(control: HWND, text: &str) {
 }
 
 /// Draws on a text control after it has drawn itself, whose caret is not damaged.
-pub(super) fn draw_above_caret(control: HWND, draw: impl FnOnce(HDC)) {
+fn draw_above_caret(control: HWND, draw: impl FnOnce(HDC)) {
     // SAFETY: take a handle, valid or not. The context is given back once, and the
     // caret is shown again if it was hidden.
     unsafe {
@@ -133,9 +135,54 @@ thread_local! {
     static IS_DROPPING: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Whether [`drop_composition`] is running.
-pub(super) fn is_dropping() -> bool {
-    IS_DROPPING.get()
+/// What both text controls tell the backend: that they have drawn themselves, and what an
+/// input method does. `None` if the message is about something else, or if the control is
+/// still to get it.
+pub(super) fn text_message(
+    control: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    default: impl FnOnce() -> LRESULT,
+) -> Option<LRESULT> {
+    match message {
+        wm::WM_PAINT => {
+            let answer = default();
+            draw_above_caret(control, |context| {
+                tell(control, Message::DrawnInput(context));
+            });
+            return Some(answer);
+        }
+        wm::WM_PRINTCLIENT => {
+            let answer = default();
+            tell(control, Message::DrawnInput(HDC(wparam.0 as *mut _)));
+            return Some(answer);
+        }
+        wm::WM_IME_CHAR if IS_DROPPING.get() => return Some(LRESULT(0)),
+        wm::WM_IME_STARTCOMPOSITION => {
+            tell(control, Message::Composing(Composition::Beside));
+        }
+        wm::WM_IME_COMPOSITION if lparam.0 as u32 & CS_INSERTCHAR != 0 => {
+            tell(control, Message::Composing(Composition::Within));
+        }
+        wm::WM_IME_ENDCOMPOSITION => {
+            let answer = default();
+            tell(control, Message::Composing(Composition::None));
+            return Some(answer);
+        }
+        _ => {}
+    }
+    None
+}
+
+/// Has an input method end what it composes in a control, which gets it.
+pub(crate) fn end_composition(control: HWND) {
+    // SAFETY: the context is given back once, and Windows refuses one that is none.
+    unsafe {
+        let context = ImmGetContext(control);
+        let _ = ImmNotifyIME(context, NI_COMPOSITIONSTR, CPS_COMPLETE, 0);
+        let _ = ImmReleaseContext(control, context);
+    }
 }
 
 /// Has an input method end what it composes in a control, which gets nothing of it.
@@ -143,12 +190,7 @@ pub(super) fn is_dropping() -> bool {
 /// same letter.
 pub(crate) fn drop_composition(control: HWND) {
     IS_DROPPING.set(true);
-    // SAFETY: the context is given back once, and Windows refuses one that is none.
-    unsafe {
-        let context = ImmGetContext(control);
-        let _ = ImmNotifyIME(context, NI_COMPOSITIONSTR, CPS_COMPLETE, 0);
-        let _ = ImmReleaseContext(control, context);
-    }
+    end_composition(control);
     IS_DROPPING.set(false);
 }
 
@@ -170,7 +212,7 @@ pub(super) fn delete_word(control: HWND) {
 
 /// Replaces the selection as the user does, who can undo it. The text ends with a
 /// zero.
-fn replace_selection(control: HWND, text: &[u16]) {
+pub(super) fn replace_selection(control: HWND, text: &[u16]) {
     let place = Some(LPARAM(text.as_ptr() as isize));
     // SAFETY: the callers end the text with a zero, and it lives until the call
     // returns.
@@ -194,7 +236,7 @@ pub(super) fn paste_as_one_line(control: HWND) -> bool {
     true
 }
 
-fn clipboard_text(control: HWND) -> Option<Vec<u16>> {
+pub(super) fn clipboard_text(control: HWND) -> Option<Vec<u16>> {
     // SAFETY: the clipboard is closed once if it was opened. The memory belongs to
     // it, has the size that Windows says, and is copied before that.
     unsafe {
