@@ -841,11 +841,14 @@ fn what_is_held_of_the_keys_for_a_menu_reaches_a_widget_and_without_shift_a_cont
         let down = KEYS_DOWN.load(Ordering::SeqCst);
         let up = KEYS_UP.load(Ordering::SeqCst);
         keys.iter().for_each(|key| hold(*key, 1));
-        hold(key, 3);
+        // One by one: Windows makes one message of repeats that wait together.
+        for times in 1..=3 {
+            hold(key, 1);
+            ui.wait_for(what, || KEYS_DOWN.load(Ordering::SeqCst) == down + times);
+        }
         release(key);
         keys.iter().for_each(|key| release(*key));
         ui.wait_for(what, || KEYS_UP.load(Ordering::SeqCst) > up);
-        assert_eq!(KEYS_DOWN.load(Ordering::SeqCst) - down, 3, "{what}");
     };
     scene.focus_input();
     held(&[], VK_F10, "F10 without Shift");
