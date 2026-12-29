@@ -182,7 +182,7 @@ func row(
 
 `nativane.NewState(ui, value)` makes a `*nativane.State[T]`, which `Set` and `Update` change and `Get` reads. The function of `Update` returns the new value. `nativane.Map` and `nativane.Combine` derive a `nativane.Signal[T]`, which is read only. A `*State[T]` is a `Signal[T]` too: give it to any `Bind...` method, `Map` or `Combine`. Every `Signal` has `Get`. A property that is given a signal with `Bind...` follows it; a property that is given a value stops following.
 
-State goes one way. A text input or check box that follows a state needs `OnChange` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
+State goes one way. A control that the user changes, such as a text input, check box, select or slider, and that follows a state needs `OnChange` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
 
 A value that Go cannot compare, such as a map or a slice, always counts as a change. Copy a map before you change it, as the example does with `maps.Clone`.
 
@@ -384,7 +384,7 @@ The application ends when its last window closes. `ui.Quit` closes all windows w
 quit := ui.Button().Text("Quit").OnClick(ui.Quit)
 ```
 
-`window.Close()` closes one window. To ask before a window closes, give it `OnCloseRequested`, as in the example of [Window](#window). Ctrl-C ends a Go program at once; catch it with `os/signal` and call `ui.Quit` if something has to be saved.
+`window.Close()` closes one window, without asking. To ask before the user closes a window, give it `OnCloseRequested`, as in the example of [Window](#window). A MenuItem with the role "quit" asks each window in the same way. Ctrl-C ends a Go program at once; catch it with `os/signal` and call `ui.Quit` if something has to be saved.
 
 ## Widgets of the platform
 
