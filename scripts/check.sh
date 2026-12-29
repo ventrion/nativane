@@ -523,7 +523,8 @@ steps_macos() {
         --all-targets -- -D warnings
 
     # A window that never closes ends here, long before the part's limit.
-    local appkit=(timeout --kill-after=10 300
+    # On GitHub's Macs the tests alone take four minutes.
+    local appkit=(timeout --kill-after=10 480
         cargo test --locked --no-fail-fast -p nativane-appkit)
     # Whether Tab goes to all controls or only to those with a text is a setting of the
     # user, whose Mac keeps it. Only in CI the tests run with both.

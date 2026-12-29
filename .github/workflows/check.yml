@@ -258,14 +258,14 @@ jobs:
       matrix:
         os: [macos-15, macos-26]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       CARGO_INCREMENTAL: "0"
       # The runner of macOS 15 can be given a screen with two pixels for a point.
       # On that of macOS 26 the screen does not come.
       NATIVANE_TEST_VIRTUAL_SCREEN: ${{ matrix.os == 'macos-15' && '1' || '' }}
       # Without a cache the script has to build everything first.
-      NATIVANE_CHECK_TIMEOUT: "1500"
+      NATIVANE_CHECK_TIMEOUT: "2100"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
