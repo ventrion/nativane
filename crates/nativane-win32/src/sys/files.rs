@@ -11,7 +11,7 @@
 
 use std::cell::RefCell;
 use std::os::windows::io::AsRawHandle;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -41,6 +41,8 @@ use super::looks::be_aware_of_the_scale;
 
 /// Has a dialog closed, on its thread.
 const STOP: u32 = wm::WM_APP;
+/// Has the user operate a dialog, or not (`wparam`), on its thread.
+const COVER: u32 = wm::WM_APP + 1;
 
 /// What a dialog is to be like.
 #[derive(Clone, Debug, Default)]
@@ -68,6 +70,8 @@ pub(crate) struct OpenFiles {
 struct Link {
     /// The thread of the dialog, once it runs.
     thread: AtomicU32,
+    /// Whether the user has confirmed a choice, so the answer is on its way.
+    is_chosen: AtomicBool,
     stop: Mutex<Stop>,
     answer: Mutex<Option<Files>>,
 }
@@ -76,8 +80,12 @@ struct Link {
 #[derive(Default)]
 struct Stop {
     is_asked: bool,
+    /// Whether the user is kept from the dialog, as something is in front of it.
+    is_covered: bool,
     /// The window over which the dialog is, see [`Stopper`], as long as it is there.
     window: Option<isize>,
+    /// The window that gets the keyboard from the dialog as that closes, or 0.
+    next: isize,
 }
 
 /// What is behind a lock is always whole.
@@ -122,6 +130,27 @@ impl OpenFiles {
         dialog.filter(|dialog| super::is_visible(*dialog))
     }
 
+    /// Whether the dialog has yet to come up, which it would do in front of everything
+    /// and with the keyboard.
+    pub fn is_on_its_way(&self) -> bool {
+        let is_answered = self.is_answered
+            || self.link.is_chosen.load(Ordering::SeqCst)
+            || lock(&self.link.answer).is_some();
+        // Its thread hides the windows of a minimized one.
+        !is_answered
+            && self.window().is_none()
+            && !super::is_minimized(super::root_owner(self.owner))
+    }
+
+    /// Has the user operate the dialog, or not, as its thread gets to it.
+    pub fn cover(&self, is_covered: bool) {
+        let mut stop = lock(&self.link.stop);
+        if stop.is_covered != is_covered {
+            stop.is_covered = is_covered;
+            stop.post(COVER, usize::from(is_covered));
+        }
+    }
+
     /// What the user has chosen, once.
     pub fn take_answer(&mut self) -> Option<Files> {
         let answer = lock(&self.link.answer).take()?;
@@ -137,22 +166,37 @@ impl OpenFiles {
         self.is_answered || thread != 0 && thread == front
     }
 
+    /// Has its thread, which has the keyboard, hand that on to a window as it closes the
+    /// dialog. The thread of the interface would wait for a dialog that does not answer.
+    /// `false` for one that has closed already.
+    pub fn pass_on(&self, next: HWND) -> bool {
+        if !self.is_answered {
+            lock(&self.link.stop).next = next.0 as isize;
+        }
+        !self.is_answered
+    }
+
     /// Has it closed. What it is about to answer is lost. The thread ends soon after.
     pub fn stop(self) -> Option<JoinHandle<()>> {
         let mut stop = lock(&self.link.stop);
         stop.is_asked = true;
-        stop.send();
+        stop.close();
         drop(stop);
         self.thread
     }
 }
 
 impl Stop {
-    fn send(&self) {
+    fn close(&self) {
+        self.post(STOP, self.next.cast_unsigned());
+    }
+
+    fn post(&self, message: u32, wparam: usize) {
         if let Some(window) = self.window {
             let window = Some(window_of(window));
-            // SAFETY: the window lives as long as its number is there.
-            let _ = unsafe { wm::PostMessageW(window, STOP, WPARAM(0), LPARAM(0)) };
+            // SAFETY: takes a handle, valid or not. That of a window that is gone, with
+            // its owner for example, only makes the call fail.
+            let _ = unsafe { wm::PostMessageW(window, message, WPARAM(wparam), LPARAM(0)) };
         }
     }
 }
@@ -258,7 +302,7 @@ impl Drop for Apartment {
 }
 
 /// The window between a dialog and its owner, for as long as this lives: the dialog is over
-/// it, it is over the owner, and nobody sees it. It takes [`STOP`].
+/// it, it is over the owner, and nobody sees it. It takes [`STOP`] and [`COVER`].
 struct Stopper<'a>(&'a Link, HWND);
 
 impl Stopper<'_> {
@@ -416,13 +460,14 @@ impl Events {
     fn note(&self) {
         let stop = lock(&self.0.stop);
         if stop.is_asked {
-            stop.send();
+            stop.close();
         }
     }
 }
 
 impl IFileDialogEvents_Impl for Events_Impl {
     fn OnFileOk(&self, _: Ref<IFileDialog>) -> Result<()> {
+        self.0.is_chosen.store(true, Ordering::SeqCst);
         Ok(())
     }
 
@@ -462,8 +507,41 @@ impl IFileDialogEvents_Impl for Events_Impl {
     }
 }
 
-/// The procedure of the window that takes [`STOP`]. It runs in whatever loop the dialog has,
-/// also that of a question of its own.
+/// The windows that [`cover`] has disabled, and what had the keyboard then.
+struct Covered {
+    windows: Vec<HWND>,
+    focus: HWND,
+}
+
+thread_local! {
+    static COVERED: RefCell<Option<Covered>> = const { RefCell::new(None) };
+}
+
+/// Disables the dialog of this thread and what it asks, or enables them again.
+fn cover(is_covered: bool) {
+    if is_covered {
+        let focus = super::focus();
+        // SAFETY: takes nothing. A menu would go on taking input.
+        let _ = unsafe { wm::EndMenu() };
+        let mut windows = dialogs_of(this_thread());
+        windows.retain(|window| super::is_enabled(*window));
+        for window in &windows {
+            super::enable(*window, false);
+        }
+        COVERED.set(Some(Covered { windows, focus }));
+    } else if let Some(covered) = COVERED.take() {
+        for window in &covered.windows {
+            super::enable(*window, true);
+        }
+        // Windows may have given one of them the keyboard meanwhile, and does not again.
+        if covered.windows.contains(&super::active_window()) && !covered.focus.is_invalid() {
+            super::set_focus(covered.focus);
+        }
+    }
+}
+
+/// The procedure of the window that takes [`STOP`] and [`COVER`]. It runs in whatever loop
+/// the dialog has, also that of a question of its own.
 pub(super) unsafe extern "system" fn procedure(
     window: HWND,
     message: u32,
@@ -471,11 +549,19 @@ pub(super) unsafe extern "system" fn procedure(
     lparam: LPARAM,
 ) -> LRESULT {
     if message == STOP {
+        // Before the dialog goes, or Windows would choose a window of another program.
+        if wparam.0 != 0 {
+            super::bring_to_front(window_of(wparam.0.cast_signed()));
+        }
         // Nothing is borrowed while Windows is called, which may come back here.
         let dialog = CURRENT.with_borrow(Clone::clone);
         if let Some((dialog, open)) = dialog.zip(dialog_of(this_thread())) {
             close(&dialog, open);
         }
+        return LRESULT(0);
+    }
+    if message == COVER {
+        cover(wparam.0 != 0);
         return LRESULT(0);
     }
     // SAFETY: passes on what Windows has called this with.
@@ -534,7 +620,13 @@ mod tests {
         let nowhere: Vec<u16> = "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"
             .encode_utf16()
             .collect();
-        let path = String::from_utf16_lossy(&wide(&good));
+        // The shell has the long names, the folder for temporary files may not.
+        let path = std::fs::canonicalize(&good).unwrap();
+        let path = path
+            .to_str()
+            .unwrap()
+            .trim_start_matches(r"\\?\")
+            .to_owned();
         let alone = paths_of(std::slice::from_ref(&good_item));
         let all = paths_of(&[good_item, half_item, item(&nowhere)]);
         std::fs::remove_dir_all(&folder).unwrap();

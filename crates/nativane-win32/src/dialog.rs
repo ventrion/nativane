@@ -121,9 +121,10 @@ impl Shared {
         groups
     }
 
-    /// Has the user operate a window or not. One that the application has disabled
-    /// itself, as a message box does, is left alone.
+    /// Has the user operate a window or a dialog for files, or not. A window that the
+    /// application has disabled itself, as a message box does, is left alone.
     fn cover(&self, node: NodeId, is_covered: bool) {
+        self.cover_files(node, is_covered);
         let state = self.with_window(node, |window| (window.handle, window.is_covered));
         let Some((handle, was_covered)) = state else {
             return;
@@ -168,7 +169,9 @@ impl Shared {
                 .find(is_in)
                 .is_some_and(|group| front(group) != node)
         };
-        for (node, _) in self.windows() {
+        let in_front = groups.iter().map(front);
+        let windows = self.windows().into_iter().map(|(node, _)| node);
+        for node in windows.chain(in_front) {
             if !is_behind(node) {
                 self.cover(node, false);
             }
@@ -188,8 +191,8 @@ impl Shared {
         let is_active_gone = gone.contains(&active) || destroyed.contains(&active);
         // Where the user was in a dialog for files, its thread had the keyboard. If it has
         // closed already, that is with whatever window Windows has chosen.
-        let files_left = files.iter().find(|files| files.has_the_user());
-        let files_left = files_left.map(|files| files.owner);
+        let with_user = files.iter().find(|files| files.has_the_user());
+        let files_left = with_user.map(|files| files.owner);
         if let Some(left) = is_active_gone.then_some(active).or(files_left) {
             // The Window that it was over, directly or not. An active Window that
             // goes is its own.
@@ -204,7 +207,8 @@ impl Shared {
             let is_seen = |next: &NodeId| self.window_on_screen(*next).is_some_and(sys::is_visible);
             let next = next.filter(is_seen).or(node);
             if let Some(next) = next.and_then(|next| self.window_on_screen(next)) {
-                match files_left {
+                match with_user {
+                    Some(files) if files.pass_on(next) => {}
                     Some(_) => sys::bring_to_front(next),
                     None => sys::activate(next),
                 }
@@ -267,6 +271,9 @@ impl Shared {
                     sys::close_menu_in(handle);
                 }
             }
+            for node in behind() {
+                self.withdraw_files(node);
+            }
             for (node, _) in group.shown.iter().filter(|(_, is_up)| !is_up) {
                 let first = self.first_focus(*node);
                 self.save_focus(*node, first);
@@ -282,7 +289,7 @@ impl Shared {
             if !is_front_up && let Some(handle) = self.window(front) {
                 sys::show(handle, true, false);
             }
-            let mut above = self.window(front);
+            let mut above = self.window_on_screen(front);
             for node in behind() {
                 self.cover(node, true);
                 let handle = self.window(node);

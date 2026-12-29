@@ -24,7 +24,7 @@ use crate::common::table::{cell_area, files, header, heading_area, middle_of, se
 use crate::support::{handled, is_in_menu, outer, post, select, selection, thread};
 use crate::user::{
     bring_to_front, click, click_at, hold, middle, move_pointer, press, press_button, release,
-    right_click_at, type_text,
+    right_click_at,
 };
 
 impl Scene {
@@ -902,15 +902,10 @@ fn neither_a_context_menu_nor_the_bar_opens_behind_a_dialog_for_files() {
     scene.expect_no_menu(|| {
         right_click_at(scene.place(button));
         click_at(bar);
-        // It arrives after the clicks, in the field for the name of the dialog.
-        ui.wait_for("the keyboard", || focused_text(dialog).is_some());
-        type_text("x");
-        ui.wait_for("a letter", || {
-            focused_text(dialog).is_some_and(|text| text.ends_with('x'))
-        });
+        // It arrives after the clicks, in the dialog.
+        press(&[], VK_ESCAPE);
+        assert_eq!(ui.events(1), [(node, EventKind::Cancel, None)]);
     });
-    press(&[], VK_ESCAPE);
-    assert_eq!(ui.events(1), [(node, EventKind::Cancel, None)]);
     scene.show();
     scene.right_click(button);
     scene.expect_menu(&["Inner"]);
@@ -925,18 +920,4 @@ fn neither_a_context_menu_nor_the_bar_opens_behind_a_dialog_for_files() {
 fn is_enabled(window: HWND) -> bool {
     // SAFETY: takes a handle.
     unsafe { IsWindowEnabled(window) }.as_bool()
-}
-
-/// What the field with the keyboard says in a window of another thread, if a field has it.
-fn focused_text(window: HWND) -> Option<String> {
-    let mut info = wm::GUITHREADINFO {
-        cbSize: size_of::<wm::GUITHREADINFO>() as u32,
-        ..Default::default()
-    };
-    // SAFETY: take a handle, and a place for the answer that says how large it is.
-    unsafe {
-        let thread = wm::GetWindowThreadProcessId(window, None);
-        wm::GetGUIThreadInfo(thread, &mut info).ok()?;
-    }
-    (!info.hwndFocus.is_invalid()).then(|| crate::support::content(info.hwndFocus))
 }

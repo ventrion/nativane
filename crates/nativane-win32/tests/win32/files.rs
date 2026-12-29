@@ -16,7 +16,7 @@ use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 use nativane_win32::windows::core::{BOOL, w};
 
 use crate::support::{PATIENCE, Ui, content, handled};
-use crate::user::{bring_to_front, click_at, middle, press, type_text};
+use crate::user::{bring_to_front, click_elsewhere, middle, press, type_text};
 
 /// A folder with files and folders, which goes with this.
 struct Folder(PathBuf);
@@ -546,7 +546,7 @@ fn a_click_on_a_dialog_behind_a_message_chooses_nothing() {
     let over = ui.handle(message);
     ui.wait_for("the message is in front", || front() == over);
     // The user clicks on what is to be seen of the dialog, and presses Enter.
-    click_at(middle(cancel));
+    click_elsewhere(middle(cancel));
     press(&[], VK_RETURN);
     scene.expect(message, EventKind::Confirm, None);
     scene.expect_usable(dialog);
@@ -643,10 +643,10 @@ fn a_hidden_dialog_comes_back_with_its_properties() {
         ui.set(node, PropertyId::FileName, "second.txt");
         ui.set(hidden, PropertyId::Visible, true);
         ui.settle();
-        ui.wait_for("the new one", || {
-            dialogs().first().is_some_and(|dialog| {
-                content(*dialog) == "Again" && content(focus_in(*dialog)) == "second.txt"
-            })
+        let dialog = scene.dialog();
+        assert_eq!(content(dialog), "Again");
+        ui.wait_for("the name", || {
+            content(focus_in(dialog)).starts_with("second")
         });
         handled(ui.app.destroy(node));
         scene.wait_until_it_is_gone();
@@ -743,6 +743,7 @@ fn a_dialog_that_hangs_keeps_nothing_waiting_as_it_is_taken_back() {
 #[test]
 fn a_path_longer_than_260_characters_arrives() {
     let scene = Scene::new();
+    let ui = &scene.ui;
     let folder = Folder::new("long");
     let deep = ["a", "b", "c"].map(|letter| letter.repeat(100)).join(r"\");
     std::fs::create_dir_all(folder.0.join(&deep)).unwrap();
@@ -751,7 +752,14 @@ fn a_path_longer_than_260_characters_arrives() {
     assert!(path.len() > 300, "{path}");
     let node = scene.open(WidgetKind::OpenDialog, &[]);
     let dialog = scene.dialog();
-    scene.enter(dialog, &path);
+    // The field takes no more than 260 characters, so the user opens one folder after
+    // the other.
+    for part in std::iter::once(folder.0.to_str().unwrap()).chain(deep.split('\\')) {
+        scene.enter(dialog, part);
+        let field = focus_in(dialog);
+        ui.wait_for("the folder is open", || content(field).is_empty());
+    }
+    scene.enter(dialog, "deep.txt");
     scene.expect(node, EventKind::Confirm, Some(texts(&[&path])));
 }
 

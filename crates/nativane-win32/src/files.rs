@@ -65,6 +65,26 @@ impl Shared {
         self.requests.ask();
     }
 
+    /// Has the user operate the dialog for files of a node, or not. Nothing for other nodes.
+    pub fn cover_files(&self, node: NodeId, is_covered: bool) {
+        let nodes = self.nodes.borrow();
+        let files = nodes.get(&node).and_then(|entry| entry.files.as_ref());
+        if let Some(shown) = files.and_then(|files| files.shown.as_ref()) {
+            shown.cover(is_covered);
+        }
+    }
+
+    /// Takes back a dialog of Windows that is not there yet and would come up in front of
+    /// what is over it by now. It is shown once that is gone.
+    pub fn withdraw_files(&self, node: NodeId) {
+        let late = {
+            let mut nodes = self.nodes.borrow_mut();
+            let files = nodes.get_mut(&node).and_then(|entry| entry.files.as_mut());
+            files.and_then(|files| files.shown.take_if(|shown| shown.is_on_its_way()))
+        };
+        self.stop_files(late);
+    }
+
     /// Hands over what the user has chosen in the dialogs of Windows.
     pub fn take_answers(&self) {
         let answers: Vec<_> = {
