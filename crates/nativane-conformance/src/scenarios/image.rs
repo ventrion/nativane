@@ -33,7 +33,6 @@ fn build(ui: Ui) {
     };
     ui.window().id("main").width(400).child(
         ui.column()
-            .id("all")
             .child(
                 ui.image()
                     .id("natural")
@@ -51,10 +50,12 @@ fn build(ui: Ui) {
             .child(ui.image().id("both").data(file).width(30).height(30))
             .child(ui.image().id("limited").data(file).max_width(20))
             .child(
-                ui.image()
-                    .id("across")
-                    .data(PNG)
-                    .align_self(AlignSelf::Stretch),
+                ui.column().width(120).child(
+                    ui.image()
+                        .id("across")
+                        .data(PNG)
+                        .align_self(AlignSelf::Stretch),
+                ),
             )
             .child(
                 // They share the width, and are as high as that makes them.
@@ -101,10 +102,7 @@ fn check(ui: &mut Driver) {
     expect_size(ui, "one", 100.0, 50.0);
     expect_size(ui, "two", 200.0, 100.0);
     expect_size(ui, "none", 0.0, 0.0);
-    ui.expect_layout(|at| {
-        at.equal("the width of all", at.width("across"), at.width("all"));
-        at.equal("half as high", at.height("across"), at.width("all") / 2.0);
-    });
+    expect_size(ui, "across", 120.0, 60.0);
     ui.expect("high", PropertyId::Fit, ImageFit::Fill);
     // One without a file or a name is no issue.
     ui.expect_issues(&[]);
