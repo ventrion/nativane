@@ -10,6 +10,7 @@ import unittest
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import redirect_stdout
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 import support
 
@@ -23,6 +24,7 @@ from nativane import (
     Column,
     Error,
     Grid,
+    Image,
     InterfaceError,
     Justify,
     Label,
@@ -278,6 +280,16 @@ def progress_bar(ui: Ui) -> ProgressBar:
     )
     # end: ProgressBar
     return progress
+
+
+def image(ui: Ui) -> Image:
+    # snippet: Image
+    file = Path(__file__).with_name("logo.png").read_bytes()
+    logo = (
+        ui.image().id("logo").accessible_label("Logo of Example").data(file).width(120)
+    )
+    # end: Image
+    return logo
 
 
 def toggle(ui: Ui) -> Toggle:
@@ -677,6 +689,7 @@ class Reference(unittest.TestCase):
             toggle,
             slider,
             progress_bar,
+            image,
             select,
             radio_group,
             table,
@@ -862,6 +875,50 @@ class Reference(unittest.TestCase):
         with self.assertRaises(InterfaceError) as raised:
             app.run(build)
         self.assertEqual(len(raised.exception.exceptions), 2)
+
+    def test_a_link_is_copied_and_pasted(self) -> None:
+        found: list[str] = []
+
+        def build(ui: Ui) -> None:
+            # snippet: clipboard
+            def copy_link() -> None:
+                ui.copy_text("https://nativane.dev")
+
+            address = ui.state("")
+
+            def paste_address() -> None:
+                # `take` runs later, once.
+                ui.paste_text(take)
+
+            def take(text: str) -> None:
+                # Empty without a text, or if the user refuses.
+                if text:
+                    address.set(text)
+
+            copy = ui.button().text("Copy link").on_click(copy_link)
+            paste = ui.button().text("Paste address").on_click(paste_address)
+            # end: clipboard
+            ui.window().child(ui.row().children([copy, paste]))
+            buttons = [copy, paste]
+
+            def go_on() -> None:
+                if buttons:
+                    # Refused until the button is shown.
+                    try:
+                        support.perform(buttons[0], "click")
+                        del buttons[0]
+                    except AssertionError:
+                        pass
+                elif address.get():
+                    found.append(address.get())
+                    ui.quit()
+                    return
+                ui.post(go_on)
+
+            ui.post(go_on)
+
+        App("dev.nativane.Reference").run(build)
+        self.assertEqual(found, ["https://nativane.dev"])
 
     def test_quitting_closes_every_window(self) -> None:
         closed: list[str] = []

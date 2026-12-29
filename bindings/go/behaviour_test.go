@@ -277,6 +277,59 @@ Button.OnClick: panic: panic called with nil argument
 	}
 }
 
+func TestClipboard(t *testing.T) {
+	var found []string
+	take := func(text string) { found = append(found, text) }
+	never := func(string) { t.Error("this must not run") }
+	place := 0
+	told := run(t, func(ui nativane.UI) []func() {
+		window(ui)
+		ui.CopyText("a\r\nb\u00fc")
+		ui.PasteText(take)
+		equal(t, len(found), 0)
+		answered := func(count int, last string) func() {
+			return func() {
+				if shownByNow(len(found) >= count) {
+					equal(t, len(found), count)
+					equal(t, found[len(found)-1], last)
+				}
+			}
+		}
+		return []func(){
+			answered(1, "a\nb\u00fc"),
+			func() { ui.CopyText("") },
+			func() { ui.PasteText(take) },
+			answered(2, ""),
+			func() { ui.CopyText("not \xff UTF-8") },
+			func() { place = line(); ui.PasteText(nil) },
+			func() { ui.PasteText(func(string) { panic("bad text") }) },
+			func() { ui.PasteText(take) },
+			answered(3, ""),
+			func() {
+				// Nothing that computes may use it, whether the library knows or not.
+				nativane.Map(nativane.NewState(ui, 1), func(n int) int {
+					ui.CopyText("computed")
+					return n
+				})
+				nativane.NewRecords(ui, []int{1}, func(n int) string {
+					ui.PasteText(never)
+					return fmt.Sprint(n)
+				})
+			},
+			// Comes too late.
+			func() { ui.Quit(); ui.PasteText(never) },
+		}
+	})
+	const refused = "nothing can be changed while a signal, a text of a row or an order is computed"
+	equal(t, messages(told), `UI.CopyText: the string is not UTF-8: invalid utf-8 sequence of 1 bytes from index 4
+UI.PasteText: the function is nil
+UI.PasteText: panic: bad text
+UI.CopyText: `+refused+`
+UI.PasteText: `+refused+`
+`)
+	equal(t, told[1].Line, place)
+}
+
 // Such a call has no line of its own, so the error has that of the handler.
 func TestAMethodAsAHandler(t *testing.T) {
 	var place, posted int

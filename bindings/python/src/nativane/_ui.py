@@ -9,10 +9,11 @@ from threading import RLock, get_ident
 from typing import Final, TypeVar, TypeVarTuple
 
 from ._abi import ERROR_ENDED, ERROR_THREAD, OK
-from ._callbacks import Queue, leave_queues_to_parent
+from ._callbacks import Queue, hold, leave_queues_to_parent, release, run_text
 from ._errors import (
     ENDED,
     FORKED,
+    ONLY_COMPUTES,
     WRONG_THREAD,
     Call,
     Error,
@@ -27,7 +28,7 @@ from ._errors import (
 from ._library import last_error, library
 from ._records import Records
 from ._signal import State
-from ._values import shown
+from ._values import Refused, shown, utf8
 
 T = TypeVar("T")
 Ts = TypeVarTuple("Ts")
@@ -181,6 +182,65 @@ class UiBase:
             # of its work, and wait up to 0.1 s for the lock in each turn.
             time.sleep(0)
         return bool(status == OK)
+
+    def copy_text(self, text: str) -> None:
+        """Puts a text on the clipboard, in place of what is there, for a button such
+        as "Copy link". Text fields copy by themselves::
+
+            ui.button("Copy link").on_click(lambda: ui.copy_text(link))
+
+        It takes effect after the handler that is running, or when the application
+        starts. If the platform refuses the text, the error handler is told.
+        """
+        call = Call("Ui", "copy_text")
+        if self._cannot_use_clipboard(call):
+            return
+        # No message says anything of the text, which may be a password, and none is
+        # raised or reported while an exception that holds it is being handled.
+        try:
+            data = utf8(text)
+        except Refused:
+            data = None
+        if data is None:
+            wrong = (
+                "a str without halves of surrogate pairs"
+                if isinstance(text, str)
+                else f"a str, not {type(text).__name__}"
+            )
+            self._report(call.error(f"takes {wrong}"))
+            return
+        if library.nva_app_copy_text(self._app, data, len(data)) != OK:
+            self._refused(call)
+
+    def paste_text(self, function: Callable[[str], object]) -> None:
+        """Reads the text on the clipboard and calls a function with it. Each line
+        break in it is ``\\n``. Text fields paste by themselves::
+
+            ui.button("Paste").on_click(lambda: ui.paste_text(address.set))
+
+        The function runs once and later, never inside this call: many platforms
+        answer later, and may ask the user first. It gets an empty ``str`` if there is
+        no text, or if it is refused. If the application ends before the answer, it does
+        not run.
+        """
+        call = Call("Ui", "paste_text")
+        if self._cannot_use_clipboard(call):
+            return
+        if not callable(function):
+            self._report(call.error(f"takes a function, not {shown(function)}"))
+            return
+        entry = _Paste(self, call, function)
+        status = library.nva_app_paste_text(self._app, run_text, hold(entry), release)
+        if status != OK:
+            self._refused(call)
+
+    def _cannot_use_clipboard(self, call: Call) -> bool:
+        if self._is_out_of_reach(call.receiver, call.method):
+            return True
+        if self._recomputing:
+            # As in `State.set`.
+            self._report(call.error(ONLY_COMPUTES))
+        return self._recomputing > 0
 
     def quit(self) -> None:
         """Ends the application, for a "Quit" in a menu: closes all windows without
@@ -366,6 +426,22 @@ class Task:
     def run(self) -> None:
         try:
             self._given.run(*self._arguments)
+        except BaseException as error:
+            self._ui._failed(self._given.call, error)
+
+
+class _Paste:
+    """A function that waits for the text on the clipboard."""
+
+    __slots__ = ("_given", "_ui")
+
+    def __init__(self, ui: UiBase, call: Call, function: Callable[..., object]) -> None:
+        self._ui = ui
+        self._given = Given(call, function)
+
+    def run(self, text: str) -> None:
+        try:
+            self._given.run(text)
         except BaseException as error:
             self._ui._failed(self._given.call, error)
 

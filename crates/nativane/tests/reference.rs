@@ -10,9 +10,9 @@
 use nativane::headless::Headless;
 use nativane::untyped::{Action, Answer, Application, NodeId, Rect};
 use nativane::{
-    Align, AlignSelf, App, Button, Checkbox, Child, Column, Grid, Justify, Label, List, MenuItem,
-    MenuRole, ProgressBar, RadioGroup, Row, RunError, Select, Separator, Slider, SortOrder, State,
-    Table, Tabs, TextAlign, TextArea, TextInput, Toggle, Ui, Window,
+    Align, AlignSelf, App, Button, Checkbox, Child, Column, Grid, Image, Justify, Label, List,
+    MenuItem, MenuRole, ProgressBar, RadioGroup, Row, RunError, Select, Separator, Slider,
+    SortOrder, State, Table, Tabs, TextAlign, TextArea, TextInput, Toggle, Ui, Window,
 };
 
 /// Builds an interface without a wrong call, and shows it.
@@ -273,6 +273,18 @@ fn progress_bar(ui: Ui) -> ProgressBar {
         .value(done);
     // end: ProgressBar
     progress
+}
+
+fn image(ui: Ui) -> Image {
+    // snippet: Image
+    let logo = ui
+        .image()
+        .id("logo")
+        .accessible_label("Logo of Example")
+        .data(include_bytes!("logo.png"))
+        .width(120);
+    // end: Image
+    logo
 }
 
 fn dialog(ui: Ui, window: Window) -> Button {
@@ -732,6 +744,7 @@ fn every_kind_of_node_runs() {
     show(toggle);
     show(slider);
     show(progress_bar);
+    show(image);
     show(select);
     show(radio_group);
     show(list);
@@ -853,6 +866,36 @@ fn wrong_calls_are_returned_together_or_go_to_the_handler() {
         panic!("it was built");
     };
     assert_eq!(errors.len(), 2);
+}
+
+#[test]
+fn a_link_is_copied_and_pasted() {
+    let ((copy, paste, address), app, headless) = start(|ui| {
+        // snippet: clipboard
+        let copy = ui
+            .button()
+            .text("Copy link")
+            .on_click(move || ui.copy_text("https://nativane.dev"));
+        let address = ui.state(String::new());
+        let paste = ui.button().text("Paste address").on_click(move || {
+            // Runs later, once. Without a text, or if the user refuses, it is empty.
+            ui.paste_text(move |text| {
+                if !text.is_empty() {
+                    address.set(text);
+                }
+            });
+        });
+        // end: clipboard
+        ui.window().child(ui.row().children([copy, paste]));
+        (copy, paste, address)
+    });
+    for button in [copy, paste] {
+        let button = button.node_id().unwrap();
+        app.perform(button, &Action::Click).unwrap();
+        headless.run().unwrap();
+    }
+    assert_eq!(headless.clipboard(), "https://nativane.dev");
+    assert_eq!(address.get(), "https://nativane.dev");
 }
 
 #[test]

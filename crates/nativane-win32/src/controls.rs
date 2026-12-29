@@ -311,6 +311,7 @@ pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
         WidgetKind::OpenDialog | WidgetKind::SaveDialog => None,
         // They are entries in the menu of the window, see `crate::menu`.
         WidgetKind::Menu | WidgetKind::MenuItem => None,
+        WidgetKind::Image => Some(Sort::Image),
         WidgetKind::Window
         | WidgetKind::Dialog
         | WidgetKind::Column
@@ -468,6 +469,7 @@ pub(crate) fn create(
         WidgetKind::ProgressBar => show_progress(handle, &look.range),
         WidgetKind::ScrollView => sys::set_axis(handle, look.axis),
         WidgetKind::List => common.names.set_list(handle),
+        WidgetKind::Image => common.names.set_picture(handle),
         WidgetKind::Tab => common.names.set_page(handle),
         _ => {}
     }
@@ -812,8 +814,8 @@ pub(crate) fn content_size(kind: WidgetKind, control: &Control, fonts: &FontSet)
         WidgetKind::Table | WidgetKind::List | WidgetKind::TextArea | WidgetKind::Tabs => {
             (control.place.width, control.place.height)
         }
-        // Nothing of a line is cut off.
-        WidgetKind::Separator => (control.place.width, control.place.height),
+        // Nothing of a line is cut off, and of a picture only what `fit` says.
+        WidgetKind::Separator | WidgetKind::Image => (control.place.width, control.place.height),
         _ => ideal_size(control, fonts),
     };
     let scale = Scale::of(control.dpi);

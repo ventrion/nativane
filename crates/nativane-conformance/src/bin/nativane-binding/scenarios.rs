@@ -247,6 +247,43 @@ pub(crate) fn quit(ui: Ui) {
         .child(ui.column().children([open, quit]).child(log.label()));
 }
 
+/// `copy` puts the text of the field `text` on the clipboard, and `paste` reads the text
+/// there and adds it to the state `found` as `[<text>]`, which the Label `found` shows.
+/// The Checkbox `both` has the handler of `copy` ask for the text as well, after copying it.
+pub(crate) fn clipboard(ui: Ui) {
+    let log = Log::new(ui);
+    let text = ui.state(String::new());
+    let is_both = ui.state(false);
+    let found = ui.state(String::new());
+    let paste = move || {
+        ui.paste_text(move |text| found.update(|found| *found += &format!("[{text}]")));
+    };
+    let input = ui.text_area().id("text").accessible_label("Text");
+    let input = input.value(text).on_change(move |value| {
+        text.set(value);
+        log.event("text", "change");
+    });
+    let both = ui.checkbox().id("both").text("Both").checked(is_both);
+    let both = both.on_change(move |checked| {
+        is_both.set(checked);
+        log.event("both", "change");
+    });
+    let copy = button(ui, log, "copy", move || {
+        ui.copy_text(text.get());
+        if is_both.get() {
+            paste();
+        }
+    });
+    ui.window().id("main").title("Main").child(
+        ui.column()
+            .child(input)
+            .child(both)
+            .children([copy, button(ui, log, "paste", paste)])
+            .child(ui.label().id("found").text(found))
+            .child(log.label()),
+    );
+}
+
 /// A Table of records: `(name, size)`, with the name as the key, and the texts
 /// name and `<size> kB`. A click on a header sorts, the buttons `change` (b gets
 /// the size 5), `add` (d of size 0) and `remove` (a) change the records, and a

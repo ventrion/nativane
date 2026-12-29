@@ -106,7 +106,7 @@ All have the groups `common`, `control` and `item`, and no children.
 | ProgressBar | `GtkProgressBar` | progress bar | `NSProgressIndicator` | `<progress>` |
 | Separator | `GtkSeparator` | `STATIC`, drawn by us: etched, and a dim line where dark | `NSBox` | an element with `role="separator"` |
 | TextArea | `GtkTextView` in a `GtkScrolledWindow` | `EDIT`, `ES_MULTILINE` | `NSTextView` in an `NSScrollView` | `<textarea>` |
-| Image | `GtkPicture` | drawn by us, decoded by WIC | `NSImage`, drawn by us | `<img>` |
+| Image | drawn by us, decoded by `GdkTexture` | drawn by us, decoded by WIC | drawn by us, decoded by Image I/O | `<img>` |
 
 **Toggle**
 
@@ -163,6 +163,7 @@ All have the groups `common`, `control` and `item`, and no children.
 - **The platform decodes.** All four know both formats ([GTK](https://docs.gtk.org/gdk4/ctor.Texture.new_from_bytes.html), [Windows](https://learn.microsoft.com/en-us/windows/win32/wic/native-wic-codecs), [macOS](https://developer.apple.com/documentation/appkit/nsimage)). A decoder in the core would make each program larger. More formats may work somewhere, but are not promised. SVG is not among them: the list of Windows does not have it.
 - **Size:** one pixel of the file is one logical pixel. With a `width`, the height follows from the proportions. With only a `height`, the width stays as it is, because the layout knows no width that depends on the height (section 6).
 - **Sharp at scale 2:** give a file with twice the pixels and the `width` that it shall have. No second file and no name with `@2x` is needed.
+- **The core reads the size from the header,** so it is there before a browser has decoded anything, and is the same everywhere ([ADR 0030](../adr/0030-pictures-from-files.md)). The limits, what is decoded on another thread and what Images share are in section 2 of the architecture document.
 - **Bytes that cannot be decoded** show nothing, and the inspection reports the new issue `broken_image`. The call itself cannot fail, as a browser decodes later.
 
 ## 2. Choices
@@ -767,6 +768,8 @@ ui.PasteText(notes.Set)
 - **Reading needs a handler,** because GTK and browsers answer [later](https://docs.gtk.org/gdk4/method.Clipboard.read_text_async.html). If there is no text, or it is refused, the handler gets an empty one.
 - A browser allows it only on a [secure page and after the user has done something](https://developer.mozilla.org/en-US/docs/Web/API/Clipboard_API). macOS is about to [ask the user](https://developer.apple.com/documentation/appkit/nspasteboard/accessbehavior-swift.enum/ask) when a program reads the clipboard without a paste.
 
+- **Built** as it is here ([ADR 0031](../adr/0031-clipboard-for-texts.md)). No capability was needed. Where the platform says why it refuses, the handler for errors hears that too.
+
 **Notifications are put off** (question 4). What each platform wants:
 
 | | Needs |
@@ -1132,7 +1135,7 @@ Checked in the documentation of the platforms are the statements with a link. No
 - **GTK:** how the backend learns which rows of a `GtkColumnView` are in view, as no function tells it; the scroll position should do, as all rows are equally high; which controls a user without a portal gets for file dialogs.
 - **Win32:** dark mode of the tab control, list view, trackbar, combo box and menu bar: nothing documented was found. (`TaskDialogIndirect` was tried for the Message and not taken: ADR 0017.)
 - **AppKit:** whether an `NSPopUpButton` can show that nothing is chosen; how the arrow keys move an `NSSlider` with steps. (`NSAlert` was tried for the Message and not taken: ADR 0018.)
-- **macOS and the clipboard:** in which version the question to the user becomes the rule. Reports differ, and the documentation of Apple does not say.
+- **macOS and the clipboard:** in which version the question to the user becomes the rule. Reports differ, and the documentation of Apple does not say. The application goes on while it is open, whichever that is.
 - **macOS and notifications:** that a program without a bundle crashes is from Apple's developer forum, not from the documentation.
 - **Web:** the largest height of an element is from measurements of others; the Table stays below half of the least one. WebKit was not tried with the Table, as it does not run on the machine of the checks. Which shortcuts a browser keeps for itself differs and was not looked up.
 - **Speed:** how long it takes to make the controls of a row. All numbers about it are for the slices to find.

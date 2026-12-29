@@ -6,11 +6,13 @@
 mod answers;
 mod checkbox;
 mod chosen;
+mod clipboard;
 mod closing;
 mod containers;
 mod dialogs;
 mod files;
 mod grid;
+mod image;
 mod items;
 mod list;
 mod menus;
@@ -64,6 +66,7 @@ pub static SCENARIOS: &[Scenario] = &[
     table::TABLE_LARGE,
     table::TABLE_FAILING,
     table::TABLE_REST,
+    image::IMAGE,
     progress_bar::PROGRESS_BAR,
     closing::CLOSING,
     dialogs::DIALOGS,
@@ -72,6 +75,7 @@ pub static SCENARIOS: &[Scenario] = &[
     messages::MESSAGES,
     files::FILES,
     files::FILES_OR_NOT,
+    clipboard::CLIPBOARD,
     quit::QUIT,
     resizing::RESIZING,
     containers::CONTAINERS,
@@ -93,6 +97,7 @@ pub static SCENARIOS: &[Scenario] = &[
     items::SEPARATOR,
     items::SLIDER,
     items::PROGRESS_BAR,
+    items::IMAGE,
     items::NATIVE_HOST,
     native_host::EMPTY_HOST,
     native_host::HOSTED_WIDGET,

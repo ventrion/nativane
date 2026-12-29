@@ -1,8 +1,8 @@
 //! Strings that come from the caller, and lists of them that go to it.
 
-use std::ffi::{CStr, c_char};
+use std::ffi::{CStr, c_char, c_void};
 
-use nativane_core::Strings;
+use nativane_core::{Bytes, Strings};
 
 use crate::error::{Failure, Outcome};
 use crate::generated::status;
@@ -83,6 +83,40 @@ impl Pointers {
             lengths: texts.iter().map(String::len).collect(),
             _bytes: bytes,
         }
+    }
+}
+
+/// Bytes as section 8 defines them, not looked at so far.
+#[derive(Clone, Copy)]
+pub(crate) struct Data {
+    data: *const c_void,
+    size: usize,
+}
+
+impl Data {
+    /// # Safety
+    ///
+    /// Until the exported function returns, `data` is NULL or points to `size` bytes.
+    pub unsafe fn new(data: *const c_void, size: usize) -> Data {
+        Data { data, size }
+    }
+
+    /// A copy of them.
+    pub fn read(&self) -> Outcome<Bytes> {
+        let refuse = |message: &str| Failure::new(status::VALUE, message);
+        if self.size == 0 {
+            return Ok(Bytes::default());
+        }
+        if self.data.is_null() {
+            return Err(refuse("the data is NULL, but its size is not 0"));
+        }
+        // No object is larger, so the caller has passed a wrong number.
+        if isize::try_from(self.size).is_err() {
+            return Err(refuse("the data is too long"));
+        }
+        // SAFETY: the caller of `new` has promised `size` bytes.
+        let bytes = unsafe { std::slice::from_raw_parts(self.data.cast::<u8>(), self.size) };
+        Ok(Bytes::from(bytes))
     }
 }
 

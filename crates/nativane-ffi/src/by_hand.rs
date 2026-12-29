@@ -8,7 +8,7 @@ use std::rc::Rc;
 use nativane_core::{Application, NodeId, UsageError, is_application_id};
 
 use crate::application::{self, App};
-use crate::callback::{self, Callback, ErrorFn, TaskFn};
+use crate::callback::{self, Callback, ErrorFn, TaskFn, TextFn};
 use crate::error::{self, Failure, Outcome};
 use crate::generated::{self, ABI_VERSION, status};
 use crate::handle;
@@ -22,8 +22,8 @@ pub(crate) use crate::signal::{
 };
 use crate::text::Text;
 pub(crate) use crate::value::{
-    value_set_bool, value_set_enum, value_set_f64, value_set_insets, value_set_length,
-    value_set_string, value_set_strings,
+    value_set_bool, value_set_bytes, value_set_enum, value_set_f64, value_set_insets,
+    value_set_length, value_set_string, value_set_strings,
 };
 
 pub(crate) fn last_error() -> i32 {
@@ -124,6 +124,24 @@ pub(crate) fn app_post(app: u64, task: Callback<TaskFn>) -> Outcome<()> {
 pub(crate) fn app_quit(app: u64) -> Outcome<()> {
     let asked = application::poster(app)?.quit();
     asked.map_err(|_| application::ended())
+}
+
+pub(crate) fn app_copy_text(app: u64, text: Text) -> Outcome<()> {
+    let app = application::of_handle(app)?;
+    Ok(app.core.copy_text(text.read()?)?)
+}
+
+pub(crate) fn app_paste_text(app: u64, handler: Callback<TextFn>) -> Outcome<()> {
+    let app = application::of_handle(app)?;
+    handler.check("handler")?;
+    let paste = move |mut text: String| {
+        let length = text.len();
+        text.push('\0');
+        // SAFETY: a function for a text takes these arguments, and the text lives until it
+        // has returned.
+        handler.call(|run, data| unsafe { run(data, text.as_ptr().cast(), length) });
+    };
+    Ok(app.core.paste_text(paste)?)
 }
 
 pub(crate) fn app_on_error(app: u64, handler: Callback<ErrorFn>) -> Outcome<()> {

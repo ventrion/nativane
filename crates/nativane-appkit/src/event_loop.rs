@@ -64,6 +64,7 @@ impl Shared {
         autoreleasepool(|_| {
             self.release_the_dead();
             self.look_at_contents();
+            self.take_pictures();
             self.flush();
             if self.requests.take() {
                 let result = self.sink.run_turn();

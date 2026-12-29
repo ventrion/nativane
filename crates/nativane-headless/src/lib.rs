@@ -34,6 +34,7 @@
 //! | Toggle | a 32 x 16 switch; with a text, the text on one line and 8 of space before it: width + 40, height 16 |
 //! | Slider | 160 x 16, whatever its numbers |
 //! | ProgressBar | 160 x 8, whatever its numbers |
+//! | Image | what the header of its file says; nothing is decoded |
 //! | Table | a header 24 high and rows of 20 each. Ten of them and the header are its natural height, its visible columns its natural width, 120 for one without a `width`; it can be made as narrow as one likes |
 //! | Separator | 1 x 1, the thickness of its line |
 //! | Tabs | a row of tabs 30 high above the pages, and 2 around them at the other sides |
@@ -88,10 +89,10 @@ use std::thread::{self, Thread};
 
 use nativane_core::{
     Action, ActionError, Application, Around, Backend, BackendError, BackendInfo, Capability,
-    CaptureError, Children, EnumValue, Image, InputEvent, InputSink, Insets, Key, LayoutMode,
-    ListRows, MAX_LENGTH, MeasureRequest, MenuRole, NodeId, Observed, Op, PropertyId, Rect, Scale,
-    ScrollAxis, Shortcut, Size, TableRows, TurnError, UsageError, Value, View, WidgetKind,
-    column_widths, positions_to_show,
+    CaptureError, Children, CopyRequest, EnumValue, Image, ImageFileError, InputEvent, InputSink,
+    Insets, Key, LayoutMode, ListRows, MAX_LENGTH, MeasureRequest, MenuRole, NodeId, Observed, Op,
+    PasteRequest, PropertyId, Rect, Scale, ScrollAxis, Shortcut, Size, TableRows, TurnError,
+    UsageError, Value, View, WidgetKind, column_widths, positions_to_show,
 };
 
 use drawing::Drawing;
@@ -140,6 +141,11 @@ struct Platform {
     /// The TextInput or TextArea whose text is selected.
     selected: Cell<Option<NodeId>>,
     clipboard: RefCell<String>,
+    /// Why the clipboard is refused, from [`Headless::refuse_clipboard`].
+    clipboard_refused: RefCell<Option<String>>,
+    /// From [`Headless::delay_clipboard`], with the questions that wait.
+    is_clipboard_late: Cell<bool>,
+    clipboard_asked: RefCell<Vec<PasteRequest>>,
     /// The Dialogs in the order in which they were opened.
     opened: RefCell<Vec<Opened>>,
     /// Set while `apply` changes controls, to tell its signals from the
@@ -263,6 +269,9 @@ impl HeadlessBackend {
             focus: Cell::new(None),
             selected: Cell::new(None),
             clipboard: RefCell::default(),
+            clipboard_refused: RefCell::default(),
+            is_clipboard_late: Cell::new(false),
+            clipboard_asked: RefCell::default(),
             opened: RefCell::default(),
             applying: Cell::new(false),
             sends_echoes: Cell::new(false),
@@ -323,6 +332,43 @@ impl Headless {
     fn ask_for_minimum_sizes(&self) -> Result<(), TurnError> {
         // Fails only if the core cannot take the size, which `resize` reports.
         self.keep_minimum_sizes().map_err(TurnError::Apply)
+    }
+
+    /// The text on the clipboard, which belongs to this platform alone. Empty if there is
+    /// none.
+    pub fn clipboard(&self) -> String {
+        self.0.clipboard.borrow().clone()
+    }
+
+    /// Another program puts a text on the clipboard; an empty one stands for something
+    /// that is no text.
+    pub fn set_clipboard(&self, text: impl Into<String>) {
+        *self.0.clipboard.borrow_mut() = text.into();
+    }
+
+    /// From now on the platform refuses the clipboard to the application, for this reason,
+    /// or with `None` does not any more.
+    pub fn refuse_clipboard(&self, reason: Option<&str>) {
+        *self.0.clipboard_refused.borrow_mut() = reason.map(str::to_owned);
+    }
+
+    /// Whether what the application asks the clipboard for has to wait, for the user for
+    /// example. With `false`, what waits gets its answer.
+    pub fn delay_clipboard(&self, delay: bool) {
+        self.0.is_clipboard_late.set(delay);
+        if !delay {
+            let waiting = self.0.clipboard_asked.take();
+            waiting
+                .into_iter()
+                .for_each(|request| self.answer_paste(request));
+        }
+    }
+
+    fn answer_paste(&self, request: PasteRequest) {
+        match self.0.clipboard_refused.borrow().as_ref() {
+            Some(reason) => request.fail(reason),
+            None => request.answer(self.clipboard()),
+        }
     }
 
     /// The user resizes a window, or a foreign application resizes a root it
@@ -1509,6 +1555,7 @@ fn content_size(controls: &HashMap<NodeId, Control>, control: &Control) -> Size 
         | WidgetKind::Toggle
         | WidgetKind::Slider
         | WidgetKind::ProgressBar
+        | WidgetKind::Image
         | WidgetKind::Select
         | WidgetKind::RadioGroup
         | WidgetKind::TableColumn
@@ -1602,6 +1649,10 @@ impl Backend for HeadlessBackend {
 
     fn observe(&self, node: NodeId) -> Option<Observed> {
         self.0.observe(node)
+    }
+
+    fn decode_error(&self, _: NodeId) -> Option<ImageFileError> {
+        None
     }
 
     fn is_current(&self, root: NodeId) -> bool {
@@ -1739,6 +1790,21 @@ impl Backend for HeadlessBackend {
             _ => return Err(ActionError::Unsupported),
         }
         Ok(())
+    }
+
+    fn copy_text(&mut self, request: CopyRequest) {
+        let reason = self.0.0.clipboard_refused.borrow().clone();
+        match reason {
+            Some(reason) => request.fail(reason),
+            None => self.0.set_clipboard(request.text()),
+        }
+    }
+
+    fn paste_text(&mut self, request: PasteRequest) {
+        match self.0.0.is_clipboard_late.get() {
+            true => self.0.0.clipboard_asked.borrow_mut().push(request),
+            false => self.0.answer_paste(request),
+        }
     }
 
     fn capture(&mut self, _: NodeId) -> Result<Image, CaptureError> {

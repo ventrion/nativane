@@ -102,6 +102,10 @@ _Avoid_: Textarea, TextView, Editor, MultilineInput
 The widget kind of a handle on a line that the user moves to choose a number.
 _Avoid_: Scale, range, trackbar (the names of single platforms)
 
+**Image**:
+A control that shows the picture in a file, PNG or JPEG, which the application gives as bytes.
+_Avoid_: Picture alone for the control, icon
+
 **ProgressBar**:
 The widget kind of a bar that shows how far something is, or that something goes on.
 _Avoid_: Progress indicator, gauge
@@ -221,6 +225,10 @@ _Avoid_: Builder, widget object
 **Native host**:
 A node whose content is a platform widget supplied by the application.
 _Avoid_: Embed, foreign view
+
+**Clipboard**:
+Where the platform keeps what was copied, for all programs. On macOS it is called the pasteboard.
+_Avoid_: Pasteboard, selection
 
 **Capability**:
 A named feature a backend may or may not have, queried at run time.

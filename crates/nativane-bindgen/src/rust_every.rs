@@ -101,6 +101,7 @@ fn literal(value: &Sample) -> String {
         Sample::Number(value) | Sample::Uniform(value) => value.to_string(),
         Sample::Text(value) => format!("{value:?}"),
         Sample::Texts(texts) => format!("{texts:?}"),
+        Sample::Bytes(bytes) => format!("{bytes:?}"),
         Sample::Auto => "Length::AUTO".into(),
         Sample::Insets([t, r, b, l]) => format!("Insets::new({t:?}, {r:?}, {b:?}, {l:?})"),
         Sample::Enum(name, value) => format!("{name}::{}", pascal(value)),

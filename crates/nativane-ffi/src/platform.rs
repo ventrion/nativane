@@ -187,6 +187,12 @@ mod headless {
             Ok((app, Platform { headless, on_error }))
         }
 
+        /// For tests: it has a clipboard of its own.
+        #[cfg(feature = "test-support")]
+        pub fn headless(&self) -> &Headless {
+            &self.headless
+        }
+
         /// Calls `handler` for every turn that fails.
         pub fn on_error(&self, handler: impl Fn(&TurnError) + 'static) {
             *self.on_error.borrow_mut() = Box::new(handler);

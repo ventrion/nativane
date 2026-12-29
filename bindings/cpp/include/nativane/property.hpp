@@ -241,6 +241,36 @@ struct transfer<std::vector<std::string>> {
     }
 };
 
+/// What holds bytes one after the other: a `std::vector` or an array of `std::byte`
+/// or `unsigned char`. Not `char`, or the name of a file would be taken for one.
+template <class V>
+concept byte_range = std::ranges::contiguous_range<const V&> && std::ranges::sized_range<const V&>
+    && (std::is_same_v<std::ranges::range_value_t<const V&>, std::byte>
+        || std::is_same_v<std::ranges::range_value_t<const V&>, unsigned char>);
+
+template <>
+struct transfer<std::span<const std::byte>> {
+    template <class V>
+    static constexpr bool accepts = byte_range<V>;
+    /// The library copies the bytes, so they are only looked at.
+    using raw = std::span<const std::byte>;
+    using set_fn = nva_status (*)(nva_node, const void*, std::size_t);
+
+    template <byte_range V>
+    static raw from(const V& value)
+    {
+        return std::as_bytes(std::span(std::ranges::data(value), std::ranges::size(value)));
+    }
+    static nva_status set(set_fn to, nva_node node, raw value)
+    {
+        return to(node, value.data(), value.size());
+    }
+    static nva_status pass(nva_value out, raw value)
+    {
+        return nva_value_set_bytes(out, value.data(), value.size());
+    }
+};
+
 /// The enums have the numbers of the library.
 template <class T>
     requires std::is_enum_v<T>
@@ -301,6 +331,8 @@ inline void bound_value(void* user_data, nva_value out) noexcept
 /// | `std::vector<std::string>` | a list such as {"A4", "Letter"}, or a range of  |
 /// |               | texts that are there already, as in a `std::vector`, and    |
 /// |               | that can be read while it is `const`, unlike a `filter`     |
+/// | `std::span<const std::byte>` | what holds `std::byte` or `unsigned char` one |
+/// |               | after the other, as a `std::vector` or an array; copied     |
 /// | an enum       | its values                                                  |
 ///
 /// It is made where a method is called, and is not to be kept.

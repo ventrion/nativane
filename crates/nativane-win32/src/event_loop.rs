@@ -33,6 +33,9 @@ pub(crate) const LOOK: u32 = 2;
 /// A window has got the keyboard, and may be behind a Dialog.
 pub(crate) const COVER: u32 = 3;
 
+/// Another thread has decoded a picture.
+pub(crate) const PICTURE: u32 = 4;
+
 /// How long messages may hold up a turn, if there is no end of them: a control
 /// that draws itself whenever it has done so, for example. Input alone comes no
 /// faster than a user makes it.
@@ -61,6 +64,18 @@ impl Requests {
             // It fails if the queue is full, 10,000 messages by default. Then the
             // loop is not asleep, and looks at the variable before it is.
             sys::post(HWND(hub as *mut _), TURN);
+        }
+    }
+
+    /// Has the hub told something by another thread, unless the backend is gone.
+    pub fn tell(&self, message: u32) {
+        let is_told = || {
+            let hub = self.hub.lock().unwrap_or_else(PoisonError::into_inner);
+            hub.is_none_or(|hub| sys::post(HWND(hub as *mut _), message))
+        };
+        // While the queue is full, the thread of the backend is busy with it.
+        while !is_told() {
+            std::thread::sleep(PATIENCE);
         }
     }
 

@@ -299,6 +299,40 @@ void context_menu(nativane::ui ui)
 
 /// Ends the application from inside, with a window whose handler would keep it. What
 /// is posted before that must not run.
+void clipboard(nativane::ui ui)
+{
+    event_log log(ui);
+    auto text = ui.state("");
+    auto is_both = ui.state(false);
+    auto found = ui.state("");
+    const auto paste = [=] {
+        ui.paste_text([=](const std::string& pasted) { found.set(found.get() + "[" + pasted + "]"); });
+    };
+    ui.window().id("main").title("Main").child(
+        ui.column()
+            .child(ui.text_area().id("text").accessible_label("Text").value(text).on_change(
+                [=](const std::string& value) {
+                    text.set(value);
+                    log.event("text", "change");
+                }))
+            .child(ui.checkbox().id("both").text("Both").checked(is_both).on_change(
+                [=](bool checked) {
+                    is_both.set(checked);
+                    log.event("both", "change");
+                }))
+            .children({
+                button(ui, log, "copy",
+                    [=] {
+                        ui.copy_text(text.get());
+                        if (is_both.get())
+                            paste();
+                    }),
+                button(ui, log, "paste", paste),
+            })
+            .child(ui.label().id("found").text(found))
+            .child(log.label()));
+}
+
 void quit(nativane::ui ui)
 {
     event_log log(ui);
@@ -586,6 +620,8 @@ int main(int count, char** arguments)
         return app.run(scrolling);
     if (scenario == "context_menu")
         return app.run(context_menu);
+    if (scenario == "clipboard")
+        return app.run(clipboard);
     if (scenario == "quit")
         return app.run(quit);
     if (scenario == "errors")

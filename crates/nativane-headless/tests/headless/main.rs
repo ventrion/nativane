@@ -2,6 +2,7 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod clipboard;
 mod context_menus;
 mod dialogs;
 mod file_dialogs;

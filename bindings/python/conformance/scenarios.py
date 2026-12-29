@@ -279,6 +279,40 @@ def context_menu(ui: Ui) -> None:
     )
 
 
+def clipboard(ui: Ui) -> None:
+    log = Log(ui)
+    text = ui.state("")
+    is_both = ui.state(False)
+    found = ui.state("")
+
+    def change(value: str) -> None:
+        text.set(value)
+        log.event("text", "change")
+
+    def change_both(checked: bool) -> None:
+        is_both.set(checked)
+        log.event("both", "change")
+
+    def paste() -> None:
+        ui.paste_text(lambda text: found.update(lambda all: f"{all}[{text}]"))
+
+    def copy() -> None:
+        ui.copy_text(text.get())
+        if is_both.get():
+            paste()
+
+    field = ui.text_area().id("text").accessible_label("Text")
+    both = ui.checkbox().id("both").text("Both")
+    ui.window().id("main").title("Main").child(
+        ui.column()
+        .child(field.value(text).on_change(change))
+        .child(both.checked(is_both).on_change(change_both))
+        .children([button(ui, log, "copy", copy), button(ui, log, "paste", paste)])
+        .child(ui.label().id("found").text(found))
+        .child(log.label())
+    )
+
+
 def quit(ui: Ui) -> None:
     log = Log(ui)
 

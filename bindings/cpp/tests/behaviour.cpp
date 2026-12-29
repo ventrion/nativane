@@ -237,6 +237,62 @@ void run_tells_of_all_errors()
     CHECK(error.why() == nativane::run_error::reason::start);
 }
 
+void a_text_goes_over_the_clipboard()
+{
+    std::vector<std::string> found;
+    auto live = std::make_shared<int>(0);
+    auto told = run([&, live](nativane::ui ui) {
+        const std::string text = "a\r\nb\xc3\xbc";
+        ui.copy_text(text);
+        ui.paste_text([&, held = token(live)](std::string pasted) {
+            held.use();
+            found.push_back(std::move(pasted));
+        });
+        CHECK(found.empty() && *live == 1);
+        auto label = ui.label();
+        ui.window().child(label);
+        const char* const nothing = nullptr;
+        run_steps(ui,
+            {
+                [&] {
+                    if (!shown_by_now(!found.empty()))
+                        return;
+                    CHECK(found.size() == 1 && *live == 0);
+                    CHECK_EQUAL(found[0], "a\nb\xc3\xbc");
+                },
+                [=] { ui.copy_text(nothing); },
+                [=] { ui.paste_text([=](auto) { label.text("pasted"); }); },
+                [=] { CHECK_SHOWN(nva_test_property(label.handle(), "text"), "String(\"pasted\")"); },
+                [=] {
+                    // Nothing that computes may use it, whether the library knows or not.
+                    auto one = ui.state(1).map([=](int n) {
+                        ui.copy_text("computed");
+                        return n;
+                    });
+                    auto all = ui.records<int>({1}, [=](int n) {
+                        ui.paste_text([held = token(live)](auto) { CHECK(false); });
+                        return std::to_string(n);
+                    });
+                    CHECK(*live == 0);
+                },
+                // Comes too late.
+                [=] {
+                    ui.quit();
+                    ui.paste_text([held = token(live)](auto) { CHECK(false); });
+                },
+            });
+    });
+    CHECK(*live == 0);
+    const std::string refused
+        = "nothing can be changed while a signal, a text of a row or an order is computed";
+    const std::vector<std::string> expected{
+        "ui.copy_text: the string is NULL",
+        "ui.copy_text: " + refused,
+        "ui.paste_text: " + refused,
+    };
+    CHECK(*told == expected);
+}
+
 void after_the_end_nothing_works_and_nothing_breaks()
 {
     std::optional<nativane::ui> late;
@@ -680,6 +736,7 @@ void exceptions_reach_the_error_handler()
 {
     auto live = std::make_shared<int>(0);
     auto told = run([=](nativane::ui ui) {
+        auto is_pasted = std::make_shared<bool>(false);
         auto label = ui.label().text("before");
         auto throws = ui.button().on_click([=, held = token(live)] {
             label.text("changed");
@@ -721,6 +778,13 @@ void exceptions_reach_the_error_handler()
                               ui.post([] { throw std::runtime_error("from post"); });
                           },
                           [=] {
+                              ui.paste_text([=](const std::string&) {
+                                  *is_pasted = true;
+                                  throw std::runtime_error("from paste_text");
+                              });
+                          },
+                          [=] { (void)shown_by_now(*is_pasted); },
+                          [=] {
                               auto breaks = value.get().breaks;
                               *breaks = true;
                               // Out of `update`, and so out of the function around.
@@ -744,6 +808,7 @@ void exceptions_reach_the_error_handler()
         "signal.map: from map",
         "label.text: no text",
         "ui.post: from post",
+        "ui.paste_text: from paste_text",
         "ui.post: no copy",
         "signal.map: first",
     };
@@ -835,6 +900,7 @@ int main(int count, char** arguments)
     RUN(values_arrive_as_they_are);
     RUN(run_tells_of_all_errors);
     RUN(after_the_end_nothing_works_and_nothing_breaks);
+    RUN(a_text_goes_over_the_clipboard);
     RUN(other_threads_post);
     RUN(signals_of_another_thread_are_not_read);
     RUN(run_is_refused_in_a_callback);

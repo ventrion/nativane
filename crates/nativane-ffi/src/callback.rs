@@ -14,6 +14,7 @@ pub(crate) type TaskFn = unsafe extern "C-unwind" fn(*mut c_void);
 pub(crate) type ErrorFn = unsafe extern "C-unwind" fn(*mut c_void, i32, i32);
 pub(crate) type RecomputeFn = unsafe extern "C-unwind" fn(*mut c_void) -> i32;
 pub(crate) type ValueFn = unsafe extern "C-unwind" fn(*mut c_void, u64);
+pub(crate) type TextFn = unsafe extern "C-unwind" fn(*mut c_void, *const c_char, usize);
 pub(crate) type EventFn = unsafe extern "C-unwind" fn(*mut c_void, u64);
 pub(crate) type StringEventFn = unsafe extern "C-unwind" fn(*mut c_void, u64, *const c_char, usize);
 pub(crate) type BoolEventFn = unsafe extern "C-unwind" fn(*mut c_void, u64, i32);

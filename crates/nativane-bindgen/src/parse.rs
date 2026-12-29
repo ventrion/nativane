@@ -28,6 +28,7 @@ const RESERVED: &[&str] = &[
     "Capability",
     "CaptureError",
     "Children",
+    "CopyRequest",
     "EffectId",
     "EnumId",
     "EnumValue",
@@ -42,6 +43,14 @@ const RESERVED: &[&str] = &[
     "InputSink",
     "Insets",
     "Strings",
+    "Bytes",
+    "ImageFile",
+    "ImageFileError",
+    "DecodedFile",
+    "FileShown",
+    "FilesShown",
+    "Pictures",
+    "ShownFile",
     "Shortcut",
     "InvalidShortcut",
     "Key",
@@ -56,6 +65,7 @@ const RESERVED: &[&str] = &[
     "Op",
     "Option",
     "OutsideLimits",
+    "PasteRequest",
     "Poster",
     "ListRows",
     "RecordSource",
@@ -539,6 +549,7 @@ fn value_type(entry: &str, name: &str, enums: &[Enum]) -> Result<Type, SpecError
         "length" => Type::Length,
         "insets" => Type::Insets,
         "strings" => Type::Strings,
+        "bytes" => Type::Bytes,
         _ if enums.iter().any(|e| e.name == name) => Type::Enum(name.to_owned()),
         _ => {
             return Err(SpecError::UnknownType {
@@ -589,6 +600,12 @@ fn default(entry: &str, ty: &Type, value: &Value, enums: &[Enum]) -> Result<Defa
                 texts.collect::<Option<Vec<_>>>()
             });
             Default::Strings(texts.ok_or_else(|| mismatch("a list of strings"))?)
+        }
+        Type::Bytes => {
+            let is_none = value.as_array().is_some_and(Vec::is_empty);
+            is_none
+                .then_some(Default::Bytes)
+                .ok_or_else(|| mismatch("[], as only none can be the default"))?
         }
         Type::Enum(name) => {
             let value = value

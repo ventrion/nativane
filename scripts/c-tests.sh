@@ -26,6 +26,8 @@ if [[ $(uname) == Darwin ]]; then
     is_macos=yes
     # shellcheck source=scripts/macos/commands.sh
     source scripts/macos/commands.sh
+    # The windows stay behind those of others, and the clipboard is one of the program.
+    export NATIVANE_BACKGROUND=1
 fi
 
 case $backend in

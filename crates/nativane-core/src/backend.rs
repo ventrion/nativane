@@ -4,8 +4,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::{
-    Capability, EventKind, Insets, ListRows, NodeId, PropertyId, Rect, Size, TableRows, Value,
-    WidgetKind,
+    Capability, CopyRequest, EventKind, ImageFileError, Insets, ListRows, NodeId, PasteRequest,
+    PropertyId, Rect, Size, TableRows, Value, WidgetKind,
 };
 
 /// Mirrors the core's tree onto one platform's controls.
@@ -182,7 +182,19 @@ pub trait Backend {
     /// drawing and draws for [`capture`](Self::capture), as Win32 does with a
     /// minimized window. A widget of the application that is still on its way into a
     /// NativeHost makes its root `false` as well.
+    ///
+    /// Also `false` while a picture of an Image that is shown is being decoded.
     fn is_current(&self, root: NodeId) -> bool;
+
+    /// Why the platform has no picture of the file of an Image whose header is fine
+    /// ([`ImageFile::read`](crate::ImageFile::read)): it cannot decode what follows
+    /// ([`ImageFileError::Content`](crate::ImageFileError::Content)), or, where it
+    /// tells that apart, there was no memory for the picture
+    /// ([`ImageFileError::Memory`](crate::ImageFileError::Memory)). Such an Image
+    /// shows nothing and is nothing by nature. `None` for one that shows its
+    /// picture or waits for it. Files with another header need no answer, as the
+    /// backend shows none of them.
+    fn decode_error(&self, node: NodeId) -> Option<ImageFileError>;
 
     /// Somebody waits for a root to be [current](Self::is_current). If it is
     /// not, the backend has the platform draw it, also if nothing else would
@@ -218,6 +230,22 @@ pub trait Backend {
     /// for that, and with [`Action::ScrollTo`] before another action, so that the
     /// user could reach the node.
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError>;
+
+    /// Puts a text on the clipboard of the platform, in place of what is there, also if it
+    /// is empty. Line breaks are written as the platform has them.
+    ///
+    /// It must not wait, for another program that uses the clipboard at this moment for
+    /// example: then the request is kept, and carried out later or
+    /// [refused](CopyRequest::fail). A [`paste_text`](Self::paste_text) that is called
+    /// after this gets the text. If the application ends with the next turn, the text is
+    /// copied all the same.
+    fn copy_text(&mut self, request: CopyRequest);
+
+    /// Reads the text on the clipboard of the platform and
+    /// [answers](PasteRequest::answer) with it, at once or later. It must not wait, for the
+    /// user or another program, nor run the platform's loop. A clipboard that holds
+    /// something else has no text, and that is no [failure](PasteRequest::fail).
+    fn paste_text(&mut self, request: PasteRequest);
 
     /// A picture of a node with its subtree, as the platform has drawn it last;
     /// see [`is_current`](Self::is_current). It does not wait for the next one:

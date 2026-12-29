@@ -6,6 +6,7 @@ package nativane_test
 
 import (
 	"cmp"
+	_ "embed"
 	"errors"
 	"fmt"
 	"log"
@@ -215,6 +216,20 @@ func exampleProgressBar(ui nativane.UI) nativane.Child {
 		BindValue(done)
 	// end: ProgressBar
 	return progress
+}
+
+//go:embed testdata/logo.png
+var logoFile []byte
+
+func exampleImage(ui nativane.UI) nativane.Child {
+	// snippet: Image
+	logo := ui.Image().
+		ID("logo").
+		AccessibleLabel("Logo of Example").
+		Data(logoFile).
+		Width(120)
+	// end: Image
+	return logo
 }
 
 func exampleToggle(ui nativane.UI) nativane.Child {
@@ -556,7 +571,7 @@ func TestReferenceKinds(t *testing.T) {
 			exampleColumn(ui), exampleRow(ui), exampleGrid(ui), exampleScrollView(ui), exampleTabs(ui),
 			exampleTab(ui), exampleLabel(ui),
 			exampleButton(ui), exampleTextInput(ui), exampleTextArea(ui), exampleCheckbox(ui), exampleToggle(ui),
-			exampleSlider(ui), exampleProgressBar(ui), exampleSelect(ui), exampleRadioGroup(ui), exampleTable(ui), exampleSortedTable(ui),
+			exampleSlider(ui), exampleProgressBar(ui), exampleImage(ui), exampleSelect(ui), exampleRadioGroup(ui), exampleTable(ui), exampleSortedTable(ui),
 			exampleList(ui),
 			exampleSeparator(ui),
 			exampleStates(ui), exampleChildren(ui),
@@ -744,6 +759,50 @@ func TestReferenceErrors(t *testing.T) {
 	var wrong *nativane.BuildError
 	if !errors.As(result, &wrong) || len(wrong.Errors) != 2 {
 		t.Error(result)
+	}
+}
+
+func TestReferenceClipboard(t *testing.T) {
+	found := ""
+	onMain(func() {
+		err := nativane.NewApp("dev.nativane.Reference").Run(func(ui nativane.UI) error {
+			// snippet: clipboard
+			copyLink := ui.Button().Text("Copy link").
+				OnClick(func() { ui.CopyText("https://nativane.dev") })
+			address := nativane.NewState(ui, "")
+			paste := ui.Button().Text("Paste address").OnClick(func() {
+				// Runs later, once. Without a text, or if the user refuses, it is empty.
+				ui.PasteText(func(text string) {
+					if text != "" {
+						address.Set(text)
+					}
+				})
+			})
+			// end: clipboard
+			ui.Window().Child(ui.Row().Children(copyLink, paste))
+			buttons := []nativane.Button{copyLink, paste}
+			var next func()
+			next = func() {
+				if len(buttons) > 0 {
+					// Refused until the button is shown.
+					if testsupport.Perform(buttons[0].Handle(), "click") == nil {
+						buttons = buttons[1:]
+					}
+				} else if found = address.Get(); found != "" {
+					ui.Quit()
+					return
+				}
+				ui.Post(next)
+			}
+			ui.Post(next)
+			return nil
+		})
+		if err != nil {
+			t.Error(err)
+		}
+	})
+	if found != "https://nativane.dev" {
+		t.Error(found)
 	}
 }
 
