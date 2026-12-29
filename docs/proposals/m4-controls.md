@@ -140,6 +140,18 @@ All have the groups `common`, `control` and `item`, and no children.
 - **Tab leaves the field.** `GtkTextView` would [insert a tab](https://docs.gtk.org/gtk4/property.TextView.accepts-tab.html), and so would `NSTextView`. A form must be usable with the keyboard, and all platforms should do the same.
 - **No `placeholder`:** GTK and AppKit offer none for this control, and Windows [says no](https://learn.microsoft.com/en-us/windows/win32/controls/em-setcuebanner). The kind does not have the property, instead of ignoring it.
 - **Every edit sends the whole text.** That is right for notes and too slow for a file of many megabytes. A code editor goes into a NativeHost.
+- **Each key costs the whole text once more,** as measured with [scripts/measure/text.rs](../../scripts/measure/text.rs) (`scripts/measure/run.sh text` and `text-web`) on an Ampere Neoverse-N1, in Rust, with a state that takes over each `change` and a Label that follows it. The median of 15 keys in the middle of the text, with GTK4 the work of the processor until nothing is left to do, in headless Chromium the time until the page is laid out again:
+
+  | In the text | GTK4 | a plain `GtkTextView` | Chromium | a plain `<textarea>` |
+  |---|---|---|---|---|
+  | 1,000 lines, 60 KB | 8 ms | 1 ms | 2 ms | 1 ms |
+  | 100 KB | 3 ms | 1 ms | 3 ms | 1 ms |
+  | 1 MB | 5 ms | 1 ms | 34 ms | 25 ms |
+  | 5 MB | 17 ms | 1 ms | 173 ms | 137 ms |
+
+  The 1,000 lines were the first to be measured, right after the start. So a key is felt from about 1 MB on in a browser, most of which is the browser's own, and from about 5 MB with GTK4. The other languages copy the text once more.
+- **Undo ends at a value of the application,** as in every text field of a browser. The `GtkEntry` of a TextInput does otherwise: an undo after it leaves an empty text.
+- **Disabled,** a browser still lets the wheel scroll it, GTK4 does not.
 - **Rule 5 holds** for caret and input methods, and the scroll position stays too. This is most of the work: for the TextInput and the Checkbox of Windows together, it took about 2,500 lines with tests.
 
 **Image**
