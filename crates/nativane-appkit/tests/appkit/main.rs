@@ -94,6 +94,7 @@ fn main() -> std::process::ExitCode {
     // SAFETY: there is no other thread yet.
     unsafe { std::env::set_var("NATIVANE_BACKGROUND", "1") };
     support::use_bars_that_take_no_room();
+    support::use_the_button_of_the_tests();
     let mut arguments = Arguments::from_args();
     // Then they run on this thread, which is the main one.
     arguments.test_threads = Some(1);

@@ -83,6 +83,26 @@ pub fn use_bars_that_take_no_room() {
     }
 }
 
+/// Whether a test holds the button of the mouse.
+static IS_HELD: AtomicBool = AtomicBool::new(false);
+
+/// Has this process alone find the button of the mouse down while a test holds it. Up to
+/// macOS 26 a slider asks for that, and ends a drag that nobody makes with a real mouse.
+pub fn use_the_button_of_the_tests() {
+    extern "C-unwind" fn pressed(_: *const AnyClass, _: Sel) -> usize {
+        usize::from(IS_HELD.load(Ordering::Relaxed))
+    }
+    let class = NSEvent::class().metaclass();
+    // SAFETY: the method has this signature, and this is for the process alone.
+    unsafe {
+        let new = pressed as extern "C-unwind" fn(*const AnyClass, Sel) -> usize;
+        let new =
+            std::mem::transmute::<extern "C-unwind" fn(*const AnyClass, Sel) -> usize, Imp>(new);
+        let class = std::ptr::from_ref(class).cast_mut();
+        objc2::ffi::class_replaceMethod(class, sel!(pressedMouseButtons), new, c"Q@:".as_ptr());
+    }
+}
+
 static QUESTIONS: AtomicUsize = AtomicUsize::new(0);
 
 /// The name of that, as each thread has to find the same. `None` where macOS has no
@@ -521,6 +541,11 @@ fn post_click(
     held: NSEventModifierFlags,
     count: isize,
 ) {
+    match kind {
+        NSEventType::LeftMouseDown => IS_HELD.store(true, Ordering::Relaxed),
+        NSEventType::LeftMouseUp => IS_HELD.store(false, Ordering::Relaxed),
+        _ => {}
+    }
     let event = click_event(window, kind, place, held, count);
     platform().postEvent_atStart(&event, false);
 }
