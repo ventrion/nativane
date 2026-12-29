@@ -846,18 +846,18 @@ impl Tree {
         Ok(!mem::replace(&mut node.closing, true))
     }
 
-    /// A Message was answered, or what it is over is closing: whatever the user does to
-    /// it from now on comes too late.
-    pub fn end_message(&mut self, id: NodeId) {
+    /// What ends with its answer was answered, or what it is over is closing: whatever the
+    /// user does to it from now on comes too late.
+    pub fn end_question(&mut self, id: NodeId) {
         if let Some(node) = self.nodes.get_mut(id) {
-            node.closing |= node.kind == WidgetKind::Message;
+            node.closing |= node.kind.is_answered();
         }
     }
 
     /// Whether the layout of the core gives a node its frame.
     pub fn is_laid_out(&self, id: NodeId) -> bool {
         let node = self.nodes.get(id);
-        node.is_some_and(|node| node.kind != WidgetKind::Message)
+        node.is_some_and(|node| !node.kind.is_answered())
     }
 
     /// The buttons of a Message, none for any other kind.
@@ -988,6 +988,16 @@ impl Tree {
 }
 
 impl WidgetKind {
+    /// The name with its article, for a message: "a Window", "an OpenDialog".
+    pub fn with_article(self) -> String {
+        let name = self.name();
+        let article = match name.starts_with(['A', 'E', 'I', 'O', 'U']) {
+            true => "an",
+            false => "a",
+        };
+        format!("{article} {name}")
+    }
+
     /// Whether it is a window with content of the application: a Window or a Dialog.
     /// It has a title, a size that the application asks for, and closes, and others are
     /// opened over it.
@@ -995,8 +1005,21 @@ impl WidgetKind {
         matches!(self, WidgetKind::Window | WidgetKind::Dialog)
     }
 
-    /// Whether it is shown in a window of its own, and so never is a child: also a
-    /// Message, whose content is the platform's.
+    /// Whether it ends with the first answer of the user, without `close` and `closed`, and
+    /// has its content and its size from the platform: a Message, an OpenDialog or a
+    /// SaveDialog.
+    pub const fn is_answered(self) -> bool {
+        matches!(self, WidgetKind::Message) || self.is_file_dialog()
+    }
+
+    /// Whether it is a dialog of the platform in which the user chooses files: an OpenDialog
+    /// or a SaveDialog.
+    pub const fn is_file_dialog(self) -> bool {
+        matches!(self, WidgetKind::OpenDialog | WidgetKind::SaveDialog)
+    }
+
+    /// Whether it is shown in a window of its own, and so never is a child: also those
+    /// whose content is the platform's.
     pub const fn has_own_window(self) -> bool {
         self.is_window() || self.is_owned()
     }

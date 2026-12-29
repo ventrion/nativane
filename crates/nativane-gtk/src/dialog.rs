@@ -5,6 +5,11 @@
 //! gets the input of its window group. So each Window has a group with its
 //! Dialogs, which leaves other Windows alone, and a Dialog that is shown again
 //! behind later ones has these raised after it.
+//!
+//! A dialog for files that a portal shows is no window of GTK, and what GTK does
+//! instead reaches only the windows without a group, which are none of ours. So
+//! the backend itself keeps the pointer and the keys from what is covered,
+//! whatever is in front of it.
 
 use gtk4::prelude::*;
 use gtk4::{gdk, glib};
@@ -87,16 +92,15 @@ impl Shared {
     /// Makes the window of a node modal over that of `owner`. It is shown by
     /// [`follow_dialogs`](Self::follow_dialogs).
     pub fn open(&self, node: NodeId, owner: NodeId) {
-        let (Some(dialog), Some(below)) = (self.gtk_window(node), self.gtk_window(owner)) else {
+        let Some(below) = self.gtk_window(owner) else {
             return;
         };
-        // Of a Window and its Dialogs alone, so that other Windows go on.
-        if !below.has_group() {
-            gtk4::WindowGroup::new().add_window(&below);
+        // GTK makes that of an OpenDialog or a SaveDialog when it is shown.
+        if let Some(dialog) = self.gtk_window(node) {
+            below.group().add_window(&dialog);
+            dialog.set_transient_for(Some(&below));
+            dialog.set_modal(true);
         }
-        below.group().add_window(&dialog);
-        dialog.set_transient_for(Some(&below));
-        dialog.set_modal(true);
         self.opened.borrow_mut().push(Opened {
             node,
             owner,
@@ -106,6 +110,7 @@ impl Shared {
 
     /// A Dialog is about to be destroyed.
     pub fn forget_dialog(&self, node: NodeId) {
+        self.hide_files(node);
         let gone = {
             let mut opened = self.opened.borrow_mut();
             let index = opened.iter().position(|opened| opened.node == node);
@@ -147,9 +152,11 @@ impl Shared {
             if is_wanted == dialog.is_up {
                 continue;
             }
-            let Some(widget) = self.gtk_window(dialog.node) else {
+            let kind = self.kind(dialog.node).filter(|kind| kind.is_file_dialog());
+            let widget = self.gtk_window(dialog.node);
+            if kind.is_none() && widget.is_none() {
                 continue;
-            };
+            }
             if let Some(entry) = self.opened.borrow_mut().get_mut(index) {
                 entry.is_up = is_wanted;
             }
@@ -157,12 +164,22 @@ impl Shared {
             if is_wanted {
                 self.close_menus(window);
             }
-            let took_keyboard = !is_wanted && widget.is_active();
-            widget.set_visible(is_wanted);
-            if is_wanted {
-                self.give_first_focus(dialog.node);
+            if let Some(kind) = kind {
+                if is_wanted {
+                    self.show_files(dialog.node, kind, dialog.owner);
+                } else {
+                    self.hide_files(dialog.node);
+                }
             }
-            self.outdate(dialog.node);
+            // GTK gives the keyboard to its own dialog and back.
+            let took_keyboard = !is_wanted && widget.as_ref().is_some_and(|w| w.is_active());
+            if let Some(widget) = widget {
+                widget.set_visible(is_wanted);
+                if is_wanted {
+                    self.give_first_focus(dialog.node);
+                }
+                self.outdate(dialog.node);
+            }
             self.note(Change {
                 window,
                 came: is_wanted.then_some(index),
@@ -182,11 +199,18 @@ impl Shared {
             let up = opened.filter(|(_, o)| o.is_up && self.window_of(o.owner) == change.window);
             up.map(|(index, o)| (index, o.node)).collect()
         };
+        for node in up.iter().map(|(_, node)| *node).chain([change.window]) {
+            let content = self.gtk_window(node).and_then(|window| window.child());
+            if let Some(content) = content {
+                content.set_can_target(!self.is_covered(node));
+            }
+        }
         match change.came {
             // Each after those that it is in front of.
             Some(first) => {
                 for (index, node) in up.into_iter().filter(|(index, _)| *index >= first) {
-                    let Some(window) = self.gtk_window(node) else {
+                    let window = self.gtk_window(node).or_else(|| self.files_window(node));
+                    let Some(window) = window else {
                         continue;
                     };
                     // The one that was mapped last has the grab.
@@ -200,7 +224,8 @@ impl Shared {
             // Back to what is in front now. Not if the user was elsewhere.
             None if change.took_keyboard => {
                 let front = up.last().map_or(change.window, |(_, node)| *node);
-                if let Some(window) = self.gtk_window(front).filter(|w| w.is_visible()) {
+                let window = self.gtk_window(front).or_else(|| self.files_window(front));
+                if let Some(window) = window.filter(|w| w.is_visible()) {
                     window.present();
                 }
             }
@@ -211,10 +236,10 @@ impl Shared {
     /// Whether the application would have a Dialog shown.
     fn is_wanted(&self, node: NodeId) -> bool {
         let nodes = self.nodes.borrow();
-        // A Message gets no frame: its size is GTK's.
-        nodes.get(&node).is_some_and(|entry| {
-            entry.is_visible && (entry.has_frame || entry.kind == WidgetKind::Message)
-        })
+        // What is only answered gets no frame: its size is GTK's.
+        nodes
+            .get(&node)
+            .is_some_and(|entry| entry.is_visible && (entry.has_frame || entry.kind.is_answered()))
     }
 
     /// Whether a Window or Dialog is on the screen, so that Dialogs over it are.
@@ -329,6 +354,10 @@ impl Shared {
         modifiers: gdk::ModifierType,
     ) -> glib::Propagation {
         self.clicks.end();
+        // Where GTK does not see to it, see above.
+        if self.is_covered(root) {
+            return glib::Propagation::Stop;
+        }
         let (is_repeat, is_taken) = {
             let mut keys = self.keys.borrow_mut();
             (keys.press(code, event.time()), keys.is_taken)

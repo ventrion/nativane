@@ -9,6 +9,7 @@ mod chosen;
 mod closing;
 mod containers;
 mod dialogs;
+mod files;
 mod grid;
 mod items;
 mod list;
@@ -69,6 +70,8 @@ pub static SCENARIOS: &[Scenario] = &[
     dialogs::DIALOG_SCROLLING,
     dialogs::DIALOG_TABLE,
     messages::MESSAGES,
+    files::FILES,
+    files::FILES_OR_NOT,
     quit::QUIT,
     resizing::RESIZING,
     containers::CONTAINERS,

@@ -4,6 +4,7 @@
 
 mod area;
 mod classes;
+mod files;
 mod group;
 mod host;
 mod list;
@@ -41,6 +42,7 @@ use objc2_foundation::{NSCopying as _, NSDictionary, NSPoint, NSRect, NSSize, NS
 pub(crate) use area::{AreaFrame, AreaView, area_height};
 use classes::{Button, TabWindow};
 pub(crate) use classes::{Listener, ProcessListener, new_content_view, open_menu, take_panic};
+pub(crate) use files::{Panel, Wish};
 pub(crate) use group::{Group, put_into_group, told, told_around};
 pub(crate) use host::{HostView, class_name, next_in_chain};
 pub(crate) use list::RowView;
@@ -147,9 +149,9 @@ pub(crate) fn click(button: &NSButton) {
     unsafe { button.performClick(None) };
 }
 
-/// Takes a sheet from its window and off the screen.
-pub(crate) fn end_sheet(sheet: &NSWindow) {
-    if let Some(over) = sheet.sheetParent() {
+/// Takes a sheet from the window that it is over, and off the screen.
+pub(crate) fn end_sheet(sheet: &NSWindow, over: Option<&NSWindow>) {
+    if let Some(over) = over {
         over.endSheet(sheet);
     }
     sheet.orderOut(None);

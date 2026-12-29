@@ -11,7 +11,7 @@ use nativane_core::{NodeId, WidgetKind};
 use windows::Win32::Foundation::HWND;
 
 use crate::backend::{Node, Shared, Signal};
-use crate::sys::{self, Key, Taken};
+use crate::sys::{self, Key, OpenFiles, Taken};
 
 /// A Dialog that is open.
 #[derive(Clone, Copy)]
@@ -33,13 +33,13 @@ impl Shared {
     /// Has the window of a Dialog belong to that of its owner. It is shown by
     /// [`show_dialogs`](Self::show_dialogs).
     pub fn open(&self, node: NodeId, owner: NodeId) {
-        let (Some(dialog), Some(below)) = (self.window(node), self.window(owner)) else {
-            return;
-        };
-        sys::set_owner(dialog, below);
-        // On the screen of its owner, with whose scale it is laid out.
-        let place = sys::place_over(below, (0, 0));
-        sys::size_window(dialog, Some(place), (0, 0));
+        // Windows makes that of an OpenDialog or a SaveDialog when it is shown.
+        if let (Some(dialog), Some(below)) = (self.window(node), self.window(owner)) {
+            sys::set_owner(dialog, below);
+            // On the screen of its owner, with whose scale it is laid out.
+            let place = sys::place_over(below, (0, 0));
+            sys::size_window(dialog, Some(place), (0, 0));
+        }
         self.opened.borrow_mut().push(Opened { node, owner });
     }
 
@@ -50,8 +50,17 @@ impl Shared {
     }
 
     /// The window of a Window or a Dialog.
-    fn window(&self, node: NodeId) -> Option<HWND> {
+    pub fn window(&self, node: NodeId) -> Option<HWND> {
         self.with_window(node, |window| window.handle)
+    }
+
+    /// The same, or that of the dialog of Windows for files, which is another thread's.
+    fn window_on_screen(&self, node: NodeId) -> Option<HWND> {
+        let nodes = self.nodes.borrow();
+        let entry = nodes.get(&node)?;
+        let files = || entry.files.as_ref()?.shown.as_ref()?.window();
+        let window = entry.window.as_ref().map(|window| window.handle);
+        window.or_else(files)
     }
 
     /// What a Dialog or a Message is open over.
@@ -91,20 +100,31 @@ impl Shared {
                 true => is_wanted(below),
                 false => group.shown.iter().any(|(shown, _)| shown == below),
             };
-            let entry = nodes.get(node).and_then(|entry| entry.window.as_ref());
-            let is_up = entry.is_some_and(|window| window.is_up);
+            let is_up = nodes.get(node).is_some_and(Node::is_up);
             if is_over_shown && is_wanted(node) {
                 group.shown.push((*node, is_up));
             } else if is_up {
                 group.gone.push(*node);
             }
         }
+        // That of Windows for files comes up in front and takes the keyboard. So one that is
+        // shown again behind others waits until they are gone.
+        for group in &mut groups {
+            let front = group.shown.last().copied();
+            let is_for_files =
+                |node: &NodeId| nodes.get(node).is_some_and(|entry| entry.files.is_some());
+            let shown = &mut group.shown;
+            shown.retain(|(node, is_up)| {
+                *is_up || !is_for_files(node) || front.is_some_and(|(front, _)| front == *node)
+            });
+        }
         groups
     }
 
-    /// Has the user operate a window or not. One that the application has disabled
-    /// itself, as a message box does, is left alone.
+    /// Has the user operate a window or a dialog for files, or not. A window that the
+    /// application has disabled itself, as a message box does, is left alone.
     fn cover(&self, node: NodeId, is_covered: bool) {
+        self.cover_files(node, is_covered);
         let state = self.with_window(node, |window| (window.handle, window.is_covered));
         let Some((handle, was_covered)) = state else {
             return;
@@ -130,8 +150,9 @@ impl Shared {
     }
 
     /// Hides the Dialogs that are not to be shown any more, once the user can operate
-    /// what is in front then. These windows are about to be destroyed.
-    pub fn hide_dialogs(&self, destroyed: &[HWND]) {
+    /// what is in front then. These windows are about to be destroyed, and these dialogs for
+    /// files to be closed.
+    pub fn hide_dialogs(&self, destroyed: &[HWND], mut files: Vec<OpenFiles>) {
         let groups = self.groups();
         // One that is still to come up has nobody's keyboard yet.
         let front = |group: &Group| {
@@ -148,7 +169,9 @@ impl Shared {
                 .find(is_in)
                 .is_some_and(|group| front(group) != node)
         };
-        for (node, _) in self.windows() {
+        let in_front = groups.iter().map(front);
+        let windows = self.windows().into_iter().map(|(node, _)| node);
+        for node in windows.chain(in_front) {
             if !is_behind(node) {
                 self.cover(node, false);
             }
@@ -158,10 +181,22 @@ impl Shared {
             let gone = groups.iter().flat_map(|group| group.gone.iter().rev());
             gone.filter_map(|node| self.window(*node)).collect()
         };
-        if gone.contains(&active) || destroyed.contains(&active) {
+        {
+            let mut nodes = self.nodes.borrow_mut();
+            for node in groups.iter().flat_map(|group| &group.gone) {
+                let gone = nodes.get_mut(node).and_then(|entry| entry.files.as_mut());
+                files.extend(gone.and_then(|files| files.shown.take()));
+            }
+        }
+        let is_active_gone = gone.contains(&active) || destroyed.contains(&active);
+        // Where the user was in a dialog for files, its thread had the keyboard. If it has
+        // closed already, that is with whatever window Windows has chosen.
+        let with_user = files.iter().find(|files| files.has_the_user());
+        let files_left = with_user.map(|files| files.owner);
+        if let Some(left) = is_active_gone.then_some(active).or(files_left) {
             // The Window that it was over, directly or not. An active Window that
             // goes is its own.
-            let window = sys::root_owner(active);
+            let window = sys::root_owner(left);
             let node = self
                 .node_of(window)
                 .filter(|_| !destroyed.contains(&window));
@@ -169,12 +204,17 @@ impl Shared {
             // One that is off the screen with its minimized owner must not get the
             // keyboard: Enter would press a button that nobody sees.
             let next = group.map(front);
-            let next = next.filter(|next| self.window(*next).is_some_and(sys::is_visible));
-            let next = next.or(node);
-            if let Some(next) = next.and_then(|next| self.window(next)) {
-                sys::activate(next);
+            let is_seen = |next: &NodeId| self.window_on_screen(*next).is_some_and(sys::is_visible);
+            let next = next.filter(is_seen).or(node);
+            if let Some(next) = next.and_then(|next| self.window_on_screen(next)) {
+                match with_user {
+                    Some(files) if files.pass_on(next) => {}
+                    Some(_) => sys::bring_to_front(next),
+                    None => sys::activate(next),
+                }
             }
         }
+        self.stop_files(files);
         for group in &groups {
             for node in group.gone.iter().rev() {
                 self.with_window(*node, |window| window.is_up = false);
@@ -194,7 +234,7 @@ impl Shared {
             let Some(&(front, true)) = group.shown.last() else {
                 continue;
             };
-            let front_window = self.window(front);
+            let front_window = self.window_on_screen(front);
             let Some(front_window) = front_window.filter(|window| sys::is_visible(*window)) else {
                 continue;
             };
@@ -231,6 +271,9 @@ impl Shared {
                     sys::close_menu_in(handle);
                 }
             }
+            for node in behind() {
+                self.withdraw_files(node);
+            }
             for (node, _) in group.shown.iter().filter(|(_, is_up)| !is_up) {
                 let first = self.first_focus(*node);
                 self.save_focus(*node, first);
@@ -246,7 +289,7 @@ impl Shared {
             if !is_front_up && let Some(handle) = self.window(front) {
                 sys::show(handle, true, false);
             }
-            let mut above = self.window(front);
+            let mut above = self.window_on_screen(front);
             for node in behind() {
                 self.cover(node, true);
                 let handle = self.window(node);
@@ -255,7 +298,11 @@ impl Shared {
                 {
                     sys::place_behind(handle, above);
                 }
-                above = handle;
+                above = handle.or(above);
+            }
+            // With its owner disabled, which it leaves so then.
+            if !is_front_up && self.window(front).is_none() {
+                self.show_files(front);
             }
         }
     }

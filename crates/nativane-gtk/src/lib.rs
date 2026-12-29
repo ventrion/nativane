@@ -26,6 +26,7 @@
 //! | Window | `gtk::Window` with one container for its content, below its menu bar |
 //! | Dialog | a modal `gtk::Window`, transient for that of its owner |
 //! | Message | such a window of our own, which looks like GTK's message dialog |
+//! | OpenDialog, SaveDialog | a `gtk::FileDialog`: the dialog of the desktop through a portal, or else GTK's own |
 //! | Column, Row, Grid | a container with Nativane's layout manager |
 //! | Label | `gtk::Label` |
 //! | Button | `gtk::Button` |
@@ -56,6 +57,10 @@
 //! have had it. A window manager draws the title of a Dialog, as of a Window.
 //! The second click of a double click that began in another window presses no
 //! Button and no button of a Message.
+//!
+//! A `gtk::FileDialog` adds no extension to a name without one, and asks before a
+//! file is replaced. Where a portal shows it, it is a window of another process, and the
+//! backend keeps the pointer and the keys from the window behind it.
 //!
 //! Menus are as GTK has them: a line only between two entries, and one more
 //! after a click on an entry with a box, which an item gets when the application
@@ -89,6 +94,7 @@ mod context_menu;
 mod controls;
 mod dialog;
 mod drawing;
+mod files;
 mod host;
 mod list;
 mod menu;

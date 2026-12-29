@@ -19,9 +19,10 @@ pub const WINDOW: &str = "window";
 /// of the rest.
 pub const OWNER: &str = "owner";
 
-/// Properties whose value that differs from the default hides a node or keeps
-/// the user from it. Each is set on a node of its own.
-const BLOCKING: &[&str] = &["visible", "enabled"];
+/// Properties that are each set on a node of its own: those whose value that differs from
+/// the default hides a node or keeps the user from it, and one whose value is the same as
+/// that of another property of the kind, so that nobody would notice if a method set the other.
+const ALONE: &[&str] = &["visible", "enabled", "folder"];
 
 /// The event after which its node is gone.
 const CLOSED: &str = "closed";
@@ -121,7 +122,7 @@ pub fn every(spec: &Spec) -> Vec<SampleNode> {
     nodes.sort_by_key(|node| node.id != WINDOW);
     for kind in &spec.kinds {
         for property in properties(spec, kind) {
-            if BLOCKING.contains(&property.name.as_str()) {
+            if ALONE.contains(&property.name.as_str()) {
                 let id = format!("{}_{}", crate::rust::snake(&kind.name), property.name);
                 let set = (property.name.clone(), sample(spec, kind, property));
                 nodes.push(node(id, kind, vec![set], Vec::new()));
@@ -152,7 +153,7 @@ pub fn every(spec: &Spec) -> Vec<SampleNode> {
 /// The node of a kind that has all but the blocking properties, and the events.
 fn main_node(spec: &Spec, kind: &Kind) -> SampleNode {
     let sets = properties(spec, kind)
-        .filter(|p| p.name != "id" && !BLOCKING.contains(&p.name.as_str()))
+        .filter(|p| p.name != "id" && !ALONE.contains(&p.name.as_str()))
         .map(|p| (p.name.clone(), sample(spec, kind, p)))
         .collect();
     let is_apart = |event: &SampleEvent| ends(kind, event);
@@ -316,6 +317,10 @@ fn sample(spec: &Spec, kind: &Kind, property: &Property) -> Sample {
             let first = number(spec, property);
             Sample::Insets([first, first + 1.0, first + 2.0, first + 3.0])
         }
+        // No other text is one.
+        Type::Strings if property.name == "extensions" => {
+            Sample::Texts(["txt", "md"].map(String::from).to_vec())
+        }
         // The first is what a user can choose: the sample of `value`.
         Type::Strings => {
             let texts = ["value", property.name.as_str(), "last"];
@@ -374,7 +379,7 @@ mod tests {
         let spec = spec();
         for kind in &spec.kinds {
             let samples: Vec<_> = properties(&spec, kind)
-                .filter(|p| !BLOCKING.contains(&p.name.as_str()))
+                .filter(|p| !ALONE.contains(&p.name.as_str()))
                 .map(|p| (p, sample(&spec, kind, p)))
                 .collect();
             for (index, (property, value)) in samples.iter().enumerate() {

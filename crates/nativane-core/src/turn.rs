@@ -11,8 +11,8 @@ use crate::post::Budget;
 use crate::rows::Seen;
 use crate::tree::Obstacle;
 use crate::{
-    Action, Answer, Application, Event, EventKind, InputError, InputEvent, LayoutMode, MenuRole,
-    Moment, NodeId, PropertyId, TurnError, Value, WidgetKind,
+    Action, Answer, Application, Event, EventKind, Files, InputError, InputEvent, LayoutMode,
+    MenuRole, Moment, NodeId, PropertyId, TurnError, Value, ValueType, WidgetKind,
 };
 
 /// How many rounds the work that arises during a turn may take. One round
@@ -381,7 +381,7 @@ impl Application {
             // So that `close` does nothing in the handlers. Fails for a root that
             // is no window.
             let _ = self.change(|tree| {
-                tree.end_message(window);
+                tree.end_question(window);
                 tree.start_closing(window)
             });
         }
@@ -510,6 +510,9 @@ impl Application {
         if kind == WidgetKind::Message {
             return self.answer(event);
         }
+        if let InputEvent::Files { node, files } = event {
+            return self.answer_files(node, kind, files);
+        }
         if let InputEvent::Enter { .. } = event {
             if kind == WidgetKind::Table {
                 let is_used = !self.is_operable(node)
@@ -560,8 +563,8 @@ impl Application {
                     self.press_primary_around(node);
                 }
             }
-            // Of a Message alone, above.
-            InputEvent::Enter { .. } | InputEvent::Answer { .. } => {}
+            // Of a Message or a file dialog alone, above.
+            InputEvent::Enter { .. } | InputEvent::Answer { .. } | InputEvent::Files { .. } => {}
             InputEvent::CloseRequested { .. } => {
                 let obstacle = self.inner.tree.borrow().obstacle(node);
                 if matches!(obstacle, Some(Obstacle::Covered(_))) {
@@ -593,12 +596,64 @@ impl Application {
             && self.is_operable(node)
         {
             // A second one, which waits already, is dropped with the node.
-            self.inner.tree.borrow_mut().end_message(node);
+            self.inner.tree.borrow_mut().end_question(node);
             self.emit(node, answer.event(), None);
             // Fails if the handler has destroyed it.
             let _ = self.destroy(node);
         }
         Ok(())
+    }
+
+    /// What came of an OpenDialog or a SaveDialog, which ends it. The platform has closed its
+    /// dialog already, so this counts also with another window in front of it.
+    fn answer_files(&self, node: NodeId, kind: WidgetKind, files: Files) -> Result<(), InputError> {
+        let event = InputEvent::Files { node, files };
+        let Some(signature) = event.signature(kind) else {
+            return Err(InputError::WrongKind { event, kind });
+        };
+        let InputEvent::Files { files, .. } = event else {
+            return Ok(());
+        };
+        let owner = self.owner(node).ok().flatten();
+        let (value, result) = match files {
+            Files::Chosen(paths) if paths.is_empty() => (None, Ok(())),
+            Files::Chosen(paths) if signature.payload == Some(ValueType::Strings) => {
+                (Some(Value::Strings(paths.into())), Ok(()))
+            }
+            // Of the one path that there is.
+            Files::Chosen(paths) => (paths.into_iter().next().map(Value::String), Ok(())),
+            Files::Cancelled => (None, Ok(())),
+            Files::WithoutPath(names) => (None, Err(InputError::WithoutPath { kind, names })),
+            Files::Failed(reason) => (None, Err(InputError::NoDialog { kind, reason })),
+        };
+        self.inner.tree.borrow_mut().end_question(node);
+        self.emit(node, signature.kind, value);
+        // Fails if the handler has destroyed it.
+        let _ = self.destroy(node);
+        if let (Err(InputError::WithoutPath { names, .. }), Some(owner)) = (&result, owner) {
+            self.tell_of_no_path(names, owner);
+        }
+        result
+    }
+
+    /// Tells the user why nothing came of the choice.
+    fn tell_of_no_path(&self, names: &[String], owner: NodeId) {
+        let Ok(message) = self.create(WidgetKind::Message) else {
+            return;
+        };
+        let title = "This file cannot be used";
+        let text = format!(
+            "{}\n\nIt has no path that this application can read.",
+            names.join("\n")
+        );
+        let is_open = self
+            .set(message, PropertyId::Title, title)
+            .and_then(|()| self.set(message, PropertyId::Text, text))
+            .and_then(|()| self.open(message, owner));
+        // The handler may have closed the window.
+        if is_open.is_err() {
+            let _ = self.destroy(message);
+        }
     }
 
     /// Whether the window that a node is in is about to be destroyed.

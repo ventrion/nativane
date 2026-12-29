@@ -15,6 +15,8 @@
     KIND(window, Window, 1, 0) \
     KIND(dialog, Dialog, 1, 0) \
     KIND(message, Message, 0, 0) \
+    KIND(open_dialog, OpenDialog, 0, 0) \
+    KIND(save_dialog, SaveDialog, 0, 0) \
     KIND(column, Column, SIZE_MAX, 0) \
     KIND(row, Row, SIZE_MAX, 0) \
     KIND(grid, Grid, SIZE_MAX, 0) \
@@ -64,6 +66,21 @@
     STRING(message, confirm) \
     STRING(message, reject) \
     STRING(message, cancel) \
+    STRING(open_dialog, id) \
+    BOOL(open_dialog, visible) \
+    STRING(open_dialog, accessible_label) \
+    STRING(open_dialog, accessible_description) \
+    STRING(open_dialog, title) \
+    STRINGS(open_dialog, extensions) \
+    BOOL(open_dialog, multiple) \
+    BOOL(open_dialog, folder) \
+    STRING(save_dialog, id) \
+    BOOL(save_dialog, visible) \
+    STRING(save_dialog, accessible_label) \
+    STRING(save_dialog, accessible_description) \
+    STRING(save_dialog, title) \
+    STRINGS(save_dialog, extensions) \
+    STRING(save_dialog, file_name) \
     STRING(column, id) \
     BOOL(column, visible) \
     STRING(column, accessible_label) \
@@ -430,6 +447,10 @@
     PLAIN(message, confirm, "") \
     PLAIN(message, reject, "") \
     PLAIN(message, cancel, "") \
+    STRINGS(open_dialog, confirm, "") \
+    PLAIN(open_dialog, cancel, "") \
+    STRING(save_dialog, confirm, "") \
+    PLAIN(save_dialog, cancel, "") \
     STRING(tabs, change, "value") \
     PLAIN(button, click, "") \
     STRING(text_input, change, "value") \
@@ -451,6 +472,7 @@
     CODE(Capability, Screenshot, NVA_CAPABILITY_SCREENSHOT) \
     CODE(Capability, NativeHost, NVA_CAPABILITY_NATIVE_HOST) \
     CODE(Capability, Menus, NVA_CAPABILITY_MENUS) \
+    CODE(Capability, FileDialogs, NVA_CAPABILITY_FILE_DIALOGS) \
     CODE(Align, Start, NVA_ALIGN_START) \
     CODE(Align, Center, NVA_ALIGN_CENTER) \
     CODE(Align, End, NVA_ALIGN_END) \
@@ -583,6 +605,42 @@
     FUNCTION(nva_message_on_confirm) \
     FUNCTION(nva_message_on_reject) \
     FUNCTION(nva_message_on_cancel) \
+    FUNCTION(nva_open_dialog_new) \
+    FUNCTION(nva_open_dialog_set_id) \
+    FUNCTION(nva_open_dialog_bind_id) \
+    FUNCTION(nva_open_dialog_set_visible) \
+    FUNCTION(nva_open_dialog_bind_visible) \
+    FUNCTION(nva_open_dialog_set_accessible_label) \
+    FUNCTION(nva_open_dialog_bind_accessible_label) \
+    FUNCTION(nva_open_dialog_set_accessible_description) \
+    FUNCTION(nva_open_dialog_bind_accessible_description) \
+    FUNCTION(nva_open_dialog_set_title) \
+    FUNCTION(nva_open_dialog_bind_title) \
+    FUNCTION(nva_open_dialog_set_extensions) \
+    FUNCTION(nva_open_dialog_bind_extensions) \
+    FUNCTION(nva_open_dialog_set_multiple) \
+    FUNCTION(nva_open_dialog_bind_multiple) \
+    FUNCTION(nva_open_dialog_set_folder) \
+    FUNCTION(nva_open_dialog_bind_folder) \
+    FUNCTION(nva_open_dialog_on_confirm) \
+    FUNCTION(nva_open_dialog_on_cancel) \
+    FUNCTION(nva_save_dialog_new) \
+    FUNCTION(nva_save_dialog_set_id) \
+    FUNCTION(nva_save_dialog_bind_id) \
+    FUNCTION(nva_save_dialog_set_visible) \
+    FUNCTION(nva_save_dialog_bind_visible) \
+    FUNCTION(nva_save_dialog_set_accessible_label) \
+    FUNCTION(nva_save_dialog_bind_accessible_label) \
+    FUNCTION(nva_save_dialog_set_accessible_description) \
+    FUNCTION(nva_save_dialog_bind_accessible_description) \
+    FUNCTION(nva_save_dialog_set_title) \
+    FUNCTION(nva_save_dialog_bind_title) \
+    FUNCTION(nva_save_dialog_set_extensions) \
+    FUNCTION(nva_save_dialog_bind_extensions) \
+    FUNCTION(nva_save_dialog_set_file_name) \
+    FUNCTION(nva_save_dialog_bind_file_name) \
+    FUNCTION(nva_save_dialog_on_confirm) \
+    FUNCTION(nva_save_dialog_on_cancel) \
     FUNCTION(nva_column_new) \
     FUNCTION(nva_column_set_id) \
     FUNCTION(nva_column_bind_id) \

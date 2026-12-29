@@ -14,8 +14,8 @@ use crate::tree::{Node, Obstacle, Tree};
 use crate::turn::Work;
 use crate::{
     Action, ActionError, Answer, Backend, BackendError, BackendInfo, Capability, CaptureError,
-    Event, EventKind, Image, InputSink, NodeId, Observed, Poster, PropertyId, Rect, UsageError,
-    Value, WidgetKind,
+    Event, EventKind, Files, Image, InputEvent, InputSink, NodeId, Observed, Poster, PropertyId,
+    Rect, Size, UsageError, Value, WidgetKind,
 };
 
 /// A running application: its tree, its handlers and its backend.
@@ -240,18 +240,26 @@ impl Application {
         self.change(|tree| tree.add_root(node))
     }
 
-    /// Shows a Dialog or a Message over a Window or a Dialog, its owner. It is a root at once,
-    /// and on the screen after the current or next turn; nothing waits for it.
+    /// Shows a Dialog, a Message, an OpenDialog or a SaveDialog over a Window or a Dialog,
+    /// its owner. It is a root at once, and on the screen after the current or next turn; nothing waits for it.
     ///
     /// While it is shown, the user can operate neither the owner nor any other window
     /// in front of which it is: of a Window and all that was opened over it, only the
     /// last one that is shown. Everything else goes on.
     ///
     /// It is open until it is destroyed, by [`close`](Self::close) for example, or
-    /// together with its owner, and a Message by the first answer, after the handler for
-    /// that. Opening it again before that is an error.
+    /// together with its owner, and all but a Dialog by the first answer, after the
+    /// handler for that. Opening it again before that is an error.
+    ///
+    /// Where the backend lacks the capability `file_dialogs`, an OpenDialog or a SaveDialog
+    /// is cancelled in the current or next turn. That is no error.
     pub fn open(&self, node: NodeId, owner: NodeId) -> Result<(), UsageError> {
-        self.change(|tree| tree.open(node, owner))
+        self.change(|tree| tree.open(node, owner))?;
+        let capabilities = self.inner.info.capabilities;
+        if self.kind(node)?.is_file_dialog() && !capabilities.contains(&Capability::FileDialogs) {
+            self.inner.answer_files(node, Files::Cancelled);
+        }
+        Ok(())
     }
 
     /// The buttons that a Message has: always the one that confirms, and those of the
@@ -482,6 +490,17 @@ impl Application {
         if !self.inner.tree.borrow().node(node)?.sent.created {
             return Ok(None);
         }
+        if self.kind(node)?.is_file_dialog() {
+            // The platform tells nothing of its dialog, which may belong to another process.
+            let obstacle = self.inner.tree.borrow().obstacle(node);
+            let is_hidden = matches!(obstacle, Some(Obstacle::Hidden));
+            return Ok((!is_hidden).then(|| Observed {
+                frame: Rect::default(),
+                window_frame: Rect::default(),
+                content_size: Size::default(),
+                focused: false,
+            }));
+        }
         let observed = self
             .inner
             .with_backend(Caller::Core, |backend| backend.observe(node));
@@ -520,6 +539,9 @@ impl Application {
     /// [`observe`](Self::observe) may tell of what it showed before.
     pub fn is_current(&self, root: NodeId) -> Result<bool, UsageError> {
         if !self.inner.tree.borrow().node(root)?.sent.created {
+            return Ok(true);
+        }
+        if self.kind(root)?.is_file_dialog() {
             return Ok(true);
         }
         if self.lacks_rows(root) || self.lacks_list_rows(root) {
@@ -647,6 +669,9 @@ impl Application {
                 return Err(ActionError::Failed(reason));
             }
         }
+        if self.kind(node).is_ok_and(WidgetKind::is_file_dialog) {
+            return self.answer_by_action(node, action);
+        }
         if let Action::Answer(answer) = action
             && let Ok(answers) = self.answers(node)
             && !answers.contains(answer)
@@ -731,6 +756,38 @@ impl Application {
         }
     }
 
+    /// What the user does to an OpenDialog or a SaveDialog. The dialog of macOS is drawn by
+    /// another process, so nothing here can operate it, and those of the other platforms
+    /// change with their versions. So the answer goes beside the platform, whose dialog goes
+    /// with the node.
+    fn answer_by_action(&self, node: NodeId, action: &Action) -> Result<(), ActionError> {
+        let failed = |reason: &str| Err(ActionError::Failed(reason.into()));
+        let is_save = self.kind(node) == Ok(WidgetKind::SaveDialog);
+        let files = match action {
+            Action::Close => Files::Cancelled,
+            Action::SetValue(Value::String(path)) => Files::Chosen(vec![path.clone()]),
+            Action::SetValue(Value::Strings(paths)) if !is_save => Files::Chosen(paths.to_vec()),
+            Action::SetValue(_) if is_save => return failed("a SaveDialog takes one path"),
+            Action::SetValue(_) => return failed("an OpenDialog takes a path or a list of them"),
+            _ => return Err(ActionError::Unsupported),
+        };
+        if let Files::Chosen(paths) = &files {
+            let several = self.property(node, PropertyId::Multiple) == Ok(Value::Bool(true));
+            if paths.is_empty() || paths.iter().any(String::is_empty) {
+                return failed("a path is missing; \"close\" chooses nothing");
+            }
+            // No platform has one, and C would read another path, the part before it.
+            if paths.iter().any(|path| path.contains('\0')) {
+                return failed("a path cannot contain NUL");
+            }
+            if paths.len() > 1 && !several {
+                return failed("only one can be chosen, as \"multiple\" is false");
+            }
+        }
+        self.inner.answer_files(node, files);
+        Ok(())
+    }
+
     /// Before another action, which is refused itself if the node cannot be shown.
     fn scroll_to(&self, node: NodeId) {
         let _ = self.inner.with_backend(Caller::User, |backend| {
@@ -745,6 +802,10 @@ impl Application {
             Err(_) => return Err(CaptureError::StaleNode(node)),
             Ok(state) if !state.sent.created => return Err(CaptureError::NotReady),
             Ok(_) => {}
+        }
+        if self.kind(node).is_ok_and(WidgetKind::is_file_dialog) {
+            let reason = "the dialog for files is the platform's, and there is no picture of it";
+            return Err(CaptureError::Failed(reason.into()));
         }
         if self.is_out_of_view(node) == Ok(true) {
             let reason = "the node is out of view, scroll to it first";
@@ -785,6 +846,15 @@ pub fn is_application_id(id: &str) -> bool {
 }
 
 impl Inner {
+    /// An answer to an OpenDialog or a SaveDialog that does not come from the platform.
+    fn answer_files(&self, node: NodeId, files: Files) {
+        self.enqueue(Work::Input {
+            event: InputEvent::Files { node, files },
+            echo: false,
+            seen: None,
+        });
+    }
+
     /// Adds work to the current turn, or requests one.
     pub fn enqueue(&self, work: Work) {
         self.queue.borrow_mut().push_back(work);

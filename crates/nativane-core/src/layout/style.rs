@@ -46,6 +46,8 @@ pub(super) fn base(kind: WidgetKind) -> tf::Style {
         WidgetKind::Window
         | WidgetKind::Dialog
         | WidgetKind::Message
+        | WidgetKind::OpenDialog
+        | WidgetKind::SaveDialog
         | WidgetKind::Column
         | WidgetKind::Grid
         | WidgetKind::ScrollView
@@ -260,6 +262,9 @@ pub(super) fn set(style: &mut tf::Style, kind: WidgetKind, property: PropertyId,
         | PropertyId::Placeholder
         | PropertyId::Primary
         | PropertyId::Confirm
+        | PropertyId::Extensions
+        | PropertyId::Folder
+        | PropertyId::FileName
         | PropertyId::Reject
         | PropertyId::Cancel
         | PropertyId::Options

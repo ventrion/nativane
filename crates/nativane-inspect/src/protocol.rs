@@ -144,6 +144,8 @@ pub struct ActionParams {
     /// `400x` (keeps the height) or `x300` (keeps the width). `scroll_to` may have
     /// one for a Table or a List: the key of the record to scroll to. For a Message,
     /// `click` needs the button: `confirm`, `reject` or `cancel`. No other action takes one.
+    /// For an OpenDialog, `set_value` takes the full path that the user is to have chosen, or
+    /// a list of them, and for a SaveDialog one path. Whether it exists is not checked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<Argument>,
 }
@@ -327,8 +329,8 @@ pub struct ErrorData {
 pub enum Refusal {
     /// The node or an ancestor is invisible.
     Hidden,
-    /// A Dialog or a Message is in front of the window of the node, and has to be closed
-    /// or answered first.
+    /// A Dialog, a Message or a dialog for files is in front of the window of the node, and
+    /// has to be closed or answered first.
     Covered,
     /// The node or an ancestor is disabled.
     Disabled,

@@ -60,6 +60,23 @@ pub enum InvalidValue {
         /// What is wrong with it.
         reason: &'static str,
     },
+    /// A text of a list is no extension of a file.
+    #[error(
+        "property \"{property}\" takes what comes after the last dot of a file name, such as \
+         \"txt\", without a dot, but number {index}, counted from 0, is not"
+    )]
+    Extension {
+        /// Name of the property.
+        property: &'static str,
+        /// Its place in the list.
+        index: usize,
+    },
+    /// The name of a file has a folder with it.
+    #[error("property \"{property}\" takes the name of a file alone, without \"/\" and \"\\\"")]
+    FileName {
+        /// Name of the property.
+        property: &'static str,
+    },
     /// Two texts of a list are equal, and the property does not allow it.
     #[error(
         "property \"{property}\" takes different texts, but number {second} is the same as \
@@ -73,6 +90,14 @@ pub enum InvalidValue {
         /// Its second place in the list.
         second: usize,
     },
+}
+
+/// Whether a text can be what comes after the last dot of a file name. The signs that are
+/// left out mean something in the filters of a platform.
+fn is_extension(text: &str) -> bool {
+    let is_sign =
+        |character: char| character.is_control() || r#"./\*?;,:|"<>[]"#.contains(character);
+    !text.is_empty() && !text.contains(is_sign)
 }
 
 impl PropertyId {
@@ -92,6 +117,19 @@ impl PropertyId {
             Value::Length(length) => (length.as_px().into_iter().collect(), Some(0.0)),
             Value::Insets(i) => (vec![i.top, i.right, i.bottom, i.left], self.min()),
             Value::Strings(texts) if self.is_distinct() => return self.check_distinct(texts),
+            Value::Strings(texts) if self == PropertyId::Extensions => {
+                let wrong = texts.iter().position(|text| !is_extension(text));
+                return wrong.map_or(Ok(()), |index| {
+                    Err(InvalidValue::Extension { property, index })
+                });
+            }
+            // Both signs on every platform, or a program would run on one alone.
+            Value::String(name) if self == PropertyId::FileName => {
+                return match name.contains(['/', '\\']) {
+                    true => Err(InvalidValue::FileName { property }),
+                    false => Ok(()),
+                };
+            }
             Value::String(text) if self.is_shortcut() && !text.is_empty() => {
                 let checked = text.parse::<Shortcut>();
                 return match checked {
@@ -146,9 +184,9 @@ impl PropertyId {
 
     /// Whether a text of it is one line, but for the value of a TextArea.
     fn is_one_line(self) -> bool {
-        use PropertyId::{Cancel, Confirm, Key, Options, Placeholder, Reject, Value};
+        use PropertyId::{Cancel, Confirm, FileName, Key, Options, Placeholder, Reject, Value};
         let is_button = matches!(self, Confirm | Reject | Cancel);
-        is_button || matches!(self, Value | Placeholder | Options | Key)
+        is_button || matches!(self, Value | Placeholder | Options | FileName | Key)
     }
 
     /// The value as a node of this kind stores it, whoever sets it. A TextArea has

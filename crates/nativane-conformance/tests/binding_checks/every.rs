@@ -53,8 +53,10 @@ pub(crate) fn check(ui: &mut Driver) {
     for node in opened.chain(others).filter(is_there).collect::<Vec<_>>() {
         node.events.iter().for_each(|event| cause(ui, node, event));
         // It has only shown its texts, and is in front of the others.
-        if node.kind == "Message" && node.events.is_empty() && node.id == "message" {
-            ui.answer(&node.id, "confirm", &[]);
+        match (node.id.as_str(), node.events.is_empty()) {
+            ("message", true) => ui.answer(&node.id, "confirm", &[]),
+            ("open_dialog" | "open_dialog_folder" | "save_dialog", true) => ui.close(&node.id, &[]),
+            _ => {}
         }
     }
 }
@@ -67,7 +69,12 @@ fn cause(ui: &mut Driver, node: &SampleNode, event: &SampleEvent) {
     match (name, payload.as_deref()) {
         ("click", None) => ui.click(id, &[&line]),
         ("submit", None) => ui.submit(id, &[&line]),
+        // The platform's dialog for files has no button for the inspection.
+        ("cancel", None) if node.kind != "Message" => ui.close(id, &[&line]),
         ("confirm" | "reject" | "cancel", None) => ui.answer(id, name, &[&line]),
+        ("confirm", Some("String" | "Strings")) => {
+            ui.set_value(id, "/chosen é", &[&format!("{line}: /chosen é")]);
+        }
         ("close_requested" | "closed", None) => ui.close(id, &[&line]),
         // One of the options, and not the one that the program has set.
         ("change", Some("String")) if expected(node).contains_key("options") => {

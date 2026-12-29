@@ -7,8 +7,8 @@
 //! goes or comes back, those over it are put up again after it. Each step of a sheet on
 //! the screen blocks until it has slid into its place or away, and nothing says
 //! otherwise, so there are as few of them as can be: a window that is ordered out keeps
-//! its sheets, and one that is over a sheet that is gone is off the screen and goes at
-//! once.
+//! its sheets, except panels, which take no change, and one that is over a sheet that is
+//! gone is off the screen and goes at once.
 
 use std::collections::HashMap;
 
@@ -58,12 +58,25 @@ impl Shared {
         for sheets in &mut all {
             let wanted = self.wanted_over(sheets.window);
             let same = sheets.up.iter().zip(&wanted);
-            let kept = same.take_while(|((up, _), wanted)| up == *wanted).count();
+            let mut kept = same.take_while(|((up, _), wanted)| up == *wanted).count();
+            // Hidden means closed: a panel does not stay with a window that is not to be
+            // seen, as it cannot take what changes meanwhile.
+            let is_hidden = self.with_node(sheets.window, |entry| entry.is_wanted()) != Some(true);
+            if is_hidden {
+                // Those of Dialogs and Messages have a window of their own.
+                let mut up = sheets.up.iter().take(kept);
+                let panel = up.position(|(node, _)| self.window(*node).is_none());
+                kept = panel.unwrap_or(kept);
+            }
             // The lowest first: those over it are off the screen with it, and then go
-            // without a slide.
-            for (node, sheet) in sheets.up.split_off(kept) {
+            // without a slide. AppKit does not say any more what such a one was over, so
+            // ask before: else it would come back when that window is shown again.
+            let gone = sheets.up.split_off(kept).into_iter();
+            let gone = gone.map(|(node, sheet)| (node, sheet.sheetParent(), sheet));
+            for (node, over, sheet) in gone.collect::<Vec<_>>() {
                 self.close_menus_in(node);
-                sys::end_sheet(&sheet);
+                self.forget_panel(node);
+                sys::end_sheet(&sheet, over.as_deref());
                 if !wanted.contains(&node) {
                     self.with_window(node, |window| window.is_up = false);
                 }
@@ -98,14 +111,16 @@ impl Shared {
             };
             self.sheets.replace(all);
             for node in wanted.into_iter().skip(sheets.up.len()) {
-                let Some(sheet) = self.window(node) else {
-                    continue;
-                };
                 let (below, over) = match sheets.up.last() {
                     Some((node, over)) => (*node, over.clone()),
                     None => (window, sheets.native.clone()),
                 };
                 self.close_menus_in(below);
+                let Some(sheet) = self.window(node) else {
+                    let panel = self.show_panel(node, &sheets.native, &over);
+                    sheets.up.extend(panel.map(|panel| (node, panel)));
+                    continue;
+                };
                 let is_new = self.with_window(node, |window| {
                     window.was_shown = true;
                     !std::mem::replace(&mut window.is_up, true)
@@ -113,7 +128,9 @@ impl Shared {
                 if is_new == Some(true) {
                     self.give_first_focus(node, &sheet);
                 }
-                presence::show_sheet(&sheets.native, &over, &sheet);
+                presence::show_sheet(&sheets.native, || {
+                    over.beginSheet_completionHandler(&sheet, None);
+                });
                 self.color_buttons(node);
                 sheets.up.push((node, sheet));
                 // AppKit may not give it the size that was asked for.

@@ -200,6 +200,76 @@ FUNCTIONS: Final[dict[str, str]] = {
     "nva_message_on_confirm": "Status(Node, nva_event_fn, UserData, nva_release_fn)",
     "nva_message_on_reject": "Status(Node, nva_event_fn, UserData, nva_release_fn)",
     "nva_message_on_cancel": "Status(Node, nva_event_fn, UserData, nva_release_fn)",
+    "nva_open_dialog_new": "Node(App)",
+    "nva_open_dialog_set_id": "Status(Node, Text, Size)",
+    "nva_open_dialog_bind_id": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_open_dialog_set_visible": "Status(Node, Bool)",
+    "nva_open_dialog_bind_visible": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_open_dialog_set_accessible_label": "Status(Node, Text, Size)",
+    "nva_open_dialog_bind_accessible_label": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_open_dialog_set_accessible_description": "Status(Node, Text, Size)",
+    "nva_open_dialog_bind_accessible_description": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_open_dialog_set_title": "Status(Node, Text, Size)",
+    "nva_open_dialog_bind_title": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_open_dialog_set_extensions": "Status(Node, TextList, Lengths, Size)",
+    "nva_open_dialog_bind_extensions": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_open_dialog_set_multiple": "Status(Node, Bool)",
+    "nva_open_dialog_bind_multiple": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_open_dialog_set_folder": "Status(Node, Bool)",
+    "nva_open_dialog_bind_folder": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_open_dialog_on_confirm": (
+        "Status(Node, nva_strings_event_fn, UserData, nva_release_fn)"
+    ),
+    "nva_open_dialog_on_cancel": "Status(Node, nva_event_fn, UserData, nva_release_fn)",
+    "nva_save_dialog_new": "Node(App)",
+    "nva_save_dialog_set_id": "Status(Node, Text, Size)",
+    "nva_save_dialog_bind_id": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_save_dialog_set_visible": "Status(Node, Bool)",
+    "nva_save_dialog_bind_visible": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_save_dialog_set_accessible_label": "Status(Node, Text, Size)",
+    "nva_save_dialog_bind_accessible_label": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_save_dialog_set_accessible_description": "Status(Node, Text, Size)",
+    "nva_save_dialog_bind_accessible_description": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_save_dialog_set_title": "Status(Node, Text, Size)",
+    "nva_save_dialog_bind_title": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_save_dialog_set_extensions": "Status(Node, TextList, Lengths, Size)",
+    "nva_save_dialog_bind_extensions": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_save_dialog_set_file_name": "Status(Node, Text, Size)",
+    "nva_save_dialog_bind_file_name": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_save_dialog_on_confirm": (
+        "Status(Node, nva_string_event_fn, UserData, nva_release_fn)"
+    ),
+    "nva_save_dialog_on_cancel": "Status(Node, nva_event_fn, UserData, nva_release_fn)",
     "nva_column_new": "Node(App)",
     "nva_column_set_id": "Status(Node, Text, Size)",
     "nva_column_bind_id": (

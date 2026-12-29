@@ -852,7 +852,7 @@ impl Headless {
             Op::Open { node, owner } => {
                 let (over, below) = (find(node)?, find(owner)?);
                 let is_open = below.kind == WidgetKind::Window || below.owner.is_some();
-                require(over.kind.is_owned(), "only a Dialog or Message is opened")?;
+                require(over.kind.is_owned(), "it is not of a kind that is opened")?;
                 require(over.owner.is_none(), "it is open already")?;
                 require(below.kind.is_window(), "the owner is no window")?;
                 require(is_open, "the owner is not open")
@@ -1311,7 +1311,7 @@ fn is_shown(controls: &HashMap<NodeId, Control>, node: NodeId) -> bool {
             let is_there = match top.kind {
                 WidgetKind::Window => true,
                 // It gets no frame.
-                WidgetKind::Message => top.owner.is_some(),
+                kind if kind.is_answered() => top.owner.is_some(),
                 _ => top.has_frame,
             };
             is_there && top.owner.is_none_or(|owner| is_shown(controls, owner))
@@ -1515,6 +1515,8 @@ fn content_size(controls: &HashMap<NodeId, Control>, control: &Control) -> Size 
         | WidgetKind::Menu
         | WidgetKind::MenuItem
         | WidgetKind::Message
+        | WidgetKind::OpenDialog
+        | WidgetKind::SaveDialog
         | WidgetKind::NativeHost => {
             metrics::natural(control.kind, &control.properties, Some(frame.width))
         }
@@ -1525,7 +1527,11 @@ impl Backend for HeadlessBackend {
     fn info(&self) -> BackendInfo {
         BackendInfo {
             name: "headless",
-            capabilities: &[Capability::MultipleWindows, Capability::Menus],
+            capabilities: &[
+                Capability::MultipleWindows,
+                Capability::Menus,
+                Capability::FileDialogs,
+            ],
             layout: LayoutMode::Core,
         }
     }

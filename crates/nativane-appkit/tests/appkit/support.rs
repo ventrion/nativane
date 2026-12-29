@@ -299,6 +299,23 @@ impl Ui {
         });
     }
 
+    /// Runs the loop until it has taken the events of the mouse that were posted. With a
+    /// panel, which another process draws, that may take it many rounds.
+    #[track_caller]
+    pub fn wait_for_the_mouse(&self) {
+        let buttons = NSEventMask::LeftMouseDown
+            | NSEventMask::LeftMouseUp
+            | NSEventMask::RightMouseDown
+            | NSEventMask::RightMouseUp;
+        self.wait_for("the events of the mouse are taken", || {
+            // SAFETY: the mode is a constant of AppKit.
+            let mode = unsafe { NSDefaultRunLoopMode };
+            let waiting = platform()
+                .nextEventMatchingMask_untilDate_inMode_dequeue(buttons, None, mode, false);
+            waiting.is_none()
+        });
+    }
+
     /// Has the loop go round, also if nothing is left to do.
     #[track_caller]
     pub fn pass(&self) {
