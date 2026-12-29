@@ -23,6 +23,7 @@ fn build(ui: Ui) {
     let is_long = ui.state(false);
     let is_open = ui.state(true);
     let has_server = ui.state(true);
+    let has_others = ui.state(true);
     let is_on = ui.state(true);
     let name = ui
         .text_input()
@@ -51,6 +52,7 @@ fn build(ui: Ui) {
                 .key("general")
                 .text(is_long.map(|is_long| if *is_long { LONG } else { "General" }))
                 .enabled(is_open)
+                .visible(has_others)
                 .child(ui.column().height(60).child(name)),
         )
         .child(
@@ -67,6 +69,7 @@ fn build(ui: Ui) {
                 .accessible_label("Locked, for now")
                 .accessible_description("Ask for it")
                 .enabled(false)
+                .visible(has_others)
                 .child(ui.label().id("why").text("Not now")),
         );
     ui.window().id("main").width(400).height(500).child(
@@ -88,6 +91,10 @@ fn build(ui: Ui) {
                     .child(button("to server").on_click(move || page.set("Server".into())))
                     .child(button("lock").on_click(move || is_open.update(|is| *is = !*is)))
                     .child(button("hide").on_click(move || has_server.update(|is| *is = !*is)))
+                    .child(
+                        button("hide others")
+                            .on_click(move || has_others.update(|has| *has = !*has)),
+                    )
                     .child(button("enable").on_click(move || is_on.update(|is| *is = !*is))),
             )
             .child(log.label()),
@@ -171,5 +178,18 @@ fn check(ui: &mut Driver) {
     ui.click("enable", &[]);
     ui.focus("settings", &[]);
     ui.expect_focused("settings", true);
+    // The tabs keep their focus while there is one of them, whichever page is shown.
+    ui.click("to server", &[]);
+    ui.expect_shown("address", true);
+    ui.expect_focused("settings", true);
+    ui.click("hide", &[]);
+    ui.expect_shown("name", true);
+    ui.expect_focused("settings", true);
+    ui.click("hide others", &[]);
+    ui.expect_shown("name", false);
+    ui.expect_focused("settings", false);
+    ui.click("hide others", &[]);
+    ui.expect_shown("name", true);
+    ui.expect_focused("settings", false);
     ui.expect_issues(&[]);
 }
