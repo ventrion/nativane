@@ -13,8 +13,8 @@ use nativane_core::{
 use objc2::msg_send;
 use objc2::rc::{Retained, Weak, autoreleasepool};
 use objc2_app_kit::{
-    NSAccessibility, NSEventModifierFlags, NSEventType, NSScrollView, NSScrollerStyle, NSSlider,
-    NSView,
+    NSAccessibility, NSButton, NSEventModifierFlags, NSEventType, NSScrollView, NSScrollerStyle,
+    NSSlider, NSView,
 };
 use objc2_foundation::NSPoint;
 
@@ -23,7 +23,7 @@ use crate::native_host::{parent, two_fields};
 use crate::scrolling::Bars;
 use crate::select::with_open_menu;
 use crate::slider::{DOWN, END, HOME, PAGE_DOWN, PAGE_UP, UP};
-use crate::support::{BACK_TAB, RETURN, TAB, Ui, handled, is_tracking, platform};
+use crate::support::{BACK_TAB, Buttons, RETURN, TAB, Ui, handled, is_tracking, platform};
 use crate::text_input::{change, compose, composed, insert, select, selection, shown};
 
 crate::tests![
@@ -31,6 +31,7 @@ crate::tests![
     only_rows_near_the_view_have_views_and_none_is_left_of_the_others,
     the_keys_scroll_the_list_and_tab_passes_through_the_rows_in_view,
     tab_goes_around_in_a_window_with_nothing_but_a_list,
+    tab_goes_on_from_a_button_in_a_view_that_scrolls,
     tab_leaves_a_list_whose_controls_are_higher_than_its_rows,
     a_row_is_cut_off_and_its_view_moves_with_it,
     a_bar_that_takes_room_makes_the_rows_narrower,
@@ -454,6 +455,42 @@ fn tab_goes_around_in_a_window_with_nothing_but_a_list() {
         ui.press(window, SHIFT, BACK_TAB);
         ui.settle();
         assert!(ui.is_focused(*node));
+    }
+}
+
+/// A button leaves Tab to what is around it, which is the view that scrolls. That is to go
+/// on from the button and not from the first control in it.
+fn tab_goes_on_from_a_button_in_a_view_that_scrolls() {
+    let ui = Ui::new();
+    let (list, records) = list_of(&ui, 3, 40.0, WidgetKind::Checkbox, Align::Center);
+    let view = ui.node(WidgetKind::ScrollView, &[(PropertyId::Height, px(60.0))]);
+    let column = ui.node(WidgetKind::Column, &[]);
+    let checks = [(); 4].map(|()| ui.text(WidgetKind::Checkbox, "one"));
+    for check in checks {
+        handled(ui.app.append(column, check));
+    }
+    handled(ui.app.append(view, column));
+    let last = ui.node(WidgetKind::TextInput, &[]);
+    let (window, _) = ui.window(&[list, view, last]);
+    ui.settle();
+    let of_rows = (0..3).flat_map(|n| {
+        let row = records.row(n);
+        [row.check, row.other]
+    });
+    let stops: Vec<NodeId> = of_rows.chain(checks).chain([last]).collect();
+    let button: Retained<NSButton> = ui.view(stops[0]).downcast().unwrap();
+    let _navigation = Buttons::new(&button);
+    handled(ui.app.focus(stops[0]));
+    ui.settle();
+    for (number, node) in stops.iter().enumerate().skip(1) {
+        ui.press(window, NONE, TAB);
+        ui.settle();
+        assert!(ui.is_focused(*node), "stop {number}");
+    }
+    for (number, node) in stops.iter().enumerate().rev().skip(1) {
+        ui.press(window, SHIFT, BACK_TAB);
+        ui.settle();
+        assert!(ui.is_focused(*node), "stop {number} on the way back");
     }
 }
 

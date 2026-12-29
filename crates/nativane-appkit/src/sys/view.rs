@@ -17,7 +17,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSArray, NSInteger, NSNotificationCenter, NSPoint, NSRect, NSSize};
 
 use super::classes::{Listener, guard};
-use crate::backend::Shared;
+use crate::backend::{Shared, retain};
 
 /// Where a key takes a ScrollView.
 #[derive(Clone, Copy, Debug)]
@@ -401,10 +401,11 @@ define_class!(
             self.ivars().is_stop.get()
         }
 
-        /// `NSScrollView` would have Tab go on from itself, and so to this again.
+        /// `NSScrollView` would have Tab go on from itself, and so to this again. The key
+        /// may come from a button in it, which has no use for it.
         #[unsafe(method(keyDown:))]
         fn key_down(&self, event: &NSEvent) {
-            if !guard(|| self.is_list() && super::go_with_tab(self, event)) {
+            if !guard(|| super::go_with_tab(&self.focus(), event)) {
                 // SAFETY: with what this method was called with.
                 unsafe { msg_send![super(self), keyDown: event] }
             }
@@ -505,6 +506,14 @@ impl DocumentView {
 
     pub fn is_list(&self) -> bool {
         self.ivars().is_list.get()
+    }
+
+    /// The view with the focus, if that is in this one.
+    fn focus(&self) -> Retained<NSView> {
+        let focus = self.window().and_then(|window| window.firstResponder());
+        let focus = focus.and_then(|focus| focus.downcast::<NSView>().ok());
+        let focus = focus.filter(|focus| focus.isDescendantOf(self));
+        focus.unwrap_or_else(|| retain(self))
     }
 
     fn rows(&self) -> Option<Retained<NSArray>> {
