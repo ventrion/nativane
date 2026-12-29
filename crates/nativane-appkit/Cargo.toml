@@ -91,6 +91,7 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "NSWorkspace",
     "block2",
     "objc2-core-foundation",
+    "objc2-core-graphics",
     # Not for the backend, but for the views that an application may want to host.
     "NSColorWell",
     "NSComboBox",
@@ -114,10 +115,27 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
 ] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = [
     "std",
+    "CFData",
+    "CFDictionary",
+    "CFNumber",
     "CFRunLoop",
     "CFString",
     "CFStringTokenizer",
     "block2",
+] }
+# The pictures of Images.
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "CGBitmapContext",
+    "CGColorSpace",
+    "CGContext",
+    "CGDataProvider",
+    "CGImage",
+] }
+objc2-image-io = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "CGImageSource",
+    "objc2-core-graphics",
 ] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = [
     "std",

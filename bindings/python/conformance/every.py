@@ -5,7 +5,7 @@ for each value of an enum."""
 
 from log import Log
 
-from nativane import Align, AlignSelf, Insets, Justify, Length, MenuRole, ScrollAxis, SortOrder, TextAlign, Ui
+from nativane import Align, AlignSelf, ImageFit, Insets, Justify, Length, MenuRole, ScrollAxis, SortOrder, TextAlign, Ui
 
 
 def every(ui: Ui) -> None:
@@ -396,6 +396,24 @@ def every(ui: Ui) -> None:
         .indeterminate(True)
     )
     everything.child(
+        ui.image()
+        .id("image")
+        .accessible_label("accessible_label of Image é🙂")
+        .accessible_description("accessible_description of Image é🙂")
+        .width(105)
+        .height(106)
+        .min_width(107)
+        .min_height(108)
+        .max_width(109)
+        .max_height(110)
+        .grow(13)
+        .shrink(14)
+        .align_self(AlignSelf.START)
+        .column_span(23)
+        .data(bytes([137, 0, 255]))
+        .fit(ImageFit.COVER)
+    )
+    everything.child(
         ui.select()
         .id("select")
         .accessible_label("accessible_label of Select é🙂")
@@ -704,6 +722,16 @@ def every(ui: Ui) -> None:
         .enabled(False)
     )
     everything.child(
+        ui.image()
+        .id("image_visible")
+        .visible(False)
+    )
+    everything.child(
+        ui.image()
+        .id("image_enabled")
+        .enabled(False)
+    )
+    everything.child(
         ui.select()
         .id("select_visible")
         .visible(False)
@@ -847,6 +875,22 @@ def every(ui: Ui) -> None:
         ui.scroll_view()
         .id("axis_horizontal")
         .axis(ScrollAxis.HORIZONTAL)
+    )
+    everything.child(
+        ui.image()
+        .id("fit_contain")
+        .fit(ImageFit.COVER)
+        .fit(ImageFit.CONTAIN)
+    )
+    everything.child(
+        ui.image()
+        .id("fit_cover")
+        .fit(ImageFit.COVER)
+    )
+    everything.child(
+        ui.image()
+        .id("fit_fill")
+        .fit(ImageFit.FILL)
     )
     everything.child(
         ui.column()

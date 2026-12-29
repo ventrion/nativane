@@ -11,9 +11,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use nativane_core::{
-    Action, Align, AlignSelf, Answer, Application, EnumValue, EventKind, Insets, Justify, Length,
-    NodeId, PropertyId, RecordSource, RowSource, ScrollAxis, SignalId, SortOrder, TextAlign,
-    UsageError, Value, ValueType, WidgetKind,
+    Action, Align, AlignSelf, Answer, Application, EnumValue, EventKind, ImageFit, Insets, Justify,
+    Length, NodeId, PropertyId, RecordSource, RowSource, ScrollAxis, SignalId, SortOrder,
+    TextAlign, UsageError, Value, ValueType, WidgetKind,
 };
 use nativane_web::Mounted;
 use wasm_bindgen::prelude::*;
@@ -162,6 +162,21 @@ impl Fixture {
             let _ = call.call0(&JsValue::NULL);
         })?;
         Ok(())
+    }
+
+    pub fn copy_text(&self, text: &str) -> Result<(), JsError> {
+        Ok(self.app()?.copy_text(text)?)
+    }
+
+    /// Writes the text to the log as JSON, so that nothing in it is lost.
+    pub fn paste_text(&self) -> Result<(), JsError> {
+        let log = Rc::clone(&self.log);
+        let paste = move |text: String| {
+            let text = js_sys::JSON::stringify(&text.into());
+            let text = text.map(String::from).unwrap_or_default();
+            log.borrow_mut().push(format!("pasted {text}"));
+        };
+        Ok(self.app()?.paste_text(paste)?)
     }
 
     /// Puts an element into a NativeHost.
@@ -467,6 +482,7 @@ fn convert(property: PropertyId, value: &JsValue) -> Option<Value> {
             Some(pixels) => Value::Length(Length::px(pixels).ok()?),
             None => Value::Length(Length::AUTO),
         },
+        ValueType::Bytes => Value::Bytes(js_sys::Uint8Array::new(value).to_vec().into()),
         ValueType::Strings => {
             let texts = js_sys::Array::from(value);
             let texts = texts.iter().map(|text| text.as_string());
@@ -487,6 +503,9 @@ fn convert(property: PropertyId, value: &JsValue) -> Option<Value> {
             (PropertyId::AlignSelf, "center") => EnumValue::AlignSelf(AlignSelf::Center),
             (PropertyId::AlignSelf, "end") => EnumValue::AlignSelf(AlignSelf::End),
             (PropertyId::AlignSelf, "stretch") => EnumValue::AlignSelf(AlignSelf::Stretch),
+            (PropertyId::Fit, "contain") => EnumValue::ImageFit(ImageFit::Contain),
+            (PropertyId::Fit, "cover") => EnumValue::ImageFit(ImageFit::Cover),
+            (PropertyId::Fit, "fill") => EnumValue::ImageFit(ImageFit::Fill),
             (PropertyId::Axis, "vertical") => EnumValue::ScrollAxis(ScrollAxis::Vertical),
             (PropertyId::Axis, "horizontal") => EnumValue::ScrollAxis(ScrollAxis::Horizontal),
             (PropertyId::Justify, "start") => EnumValue::Justify(Justify::Start),

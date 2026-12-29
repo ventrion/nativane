@@ -340,7 +340,12 @@ fn declare(out: &mut String, start: &str, parameters: Vec<String>) {
 /// The declaration of a name with a type.
 fn declaration(ty: &CType, name: &str) -> String {
     match ty {
-        CType::Text | CType::UserData | CType::Signals | CType::GtkWidget | CType::NsView => {
+        CType::Text
+        | CType::Data
+        | CType::UserData
+        | CType::Signals
+        | CType::GtkWidget
+        | CType::NsView => {
             format!("{} *{name}", type_name(ty))
         }
         CType::Texts => format!("const char *const *{name}"),
@@ -368,6 +373,7 @@ fn type_name(ty: &CType) -> &'static str {
         CType::Size | CType::Lengths => "size_t",
         CType::Places => "int64_t",
         CType::Text | CType::Texts => "const char",
+        CType::Data => "const void",
         CType::Signals => "const nva_signal",
         CType::GtkWidget => "GtkWidget",
         CType::Window => "HWND",

@@ -16,9 +16,9 @@ use std::sync::Arc;
 
 use nativane_core::{
     Action, ActionError, Answer, Application, Backend, BackendError, BackendInfo, Capability,
-    CaptureError, EnumValue, Image, InputEvent, InputSink, Insets, LayoutMode, MeasureRequest,
-    NodeId, Observed, Op, PropertyId, Rect, ScrollAxis, Size, Strings, TurnError, Value,
-    WidgetKind,
+    CaptureError, CopyRequest, EnumValue, Image, ImageFile, ImageFileError, ImageFit, InputEvent,
+    InputSink, Insets, LayoutMode, MeasureRequest, NodeId, Observed, Op, PasteRequest, Pictures,
+    PropertyId, Rect, ScrollAxis, ShownFile, Size, Strings, TurnError, Value, WidgetKind,
 };
 use objc2::MainThreadMarker;
 use objc2::rc::{Retained, autoreleasepool};
@@ -39,10 +39,11 @@ use crate::list::{Item, List, is_row};
 use crate::menu::Entry;
 use crate::menu_bar;
 use crate::message::Question;
+use crate::presence;
 use crate::radio::focus_radio;
 use crate::scale::Scale;
 use crate::scroll::Kept;
-use crate::sys::{self, Group, Listener, Observer, RowView, TURNS};
+use crate::sys::{self, Clipboard, Group, Listener, Observer, Picture, RowView, TURNS};
 use crate::table::{Column, Table, inside};
 use crate::tabs::{Pages, is_hidden_page};
 use crate::text;
@@ -111,6 +112,9 @@ pub(crate) struct Node {
     padding: [f64; 4],
     /// Of a Slider or a ProgressBar.
     range: Range,
+    /// Of an Image: its file.
+    pub picture: Option<ShownFile<Picture>>,
+    pub fit: ImageFit,
     /// Of a ScrollView, and that of a List.
     pub axis: ScrollAxis,
     /// Of a List.
@@ -205,6 +209,8 @@ pub(crate) struct Shared {
     pub contents: RefCell<HashMap<NodeId, Content>>,
     /// Whether the backend itself is moving that.
     pub is_placing: Cell<bool>,
+    /// What the Images show.
+    pub pictures: Pictures<Picture>,
     /// NativeHosts and Tables to be measured again once no method is running.
     pub resized: RefCell<HashSet<NodeId>>,
     /// Controls and windows of nodes that are gone. AppKit may be in the middle of
@@ -230,6 +236,7 @@ type ErrorHandler = Rc<dyn Fn(&TurnError)>;
 /// The backend to give to [`Application::new`], on the main thread.
 pub struct AppKitBackend {
     shared: Rc<Shared>,
+    clipboard: Clipboard,
     /// Run the turns.
     _observers: [Observer; 2],
 }
@@ -325,6 +332,7 @@ impl AppKitBackend {
                 held: RefCell::default(),
                 contents: RefCell::default(),
                 is_placing: Cell::new(false),
+                pictures: Pictures::default(),
                 resized: RefCell::default(),
                 dead: RefCell::default(),
                 errors: RefCell::default(),
@@ -360,6 +368,7 @@ impl AppKitBackend {
         ];
         Ok(AppKitBackend {
             shared,
+            clipboard: Clipboard::default(),
             _observers: observers,
         })
     }
@@ -692,6 +701,13 @@ impl Shared {
                 if let Some(value) = &value {
                     control.native.write(value, &look.options);
                 }
+                if let Native::Image(view) = &control.native {
+                    let shown = self.with_node(node, |entry| (entry.picture.clone(), entry.fit));
+                    if let Some((file, fit)) = shown {
+                        view.set_file(file);
+                        view.set_fit(fit);
+                    }
+                }
                 control
             });
             // What the place of the control depends on, apart from the frame.
@@ -971,6 +987,10 @@ impl Shared {
                 view.removeFromSuperview();
             }
             control.native.unchain();
+            if let Native::Image(image) = &control.native {
+                // Its picture may be large, and nobody sees it any more.
+                image.set_file(None);
+            }
             let view = retain(view).into_super().into_super();
             self.dead.borrow_mut().push(view);
         }
@@ -1143,6 +1163,8 @@ impl Shared {
             padding: [0.0; 4],
             range: Range::default(),
             axis: ScrollAxis::Vertical,
+            picture: None,
+            fit: ImageFit::Contain,
             list: List::default(),
             item: None,
             table: Table::default(),
@@ -1160,6 +1182,11 @@ impl Shared {
     }
 
     fn set(&self, node: NodeId, property: PropertyId, value: &Value, batch: &mut Batch) {
+        match value {
+            Value::Bytes(file) => return self.set_file(node, file),
+            Value::Enum(EnumValue::ImageFit(fit)) => return self.set_fit(node, *fit),
+            _ => {}
+        }
         let is_on = *value == Value::Bool(true);
         let text = match value {
             Value::String(text) => text.as_str(),
@@ -1988,6 +2015,11 @@ impl Backend for AppKitBackend {
                 return shared.table_size(node, &table, request);
             }
             let nodes = shared.nodes.borrow();
+            let entry = nodes.get(&node);
+            if let Some(entry) = entry.filter(|entry| entry.kind == WidgetKind::Image) {
+                let picture = entry.picture.as_ref().and_then(|file| file.picture());
+                return ImageFile::measure(picture, request);
+            }
             let scale = Shared::surroundings(&nodes, node).scale;
             let control = nodes.get(&node).and_then(|entry| entry.control.as_ref());
             control.map_or_else(Size::default, |control| {
@@ -2009,6 +2041,10 @@ impl Backend for AppKitBackend {
         shared.busy(|| shared.is_focused(&shared.nodes.borrow(), node))
     }
 
+    fn decode_error(&self, node: NodeId) -> Option<ImageFileError> {
+        self.shared.decode_error(node)
+    }
+
     fn is_current(&self, root: NodeId) -> bool {
         self.shared.is_drawn(root)
     }
@@ -2028,6 +2064,14 @@ impl Backend for AppKitBackend {
         let result = autoreleasepool(|_| self.shared.act(node, action));
         self.shared.is_acting.set(false);
         result
+    }
+
+    fn copy_text(&mut self, request: CopyRequest) {
+        self.clipboard.copy(request, presence::clipboard());
+    }
+
+    fn paste_text(&mut self, request: PasteRequest) {
+        self.clipboard.paste(request, presence::clipboard());
     }
 
     fn capture(&mut self, node: NodeId) -> Result<Image, CaptureError> {

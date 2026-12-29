@@ -145,6 +145,9 @@ fn defaults_are_checked_against_the_type() {
         ("length", "\"wide\""),
         ("insets", "[1, 2, 3]"),
         ("insets", "[1, 2, 3, inf]"),
+        // Only none can be a default.
+        ("bytes", "[1]"),
+        ("bytes", "\"\""),
         ("Align", "0"),
     ] {
         let error = default_of(ty, default).unwrap_err();
@@ -226,6 +229,7 @@ fn the_spec_holds_the_first_widget_set() {
         ("Toggle", &widget, "text checked", "change"),
         ("Slider", &widget, "number minimum maximum step", "change"),
         ("ProgressBar", &widget, "number maximum indeterminate", ""),
+        ("Image", &widget, "data fit", ""),
         ("Select", &widget, "options value", "change"),
         ("RadioGroup", &widget, "options value", "change"),
         ("Table", &widget, "selection multiple", "change submit"),
@@ -324,6 +328,8 @@ fn the_spec_holds_the_first_widget_set() {
             text("shortcut"),
             value("role", "none"),
             ("indeterminate", Default::Bool(false), None),
+            ("data", Default::Bytes, None),
+            value("fit", "contain"),
             ("confirm", Default::String("OK".into()), None),
             text("reject"),
             text("cancel"),
@@ -477,7 +483,7 @@ fn the_properties_that_change_a_leafs_size_are_marked() {
     let spec = Spec::parse(include_str!("../../../spec/nativane.toml")).unwrap();
     let marked = spec.properties.iter().filter(|p| p.affects_size);
     let marked: Vec<_> = marked.map(|p| p.name.as_str()).collect();
-    assert_eq!(marked, ["axis", "text", "wrap", "options"]);
+    assert_eq!(marked, ["axis", "text", "wrap", "options", "data"]);
 }
 
 #[test]
@@ -758,7 +764,15 @@ fn a_name_that_the_binding_for_cpp_has_itself_is_refused() {
     for expected in ["app", "child", "error", "length", "property", "signal"] {
         assert!(types.contains(&expected), "{expected} is not in {types:?}");
     }
-    let methods = ["state", "post", "quit", "handle", "make"];
+    let methods = [
+        "state",
+        "post",
+        "copy_text",
+        "paste_text",
+        "quit",
+        "handle",
+        "make",
+    ];
     for name in types.into_iter().chain(methods) {
         let words = name.split('_');
         let kind: String = words.map(|w| w[..1].to_uppercase() + &w[1..]).collect();
@@ -840,7 +854,8 @@ fn a_name_that_the_binding_for_python_has_itself_is_refused() {
     assert!(methods.contains(&("UiBase", "post")) && methods.contains(&("Node", "node_id")));
     for (class, name) in methods {
         if class == "UiBase" {
-            let kind = name[..1].to_uppercase() + &name[1..];
+            let words = name.split('_');
+            let kind: String = words.map(|w| w[..1].to_uppercase() + &w[1..]).collect();
             let error = error("name = \"Button\"", &format!("name = \"{kind}\""));
             assert!(error.contains("the name must be one"), "{error}");
         } else if of_nodes.contains(&class) {
@@ -980,7 +995,7 @@ fn the_binding_has_only_the_methods_that_fit_a_kind() {
     assert_eq!(
         methods(NATIVANE, "Ui"),
         "window dialog message open_dialog save_dialog column row grid scroll_view tabs tab label \
-         button text_input text_area checkbox toggle slider progress_bar select radio_group table table_column separator menu menu_item \
+         button text_input text_area checkbox toggle slider progress_bar image select radio_group table table_column separator menu menu_item \
          list native_host"
     );
     // It is not in the group `item`, but can be in a Table.

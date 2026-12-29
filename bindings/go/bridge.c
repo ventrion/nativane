@@ -93,6 +93,13 @@ static void on_string_event(void *callback, nva_node node, const char *value, si
     --callbacks;
 }
 
+static void on_text(void *callback, const char *text, size_t size)
+{
+    ++callbacks;
+    nativaneGoStringEvent((uintptr_t)callback, (char *)text, size);
+    --callbacks;
+}
+
 static void on_strings_event(void *callback, nva_node node, const char *const *texts,
         const size_t *lengths, size_t count)
 {
@@ -207,6 +214,16 @@ nativane_go_result nativane_go_app_post(nva_app app, uintptr_t callback)
     return finish(nva_app_post(app, on_task, (void *)callback, release));
 }
 
+nativane_go_result nativane_go_app_copy_text(nva_app app, const char *text, size_t size)
+{
+    return finish(nva_app_copy_text(app, text, size));
+}
+
+nativane_go_result nativane_go_app_paste_text(nva_app app, uintptr_t callback)
+{
+    return finish(nva_app_paste_text(app, on_text, (void *)callback, release));
+}
+
 nativane_go_result nativane_go_app_check(nva_app app)
 {
     return finish(nva_app_has(app, NVA_CAPABILITY_NATIVE_HOST));
@@ -284,6 +301,12 @@ nativane_go_result nativane_go_set_string(nativane_go_string_fn function, nva_no
         const char *value, size_t size)
 {
     return finish(function(node, value, size));
+}
+
+nativane_go_result nativane_go_set_bytes(nativane_go_bytes_fn function, nva_node node,
+        const void *data, size_t size)
+{
+    return finish(function(node, data, size));
 }
 
 /* Where each text begins; free() takes it. NULL if there is no memory, which the
@@ -422,6 +445,11 @@ nativane_go_result nativane_go_pass_enum(nva_value out, int32_t value)
 nativane_go_result nativane_go_pass_string(nva_value out, const char *value, size_t size)
 {
     return finish(nva_value_set_string(out, value, size));
+}
+
+nativane_go_result nativane_go_pass_bytes(nva_value out, const void *data, size_t size)
+{
+    return finish(nva_value_set_bytes(out, data, size));
 }
 
 nativane_go_result nativane_go_pass_strings(nva_value out, const char *texts, const size_t *lengths,

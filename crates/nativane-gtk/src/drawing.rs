@@ -161,8 +161,13 @@ impl Shared {
         }
     }
 
-    /// Whether GTK's widgets do not follow the content of a NativeHost yet.
+    /// Whether GTK's widgets do not follow the content of a NativeHost yet, or an
+    /// Image still waits for its picture.
     fn has_unsettled(&self, window: NodeId) -> bool {
+        let decoding = self.decoding.borrow();
+        if decoding.iter().any(|node| self.top(*node) == Some(window)) {
+            return true;
+        }
         let unsettled = self.unsettled.borrow();
         let mut hosts = unsettled.iter().map(|(node, _)| *node);
         hosts.any(|node| self.top(node) == Some(window))

@@ -5,7 +5,7 @@
 //! core, out of `resize`, `measure` and `apply`.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write as _;
 use std::ops::Range;
 use std::rc::{Rc, Weak};
@@ -16,18 +16,21 @@ use gtk4::prelude::*;
 use gtk4::{gdk, glib, graphene};
 use nativane_core::{
     Action, ActionError, Answer, Application, Around, Backend, BackendError, BackendInfo,
-    Capability, CaptureError, EnumValue, Files, Image, InputEvent, InputSink, Insets, LayoutMode,
-    MeasureRequest, NodeId, Observed, Op, PropertyId, Rect, ScrollAxis, Size, TurnError,
-    UsageError, Value, View, WidgetKind, cut_to_row, positions_to_show,
+    Capability, CaptureError, CopyRequest, DecodedFile, EnumValue, Files, FilesShown, Image,
+    ImageFileError, InputEvent, InputSink, Insets, LayoutMode, MeasureRequest, NodeId, Observed,
+    Op, PasteRequest, PropertyId, Rect, ScrollAxis, Size, TurnError, UsageError, Value, View,
+    WidgetKind, cut_to_row, positions_to_show,
 };
 
 use crate::click::Clicks;
+use crate::clipboard;
 use crate::container::{Container, Role};
 use crate::controls;
 use crate::dialog::{Change, Keys, Opened};
 use crate::drawing::{Drawing, is_laid_out};
 use crate::files::{self, FileDialog};
 use crate::host::Host;
+use crate::image::{self, ImageView};
 use crate::list::{self, Rows};
 use crate::menu::Menus;
 use crate::message::Message;
@@ -120,6 +123,10 @@ pub(crate) struct Shared {
     /// The controls of NativeHosts that were given a widget before the turn
     /// that creates them.
     prepared: RefCell<HashMap<NodeId, Host>>,
+    /// What GTK has made of the files that Images show.
+    pub pictures: FilesShown<DecodedFile<gdk::Texture>>,
+    /// The Images that wait for a thread that decodes.
+    pub decoding: RefCell<HashSet<NodeId>>,
     /// How many methods of [`Backend`] are running, `perform` not counted, and
     /// how many NativeHosts are being settled.
     busy: Cell<u32>,
@@ -231,6 +238,8 @@ impl GtkBackend {
             sink,
             nodes: RefCell::default(),
             prepared: RefCell::default(),
+            pictures: FilesShown::default(),
+            decoding: RefCell::default(),
             busy: Cell::new(0),
             awaited_focus: RefCell::default(),
             unsettled: RefCell::default(),
@@ -1183,6 +1192,7 @@ impl Shared {
                 self.forget_dialog(node);
                 self.file_dialogs.borrow_mut().remove(&node);
                 self.forget_entry(node);
+                self.decoding.borrow_mut().remove(&node);
                 let entry = self.nodes.borrow_mut().remove(&node);
                 if let Some(entry) = entry
                     && let Some(window) = entry.widget.downcast_ref::<gtk4::Window>()
@@ -1363,7 +1373,46 @@ impl Shared {
         self.nodes.borrow_mut().insert(node, entry);
     }
 
+    /// The file of an Image is decoded, or cannot be.
+    pub fn picture_arrived(&self, node: NodeId) {
+        self.forget_decoded();
+        let Some(view) = self.widget(node).and_downcast::<ImageView>() else {
+            return;
+        };
+        if view.is_broken() {
+            // It has had the size that the header says.
+            self.sink.invalidate_measurement(node);
+        }
+        view.queue_draw();
+        if let Some(window) = self.top(node) {
+            self.outdate(window);
+        }
+        self.draw_if_wanted(node);
+    }
+
+    /// Whether an Image still waits for its picture, which may be another one than
+    /// that which has just arrived.
+    pub fn is_decoding(&self, node: NodeId) -> bool {
+        let view = self.widget(node).and_downcast::<ImageView>();
+        view.is_some_and(|view| view.is_decoding())
+    }
+
+    fn forget_decoded(&self) {
+        let mut decoding = self.decoding.borrow_mut();
+        decoding.retain(|node| self.is_decoding(*node));
+    }
+
     fn set(self: &Rc<Self>, node: NodeId, property: PropertyId, value: &Value) {
+        if let Value::Bytes(file) = value {
+            if let Some(view) = self.widget(node).and_downcast::<ImageView>() {
+                image::set_file(self, node, &view, file);
+                self.forget_decoded();
+                if view.is_decoding() {
+                    self.decoding.borrow_mut().insert(node);
+                }
+            }
+            return;
+        }
         let (widget, kind) = {
             let mut nodes = self.nodes.borrow_mut();
             let Some(entry) = nodes.get_mut(&node) else {
@@ -2354,6 +2403,11 @@ impl Backend for GtkBackend {
         is_around && self.observe(node).is_some_and(|observed| observed.focused)
     }
 
+    fn decode_error(&self, node: NodeId) -> Option<ImageFileError> {
+        let view = self.0.widget(node).and_downcast::<ImageView>();
+        view.and_then(|view| view.file()?.decode_error())
+    }
+
     fn is_current(&self, root: NodeId) -> bool {
         self.0.is_drawn(root)
     }
@@ -2386,6 +2440,16 @@ impl Backend for GtkBackend {
         }
         self.0.outdate(node);
         Ok(())
+    }
+
+    fn copy_text(&mut self, request: CopyRequest) {
+        if let Err(error) = self.0.busy(|| clipboard::copy(&request)) {
+            request.fail(error.to_string());
+        }
+    }
+
+    fn paste_text(&mut self, request: PasteRequest) {
+        self.0.busy(|| clipboard::paste(request));
     }
 
     fn capture(&mut self, node: NodeId) -> Result<Image, CaptureError> {

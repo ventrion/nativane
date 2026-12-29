@@ -34,6 +34,11 @@ nva_bool nva_test_is_unfinished(nva_node node);
 /* The child of a node at a place, such as a column of a Table or a row of a List. 0 if there
    is none. */
 nva_node nva_test_child(nva_node node, size_t index);
+/* Only without a screen: another program puts a text on the clipboard. With a reason that
+   is not NULL the platform refuses the clipboard to the application from then on. */
+nva_status nva_test_set_clipboard(nva_app app, const char *text, const char *refusal);
+/* The text on that clipboard. */
+const char *nva_test_clipboard(nva_app app);
 /* A bug in the library, at once or in the next turn. */
 nva_status nva_test_panic(nva_node node);
 nva_status nva_test_panic_in_turn(nva_app app);
@@ -100,20 +105,20 @@ struct steps {
 
 /* Set by a step that looks again in the next turn. */
 static int step_runs_again;
+/* When the step that is looking began to wait, or 0. */
+static time_t step_waits_since;
 
 /* For a step that looks at what the platform shows, which may be later than the
    turn does it: says whether it is there. If not, the step runs again, and has to
    return. Gives up after 10 s. */
 static inline int shown_by_now(int is_there)
 {
-    static time_t begun;
     step_runs_again = !is_there;
-    if (is_there) {
-        begun = 0;
-    } else if (begun == 0) {
-        begun = time(NULL);
-    } else {
-        CHECK(time(NULL) - begun < 10);
+    if (!is_there) {
+        /* One clock for all that a step looks for, which only the step ends. */
+        if (step_waits_since == 0)
+            step_waits_since = time(NULL);
+        CHECK(time(NULL) - step_waits_since < 10);
     }
     return is_there;
 }
@@ -125,6 +130,8 @@ static inline void run_next_step(void *user_data)
     if (step_runs_again) {
         step_runs_again = 0;
         steps->next--;
+    } else {
+        step_waits_since = 0;
     }
     if (steps->next < steps->count)
         CHECK(nva_app_post(steps->app, run_next_step, steps, NULL) == NVA_OK);

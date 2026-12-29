@@ -112,6 +112,18 @@ const (
 	MenuRoleSelectAll MenuRole = C.NVA_MENU_ROLE_SELECT_ALL
 )
 
+// ImageFit is an enum: how the picture of an Image lies in a frame of other proportions.
+type ImageFit int32
+
+const (
+	// All of it, as large as fits, in the middle.
+	ImageFitContain ImageFit = C.NVA_IMAGE_FIT_CONTAIN
+	// It fills the frame, and what sticks out of the middle is cut off.
+	ImageFitCover ImageFit = C.NVA_IMAGE_FIT_COVER
+	// Stretched to the frame, out of its proportions.
+	ImageFitFill ImageFit = C.NVA_IMAGE_FIT_FILL
+)
+
 // Window makes a node of the kind [Window]: a top-level window of the application.
 //
 // It is shown when the function that makes it has returned.
@@ -5411,6 +5423,314 @@ func (n ProgressBar) Detach() {
 // again is an error.
 func (n ProgressBar) Destroy() {
 	n.change(C.nativane_go_node_fn(C.nva_node_destroy), "ProgressBar", "Destroy")
+}
+
+// Image makes a node of the kind [Image]: a picture. Without an `accessible_label` it is decoration, which screen readers pass over.
+//
+// It is not shown until it is the child of another node. One that never is stays,
+// with its handlers, until it is destroyed or the application ends.
+func (ui UI) Image() Image {
+	return Image{item{ui.make(C.nativane_go_make_fn(C.nva_image_new), "Image")}}
+}
+
+// Image is a handle of a node: a picture. Without an `accessible_label` it is decoration, which screen readers pass over.
+//
+// [UI.Image] makes it. Copies stand for the same node, and every method changes it at
+// once, while the interface is built and later.
+type Image struct{ item }
+
+// ID sets a property: application-chosen name of the node for tests and agents; empty means none.
+//
+// Default: "".
+func (n Image) ID(value string) Image {
+	n.setString(C.nativane_go_string_fn(C.nva_image_set_id), "Image", "ID", value)
+	return n
+}
+
+// BindID has the property of [Image.ID] follow a signal, until that is called or
+// another signal is bound.
+func (n Image) BindID(value Signal[string]) Image {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_image_bind_id), "Image", "BindID", value, passString)
+	return n
+}
+
+// Visible sets a property: whether the node is shown; an invisible node takes no space.
+//
+// Default: true.
+func (n Image) Visible(value bool) Image {
+	n.setBool(C.nativane_go_bool_fn(C.nva_image_set_visible), "Image", "Visible", value)
+	return n
+}
+
+// BindVisible has the property of [Image.Visible] follow a signal, until that is called or
+// another signal is bound.
+func (n Image) BindVisible(value Signal[bool]) Image {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_image_bind_visible), "Image", "BindVisible", value, passBool)
+	return n
+}
+
+// AccessibleLabel sets a property: name of the node for assistive technology.
+//
+// Default: "".
+func (n Image) AccessibleLabel(value string) Image {
+	n.setString(C.nativane_go_string_fn(C.nva_image_set_accessible_label), "Image", "AccessibleLabel", value)
+	return n
+}
+
+// BindAccessibleLabel has the property of [Image.AccessibleLabel] follow a signal, until that is called or
+// another signal is bound.
+func (n Image) BindAccessibleLabel(value Signal[string]) Image {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_image_bind_accessible_label), "Image", "BindAccessibleLabel", value, passString)
+	return n
+}
+
+// AccessibleDescription sets a property: longer description of the node for assistive technology.
+//
+// Default: "".
+func (n Image) AccessibleDescription(value string) Image {
+	n.setString(C.nativane_go_string_fn(C.nva_image_set_accessible_description), "Image", "AccessibleDescription", value)
+	return n
+}
+
+// BindAccessibleDescription has the property of [Image.AccessibleDescription] follow a signal, until that is called or
+// another signal is bound.
+func (n Image) BindAccessibleDescription(value Signal[string]) Image {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_image_bind_accessible_description), "Image", "BindAccessibleDescription", value, passString)
+	return n
+}
+
+// Enabled sets a property: whether the user can operate the node.
+//
+// Default: true.
+func (n Image) Enabled(value bool) Image {
+	n.setBool(C.nativane_go_bool_fn(C.nva_image_set_enabled), "Image", "Enabled", value)
+	return n
+}
+
+// BindEnabled has the property of [Image.Enabled] follow a signal, until that is called or
+// another signal is bound.
+func (n Image) BindEnabled(value Signal[bool]) Image {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_image_bind_enabled), "Image", "BindEnabled", value, passBool)
+	return n
+}
+
+// Width sets a property: width in logical pixels; for a Window or Dialog, the initial content width.
+//
+// Default: [Auto].
+func (n Image) Width(value Length) Image {
+	n.setNumber(C.nativane_go_number_fn(C.nva_image_set_width), "Image", "Width", float64(value))
+	return n
+}
+
+// BindWidth has the property of [Image.Width] follow a signal, until that is called or
+// another signal is bound.
+func (n Image) BindWidth(value Signal[Length]) Image {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_image_bind_width), "Image", "BindWidth", value, passLength)
+	return n
+}
+
+// Height sets a property: height in logical pixels; for a Window or Dialog, the initial content height.
+//
+// Default: [Auto].
+func (n Image) Height(value Length) Image {
+	n.setNumber(C.nativane_go_number_fn(C.nva_image_set_height), "Image", "Height", float64(value))
+	return n
+}
+
+// BindHeight has the property of [Image.Height] follow a signal, until that is called or
+// another signal is bound.
+func (n Image) BindHeight(value Signal[Length]) Image {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_image_bind_height), "Image", "BindHeight", value, passLength)
+	return n
+}
+
+// MinWidth sets a property: smallest width the layout may give the node.
+//
+// Default: [Auto].
+func (n Image) MinWidth(value Length) Image {
+	n.setNumber(C.nativane_go_number_fn(C.nva_image_set_min_width), "Image", "MinWidth", float64(value))
+	return n
+}
+
+// BindMinWidth has the property of [Image.MinWidth] follow a signal, until that is called or
+// another signal is bound.
+func (n Image) BindMinWidth(value Signal[Length]) Image {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_image_bind_min_width), "Image", "BindMinWidth", value, passLength)
+	return n
+}
+
+// MinHeight sets a property: smallest height the layout may give the node.
+//
+// Default: [Auto].
+func (n Image) MinHeight(value Length) Image {
+	n.setNumber(C.nativane_go_number_fn(C.nva_image_set_min_height), "Image", "MinHeight", float64(value))
+	return n
+}
+
+// BindMinHeight has the property of [Image.MinHeight] follow a signal, until that is called or
+// another signal is bound.
+func (n Image) BindMinHeight(value Signal[Length]) Image {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_image_bind_min_height), "Image", "BindMinHeight", value, passLength)
+	return n
+}
+
+// MaxWidth sets a property: largest width the layout may give the node.
+//
+// Default: [Auto].
+func (n Image) MaxWidth(value Length) Image {
+	n.setNumber(C.nativane_go_number_fn(C.nva_image_set_max_width), "Image", "MaxWidth", float64(value))
+	return n
+}
+
+// BindMaxWidth has the property of [Image.MaxWidth] follow a signal, until that is called or
+// another signal is bound.
+func (n Image) BindMaxWidth(value Signal[Length]) Image {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_image_bind_max_width), "Image", "BindMaxWidth", value, passLength)
+	return n
+}
+
+// MaxHeight sets a property: largest height the layout may give the node.
+//
+// Default: [Auto].
+func (n Image) MaxHeight(value Length) Image {
+	n.setNumber(C.nativane_go_number_fn(C.nva_image_set_max_height), "Image", "MaxHeight", float64(value))
+	return n
+}
+
+// BindMaxHeight has the property of [Image.MaxHeight] follow a signal, until that is called or
+// another signal is bound.
+func (n Image) BindMaxHeight(value Signal[Length]) Image {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_image_bind_max_height), "Image", "BindMaxHeight", value, passLength)
+	return n
+}
+
+// Grow sets a property: share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+//
+// Default: 0. Smallest: 0.
+func (n Image) Grow(value float64) Image {
+	n.setNumber(C.nativane_go_number_fn(C.nva_image_set_grow), "Image", "Grow", value)
+	return n
+}
+
+// BindGrow has the property of [Image.Grow] follow a signal, until that is called or
+// another signal is bound.
+func (n Image) BindGrow(value Signal[float64]) Image {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_image_bind_grow), "Image", "BindGrow", value, passF64)
+	return n
+}
+
+// Shrink sets a property: how readily the node gives up size when space is short.
+//
+// Default: 1. Smallest: 0.
+func (n Image) Shrink(value float64) Image {
+	n.setNumber(C.nativane_go_number_fn(C.nva_image_set_shrink), "Image", "Shrink", value)
+	return n
+}
+
+// BindShrink has the property of [Image.Shrink] follow a signal, until that is called or
+// another signal is bound.
+func (n Image) BindShrink(value Signal[float64]) Image {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_image_bind_shrink), "Image", "BindShrink", value, passF64)
+	return n
+}
+
+// AlignSelf sets a property: placement on the cross axis, overriding the container's `align`.
+//
+// Default: [AlignSelfAuto].
+func (n Image) AlignSelf(value AlignSelf) Image {
+	n.setEnum(C.nativane_go_enum_fn(C.nva_image_set_align_self), "Image", "AlignSelf", int32(value))
+	return n
+}
+
+// BindAlignSelf has the property of [Image.AlignSelf] follow a signal, until that is called or
+// another signal is bound.
+func (n Image) BindAlignSelf(value Signal[AlignSelf]) Image {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_image_bind_align_self), "Image", "BindAlignSelf", value, passEnum)
+	return n
+}
+
+// ColumnSpan sets a property: how many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+//
+// Default: 1. Smallest: 1.
+func (n Image) ColumnSpan(value float64) Image {
+	n.setNumber(C.nativane_go_number_fn(C.nva_image_set_column_span), "Image", "ColumnSpan", value)
+	return n
+}
+
+// BindColumnSpan has the property of [Image.ColumnSpan] follow a signal, until that is called or
+// another signal is bound.
+func (n Image) BindColumnSpan(value Signal[float64]) Image {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_image_bind_column_span), "Image", "BindColumnSpan", value, passF64)
+	return n
+}
+
+// Data sets a property: the file of the picture, PNG or JPEG. One pixel of it is one logical pixel, unless the Image has a `width`: then the height follows. By itself it gets no narrower than the picture: a large one that is to follow its window has a `width` of 0 and `grow` in a Row.
+//
+// Default: none.
+func (n Image) Data(value []byte) Image {
+	n.setBytes(C.nativane_go_bytes_fn(C.nva_image_set_data), "Image", "Data", value)
+	return n
+}
+
+// BindData has the property of [Image.Data] follow a signal, until that is called or
+// another signal is bound.
+func (n Image) BindData(value Signal[[]byte]) Image {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_image_bind_data), "Image", "BindData", value, passBytes)
+	return n
+}
+
+// Fit sets a property: how the picture lies in a frame of other proportions.
+//
+// Default: [ImageFitContain].
+func (n Image) Fit(value ImageFit) Image {
+	n.setEnum(C.nativane_go_enum_fn(C.nva_image_set_fit), "Image", "Fit", int32(value))
+	return n
+}
+
+// BindFit has the property of [Image.Fit] follow a signal, until that is called or
+// another signal is bound.
+func (n Image) BindFit(value Signal[ImageFit]) Image {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_image_bind_fit), "Image", "BindFit", value, passEnum)
+	return n
+}
+
+// ScrollIntoView scrolls every [ScrollView] that it is in, as far as needed to show it,
+// when all changes made so far are shown. In each ScrollView the last call before that
+// counts. Without effect if it is not shown by then.
+func (n Image) ScrollIntoView() Image {
+	n.change(C.nativane_go_node_fn(C.nva_node_scroll_into_view), "Image", "ScrollIntoView")
+	return n
+}
+
+// ContextMenu opens this Menu when the user asks for one here, as with the right button.
+// Where several nodes at one place have one, it is that of the innermost. A Menu that
+// is in a Window or belongs to another node is an error.
+//
+// It goes with this node, and the one that this had so far is destroyed. A shortcut in
+// it is shown and does nothing: give it to an item of the bar.
+func (n Image) ContextMenu(menu Menu) Image {
+	n.contextMenu("Image", "ContextMenu", menu.node)
+	return n
+}
+
+// RemoveContextMenu destroys the Menu that ContextMenu has set.
+func (n Image) RemoveContextMenu() Image {
+	n.change(C.nativane_go_node_fn(C.nva_node_remove_context_menu), "Image", "RemoveContextMenu")
+	return n
+}
+
+// Detach takes it out of its parent. It keeps its state and can be a child again.
+//
+// Until then it is alive, with its handlers and what they hold: use [Image.Destroy]
+// if it is not needed again.
+func (n Image) Detach() {
+	n.change(C.nativane_go_node_fn(C.nva_node_detach), "Image", "Detach")
+}
+
+// Destroy destroys it with all that is in it. Its handlers are released, and using it
+// again is an error.
+func (n Image) Destroy() {
+	n.change(C.nativane_go_node_fn(C.nva_node_destroy), "Image", "Destroy")
 }
 
 // Select makes a node of the kind [Select]: shows one of several options and lets the user choose another from a list.

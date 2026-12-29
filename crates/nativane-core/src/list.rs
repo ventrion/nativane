@@ -736,9 +736,10 @@ impl Application {
         let tree = inner.tree.borrow();
         let mut nodes: HashSet<NodeId> = HashSet::new();
         let (queue, scroll) = (inner.queue.borrow(), inner.scroll.borrow());
-        let awaited = queue.iter().map(|work| match work {
-            Work::Input { event, .. } => event.node(),
-            Work::Closed(window) => *window,
+        let awaited = queue.iter().filter_map(|work| match work {
+            Work::Input { event, .. } => Some(event.node()),
+            Work::Closed(window) => Some(*window),
+            Work::Failed(_) => None,
         });
         let called = inner.focus.get().into_iter().chain(scroll.iter().copied());
         for node in awaited.chain(called) {

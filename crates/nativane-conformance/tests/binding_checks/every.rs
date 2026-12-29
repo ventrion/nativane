@@ -150,6 +150,7 @@ fn expected(node: &SampleNode) -> BTreeMap<String, PropertyValue> {
                 Value::Insets(Insets::new(*t, *r, *b, *l).expect("insets")).into()
             }
             Sample::Uniform(all) => Value::Insets(Insets::uniform(*all).expect("insets")).into(),
+            Sample::Bytes(bytes) => PropertyValue::Bytes { bytes: bytes.len() },
             Sample::Enum(_, value) => PropertyValue::String(value.clone()),
         };
         if value == default(property) && !edited.contains(&property) {

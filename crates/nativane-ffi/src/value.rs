@@ -12,7 +12,7 @@ use crate::error::{Failure, Outcome};
 use crate::generated::status;
 use crate::handle::{self, MAX_VALUE};
 use crate::node::{code, length};
-use crate::text::{Text, Texts};
+use crate::text::{Data, Text, Texts};
 
 /// What a callback is asked for.
 #[derive(Clone, Copy)]
@@ -153,6 +153,14 @@ pub(crate) fn value_set_strings(out: u64, texts: Texts) -> Outcome<()> {
         out,
         |ty| ty == ValueType::Strings,
         |_| Ok(texts.read()?.into()),
+    )
+}
+
+pub(crate) fn value_set_bytes(out: u64, data: Data) -> Outcome<()> {
+    set(
+        out,
+        |ty| ty == ValueType::Bytes,
+        |_| Ok(data.read()?.into()),
     )
 }
 

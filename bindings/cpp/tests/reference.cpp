@@ -12,9 +12,11 @@
 #endif
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
+#include <span>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -240,6 +242,25 @@ nativane::progress_bar progress_bar(nativane::ui ui)
     auto progress = ui.progress_bar().id("upload").accessible_label("Upload").maximum(8).value(done);
     // end: ProgressBar
     return progress;
+}
+
+/// A picture of 48 by 24 pixels, crates/nativane/tests/logo.png.
+constexpr unsigned char logo_png[] = {
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x30, 0x00, 0x00, 0x00, 0x18, 0x08, 0x02, 0x00, 0x00, 0x00, 0x33, 0x9f, 0xe9,
+    0x8b, 0x00, 0x00, 0x00, 0x2e, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0xed, 0xce, 0x41, 0x0d, 0x00,
+    0x30, 0x08, 0x04, 0xb0, 0x63, 0x32, 0xd1, 0x89, 0x40, 0x54, 0x2c, 0xe1, 0xd1, 0x2a, 0x68, 0xa5,
+    0x27, 0x97, 0xbc, 0x1c, 0x23, 0x24, 0x24, 0x24, 0x24, 0x24, 0x24, 0x24, 0x24, 0x24, 0x24, 0x24,
+    0xf4, 0xd7, 0x02, 0xa8, 0x39, 0x01, 0x3e, 0xae, 0x66, 0x00, 0xdc, 0x00, 0x00, 0x00, 0x00, 0x49,
+    0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+};
+
+nativane::image image(nativane::ui ui, std::span<const std::byte> file)
+{
+    // snippet: Image
+    auto logo = ui.image().id("logo").accessible_label("Logo of Example").data(file).width(120);
+    // end: Image
+    return logo;
 }
 
 nativane::toggle toggle(nativane::ui ui)
@@ -612,6 +633,7 @@ void every_kind_of_node_runs()
         auto window = ui.window();
         window.child(ui.column().children({dialog(ui, window), column(ui), row(ui), grid(ui), scroll_view(ui), tabs(ui), tab(ui), label(ui),
             button(ui), text_input(ui), text_area(ui), checkbox(ui), toggle(ui), slider(ui), progress_bar(ui),
+            image(ui, std::as_bytes(std::span(logo_png))),
             select(ui), radio_group(ui), table(ui), sorted_table(ui), list(ui), separator(ui), states(ui),
             children(ui)}));
         message(ui, window);
@@ -678,6 +700,42 @@ void click(nativane::ui ui, nativane::button button)
         if (nva_test_perform(button.handle(), "click") != NVA_OK)
             click(ui, button);
     });
+}
+
+/// Quits as soon as the state has a text.
+void quit_with(nativane::ui ui, nativane::state<std::string> text, std::string& found)
+{
+    ui.post([=, &found] {
+        found = text.get();
+        if (found.empty())
+            quit_with(ui, text, found);
+        else
+            ui.quit();
+    });
+}
+
+void a_link_is_copied_and_pasted()
+{
+    std::string found;
+    const int status = nativane::app("dev.nativane.Reference").run([&](nativane::ui ui) {
+        // snippet: clipboard
+        auto copy = ui.button().text("Copy link").on_click(
+            [=] { ui.copy_text("https://nativane.dev"); });
+        auto address = ui.state("");
+        auto paste = ui.button().text("Paste address").on_click([=] {
+            // Runs later, once. Without a text, or if the user refuses, it is empty.
+            ui.paste_text([=](const std::string& text) {
+                if (!text.empty())
+                    address.set(text);
+            });
+        });
+        // end: clipboard
+        ui.window().child(ui.row().children({copy, paste}));
+        click(ui, copy);
+        click(ui, paste);
+        quit_with(ui, address, found);
+    });
+    CHECK(status == 0 && found == "https://nativane.dev");
 }
 
 void quitting_closes_every_window()
@@ -857,6 +915,7 @@ int main()
     every_kind_of_node_runs();
     a_thread_brings_its_result_into_the_interface();
     wrong_calls_are_returned_together();
+    a_link_is_copied_and_pasted();
     quitting_closes_every_window();
     a_table_of_files();
     a_list_of_tasks();

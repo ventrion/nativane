@@ -173,6 +173,15 @@ fn arguments(function: &Function, handle: &str) -> (String, String, bool) {
                 );
             }
             // Together with their number.
+            CType::Data => {
+                parameters.next();
+                let _ = writeln!(
+                    prepared,
+                    "// SAFETY: the caller passes bytes as section 8 defines them.\n\
+                     let {name} = unsafe {{ crate::text::Data::new({name}, size) }};"
+                );
+            }
+            // Together with their number.
             CType::Signals => {
                 parameters.next();
                 let _ = writeln!(
@@ -245,6 +254,7 @@ fn setter(ty: &Type) -> &'static str {
         Type::Length => "set_length",
         Type::Insets => "set_insets",
         Type::Strings => "set_strings",
+        Type::Bytes => "set_bytes",
         Type::Enum(_) => "set_enum",
     }
 }
@@ -259,6 +269,7 @@ fn handler(payload: Option<&Payload>) -> &'static str {
         Some(Type::Length) => "on_length",
         Some(Type::Insets) => "on_insets",
         Some(Type::Strings) => "on_strings",
+        Some(Type::Bytes) => "on_bytes",
         Some(Type::Enum(_)) => "on_enum",
     }
 }
@@ -273,6 +284,7 @@ fn rust_type(ty: &CType) -> String {
         CType::Text => "*const c_char",
         CType::Signals => "*const u64",
         CType::Texts => "*const *const c_char",
+        CType::Data => "*const c_void",
         CType::Lengths => "*const usize",
         CType::Places => "*mut i64",
         CType::GtkWidget => "*mut crate::gtk::GtkWidget",

@@ -39,6 +39,7 @@ nativane_win32::run(|app| {
 | RadioGroup | a window that UI Automation is told is a group, with a `BUTTON` with `BS_RADIOBUTTON` for each option |
 | Slider | a trackbar, `msctls_trackbar32` |
 | ProgressBar | `msctls_progress32`, a marquee when indeterminate |
+| Image | `STATIC`, in which the backend draws what the Windows Imaging Component has decoded and scaled |
 | Table | a list view in report mode, `SysListView32`, that knows only the number of its rows (`LVS_OWNERDATA`) |
 | TableColumn | none: its heading is an item in the header of the list view |
 | Tabs | a tab control, `SysTabControl32`, drawn here where it is dark |
@@ -74,6 +75,11 @@ windows behind a Dialog, and enables the next one before the Dialog goes. Ctrl w
 Tab, Page Up or Page Down shows another page of the Tabs that the focus is in, as in
 the property sheets of Windows.
 
+The clipboard is used on a thread of its own as well, as only one program at a time can
+have it. While another one does, the thread tries again for a second. A text that was
+copied stays after the end of the application, which waits for that thread for two seconds
+at most.
+
 A dialog for files runs on a thread of its own, on which nothing of the application is
 called. Windows ties the input of a window to that of its owner, also across threads. One
 that is still closing when the application goes is waited for, for two seconds at most.
@@ -89,6 +95,9 @@ controls that answer the messages of a text field; for others it is enabled.
 
 A context menu opens for a right click, the menu key and Shift+F10, where Windows asks for
 one with `WM_CONTEXTMENU`. A text field and a widget in a NativeHost answer that first.
+
+The Windows Imaging Component does not look at the colour profile of a picture. The mouse
+goes through an Image to what is behind it, as through a Label.
 
 Windows strings cannot hold the character U+0000; it is shown as U+FFFD.
 
@@ -107,6 +116,7 @@ mod dialog;
 mod event_loop;
 mod files;
 mod host;
+mod image;
 mod list;
 mod menu;
 mod message;

@@ -26,7 +26,7 @@ from ._node import (
 from ._records import ShowsRecords, ShowsRows
 from ._signal import Signal
 from ._ui import UiBase
-from ._values import BOOL, F64, INSETS, LENGTH, STRING, STRINGS, Insets, Length, Texts, enum_type
+from ._values import BOOL, BYTES, F64, INSETS, LENGTH, STRING, STRINGS, Data, Insets, Length, Texts, enum_type
 
 __all__ = [
     "Align",
@@ -36,6 +36,8 @@ __all__ = [
     "Column",
     "Dialog",
     "Grid",
+    "Image",
+    "ImageFit",
     "Justify",
     "Label",
     "List",
@@ -180,6 +182,19 @@ class MenuRole(enum.Enum):
     """Selects all in the control with the focus."""
 
 
+class ImageFit(enum.Enum):
+    """How the picture of an Image lies in a frame of other proportions."""
+
+    __module__ = "nativane"
+
+    CONTAIN = 801
+    """All of it, as large as fits, in the middle."""
+    COVER = 802
+    """It fills the frame, and what sticks out of the middle is cut off."""
+    FILL = 803
+    """Stretched to the frame, out of its proportions."""
+
+
 _ALIGN = enum_type(Align)
 _ALIGN_SELF = enum_type(AlignSelf)
 _JUSTIFY = enum_type(Justify)
@@ -187,6 +202,7 @@ _SCROLL_AXIS = enum_type(ScrollAxis)
 _TEXT_ALIGN = enum_type(TextAlign)
 _SORT_ORDER = enum_type(SortOrder)
 _MENU_ROLE = enum_type(MenuRole)
+_IMAGE_FIT = enum_type(ImageFit)
 
 
 class Window(TakesChild, Closable):
@@ -4752,6 +4768,273 @@ class ProgressBar(HasContextMenu, Child):
         return self
 
 
+class Image(HasContextMenu, Child):
+    """A picture. Without an ``accessible_label`` it is decoration, which screen readers
+    pass over.
+
+    Made by ``Ui.image``. This is a handle: every method changes the node at once, while
+    the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> Image:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self, "id", STRING, library.nva_image_set_id, library.nva_image_bind_id, id
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> Image:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_image_set_visible,
+            library.nva_image_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> Image:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_image_set_accessible_label,
+            library.nva_image_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> Image:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_image_set_accessible_description,
+            library.nva_image_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def enabled(self, enabled: bool | Signal[bool]) -> Image:
+        """Whether the user can operate the node.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "enabled",
+            BOOL,
+            library.nva_image_set_enabled,
+            library.nva_image_bind_enabled,
+            enabled,
+        )
+        return self
+
+    def width(self, width: float | Length | Signal[float | Length]) -> Image:
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "width",
+            LENGTH,
+            library.nva_image_set_width,
+            library.nva_image_bind_width,
+            width,
+        )
+        return self
+
+    def height(self, height: float | Length | Signal[float | Length]) -> Image:
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "height",
+            LENGTH,
+            library.nva_image_set_height,
+            library.nva_image_bind_height,
+            height,
+        )
+        return self
+
+    def min_width(self, min_width: float | Length | Signal[float | Length]) -> Image:
+        """Smallest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_width",
+            LENGTH,
+            library.nva_image_set_min_width,
+            library.nva_image_bind_min_width,
+            min_width,
+        )
+        return self
+
+    def min_height(self, min_height: float | Length | Signal[float | Length]) -> Image:
+        """Smallest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_height",
+            LENGTH,
+            library.nva_image_set_min_height,
+            library.nva_image_bind_min_height,
+            min_height,
+        )
+        return self
+
+    def max_width(self, max_width: float | Length | Signal[float | Length]) -> Image:
+        """Largest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_width",
+            LENGTH,
+            library.nva_image_set_max_width,
+            library.nva_image_bind_max_width,
+            max_width,
+        )
+        return self
+
+    def max_height(self, max_height: float | Length | Signal[float | Length]) -> Image:
+        """Largest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_height",
+            LENGTH,
+            library.nva_image_set_max_height,
+            library.nva_image_bind_max_height,
+            max_height,
+        )
+        return self
+
+    def grow(self, grow: float | Signal[float]) -> Image:
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
+
+        Default: ``0``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "grow",
+            F64,
+            library.nva_image_set_grow,
+            library.nva_image_bind_grow,
+            grow,
+        )
+        return self
+
+    def shrink(self, shrink: float | Signal[float]) -> Image:
+        """How readily the node gives up size when space is short.
+
+        Default: ``1``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "shrink",
+            F64,
+            library.nva_image_set_shrink,
+            library.nva_image_bind_shrink,
+            shrink,
+        )
+        return self
+
+    def align_self(self, align_self: AlignSelf | Signal[AlignSelf]) -> Image:
+        """Placement on the cross axis, overriding the container's ``align``.
+
+        Default: ``AlignSelf.AUTO``.
+        """
+        set_property(
+            self,
+            "align_self",
+            _ALIGN_SELF,
+            library.nva_image_set_align_self,
+            library.nva_image_bind_align_self,
+            align_self,
+        )
+        return self
+
+    def column_span(self, column_span: float | Signal[float]) -> Image:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_image_set_column_span,
+            library.nva_image_bind_column_span,
+            column_span,
+        )
+        return self
+
+    def data(self, data: Data | Signal[Data]) -> Image:
+        """The file of the picture, PNG or JPEG. One pixel of it is one logical pixel,
+        unless the Image has a ``width``: then the height follows. By itself it gets no
+        narrower than the picture: a large one that is to follow its window has a
+        ``width`` of 0 and ``grow`` in a Row.
+
+        Default: ``b""``.
+        """
+        set_property(
+            self,
+            "data",
+            BYTES,
+            library.nva_image_set_data,
+            library.nva_image_bind_data,
+            data,
+        )
+        return self
+
+    def fit(self, fit: ImageFit | Signal[ImageFit]) -> Image:
+        """How the picture lies in a frame of other proportions.
+
+        Default: ``ImageFit.CONTAIN``.
+        """
+        set_property(
+            self,
+            "fit",
+            _IMAGE_FIT,
+            library.nva_image_set_fit,
+            library.nva_image_bind_fit,
+            fit,
+        )
+        return self
+
+
 class Select(Focusable, HasContextMenu, Child):
     """Shows one of several options and lets the user choose another from a list.
 
@@ -6925,6 +7208,15 @@ class Ui(UiBase):
         with its handlers, until it is destroyed or the application ends.
         """
         return ProgressBar(self, create(self, "progress_bar", library.nva_progress_bar_new))
+
+    def image(self) -> Image:
+        """Makes an ``Image``. A picture. Without an ``accessible_label`` it is
+        decoration, which screen readers pass over.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return Image(self, create(self, "image", library.nva_image_new))
 
     def select(self) -> Select:
         """Makes a ``Select``. Shows one of several options and lets the user choose

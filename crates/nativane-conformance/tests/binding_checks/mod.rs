@@ -59,6 +59,7 @@ pub(crate) const SCENARIOS: &[Scenario] = &[
     scenario("list", list),
     scenario("scrolling", scrolling),
     scenario("context_menu", context_menu),
+    scenario("clipboard", clipboard),
     Scenario {
         needs: &[Capability::MultipleWindows],
         ..scenario("windows", windows)
@@ -81,6 +82,21 @@ pub(crate) const SCENARIOS: &[Scenario] = &[
     scenario("post", post),
     scenario("flood", flood),
 ];
+
+fn clipboard(ui: &mut Driver) {
+    ui.set_value("text", "a\nb\u{1F600}", &["text.change"]);
+    ui.click("copy", &["copy.click"]);
+    text(ui, "found", "");
+    ui.click("paste", &["paste.click"]);
+    ui.wait_for_text("found", "[a\nb\u{1F600}]");
+    ui.toggle("both", &["both.change"]);
+    ui.set_value("text", "", &["text.change"]);
+    ui.click("copy", &["copy.click"]);
+    ui.wait_for_text("found", "[a\nb\u{1F600}][]");
+    ui.set_value("text", "last", &["text.change"]);
+    ui.click("copy", &["copy.click"]);
+    ui.wait_for_text("found", "[a\nb\u{1F600}][][last]");
+}
 
 fn text(ui: &mut Driver, target: &str, text: &str) {
     ui.expect(target, PropertyId::Text, text);

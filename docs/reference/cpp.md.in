@@ -34,7 +34,7 @@ On Linux, pkg-config finds an installed library as `nativane`, and `nativane-gtk
 
 On Windows, a program has the library next to it or in a directory of `PATH`. Text is UTF-8 there too: the target `nativane::nativane` compiles with `/utf-8`. `add_executable(notes WIN32 main.cpp)` with `target_link_options(notes PRIVATE /ENTRY:mainCRTStartup)` makes a program without a console, where printed errors are lost.
 
-On macOS, CMake gives the program an rpath to the library, so it runs from `build`. For others, put `libnativane_ffi.dylib` next to the program, set `INSTALL_RPATH` to `@executable_path` for the target and use `cmake --install`. `run` has to be called on the first thread of the process, as from `main`; on another it is an error. Command and Q asks every window to close, as the user does with its button. A program that is no application bundle has a place in the Dock and a menu bar too, with the name of its file; `NATIVANE_BACKGROUND=1` keeps its windows behind those of others, for tests.
+On macOS, CMake gives the program an rpath to the library, so it runs from `build`. For others, put `libnativane_ffi.dylib` next to the program, set `INSTALL_RPATH` to `@executable_path` for the target and use `cmake --install`. `run` has to be called on the first thread of the process, as from `main`; on another it is an error. Command and Q asks every window to close, as the user does with its button. A program that is no application bundle has a place in the Dock and a menu bar too, with the name of its file; `NATIVANE_BACKGROUND=1` keeps its windows behind those of others and gives the application a clipboard of its own, so that it neither reads nor changes that of the user, for tests.
 
 ## A whole application
 
@@ -60,13 +60,13 @@ A list of tasks: Enter or the button adds one, a check box ticks it off, a butto
 
 `ui.state(value)` makes a `nativane::state<T>`, which `set` and `update` change and `get` reads. The function of `update` gets a copy of the value by reference and returns nothing. `map` and `combine` derive a `nativane::signal<T>`, which is read only. A `state` is a `signal` too, and every signal has `get`. A property that is given a state or a signal follows it; a property that is given a value stops following.
 
-State goes one way. A text input or check box that follows a state needs `on_change` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
+State goes one way. A control that the user changes, such as a text input, check box, select or slider, and that follows a state needs `on_change` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
 
 {{snippet bindings/cpp/tests/reference.cpp states}}
 
 ## Rows that come and go
 
-A list is a column that gets a row for each entry, made in a handler and removed with `destroy`. Keep the data of all rows in one state, with an id for each, as `tasks_by_number` above; what removes a row changes the state and destroys the row.
+A few entries are a column that gets a row for each, made in a handler and removed with `destroy`; for many there are [records](#many-records). Keep the data of all rows in one state, with an id for each, as `tasks_by_number` above; what removes a row changes the state and destroys the row.
 
 {{snippet bindings/cpp/tests/reference.cpp children}}
 
@@ -109,6 +109,12 @@ The [Menus](#menu) of a Window are its menu bar; on macOS they are in the bar of
 
 A shortcut is a text such as `"Ctrl+Shift+S"`: `Ctrl` (Command on macOS), `Alt` and `Shift`, then a letter, a digit, `Plus`, `Minus`, `F1` to `F12`, `Delete`, `Enter`, an arrow (`Up`, `Down`, `Left`, `Right`), `Home`, `End`, `PageUp` or `PageDown`. A letter, a digit, `Plus` and `Minus` need `Ctrl`. Those of text fields, such as `Ctrl+C`, and `Ctrl+Q` belong to the roles and are an error here. The control with the focus comes first, so `Delete` deletes a character while the user types in a TextInput. On the web there are no menus and no shortcuts, and the same program runs without them.
 
+## The clipboard
+
+`ui.copy_text("…")` puts a text on the clipboard, for a button "Copy link", and `ui.paste_text(function)` reads the one that is there. Text fields copy and paste by themselves. The function runs once and never inside the call: many platforms answer later, and some ask the user before a program may read. It gets an empty text if there is none or the platform refuses. The handler of `app::on_error` is told why, if the platform says it. Each line break is `\n`. On Linux a text that was copied is gone when the application ends, unless the desktop has a clipboard manager, as the large ones do.
+
+{{snippet bindings/cpp/tests/reference.cpp clipboard}}
+
 ## Other threads
 
 Only `ui.post` and `ui.quit` may be called on another thread; `set` changes nothing there and `get` throws. `post` runs a function on the thread of the application, in its next turn. A handler that waits or computes for long stops the whole interface, so do that in a thread. However much is posted, the window goes on to react, but the functions run later and later. So report at most as often as the screen changes, about 60 times in a second, and the last state instead of every step.
@@ -127,11 +133,11 @@ The application ends when its last window closes. `ui.quit()` closes all windows
 
 {{snippet bindings/cpp/tests/reference.cpp quit}}
 
-`window.close()` closes one window. To ask before a window closes, give it `on_close_requested`, as in the example of [window](#window).
+`window.close()` closes one window, without asking. To ask before the user closes a window, give it `on_close_requested`, as in the example of [window](#window). A MenuItem with the role "quit" asks each window in the same way.
 
 ## Widgets of the platform
 
-What no kind of node offers, such as a slider or a drawing, is a widget of the platform in a `native_host`.
+What no kind of node offers, such as a drawing or a video, is a widget of the platform in a `native_host`.
 
 On Linux it is one of GTK. Include `<nativane/gtk.hpp>`, find the component with `find_package(nativane REQUIRED COMPONENTS gtk)` and link `nativane::gtk`. `content` takes a `GtkWidget *`; with gtkmm, pass `widget.gobj()`. The example is under [NativeHost](#nativehost).
 

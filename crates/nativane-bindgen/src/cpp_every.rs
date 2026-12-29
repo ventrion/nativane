@@ -12,7 +12,7 @@ pub fn generate(spec: &Spec) -> String {
     let mut out = format!(
         "{HEADER}//\n// The scenario `every`: a node of each kind with each property and event, and one\n\
          // for each value of an enum.\n\
-         #ifndef EVERY_HPP\n#define EVERY_HPP\n\n#include <nativane.hpp>\n\n#include \"log.hpp\"\n\n\
+         #ifndef EVERY_HPP\n#define EVERY_HPP\n\n#include <array>\n#include <cstddef>\n\n#include <nativane.hpp>\n\n#include \"log.hpp\"\n\n\
          inline void every(nativane::ui ui)\n{{\n    const event_log log(ui);\n    \
          const auto all = ui.column();\n"
     );
@@ -96,6 +96,10 @@ fn literal(value: &Sample) -> String {
         Sample::Number(value) | Sample::Uniform(value) => value.to_string(),
         Sample::Text(value) => text(value),
         Sample::Texts(texts) => format!("{{{}}}", crate::samples::list(texts, text)),
+        Sample::Bytes(bytes) => {
+            let all: Vec<_> = bytes.iter().map(|b| format!("std::byte{{{b}}}")).collect();
+            format!("std::array{{{}}}", all.join(", "))
+        }
         Sample::Auto => "nativane::length::auto_".into(),
         Sample::Insets([t, r, b, l]) => format!("nativane::insets{{{t}, {r}, {b}, {l}}}"),
         Sample::Enum(of, value) => format!("nativane::{}::{}", name(of), name(value)),

@@ -28,6 +28,7 @@
 //! | Message | such a window of our own, which looks like GTK's message dialog |
 //! | OpenDialog, SaveDialog | a `gtk::FileDialog`: the dialog of the desktop through a portal, or else GTK's own |
 //! | Column, Row, Grid | a container with Nativane's layout manager |
+//! | ScrollView | a `gtk::ScrolledWindow` with such a container |
 //! | Label | `gtk::Label` |
 //! | Button | `gtk::Button` |
 //! | TextInput | `gtk::Entry` |
@@ -36,6 +37,7 @@
 //! | Toggle | a `gtk::Label` and a `gtk::Switch` in a box |
 //! | Slider | `gtk::Scale` |
 //! | ProgressBar | a `gtk::ProgressBar` in a box |
+//! | Image | a widget of its own that draws a `gdk::Texture` |
 //! | Tabs | a scrollable `gtk::Notebook`, cut off where its frame is too small for it |
 //! | Tab | a page of that notebook, a container like that of a Column |
 //! | RadioGroup | a vertical `gtk::Box` of `gtk::CheckButton`s in one group, one for each option |
@@ -61,6 +63,11 @@
 //! A `gtk::FileDialog` adds no extension to a name without one, and asks before a
 //! file is replaced. Where a portal shows it, it is a window of another process, and the
 //! backend keeps the pointer and the keys from the window behind it.
+//!
+//! A text that the application copies is given to other programs by this process, as
+//! everything on the clipboards of X11 and Wayland is. After its end it is there only if a
+//! clipboard manager has taken it, as those of the large desktops do. Who asks for a text
+//! waits at most 30 seconds for a program that does not answer.
 //!
 //! Menus are as GTK has them: a line only between two entries, and one more
 //! after a click on an entry with a box, which an item gets when the application
@@ -89,6 +96,7 @@
 
 mod backend;
 mod click;
+mod clipboard;
 mod container;
 mod context_menu;
 mod controls;
@@ -96,6 +104,7 @@ mod dialog;
 mod drawing;
 mod files;
 mod host;
+mod image;
 mod list;
 mod menu;
 mod message;

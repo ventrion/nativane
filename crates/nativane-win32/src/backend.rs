@@ -18,9 +18,9 @@ use std::thread::JoinHandle;
 
 use nativane_core::{
     Action, ActionError, Answer, Application, Backend, BackendError, BackendInfo, Capability,
-    CaptureError, EnumValue, Image, InputEvent, InputSink, Insets, LayoutMode, MeasureRequest,
-    NodeId, Observed, Op, PropertyId, Rect, Size, SliderMove, Strings, TurnError, Value,
-    WidgetKind,
+    CaptureError, CopyRequest, EnumValue, Image, ImageFileError, InputEvent, InputSink, Insets,
+    LayoutMode, MeasureRequest, NodeId, Observed, Op, PasteRequest, Pictures, PropertyId, Rect,
+    Size, SliderMove, Strings, TurnError, Value, WidgetKind,
 };
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -34,14 +34,15 @@ use crate::dialog::Opened;
 use crate::event_loop::{FLUSH, Requests};
 use crate::files::FileDialog;
 use crate::host::Content;
+use crate::image;
 use crate::list::{Item, List, Part, is_row};
 use crate::menu::{ItemIds, MenuEntry};
 use crate::message::Question;
 use crate::scale::{MAX_SIZE, Scale};
 use crate::scroll::{Port, Scroll};
 use crate::sys::{
-    self, Area, Class, Colors, Composition, FontKey, Move, Names, OpenFiles, Popup, Sort, Styles,
-    Theme,
+    self, Area, Class, Clipboard, Colors, Composition, FontKey, Move, Names, OpenFiles, Picture,
+    Popup, Sort, Styles, Theme,
 };
 use crate::table::{Column, Table};
 use crate::tabs::Pages;
@@ -124,6 +125,8 @@ pub(crate) struct Node {
     pub entry: MenuEntry,
     /// Of a kind that has one, if the node is or was in a window.
     pub control: Option<Control>,
+    /// Of an Image.
+    pub image: image::Image,
     /// Of a Window, a Dialog or a Message.
     pub window: Option<Window>,
     /// Of a Message.
@@ -218,8 +221,10 @@ pub(crate) struct Shared {
     /// The font of the menus and the height of a line of a bar, as the windows have
     /// been sized for them.
     pub menu_font: Cell<(FontKey, i32)>,
+    pub pictures: Pictures<Arc<Picture>>,
     pub styles: Styles,
     pub names: Names,
+    clipboard: RefCell<Clipboard>,
 }
 
 type ErrorHandler = Rc<dyn Fn(&TurnError)>;
@@ -239,6 +244,14 @@ impl Win32 {
     /// which has none, and for a control that was in no window yet.
     pub fn handle(&self, node: NodeId) -> Option<HWND> {
         self.0.upgrade()?.handle(node)
+    }
+
+    /// For tests: how long a paste waits for a program that has only promised its text.
+    #[doc(hidden)]
+    pub fn set_clipboard_patience(&self, patience: std::time::Duration) {
+        if let Some(shared) = self.0.upgrade() {
+            shared.clipboard.borrow_mut().set_patience(patience);
+        }
     }
 
     /// The errors that turns and layout have returned since the last call.
@@ -336,8 +349,10 @@ impl Win32Backend {
             has_failed: Cell::new(false),
             bars: Cell::new(sys::bar_sizes(96)),
             menu_font: Cell::new(sys::menu_font()),
+            pictures: Pictures::default(),
             styles,
             names: Names::new(),
+            clipboard: RefCell::default(),
         });
         BACKENDS.with_borrow_mut(|all| all.insert(shared.id, Rc::downgrade(&shared)));
         Ok(Win32Backend(shared))
@@ -356,6 +371,8 @@ impl Drop for Win32Backend {
         // First, so that nobody finds what is taken apart. Without the variable,
         // the thread is ending.
         let _ = BACKENDS.try_with(|all| all.borrow_mut().remove(&shared.id));
+        // Not borrowed any more, as it handles messages while it waits.
+        drop(shared.clipboard.take());
         shared.end_files();
         shared.release_all();
         // The controls go with the window that they are in.
@@ -1162,7 +1179,8 @@ impl Shared {
         // A control with an `&` in its text has a name too.
         let is_named =
             node.question.is_some() || !node.label.is_empty() || !node.description.is_empty();
-        let is_known = is_named || node.text.contains('&') || node.kind == WidgetKind::Slider;
+        let is_answered = matches!(node.kind, WidgetKind::Slider | WidgetKind::Image);
+        let is_known = is_named || node.text.contains('&') || is_answered;
         if let Some(item) = &node.item {
             // It may stay a while, and is told of its controls until then.
             self.names.forget_in_group(item.handle);
@@ -1355,6 +1373,7 @@ impl Shared {
             column: Column::default(),
             entry: MenuEntry::new(kind, &self.theme())?,
             control: None,
+            image: image::Image::default(),
             window,
             question: question.transpose()?,
             files: kind.is_file_dialog().then(|| FileDialog::new(kind)),
@@ -1364,6 +1383,11 @@ impl Shared {
     }
 
     fn set(&self, node: NodeId, property: PropertyId, value: &Value, batch: &mut Batch) {
+        match value {
+            Value::Bytes(file) => return self.set_file(node, file),
+            Value::Enum(EnumValue::ImageFit(fit)) => return self.set_fit(node, *fit),
+            _ => {}
+        }
         let is_on = *value == Value::Bool(true);
         let (window, label, description) = {
             let mut nodes = self.nodes.borrow_mut();
@@ -2452,6 +2476,9 @@ impl Backend for Win32Backend {
         let found = {
             let nodes = shared.nodes.borrow();
             let entry = nodes.get(&node);
+            if let Some(image) = entry.filter(|entry| entry.kind == WidgetKind::Image) {
+                return image.image.measure(request);
+            }
             entry.and_then(|entry| Some((entry.kind, entry.control.clone()?)))
         };
         shared.busy(|| {
@@ -2480,6 +2507,13 @@ impl Backend for Win32Backend {
         self.0.busy(|| self.0.is_focus_at(node))
     }
 
+    fn decode_error(&self, node: NodeId) -> Option<ImageFileError> {
+        let nodes = self.0.nodes.borrow();
+        nodes
+            .get(&node)
+            .and_then(|entry| entry.image.decode_error())
+    }
+
     fn is_current(&self, root: NodeId) -> bool {
         self.0.is_drawn(root)
     }
@@ -2499,6 +2533,14 @@ impl Backend for Win32Backend {
         let result = self.0.act(node, action);
         self.0.is_acting.set(false);
         result
+    }
+
+    fn copy_text(&mut self, request: CopyRequest) {
+        self.0.clipboard.borrow_mut().copy(request);
+    }
+
+    fn paste_text(&mut self, request: PasteRequest) {
+        self.0.clipboard.borrow_mut().paste(request);
     }
 
     fn capture(&mut self, node: NodeId) -> Result<Image, CaptureError> {

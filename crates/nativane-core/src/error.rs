@@ -237,6 +237,15 @@ pub enum TurnError {
         /// What the backend said.
         size: Size,
     },
+    /// The platform has not taken a text of
+    /// [`Application::copy_text`](crate::Application::copy_text), and says why.
+    #[error("the text was not copied to the clipboard: {0}")]
+    NotCopied(String),
+    /// The platform has refused the text for
+    /// [`Application::paste_text`](crate::Application::paste_text), and says why. The
+    /// application has got an empty text.
+    #[error("no text was read from the clipboard: {0}")]
+    NotPasted(String),
 }
 
 /// Input that a correct backend never reports.

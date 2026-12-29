@@ -1,11 +1,13 @@
 //! The hand-written value types.
 
 use std::collections::HashMap;
+use std::fmt;
+use std::hash::{Hash, Hasher};
 use std::num::NonZeroU64;
 use std::ops::Deref;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
-use crate::{EnumId, EnumValue, PropertyId, Shortcut, WidgetKind};
+use crate::{EnumId, EnumValue, ImageFile, ImageFileError, PropertyId, Shortcut, WidgetKind};
 
 /// A value that a value type or a property does not allow.
 #[derive(Clone, Copy, Debug, PartialEq, thiserror::Error)]
@@ -140,7 +142,11 @@ impl PropertyId {
                     }),
                 };
             }
-            Value::Bool(_) | Value::String(_) | Value::Strings(_) | Value::Enum(_) => {
+            Value::Bool(_)
+            | Value::String(_)
+            | Value::Strings(_)
+            | Value::Bytes(_)
+            | Value::Enum(_) => {
                 return Ok(());
             }
         };
@@ -360,6 +366,82 @@ impl From<Vec<String>> for Strings {
     }
 }
 
+/// The content of a file. A copy shares it, so a large one goes from the tree to
+/// the batch and the backend as it is, and two that share it are equal without a
+/// look at it. The debug output has its length alone.
+#[derive(Clone, Default)]
+pub struct Bytes(Arc<File>);
+
+#[derive(Default)]
+struct File {
+    content: Box<[u8]>,
+    /// What [`ImageFile::read`] has found, once it was asked.
+    picture: OnceLock<Result<ImageFile, ImageFileError>>,
+}
+
+impl Bytes {
+    /// What `read` makes of the content, which it is asked for once.
+    pub(crate) fn picture(
+        &self,
+        read: impl FnOnce(&[u8]) -> Result<ImageFile, ImageFileError>,
+    ) -> Result<ImageFile, ImageFileError> {
+        *self.0.picture.get_or_init(|| read(&self.0.content))
+    }
+}
+
+impl Deref for Bytes {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        &self.0.content
+    }
+}
+
+impl AsRef<[u8]> for Bytes {
+    fn as_ref(&self) -> &[u8] {
+        &self.0.content
+    }
+}
+
+impl fmt::Debug for Bytes {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "<{} bytes>", self.len())
+    }
+}
+
+impl PartialEq for Bytes {
+    fn eq(&self, other: &Bytes) -> bool {
+        Arc::ptr_eq(&self.0, &other.0) || self[..] == other[..]
+    }
+}
+
+impl Eq for Bytes {}
+
+impl Hash for Bytes {
+    /// Only of its ends, as files that differ nearly always do so there.
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        const END: usize = 1024;
+        self.len().hash(state);
+        self[..self.len().min(END)].hash(state);
+        self[self.len().saturating_sub(END)..].hash(state);
+    }
+}
+
+impl From<&[u8]> for Bytes {
+    fn from(bytes: &[u8]) -> Bytes {
+        Bytes::from(bytes.to_vec())
+    }
+}
+
+impl From<Vec<u8>> for Bytes {
+    fn from(bytes: Vec<u8>) -> Bytes {
+        Bytes(Arc::new(File {
+            content: bytes.into(),
+            picture: OnceLock::new(),
+        }))
+    }
+}
+
 /// A width and a height in logical pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Size {
@@ -471,6 +553,8 @@ pub enum ValueType {
     Insets,
     /// `strings`
     Strings,
+    /// `bytes`
+    Bytes,
     /// One of the enums of the spec.
     Enum(EnumId),
 }
@@ -490,6 +574,8 @@ pub enum Value {
     Insets(Insets),
     /// `strings`, a list of texts.
     Strings(Strings),
+    /// `bytes`, the content of a file.
+    Bytes(Bytes),
     /// A value of one of the enums of the spec.
     Enum(EnumValue),
 }
@@ -504,6 +590,7 @@ impl Value {
             Value::Length(_) => ValueType::Length,
             Value::Insets(_) => ValueType::Insets,
             Value::Strings(_) => ValueType::Strings,
+            Value::Bytes(_) => ValueType::Bytes,
             Value::Enum(value) => ValueType::Enum(value.id()),
         }
     }
@@ -542,6 +629,12 @@ impl From<Length> for Value {
 impl From<Insets> for Value {
     fn from(value: Insets) -> Self {
         Value::Insets(value)
+    }
+}
+
+impl From<Bytes> for Value {
+    fn from(value: Bytes) -> Self {
+        Value::Bytes(value)
     }
 }
 

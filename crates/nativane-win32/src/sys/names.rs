@@ -14,15 +14,15 @@ use windows::Win32::UI::Accessibility::NotifyWinEvent;
 use windows::Win32::UI::Accessibility::{
     CAccPropServices, FullDescription_Property_GUID, IAccPropServices, PROPID_ACC_DESCRIPTION,
     PROPID_ACC_NAME, PROPID_ACC_ROLE, PROPID_ACC_VALUE, PositionInSet_Property_GUID,
-    ROLE_SYSTEM_BORDER, ROLE_SYSTEM_GROUPING, ROLE_SYSTEM_LIST, ROLE_SYSTEM_LISTITEM,
-    ROLE_SYSTEM_PROPERTYPAGE, SizeOfSet_Property_GUID,
+    ROLE_SYSTEM_BORDER, ROLE_SYSTEM_GRAPHIC, ROLE_SYSTEM_GROUPING, ROLE_SYSTEM_LIST,
+    ROLE_SYSTEM_LISTITEM, ROLE_SYSTEM_PROPERTYPAGE, SizeOfSet_Property_GUID,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, EVENT_OBJECT_VALUECHANGE, OBJID_CLIENT, OBJID_WINDOW,
 };
 use windows::core::{GUID, PCWSTR};
 
-use super::automation::{Numbers, Slider};
+use super::automation::{self, Image, Numbers, Slider};
 use super::{MenuHandle, wide};
 
 /// Windows names a control by its text. This gives it another name, or a
@@ -31,6 +31,8 @@ pub(crate) struct Names {
     services: Option<IAccPropServices>,
     /// The Sliders by their handles, for UI Automation.
     sliders: RefCell<HashMap<isize, Slider>>,
+    /// The Images, in the same way.
+    images: RefCell<HashMap<isize, Image>>,
     /// The last, as it ends what the services need.
     _com: Com,
 }
@@ -60,6 +62,7 @@ impl Names {
         Names {
             services,
             sliders: RefCell::default(),
+            images: RefCell::default(),
             _com: com,
         }
     }
@@ -71,6 +74,9 @@ impl Names {
         self.set_one(window, &description_properties, description);
         if let Some(slider) = self.sliders.borrow().get(&(window.0 as isize)) {
             slider.set_texts(name, description);
+        }
+        if let Some(image) = self.images.borrow().get(&(window.0 as isize)) {
+            image.set_texts(name, description);
         }
     }
 
@@ -112,8 +118,21 @@ impl Names {
 
     /// Answers UI Automation for a control. `None` leaves that to Windows.
     pub fn answer(&self, window: HWND, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
-        let answer = self.sliders.borrow().get(&(window.0 as isize))?.answer();
-        Some(answer(window, wparam, lparam))
+        let number = window.0 as isize;
+        let image = self.images.borrow().get(&number).map(Image::provider);
+        let provider = match image {
+            Some(provider) => provider,
+            None => self.sliders.borrow().get(&number)?.provider(),
+        };
+        Some(automation::answer(&provider, window, wparam, lparam))
+    }
+
+    /// Says that a window is a picture, which has no name yet.
+    pub fn set_picture(&self, window: HWND) {
+        let mut images = self.images.borrow_mut();
+        images.insert(window.0 as isize, Image::new(window));
+        // For the tools that do not use UI Automation.
+        self.set_number(window, PROPID_ACC_ROLE, ROLE_SYSTEM_GRAPHIC as i32);
     }
 
     /// Says that a window is a group, of which Windows cannot know.
@@ -180,6 +199,14 @@ impl Names {
         let slider = self.sliders.borrow_mut().remove(&(window.0 as isize));
         if slider.is_some() {
             self.set_one(window, &[PROPID_ACC_VALUE], "");
+        }
+        if self
+            .images
+            .borrow_mut()
+            .remove(&(window.0 as isize))
+            .is_some()
+        {
+            self.forget_in_group(window);
         }
     }
 

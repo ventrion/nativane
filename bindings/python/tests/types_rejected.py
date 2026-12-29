@@ -66,6 +66,8 @@ def handlers(ui: Ui) -> None:
     ui.button().on_click(takes_nothing())  # type: ignore[func-returns-value, arg-type] # pyright: ignore[reportArgumentType]
     ui.text_input().on_change(takes_nothing)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
     ui.checkbox().on_change(takes_text)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+    ui.copy_text(5)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+    ui.paste_text(ui.state(0).set)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
     ui.post(takes_text)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
     ui.post(takes_text, 5)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
 

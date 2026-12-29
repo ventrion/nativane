@@ -593,6 +593,7 @@ pub(crate) fn default_text(property: &Property) -> String {
         Default::Insets([t, r, b, l]) => format!("`{t}`, `{r}`, `{b}`, `{l}`"),
         Default::Strings(texts) if texts.is_empty() => "none".into(),
         Default::Strings(texts) => format!("`{texts:?}`"),
+        Default::Bytes => "none".into(),
         Default::Enum(value) => match &property.ty {
             Type::Enum(of) => format!("`{}::{}`", name(of), name(value)),
             _ => format!("`{value}`"),
@@ -655,6 +656,7 @@ fn handler(out: &mut String, class: &Class, event: &KindEvent, doc: &str) {
         Some(Type::Bool) => "run_bool_event",
         Some(Type::F64) => "run_f64_event",
         Some(Type::Strings) => "run_strings_event",
+        Some(Type::Bytes) => "run_bytes_event",
         Some(_) => "run_string_event",
     };
     let method = format!("on_{}", event.name);
@@ -754,6 +756,7 @@ pub(crate) fn cpp_type(ty: &Type) -> String {
         Type::Length => "nativane::length".into(),
         Type::Insets => "nativane::insets".into(),
         Type::Strings => "std::vector<std::string>".into(),
+        Type::Bytes => "std::span<const std::byte>".into(),
         Type::Enum(of) => format!("nativane::{}", name(of)),
     }
 }

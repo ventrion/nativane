@@ -93,6 +93,10 @@ impl Input {
         })
     }
 
+    pub fn sink(&self) -> &InputSink {
+        &self.sink
+    }
+
     /// Hears where the clicks begin, anywhere in the page.
     pub fn watch_clicks(self: &Rc<Self>, document: &EventTarget) -> Option<Listener> {
         let input = Rc::clone(self);

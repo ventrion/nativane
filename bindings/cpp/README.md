@@ -90,7 +90,7 @@ cmake --install build --prefix ~/nativane
 
 - **Where a program finds the library:** the program has the directories for that in itself (`-rpath`). CMake adds that of the installed library, so a program runs from its build directory. `cmake --install` takes it out again. For a program that others get with the library next to it, set `INSTALL_RPATH` of the target to `@executable_path`. Without CMake, the flags are `-std=c++20 -I<prefix>/include -L<prefix>/lib -lnativane_ffi -Wl,-rpath,<prefix>/lib`.
 - **The first thread** of the process is the only one that may have windows, so call `run` from `main`. On another it returns an error.
-- **In the Dock and the menu bar** the program has the name of its file, also without an application bundle. Command and Q asks every window to close, as the user does with its button. `NATIVANE_BACKGROUND=1` keeps the windows behind those of others, for tests.
+- **In the Dock and the menu bar** the program has the name of its file, also without an application bundle. Command and Q asks every window to close, as the user does with its button. `NATIVANE_BACKGROUND=1` keeps the windows behind those of others and gives the application a clipboard of its own, so that it neither reads nor changes that of the user, for tests.
 
 [`<nativane/appkit.hpp>`](include/nativane/appkit.hpp) places an `NSView` in a native host, from Objective-C++ (`.mm`) or C++. The host retains it. It needs no component; the program links `"-framework AppKit"` for what it uses of AppKit itself.
 

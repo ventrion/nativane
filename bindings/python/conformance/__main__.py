@@ -22,6 +22,7 @@ INTERFACES = {
     "windows": scenarios.windows,
     "scrolling": scenarios.scrolling,
     "context_menu": scenarios.context_menu,
+    "clipboard": scenarios.clipboard,
     "quit": scenarios.quit,
     "errors": failures.errors,
     "no_window": failures.no_window,

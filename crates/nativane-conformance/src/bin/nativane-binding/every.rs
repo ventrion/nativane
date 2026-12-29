@@ -5,7 +5,8 @@
 //! one for each value of an enum.
 
 use nativane::{
-    Align, AlignSelf, Insets, Justify, Length, MenuRole, ScrollAxis, SortOrder, TextAlign, Ui,
+    Align, AlignSelf, ImageFit, Insets, Justify, Length, MenuRole, ScrollAxis, SortOrder,
+    TextAlign, Ui,
 };
 use nativane_conformance::Log;
 
@@ -323,6 +324,24 @@ pub(crate) fn every(ui: Ui) {
             .indeterminate(true),
     );
     all.child(
+        ui.image()
+            .id("image")
+            .accessible_label("accessible_label of Image é🙂")
+            .accessible_description("accessible_description of Image é🙂")
+            .width(105)
+            .height(106)
+            .min_width(107)
+            .min_height(108)
+            .max_width(109)
+            .max_height(110)
+            .grow(13)
+            .shrink(14)
+            .align_self(AlignSelf::Start)
+            .column_span(23)
+            .data([137, 0, 255])
+            .fit(ImageFit::Cover),
+    );
+    all.child(
         ui.select()
             .id("select")
             .accessible_label("accessible_label of Select é🙂")
@@ -535,6 +554,8 @@ pub(crate) fn every(ui: Ui) {
     all.child(ui.slider().id("slider_enabled").enabled(false));
     all.child(ui.progress_bar().id("progress_bar_visible").visible(false));
     all.child(ui.progress_bar().id("progress_bar_enabled").enabled(false));
+    all.child(ui.image().id("image_visible").visible(false));
+    all.child(ui.image().id("image_enabled").enabled(false));
     all.child(ui.select().id("select_visible").visible(false));
     all.child(ui.select().id("select_enabled").enabled(false));
     all.child(ui.radio_group().id("radio_group_visible").visible(false));
@@ -608,6 +629,14 @@ pub(crate) fn every(ui: Ui) {
             .id("axis_horizontal")
             .axis(ScrollAxis::Horizontal),
     );
+    all.child(
+        ui.image()
+            .id("fit_contain")
+            .fit(ImageFit::Cover)
+            .fit(ImageFit::Contain),
+    );
+    all.child(ui.image().id("fit_cover").fit(ImageFit::Cover));
+    all.child(ui.image().id("fit_fill").fit(ImageFit::Fill));
     all.child(
         ui.column()
             .id("length_auto")

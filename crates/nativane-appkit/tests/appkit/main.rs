@@ -8,11 +8,15 @@
 #[cfg(target_os = "macos")]
 mod checkbox;
 #[cfg(target_os = "macos")]
+mod clipboard;
+#[cfg(target_os = "macos")]
 mod context_menu;
 #[cfg(target_os = "macos")]
 mod dialog;
 #[cfg(target_os = "macos")]
 mod files;
+#[cfg(target_os = "macos")]
+mod image;
 #[cfg(target_os = "macos")]
 mod input;
 #[cfg(target_os = "macos")]
@@ -78,6 +82,7 @@ fn main() -> std::process::ExitCode {
         let mut all = lifecycle::CHILDREN
             .iter()
             .chain(files::CHILDREN)
+            .chain(clipboard::CHILDREN)
             .chain(context_menu::CHILDREN)
             .chain(scale::CHILDREN)
             .chain(menu::CHILDREN);
@@ -94,9 +99,11 @@ fn main() -> std::process::ExitCode {
     arguments.test_threads = Some(1);
     let all = [
         checkbox::TESTS,
+        clipboard::TESTS,
         context_menu::TESTS,
         dialog::TESTS,
         files::TESTS,
+        image::TESTS,
         input::TESTS,
         layout::TESTS,
         lifecycle::TESTS,
@@ -122,6 +129,10 @@ fn main() -> std::process::ExitCode {
     // or add a screen, so they run on their own only where nobody is disturbed: where `CI` is
     // set, and the one with a screen where the variable says that macOS gives it one.
     let is_left_out = |name: &str| {
+        // Where macOS has no clipboard for the process, an application cannot have one either.
+        if clipboard::WITH_A_SERVER.contains(&name) && support::clipboard_of_the_tests().is_none() {
+            return true;
+        }
         let needs = match name {
             "an_application_of_a_user_comes_to_the_front"
             | "the_edit_menu_has_the_keys_for_the_clipboard"

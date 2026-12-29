@@ -22,7 +22,7 @@ pub(crate) struct App {
     /// Dropped before the fields below, as it holds the callbacks of the
     /// program, which are released by that.
     pub core: Application,
-    platform: Platform,
+    pub platform: Platform,
     on_error: RefCell<Option<Rc<Callback<ErrorFn>>>>,
     is_telling: Cell<bool>,
     /// The failed calls and callbacks while the interface is built.

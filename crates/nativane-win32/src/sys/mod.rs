@@ -13,9 +13,11 @@ mod area;
 mod automation;
 mod check;
 mod class;
+mod clipboard;
 mod edit;
 mod files;
 mod host;
+mod image;
 mod looks;
 mod menu;
 mod names;
@@ -62,6 +64,7 @@ pub(crate) use class::{
     create_free_control, create_shown, create_window, draw_when_disabled, mark_as_default, post,
     start_timer, stop_timer, take_panic,
 };
+pub(crate) use clipboard::Clipboard;
 pub(crate) use edit::{
     allow_long_texts, caret, content, draw_dark, drop_composition, end_composition, move_caret,
     set_placeholder,
@@ -71,6 +74,7 @@ pub(crate) use host::{
     class_name, fill, first_tab_stop, follow_content, has_font, is_child, is_in_no_window,
     is_own_window, keep_place, leave_content, parent, tab_stop_in, take_font, take_out,
 };
+pub(crate) use image::{Picture, Scaled, decode, decode_beside, draw_image};
 pub(crate) use looks::{
     Colors, Styles, Theme, add_styles, be_aware_of_the_scale, darken, high_contrast, wants_dark,
 };
@@ -131,6 +135,17 @@ impl Area {
     pub fn contains(&self, (x, y): (i32, i32)) -> bool {
         let is_in = |place: i32, start: i32, length: i32| (start..start + length).contains(&place);
         is_in(x, self.x, self.width) && is_in(y, self.y, self.height)
+    }
+
+    /// The part of it in another one. Its size is 0 or negative if it lies beside it.
+    fn within(&self, other: Area) -> Area {
+        let (x, y) = (self.x.max(other.x), self.y.max(other.y));
+        Area {
+            x,
+            y,
+            width: (self.x + self.width).min(other.x + other.width) - x,
+            height: (self.y + self.height).min(other.y + other.height) - y,
+        }
     }
 }
 
