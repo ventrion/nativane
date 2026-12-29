@@ -313,6 +313,7 @@ fn a_program_that_does_not_give_its_text_is_not_waited_for_without_end() {
     // More than a request waits for a clipboard that another has open.
     ui.win32.set_clipboard_patience(Duration::from_secs(2));
     let (go_on, end, owner) = promise();
+    // Taken while the test waits, as else the loop would end with the error.
     let errors = RefCell::new(Vec::new());
     let wait_for_error = || {
         ui.wait_for("an error", || {
@@ -321,9 +322,10 @@ fn a_program_that_does_not_give_its_text_is_not_waited_for_without_end() {
         });
         errors.take()
     };
-    assert_eq!(paste(&ui), "");
+    let pasted = ask(&ui);
     let reason = "the program that has the text does not give it".to_owned();
     assert_eq!(wait_for_error(), [TurnError::NotPasted(reason)]);
+    assert_eq!(pasted.take(), [""]);
     // The question still has the clipboard open.
     handled(ui.app.copy_text("secret"));
     let reason = "another program keeps it open".to_owned();
