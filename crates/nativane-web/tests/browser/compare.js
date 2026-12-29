@@ -535,8 +535,9 @@ function node(r, depth, budget) {
       properties.text = r.chance(0.2) ? '' : text(r, false);
     }
     if (kind === 'Select' || kind === 'RadioGroup') properties.options = options(r);
-    // The size of the picture. Without one an Image is nothing.
-    if (kind === 'Image' && r.chance(0.9)) properties.data = [r.between(1, 150), r.between(1, 150)];
+    // The size of the picture. Without one an Image is nothing. One that is much
+    // higher than wide would show how a browser rounds the width: many times that.
+    if (kind === 'Image' && r.chance(0.9)) properties.data = [r.between(50, 150), r.between(50, 150)];
     if (kind === 'Button' || kind === 'TextInput' || kind === 'Select') decorate(r, properties);
     return [kind, properties];
   }
@@ -645,8 +646,8 @@ function* simpler([kind, properties, ...children]) {
     } else if (kind === 'Grid') {
       yield ['Column', omit(properties, 'columns'), ...children];
     } else if (kind !== 'Column' && kind !== 'Row') {
-      if (kind !== 'Label') yield ['Label', omit(properties, 'text', 'data')];
-      yield ['Column', omit(properties, 'text', 'wrap', 'data')];
+      if (kind !== 'Label') yield ['Label', omit(properties, 'text', 'data', 'options')];
+      yield ['Column', omit(properties, 'text', 'wrap', 'data', 'options')];
     }
   }
   if (kind !== 'Root') {

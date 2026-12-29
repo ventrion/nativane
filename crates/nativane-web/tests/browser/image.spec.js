@@ -38,7 +38,7 @@ const shown = (page) => expect.poll(() => page.evaluate(() => {
 
 const size = async (page) => {
   const { frame } = await observe(page, 'picture');
-  return [frame.width, frame.height];
+  return frame.slice(2);
 };
 
 /** The colours at places in the Image, given in parts of its width and height. */

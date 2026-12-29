@@ -68,7 +68,7 @@ impl ImageView {
         ];
         let img = create_element(document, "img")?;
         // The element around it has the name.
-        set_attribute(&img, "alt", "")?;
+        img.set_attribute("alt", "").map_err(failed)?;
         img.set_draggable(false);
         for child in [&width, &height, &img] {
             element.append_child(child).map_err(failed)?;
