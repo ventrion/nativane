@@ -139,6 +139,11 @@ fn front() -> HWND {
     unsafe { wm::GetForegroundWindow() }
 }
 
+fn is_shown(window: HWND) -> bool {
+    // SAFETY: takes a handle, valid or not.
+    unsafe { wm::IsWindowVisible(window) }.as_bool()
+}
+
 /// Whether there is a window that a thread with a dialog has, from its beginning on.
 fn is_a_thread_there() -> bool {
     // SAFETY: takes names.
@@ -245,6 +250,32 @@ fn the_user_chooses_files_and_folders_in_every_form() {
             } else {
                 scene.enter(dialog, &paths[0]);
             }
+            if is_folder {
+                use std::io::Write as _;
+                let (mut since, mut times) = (Instant::now(), 0);
+                scene.ui.wait_for("the folder is chosen", || {
+                    if is_shown(dialog) && since.elapsed() > Duration::from_secs(1) {
+                        let field = focus_in(dialog);
+                        let _ = writeln!(
+                            std::io::stderr(),
+                            "MEASURED folder {is_multiple} {times} {} {:?} front {:?}",
+                            class_of(field),
+                            content(field),
+                            class_of(front())
+                        );
+                        if times == 0 {
+                            press(&[], VK_RETURN);
+                        } else {
+                            // SAFETY: takes a handle.
+                            let ok = unsafe { wm::GetDlgItem(Some(dialog), wm::IDOK.0) };
+                            crate::support::post(ok.unwrap(), wm::BM_CLICK, 0, 0);
+                        }
+                        times += 1;
+                        since = Instant::now();
+                    }
+                    !is_shown(dialog)
+                });
+            }
             let paths = Value::Strings(paths.into());
             scene.expect(node, EventKind::Confirm, Some(paths));
             scene.wait_until_it_is_gone();
@@ -275,6 +306,8 @@ fn a_name_without_an_extension_gets_the_first_one() {
         ("new.md", "new.md"),
         // One that Windows knows, but not the filter.
         ("new.png", "new.png"),
+        // What it does not know is no extension for it.
+        ("v1.2", "v1.2.txt"),
     ];
     for (typed, expected) in cases {
         let set = [
@@ -451,56 +484,4 @@ fn a_dialog_gives_way_to_a_later_message_and_comes_back() {
     scene.dialog();
     press(&[], VK_ESCAPE);
     scene.expect(node, EventKind::Cancel, None);
-}
-
-/// Not to be kept: what a dialog that does not answer does to the other windows.
-#[test]
-fn measure_a_dialog_that_hangs() {
-    use nativane_win32::windows::Win32::System::Threading::{
-        OpenThread, ResumeThread, SuspendThread, THREAD_SUSPEND_RESUME,
-    };
-    use std::io::Write as _;
-    let folder = Folder::new("measure");
-    let scene = Scene::new();
-    let ui = &scene.ui;
-    for typed in ["v1.2", "x.foo", "dot."] {
-        let set = [(PropertyId::Extensions, texts(&["txt", "md"]))];
-        scene.open(WidgetKind::SaveDialog, &set);
-        let dialog = scene.dialog();
-        scene.enter(dialog, &folder.path(typed));
-        let _ = writeln!(std::io::stderr(), "MEASURED {typed} {:?}", ui.events(1));
-        scene.wait_until_it_is_gone();
-    }
-    let elsewhere = ui.node(WidgetKind::TextInput, &[]);
-    let (other, _) = ui.window(&[elsewhere]);
-    ui.settle();
-    scene.open(WidgetKind::OpenDialog, &[]);
-    let dialog = scene.dialog();
-    bring_to_front(ui, other);
-    handled(ui.app.focus(elsewhere));
-    ui.settle();
-    let thread = unsafe { wm::GetWindowThreadProcessId(dialog, None) };
-    let start = Instant::now();
-    unsafe { SuspendThread(OpenThread(THREAD_SUSPEND_RESUME, false, thread).unwrap()) };
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(4));
-        unsafe { ResumeThread(OpenThread(THREAD_SUSPEND_RESUME, false, thread).unwrap()) };
-    });
-    let (sender, receiver) = std::sync::mpsc::channel();
-    let _ = ui.app.poster().post(move |_| sender.send(()).unwrap());
-    ui.wait_for("posted", || receiver.try_recv().is_ok());
-    let _ = writeln!(
-        std::io::stderr(),
-        "MEASURED posted after {:?}",
-        start.elapsed()
-    );
-    type_text("yes");
-    ui.wait_for("typed", || {
-        ui.value(elsewhere, PropertyId::Value) == "yes".into()
-    });
-    let _ = writeln!(
-        std::io::stderr(),
-        "MEASURED typed after {:?}",
-        start.elapsed()
-    );
 }

@@ -17,7 +17,9 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use nativane_core::Files;
-use windows::Win32::Foundation::{ERROR_CANCELLED, HANDLE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{
+    ERROR_CANCELLED, HANDLE, HWND, LPARAM, LRESULT, WAIT_OBJECT_0, WPARAM,
+};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoCreateInstance,
     CoInitializeEx, CoTaskMemFree, CoUninitialize,
@@ -206,7 +208,8 @@ pub(crate) fn wait_for(threads: Vec<JoinHandle<()>>, limit: Duration) {
     let end = Instant::now() + limit;
     for thread in threads {
         let handle = HANDLE(thread.as_raw_handle());
-        while !thread.is_finished() {
+        // Not `is_finished`, after which it still leaves the libraries.
+        loop {
             let left = end.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 return;
@@ -215,12 +218,12 @@ pub(crate) fn wait_for(threads: Vec<JoinHandle<()>>, limit: Duration) {
             // SAFETY: the handle is that of `thread`, which is there, and `message` is there
             // to write into. The call handles what is sent, and takes nothing that is posted.
             unsafe {
-                wm::MsgWaitForMultipleObjects(
-                    Some(&[handle]),
-                    false,
-                    left.as_millis() as u32,
-                    wm::QS_SENDMESSAGE,
-                );
+                let limit = left.as_millis() as u32;
+                let handles = Some(&[handle][..]);
+                let kind = wm::QS_SENDMESSAGE;
+                if wm::MsgWaitForMultipleObjects(handles, false, limit, kind) == WAIT_OBJECT_0 {
+                    break;
+                }
                 let sent = wm::PM_NOREMOVE | wm::PM_QS_SENDMESSAGE;
                 let _ = wm::PeekMessageW(&mut message, None, 0, 0, sent);
             }
