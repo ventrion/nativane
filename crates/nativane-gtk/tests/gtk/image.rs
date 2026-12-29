@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use gtk4::prelude::*;
 use gtk4::{gdk, glib};
-use nativane_core::{Bytes, ImageFit, NodeId, PictureError, PropertyId, WidgetKind};
+use nativane_core::{Bytes, ImageFileError, ImageFit, NodeId, PropertyId, WidgetKind};
 
 use crate::support::{Ui, gtk_test, px, wait_until};
 
@@ -188,7 +188,7 @@ fn a_large_picture_does_not_hold_up_the_interface() {
             "held up {held_up:?}, a wait of {longest:?}, all {:?}",
             start.elapsed()
         );
-        assert_eq!(ui.app.picture_error(node).unwrap(), None);
+        assert_eq!(ui.app.image_error(node).unwrap(), None);
         let black = [0, 0, 0, 255];
         assert_colors(colors(&ui, node, [(0.5, 0.5)]), [black], "large");
     });
@@ -217,15 +217,15 @@ fn a_damaged_file_shows_nothing_and_takes_no_room() {
         ui.settle();
         for node in [small, slow] {
             assert_eq!(
-                ui.app.picture_error(node).unwrap(),
-                Some(PictureError::Content)
+                ui.app.image_error(node).unwrap(),
+                Some(ImageFileError::Content)
             );
             assert_eq!(ui.core_place(node)[2..], [0.0, 0.0]);
         }
-        let error = ui.app.picture_error(claim).unwrap().unwrap();
-        assert!(matches!(error, PictureError::TooLarge { .. }));
+        let error = ui.app.image_error(claim).unwrap().unwrap();
+        assert!(matches!(error, ImageFileError::TooLarge { .. }));
         assert_eq!(ui.core_place(good), [0.0, 0.0, 40.0, 20.0]);
-        assert_eq!(ui.app.picture_error(good).unwrap(), None);
+        assert_eq!(ui.app.image_error(good).unwrap(), None);
 
         // It gets a good file, and the good one goes while it is decoded.
         ui.set(slow, PropertyId::Data, Bytes::from(PNG));

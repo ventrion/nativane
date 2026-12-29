@@ -6,9 +6,9 @@ use std::rc::Rc;
 
 use nativane_core::{
     Action, ActionError, Align, Around, Backend, BackendError, BackendInfo, Capability,
-    CaptureError, EnumValue, Image, InputSink, Insets, LayoutMode, MeasureRequest, NodeId,
-    Observed, Op, Pictures, PropertyId, Rect, Scale, ScrollAxis, Size, Value, View, WidgetKind,
-    grid, positions_to_show, progress_shown,
+    CaptureError, EnumValue, FilesShown, Image, InputSink, Insets, LayoutMode, MeasureRequest,
+    NodeId, Observed, Op, PropertyId, Rect, Scale, ScrollAxis, Size, Value, View, WidgetKind, grid,
+    positions_to_show, progress_shown,
 };
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
@@ -70,7 +70,7 @@ pub(crate) struct Page {
     pub(crate) nodes: RefCell<HashMap<NodeId, Node>>,
     pub(crate) input: Rc<Input>,
     /// The files that Images show.
-    pictures: Pictures<Address>,
+    pictures: FilesShown<Address>,
     pub hosts: Hosts,
     pub(crate) dialogs: Dialogs,
     /// The Tables that the batch under way has changed.
@@ -407,7 +407,7 @@ impl Page {
             descriptions,
             nodes: RefCell::default(),
             input: Input::new(sink),
-            pictures: Pictures::default(),
+            pictures: FilesShown::default(),
             dialogs: Dialogs::default(),
             unsettled: RefCell::default(),
             unsettled_lists: RefCell::default(),

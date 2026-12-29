@@ -128,7 +128,7 @@ fn is_zero_size(entry: &Entry) -> bool {
         WidgetKind::ScrollView => !entry.children.is_empty(),
         // Without options it is of no size on purpose.
         WidgetKind::RadioGroup => entry.has_options(),
-        WidgetKind::Image => entry.picture_error.is_none() && entry.has_file(),
+        WidgetKind::Image => entry.image_error.is_none() && entry.has_file(),
         kind => is_control(kind),
     };
     has_content && !has_area(observed.frame)
@@ -137,7 +137,7 @@ fn is_zero_size(entry: &Entry) -> bool {
 /// `broken_image`.
 fn picture(entry: &Entry) -> Option<Issue> {
     entry.observed?;
-    let error = entry.picture_error?;
+    let error = entry.image_error?;
     let message = format!(
         "The Image shows nothing, as {error}: give it the bytes of a PNG or JPEG file as `data`, \
          or no `data`."

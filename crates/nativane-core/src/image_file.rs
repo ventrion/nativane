@@ -14,7 +14,7 @@ use crate::{Bytes, ImageFit, MeasureRequest, Rect, Size};
 
 /// Why a file is no picture that an Image shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-pub enum PictureError {
+pub enum ImageFileError {
     /// It begins like neither format.
     #[error("it is neither a PNG nor a JPEG")]
     Format,
@@ -25,8 +25,8 @@ pub enum PictureError {
     #[error(
         "it says that it has {width} by {height} pixels, and an Image shows at most {} on a \
          side and {} in all",
-        Picture::MAX_SIDE,
-        Picture::MAX_PIXELS
+        ImageFile::MAX_SIDE,
+        ImageFile::MAX_PIXELS
     )]
     TooLarge {
         /// The width in pixels.
@@ -42,14 +42,14 @@ pub enum PictureError {
 /// What the header of a PNG or JPEG file says. The layout knows the size from it
 /// before anything is decoded, on every platform the same.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Picture {
+pub struct ImageFile {
     width: u32,
     height: u32,
     /// As EXIF counts it, from 1 to 8.
     orientation: u8,
 }
 
-impl Picture {
+impl ImageFile {
     /// The most pixels that are decoded, which take four bytes each.
     pub const MAX_PIXELS: usize = 100_000_000;
     /// The most pixels on a side, which is what cairo can address.
@@ -59,23 +59,23 @@ impl Picture {
     const MAX_QUICK_PIXELS: usize = 1_000_000;
 
     /// Reads the header of a file, and nothing after it.
-    pub fn read(file: &[u8]) -> Result<Picture, PictureError> {
+    pub fn read(file: &[u8]) -> Result<ImageFile, ImageFileError> {
         let is_jpeg = match imagesize::image_type(file) {
             Ok(ImageType::Jpeg) => true,
             Ok(ImageType::Png) => false,
-            _ => return Err(PictureError::Format),
+            _ => return Err(ImageFileError::Format),
         };
-        let size = imagesize::blob_size(file).map_err(|_| PictureError::Header)?;
+        let size = imagesize::blob_size(file).map_err(|_| ImageFileError::Header)?;
         let (width, height) = (size.width, size.height);
         if width == 0 || height == 0 {
-            return Err(PictureError::Header);
+            return Err(ImageFileError::Header);
         }
         // Compared like this, no product overflows.
-        if width.max(height) > Picture::MAX_SIDE || width > Picture::MAX_PIXELS / height {
-            return Err(PictureError::TooLarge { width, height });
+        if width.max(height) > ImageFile::MAX_SIDE || width > ImageFile::MAX_PIXELS / height {
+            return Err(ImageFileError::TooLarge { width, height });
         }
-        let too_large = |_| PictureError::TooLarge { width, height };
-        Ok(Picture {
+        let too_large = |_| ImageFileError::TooLarge { width, height };
+        Ok(ImageFile {
             width: u32::try_from(width).map_err(too_large)?,
             height: u32::try_from(height).map_err(too_large)?,
             orientation: if is_jpeg { orientation(file) } else { 1 },
@@ -87,7 +87,7 @@ impl Picture {
         self.orientation > 4
     }
 
-    /// The width and height in pixels as it is shown, after [`Picture::turn`].
+    /// The width and height in pixels as it is shown, after [`ImageFile::turn`].
     pub const fn shown(self) -> (u32, u32) {
         if self.is_on_its_side() {
             (self.height, self.width)
@@ -96,7 +96,7 @@ impl Picture {
         }
     }
 
-    /// The width and height in pixels as it is stored, before [`Picture::turn`].
+    /// The width and height in pixels as it is stored, before [`ImageFile::turn`].
     pub const fn stored(self) -> (u32, u32) {
         (self.width, self.height)
     }
@@ -113,12 +113,12 @@ impl Picture {
     /// Whether decoding takes so long that it has to happen beside the thread of
     /// the interface.
     pub const fn is_slow(self) -> bool {
-        self.width as usize * self.height as usize > Picture::MAX_QUICK_PIXELS
+        self.width as usize * self.height as usize > ImageFile::MAX_QUICK_PIXELS
     }
 
     /// Answers a question of the layout. `None` is for an Image that shows nothing.
-    pub fn measure(picture: Option<Picture>, request: MeasureRequest) -> Size {
-        let Some(size) = picture.map(Picture::size) else {
+    pub fn measure(picture: Option<ImageFile>, request: MeasureRequest) -> Size {
+        let Some(size) = picture.map(ImageFile::size) else {
             return Size::default();
         };
         match request {
@@ -150,13 +150,13 @@ impl Picture {
         }
     }
 
-    /// Whether the pixels have to go through [`Picture::turn`] after decoding.
+    /// Whether the pixels have to go through [`ImageFile::turn`] after decoding.
     pub const fn is_turned(self) -> bool {
         self.orientation != 1
     }
 
-    /// Turns pixels as the EXIF data of the file say, from [`Picture::stored`] to
-    /// [`Picture::shown`]. A row follows the other without a gap; `None` if there
+    /// Turns pixels as the EXIF data of the file say, from [`ImageFile::stored`] to
+    /// [`ImageFile::shown`]. A row follows the other without a gap; `None` if there
     /// are not as many as the header says.
     pub fn turn<P: Copy>(self, pixels: &[P]) -> Option<Vec<P>> {
         let (stored_width, stored_height) = (self.width as usize, self.height as usize);
@@ -201,25 +201,25 @@ fn orientation(file: &[u8]) -> u8 {
         .unwrap_or(1)
 }
 
-type Known<T> = Rc<RefCell<HashMap<Bytes, Weak<SharedPicture<T>>>>>;
+type Known<T> = Rc<RefCell<HashMap<Bytes, Weak<FileShown<T>>>>>;
 
 /// What a backend has made of the files that its Images show at the moment, so
 /// that a file is decoded once however many show it. It keeps none by itself.
 #[derive(Debug)]
-pub struct Pictures<T>(Known<T>);
+pub struct FilesShown<T>(Known<T>);
 
-impl<T> Default for Pictures<T> {
-    fn default() -> Pictures<T> {
-        Pictures(Rc::default())
+impl<T> Default for FilesShown<T> {
+    fn default() -> FilesShown<T> {
+        FilesShown(Rc::default())
     }
 }
 
-impl<T> Pictures<T> {
+impl<T> FilesShown<T> {
     /// What was made of this file, or what `make` makes of it now.
-    pub fn get(&self, file: &Bytes, make: impl FnOnce() -> T) -> Rc<SharedPicture<T>> {
+    pub fn get(&self, file: &Bytes, make: impl FnOnce() -> T) -> Rc<FileShown<T>> {
         let known = self.0.borrow().get(file).and_then(Weak::upgrade);
         known.unwrap_or_else(|| {
-            let picture = Rc::new(SharedPicture {
+            let picture = Rc::new(FileShown {
                 picture: make(),
                 file: file.clone(),
                 known: Rc::clone(&self.0),
@@ -231,15 +231,15 @@ impl<T> Pictures<T> {
     }
 }
 
-/// One of [`Pictures`]. It is forgotten with the last Image that has it.
+/// One of [`FilesShown`]. It is forgotten with the last Image that has it.
 #[derive(Debug)]
-pub struct SharedPicture<T> {
+pub struct FileShown<T> {
     picture: T,
     file: Bytes,
     known: Known<T>,
 }
 
-impl<T> Deref for SharedPicture<T> {
+impl<T> Deref for FileShown<T> {
     type Target = T;
 
     fn deref(&self) -> &T {
@@ -247,7 +247,7 @@ impl<T> Deref for SharedPicture<T> {
     }
 }
 
-impl<T> Drop for SharedPicture<T> {
+impl<T> Drop for FileShown<T> {
     fn drop(&mut self) {
         self.known.borrow_mut().remove(&self.file);
     }
@@ -277,8 +277,8 @@ mod tests {
 
     #[test]
     fn a_header_says_the_size() {
-        assert_eq!(Picture::read(PNG).unwrap().shown(), (40, 20));
-        assert_eq!(Picture::read(JPEG).unwrap().shown(), (32, 16));
+        assert_eq!(ImageFile::read(PNG).unwrap().shown(), (40, 20));
+        assert_eq!(ImageFile::read(JPEG).unwrap().shown(), (32, 16));
     }
 
     #[test]
@@ -290,23 +290,23 @@ mod tests {
             b"<svg/>",
             &[0; 64],
         ] {
-            assert_eq!(Picture::read(file), Err(PictureError::Format));
+            assert_eq!(ImageFile::read(file), Err(ImageFileError::Format));
         }
         // Wherever a file ends, there is an answer.
         for file in [PNG, JPEG, &with_orientation(6)] {
             for end in 0..file.len() {
-                let _ = Picture::read(&file[..end]);
+                let _ = ImageFile::read(&file[..end]);
             }
         }
-        assert_eq!(Picture::read(&PNG[..12]), Err(PictureError::Header));
-        assert_eq!(Picture::read(&claims(0, 5)), Err(PictureError::Header));
+        assert_eq!(ImageFile::read(&PNG[..12]), Err(ImageFileError::Header));
+        assert_eq!(ImageFile::read(&claims(0, 5)), Err(ImageFileError::Header));
     }
 
     #[test]
     fn a_picture_has_a_largest_size() {
-        assert!(Picture::read(&claims(8_000, 8_000)).is_ok());
-        assert!(Picture::read(&claims(10_000, 10_000)).is_ok());
-        assert!(Picture::read(&claims(32_767, 3_000)).is_ok());
+        assert!(ImageFile::read(&claims(8_000, 8_000)).is_ok());
+        assert!(ImageFile::read(&claims(10_000, 10_000)).is_ok());
+        assert!(ImageFile::read(&claims(32_767, 3_000)).is_ok());
         for (width, height) in [
             (100_000, 100_000),
             (10_001, 10_000),
@@ -314,8 +314,8 @@ mod tests {
             (1, 32_768),
             (u32::MAX, u32::MAX),
         ] {
-            let error = Picture::read(&claims(width, height)).unwrap_err();
-            assert!(matches!(error, PictureError::TooLarge { .. }), "{error}");
+            let error = ImageFile::read(&claims(width, height)).unwrap_err();
+            assert!(matches!(error, ImageFileError::TooLarge { .. }), "{error}");
         }
     }
 
@@ -335,27 +335,30 @@ mod tests {
             [5, 3, 1, 6, 4, 2],
         ];
         for (orientation, stored) in (1..).zip(stored) {
-            let read = Picture::read(&with_orientation(orientation)).unwrap();
+            let read = ImageFile::read(&with_orientation(orientation)).unwrap();
             assert_eq!(read.orientation, orientation);
             assert_eq!(read.stored(), (32, 16));
             let is_on_its_side = orientation > 4;
             assert_eq!(read.shown() == (16, 32), is_on_its_side);
             let (width, height) = if is_on_its_side { (3, 2) } else { (2, 3) };
-            let small = Picture {
+            let small = ImageFile {
                 width,
                 height,
                 orientation,
             };
             assert_eq!(small.turn(&stored).unwrap(), upright, "{orientation}");
         }
-        assert_eq!(Picture::read(&with_orientation(9)).unwrap().orientation, 1);
-        let picture = Picture::read(JPEG).unwrap();
+        assert_eq!(
+            ImageFile::read(&with_orientation(9)).unwrap().orientation,
+            1
+        );
+        let picture = ImageFile::read(JPEG).unwrap();
         assert_eq!(picture.turn(&[0; 3]), None);
     }
 
     #[test]
     fn fit_decides_in_a_frame_of_other_proportions() {
-        let picture = Picture::read(PNG).unwrap();
+        let picture = ImageFile::read(PNG).unwrap();
         let place = |fit, width, height| {
             let place = picture.place(fit, Size { width, height });
             [place.x, place.y, place.width, place.height]
@@ -382,7 +385,7 @@ mod tests {
 
     #[test]
     fn a_file_is_made_into_something_once_while_it_is_shown() {
-        let (pictures, mut made) = (Pictures::default(), 0);
+        let (pictures, mut made) = (FilesShown::default(), 0);
         let mut get = |file: &[u8]| {
             pictures.get(&Bytes::from(file), || {
                 made += 1;

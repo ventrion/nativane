@@ -11,9 +11,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use nativane_core::{
-    Action, Align, AlignSelf, Answer, Application, EnumValue, EventKind, Insets, Justify, Length,
-    NodeId, PropertyId, RecordSource, RowSource, ScrollAxis, SignalId, SortOrder, TextAlign,
-    UsageError, Value, ValueType, WidgetKind,
+    Action, Align, AlignSelf, Answer, Application, EnumValue, EventKind, ImageFit, Insets, Justify,
+    Length, NodeId, PropertyId, RecordSource, RowSource, ScrollAxis, SignalId, SortOrder,
+    TextAlign, UsageError, Value, ValueType, WidgetKind,
 };
 use nativane_web::Mounted;
 use wasm_bindgen::prelude::*;

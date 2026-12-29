@@ -10,7 +10,7 @@ use std::rc::Rc;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use gtk4::{gdk, gio, glib};
-use nativane_core::{Bytes, ImageFit, NodeId, Picture, SharedPicture, Size};
+use nativane_core::{Bytes, FileShown, ImageFile, ImageFit, NodeId, Size};
 
 use crate::backend::Shared;
 
@@ -25,7 +25,7 @@ enum State {
 /// A file that at least one Image shows.
 #[derive(Debug)]
 pub(crate) struct Decoded {
-    header: Option<Picture>,
+    header: Option<ImageFile>,
     state: RefCell<State>,
     /// The Images that wait for it.
     waiting: RefCell<Vec<NodeId>>,
@@ -33,7 +33,7 @@ pub(crate) struct Decoded {
 
 impl Decoded {
     /// The picture as the layout sees it: none if nothing is shown.
-    fn picture(&self) -> Option<Picture> {
+    fn picture(&self) -> Option<ImageFile> {
         let is_broken = matches!(*self.state.borrow(), State::Broken);
         self.header.filter(|_| !is_broken)
     }
@@ -46,12 +46,12 @@ mod imp {
     use gtk4::prelude::*;
     use gtk4::subclass::prelude::*;
     use gtk4::{glib, graphene, gsk};
-    use nativane_core::{ImageFit, SharedPicture, Size};
+    use nativane_core::{FileShown, ImageFit, Size};
 
     use super::{Decoded, State};
 
     pub struct ImageView {
-        pub(super) decoded: RefCell<Option<Rc<SharedPicture<Decoded>>>>,
+        pub(super) decoded: RefCell<Option<Rc<FileShown<Decoded>>>>,
         pub(super) fit: Cell<ImageFit>,
     }
 
@@ -132,7 +132,7 @@ impl ImageView {
     }
 
     /// The picture that the layout measures.
-    pub(crate) fn picture(&self) -> Option<Picture> {
+    pub(crate) fn picture(&self) -> Option<ImageFile> {
         let decoded = self.imp().decoded.borrow();
         decoded.as_ref().and_then(|decoded| decoded.picture())
     }
@@ -152,7 +152,7 @@ impl ImageView {
             .is_some_and(|decoded| matches!(*decoded.state.borrow(), State::Decoding))
     }
 
-    fn set_decoded(&self, decoded: Option<Rc<SharedPicture<Decoded>>>) {
+    fn set_decoded(&self, decoded: Option<Rc<FileShown<Decoded>>>) {
         self.imp().decoded.replace(decoded);
         self.queue_draw();
     }
@@ -165,7 +165,7 @@ pub(crate) fn set_file(shared: &Rc<Shared>, node: NodeId, view: &ImageView, file
         return;
     }
     let decoded = shared.pictures.get(file, || {
-        let header = Picture::read(file).ok();
+        let header = ImageFile::read(file).ok();
         let state = match header {
             None => State::Broken,
             Some(header) if header.is_slow() => State::Decoding,
@@ -195,8 +195,8 @@ fn state_of(texture: Option<gdk::Texture>) -> State {
 /// none has the file any more by then, nothing is kept.
 fn decode_beside(
     shared: &Rc<Shared>,
-    decoded: &Rc<SharedPicture<Decoded>>,
-    header: Picture,
+    decoded: &Rc<FileShown<Decoded>>,
+    header: ImageFile,
     file: Bytes,
 ) {
     let (shared, decoded) = (Rc::downgrade(shared), Rc::downgrade(decoded));
@@ -215,7 +215,7 @@ fn decode_beside(
 }
 
 /// The texture of a file, upright. `None` if GTK cannot decode it.
-fn decode(header: Picture, file: &Bytes) -> Option<gdk::Texture> {
+fn decode(header: ImageFile, file: &Bytes) -> Option<gdk::Texture> {
     let texture = gdk::Texture::from_bytes(&glib::Bytes::from_owned(file.clone())).ok()?;
     let sides = |(width, height): (u32, u32)| (i64::from(width), i64::from(height));
     if (i64::from(texture.width()), i64::from(texture.height())) != sides(header.stored()) {
@@ -247,5 +247,5 @@ fn decode(header: Picture, file: &Bytes) -> Option<gdk::Texture> {
 
 /// How large it is for the layout.
 pub(crate) fn measure(view: &ImageView, request: nativane_core::MeasureRequest) -> Size {
-    Picture::measure(view.picture(), request)
+    ImageFile::measure(view.picture(), request)
 }

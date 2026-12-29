@@ -8,7 +8,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use js_sys::{Array, Uint8Array};
-use nativane_core::{BackendError, Bytes, ImageFit, InputSink, Picture, Pictures, SharedPicture};
+use nativane_core::{BackendError, Bytes, FileShown, FilesShown, ImageFile, ImageFit, InputSink};
 use web_sys::{Blob, Document, HtmlElement, Url};
 
 use crate::backend::{create_element, failed, set_attribute};
@@ -51,7 +51,7 @@ pub(crate) struct ImageView {
     /// As wide as the element, and in the proportions of the picture.
     height: HtmlElement,
     state: Rc<Cell<State>>,
-    address: RefCell<Option<Rc<SharedPicture<Address>>>>,
+    address: RefCell<Option<Rc<FileShown<Address>>>>,
     _listeners: Vec<Listener>,
 }
 
@@ -103,8 +103,8 @@ impl ImageView {
         })
     }
 
-    pub fn set_file(&self, files: &Pictures<Address>, file: &Bytes) -> Result<(), BackendError> {
-        let address = Picture::read(file)
+    pub fn set_file(&self, files: &FilesShown<Address>, file: &Bytes) -> Result<(), BackendError> {
+        let address = ImageFile::read(file)
             .ok()
             .map(|picture| (picture, files.get(file, || Address::new(file))));
         let mut sizes = [String::new(), String::new()];

@@ -187,7 +187,7 @@ pub trait Backend {
     fn is_current(&self, root: NodeId) -> bool;
 
     /// Whether the platform could not decode the file of an Image whose header
-    /// is fine ([`Picture::read`](crate::Picture::read)). Such an Image shows
+    /// is fine ([`ImageFile::read`](crate::ImageFile::read)). Such an Image shows
     /// nothing and is nothing by nature. Files with another header need no answer,
     /// as the backend shows none of them.
     fn is_broken(&self, node: NodeId) -> bool;

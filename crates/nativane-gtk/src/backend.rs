@@ -16,9 +16,9 @@ use gtk4::prelude::*;
 use gtk4::{gdk, glib, graphene};
 use nativane_core::{
     Action, ActionError, Answer, Application, Around, Backend, BackendError, BackendInfo,
-    Capability, CaptureError, EnumValue, Image, InputEvent, InputSink, Insets, LayoutMode,
-    MeasureRequest, NodeId, Observed, Op, Pictures, PropertyId, Rect, ScrollAxis, Size, TurnError,
-    UsageError, Value, View, WidgetKind, cut_to_row, positions_to_show,
+    Capability, CaptureError, EnumValue, FilesShown, Image, InputEvent, InputSink, Insets,
+    LayoutMode, MeasureRequest, NodeId, Observed, Op, PropertyId, Rect, ScrollAxis, Size,
+    TurnError, UsageError, Value, View, WidgetKind, cut_to_row, positions_to_show,
 };
 
 use crate::click::Clicks;
@@ -117,7 +117,7 @@ pub(crate) struct Shared {
     /// that creates them.
     prepared: RefCell<HashMap<NodeId, Host>>,
     /// What GTK has made of the files that Images show.
-    pub pictures: Pictures<Decoded>,
+    pub pictures: FilesShown<Decoded>,
     /// The Images that wait for a thread that decodes. Some may have another file
     /// by now, or be gone.
     pub decoding: RefCell<Vec<NodeId>>,
@@ -230,7 +230,7 @@ impl GtkBackend {
             sink,
             nodes: RefCell::default(),
             prepared: RefCell::default(),
-            pictures: Pictures::default(),
+            pictures: FilesShown::default(),
             decoding: RefCell::default(),
             busy: Cell::new(0),
             awaited_focus: RefCell::default(),

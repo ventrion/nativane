@@ -290,7 +290,7 @@ pub(crate) fn every(ui: Ui) {
             .shrink(14)
             .align_self(AlignSelf::Start)
             .column_span(23)
-            .data(&[137, 0, 255])
+            .data([137, 0, 255])
             .fit(ImageFit::Cover),
     );
     all.child(

@@ -14,7 +14,7 @@ use crate::tree::{Node, Obstacle, Tree};
 use crate::turn::Work;
 use crate::{
     Action, ActionError, Answer, Backend, BackendError, BackendInfo, Capability, CaptureError,
-    Event, EventKind, Image, InputSink, NodeId, Observed, Picture, PictureError, Poster,
+    Event, EventKind, Image, ImageFile, ImageFileError, InputSink, NodeId, Observed, Poster,
     PropertyId, Rect, UsageError, Value, WidgetKind,
 };
 
@@ -480,7 +480,7 @@ impl Application {
     /// none, and for every other node. While the platform decodes the file, which
     /// is until its root is [current](crate::Backend::is_current), the answer may
     /// be `None` as well.
-    pub fn picture_error(&self, node: NodeId) -> Result<Option<PictureError>, UsageError> {
+    pub fn image_error(&self, node: NodeId) -> Result<Option<ImageFileError>, UsageError> {
         let is_sent = self.inner.tree.borrow().node(node)?.sent.created;
         if self.kind(node)? != WidgetKind::Image || !is_sent {
             return Ok(None);
@@ -491,13 +491,13 @@ impl Application {
         if file.is_empty() {
             return Ok(None);
         }
-        if let Err(error) = Picture::read(&file) {
+        if let Err(error) = ImageFile::read(&file) {
             return Ok(Some(error));
         }
         let is_broken = self
             .inner
             .with_backend(Caller::Core, |backend| backend.is_broken(node));
-        Ok((is_broken == Some(true)).then_some(PictureError::Content))
+        Ok((is_broken == Some(true)).then_some(ImageFileError::Content))
     }
 
     /// What the platform really shows for a node, see [`Backend::observe`].
