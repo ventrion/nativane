@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use nativane_core::{
     Action, ActionError, Answer, Application, Backend, BackendError, BackendInfo, Capability,
     CaptureError, EnumValue, Image, InputEvent, InputSink, Insets, LayoutMode, MeasureRequest,
-    NodeId, Observed, Op, PropertyId, Rect, Size, SliderMove, Strings, TurnError, Value,
+    NodeId, Observed, Op, Pictures, PropertyId, Rect, Size, SliderMove, Strings, TurnError, Value,
     WidgetKind,
 };
 use windows::Win32::Foundation::HWND;
@@ -32,14 +32,15 @@ use crate::controls::{self, Control, FontSet, Look, Range};
 use crate::dialog::Opened;
 use crate::event_loop::{FLUSH, Requests};
 use crate::host::Content;
-use crate::image::{self, Pictures};
+use crate::image;
 use crate::list::{Item, List, Part, is_row};
 use crate::menu::{ItemIds, MenuEntry};
 use crate::message::Question;
 use crate::scale::{MAX_SIZE, Scale};
 use crate::scroll::{Port, Scroll};
 use crate::sys::{
-    self, Area, Class, Colors, Composition, FontKey, Move, Names, Popup, Sort, Styles, Theme,
+    self, Area, Class, Colors, Composition, FontKey, Move, Names, Picture, Popup, Sort, Styles,
+    Theme,
 };
 use crate::table::{Column, Table};
 use crate::window::Window;
@@ -202,7 +203,7 @@ pub(crate) struct Shared {
     /// The font of the menus and the height of a line of a bar, as the windows have
     /// been sized for them.
     pub menu_font: Cell<(FontKey, i32)>,
-    pub pictures: Pictures,
+    pub pictures: Pictures<Arc<Picture>>,
     pub styles: Styles,
     pub names: Names,
 }

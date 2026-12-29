@@ -1,16 +1,8 @@
-//! What an Image shows: its file, which several may share, and the pictures that other
-//! threads decode.
+//! What an Image shows, and how the pictures that other threads decode get there.
 
-use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
-use std::rc::Weak;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, channel};
 
-use nativane_core::{
-    Bytes, DecodedFile, FileShown, FilesShown, ImageFile, ImageFit, MeasureRequest, NodeId,
-    ShownFile, Size,
-};
+use nativane_core::{Bytes, ImageFile, ImageFit, MeasureRequest, NodeId, ShownFile, Size};
 use windows::Win32::Graphics::Gdi::HDC;
 
 use crate::backend::Shared;
@@ -51,57 +43,15 @@ impl Image {
     }
 }
 
-/// What a thread has decoded, with the number that it was started with.
-type Arrived = (u64, Option<Picture>);
-
-type File = DecodedFile<Arc<Picture>>;
-
-/// The files of all Images of a backend.
-#[derive(Debug)]
-pub(crate) struct Pictures {
-    files: FilesShown<File>,
-    /// Those that a thread decodes, by a number. Nobody may show some of them any more.
-    decoding: RefCell<HashMap<u64, Weak<FileShown<File>>>>,
-    next: Cell<u64>,
-    sender: Sender<Arrived>,
-    receiver: Receiver<Arrived>,
-}
-
-impl Default for Pictures {
-    fn default() -> Pictures {
-        let (sender, receiver) = channel();
-        Pictures {
-            files: FilesShown::default(),
-            decoding: RefCell::default(),
-            next: Cell::new(0),
-            sender,
-            receiver,
-        }
-    }
-}
-
 impl Shared {
     /// Gives an Image a file.
     pub fn set_file(&self, node: NodeId, file: &Bytes) {
         let now = |header| sys::decode(header, file).map(Arc::new);
-        let shown = self.pictures.files.show(node, file, now, |header, shown| {
-            let number = self.pictures.next.get();
-            self.pictures.next.set(number + 1);
-            let (sender, file) = (self.pictures.sender.clone(), file.clone());
-            let requests = Arc::clone(&self.requests);
-            let work = move || {
-                let picture = sys::decode_beside(header, &file);
-                // It fails if the backend is gone, and nobody waits then.
-                let _ = sender.send((number, picture));
-                requests.tell(PICTURE);
-            };
-            self.pictures.decoding.borrow_mut().insert(number, shown);
-            if std::thread::Builder::new().spawn(work).is_err() {
-                // There is no memory for a thread, and so none for the picture.
-                let _ = self.pictures.sender.send((number, None));
-                self.requests.tell(PICTURE);
-            }
-        });
+        let same = file.clone();
+        let beside = move |header| sys::decode_beside(header, &same).map(Arc::new);
+        let requests = Arc::clone(&self.requests);
+        let wake = move || requests.tell(PICTURE);
+        let shown = self.pictures.show(node, file, now, beside, wake);
         self.change_image(node, |image| {
             image.scaled = None;
             // The file before goes only now, so the same one is not decoded again.
@@ -129,26 +79,19 @@ impl Shared {
 
     /// Hands the Images what other threads have decoded for them.
     pub fn take_pictures(&self) {
-        while let Ok((number, picture)) = self.pictures.receiver.try_recv() {
-            let file = self.pictures.decoding.borrow_mut().remove(&number);
-            let Some(file) = file.and_then(|file| file.upgrade()) else {
-                // Nobody shows it any more.
-                continue;
-            };
-            for node in file.arrive(picture.map(Arc::new)) {
-                // One that is broken has had the size that the header says.
-                let mut is_broken = false;
-                self.change_image(node, |image| is_broken = image.is_broken());
-                if is_broken {
-                    self.sink.invalidate_measurement(node);
-                }
+        for node in self.pictures.take() {
+            // One that is broken has had the size that the header says.
+            let mut is_broken = false;
+            self.change_image(node, |image| is_broken = image.is_broken());
+            if is_broken {
+                self.sink.invalidate_measurement(node);
             }
         }
     }
 
     /// Whether an Image in a window still waits for its picture.
     pub fn is_decoding_in(&self, window: NodeId) -> bool {
-        if self.pictures.decoding.borrow().is_empty() {
+        if !self.pictures.is_decoding() {
             return false;
         }
         let nodes = self.nodes.borrow();

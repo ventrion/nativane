@@ -633,7 +633,6 @@ doc = "A picture. Without an `accessible_label` it is decoration, which screen r
 children = "none"
 groups = ["common", "control", "item"]
 properties = ["data", "fit"]
-unfinished = ["appkit"]
 
 [[kind]]
 name = "Select"

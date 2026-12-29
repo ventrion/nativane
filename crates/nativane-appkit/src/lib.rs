@@ -101,6 +101,7 @@ mod dialog;
 mod event_loop;
 mod groups;
 mod host;
+mod image;
 mod keys;
 mod list;
 mod menu;

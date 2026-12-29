@@ -22,8 +22,8 @@ use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use crate::backend::{is_unfinished, retain};
 use crate::scale::{MAX_SIZE, Scale};
 use crate::sys::{
-    self, HostView, Listener, RadioView, ScrollingView, SliderView, TableFrame, TextField,
-    ToggleView, new_radio,
+    self, HostView, ImageView, Listener, RadioView, ScrollingView, SliderView, TableFrame,
+    TextField, ToggleView, new_radio,
 };
 use crate::text;
 
@@ -106,6 +106,7 @@ pub(crate) enum Native {
     Separator(Retained<NSBox>),
     Slider(Retained<SliderView>),
     ProgressBar(Retained<NSProgressIndicator>),
+    Image(Retained<ImageView>),
     TextInput(Retained<TextField>),
     Select(Retained<NSPopUpButton>),
     RadioGroup(Retained<RadioView>),
@@ -138,6 +139,7 @@ impl Native {
             Native::Separator(line) => line,
             Native::Slider(slider) => slider,
             Native::ProgressBar(bar) => bar,
+            Native::Image(image) => image,
             Native::TextInput(field) => field,
             Native::Select(select) => select,
             Native::RadioGroup(group) => group,
@@ -202,6 +204,7 @@ impl Native {
             | Native::View(_)
             | Native::Separator(_)
             | Native::ProgressBar(_)
+            | Native::Image(_)
             | Native::RadioGroup(_) => None,
             Native::Slider(slider) => Some(slider),
             Native::Label(label) => Some(label),
@@ -695,6 +698,7 @@ impl Control {
                 Native::Slider(slider)
             }
             WidgetKind::ProgressBar => Native::ProgressBar(new_progress_bar(main)),
+            WidgetKind::Image => Native::Image(ImageView::new(main)),
             WidgetKind::TextInput => Native::TextInput(new_input(main, Some(listener))),
             WidgetKind::Select => Native::Select(new_select(main, Some(listener))),
             WidgetKind::RadioGroup => Native::RadioGroup(RadioView::new(main)),
@@ -763,6 +767,7 @@ impl Control {
                 | Native::Table(_)
                 | Native::Separator(_)
                 | Native::Slider(_)
+                | Native::Image(_)
                 | Native::ProgressBar(_) => {}
             }
         }
@@ -820,6 +825,9 @@ impl Control {
             sys::make_group(host, is_named);
             host.setAccessibilityLabel(name(&new.label).as_deref());
             host.setAccessibilityHelp(name(&new.description).as_deref());
+        }
+        if let Native::Image(image) = &self.native {
+            image.name(&new.label, &new.description);
         }
         // The switch of a Toggle has its text for a name.
         if let Native::Toggle(toggle) = &self.native {
@@ -994,7 +1002,9 @@ impl Control {
             },
             // It scrolls in both directions.
             Native::Table(_) => logical(self.place.size),
-            Native::Host(_) | Native::View(_) | Native::Separator(_) => logical(self.place.size),
+            Native::Host(_) | Native::View(_) | Native::Separator(_) | Native::Image(_) => {
+                logical(self.place.size)
+            }
             Native::Button(_)
             | Native::Checkbox(_)
             | Native::Toggle(_)
@@ -1061,9 +1071,12 @@ impl Control {
                 Native::ProgressBar(_) => {
                     NSSize::new(BAR_WIDTH, rulers.progress.intrinsicContentSize().height)
                 }
-                Native::Label(_) | Native::Host(_) | Native::View(_) | Native::Table(_) => {
-                    NSSize::ZERO
-                }
+                // The size of an Image is that of its file.
+                Native::Label(_)
+                | Native::Image(_)
+                | Native::Host(_)
+                | Native::View(_)
+                | Native::Table(_) => NSSize::ZERO,
             };
             NSSize::new(size.width.ceil(), size.height.ceil())
         })

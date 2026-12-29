@@ -35,7 +35,9 @@ pub use backend::{
 pub use error::{ApplicationGone, InputError, TurnError, UsageError};
 pub use event::{Event, InputEvent, InputSink};
 pub use generated::*;
-pub use image_file::{DecodedFile, FileShown, FilesShown, ImageFile, ImageFileError, ShownFile};
+pub use image_file::{
+    DecodedFile, FileShown, FilesShown, ImageFile, ImageFileError, Pictures, ShownFile,
+};
 pub use layout::MAX_LENGTH;
 pub use list::{ListRows, RowSource};
 pub use post::{POST_BUDGET, Poster};

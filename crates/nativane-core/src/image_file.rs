@@ -1,11 +1,12 @@
 //! What the header of the file of an Image says, and what all backends do with it
 //! in the same way: the size of the picture, its place in the frame, its turning.
 
-use std::cell::{Ref, RefCell};
+use std::cell::{Cell, Ref, RefCell};
 use std::collections::HashMap;
 use std::io::Cursor;
 use std::ops::Deref;
 use std::rc::{Rc, Weak};
+use std::sync::mpsc::{Receiver, Sender, channel};
 
 use exif::{In, Tag};
 use imagesize::ImageType;
@@ -406,6 +407,82 @@ impl<T> FilesShown<DecodedFile<T>> {
     }
 }
 
+/// What a thread has decoded, with the number that it was started with.
+type Arrived<T> = (u64, Option<T>);
+
+/// The files of all Images of a backend whose platform has no threads of its own to
+/// decode on, and no way back from them but a message.
+#[derive(Debug)]
+pub struct Pictures<T> {
+    files: FilesShown<DecodedFile<T>>,
+    /// Those that a thread decodes. Nobody may show some of them any more.
+    decoding: RefCell<HashMap<u64, Weak<FileShown<DecodedFile<T>>>>>,
+    next: Cell<u64>,
+    sender: Sender<Arrived<T>>,
+    receiver: Receiver<Arrived<T>>,
+}
+
+impl<T> Default for Pictures<T> {
+    fn default() -> Pictures<T> {
+        let (sender, receiver) = channel();
+        Pictures {
+            files: FilesShown::default(),
+            decoding: RefCell::default(),
+            next: Cell::new(0),
+            sender,
+            receiver,
+        }
+    }
+}
+
+impl<T: Send + 'static> Pictures<T> {
+    /// As [`FilesShown::show`], but `beside` runs on a thread of its own. Then `wake`
+    /// has the backend call [`Pictures::take`], from that thread in most cases.
+    pub fn show(
+        &self,
+        node: NodeId,
+        file: &Bytes,
+        now: impl FnOnce(ImageFile) -> Option<T>,
+        beside: impl FnOnce(ImageFile) -> Option<T> + Send + 'static,
+        wake: impl Fn() + Clone + Send + 'static,
+    ) -> Option<ShownFile<T>> {
+        self.files.show(node, file, now, |header, shown| {
+            let number = self.next.get();
+            self.next.set(number + 1);
+            self.decoding.borrow_mut().insert(number, shown);
+            let (sender, tell) = (self.sender.clone(), wake.clone());
+            let work = move || {
+                // It fails if the backend is gone, and nobody waits then.
+                let _ = sender.send((number, beside(header)));
+                tell();
+            };
+            if std::thread::Builder::new().spawn(work).is_err() {
+                // Without memory for a thread there is none for the picture.
+                let _ = self.sender.send((number, None));
+                wake();
+            }
+        })
+    }
+
+    /// Takes what the threads have decoded, and returns the Images that have waited for
+    /// it. Some may show another file by now, or be gone.
+    pub fn take(&self) -> Vec<NodeId> {
+        let mut waiting = Vec::new();
+        while let Ok((number, decoded)) = self.receiver.try_recv() {
+            let file = self.decoding.borrow_mut().remove(&number);
+            if let Some(file) = file.and_then(|file| file.upgrade()) {
+                waiting.extend(file.arrive(decoded));
+            }
+        }
+        waiting
+    }
+
+    /// Whether a thread decodes something, so that an Image may wait for it.
+    pub fn is_decoding(&self) -> bool {
+        !self.decoding.borrow().is_empty()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -704,6 +781,33 @@ mod tests {
         assert!(shown.is_broken() && shown.picture().is_none());
         drop((shown, other));
         assert!(asked.upgrade().is_none(), "nobody shows it");
+    }
+
+    #[test]
+    fn threads_decode_what_is_large() {
+        let pictures = Pictures::<u8>::default();
+        let (sender, woken) = channel();
+        let show = |number, file: Vec<u8>, result| {
+            let sender = sender.clone();
+            pictures.show(
+                node(number),
+                &Bytes::from(file),
+                |_| None,
+                move |_| result,
+                move || sender.send(()).unwrap(),
+            )
+        };
+        let good = show(1, claims(1_000, 1_000), Some(1)).unwrap();
+        let broken = show(2, claims(1_000, 1_001), None).unwrap();
+        // Nobody shows it when it arrives.
+        drop(show(3, claims(1_000, 1_002), Some(3)));
+        assert!(pictures.is_decoding() && good.is_decoding());
+        (0..3).for_each(|_| woken.recv().unwrap());
+        let mut waiting = pictures.take();
+        waiting.sort();
+        assert_eq!(waiting, [1, 2].map(node));
+        assert_eq!(good.decoded().as_deref(), Some(&1));
+        assert!(broken.is_broken() && !pictures.is_decoding());
     }
 
     #[test]

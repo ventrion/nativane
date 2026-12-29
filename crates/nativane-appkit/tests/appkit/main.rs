@@ -12,6 +12,8 @@ mod context_menu;
 #[cfg(target_os = "macos")]
 mod dialog;
 #[cfg(target_os = "macos")]
+mod image;
+#[cfg(target_os = "macos")]
 mod input;
 #[cfg(target_os = "macos")]
 mod layout;
@@ -88,6 +90,7 @@ fn main() -> std::process::ExitCode {
         checkbox::TESTS,
         context_menu::TESTS,
         dialog::TESTS,
+        image::TESTS,
         input::TESTS,
         layout::TESTS,
         lifecycle::TESTS,
