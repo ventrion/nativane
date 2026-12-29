@@ -90,12 +90,17 @@ pub struct User {
 impl Drop for User {
     /// Lets go of what is still held, as after a test that has failed: the X server keeps
     /// a key down, and repeats it into the tests that follow, which then fail as well.
+    ///
+    /// Then waits until the server has read all that the user has done. It drops what it
+    /// has not read yet from a client that hangs up, and a user is often gone right after
+    /// a click or a key, which was then lost, more often on a busy machine.
     fn drop(&mut self) {
+        // Nothing here may panic, as a test that does so already is what this is for.
+        let _ = self.x.sync();
         let held = self.held.take();
         if held.is_empty() {
             return;
         }
-        // Nothing here may panic, as a test that does so already is what this is for.
         let keymap = self.x.query_keymap().ok().and_then(|c| c.reply().ok());
         let Some(keymap) = keymap else {
             return;
@@ -538,4 +543,20 @@ impl User {
             .unwrap();
         self.x.flush().unwrap();
     }
+}
+
+/// The tests often have a user do one thing, who is gone right after it.
+#[test]
+fn what_a_user_does_arrives_also_when_they_are_gone_at_once() {
+    crate::support::gtk_test(|| {
+        let window = gtk4::Window::builder().title("keys").build();
+        window.present();
+        wait_until("the window", || window.is_mapped());
+        let seen = crate::support::key_presses(&window);
+        for pressed in 1..=200 {
+            User::at(&window).press(SPACE);
+            wait_until("the key", || seen.get() == pressed);
+        }
+        window.destroy();
+    });
 }
