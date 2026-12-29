@@ -390,7 +390,10 @@ impl Table {
         let view = {
             let mut state = self.state.borrow_mut();
             let view = state.in_view();
-            if !has_box(&self.grid) || state.scroll.view <= 0.0 || state.told.as_ref() == Some(&view) {
+            if !has_box(&self.grid)
+                || state.scroll.view <= 0.0
+                || state.told.as_ref() == Some(&view)
+            {
                 return;
             }
             state.told = Some(view.clone());
