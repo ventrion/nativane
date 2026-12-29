@@ -139,11 +139,6 @@ fn front() -> HWND {
     unsafe { wm::GetForegroundWindow() }
 }
 
-fn is_shown(window: HWND) -> bool {
-    // SAFETY: takes a handle, valid or not.
-    unsafe { wm::IsWindowVisible(window) }.as_bool()
-}
-
 /// Whether there is a window that a thread with a dialog has, from its beginning on.
 fn is_a_thread_there() -> bool {
     // SAFETY: takes names.
@@ -237,7 +232,7 @@ fn the_user_chooses_files_and_folders_in_every_form() {
             let dialog = scene.dialog();
             assert_eq!(content(dialog), "Which one?");
             assert!(!is_enabled(scene.ui.handle(scene.window)));
-            // A folder that is typed is chosen where folders can be, and else opened.
+            // Among files, a folder that is typed is opened.
             let count = if is_multiple && !is_folder { 2 } else { 1 };
             let paths: Vec<_> = names[..count].iter().map(|n| folder.path(n)).collect();
             if count == 2 {
@@ -251,30 +246,12 @@ fn the_user_chooses_files_and_folders_in_every_form() {
                 scene.enter(dialog, &paths[0]);
             }
             if is_folder {
-                use std::io::Write as _;
-                let (mut since, mut times) = (Instant::now(), 0);
-                scene.ui.wait_for("the folder is chosen", || {
-                    if is_shown(dialog) && since.elapsed() > Duration::from_secs(1) {
-                        let field = focus_in(dialog);
-                        let _ = writeln!(
-                            std::io::stderr(),
-                            "MEASURED folder {is_multiple} {times} {} {:?} front {:?}",
-                            class_of(field),
-                            content(field),
-                            class_of(front())
-                        );
-                        if times == 0 {
-                            press(&[], VK_RETURN);
-                        } else {
-                            // SAFETY: takes a handle.
-                            let ok = unsafe { wm::GetDlgItem(Some(dialog), wm::IDOK.0) };
-                            crate::support::post(ok.unwrap(), wm::BM_CLICK, 0, 0);
-                        }
-                        times += 1;
-                        since = Instant::now();
-                    }
-                    !is_shown(dialog)
+                // Enter opens it, and the dialog has its name alone then. A second one
+                // chooses it.
+                scene.ui.wait_for("the folder is open", || {
+                    content(focus_in(dialog)) == names[0]
                 });
+                press(&[], VK_RETURN);
             }
             let paths = Value::Strings(paths.into());
             scene.expect(node, EventKind::Confirm, Some(paths));
