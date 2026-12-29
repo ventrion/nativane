@@ -1934,6 +1934,11 @@ impl Backend for AppKitBackend {
         shared.busy(|| shared.is_focused(&shared.nodes.borrow(), node))
     }
 
+    // An Image is unfinished here: nothing decodes its file.
+    fn is_broken(&self, _: NodeId) -> bool {
+        false
+    }
+
     fn is_current(&self, root: NodeId) -> bool {
         self.shared.is_drawn(root)
     }

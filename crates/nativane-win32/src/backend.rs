@@ -2266,6 +2266,11 @@ impl Backend for Win32Backend {
         self.0.busy(|| self.0.is_focus_at(node))
     }
 
+    // An Image is unfinished here: nothing decodes its file.
+    fn is_broken(&self, _: NodeId) -> bool {
+        false
+    }
+
     fn is_current(&self, root: NodeId) -> bool {
         self.0.is_drawn(root)
     }

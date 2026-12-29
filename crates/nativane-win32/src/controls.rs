@@ -304,6 +304,8 @@ pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
         WidgetKind::Message => None,
         // They are entries in the menu of the window, see `crate::menu`.
         WidgetKind::Menu | WidgetKind::MenuItem => None,
+        // It is unfinished.
+        WidgetKind::Image => None,
         WidgetKind::Window
         | WidgetKind::Dialog
         | WidgetKind::Column
