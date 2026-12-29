@@ -685,6 +685,7 @@ fn a_menu_stays_with_a_row_that_has_the_focus() {
     scene.show();
     let row = records.row(0);
     let (_, item) = scene.give(row.other, "Delete");
+    ui.settle();
     ui.app.perform(row.other, &Action::Focus).unwrap();
     ui.settle();
     let poster = ui.app.poster();
@@ -794,6 +795,10 @@ fn a_menu_that_waits_for_a_turn_gives_way_to_the_next_one() {
     });
 }
 
+/// How often a control has got a key for a menu as it went down, and as it came up.
+static KEYS_DOWN: AtomicUsize = AtomicUsize::new(0);
+static KEYS_UP: AtomicUsize = AtomicUsize::new(0);
+
 /// Counts what a control gets of the keys for a menu, which it then does not act on.
 unsafe extern "system" fn count_menu_keys(
     window: HWND,
@@ -801,16 +806,16 @@ unsafe extern "system" fn count_menu_keys(
     wparam: WPARAM,
     lparam: LPARAM,
     _: usize,
-    count: usize,
+    _: usize,
 ) -> LRESULT {
     let key = VIRTUAL_KEY(wparam.0 as u16);
-    let is_down = matches!(message, wm::WM_KEYDOWN | wm::WM_SYSKEYDOWN);
-    let is_up = matches!(message, wm::WM_KEYUP | wm::WM_SYSKEYUP);
-    if (is_down || is_up) && [VK_APPS, VK_F10].contains(&key) {
-        if is_down {
-            // SAFETY: the number lives as long as the test, on whose thread this runs.
-            unsafe { *(count as *mut usize) += 1 };
-        }
+    let count = match message {
+        wm::WM_KEYDOWN | wm::WM_SYSKEYDOWN => Some(&KEYS_DOWN),
+        wm::WM_KEYUP | wm::WM_SYSKEYUP => Some(&KEYS_UP),
+        _ => None,
+    };
+    if let Some(count) = count.filter(|_| [VK_APPS, VK_F10].contains(&key)) {
+        count.fetch_add(1, Ordering::SeqCst);
         return LRESULT(0);
     }
     // SAFETY: with what this function was called with.
@@ -828,22 +833,19 @@ fn what_is_held_of_the_keys_for_a_menu_reaches_a_widget_and_without_shift_a_cont
     // Else Windows takes F10 for the bar.
     ui.app.destroy(scene.file).unwrap();
     scene.show();
-    let count = Box::leak(Box::new(0_usize));
-    let place = &raw mut *count as usize;
     for window in [scene.control(), field] {
-        // SAFETY: the function and the number last as long as the control.
-        unsafe { SetWindowSubclass(window, Some(count_menu_keys), 7, place) }.unwrap();
+        // SAFETY: the function lasts as long as the program.
+        unsafe { SetWindowSubclass(window, Some(count_menu_keys), 7, 0) }.unwrap();
     }
-    // SAFETY: only this thread writes it, within the messages that it handles.
-    let got = || unsafe { std::ptr::read_volatile(place as *const usize) };
     let held = |keys: &[VIRTUAL_KEY], key, what| {
-        let before = got();
+        let down = KEYS_DOWN.load(Ordering::SeqCst);
+        let up = KEYS_UP.load(Ordering::SeqCst);
         keys.iter().for_each(|key| hold(*key, 1));
         hold(key, 3);
         release(key);
         keys.iter().for_each(|key| release(*key));
-        ui.wait_for(what, || got() == before + 3);
-        ui.settle();
+        ui.wait_for(what, || KEYS_UP.load(Ordering::SeqCst) > up);
+        assert_eq!(KEYS_DOWN.load(Ordering::SeqCst) - down, 3, "{what}");
     };
     scene.focus_input();
     held(&[], VK_F10, "F10 without Shift");
