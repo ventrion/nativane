@@ -5,7 +5,7 @@
 //! page is in it, and the row is an `NSSegmentedControl` of the backend. That lets through
 //! what is behind it, so the box has a hole there: it is drawn in three parts around it.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Weak;
 
 use nativane_core::NodeId;
@@ -13,7 +13,7 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSAccessibilityTabButtonSubrole, NSAccessibilityTabGroupRole, NSEvent,
+    NSAccessibility, NSAccessibilityTabButtonSubrole, NSAccessibilityTabGroupRole, NSCell, NSEvent,
     NSSegmentSwitchTracking, NSSegmentedControl, NSTabView, NSView,
 };
 use objc2_foundation::{NSArray, NSInteger, NSPoint, NSRect, NSSize, NSString};
@@ -37,11 +37,9 @@ pub(crate) struct TabLook {
 /// an `NSTabView`.
 const EDGE: f64 = 4.0;
 
-/// AppKit makes no segment narrower than this, whatever is left of its text then.
+/// How narrow a tab may get where the Tabs have too little room, without what AppKit
+/// itself has beside a segment. macOS 27 makes none narrower by itself.
 const LEAST: f64 = 24.0;
-
-/// What the narrowest segments can take beside each other on top of that for each of them.
-const SPARE: f64 = 2.0;
 
 /// How far one line of the wheel shifts a row that is cut off.
 const LINE: f64 = 20.0;
@@ -54,6 +52,12 @@ pub(crate) struct OfTabs {
     /// To the left of the row, to the right of it and below it.
     parts: [Retained<BoxPart>; 3],
     row: Retained<TabRow>,
+    /// How wide the row is with the whole texts, and how wide each text is.
+    natural: Cell<f64>,
+    texts: RefCell<Vec<f64>>,
+    /// The room that the tabs were last made to fit into, or not a number if they are
+    /// others since.
+    fitted: Cell<f64>,
     /// How far a row that is cut off is shifted towards its start.
     shift: Cell<f64>,
     /// The width for which the chosen tab was last brought into view, or not a number if the
@@ -192,6 +196,9 @@ impl TabsView {
         let this = TabsView::alloc(main).set_ivars(OfTabs {
             parts,
             row,
+            natural: Cell::new(0.0),
+            texts: RefCell::default(),
+            fitted: Cell::new(f64::NAN),
             shift: Cell::new(0.0),
             laid: Cell::new(f64::NAN),
             fingers: Fingers::default(),
@@ -216,14 +223,27 @@ impl TabsView {
 
     /// Gives the row these tabs.
     pub fn set_tabs(&self, tabs: &[TabLook]) {
-        self.ivars().laid.set(f64::NAN);
+        let own = self.ivars();
+        own.laid.set(f64::NAN);
+        own.fitted.set(f64::NAN);
         let row = self.row();
         row.setSegmentCount(tabs.len().cast_signed());
         for (place, tab) in tabs.iter().enumerate() {
             let place = place.cast_signed();
             row.setLabel_forSegment(&NSString::from_str(&tab.text), place);
             row.setEnabled_forSegment(tab.is_enabled, place);
+            // As wide as its text needs.
+            row.setWidth_forSegment(0.0, place);
         }
+        own.natural.set(row.intrinsicContentSize().width.ceil());
+        let font = row.font();
+        let texts = tabs.iter().map(|tab| {
+            let text = NSString::from_str(&tab.text);
+            let cell = NSCell::initTextCell(NSCell::alloc(self.mtm()), &text);
+            cell.setFont(font.as_deref());
+            cell.cellSize().width
+        });
+        own.texts.replace(texts.collect());
         let told = row.cell().and_then(|cell| cell.accessibilityChildren());
         let told = told.map(|told| told.to_vec()).unwrap_or_default();
         for (segment, tab) in told.iter().zip(tabs) {
@@ -250,13 +270,13 @@ impl TabsView {
     pub fn natural_width(&self) -> f64 {
         match self.row().segmentCount() {
             0 => 0.0,
-            _ => self.row().intrinsicContentSize().width.ceil() + 2.0 * EDGE,
+            _ => self.ivars().natural.get() + 2.0 * EDGE,
         }
     }
 
-    /// Puts the row and the box into their places. Where the row has too little room,
-    /// AppKit shortens the texts, and where even that is not enough, the row is cut off and
-    /// shifted so that the chosen tab is in view.
+    /// Puts the row and the box into their places. Where the row has too little room, the
+    /// tabs are narrower and AppKit shortens the texts, and where even that is not enough,
+    /// the row is cut off and shifted so that the chosen tab is in view.
     pub fn arrange(&self) {
         let width = self.bounds().size.width;
         if self.ivars().laid.replace(width).to_bits() == width.to_bits() {
@@ -268,11 +288,35 @@ impl TabsView {
 
     /// The width of the row, and the room that the Tabs have for it.
     fn widths(&self) -> (f64, f64) {
-        let row = self.row();
-        let natural = row.intrinsicContentSize().width.ceil();
         let room = (self.bounds().size.width - 2.0 * EDGE).max(0.0);
-        let least = row.segmentCount() as f64 * LEAST + SPARE;
-        (room.min(natural).max(least.min(natural)), room)
+        self.fit(room.floor());
+        (self.row().intrinsicContentSize().width.ceil(), room)
+    }
+
+    /// Makes the tabs so narrow that all of them have room, but none narrower than
+    /// [`LEAST`]. macOS 27 would do that by itself, while older versions take all of the
+    /// width from the first tabs, until nothing is left of these.
+    fn fit(&self, room: f64) {
+        let own = self.ivars();
+        if own.fitted.replace(room).to_bits() == room.to_bits() {
+            return;
+        }
+        let set = |widths: &mut dyn Iterator<Item = f64>| {
+            for (place, width) in widths.enumerate() {
+                own.row.setWidth_forSegment(width, place.cast_signed());
+            }
+        };
+        let texts = own.texts.borrow();
+        let count = texts.len();
+        if own.natural.get() <= room {
+            set(&mut std::iter::repeat_n(0.0, count));
+            return;
+        }
+        set(&mut std::iter::repeat_n(LEAST, count));
+        // What AppKit adds to the widths that it is told.
+        let beside = own.row.intrinsicContentSize().width - LEAST * count as f64;
+        let widths = narrowed(&texts, own.natural.get() - beside, room - beside);
+        set(&mut widths.into_iter());
     }
 
     /// Shifts a row that is cut off as little as has the chosen tab in view.
@@ -351,6 +395,34 @@ impl TabsView {
         // would take from the ring of the focus.
         self.setClipsToBounds(size.height < height || last > 0.0);
     }
+}
+
+/// The widths of tabs with texts of these widths, which take `natural` together, so that
+/// they take `room`: each loses the same, but none gets narrower than [`LEAST`].
+fn narrowed(texts: &[f64], natural: f64, room: f64) -> Vec<f64> {
+    let count = texts.len() as f64;
+    let beside_text = (natural - texts.iter().sum::<f64>()) / count;
+    let mut widths: Vec<f64> = texts.iter().map(|text| text + beside_text).collect();
+    // Those that are as narrow as can be leave more to lose to the others.
+    loop {
+        let is_free = |width: &&f64| **width > LEAST;
+        let free = widths.iter().filter(is_free).count() as f64;
+        let excess = widths.iter().sum::<f64>() - room;
+        if free == 0.0 || excess < 0.5 {
+            break;
+        }
+        for width in widths.iter_mut().filter(|width| **width > LEAST) {
+            *width = (*width - excess / free).max(LEAST);
+        }
+    }
+    // Whole points, with what is left of the room for the first ones.
+    let mut left = (room - widths.iter().map(|width| width.floor()).sum::<f64>()).max(0.0);
+    for width in &mut widths {
+        let more = left.min(1.0).floor();
+        left -= more;
+        *width = width.floor() + more;
+    }
+    widths
 }
 
 /// The box of an `NSTabView`, with the place for a row of tabs over its upper edge.
