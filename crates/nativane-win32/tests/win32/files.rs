@@ -8,12 +8,18 @@ use std::time::{Duration, Instant};
 
 use nativane_core::{Action, EventKind, NodeId, PropertyId, Value, WidgetKind};
 use nativane_win32::run_until;
-use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use nativane_win32::windows::Win32::Foundation::{
+    CloseHandle, GENERIC_READ, HWND, LPARAM, LRESULT, WPARAM,
+};
+use nativane_win32::windows::Win32::Storage::FileSystem::{
+    CREATE_NEW, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_CREATION_DISPOSITION, FILE_SHARE_READ,
+    OPEN_EXISTING,
+};
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
     IsWindowEnabled, VK_ESCAPE, VK_RETURN, VK_Y,
 };
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
-use nativane_win32::windows::core::{BOOL, w};
+use nativane_win32::windows::core::{self as windows_of, BOOL, HSTRING, w};
 
 use crate::support::{PATIENCE, Ui, content, handled};
 use crate::user::{bring_to_front, click_elsewhere, middle, press, type_text};
@@ -743,7 +749,7 @@ fn a_dialog_that_hangs_keeps_nothing_waiting_as_it_is_taken_back() {
 }
 
 #[test]
-fn a_path_longer_than_260_characters_arrives_with_the_long_names() {
+fn a_path_longer_than_260_characters_arrives_in_a_form_that_opens() {
     let scene = Scene::new();
     let ui = &scene.ui;
     let folder = Folder::new("long");
@@ -798,13 +804,53 @@ fn a_path_longer_than_260_characters_arrives_with_the_long_names() {
             ui.wait_for("its keyboard", || front() == dialogs()[0]);
             press(&[], VK_Y);
         }
-        let value = match expected[..] {
-            [one] if kind == WidgetKind::SaveDialog => Value::String(one.as_str().into()),
-            _ => Value::Strings(expected.iter().map(|path| (*path).clone()).collect()),
+        let events = ui.events(1);
+        let [(chooser, EventKind::Confirm, Some(value))] = &events[..] else {
+            panic!("{events:?}");
         };
-        scene.expect(node, EventKind::Confirm, Some(value));
+        assert_eq!(*chooser, node);
+        assert!(ui.app.kind(node).is_err(), "it is gone");
+        let given = match value {
+            Value::String(one) => vec![one.to_string()],
+            Value::Strings(all) => all.to_vec(),
+            other => panic!("{other:?}"),
+        };
+        // What the application does with it: the file that a SaveDialog names is made.
+        for path in &given {
+            let disposition =
+                if *path.rsplit('\\').next().unwrap() == *"a name that is new.document" {
+                    CREATE_NEW
+                } else {
+                    OPEN_EXISTING
+                };
+            // This program has no manifest that makes it aware of long paths, so without
+            // the prefix Windows does not open it, whatever the registry says.
+            let plain = path.trim_start_matches(r"\\?\");
+            assert!(open(plain, disposition).is_err(), "{plain}");
+            open(path, disposition).unwrap_or_else(|error| panic!("{path}: {error}"));
+        }
+        let expected: Vec<_> = expected.iter().map(|p| format!(r"\\?\{p}")).collect();
+        assert_eq!(given, expected);
         scene.wait_until_it_is_gone();
         scene.expect_the_owner_back();
+    }
+}
+
+/// `CreateFileW` as it is: `std` would put `\\?\` before a long path itself.
+fn open(path: &str, disposition: FILE_CREATION_DISPOSITION) -> windows_of::Result<()> {
+    let name = HSTRING::from(path);
+    // SAFETY: the name ends with a zero, and the handle is closed at once.
+    unsafe {
+        let file = CreateFileW(
+            &name,
+            GENERIC_READ.0,
+            FILE_SHARE_READ,
+            None,
+            disposition,
+            FILE_ATTRIBUTE_NORMAL,
+            None,
+        )?;
+        CloseHandle(file)
     }
 }
 

@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use nativane_core::Files;
 use windows::Win32::Foundation::{
-    ERROR_CANCELLED, HANDLE, HWND, LPARAM, LRESULT, WAIT_OBJECT_0, WPARAM,
+    ERROR_CANCELLED, HANDLE, HWND, LPARAM, LRESULT, MAX_PATH, WAIT_OBJECT_0, WPARAM,
 };
 use windows::Win32::Storage::FileSystem::GetLongPathNameW;
 use windows::Win32::System::Com::{
@@ -438,27 +438,54 @@ fn paths_of(items: &[IShellItem]) -> Files {
     }
 }
 
-/// The path with the long names of its folders and of the file, and without `\\?\`.
-/// The shell gives short names, such as `NATIVA~1`, for a path of more than 260
-/// characters, and that prefix for a long one of a file that is not there yet.
+/// The path with the long names of its folders and of the file. The shell gives short
+/// ones, such as `NATIVA~1`, for a path of more than 260 characters. One that does not
+/// fit into `MAX_PATH` has `\\?\` before it, a shorter one not: only a program whose
+/// manifest says that it is aware of long paths can open such a path without it, and
+/// only where the registry allows it. Where Windows does not tell the long names, the
+/// path stays as it is.
 fn long_names(path: Vec<u16>) -> Vec<u16> {
-    let path = without_prefix(path);
-    if !path.contains(&u16::from(b'~')) {
-        return path;
-    }
-    if let Some(long) = long_path(&path) {
-        return long;
-    }
-    // A SaveDialog names a file that need not exist. Its folder does.
-    let Some(end) = path.iter().rposition(|&unit| unit == u16::from(b'\\')) else {
-        return path;
+    // The shell puts the prefix before a long file that is not there yet.
+    let plain = without_prefix(path.clone());
+    let long = if plain.contains(&u16::from(b'~')) {
+        long_path(&plain).or_else(|| in_long_folder(&plain))
+    } else {
+        Some(plain)
     };
-    match long_path(&path[..end]) {
-        Some(mut long) => {
-            long.extend_from_slice(&path[end..]);
-            long
-        }
-        None => path,
+    long.map_or(path, with_prefix_if_long)
+}
+
+/// A file that need not exist, as a SaveDialog names one, in the long form of its
+/// folder, which does.
+fn in_long_folder(path: &[u16]) -> Option<Vec<u16>> {
+    let end = path.iter().rposition(|&unit| unit == u16::from(b'\\'))?;
+    let mut long = long_path(&path[..end])?;
+    long.extend_from_slice(&path[end..]);
+    Some(long)
+}
+
+/// With `\\?\` if the path of a disk or a share does not fit into `MAX_PATH`.
+fn with_prefix_if_long(path: Vec<u16>) -> Vec<u16> {
+    // It counts the zero at the end.
+    if path.len() < MAX_PATH as usize {
+        return path;
+    }
+    let (prefix, skipped) = prefix_for(&path);
+    prefix
+        .encode_utf16()
+        .chain(path[skipped..].iter().copied())
+        .collect()
+}
+
+/// What makes Windows take more than `MAX_PATH` characters, and how many of the path
+/// it takes the place of. Nothing for one that has it already.
+fn prefix_for(path: &[u16]) -> (&'static str, usize) {
+    if starts_with(path, r"\\?\") || starts_with(path, r"\\.\") {
+        ("", 0)
+    } else if starts_with(path, r"\\") {
+        (r"\\?\UNC\", 2)
+    } else {
+        (r"\\?\", 0)
     }
 }
 
@@ -478,15 +505,8 @@ fn starts_with(path: &[u16], prefix: &str) -> bool {
 
 /// `GetLongPathNameW` of something that is there, in the form in which it was given.
 fn long_path(path: &[u16]) -> Option<Vec<u16>> {
-    // Windows takes more than 260 characters only after `\\?\`, so it is put before
-    // the path for the question and taken from the answer.
-    let (prefix, skipped) = if starts_with(path, r"\\?\") || starts_with(path, r"\\.\") {
-        ("", 0)
-    } else if starts_with(path, r"\\") {
-        (r"\\?\UNC\", 2)
-    } else {
-        (r"\\?\", 0)
-    };
+    // It is put before the path for the question and taken from the answer.
+    let (prefix, skipped) = prefix_for(path);
     let question: Vec<u16> = prefix
         .encode_utf16()
         .chain(path[skipped..].iter().copied())
@@ -733,22 +753,39 @@ mod tests {
         let short_file = short(&file);
         // The administrative share of the disk, which the tests on GitHub may use.
         let share = |path: &str| format!(r"\\localhost\{}${}", &path[..1], &path[2..]);
+        let verbatim = |path: &str| format!(r"\\?\{path}");
+        let unc = |path: &str| format!(r"\\?\UNC\{}", &share(path)[2..]);
         // A file that is not there yet, and a name with a `~` of its own.
         let new = |folder: &str| format!(r"{folder}\new~1.document");
-        let results = [
-            (long(&short_file), file.clone()),
-            (long(&format!(r"\\?\{short_file}")), file.clone()),
-            (long(&format!(r"\\?\{}", new(&deep))), new(&deep)),
-            (
-                long(&format!(r"\\?\UNC\{}", &share(&new(&deep))[2..])),
-                share(&new(&deep)),
-            ),
-            (long(&share(&short_file)), share(&file)),
-            (long(&new(&short(&deep))), new(&deep)),
-            (long(&new(&share(&short(&deep)))), new(&share(&deep))),
-            (long(&new(r"C:\nowhere~1")), new(r"C:\nowhere~1")),
+        // What Windows cannot tell the long names of stays as it was.
+        let nowhere = r"C:\nowhere~1\new~1";
+        let mut results = vec![
+            (long(&short_file), verbatim(&file)),
+            (long(&verbatim(&short_file)), verbatim(&file)),
+            (long(&share(&short_file)), unc(&file)),
+            (long(&new(&short(&deep))), verbatim(&new(&deep))),
+            (long(&new(&share(&short(&deep)))), unc(&new(&deep))),
+            (long(&verbatim(&new(&deep))), verbatim(&new(&deep))),
+            (long(&unc(&new(&deep))), unc(&new(&deep))),
+            (long(nowhere), nowhere.into()),
+            (long(&verbatim(nowhere)), verbatim(nowhere)),
         ];
-        std::fs::remove_dir_all(format!(r"\\?\{top}")).unwrap();
+        // 259 characters of UTF-16 and a zero fit into `MAX_PATH`, 260 do not.
+        for units in [259, 260] {
+            let name = "é a".to_owned() + &"x".repeat(units - wide(&top).len() - 4);
+            let path = format!(r"{top}\{name}");
+            assert_eq!(wide(&path).len(), units);
+            std::fs::write(&path, "").unwrap();
+            let expected = if units < 260 {
+                path.clone()
+            } else {
+                verbatim(&path)
+            };
+            results.push((long(&short(&path)), expected.clone()));
+            results.push((long(&path), expected.clone()));
+            results.push((long(&verbatim(&path)), expected));
+        }
+        std::fs::remove_dir_all(verbatim(&top)).unwrap();
         for (given, expected) in results {
             assert_eq!(given, expected);
         }
