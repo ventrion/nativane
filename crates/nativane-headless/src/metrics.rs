@@ -168,6 +168,8 @@ pub(crate) fn natural(kind: WidgetKind, properties: &Properties, limit: Option<f
                 height: block(shown(PropertyId::Title)) + block(text) + LINE + 4.0 * vertical,
             }
         }
+        // The core asks for nothing of them.
+        WidgetKind::OpenDialog | WidgetKind::SaveDialog => Size::default(),
         WidgetKind::Separator => SEPARATOR,
         WidgetKind::Slider => SLIDER,
         WidgetKind::ProgressBar => PROGRESS_BAR,

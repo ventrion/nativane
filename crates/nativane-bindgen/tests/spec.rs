@@ -195,6 +195,18 @@ fn the_spec_holds_the_first_widget_set() {
             "title text confirm reject cancel",
             "confirm reject cancel",
         ),
+        (
+            "OpenDialog",
+            common,
+            "title extensions multiple folder",
+            "confirm cancel",
+        ),
+        (
+            "SaveDialog",
+            common,
+            "title extensions file_name",
+            "confirm cancel",
+        ),
         ("Column", &widget, "gap padding align justify", ""),
         ("Row", &widget, "gap padding align justify", ""),
         ("Grid", &widget, "columns gap padding align", ""),
@@ -295,6 +307,9 @@ fn the_spec_holds_the_first_widget_set() {
             ("step", Default::F64(1.0), Some(0.0)),
             ("selection", Default::Strings(Vec::new()), None),
             ("multiple", Default::Bool(false), None),
+            ("extensions", Default::Strings(Vec::new()), None),
+            ("folder", Default::Bool(false), None),
+            text("file_name"),
             value("text_align", "start"),
             ("row_height", Default::Length(None), None),
             value("sort", "none"),
@@ -309,7 +324,13 @@ fn the_spec_holds_the_first_widget_set() {
     let capabilities: Vec<_> = spec.capabilities.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(
         capabilities,
-        ["multiple_windows", "screenshot", "native_host", "menus"]
+        [
+            "multiple_windows",
+            "screenshot",
+            "native_host",
+            "menus",
+            "file_dialogs"
+        ]
     );
 }
 
@@ -943,9 +964,14 @@ fn the_binding_has_only_the_methods_that_fit_a_kind() {
          on_confirm on_reject on_cancel open destroy node_id"
     );
     assert_eq!(
+        methods(NATIVANE, "SaveDialog"),
+        "id visible accessible_label accessible_description title extensions file_name \
+         on_confirm on_cancel open destroy node_id"
+    );
+    assert_eq!(
         methods(NATIVANE, "Ui"),
-        "window dialog message column row grid scroll_view label button text_input text_area checkbox toggle \
-         slider progress_bar select radio_group table table_column separator menu menu_item \
+        "window dialog message open_dialog save_dialog column row grid scroll_view label \
+         button text_input text_area checkbox toggle slider progress_bar select radio_group table table_column separator menu menu_item \
          list native_host"
     );
     // It is not in the group `item`, but can be in a Table.

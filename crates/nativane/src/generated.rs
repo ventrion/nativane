@@ -43,6 +43,24 @@ impl Ui {
         Message(self.create(WidgetKind::Message, "message"))
     }
 
+    /// Makes an [`OpenDialog`]. The platform's dialog in which the user chooses files or folders that there are, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
+    ///
+    /// It is not shown until its method `open`. One that never is stays, with its
+    /// handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn open_dialog(&self) -> OpenDialog {
+        OpenDialog(self.create(WidgetKind::OpenDialog, "open_dialog"))
+    }
+
+    /// Makes a [`SaveDialog`]. The platform's dialog in which the user says where a file goes and what it is called, over a window that cannot be operated meanwhile. It writes nothing. The first answer destroys it, after its handler.
+    ///
+    /// It is not shown until its method `open`. One that never is stays, with its
+    /// handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn save_dialog(&self) -> SaveDialog {
+        SaveDialog(self.create(WidgetKind::SaveDialog, "save_dialog"))
+    }
+
     /// Makes a [`Column`]. Lays out its children from top to bottom.
     ///
     /// It is not shown until it is the child of another node. One that never is stays,
@@ -286,7 +304,7 @@ impl Window {
         *self
     }
 
-    /// Title of the window; of a Message, the question or what has happened, in a few words.
+    /// Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words.
     ///
     /// Default: `""`.
     #[track_caller]
@@ -435,7 +453,7 @@ impl Dialog {
         *self
     }
 
-    /// Title of the window; of a Message, the question or what has happened, in a few words.
+    /// Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words.
     ///
     /// Default: `""`.
     #[track_caller]
@@ -573,7 +591,7 @@ impl Message {
         *self
     }
 
-    /// Title of the window; of a Message, the question or what has happened, in a few words.
+    /// Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words.
     ///
     /// Default: `""`.
     #[track_caller]
@@ -618,7 +636,7 @@ impl Message {
         *self
     }
 
-    /// The user confirmed, with the button or with Enter.
+    /// The user confirmed, with the button or with Enter, or chose files or a place for one.
     ///
     /// It replaces the handler set before.
     #[track_caller]
@@ -636,11 +654,274 @@ impl Message {
         *self
     }
 
-    /// The user cancelled, with the button or with Escape.
+    /// The user cancelled, with the button or with Escape. Also a dialog for files that chose nothing which can be used.
     ///
     /// It replaces the handler set before.
     #[track_caller]
     pub fn on_cancel(&self, handler: impl FnMut() + 'static) -> Message {
+        self.0.on(EventKind::Cancel, "on_cancel", handler);
+        *self
+    }
+
+    /// Shows it over `owner`, a [`Window`] or a [`Dialog`], and does not wait for it to be
+    /// answered. While it is shown, the user cannot operate the windows that it is in
+    /// front of, and everything else goes on.
+    ///
+    /// The first answer destroys it, after its handler. With `owner` or by
+    /// [`destroy`](Self::destroy) it goes without one. Opening it again is an error:
+    /// make a new one.
+    #[track_caller]
+    pub fn open(&self, owner: impl Owner) {
+        self.0.open(owner.window());
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
+/// The platform's dialog in which the user chooses files or folders that there are, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
+///
+/// Made by [`Ui::open_dialog`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OpenDialog(Node);
+
+impl OpenDialog {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> OpenDialog {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> OpenDialog {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> OpenDialog {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> OpenDialog {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn title(&self, title: impl IntoProperty<String>) -> OpenDialog {
+        self.0.set(PropertyId::Title, title.into_property());
+        *self
+    }
+
+    /// Which files are offered, by what comes after the last dot of their names, such as `txt`, without a dot. Without any, all.
+    ///
+    /// Default: none.
+    #[track_caller]
+    pub fn extensions(&self, extensions: impl IntoProperty<Vec<String>>) -> OpenDialog {
+        self.0
+            .set(PropertyId::Extensions, extensions.into_property());
+        *self
+    }
+
+    /// Whether several rows can be selected, or several files chosen. Without it, a Table shows the first of several in `selection`.
+    ///
+    /// Default: `false`.
+    #[track_caller]
+    pub fn multiple(&self, multiple: impl IntoProperty<bool>) -> OpenDialog {
+        self.0.set(PropertyId::Multiple, multiple.into_property());
+        *self
+    }
+
+    /// Whether the user chooses folders instead of files; `extensions` has no meaning then.
+    ///
+    /// Default: `false`.
+    #[track_caller]
+    pub fn folder(&self, folder: impl IntoProperty<bool>) -> OpenDialog {
+        self.0.set(PropertyId::Folder, folder.into_property());
+        *self
+    }
+
+    /// The user confirmed, with the button or with Enter, or chose files or a place for one.
+    ///
+    /// The handler gets `paths`: The full path of each file or folder that was chosen, at least one.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_confirm(&self, handler: impl FnMut(Vec<String>) + 'static) -> OpenDialog {
+        self.0.on_value(EventKind::Confirm, "on_confirm", handler);
+        *self
+    }
+
+    /// The user cancelled, with the button or with Escape. Also a dialog for files that chose nothing which can be used.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_cancel(&self, handler: impl FnMut() + 'static) -> OpenDialog {
+        self.0.on(EventKind::Cancel, "on_cancel", handler);
+        *self
+    }
+
+    /// Shows it over `owner`, a [`Window`] or a [`Dialog`], and does not wait for it to be
+    /// answered. While it is shown, the user cannot operate the windows that it is in
+    /// front of, and everything else goes on.
+    ///
+    /// The first answer destroys it, after its handler. With `owner` or by
+    /// [`destroy`](Self::destroy) it goes without one. Opening it again is an error:
+    /// make a new one.
+    #[track_caller]
+    pub fn open(&self, owner: impl Owner) {
+        self.0.open(owner.window());
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
+/// The platform's dialog in which the user says where a file goes and what it is called, over a window that cannot be operated meanwhile. It writes nothing. The first answer destroys it, after its handler.
+///
+/// Made by [`Ui::save_dialog`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SaveDialog(Node);
+
+impl SaveDialog {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> SaveDialog {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> SaveDialog {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> SaveDialog {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> SaveDialog {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn title(&self, title: impl IntoProperty<String>) -> SaveDialog {
+        self.0.set(PropertyId::Title, title.into_property());
+        *self
+    }
+
+    /// Which files are offered, by what comes after the last dot of their names, such as `txt`, without a dot. Without any, all.
+    ///
+    /// Default: none.
+    #[track_caller]
+    pub fn extensions(&self, extensions: impl IntoProperty<Vec<String>>) -> SaveDialog {
+        self.0
+            .set(PropertyId::Extensions, extensions.into_property());
+        *self
+    }
+
+    /// The name that the file has if the user gives no other: a name alone, without a folder.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn file_name(&self, file_name: impl IntoProperty<String>) -> SaveDialog {
+        self.0.set(PropertyId::FileName, file_name.into_property());
+        *self
+    }
+
+    /// The user confirmed, with the button or with Enter, or chose files or a place for one.
+    ///
+    /// The handler gets `path`: The full path of the file, which need not exist. The user has agreed to replace it if it does.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_confirm(&self, handler: impl FnMut(String) + 'static) -> SaveDialog {
+        self.0.on_value(EventKind::Confirm, "on_confirm", handler);
+        *self
+    }
+
+    /// The user cancelled, with the button or with Escape. Also a dialog for files that chose nothing which can be used.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_cancel(&self, handler: impl FnMut() + 'static) -> SaveDialog {
         self.0.on(EventKind::Cancel, "on_cancel", handler);
         *self
     }
@@ -4404,7 +4685,7 @@ impl Table {
         *self
     }
 
-    /// Whether several rows can be selected. Without it, the first of several in `selection` is shown.
+    /// Whether several rows can be selected, or several files chosen. Without it, a Table shows the first of several in `selection`.
     ///
     /// Default: `false`.
     #[track_caller]

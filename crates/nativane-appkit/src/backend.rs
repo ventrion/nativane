@@ -33,6 +33,7 @@ use crate::controls::{
 };
 use crate::dialog::{Opened, Sheets};
 use crate::event_loop::{self, Requests};
+use crate::files::FileDialog;
 use crate::host::{self, Content};
 use crate::list::{Item, List, is_row};
 use crate::menu::Entry;
@@ -124,15 +125,17 @@ pub(crate) struct Node {
     pub window: Option<Window>,
     /// Of a Message.
     pub question: Option<Question>,
+    /// Of an OpenDialog or a SaveDialog.
+    pub files: Option<FileDialog>,
     /// Of a Menu, a MenuItem or a Separator in a Menu.
     pub entry: Option<Entry>,
 }
 
 impl Node {
-    /// Whether the application would have a Window, Dialog or Message on the screen. The
-    /// core has no frame for the last.
+    /// Whether the application would have what is a window of its own on the screen. The
+    /// core has no frame for what is only answered.
     pub fn is_wanted(&self) -> bool {
-        self.visible && (self.has_frame || self.question.is_some())
+        self.visible && (self.has_frame || self.kind.is_answered())
     }
 
     pub fn is_enabled(&self) -> bool {
@@ -142,7 +145,8 @@ impl Node {
     /// Whether a Window is there for the user, also behind something else, or a Dialog or
     /// Message is a sheet that is, as long as its Window is: see [`Shared::is_shown`].
     pub fn is_shown(&self) -> bool {
-        let is_up = self.window.as_ref().is_some_and(|window| window.is_up);
+        let is_up = self.window.as_ref().is_some_and(|window| window.is_up)
+            || self.files.as_ref().is_some_and(FileDialog::is_up);
         self.is_wanted() && (is_up || self.kind == WidgetKind::Window)
     }
 
@@ -1081,7 +1085,7 @@ impl Shared {
     }
 
     fn create(&self, node: NodeId, kind: WidgetKind) {
-        let window = kind.has_own_window().then(|| {
+        let window = (kind.has_own_window() && !kind.is_file_dialog()).then(|| {
             let number = self.windows_made.get();
             let window = Window::new(self.main, &self.listener, number, kind);
             self.windows_made.set(self.windows_made.get() + 1);
@@ -1132,6 +1136,7 @@ impl Shared {
                 .as_ref()
                 .filter(|_| kind == WidgetKind::Message)
                 .map(|window| Question::new(self.main, &self.listener, &window.content)),
+            files: kind.is_file_dialog().then(|| FileDialog::new(kind)),
             window,
             entry: own,
         };
@@ -1152,6 +1157,11 @@ impl Shared {
             && question.set(property, text)
         {
             batch.asked.insert(node);
+            return;
+        }
+        if let Some(files) = &mut entry.files
+            && files.set(property, value)
+        {
             return;
         }
         match (property, value) {
@@ -1501,6 +1511,7 @@ impl Shared {
             for host in self.resized.take() {
                 self.sink.invalidate_measurement(host);
             }
+            self.take_answers();
         }
     }
 
@@ -1904,6 +1915,7 @@ impl Backend for AppKitBackend {
         BackendInfo {
             name: NAME,
             capabilities: &[
+                Capability::FileDialogs,
                 Capability::MultipleWindows,
                 Capability::Menus,
                 Capability::NativeHost,

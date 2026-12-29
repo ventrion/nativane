@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 use std::io;
 
-use crate::rust::{HEADER, pascal, rustfmt, snake};
+use crate::rust::{HEADER, article, pascal, rustfmt, snake};
 use crate::{Children, Default, Kind, KindEvent, Property, Spec, Type};
 
 /// Types that the binding exports, or that the generated code uses.
@@ -167,10 +167,11 @@ fn source(spec: &Spec) -> String {
         };
         let _ = writeln!(
             out,
-            "/// Makes a [`{name}`]. {}\n///\n/// {shown}\n\
+            "/// Makes {} [`{name}`]. {}\n///\n/// {shown}\n\
              #[track_caller]\n\
              pub fn {method}(&self) -> {name} {{\n\
              {name}(self.create(WidgetKind::{name}, \"{method}\")) }}\n",
+            article(name),
             kind.doc,
             method = snake(name),
         );

@@ -276,7 +276,7 @@ pub enum Op {
         /// Its position, counted from 0.
         index: usize,
     },
-    /// Show a Dialog or a Message over its owner, a root that is open. From now on it is a root, and
+    /// Show a Dialog, a Message or a dialog for files over its owner, a root that is open. From now on it is a root, and
     /// stays one until its `Destroy`, which comes before that of the owner.
     ///
     /// It is shown while it and all that it is over are visible, once it has its first
@@ -284,7 +284,7 @@ pub enum Op {
     /// be open over one Window, directly or over each other, only the last of them that
     /// was opened and is shown. It gets the focus, and what had it before gets it back.
     Open {
-        /// The Dialog or Message.
+        /// The Dialog, Message, OpenDialog or SaveDialog.
         node: NodeId,
         /// The Window or Dialog that it is over.
         owner: NodeId,
@@ -512,7 +512,9 @@ pub enum Action {
     /// Replace the content, as typing would, or choose an option, as from its list.
     /// The core refuses a text that is none of the options, so it is always one of
     /// those that the backend was sent last. For a Table a key or several, which the
-    /// backend gets as [`SelectRows`](Self::SelectRows).
+    /// backend gets as [`SelectRows`](Self::SelectRows). For an OpenDialog the path or a
+    /// list of paths, and for a SaveDialog the path that the user is to have chosen: the
+    /// core answers these itself, and the backend closes its dialog at the `Destroy`.
     SetValue(Value),
     /// Change a check mark to the other state.
     Toggle,
@@ -544,7 +546,8 @@ pub enum Action {
     SelectRows(Arc<[Range<usize>]>),
     /// Press this button of a Message. The core refuses one that is not there.
     Answer(Answer),
-    /// Ask to close the window, like its close button.
+    /// Ask to close the window, like its close button. An OpenDialog or a SaveDialog is
+    /// cancelled, by the core itself.
     Close,
     /// Change the size of the content area of a window, like dragging its
     /// border: the platform decides what the window gets, and the backend
@@ -584,6 +587,7 @@ impl Action {
                         | WidgetKind::Slider
                         | WidgetKind::Table
                 ) || kind.has_options()
+                    || kind.is_file_dialog()
             }
             Action::Submit => matches!(kind, WidgetKind::TextInput | WidgetKind::Table),
             Action::Focus => kind.is_focusable(),
@@ -592,10 +596,15 @@ impl Action {
             Action::Answer(_) => kind == WidgetKind::Message,
             // The core makes them itself.
             Action::ScrollToRow(_) | Action::SelectRows(_) => false,
-            Action::Close | Action::Resize { .. } => kind.is_window(),
+            Action::Close => kind.is_window() || kind.is_file_dialog(),
+            Action::Resize { .. } => kind.is_window(),
         };
         if !is_there {
             return Err(ActionError::Unsupported);
+        }
+        // No property has it: see `Application::answer_by_action`.
+        if kind.is_file_dialog() {
+            return Ok(());
         }
         if let Action::SetValue(value) = self {
             let property = match kind {

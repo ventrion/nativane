@@ -317,6 +317,68 @@ def message(ui: Ui, window: Window) -> None:
     # end: Message
 
 
+def open_dialog(ui: Ui, window: Window) -> Button:
+    def load(path: str) -> None:
+        print(path)
+
+    # snippet: OpenDialog
+    def load_all(paths: list[str]) -> None:
+        for path in paths:
+            load(path)
+
+    def open_files() -> None:
+        (
+            ui.open_dialog()
+            .extensions(["txt", "md"])
+            .multiple(True)
+            # Runs only if the user has chosen something, so `paths` has at least one.
+            .on_confirm(load_all)
+            # Returns at once: the platform shows its dialog after this turn.
+            .open(window)
+        )
+
+    button = ui.button().id("open").text("Open…").on_click(open_files)
+    # end: OpenDialog
+    return button
+
+
+def save_dialog(ui: Ui, window: Window) -> None:
+    def save(path: str) -> None:
+        print(path)
+
+    # snippet: SaveDialog
+    def save_to(path: str) -> None:
+        # The platform has asked already whether to replace a file.
+        save(path)
+        window.close()
+
+    def save_as() -> None:
+        (
+            ui.save_dialog()
+            .file_name("notes.txt")
+            .extensions(["txt"])
+            .on_confirm(save_to)
+            # Without a handler for `cancel`, all stays as it is.
+            .open(window)
+        )
+
+    def ask() -> None:
+        (
+            ui.message()
+            .title("Save the changes?")
+            .text("They are lost otherwise.")
+            .confirm("Save…")
+            .on_confirm(save_as)
+            .reject("Don't save")
+            .on_reject(window.close)
+            .cancel("Cancel")
+            .open(window)
+        )
+
+    window.on_close_requested(ask)
+    # end: SaveDialog
+
+
 def menus(ui: Ui, window: Window, is_changed: State[bool]) -> None:
     def save() -> None:
         is_changed.set(False)
@@ -595,6 +657,8 @@ class Reference(unittest.TestCase):
             window = ui.window().child(column_)
             column_.child(dialog(ui, window))
             message(ui, window)
+            column_.child(open_dialog(ui, window))
+            save_dialog(ui, window)
             menus(ui, window, ui.state(True))
             window.child(ui.menu().child(menu_item(ui)))
             for example in examples:

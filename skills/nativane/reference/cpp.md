@@ -424,7 +424,7 @@ Any `NSView` that is in no other view will do. The host retains it, so compile w
 
 ## Node kinds
 
-The kinds are `Window`, `Dialog`, `Message`, `Column`, `Row`, `Grid`, `ScrollView`, `Label`, `Button`, `TextInput`, `TextArea`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `List`, `NativeHost`; in C++ their types and methods are in snake_case. Each method returns the handle.
+The kinds are `Window`, `Dialog`, `Message`, `OpenDialog`, `SaveDialog`, `Column`, `Row`, `Grid`, `ScrollView`, `Label`, `Button`, `TextInput`, `TextArea`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `List`, `NativeHost`; in C++ their types and methods are in snake_case. Each method returns the handle.
 
 ### Window
 
@@ -434,7 +434,7 @@ A top-level window of the application.
 
 | Property | Default | What it is |
 |---|---|---|
-| `title(const property<std::string>& title)` | `""` | Title of the window; of a Message, the question or what has happened, in a few words. |
+| `title(const property<std::string>& title)` | `""` | Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words. |
 | `width(const property<nativane::length>& width)` | `length::auto_` | Width in logical pixels; for a Window or Dialog, the initial content width. |
 | `height(const property<nativane::length>& height)` | `length::auto_` | Height in logical pixels; for a Window or Dialog, the initial content height. |
 
@@ -471,7 +471,7 @@ A small window over another one, which the user cannot operate meanwhile.
 
 | Property | Default | What it is |
 |---|---|---|
-| `title(const property<std::string>& title)` | `""` | Title of the window; of a Message, the question or what has happened, in a few words. |
+| `title(const property<std::string>& title)` | `""` | Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words. |
 | `width(const property<nativane::length>& width)` | `length::auto_` | Width in logical pixels; for a Window or Dialog, the initial content width. |
 | `height(const property<nativane::length>& height)` | `length::auto_` | Height in logical pixels; for a Window or Dialog, the initial content height. |
 
@@ -519,7 +519,7 @@ A question to the user, or something to tell, in the platform's own form, over a
 
 | Property | Default | What it is |
 |---|---|---|
-| `title(const property<std::string>& title)` | `""` | Title of the window; of a Message, the question or what has happened, in a few words. |
+| `title(const property<std::string>& title)` | `""` | Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words. |
 | `text(const property<std::string>& text)` | `""` | Text the node shows. |
 | `confirm(const property<std::string>& confirm)` | `"OK"` | Text of the button that confirms, which is always there: an empty text is "OK". |
 | `reject(const property<std::string>& reject)` | `""` | Text of the button that says no, such as "Don't save"; empty means that there is none. |
@@ -529,9 +529,9 @@ Shared properties: [common](#shared-common).
 
 | Event | The handler | When |
 |---|---|---|
-| `on_confirm(handler)` | `void()` | The user confirmed, with the button or with Enter. |
+| `on_confirm(handler)` | `void()` | The user confirmed, with the button or with Enter, or chose files or a place for one. |
 | `on_reject(handler)` | `void()` | The user chose the button that says no. |
-| `on_cancel(handler)` | `void()` | The user cancelled, with the button or with Escape. |
+| `on_cancel(handler)` | `void()` | The user cancelled, with the button or with Escape. Also a dialog for files that chose nothing which can be used. |
 
 [Other methods](#other-methods): `open(window)`, `destroy()`.
 
@@ -550,6 +550,92 @@ window.on_close_requested([=] {
         // Without a handler, all stays as it is.
         .cancel("Cancel")
         // Returns at once: what follows the answer is in the handlers.
+        .open(window);
+});
+```
+
+### OpenDialog
+
+The platform's dialog in which the user chooses files or folders that there are, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
+
+`ui.open_dialog()` makes one, a `nativane::open_dialog`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `title(const property<std::string>& title)` | `""` | Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words. |
+| `extensions(const property<std::vector<std::string>>& extensions)` | none | Which files are offered, by what comes after the last dot of their names, such as `txt`, without a dot. Without any, all. |
+| `multiple(const property<bool>& multiple)` | `false` | Whether several rows can be selected, or several files chosen. Without it, a Table shows the first of several in `selection`. |
+| `folder(const property<bool>& folder)` | `false` | Whether the user chooses folders instead of files; `extensions` has no meaning then. |
+
+Shared properties: [common](#shared-common).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_confirm(handler)` | `void(std::vector<std::string>)` | The user confirmed, with the button or with Enter, or chose files or a place for one. The handler gets `paths`: The full path of each file or folder that was chosen, at least one. |
+| `on_cancel(handler)` | `void()` | The user cancelled, with the button or with Escape. Also a dialog for files that chose nothing which can be used. |
+
+[Other methods](#other-methods): `open(window)`, `destroy()`.
+
+```cpp
+auto open = [=] {
+    ui.open_dialog()
+        .extensions({"txt", "md"})
+        .multiple(true)
+        // Runs only if the user has chosen something, so `paths` has at least one.
+        .on_confirm([=](const std::vector<std::string> &paths) {
+            for (const auto &path : paths) {
+                load(path);
+            }
+        })
+        // Returns at once: the platform shows its dialog after this turn.
+        .open(window);
+};
+auto button = ui.button().id("open").text("Open…").on_click(open);
+```
+
+### SaveDialog
+
+The platform's dialog in which the user says where a file goes and what it is called, over a window that cannot be operated meanwhile. It writes nothing. The first answer destroys it, after its handler.
+
+`ui.save_dialog()` makes one, a `nativane::save_dialog`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `title(const property<std::string>& title)` | `""` | Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words. |
+| `extensions(const property<std::vector<std::string>>& extensions)` | none | Which files are offered, by what comes after the last dot of their names, such as `txt`, without a dot. Without any, all. |
+| `file_name(const property<std::string>& file_name)` | `""` | The name that the file has if the user gives no other: a name alone, without a folder. |
+
+Shared properties: [common](#shared-common).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_confirm(handler)` | `void(std::string)` | The user confirmed, with the button or with Enter, or chose files or a place for one. The handler gets `path`: The full path of the file, which need not exist. The user has agreed to replace it if it does. |
+| `on_cancel(handler)` | `void()` | The user cancelled, with the button or with Escape. Also a dialog for files that chose nothing which can be used. |
+
+[Other methods](#other-methods): `open(window)`, `destroy()`.
+
+```cpp
+auto save_as = [=] {
+    ui.save_dialog()
+        .file_name("notes.txt")
+        .extensions({"txt"})
+        .on_confirm([=](const std::string &path) {
+            // The platform has asked already whether to replace a file.
+            save(path);
+            window.close();
+        })
+        // Without a handler for `cancel`, all stays as it is.
+        .open(window);
+};
+window.on_close_requested([=] {
+    ui.message()
+        .title("Save the changes?")
+        .text("They are lost otherwise.")
+        .confirm("Save…")
+        .on_confirm(save_as)
+        .reject("Don't save")
+        .on_reject([=] { window.close(); })
+        .cancel("Cancel")
         .open(window);
 });
 ```
@@ -962,7 +1048,7 @@ Shows the texts of many records as rows, which can be selected, below the header
 | Property | Default | What it is |
 |---|---|---|
 | `selection(const property<std::vector<std::string>>& selection)` | none | Keys of the selected records. A key that no record has is kept and shows nothing. |
-| `multiple(const property<bool>& multiple)` | `false` | Whether several rows can be selected. Without it, the first of several in `selection` is shown. |
+| `multiple(const property<bool>& multiple)` | `false` | Whether several rows can be selected, or several files chosen. Without it, a Table shows the first of several in `selection`. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
@@ -1196,7 +1282,7 @@ Every kind has these.
 
 ### Shared: control
 
-Every kind except `Window` and `Dialog` and `Message` and `TableColumn` has these.
+Every kind except `Window` and `Dialog` and `Message` and `OpenDialog` and `SaveDialog` and `TableColumn` has these.
 
 | Property | Default | What it is |
 |---|---|---|
@@ -1204,7 +1290,7 @@ Every kind except `Window` and `Dialog` and `Message` and `TableColumn` has thes
 
 ### Shared: item
 
-How a node takes part in its container's layout. Every kind except `Window` and `Dialog` and `Message` and `TableColumn` and `Menu` and `MenuItem` has these.
+How a node takes part in its container's layout. Every kind except `Window` and `Dialog` and `Message` and `OpenDialog` and `SaveDialog` and `TableColumn` and `Menu` and `MenuItem` has these.
 
 | Property | Default | What it is |
 |---|---|---|
@@ -1231,13 +1317,13 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 | `scroll_into_view()` | Column, Row, Grid, ScrollView, Label, Button, TextInput, TextArea, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, List, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
 | `context_menu(menu)` | Column, Row, Grid, ScrollView, Label, Button, TextInput, TextArea, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, List, NativeHost | Opens this Menu when the user asks for one here: with the right button, with Ctrl and a click on macOS, or with the key for it on Windows and Linux. Of several nodes at one place the innermost one with a menu counts. The Menu is no child, but goes with the node, and with another one in its place. A right click in a Table selects the row first, so the handler of an item finds it in the selection. |
 | `remove_context_menu()` | Column, Row, Grid, ScrollView, Label, Button, TextInput, TextArea, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, List, NativeHost | Destroys the Menu that `context_menu` has set. |
-| `open(window)` | Dialog, Message | Shows it over a Window or a Dialog, its owner, and returns at once. While it is shown, the user cannot operate the windows that it is in front of; handlers, posted work and other windows go on. It is open until it is closed or, for a Message, answered, and goes with its owner. Opening it again is an error: make a new one. |
+| `open(window)` | Dialog, Message, OpenDialog, SaveDialog | Shows it over a Window or a Dialog, its owner, and returns at once. While it is shown, the user cannot operate the windows that it is in front of; handlers, posted work and other windows go on. It is open until it is closed or, for a Message, answered, and goes with its owner. Opening it again is an error: make a new one. |
 | `records(records, function)` | Table | Shows these records, each as a row, in place of those that it has. The function returns the texts of one, in the order of the columns. It is called again when the record has changed. Selection and position stay. |
 | `records(records, function)` | List | Shows these records, each as a row of nodes, in place of those that it has. The function builds the row of one from the signal of its record and returns its node. It runs for the rows in view and some around them, and what it makes goes with the row. |
 | `scroll_to(key)` | Table, List | Scrolls to the record with this key, as far as needed to show its row, when all changes made so far are shown. Without effect if there is no such record then. |
 | `close()` | Window, Dialog | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. The Dialogs over it are closed before it, and a Message over it goes without an answer. It does not ask `close_requested`. |
 | `detach()` | Column, Row, Grid, ScrollView, Label, Button, TextInput, TextArea, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, List, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
-| `destroy()` | Message, Column, Row, Grid, ScrollView, Label, Button, TextInput, TextArea, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, List, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
+| `destroy()` | Message, OpenDialog, SaveDialog, Column, Row, Grid, ScrollView, Label, Button, TextInput, TextArea, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, List, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
 | `content(widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `remove_content()` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
 

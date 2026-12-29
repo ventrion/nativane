@@ -206,7 +206,7 @@ fn resize(cli: &Cli, target: &str, size: &str) -> Result<Done, Failure> {
     Ok(done)
 }
 
-/// `values` are several only for a Table, and none only from a tool.
+/// `values` are several only for a Table or an OpenDialog, and none only from a tool.
 fn set_value(cli: &Cli, target: &str, values: Vec<String>) -> Result<Done, Failure> {
     let mut client = connect(cli)?;
     let params = NodeParams {
@@ -217,6 +217,10 @@ fn set_value(cli: &Cli, target: &str, values: Vec<String>) -> Result<Done, Failu
     let node: Node = read(cli.front, &reply)?;
     let value = match &values[..] {
         _ if node.kind == "Table" => {
+            let value = Some(Argument::Strings(values));
+            return Ok(perform(cli, &mut client, target, ActionKind::SetValue, value)?.0);
+        }
+        _ if node.kind == "OpenDialog" && values.len() > 1 => {
             let value = Some(Argument::Strings(values));
             return Ok(perform(cli, &mut client, target, ActionKind::SetValue, value)?.0);
         }
@@ -629,8 +633,9 @@ fn refused(front: Front, error: &Error) -> Failure {
         Refusal::Covered => (
             "covered",
             format!(
-                "Answer the Dialog as a user would, or close it, and a Message with `click` and one \
-                 of its buttons; {tree} shows what is in it, with the window that it is over as \
+                "Answer the Dialog as a user would, or close it, a Message with `click` and one of \
+                 its buttons, and an OpenDialog or a SaveDialog with `set-value` and a path, or \
+                 `close`; {tree} shows what is in it, with the window that it is over as \
                  its owner."
             ),
         ),

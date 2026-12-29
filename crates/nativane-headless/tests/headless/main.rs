@@ -4,6 +4,7 @@
 
 mod context_menus;
 mod dialogs;
+mod file_dialogs;
 mod frames;
 mod grid;
 mod menus;

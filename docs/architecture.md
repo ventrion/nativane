@@ -36,9 +36,9 @@ The objective is the same behaviour on every platform, not the same pixels.
 
 `spec/nativane.toml` defines widget kinds, properties (type, default, doc), events (payload, doc), enums and capabilities. `cargo xtask gen` turns it into code. The generated enums are exhaustive on purpose, so that a new kind fails to compile in every backend until it is handled. Generated files are committed, carry a header naming the generator, and are never edited by hand. `cargo xtask gen --check` fails when they are out of date.
 
-Value types: `bool`, `f64`, `string` (UTF-8), `strings` (a list of texts, [ADR 0021](adr/0021-lists-of-texts.md)), `shortcut` (a `string` that the core checks and stores in one form, see [Menus](#menus)), `length` (`auto` or a finite number of logical pixels, not negative), `insets` (four finite `f64`: top, right, bottom, left), and spec-defined enums. There are no string-typed enums and no free-form attributes. All numbers are finite, an `f64` or `insets` property may set a smallest value (`min`), one of `strings` may demand that its texts are all different and none is empty (`distinct`), and an event that reports a user edit names the property it updates, whose new value it carries.
+Value types: `bool`, `f64`, `string` (UTF-8), `strings` (a list of texts, [ADR 0021](adr/0021-lists-of-texts.md)), `shortcut` (a `string` that the core checks and stores in one form, see [Menus](#menus)), `length` (`auto` or a finite number of logical pixels, not negative), `insets` (four finite `f64`: top, right, bottom, left), and spec-defined enums. There are no string-typed enums and no free-form attributes. All numbers are finite, an `f64` or `insets` property may set a smallest value (`min`), one of `strings` may demand that its texts are all different and none is empty (`distinct`), an event that reports a user edit names the property it updates, whose new value it carries, and any other event may have a `payload`: a value with a name and a type that is no property, such as the `paths` of an OpenDialog.
 
-Capabilities: `multiple_windows`, `screenshot`, `native_host`, `menus`.
+Capabilities: `multiple_windows`, `screenshot`, `native_host`, `menus`, `file_dialogs`. What a program describes for one that the backend lacks is no error, so the same program runs on every platform, unless it needs a second window or a widget of the platform: a Menu is not shown, and a dialog for files counts as cancelled ([Menus](#menus), [Dialogs for files](#dialogs-for-files)). An application that has another way for its user asks first: `ui.application()` and then `backend_info().capabilities` in Rust, `nva_app_has` in C.
 
 A capability and a value of an enum have a `code`, their number in the C ABI (section 8), which never changes once it was released.
 
@@ -54,13 +54,15 @@ While a milestone is built, a kind may name the backends that do not have it yet
 
 ### First widget set
 
-Every kind has the properties `id` ("", meaning none), `visible` (true), `accessible_label` (""), `accessible_description` (""). Every kind except Window, Dialog, Message and TableColumn also has `enabled` (true), and all of these but Menu and MenuItem the item properties of section 5.
+Every kind has the properties `id` ("", meaning none), `visible` (true), `accessible_label` (""), `accessible_description` (""). Every kind except Window, Dialog, Message, OpenDialog, SaveDialog and TableColumn also has `enabled` (true), and all of these but Menu and MenuItem the item properties of section 5.
 
 | Kind | Children | Properties (default) | Events |
 |---|---|---|---|
 | Window | exactly one, and any number of Menus | `title` (""), `width`, `height` (initial content size, auto) | `close_requested`, `closed` |
 | Dialog | exactly one | as Window | as Window |
 | Message | none | `title` (""), `text` (""), `confirm` ("OK"), `reject` (""), `cancel` ("") | `confirm`, `reject`, `cancel` |
+| OpenDialog | none | `title` (""), `extensions` (none: all files), `multiple` (false), `folder` (false) | `confirm` (payload `paths`, strings), `cancel` |
+| SaveDialog | none | `title` (""), `extensions` (none: any), `file_name` ("") | `confirm` (payload `path`, string), `cancel` |
 | Column, Row | any | `gap` (0), `padding` (0), `align` (start), `justify` (start) | |
 | Grid | any | `columns` (1), `gap` (0), `padding` (0), `align` (start) | |
 | ScrollView | one | `axis` (vertical; or horizontal) | |
@@ -158,6 +160,8 @@ A Dialog is a small window over another one, its owner, which the user cannot op
 - Texts are shown as they are, with the line breaks of `text`, and nothing in them is markup or the letter of a shortcut. A property that changes shows at once.
 - There is no call that waits for the answer: it would stop the interface, and a browser has none.
 
+See also [Dialogs for files](#dialogs-for-files).
+
 **The primary button.** `primary` marks the Button that Enter presses in its Window or Dialog, and gives it the colour that the platform has for such a button; macOS shows that only in the window that has the keyboard. The rule is the same on all platforms, also where the platform's own differs:
 
 - The control with the focus comes first. A Button with the focus presses itself, primary or not. A TextInput with a handler for `submit` calls that, and nothing else. So does a Table, while something is selected in it. A TextArea starts a new line. An input method, a list that is open and the widget in a NativeHost keep the key.
@@ -223,6 +227,24 @@ The Menus of a Window are its menu bar, in their order among its children ([ADR 
 
 **Without the capability `menus`,** as on the web, all of it can be described and is not shown: there is no error, no shortcut works, and an action on an item is `unsupported`. An application that needs another way for its user asks for the capability: `ui.application()` and then `backend_info().capabilities` in Rust, `nva_app_has` in C.
 
+### Dialogs for files
+
+An OpenDialog lets the user choose files or folders that there are, and a SaveDialog a place and a name for a file ([ADR 0028](adr/0028-dialogs-for-files.md)). They give paths and touch no file. `open(window)` shows them, and what holds for a Message holds for them, except where this says otherwise. **The dialogs are those of the platform:** how they look, what the keys do in them and what a double click does is the platform's, not what this document says of windows and Messages.
+
+- **Answered once.** `confirm` carries the full paths of what was chosen, at least one, and for a SaveDialog the one path. `cancel` comes for everything else that ends the dialog on the user's side. The node is destroyed after the handler. The application takes it back with `destroy`; there is no `close`.
+- **`title`** says what the file is for. Without one the platform has its own words. The panels of macOS have no title bar, so it is a line in them.
+- **`extensions`** says which files are offered: what comes after the last dot of a name, without the dot, in either case of the letters. The core refuses an empty text and signs that mean something in a filter or a path, such as `.`, `*`, `;` and `/`. Without any extension all files are offered. With some, there is no entry "All files" on any platform, as an application that takes all files names none.
+- **`folder` and `multiple`** can be combined on every platform. With `folder` only folders can be chosen, and `extensions` has no meaning.
+- **`file_name`** is a name alone: the core refuses `/` and `\`, and takes line breaks out. The folder in which a dialog begins is the platform's decision, which remembers the last one.
+- **A SaveDialog asks before it replaces a file,** as each platform does by itself, so the application does not ask again. Whether the file can be written shows only when that is done. If the user types a name without an extension, Windows and macOS add the first of `extensions`, and then ask. GTK does not, and the backend does not either: the platform has asked about the name that was typed, and another one may exist already. An extension that the user types stays, also if it is none of `extensions`. Windows takes only one for it that some program has registered, so there `v1.2` becomes `v1.2.txt`.
+- **A path is a text.** A name on Linux that is no UTF-8, one on Windows that is no UTF-16, and a place without a path, such as a phone or a server that a desktop shows, cannot be returned, and one of several is enough for that. The dialog of Windows does not take a place without a path, and stays open. Otherwise a Message over the owner names what cannot be used, the dialog counts as cancelled, and the handler for errors hears of it. The Message is one of the library, in English, and comes after the handler of `cancel`. Shares of a network on Windows are paths (`\\server\share\file`), and so are those that Linux and macOS have mounted. The dialog of Windows gives a path of more than 260 characters with the short names of its folders, such as `NATIVA~1`, where the disk has them.
+- **If the platform cannot show its dialog,** it counts as cancelled, and the handler for errors hears why, where the platform tells it: a portal on Linux that fails looks to GTK like a user who cancels.
+- **What changes while it is open** has no effect: the dialog has the properties with which it came up. `visible` and hiding the owner do: the dialog goes from the screen without an answer, and comes up anew when it is shown again. With something in front of its window by then, it comes up behind that, or once that is gone. On macOS it also comes up anew when a Dialog behind it goes, as a panel cannot get another place.
+- **An answer always counts,** also if something was opened in front of the dialog meanwhile, as the platform has closed it by then. Only one for a window that is closing comes too late.
+- **Everything goes on** while it is open: turns, posted work, other Windows and the dialogs over them, each of which can be answered first. Only its owner is blocked, by the backend itself where the platform does not see to it. On Windows, the other windows get their input late while the dialog does not answer, for example as it waits for a server. `quit`, a window that closes and `destroy` take it away without an answer.
+
+**Without the capability `file_dialogs`,** as on the web, where a page never learns a path, `open` is no error: `cancel` runs in the same or the next turn, and nothing was shown.
+
 ## 3. Core and backend
 
 The core owns the tree and every property value. A backend is a mirror: it never decides state, and nothing reads state back from a platform control except through an input event. `observe` and `capture` look at the control for inspection and platform layout only.
@@ -247,7 +269,7 @@ pub enum Op {
     Create { node: NodeId, kind: WidgetKind },
     Set { node: NodeId, property: PropertyId, value: Value },
     Insert { parent: NodeId, child: NodeId, index: usize },
-    Open { node: NodeId, owner: NodeId },          // a Dialog or a Message
+    Open { node: NodeId, owner: NodeId },          // a Dialog, a Message or a dialog for files
     Remove { parent: NodeId, child: NodeId },
     Destroy { node: NodeId },
     SetFrame { node: NodeId, frame: Rect },
@@ -266,6 +288,7 @@ pub enum InputEvent {
     Enter { node: NodeId },                        // in a root where no control takes the key, or in a Table
     CloseRequested { node: NodeId },               // for a Message Escape; the core knows what that answers
     Answer { node: NodeId, answer: Answer },       // a button of a Message: Confirm, Reject or Cancel
+    Files { node: NodeId, files: Files },          // what came of a dialog for files, which is closed
 }
 ```
 
@@ -294,6 +317,7 @@ It must:
 - leave the window open when the user asks to close it, and push `CloseRequested`;
 - compare the text of a text control before it applies one (rule 5);
 - know whether the platform shows a root as the backend has left it. A platform may lay out and draw with its next picture, so after `apply`. `is_current(root)` is false from the change until then, and true for a root of which nothing is shown. After `request_drawing(root)` the backend has the platform draw the root, also if it sees no reason to, and calls `InputSink::drawn()` once the root is current. What it cannot know, such as a change that the widget in a NativeHost makes by itself, it settles by one more picture. It does not wait for the picture, and does not ask the platform again and again. A platform may settle the size of a window with this picture and report it, as the headless one does with the minimum height of a window that was widened. On a platform that lays out when it is asked for a frame, such as a browser, a root is always current;
+- with `file_dialogs`, show the platform's dialog for an OpenDialog or a SaveDialog that is open and shown, with the properties of that moment; push `Files` once when the user has ended it, with the paths, or the names of what has no path; and close it without a push when it is hidden or destroyed. The core answers for `observe`, `is_current` and `perform`, so no action of the inspection reaches the backend. A platform whose call returns only when its dialog is closed makes that call on a thread of its own, one for each dialog, and has the answer brought to the UI thread. On that thread, the call for a second dialog would run inside that for the first, whose answer would have to wait until the user has ended the second as well;
 - for the action `resize`, do what dragging the border of a Window does: ask the platform for that size of the content area, no smaller than the minimum, leave a maximized window as it is (on macOS a zoomed window is resized, as it still has its borders, [ADR 0018](adr/0018-appkit-backend.md)), and report what the platform gives with `resize`, as any size. A node that is no Window, and a platform on which something else decides the size, is `Unsupported`. The core refuses a number that is not finite and above 0 before it asks the backend;
 - hold real input that arrives during one of its methods, except `perform`, and push it after the method has returned. An input method may commit its text because `apply` hides or removes the control, or the platform may run a nested loop. For an edit, it pushes the content the control has by then.
 
@@ -320,7 +344,7 @@ A handle consists of a slot and its generation, of 22 bits each. A slot whose ge
 
 **Windows with an owner** ([ADR 0024](adr/0024-windows-with-an-owner.md)). `open(dialog, owner)` shows a Dialog over a Window or another Dialog. It is a root from then on, comes on the screen after the turn, and nothing waits for it.
 
-- **A Message** is opened like a Dialog and has its place in the same order, but nothing can be opened over it. It has neither `close_requested` nor `closed`, and `close` refuses it: an answer ends it, or `destroy`, with which the application takes it back. When a window closes, a Message over it goes without an answer, so no event comes. The core does not lay it out and sends no frame: its size is the platform's. It is shown as soon as its owner is.
+- **A Message** is opened like a Dialog and has its place in the same order, but nothing can be opened over it. It has neither `close_requested` nor `closed`, and `close` refuses it: an answer ends it, or `destroy`, with which the application takes it back. When a window closes, a Message over it goes without an answer, so no event comes. The core does not lay it out and sends no frame: its size is the platform's. It is shown as soon as its owner is. All this holds for an OpenDialog and a SaveDialog, too.
 - **Before,** a Dialog is a detached node: alive, not shown, in no list of roots, and it does not keep the application running. One that is never opened stays so until it is closed or destroyed or the application ends; `quit` does not run its `closed`. It is never a child, and `add_root` and `detach` refuse it.
 - **Refused,** with no change: to open another kind; to open one that is open, over whatever window; an owner that is neither a Window nor a Dialog, or a Dialog that is not open, also the Dialog itself; a Dialog that is closing; a window of another application on the same thread.
 - **Operating.** Of a Window and all Dialogs over it, directly or over each other, the user can operate only the last one opened that is shown. So a message that comes up while a Dialog is open is in front, whichever of the two it was opened over, and stays when that Dialog is closed. For the others the core refuses actions (`Covered`, with the one in front) and drops clicks, submits and requests to close that were queued: the second click of a double click does not open a second Dialog. An edit is stored, as always, and so are the rows that the user has selected. `scroll_into_view` works, and so does scrolling a Table to a record; `focus` does nothing. Turns, posted work, changes of the tree and other Windows with their Dialogs go on.
@@ -659,6 +683,8 @@ Every action but `scroll_to` on a node in a window behind a Dialog or a Message 
 
 `click` on a Message needs a `value`, the button: `confirm`, `reject` or `cancel`. Without it, or with one that is not there, the answer is -32602 and names those there are. The properties of a Message always have `confirm`, also with its default.
 
+**Dialogs for files are answered beside the platform.** That of macOS is drawn by another process, and the others change with each version, so nothing in the application can operate them. `set_value` on an OpenDialog or a SaveDialog has the core report the path as if the user had chosen it, and the dialog of the platform goes with the node. The value is a path, or for an OpenDialog also a list of them, several only with `multiple`. It should be a full path, as that of the platform is; the core checks only that it is not empty, as whether a file exists is the application's business. `close` cancels. Its `frame` is 0 by 0, as the platform does not tell the size, and `screenshot` refuses it. This is the one place where an action does not go through the control.
+
 **Turns.** Every request first runs the turns that are pending. What was posted before a request is therefore done when it is answered or acts, and may have made the node that it is about. An action is then performed, and answered when no turn is requested any more. After `resize` the inspection then asks for a drawing and runs the turns once more, as a platform may find only there that the window has to grow to the height that its content needs at the new width. Of the pending turns and of those after the action, the first error of each counts. The action has been performed nevertheless, and `turn_error` tells of both; if the action is refused, the message of the error tells of the pending one. The other methods have no member for it.
 
 A request runs up to ten of these turns itself, for about the time that one has for posted work (section 3), so that an application that settles at once answers at once. If there is more to do, it leaves the turns to the platform's loop and goes on when none is requested any more. Meanwhile the platform handles events and draws, and the requests that came later wait behind this one, so all take effect in the order in which they arrived. How many turns that takes says nothing: work that ends and work that never does, because an application posts to itself in every turn or threads post more than it gets done, look the same. So there is a limit of time, 5 s for each request, before and after the action together. After that the request goes on with what there is. The action itself is complete then, as its input goes before what was posted; `turn_error` says that the application has not settled.
@@ -987,7 +1013,7 @@ A binding is the API of one host language. All have the same shape, so that who 
 | `children`, `insert`, `clear` | kinds with any number of children; whether `children` takes several kinds at once depends on the language |
 | `focus` | kinds that are `focusable` |
 | `close` | kinds with the event `closed` |
-| `detach`, `destroy` | kinds of the group `item`; only these can be a child. `destroy` also a Message, which has no `close` |
+| `detach`, `destroy` | kinds of the group `item`; only these can be a child. `destroy` also a Message, an OpenDialog and a SaveDialog, which have no `close` |
 
 `ui.quit()` ends the application (section 3), for a "Quit" in a menu. In all languages it takes effect after the handler or function that is running and the handlers for what the user has done before, and what was sent or posted before and has not run does not run any more. Who wants that done first posts a function that quits. Outside Rust it works on every thread; in Rust, where `ui` does not leave its thread, the handler of a sender calls it, and so after what was sent before.
 

@@ -303,6 +303,8 @@ pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
         WidgetKind::RadioGroup => Some(Sort::Group),
         // The backend lays out what is in its window.
         WidgetKind::Message => None,
+        // Windows makes them, see `crate::files`.
+        WidgetKind::OpenDialog | WidgetKind::SaveDialog => None,
         // They are entries in the menu of the window, see `crate::menu`.
         WidgetKind::Menu | WidgetKind::MenuItem => None,
         WidgetKind::Window

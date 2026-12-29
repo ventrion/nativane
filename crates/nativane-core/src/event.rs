@@ -84,6 +84,14 @@ pub enum InputEvent {
         /// The window, or the message.
         node: NodeId,
     },
+    /// The platform has closed the dialog of an OpenDialog or a SaveDialog, which the user
+    /// has answered. It is so also if another window is in front of it by then.
+    Files {
+        /// The dialog.
+        node: NodeId,
+        /// What came of it.
+        files: Files,
+    },
     /// The user pressed a button of a Message. The platform must leave it open, as with
     /// `CloseRequested`; the first answer counts, and every later one is dropped. With
     /// the focus on none of its buttons, Enter is `Enter`.
@@ -95,6 +103,23 @@ pub enum InputEvent {
     },
 }
 
+/// What came of an OpenDialog or a SaveDialog.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Files {
+    /// The full paths of what the user has chosen. Never empty, and one for a SaveDialog.
+    Chosen(Vec<String>),
+    /// The user has chosen nothing.
+    Cancelled,
+    /// The user has chosen something of which at least one has no path that is a text: its
+    /// name is not valid Unicode, or it is at a place that the platform reaches without a
+    /// path. These are the names of those, as well as they can be shown. The core
+    /// tells the user, and to the application the dialog was cancelled.
+    WithoutPath(Vec<String>),
+    /// The platform could not show the dialog, and says why. To the application it was
+    /// cancelled.
+    Failed(String),
+}
+
 impl InputEvent {
     /// The node the user acted on.
     pub const fn node(&self) -> NodeId {
@@ -104,6 +129,7 @@ impl InputEvent {
             | InputEvent::Click { node }
             | InputEvent::Submit { node }
             | InputEvent::Enter { node }
+            | InputEvent::Files { node, .. }
             | InputEvent::Answer { node, .. }
             | InputEvent::CloseRequested { node } => *node,
         }
@@ -121,6 +147,11 @@ impl InputEvent {
             InputEvent::Click { .. } => kind.event(EventKind::Click),
             InputEvent::Submit { .. } => kind.event(EventKind::Submit),
             InputEvent::Enter { .. } => None,
+            InputEvent::Files { files, .. } if kind.is_file_dialog() => kind.event(match files {
+                Files::Chosen(paths) if !paths.is_empty() => EventKind::Confirm,
+                _ => EventKind::Cancel,
+            }),
+            InputEvent::Files { .. } => None,
             InputEvent::CloseRequested { .. } => kind.event(EventKind::CloseRequested),
             InputEvent::Answer { answer, .. } => kind.event(answer.event()),
         }

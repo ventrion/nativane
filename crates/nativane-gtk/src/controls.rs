@@ -124,6 +124,10 @@ pub(crate) fn create(
                 gtk4::Window::new()
             };
             window.set_title(Some(""));
+            if kind == WidgetKind::Window {
+                // Of it and its Dialogs alone, so that other Windows go on.
+                gtk4::WindowGroup::new().add_window(&window);
+            }
             listen_to_keys(&shared, node, kind, &window);
             click::watch(&shared, node, &window);
             let content = container(true);
@@ -266,7 +270,11 @@ pub(crate) fn create(
         // Its direction follows that of its container, see `lie_across`.
         WidgetKind::Separator => (Separator::new().upcast(), None),
         // In no window: GTK makes what is shown of them, see `crate::menu`.
-        WidgetKind::Menu | WidgetKind::MenuItem => (
+        // Of an OpenDialog and a SaveDialog GTK has no widget: see `files`.
+        WidgetKind::Menu
+        | WidgetKind::MenuItem
+        | WidgetKind::OpenDialog
+        | WidgetKind::SaveDialog => (
             gtk4::Box::new(gtk4::Orientation::Vertical, 0).upcast(),
             None,
         ),

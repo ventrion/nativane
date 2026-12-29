@@ -27,6 +27,7 @@ nativane_win32::run(|app| {
 | Window | a window with a frame and a title bar |
 | Dialog | the same without the buttons to minimize and maximize it, with the window of its owner as its owner |
 | Message | a window with an owner, built like a task dialog: two `STATIC`, and a `BUTTON` for each answer. A text that is higher than the screen is in an `EDIT` that scrolls it |
+| OpenDialog, SaveDialog | the common item dialogs, `IFileOpenDialog` and `IFileSaveDialog`, each on a thread of its own |
 | Column, Row, Grid | none: the controls in it are in the window itself, or in the ScrollView |
 | Label | `STATIC` |
 | Button | `BUTTON` |
@@ -69,6 +70,10 @@ control with the focus whether it wants Enter or Escape, as the dialogs of Windo
 do, and presses the primary Button or closes the Dialog itself. It disables the
 windows behind a Dialog, and enables the next one before the Dialog goes.
 
+A dialog for files runs on a thread of its own, on which nothing of the application is
+called. Windows ties the input of a window to that of its owner, also across threads. One
+that is still closing when the application goes is waited for, for two seconds at most.
+
 Menus are as Windows has them: a bar without room breaks into lines, a Separator shows
 wherever it is, and a menu that is open changes at once, but closes when the menu of an
 entry in it goes away. The names of keys are those of the keyboard, such as "Strg". The
@@ -96,6 +101,7 @@ mod context_menu;
 mod controls;
 mod dialog;
 mod event_loop;
+mod files;
 mod host;
 mod list;
 mod menu;

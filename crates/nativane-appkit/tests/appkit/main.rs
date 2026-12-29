@@ -12,6 +12,8 @@ mod context_menu;
 #[cfg(target_os = "macos")]
 mod dialog;
 #[cfg(target_os = "macos")]
+mod files;
+#[cfg(target_os = "macos")]
 mod input;
 #[cfg(target_os = "macos")]
 mod layout;
@@ -73,6 +75,8 @@ fn main() -> std::process::ExitCode {
         let name = name.to_str().unwrap();
         let mut all = lifecycle::CHILDREN
             .iter()
+            .chain(files::CHILDREN)
+            .chain(context_menu::CHILDREN)
             .chain(scale::CHILDREN)
             .chain(menu::CHILDREN);
         let (_, run) = all.find(|(found, _)| *found == name).expect("a function");
@@ -90,6 +94,7 @@ fn main() -> std::process::ExitCode {
         checkbox::TESTS,
         context_menu::TESTS,
         dialog::TESTS,
+        files::TESTS,
         input::TESTS,
         layout::TESTS,
         lifecycle::TESTS,

@@ -449,7 +449,10 @@ pub(crate) fn inline_style(
         | WidgetKind::RadioGroup
         | WidgetKind::Separator
         | WidgetKind::NativeHost => {}
-        WidgetKind::Menu | WidgetKind::MenuItem => css.push_str("display:none;"),
+        WidgetKind::Menu
+        | WidgetKind::MenuItem
+        | WidgetKind::OpenDialog
+        | WidgetKind::SaveDialog => css.push_str("display:none;"),
     }
     css
 }

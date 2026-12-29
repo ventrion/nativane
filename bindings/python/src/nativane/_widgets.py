@@ -44,9 +44,11 @@ __all__ = [
     "MenuRole",
     "Message",
     "NativeHost",
+    "OpenDialog",
     "ProgressBar",
     "RadioGroup",
     "Row",
+    "SaveDialog",
     "ScrollAxis",
     "ScrollView",
     "Select",
@@ -257,7 +259,8 @@ class Window(TakesChild, Closable):
 
     def title(self, title: str | Signal[str]) -> Window:
         """Title of the window; of a Message, the question or what has happened, in a
-        few words.
+        few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing
+        for the platform's own words.
 
         Default: ``""``.
         """
@@ -396,7 +399,8 @@ class Dialog(TakesChild, Openable, Closable):
 
     def title(self, title: str | Signal[str]) -> Dialog:
         """Title of the window; of a Message, the question or what has happened, in a
-        few words.
+        few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing
+        for the platform's own words.
 
         Default: ``""``.
         """
@@ -537,7 +541,8 @@ class Message(Openable, Destroyable):
 
     def title(self, title: str | Signal[str]) -> Message:
         """Title of the window; of a Message, the question or what has happened, in a
-        few words.
+        few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing
+        for the platform's own words.
 
         Default: ``""``.
         """
@@ -615,7 +620,8 @@ class Message(Openable, Destroyable):
         return self
 
     def on_confirm(self, handler: Callable[[], object]) -> Message:
-        """The user confirmed, with the button or with Enter.
+        """The user confirmed, with the button or with Enter, or chose files or a place
+        for one.
 
         It replaces the handler set before.
         """
@@ -635,12 +641,327 @@ class Message(Openable, Destroyable):
         return self
 
     def on_cancel(self, handler: Callable[[], object]) -> Message:
-        """The user cancelled, with the button or with Escape.
+        """The user cancelled, with the button or with Escape. Also a dialog for files
+        that chose nothing which can be used.
 
         It replaces the handler set before.
         """
         set_handler(
             self, "on_cancel", run_event, library.nva_message_on_cancel, handler
+        )
+        return self
+
+
+class OpenDialog(Openable, Destroyable):
+    """The platform's dialog in which the user chooses files or folders that there are,
+    over a window that cannot be operated meanwhile. The first answer destroys it, after
+    its handler.
+
+    Made by ``Ui.open_dialog``. This is a handle: every method changes the node at once,
+    while the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> OpenDialog:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "id",
+            STRING,
+            library.nva_open_dialog_set_id,
+            library.nva_open_dialog_bind_id,
+            id,
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> OpenDialog:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_open_dialog_set_visible,
+            library.nva_open_dialog_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> OpenDialog:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_open_dialog_set_accessible_label,
+            library.nva_open_dialog_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> OpenDialog:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_open_dialog_set_accessible_description,
+            library.nva_open_dialog_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def title(self, title: str | Signal[str]) -> OpenDialog:
+        """Title of the window; of a Message, the question or what has happened, in a
+        few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing
+        for the platform's own words.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "title",
+            STRING,
+            library.nva_open_dialog_set_title,
+            library.nva_open_dialog_bind_title,
+            title,
+        )
+        return self
+
+    def extensions(self, extensions: Texts | Signal[Texts]) -> OpenDialog:
+        """Which files are offered, by what comes after the last dot of their names,
+        such as ``txt``, without a dot. Without any, all.
+
+        Default: ``[]``.
+        """
+        set_property(
+            self,
+            "extensions",
+            STRINGS,
+            library.nva_open_dialog_set_extensions,
+            library.nva_open_dialog_bind_extensions,
+            extensions,
+        )
+        return self
+
+    def multiple(self, multiple: bool | Signal[bool]) -> OpenDialog:
+        """Whether several rows can be selected, or several files chosen. Without it, a
+        Table shows the first of several in ``selection``.
+
+        Default: ``False``.
+        """
+        set_property(
+            self,
+            "multiple",
+            BOOL,
+            library.nva_open_dialog_set_multiple,
+            library.nva_open_dialog_bind_multiple,
+            multiple,
+        )
+        return self
+
+    def folder(self, folder: bool | Signal[bool]) -> OpenDialog:
+        """Whether the user chooses folders instead of files; ``extensions`` has no
+        meaning then.
+
+        Default: ``False``.
+        """
+        set_property(
+            self,
+            "folder",
+            BOOL,
+            library.nva_open_dialog_set_folder,
+            library.nva_open_dialog_bind_folder,
+            folder,
+        )
+        return self
+
+    def on_confirm(self, handler: Callable[[list[str]], object]) -> OpenDialog:
+        """The user confirmed, with the button or with Enter, or chose files or a place
+        for one.
+
+        The handler gets ``paths``: The full path of each file or folder that was
+        chosen, at least one. It replaces the handler set before.
+        """
+        set_handler(
+            self,
+            "on_confirm",
+            run_strings_event,
+            library.nva_open_dialog_on_confirm,
+            handler,
+        )
+        return self
+
+    def on_cancel(self, handler: Callable[[], object]) -> OpenDialog:
+        """The user cancelled, with the button or with Escape. Also a dialog for files
+        that chose nothing which can be used.
+
+        It replaces the handler set before.
+        """
+        set_handler(
+            self, "on_cancel", run_event, library.nva_open_dialog_on_cancel, handler
+        )
+        return self
+
+
+class SaveDialog(Openable, Destroyable):
+    """The platform's dialog in which the user says where a file goes and what it is
+    called, over a window that cannot be operated meanwhile. It writes nothing. The
+    first answer destroys it, after its handler.
+
+    Made by ``Ui.save_dialog``. This is a handle: every method changes the node at once,
+    while the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> SaveDialog:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "id",
+            STRING,
+            library.nva_save_dialog_set_id,
+            library.nva_save_dialog_bind_id,
+            id,
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> SaveDialog:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_save_dialog_set_visible,
+            library.nva_save_dialog_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> SaveDialog:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_save_dialog_set_accessible_label,
+            library.nva_save_dialog_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> SaveDialog:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_save_dialog_set_accessible_description,
+            library.nva_save_dialog_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def title(self, title: str | Signal[str]) -> SaveDialog:
+        """Title of the window; of a Message, the question or what has happened, in a
+        few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing
+        for the platform's own words.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "title",
+            STRING,
+            library.nva_save_dialog_set_title,
+            library.nva_save_dialog_bind_title,
+            title,
+        )
+        return self
+
+    def extensions(self, extensions: Texts | Signal[Texts]) -> SaveDialog:
+        """Which files are offered, by what comes after the last dot of their names,
+        such as ``txt``, without a dot. Without any, all.
+
+        Default: ``[]``.
+        """
+        set_property(
+            self,
+            "extensions",
+            STRINGS,
+            library.nva_save_dialog_set_extensions,
+            library.nva_save_dialog_bind_extensions,
+            extensions,
+        )
+        return self
+
+    def file_name(self, file_name: str | Signal[str]) -> SaveDialog:
+        """The name that the file has if the user gives no other: a name alone, without
+        a folder.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "file_name",
+            STRING,
+            library.nva_save_dialog_set_file_name,
+            library.nva_save_dialog_bind_file_name,
+            file_name,
+        )
+        return self
+
+    def on_confirm(self, handler: Callable[[str], object]) -> SaveDialog:
+        """The user confirmed, with the button or with Enter, or chose files or a place
+        for one.
+
+        The handler gets ``path``: The full path of the file, which need not exist. The
+        user has agreed to replace it if it does. It replaces the handler set before.
+        """
+        set_handler(
+            self,
+            "on_confirm",
+            run_string_event,
+            library.nva_save_dialog_on_confirm,
+            handler,
+        )
+        return self
+
+    def on_cancel(self, handler: Callable[[], object]) -> SaveDialog:
+        """The user cancelled, with the button or with Escape. Also a dialog for files
+        that chose nothing which can be used.
+
+        It replaces the handler set before.
+        """
+        set_handler(
+            self, "on_cancel", run_event, library.nva_save_dialog_on_cancel, handler
         )
         return self
 
@@ -4875,8 +5196,8 @@ class Table(TakesChildren, ShowsRecords, Focusable, HasContextMenu, Child):
         return self
 
     def multiple(self, multiple: bool | Signal[bool]) -> Table:
-        """Whether several rows can be selected. Without it, the first of several in
-        ``selection`` is shown.
+        """Whether several rows can be selected, or several files chosen. Without it, a
+        Table shows the first of several in ``selection``.
 
         Default: ``False``.
         """
@@ -6084,6 +6405,26 @@ class Ui(UiBase):
         handlers, until it is destroyed or the application ends.
         """
         return Message(self, create(self, "message", library.nva_message_new))
+
+    def open_dialog(self) -> OpenDialog:
+        """Makes an ``OpenDialog``. The platform's dialog in which the user chooses
+        files or folders that there are, over a window that cannot be operated
+        meanwhile. The first answer destroys it, after its handler.
+
+        It is not shown until its method ``open``. One that never is stays, with its
+        handlers, until it is destroyed or the application ends.
+        """
+        return OpenDialog(self, create(self, "open_dialog", library.nva_open_dialog_new))
+
+    def save_dialog(self) -> SaveDialog:
+        """Makes a ``SaveDialog``. The platform's dialog in which the user says where a
+        file goes and what it is called, over a window that cannot be operated
+        meanwhile. It writes nothing. The first answer destroys it, after its handler.
+
+        It is not shown until its method ``open``. One that never is stays, with its
+        handlers, until it is destroyed or the application ends.
+        """
+        return SaveDialog(self, create(self, "save_dialog", library.nva_save_dialog_new))
 
     def column(self) -> Column:
         """Makes a ``Column``. Lays out its children from top to bottom.

@@ -181,6 +181,14 @@ pub fn click_with(held: &[VIRTUAL_KEY], place: POINT, times: usize) {
     inject_clicks(LEFT, held, place, times);
 }
 
+/// Clicks on a window of the test that another thread handles, which this one does not
+/// see arrive.
+#[track_caller]
+pub fn click_elsewhere(place: POINT) {
+    point_at("a window of the test is there", place, is_ours);
+    inject(&LEFT.map(|flags| mouse(flags, 0)));
+}
+
 /// Clicks with the right button somewhere on a window of the test.
 #[track_caller]
 pub fn right_click_at(place: POINT) {
