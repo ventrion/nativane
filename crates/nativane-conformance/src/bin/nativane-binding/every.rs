@@ -198,6 +198,25 @@ pub(crate) fn every(ui: Ui) {
             .on_submit(move || log.event("text_input", "submit")),
     );
     all.child(
+        ui.text_area()
+            .id("text_area")
+            .accessible_label("accessible_label of TextArea é🙂")
+            .accessible_description("accessible_description of TextArea é🙂")
+            .width(105)
+            .height(106)
+            .min_width(107)
+            .min_height(108)
+            .max_width(109)
+            .max_height(110)
+            .grow(13)
+            .shrink(14)
+            .align_self(AlignSelf::Start)
+            .column_span(23)
+            .value("value of TextArea é🙂")
+            .wrap(false)
+            .on_change(move |value| log.event_with("text_area", "change", value)),
+    );
+    all.child(
         ui.checkbox()
             .id("checkbox")
             .accessible_label("accessible_label of Checkbox é🙂")
@@ -494,6 +513,8 @@ pub(crate) fn every(ui: Ui) {
     all.child(ui.button().id("button_enabled").enabled(false));
     all.child(ui.text_input().id("text_input_visible").visible(false));
     all.child(ui.text_input().id("text_input_enabled").enabled(false));
+    all.child(ui.text_area().id("text_area_visible").visible(false));
+    all.child(ui.text_area().id("text_area_enabled").enabled(false));
     all.child(ui.checkbox().id("checkbox_visible").visible(false));
     all.child(ui.checkbox().id("checkbox_enabled").enabled(false));
     all.child(ui.toggle().id("toggle_visible").visible(false));

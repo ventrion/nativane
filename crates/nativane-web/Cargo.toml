@@ -55,6 +55,7 @@ features = [
     "HtmlOptionsCollection",
     "HtmlSelectElement",
     "HtmlSlotElement",
+    "HtmlTextAreaElement",
     "KeyboardEvent",
     "KeyboardEventInit",
     "MouseEvent",
@@ -69,6 +70,7 @@ features = [
     "SvgElement",
     "UiEvent",
     "Url",
+    "WheelEvent",
     "Window",
     "console",
 ]

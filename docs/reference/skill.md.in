@@ -31,9 +31,9 @@ Do not search for these, they do not exist yet:
 1. Start an application with an id that has two parts or more, such as `org.example.Notes`, and a function that builds the interface.
 2. In it, make one Window with one child, usually a Column, and put everything into that.
 3. A node is a handle. Its methods set properties and handlers, while the interface is built and later, from a handler.
-4. What changes lives in a state. Properties follow states, and signals that are computed from them. State goes one way: a TextInput, Checkbox, Toggle, Slider, Select or RadioGroup that follows a state needs a change handler that sets the state, and so does a Table whose `selection` follows one.
+4. What changes lives in a state. Properties follow states, and signals that are computed from them. State goes one way: a TextInput, TextArea, Checkbox, Toggle, Slider, Select or RadioGroup that follows a state needs a change handler that sets the state, and so does a Table whose `selection` follows one.
 5. Give every node that is operated, or whose value you want to check, an `id` of its own. In a list, put the number of the entry into the id, such as `remove-3`.
-6. Give every TextInput an `accessible_label`. A placeholder is not a name.
+6. Give every TextInput and TextArea an `accessible_label`. A placeholder is not a name.
 7. A wrong call does not fail where it is made. The errors of the build function come out of the start together, later ones go to an error handler or stderr. Read them.
 8. Handlers run on the thread of the application, one after the other. Another thread hands its results over (`sender` in Rust, `post` elsewhere).
 
@@ -78,7 +78,7 @@ What is not obvious about the actions:
 - A Table prints a line for each row in view, with its key and texts; `node <target> --rows 500-599` prints others. `set-value <target> <key>...` selects the rows with these keys as the user would (several need `multiple`), `submit` is Enter on them, `scroll-to <target> <key>` brings a row into view, and `click` on a TableColumn is a click on its header.
 - A Message is answered with its button: `click <target> confirm`, `reject` or `cancel`. What is behind a Message or a Dialog is refused as `covered`.
 - `close` asks, like a user who closes the window: the handler for `close_requested` runs, and the window stays unless it closes it. A window without that handler closes.
-- `set-value` replaces the whole text as if the user had typed it: the change handler runs once, with the new text. On a Slider it takes a number within the limits, which goes to the nearest step.
+- `set-value` replaces the whole text as if the user had typed it: the change handler runs once, with the new text, which in a TextArea may have line breaks. On a Slider it takes a number within the limits, which goes to the nearest step.
 - `click`, `set-value`, `toggle` and `submit` do not move the focus. `focus` does.
 - An action on a node that is out of view in a ScrollView scrolls there first. `scroll-to` does only that, for example before a screenshot.
 - `resize` is refused in a browser, where the page decides the size: change the viewport or the element with the application there, for example with `setViewportSize` of Playwright.

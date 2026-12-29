@@ -185,7 +185,8 @@ fn unusual_files_have_the_same_colors() {
     let is_most = |[most, one, other]: [u8; 3]| most > 150 && most / 2 > one.max(other);
     let [red, _, _] = [picture[4][8], picture[4][24], picture[12][8]];
     assert!(is_most(red), "{red:?}");
-    assert_eq!(picture[12][24], WHITE);
+    let white = picture[12][24];
+    assert!(white.iter().all(|part| *part > 250), "{white:?}");
 }
 
 /// Each pixel of the file is one on the screen where the scale leads to that, also

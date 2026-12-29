@@ -918,6 +918,56 @@ fn the_editing_roles_act_on_the_text_with_the_focus() {
 }
 
 #[test]
+fn the_editing_roles_act_on_a_text_with_several_lines() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let ui = &scene.ui;
+        let value = [(PropertyId::Value, text("one\ntwo"))];
+        let area = ui.add(scene.column, WidgetKind::TextArea, &value);
+        ui.listen(area, EventKind::Change);
+        let edit = ui.add(scene.window, WidgetKind::Menu, &[titled("Edit")]);
+        let [cut, copy, paste, all, undo, redo] = [
+            MenuRole::Cut,
+            MenuRole::Copy,
+            MenuRole::Paste,
+            MenuRole::SelectAll,
+            MenuRole::Undo,
+            MenuRole::Redo,
+        ]
+        .map(|it| scene.item(edit, &[role(it)]));
+        let _user = scene.user();
+        let clipboard = gdk::Display::default().unwrap().clipboard();
+        clipboard.set_content(gdk::ContentProvider::NONE).unwrap();
+        ui.app.focus(area).unwrap();
+        ui.settle();
+        let click = |item| ui.app.perform(item, &Action::Click);
+        for item in [cut, copy, paste, undo, redo] {
+            assert_eq!(click(item), Err(ActionError::Disabled));
+        }
+        let shows = |value: &str| {
+            wait_until("the text", || {
+                ui.value(area, PropertyId::Value) == text(value)
+            });
+            ui.settle();
+        };
+        click(all).unwrap();
+        click(cut).unwrap();
+        shows("");
+        assert_eq!(click(all), Err(ActionError::Disabled));
+        click(paste).unwrap();
+        shows("one\ntwo");
+        click(undo).unwrap();
+        shows("");
+        click(redo).unwrap();
+        shows("one\ntwo");
+        let changes = ["", "one\ntwo", "", "one\ntwo"].map(|value| Some(text(value)));
+        let events = ui.take_events();
+        assert!(events.iter().all(|(node, ..)| *node == area));
+        assert_eq!(events.into_iter().map(|e| e.2).collect::<Vec<_>>(), changes);
+    });
+}
+
+#[test]
 fn a_bar_behind_a_dialog_does_nothing() {
     gtk_test(|| {
         let scene = Scene::new();

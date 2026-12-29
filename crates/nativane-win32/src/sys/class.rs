@@ -19,7 +19,6 @@ use windows::Win32::UI::Controls::{
     NMCUSTOMDRAW, NMHDR, ODT_MENU, PROGRESS_CLASSW, TBCD_CHANNEL, TBCD_THUMB, TBS_BOTH,
     TBS_FIXEDLENGTH, TBS_HORZ, TBS_NOTICKS, TRACKBAR_CLASSW, WC_LISTVIEWW,
 };
-use windows::Win32::UI::Input::Ime::CS_INSERTCHAR;
 use windows::Win32::UI::Input::KeyboardAndMouse::{IsWindowEnabled, VK_RETURN, VK_SPACE};
 use windows::Win32::UI::Shell::{
     DefSubclassProc, RemoveWindowSubclass, SUBCLASSPROC, SetWindowSubclass,
@@ -29,8 +28,8 @@ use windows::core::{Error, PCWSTR, Result, w};
 
 use super::table::{self, HeaderPart, Notice};
 use super::{
-    Area, CheckState, EntryState, MenuHandle, Styles, Taken, Way, automation, edit, is_themed,
-    menu, radio, range, select, view, wide,
+    Area, CheckState, EntryState, MenuHandle, Styles, Taken, Way, area, automation, edit,
+    is_themed, menu, radio, range, select, view, wide,
 };
 
 /// Those of a Message: as a Dialog, but its size is not the user's.
@@ -164,11 +163,13 @@ pub(crate) enum Message<'a> {
     /// A Checkbox or a Toggle is to be drawn. It does so itself if there is no
     /// answer.
     DrawCheck(HWND, HDC, Area, CheckState),
-    /// A TextInput has drawn its text, or a disabled Select its option, here.
+    /// A TextInput or a TextArea has drawn its text, or a disabled Select its option, here.
     DrawnInput(HDC),
+    /// A TextArea has drawn its border.
+    BorderDrawn,
     /// Enter was pressed in a TextInput or a Table.
     Entered,
-    /// What an input method does in a TextInput.
+    /// What an input method does in a TextInput or a TextArea.
     Composing(Composition),
     /// A Separator, an Image, or a Label for which [`draw_when_disabled`] was called, is to
     /// be drawn, here.
@@ -517,42 +518,16 @@ unsafe extern "system" fn edit_procedure(
             edit::delete_word(control);
             return LRESULT(0);
         }
-        wm::WM_PAINT | wm::WM_PRINTCLIENT => {
-            let answer = default();
-            let given = HDC(wparam.0 as *mut _);
-            if message == wm::WM_PRINTCLIENT {
-                tell(control, Message::DrawnInput(given));
-            } else {
-                edit::draw_above_caret(control, |context| {
-                    tell(control, Message::DrawnInput(context));
-                });
-            }
-            return answer;
-        }
         wm::WM_PASTE if edit::paste_as_one_line(control) => return LRESULT(0),
-        // Else it opens its own, which has Cut, Copy and Paste.
-        wm::WM_CONTEXTMENU
-            if tell(control, Message::MenuAsked(menu::place_asked(lparam))).is_some() =>
-        {
-            return LRESULT(0);
-        }
-        wm::WM_IME_CHAR if edit::is_dropping() => return LRESULT(0),
-        wm::WM_IME_STARTCOMPOSITION => {
-            tell(control, Message::Composing(Composition::Beside));
-        }
-        wm::WM_IME_COMPOSITION if lparam.0 as u32 & CS_INSERTCHAR != 0 => {
-            tell(control, Message::Composing(Composition::Within));
-        }
-        wm::WM_IME_ENDCOMPOSITION => {
-            let answer = default();
-            tell(control, Message::Composing(Composition::None));
-            return answer;
-        }
         // SAFETY: takes out what `create_control` has put there.
         wm::WM_NCDESTROY => unsafe {
             let _ = RemoveWindowSubclass(control, Some(edit_procedure), id);
         },
-        _ => {}
+        _ => {
+            if let Some(answer) = edit::text_message(control, message, wparam, lparam, default) {
+                return answer;
+            }
+        }
     }
     default()
 }
@@ -826,6 +801,9 @@ pub(crate) enum Sort {
     /// A check box that is drawn here, whole.
     Toggle,
     TextInput,
+    TextArea {
+        wraps: bool,
+    },
     /// A text that scrolls, and that nobody can change.
     LongText,
     Select,
@@ -865,6 +843,14 @@ impl Sort {
             Sort::Checkbox | Sort::Toggle => (w!("Button"), button(wm::BS_AUTOCHECKBOX), none),
             Sort::TextInput => {
                 let style = (wm::ES_LEFT | wm::ES_AUTOHSCROLL) as u32 | wm::WS_TABSTOP.0;
+                (w!("Edit"), style, wm::WS_EX_CLIENTEDGE)
+            }
+            Sort::TextArea { wraps } => {
+                let style = (wm::ES_MULTILINE | wm::ES_WANTRETURN | wm::ES_AUTOVSCROLL) as u32;
+                let style = style | wm::WS_VSCROLL.0 | wm::WS_TABSTOP.0;
+                // It breaks the lines where it cannot scroll sideways.
+                let sideways = wm::ES_AUTOHSCROLL as u32 | wm::WS_HSCROLL.0;
+                let style = style | if wraps { 0 } else { sideways };
                 (w!("Edit"), style, wm::WS_EX_CLIENTEDGE)
             }
             Sort::LongText => {
@@ -929,6 +915,7 @@ impl Sort {
             Sort::Image => Some(image_procedure),
             Sort::Table => Some(table::table_procedure),
             Sort::TextInput => Some(edit_procedure),
+            Sort::TextArea { .. } => Some(area::area_procedure),
             Sort::LongText => Some(long_text_procedure),
             Sort::Select => Some(select::select_procedure),
         }

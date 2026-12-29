@@ -1911,7 +1911,7 @@ public:
         return *this;
     }
 
-    /// Whether the text breaks into several lines when it does not fit.
+    /// Whether the text breaks into several lines when it does not fit. A TextArea without it scrolls sideways.
     ///
     /// Default: `true`.
     nativane::label wrap(const property<bool>& wrap,
@@ -2410,7 +2410,7 @@ public:
         return *this;
     }
 
-    /// What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
+    /// What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
     ///
     /// Default: `""`.
     nativane::text_input value(const property<std::string>& value,
@@ -2434,7 +2434,7 @@ public:
 
     /// The user changed the node's value.
     ///
-    /// The handler gets `value`, a `std::string`: What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
+    /// The handler gets `value`, a `std::string`: What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
     /// It replaces the handler set before.
     template <class F>
         requires detail::handler_of<F, std::string>
@@ -2517,6 +2517,273 @@ public:
 private:
     friend class ui;
     explicit text_input(nva_node handle) noexcept : nativane::child(handle) {}
+};
+
+/// A text field with several lines, which scrolls by itself.
+///
+/// Made by `ui::text_area`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class text_area : public nativane::child {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::text_area id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_text_area_set_id, &nva_text_area_bind_id,
+            {"text_area", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::text_area visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_text_area_set_visible, &nva_text_area_bind_visible,
+            {"text_area", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::text_area accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_text_area_set_accessible_label, &nva_text_area_bind_accessible_label,
+            {"text_area", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::text_area accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_text_area_set_accessible_description, &nva_text_area_bind_accessible_description,
+            {"text_area", "accessible_description", where});
+        return *this;
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    nativane::text_area enabled(const property<bool>& enabled,
+        std::source_location where = std::source_location::current()) const
+    {
+        enabled.apply(handle(), &nva_text_area_set_enabled, &nva_text_area_bind_enabled,
+            {"text_area", "enabled", where});
+        return *this;
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: `length::auto_`.
+    nativane::text_area width(const property<nativane::length>& width,
+        std::source_location where = std::source_location::current()) const
+    {
+        width.apply(handle(), &nva_text_area_set_width, &nva_text_area_bind_width,
+            {"text_area", "width", where});
+        return *this;
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: `length::auto_`.
+    nativane::text_area height(const property<nativane::length>& height,
+        std::source_location where = std::source_location::current()) const
+    {
+        height.apply(handle(), &nva_text_area_set_height, &nva_text_area_bind_height,
+            {"text_area", "height", where});
+        return *this;
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::text_area min_width(const property<nativane::length>& min_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_width.apply(handle(), &nva_text_area_set_min_width, &nva_text_area_bind_min_width,
+            {"text_area", "min_width", where});
+        return *this;
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::text_area min_height(const property<nativane::length>& min_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_height.apply(handle(), &nva_text_area_set_min_height, &nva_text_area_bind_min_height,
+            {"text_area", "min_height", where});
+        return *this;
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::text_area max_width(const property<nativane::length>& max_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_width.apply(handle(), &nva_text_area_set_max_width, &nva_text_area_bind_max_width,
+            {"text_area", "max_width", where});
+        return *this;
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::text_area max_height(const property<nativane::length>& max_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_height.apply(handle(), &nva_text_area_set_max_height, &nva_text_area_bind_max_height,
+            {"text_area", "max_height", where});
+        return *this;
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    nativane::text_area grow(const property<double>& grow,
+        std::source_location where = std::source_location::current()) const
+    {
+        grow.apply(handle(), &nva_text_area_set_grow, &nva_text_area_bind_grow,
+            {"text_area", "grow", where});
+        return *this;
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    nativane::text_area shrink(const property<double>& shrink,
+        std::source_location where = std::source_location::current()) const
+    {
+        shrink.apply(handle(), &nva_text_area_set_shrink, &nva_text_area_bind_shrink,
+            {"text_area", "shrink", where});
+        return *this;
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: `align_self::auto_`.
+    nativane::text_area align_self(const property<nativane::align_self>& align_self,
+        std::source_location where = std::source_location::current()) const
+    {
+        align_self.apply(handle(), &nva_text_area_set_align_self, &nva_text_area_bind_align_self,
+            {"text_area", "align_self", where});
+        return *this;
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::text_area column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_text_area_set_column_span, &nva_text_area_bind_column_span,
+            {"text_area", "column_span", where});
+        return *this;
+    }
+
+    /// What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+    ///
+    /// Default: `""`.
+    nativane::text_area value(const property<std::string>& value,
+        std::source_location where = std::source_location::current()) const
+    {
+        value.apply(handle(), &nva_text_area_set_value, &nva_text_area_bind_value,
+            {"text_area", "value", where});
+        return *this;
+    }
+
+    /// Whether the text breaks into several lines when it does not fit. A TextArea without it scrolls sideways.
+    ///
+    /// Default: `true`.
+    nativane::text_area wrap(const property<bool>& wrap,
+        std::source_location where = std::source_location::current()) const
+    {
+        wrap.apply(handle(), &nva_text_area_set_wrap, &nva_text_area_bind_wrap,
+            {"text_area", "wrap", where});
+        return *this;
+    }
+
+    /// The user changed the node's value.
+    ///
+    /// The handler gets `value`, a `std::string`: What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F, std::string>
+    nativane::text_area on_change(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_text_area_on_change, &detail::run_string_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"text_area", "on_change", where});
+        return *this;
+    }
+
+    /// Gives it the keyboard focus, when all changes made so far are shown. The last
+    /// call before that counts. Without effect if it is not shown or not enabled by
+    /// then.
+    nativane::text_area focus(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_focus, {"text_area", "focus", where});
+        return *this;
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::text_area scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"text_area", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::text_area context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"text_area", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::text_area remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"text_area", "remove_context_menu", where});
+        return *this;
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use `destroy` if
+    /// it is not needed again.
+    void detach(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_detach, {"text_area", "detach", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"text_area", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit text_area(nva_node handle) noexcept : nativane::child(handle) {}
 };
 
 /// A box the user can check, with a label.
@@ -3768,7 +4035,7 @@ public:
         return *this;
     }
 
-    /// The file of the picture, PNG or JPEG. One pixel of it is one logical pixel, unless the Image has a `width`: then the height follows.
+    /// The file of the picture, PNG or JPEG. One pixel of it is one logical pixel, unless the Image has a `width`: then the height follows. By itself it gets no narrower than the picture: a large one that is to follow its window has a `width` of 0 and `grow` in a Row.
     ///
     /// Default: none.
     nativane::image data(const property<std::span<const std::byte>>& data,
@@ -4023,7 +4290,7 @@ public:
         return *this;
     }
 
-    /// What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
+    /// What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
     ///
     /// Default: `""`.
     nativane::select value(const property<std::string>& value,
@@ -4036,7 +4303,7 @@ public:
 
     /// The user changed the node's value.
     ///
-    /// The handler gets `value`, a `std::string`: What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
+    /// The handler gets `value`, a `std::string`: What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
     /// It replaces the handler set before.
     template <class F>
         requires detail::handler_of<F, std::string>
@@ -4290,7 +4557,7 @@ public:
         return *this;
     }
 
-    /// What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
+    /// What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
     ///
     /// Default: `""`.
     nativane::radio_group value(const property<std::string>& value,
@@ -4303,7 +4570,7 @@ public:
 
     /// The user changed the node's value.
     ///
-    /// The handler gets `value`, a `std::string`: What the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
+    /// The handler gets `value`, a `std::string`: What the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
     /// It replaces the handler set before.
     template <class F>
         requires detail::handler_of<F, std::string>
@@ -6009,6 +6276,15 @@ public:
     nativane::text_input text_input(std::source_location where = std::source_location::current()) const
     {
         return nativane::text_input(make(&nva_text_input_new, {"ui", "text_input", where}));
+    }
+
+    /// Makes a `text_area`. A text field with several lines, which scrolls by itself.
+    ///
+    /// It is not shown until it is the child of another node. One that never is
+    /// stays, with its handlers, until it is destroyed or the application ends.
+    nativane::text_area text_area(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::text_area(make(&nva_text_area_new, {"ui", "text_area", where}));
     }
 
     /// Makes a `checkbox`. A box the user can check, with a label.

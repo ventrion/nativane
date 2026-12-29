@@ -15,8 +15,8 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, IWICBitmapSource,
     IWICBitmapSource_Impl, IWICImagingFactory, IWICPalette, WICBitmapDitherTypeNone,
-    WICBitmapInterpolationModeHighQualityCubic, WICBitmapPaletteTypeCustom,
-    WICDecodeMetadataCacheOnDemand, WICRect,
+    WICBitmapInterpolationModeFant, WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnDemand,
+    WICRect,
 };
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
@@ -256,7 +256,8 @@ impl Scaled {
             unsafe {
                 let scaler = factory().ok()?.CreateBitmapScaler().ok()?;
                 let (width, height) = (size.0 as u32, size.1 as u32);
-                let mode = WICBitmapInterpolationModeHighQualityCubic;
+                // Smooth in both directions, and without the edges that a cubic one adds.
+                let mode = WICBitmapInterpolationModeFant;
                 scaler.Initialize(&source, width, height, mode).ok()?;
                 scaler.CopyPixels(&rect, row as u32, &mut pixels).ok()?;
             }

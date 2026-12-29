@@ -696,6 +696,7 @@ impl Shared {
         let mut selects = Vec::new();
         let mut lists = Vec::new();
         let mut groups = Vec::new();
+        let mut areas = Vec::new();
         // The RadioGroups that have the focus and get other options. Before anything
         // is moved, which takes the focus from where it is.
         let refocused: Vec<(NodeId, HWND)> = all
@@ -736,6 +737,16 @@ impl Shared {
                 names: &self.names,
                 font: &fonts.font,
                 dpi,
+            };
+            let had = match had {
+                Some(had) if kind == WidgetKind::TextArea && had.look.wraps != look.wraps => {
+                    let was_focused = sys::focus() == had.handle;
+                    let (had, scrolled) = self.renew_area(node, sort, had, inside, &common)?;
+                    areas.push((had.handle, scrolled));
+                    focus = focus.or(was_focused.then_some(had.handle));
+                    Some(had)
+                }
+                had => had,
             };
             // What is in a row can be made there, which saves a move. The window around
             // the row then lasts as long as it, see `keep_row_windows`.
@@ -871,6 +882,9 @@ impl Shared {
             }
         }
         sys::place(&moves);
+        for (area, scrolled) in areas {
+            sys::scroll_back(area, scrolled);
+        }
         // As wide as their group is by now.
         for group in groups {
             controls::arrange_radios(group, dpi, &fonts);
@@ -889,6 +903,65 @@ impl Shared {
         }
         hosts.into_iter().for_each(|host| self.settle(host));
         Ok(())
+    }
+
+    /// Makes a new control for a TextArea, as Windows asks for `wrap` only once. It has
+    /// the text and the selection of the old one, whose place in the order of Tab it
+    /// takes, and is to be scrolled once it has its size. What the user did before cannot
+    /// be undone any more.
+    fn renew_area(
+        &self,
+        node: NodeId,
+        sort: Sort,
+        had: Control,
+        inside: HWND,
+        common: &controls::Common,
+    ) -> Result<(Control, sys::Scrolled), BackendError> {
+        let old = had.handle;
+        // Else it would go on in a control that is gone.
+        if self.composition(node) == Composition::Beside {
+            sys::end_composition(old);
+        }
+        let kind = WidgetKind::TextArea;
+        let text = Value::String(sys::area_value(&sys::content(old)));
+        let mut look = had.look.clone();
+        look.wraps = !look.wraps;
+        let handle = controls::create(kind, sort, &look, Some(&text), self.hub, false, common)?;
+        sys::move_into(handle, inside);
+        sys::place_behind(handle, old);
+        sys::copy_selection(old, handle);
+        let scrolled = sys::scrolled(old);
+        {
+            let mut handles = self.handles.borrow_mut();
+            handles.remove(&(old.0 as isize));
+            handles.insert(handle.0 as isize, node);
+        }
+        // The window gives it the focus when the user comes back.
+        for entry in self.nodes.borrow_mut().values_mut() {
+            if let Some(window) = &mut entry.window
+                && window.focus == Some(old)
+            {
+                window.focus = Some(handle);
+            }
+        }
+        // The new one has the letter. Windows would take it out here, and type it later.
+        if self.composition(node) == Composition::Within {
+            sys::drop_composition(old);
+        }
+        self.set_composition(node, Composition::None);
+        self.names.forget(old);
+        sys::destroy(old);
+        let control = Control {
+            handle,
+            inside,
+            made_in_row: None,
+            dpi: common.dpi,
+            place: Area::default(),
+            is_visible: false,
+            look,
+            ..had
+        };
+        Ok((control, scrolled))
     }
 
     /// Has each ProgressBar that runs move while it can be seen, and stops the
@@ -1499,8 +1572,18 @@ impl Shared {
             self.follow_choice(node, control);
             // What an input method does because of this is input.
             if let Some(caret) = caret {
-                sys::move_caret(control, caret);
+                self.put_caret(control, caret);
             }
+        }
+    }
+
+    /// Puts the caret somewhere, where it is in view in a TextInput. A TextArea stays
+    /// scrolled.
+    fn put_caret(&self, control: HWND, caret: usize) {
+        if self.kind_of(control) == Some(WidgetKind::TextArea) {
+            sys::put_caret(control, caret);
+        } else {
+            sys::move_caret(control, caret);
         }
     }
 
@@ -1531,6 +1614,10 @@ impl Shared {
                 let look = self.control(node)?.look;
                 sys::choose(control, look.option(value));
                 None
+            }
+            Value::String(new) if self.kind_of(control) == Some(WidgetKind::TextArea) => {
+                let is_composed = self.composition(node) == Composition::Within;
+                sys::write_area(control, new, is_composed)
             }
             Value::String(new) => {
                 let old = sys::content(control);
@@ -1587,9 +1674,10 @@ impl Shared {
             return self.select_notified(node, control, what);
         }
         match (kind, what) {
+            (WidgetKind::TextArea, EN_CHANGE) if sys::is_changing(control) => {}
             (WidgetKind::Button, BN_CLICKED) => self.signal(node, Signal::Click),
             (WidgetKind::Checkbox | WidgetKind::Toggle, BN_CLICKED)
-            | (WidgetKind::TextInput, EN_CHANGE) => {
+            | (WidgetKind::TextInput | WidgetKind::TextArea, EN_CHANGE) => {
                 self.signal(node, Signal::Change);
             }
             // As in a dialog: Enter presses the button with the focus, and the mark
@@ -2098,11 +2186,15 @@ impl Shared {
                     return Err(disabled());
                 }
             }
-            (Action::SetValue(value), WidgetKind::TextInput, Some(input)) => {
+            (
+                Action::SetValue(value),
+                WidgetKind::TextInput | WidgetKind::TextArea,
+                Some(input),
+            ) => {
                 let allowed = PropertyId::Value.check(value);
                 allowed.map_err(|error| ActionError::Failed(error.to_string()))?;
                 if let Some(caret) = self.write(node, input, &clean(value)) {
-                    sys::move_caret(input, caret);
+                    self.put_caret(input, caret);
                 }
             }
             (Action::SetValue(value), WidgetKind::Select, Some(select)) => {
@@ -2168,6 +2260,7 @@ impl Shared {
                 | WidgetKind::Toggle
                 | WidgetKind::Select
                 | WidgetKind::TextInput
+                | WidgetKind::TextArea
                 | WidgetKind::Slider
                 | WidgetKind::Table
                 | WidgetKind::List,

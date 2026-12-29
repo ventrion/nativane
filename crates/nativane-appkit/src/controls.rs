@@ -1,5 +1,5 @@
 //! The controls: how they are made, how their properties are written and what they
-//! measure. What a TextInput does with its value is in [`crate::text`].
+//! measure. What a TextInput and a TextArea do with their value is in [`crate::text`].
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
@@ -22,8 +22,8 @@ use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use crate::backend::{is_unfinished, retain};
 use crate::scale::{MAX_SIZE, Scale};
 use crate::sys::{
-    self, HostView, ImageView, Listener, RadioView, ScrollingView, SliderView, TableFrame,
-    TextField, ToggleView, new_radio,
+    self, AreaFrame, HostView, ImageView, Listener, RadioView, ScrollingView, SliderView,
+    TableFrame, TextField, ToggleView, new_radio,
 };
 use crate::text;
 
@@ -108,6 +108,8 @@ pub(crate) enum Native {
     ProgressBar(Retained<NSProgressIndicator>),
     Image(Retained<ImageView>),
     TextInput(Retained<TextField>),
+    /// The view that scrolls the text of a TextArea.
+    TextArea(Retained<AreaFrame>),
     Select(Retained<NSPopUpButton>),
     RadioGroup(Retained<RadioView>),
     /// The view of a NativeHost.
@@ -141,18 +143,21 @@ impl Native {
             Native::ProgressBar(bar) => bar,
             Native::Image(image) => image,
             Native::TextInput(field) => field,
+            Native::TextArea(frame) => frame,
             Native::Select(select) => select,
             Native::RadioGroup(group) => group,
         }
     }
 
     /// The view by which the backend knows the control: that of the control, but of a
-    /// Toggle the switch in it, and of a ScrollView, a List or a Table what it scrolls.
+    /// Toggle the switch in it, and of a ScrollView, a List, a Table or a TextArea what it
+    /// scrolls.
     pub fn told(&self) -> &NSView {
         match self {
             Native::Toggle(toggle) => toggle.switch(),
             Native::View(view) => view.content(),
             Native::Table(table) => table.table(),
+            Native::TextArea(frame) => frame.area(),
             _ => self.view(),
         }
     }
@@ -194,6 +199,7 @@ impl Native {
     pub fn is_enabled(&self) -> bool {
         match self {
             Native::RadioGroup(group) => group.buttons().iter().any(|button| button.isEnabled()),
+            Native::TextArea(frame) => frame.area().isEditable(),
             _ => self.control().is_some_and(NSControl::isEnabled),
         }
     }
@@ -205,6 +211,7 @@ impl Native {
             | Native::Separator(_)
             | Native::ProgressBar(_)
             | Native::Image(_)
+            | Native::TextArea(_)
             | Native::RadioGroup(_) => None,
             Native::Slider(slider) => Some(slider),
             Native::Label(label) => Some(label),
@@ -229,6 +236,7 @@ impl Native {
                 | Native::Toggle(_)
                 | Native::Slider(_)
                 | Native::TextInput(_)
+                | Native::TextArea(_)
                 | Native::Select(_)
                 | Native::Table(_)
         )
@@ -243,11 +251,12 @@ impl Native {
         }
     }
 
-    /// What the user has made of the value: the text of a TextInput, the mark of a
+    /// What the user has made of the value: the text of a TextInput or a TextArea, the mark of a
     /// Checkbox or the state of a Toggle. What is chosen in a Select the node has.
     pub fn value(&self) -> Option<Value> {
         match self {
             Native::TextInput(field) => Some(Value::String(text::content(field))),
+            Native::TextArea(frame) => Some(Value::String(text::content_of_area(frame.area()))),
             Native::Checkbox(button) => Some(Value::Bool(is_checked(button))),
             Native::Toggle(toggle) => Some(Value::Bool(is_on(toggle.switch()))),
             Native::Slider(slider) => Some(Value::F64(slider.value())),
@@ -268,6 +277,7 @@ impl Native {
                 choose_radio(group, option);
             }
             (Native::TextInput(field), Value::String(new)) => text::write(field, new),
+            (Native::TextArea(frame), Value::String(new)) => text::write_area(frame.area(), new),
             (Native::Checkbox(button), Value::Bool(is_on)) if is_checked(button) != *is_on => {
                 button.setState(state(*is_on));
             }
@@ -700,6 +710,7 @@ impl Control {
             WidgetKind::ProgressBar => Native::ProgressBar(new_progress_bar(main)),
             WidgetKind::Image => Native::Image(ImageView::new(main)),
             WidgetKind::TextInput => Native::TextInput(new_input(main, Some(listener))),
+            WidgetKind::TextArea => Native::TextArea(AreaFrame::new(main, Some(listener))),
             WidgetKind::Select => Native::Select(new_select(main, Some(listener))),
             WidgetKind::RadioGroup => Native::RadioGroup(RadioView::new(main)),
             WidgetKind::NativeHost => Native::Host(HostView::new(main)),
@@ -734,6 +745,9 @@ impl Control {
         if let Native::Label(label) = &control.native {
             wrap(label, false);
         }
+        if let Native::TextArea(frame) = &control.native {
+            frame.set_wrap(false);
+        }
         control.update(look, listener);
         control
     }
@@ -760,6 +774,7 @@ impl Control {
                     toggle.label().setHidden(new.text.is_empty());
                 }
                 Native::TextInput(_)
+                | Native::TextArea(_)
                 | Native::Select(_)
                 | Native::RadioGroup(_)
                 | Native::Host(_)
@@ -796,6 +811,11 @@ impl Control {
         {
             wrap(label, new.wraps);
         }
+        if let Native::TextArea(frame) = &self.native
+            && old.wraps != new.wraps
+        {
+            frame.set_wrap(new.wraps);
+        }
         if let Native::View(view) = &self.native
             && old.axis != new.axis
         {
@@ -811,6 +831,7 @@ impl Control {
                 Native::Toggle(toggle) => colour(toggle.label(), new.is_enabled),
                 Native::Host(host) => host.set_enabled(new.is_enabled),
                 Native::Table(table) => table.table().show_cells(None),
+                Native::TextArea(frame) => frame.area().set_enabled(new.is_enabled),
                 Native::View(view) if view.content().is_list() => {
                     view.content().set_takes_focus(new.is_enabled);
                 }
@@ -846,10 +867,12 @@ impl Control {
         } else if let Native::ProgressBar(_)
         | Native::View(_)
         | Native::Table(_)
+        | Native::TextArea(_)
         | Native::RadioGroup(_) = &self.native
         {
             let view: &NSView = match &self.native {
                 Native::Table(table) => table.table(),
+                Native::TextArea(frame) => frame.area(),
                 Native::View(view) if view.content().is_list() => view.content(),
                 _ => self.native.view(),
             };
@@ -949,6 +972,9 @@ impl Control {
         if let Native::Toggle(toggle) = &self.native {
             arrange(toggle, shown.size);
         }
+        if let Native::TextArea(area) = &self.native {
+            area.fill();
+        }
         if let Native::RadioGroup(group) = &self.native {
             arrange_radios(group, shown.size.width, radio_height(&rulers.radio));
         }
@@ -1000,8 +1026,8 @@ impl Control {
                 width: self.place.size.width,
                 height: self.natural_size(rulers).height,
             },
-            // It scrolls in both directions.
-            Native::Table(_) => logical(self.place.size),
+            // They scroll in both directions.
+            Native::Table(_) | Native::TextArea(_) => logical(self.place.size),
             Native::Host(_) | Native::View(_) | Native::Separator(_) | Native::Image(_) => {
                 logical(self.place.size)
             }
@@ -1034,6 +1060,9 @@ impl Control {
                 Native::Checkbox(_) => rulers.button_size(true, &self.look.text),
                 Native::TextInput(_) => {
                     NSSize::new(INPUT_WIDTH, rulers.input.intrinsicContentSize().height)
+                }
+                Native::TextArea(_) => {
+                    NSSize::new(INPUT_WIDTH, sys::area_height(rulers.label.mtm()))
                 }
                 // The button is as wide as its widest item, whichever is chosen.
                 Native::Select(_) => {

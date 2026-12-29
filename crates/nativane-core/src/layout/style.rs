@@ -52,6 +52,7 @@ pub(super) fn base(kind: WidgetKind) -> tf::Style {
         | WidgetKind::Label
         | WidgetKind::Button
         | WidgetKind::TextInput
+        | WidgetKind::TextArea
         | WidgetKind::Checkbox
         | WidgetKind::Toggle
         | WidgetKind::Slider

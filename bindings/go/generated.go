@@ -2284,7 +2284,7 @@ func (n Label) BindText(value Signal[string]) Label {
 	return n
 }
 
-// Wrap sets a property: whether the text breaks into several lines when it does not fit.
+// Wrap sets a property: whether the text breaks into several lines when it does not fit. A TextArea without it scrolls sideways.
 //
 // Default: true.
 func (n Label) Wrap(value bool) Label {
@@ -2900,7 +2900,7 @@ func (n TextInput) BindColumnSpan(value Signal[float64]) TextInput {
 	return n
 }
 
-// Value sets a property: what the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
+// Value sets a property: what the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
 //
 // Default: "".
 func (n TextInput) Value(value string) TextInput {
@@ -2930,7 +2930,7 @@ func (n TextInput) BindPlaceholder(value Signal[string]) TextInput {
 	return n
 }
 
-// OnChange sets the handler of an event: the user changed the node's value. The handler gets value: what the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
+// OnChange sets the handler of an event: the user changed the node's value. The handler gets value: what the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
 //
 // It replaces the handler set before.
 func (n TextInput) OnChange(handler func(value string)) TextInput {
@@ -2990,6 +2990,329 @@ func (n TextInput) Detach() {
 // again is an error.
 func (n TextInput) Destroy() {
 	n.change(C.nativane_go_node_fn(C.nva_node_destroy), "TextInput", "Destroy")
+}
+
+// TextArea makes a node of the kind [TextArea]: a text field with several lines, which scrolls by itself.
+//
+// It is not shown until it is the child of another node. One that never is stays,
+// with its handlers, until it is destroyed or the application ends.
+func (ui UI) TextArea() TextArea {
+	return TextArea{item{ui.make(C.nativane_go_make_fn(C.nva_text_area_new), "TextArea")}}
+}
+
+// TextArea is a handle of a node: a text field with several lines, which scrolls by itself.
+//
+// [UI.TextArea] makes it. Copies stand for the same node, and every method changes it at
+// once, while the interface is built and later.
+type TextArea struct{ item }
+
+// ID sets a property: application-chosen name of the node for tests and agents; empty means none.
+//
+// Default: "".
+func (n TextArea) ID(value string) TextArea {
+	n.setString(C.nativane_go_string_fn(C.nva_text_area_set_id), "TextArea", "ID", value)
+	return n
+}
+
+// BindID has the property of [TextArea.ID] follow a signal, until that is called or
+// another signal is bound.
+func (n TextArea) BindID(value Signal[string]) TextArea {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_text_area_bind_id), "TextArea", "BindID", value, passString)
+	return n
+}
+
+// Visible sets a property: whether the node is shown; an invisible node takes no space.
+//
+// Default: true.
+func (n TextArea) Visible(value bool) TextArea {
+	n.setBool(C.nativane_go_bool_fn(C.nva_text_area_set_visible), "TextArea", "Visible", value)
+	return n
+}
+
+// BindVisible has the property of [TextArea.Visible] follow a signal, until that is called or
+// another signal is bound.
+func (n TextArea) BindVisible(value Signal[bool]) TextArea {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_text_area_bind_visible), "TextArea", "BindVisible", value, passBool)
+	return n
+}
+
+// AccessibleLabel sets a property: name of the node for assistive technology.
+//
+// Default: "".
+func (n TextArea) AccessibleLabel(value string) TextArea {
+	n.setString(C.nativane_go_string_fn(C.nva_text_area_set_accessible_label), "TextArea", "AccessibleLabel", value)
+	return n
+}
+
+// BindAccessibleLabel has the property of [TextArea.AccessibleLabel] follow a signal, until that is called or
+// another signal is bound.
+func (n TextArea) BindAccessibleLabel(value Signal[string]) TextArea {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_text_area_bind_accessible_label), "TextArea", "BindAccessibleLabel", value, passString)
+	return n
+}
+
+// AccessibleDescription sets a property: longer description of the node for assistive technology.
+//
+// Default: "".
+func (n TextArea) AccessibleDescription(value string) TextArea {
+	n.setString(C.nativane_go_string_fn(C.nva_text_area_set_accessible_description), "TextArea", "AccessibleDescription", value)
+	return n
+}
+
+// BindAccessibleDescription has the property of [TextArea.AccessibleDescription] follow a signal, until that is called or
+// another signal is bound.
+func (n TextArea) BindAccessibleDescription(value Signal[string]) TextArea {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_text_area_bind_accessible_description), "TextArea", "BindAccessibleDescription", value, passString)
+	return n
+}
+
+// Enabled sets a property: whether the user can operate the node.
+//
+// Default: true.
+func (n TextArea) Enabled(value bool) TextArea {
+	n.setBool(C.nativane_go_bool_fn(C.nva_text_area_set_enabled), "TextArea", "Enabled", value)
+	return n
+}
+
+// BindEnabled has the property of [TextArea.Enabled] follow a signal, until that is called or
+// another signal is bound.
+func (n TextArea) BindEnabled(value Signal[bool]) TextArea {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_text_area_bind_enabled), "TextArea", "BindEnabled", value, passBool)
+	return n
+}
+
+// Width sets a property: width in logical pixels; for a Window or Dialog, the initial content width.
+//
+// Default: [Auto].
+func (n TextArea) Width(value Length) TextArea {
+	n.setNumber(C.nativane_go_number_fn(C.nva_text_area_set_width), "TextArea", "Width", float64(value))
+	return n
+}
+
+// BindWidth has the property of [TextArea.Width] follow a signal, until that is called or
+// another signal is bound.
+func (n TextArea) BindWidth(value Signal[Length]) TextArea {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_text_area_bind_width), "TextArea", "BindWidth", value, passLength)
+	return n
+}
+
+// Height sets a property: height in logical pixels; for a Window or Dialog, the initial content height.
+//
+// Default: [Auto].
+func (n TextArea) Height(value Length) TextArea {
+	n.setNumber(C.nativane_go_number_fn(C.nva_text_area_set_height), "TextArea", "Height", float64(value))
+	return n
+}
+
+// BindHeight has the property of [TextArea.Height] follow a signal, until that is called or
+// another signal is bound.
+func (n TextArea) BindHeight(value Signal[Length]) TextArea {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_text_area_bind_height), "TextArea", "BindHeight", value, passLength)
+	return n
+}
+
+// MinWidth sets a property: smallest width the layout may give the node.
+//
+// Default: [Auto].
+func (n TextArea) MinWidth(value Length) TextArea {
+	n.setNumber(C.nativane_go_number_fn(C.nva_text_area_set_min_width), "TextArea", "MinWidth", float64(value))
+	return n
+}
+
+// BindMinWidth has the property of [TextArea.MinWidth] follow a signal, until that is called or
+// another signal is bound.
+func (n TextArea) BindMinWidth(value Signal[Length]) TextArea {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_text_area_bind_min_width), "TextArea", "BindMinWidth", value, passLength)
+	return n
+}
+
+// MinHeight sets a property: smallest height the layout may give the node.
+//
+// Default: [Auto].
+func (n TextArea) MinHeight(value Length) TextArea {
+	n.setNumber(C.nativane_go_number_fn(C.nva_text_area_set_min_height), "TextArea", "MinHeight", float64(value))
+	return n
+}
+
+// BindMinHeight has the property of [TextArea.MinHeight] follow a signal, until that is called or
+// another signal is bound.
+func (n TextArea) BindMinHeight(value Signal[Length]) TextArea {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_text_area_bind_min_height), "TextArea", "BindMinHeight", value, passLength)
+	return n
+}
+
+// MaxWidth sets a property: largest width the layout may give the node.
+//
+// Default: [Auto].
+func (n TextArea) MaxWidth(value Length) TextArea {
+	n.setNumber(C.nativane_go_number_fn(C.nva_text_area_set_max_width), "TextArea", "MaxWidth", float64(value))
+	return n
+}
+
+// BindMaxWidth has the property of [TextArea.MaxWidth] follow a signal, until that is called or
+// another signal is bound.
+func (n TextArea) BindMaxWidth(value Signal[Length]) TextArea {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_text_area_bind_max_width), "TextArea", "BindMaxWidth", value, passLength)
+	return n
+}
+
+// MaxHeight sets a property: largest height the layout may give the node.
+//
+// Default: [Auto].
+func (n TextArea) MaxHeight(value Length) TextArea {
+	n.setNumber(C.nativane_go_number_fn(C.nva_text_area_set_max_height), "TextArea", "MaxHeight", float64(value))
+	return n
+}
+
+// BindMaxHeight has the property of [TextArea.MaxHeight] follow a signal, until that is called or
+// another signal is bound.
+func (n TextArea) BindMaxHeight(value Signal[Length]) TextArea {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_text_area_bind_max_height), "TextArea", "BindMaxHeight", value, passLength)
+	return n
+}
+
+// Grow sets a property: share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+//
+// Default: 0. Smallest: 0.
+func (n TextArea) Grow(value float64) TextArea {
+	n.setNumber(C.nativane_go_number_fn(C.nva_text_area_set_grow), "TextArea", "Grow", value)
+	return n
+}
+
+// BindGrow has the property of [TextArea.Grow] follow a signal, until that is called or
+// another signal is bound.
+func (n TextArea) BindGrow(value Signal[float64]) TextArea {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_text_area_bind_grow), "TextArea", "BindGrow", value, passF64)
+	return n
+}
+
+// Shrink sets a property: how readily the node gives up size when space is short.
+//
+// Default: 1. Smallest: 0.
+func (n TextArea) Shrink(value float64) TextArea {
+	n.setNumber(C.nativane_go_number_fn(C.nva_text_area_set_shrink), "TextArea", "Shrink", value)
+	return n
+}
+
+// BindShrink has the property of [TextArea.Shrink] follow a signal, until that is called or
+// another signal is bound.
+func (n TextArea) BindShrink(value Signal[float64]) TextArea {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_text_area_bind_shrink), "TextArea", "BindShrink", value, passF64)
+	return n
+}
+
+// AlignSelf sets a property: placement on the cross axis, overriding the container's `align`.
+//
+// Default: [AlignSelfAuto].
+func (n TextArea) AlignSelf(value AlignSelf) TextArea {
+	n.setEnum(C.nativane_go_enum_fn(C.nva_text_area_set_align_self), "TextArea", "AlignSelf", int32(value))
+	return n
+}
+
+// BindAlignSelf has the property of [TextArea.AlignSelf] follow a signal, until that is called or
+// another signal is bound.
+func (n TextArea) BindAlignSelf(value Signal[AlignSelf]) TextArea {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_text_area_bind_align_self), "TextArea", "BindAlignSelf", value, passEnum)
+	return n
+}
+
+// ColumnSpan sets a property: how many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+//
+// Default: 1. Smallest: 1.
+func (n TextArea) ColumnSpan(value float64) TextArea {
+	n.setNumber(C.nativane_go_number_fn(C.nva_text_area_set_column_span), "TextArea", "ColumnSpan", value)
+	return n
+}
+
+// BindColumnSpan has the property of [TextArea.ColumnSpan] follow a signal, until that is called or
+// another signal is bound.
+func (n TextArea) BindColumnSpan(value Signal[float64]) TextArea {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_text_area_bind_column_span), "TextArea", "BindColumnSpan", value, passF64)
+	return n
+}
+
+// Value sets a property: what the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+//
+// Default: "".
+func (n TextArea) Value(value string) TextArea {
+	n.setString(C.nativane_go_string_fn(C.nva_text_area_set_value), "TextArea", "Value", value)
+	return n
+}
+
+// BindValue has the property of [TextArea.Value] follow a signal, until that is called or
+// another signal is bound.
+func (n TextArea) BindValue(value Signal[string]) TextArea {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_text_area_bind_value), "TextArea", "BindValue", value, passString)
+	return n
+}
+
+// Wrap sets a property: whether the text breaks into several lines when it does not fit. A TextArea without it scrolls sideways.
+//
+// Default: true.
+func (n TextArea) Wrap(value bool) TextArea {
+	n.setBool(C.nativane_go_bool_fn(C.nva_text_area_set_wrap), "TextArea", "Wrap", value)
+	return n
+}
+
+// BindWrap has the property of [TextArea.Wrap] follow a signal, until that is called or
+// another signal is bound.
+func (n TextArea) BindWrap(value Signal[bool]) TextArea {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_text_area_bind_wrap), "TextArea", "BindWrap", value, passBool)
+	return n
+}
+
+// OnChange sets the handler of an event: the user changed the node's value. The handler gets value: what the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+//
+// It replaces the handler set before.
+func (n TextArea) OnChange(handler func(value string)) TextArea {
+	n.onStringEvent(C.nativane_go_string_event_fn(C.nva_text_area_on_change), "TextArea", "OnChange", handler)
+	return n
+}
+
+// Focus gives it the keyboard focus, when all changes made so far are shown. The last
+// call before that counts. Without effect if it is not shown or not enabled by then.
+func (n TextArea) Focus() TextArea {
+	n.change(C.nativane_go_node_fn(C.nva_node_focus), "TextArea", "Focus")
+	return n
+}
+
+// ScrollIntoView scrolls every [ScrollView] that it is in, as far as needed to show it,
+// when all changes made so far are shown. In each ScrollView the last call before that
+// counts. Without effect if it is not shown by then.
+func (n TextArea) ScrollIntoView() TextArea {
+	n.change(C.nativane_go_node_fn(C.nva_node_scroll_into_view), "TextArea", "ScrollIntoView")
+	return n
+}
+
+// ContextMenu opens this Menu when the user asks for one here, as with the right button.
+// Where several nodes at one place have one, it is that of the innermost. A Menu that
+// is in a Window or belongs to another node is an error.
+//
+// It goes with this node, and the one that this had so far is destroyed. A shortcut in
+// it is shown and does nothing: give it to an item of the bar.
+func (n TextArea) ContextMenu(menu Menu) TextArea {
+	n.contextMenu("TextArea", "ContextMenu", menu.node)
+	return n
+}
+
+// RemoveContextMenu destroys the Menu that ContextMenu has set.
+func (n TextArea) RemoveContextMenu() TextArea {
+	n.change(C.nativane_go_node_fn(C.nva_node_remove_context_menu), "TextArea", "RemoveContextMenu")
+	return n
+}
+
+// Detach takes it out of its parent. It keeps its state and can be a child again.
+//
+// Until then it is alive, with its handlers and what they hold: use [TextArea.Destroy]
+// if it is not needed again.
+func (n TextArea) Detach() {
+	n.change(C.nativane_go_node_fn(C.nva_node_detach), "TextArea", "Detach")
+}
+
+// Destroy destroys it with all that is in it. Its handlers are released, and using it
+// again is an error.
+func (n TextArea) Destroy() {
+	n.change(C.nativane_go_node_fn(C.nva_node_destroy), "TextArea", "Destroy")
 }
 
 // Checkbox makes a node of the kind [Checkbox]: a box the user can check, with a label.
@@ -4553,7 +4876,7 @@ func (n Image) BindColumnSpan(value Signal[float64]) Image {
 	return n
 }
 
-// Data sets a property: the file of the picture, PNG or JPEG. One pixel of it is one logical pixel, unless the Image has a `width`: then the height follows.
+// Data sets a property: the file of the picture, PNG or JPEG. One pixel of it is one logical pixel, unless the Image has a `width`: then the height follows. By itself it gets no narrower than the picture: a large one that is to follow its window has a `width` of 0 and `grow` in a Row.
 //
 // Default: none.
 func (n Image) Data(value []byte) Image {
@@ -4876,7 +5199,7 @@ func (n Select) BindOptions(value Signal[[]string]) Select {
 	return n
 }
 
-// Value sets a property: what the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
+// Value sets a property: what the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
 //
 // Default: "".
 func (n Select) Value(value string) Select {
@@ -4891,7 +5214,7 @@ func (n Select) BindValue(value Signal[string]) Select {
 	return n
 }
 
-// OnChange sets the handler of an event: the user changed the node's value. The handler gets value: what the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
+// OnChange sets the handler of an event: the user changed the node's value. The handler gets value: what the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
 //
 // It replaces the handler set before.
 func (n Select) OnChange(handler func(value string)) Select {
@@ -5199,7 +5522,7 @@ func (n RadioGroup) BindOptions(value Signal[[]string]) RadioGroup {
 	return n
 }
 
-// Value sets a property: what the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
+// Value sets a property: what the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
 //
 // Default: "".
 func (n RadioGroup) Value(value string) RadioGroup {
@@ -5214,7 +5537,7 @@ func (n RadioGroup) BindValue(value Signal[string]) RadioGroup {
 	return n
 }
 
-// OnChange sets the handler of an event: the user changed the node's value. The handler gets value: what the user edits: the content of a text input, or the chosen option, empty for none. It is one line: the core removes line breaks (CR and LF).
+// OnChange sets the handler of an event: the user changed the node's value. The handler gets value: what the user edits: the content of a text field, or the chosen option, empty for none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
 //
 // It replaces the handler set before.
 func (n RadioGroup) OnChange(handler func(value string)) RadioGroup {

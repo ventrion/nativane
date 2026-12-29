@@ -271,6 +271,62 @@ fn a_text_input_has_its_own_menu_until_it_gets_another() {
 }
 
 #[test]
+fn a_text_area_has_its_own_menu_until_it_gets_another() {
+    let scene = Scene::new();
+    let ui = &scene.ui;
+    let text = [(PropertyId::Value, Value::from("line\n".repeat(50).as_str()))];
+    let area = scene.add(scene.column, WidgetKind::TextArea, &text);
+    let button = scene.add(scene.column, WidgetKind::Button, &[titled("Go")]);
+    scene.give(scene.column, "Outer");
+    scene.show();
+    let of_windows = |user: User| {
+        user.wait_open(1);
+        assert!(user.menu().count() > 5);
+        user.press_for(VK_ESCAPE, || user.is_over());
+    };
+    scene.right_click(area);
+    scene.with_menu(of_windows);
+    let control = ui.handle(area);
+    let edges = outer(control);
+    let edge = POINT {
+        x: edges.left + 60,
+        y: edges.top,
+    };
+    scene.expect_none(edge);
+    // Its bar has a menu of Windows, with places to scroll to.
+    let bar = POINT {
+        x: edges.right - 8,
+        y: (edges.top + edges.bottom) / 2,
+    };
+    right_click_at(bar);
+    scene.with_menu(of_windows);
+    ui.set(area, PropertyId::Enabled, false);
+    ui.settle();
+    scene.right_click(area);
+    scene.expect_menu(&["Outer"]);
+    ui.set(area, PropertyId::Enabled, true);
+
+    let (_, all) = scene.give(area, "");
+    let role = Value::Enum(EnumValue::MenuRole(MenuRole::SelectAll));
+    ui.set(all, PropertyId::Role, role);
+    handled(ui.app.focus(button));
+    ui.settle();
+    select(control, 0, 0);
+    scene.right_click(area);
+    scene.with_menu(|user| {
+        user.wait_open(1);
+        assert_eq!(user.menu().count(), 1);
+        user.press_for(VK_DOWN, || user.menu().is_marked(0));
+        user.press_for(VK_RETURN, || user.is_over());
+    });
+    // It acts on the text, which has the focus since the click.
+    ui.wait_for("the selection", || selection(control) == (0, 300));
+    assert!(ui.is_focused(area));
+    right_click_at(bar);
+    scene.with_menu(of_windows);
+}
+
+#[test]
 fn a_table_selects_the_row_before_its_menu_opens() {
     let scene = Scene::new();
     let ui = &scene.ui;

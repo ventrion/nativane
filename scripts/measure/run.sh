@@ -7,6 +7,8 @@
 #   scripts/measure/run.sh bindings [<project of a baseline application>]
 #   scripts/measure/run.sh table
 #   scripts/measure/run.sh list
+#   scripts/measure/run.sh text
+#   scripts/measure/run.sh text-web
 #   scripts/measure/run.sh table-web|list-web [<directory for pictures>]
 #
 # `bindings` compares the counter in Rust, C++, Python and Go with GTK4, all
@@ -16,7 +18,8 @@
 # docs/proposals/m4-controls.md: scripts/measure/table.rs. `table-web` does it in headless
 # Chromium: scripts/measure/table_web.rs and table-web.js. `list` does it for a List on
 # GTK4: scripts/measure/list.rs, which also runs without a screen, and `list-web` runs it
-# in Chromium with list-web.js.
+# in Chromium with list-web.js. `text` and `text-web` do it for a key in a TextArea:
+# scripts/measure/text.rs and text-web.js.
 #
 # The baseline is a cargo project outside the repository with a binary named
 # `baseline`: a GTK4 application that shows an empty window and prints a line
@@ -38,8 +41,8 @@ small=(CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_LTO=fat
 
 usage() {
     echo "usage: scripts/measure/run.sh gtk [<baseline project>] | web |" \
-        "bindings [<baseline project>] | table | list |" \
-        "table-web|list-web [<directory>]" >&2
+        "bindings [<baseline project>] | table | list | text |" \
+        "text-web | table-web|list-web [<directory>]" >&2
     exit 2
 }
 
@@ -205,6 +208,8 @@ case ${1:-} in
     gtk | bindings) gtk_measure "$1" "${2:-}" ;;
     table) rows measure-table ;;
     list) rows measure-list ;;
+    text) rows measure-text ;;
+    text-web) rows_web measure-text text-web ;;
     table-web) rows_web measure-table-web table-web "${2:-}" ;;
     list-web) rows_web measure-list list-web "${2:-}" ;;
     web) web ;;

@@ -99,11 +99,15 @@ label { display: block; border: 0; padding: 0; }
 .nv-buttons button { white-space: pre-wrap; overflow-wrap: anywhere; padding: 2px 12px; }
 .nv-buttons > [hidden] { display: none; }
 .nv-label { overflow-wrap: normal; }
-button, input, select { font: inherit; letter-spacing: inherit; }
+button, input, select, textarea { font: inherit; letter-spacing: inherit; }
 button, select { white-space: pre; }
-.nv-button, .nv-text-input, .nv-select { display: flex; flex-direction: column; }
+.nv-button, .nv-text-input, .nv-text-area, .nv-select { display: flex; flex-direction: column; }
 .nv-button > button, .nv-text-input > input, .nv-select > select {
     flex: 1 1 auto; min-width: 0; min-height: 0; }
+.nv-text-area > input { flex: none; min-width: 0; height: 0; border-block: 0; padding-block: 0;
+    visibility: hidden; }
+.nv-text-area > textarea { flex: 1 1 auto; width: 0; min-width: 100%; min-height: 0; resize: none;
+    overflow: auto; white-space: inherit; overflow-wrap: break-word; }
 .nv-button > button.nv-primary { border: 2px solid light-dark(#0067d8, #99c8ff); padding: 1px 6px;
     border-radius: 4px; background: light-dark(#0067d8, #99c8ff);
     color: light-dark(#fff, #10243d); }
@@ -426,7 +430,8 @@ pub(crate) fn inline_style(
                 pixels(number(PropertyId::Gap)),
             );
         }
-        WidgetKind::Label => {
+        // The `textarea` in it takes that over.
+        WidgetKind::Label | WidgetKind::TextArea => {
             let wrap = value(PropertyId::Wrap) == Value::Bool(true);
             let white_space = if wrap { "pre-wrap" } else { "pre" };
             let _ = write!(css, "white-space:{white_space};");
