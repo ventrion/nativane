@@ -99,7 +99,10 @@ impl Shared {
 
     /// The panel is about to be taken down, which is no answer.
     pub fn forget_panel(&self, node: NodeId) {
-        let gone = self.with_files(node, |files| files.shown.take());
+        let gone = self.with_files(node, |files| {
+            files.response = None;
+            files.shown.take()
+        });
         drop(gone);
     }
 
