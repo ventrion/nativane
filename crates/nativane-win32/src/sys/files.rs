@@ -20,6 +20,7 @@ use nativane_core::Files;
 use windows::Win32::Foundation::{
     ERROR_CANCELLED, HANDLE, HWND, LPARAM, LRESULT, WAIT_OBJECT_0, WPARAM,
 };
+use windows::Win32::Storage::FileSystem::GetLongPathNameW;
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoCreateInstance,
     CoInitializeEx, CoTaskMemFree, CoUninitialize,
@@ -423,7 +424,8 @@ fn paths_of(items: &[IShellItem]) -> Files {
     let mut paths = Vec::new();
     let mut nameless = Vec::new();
     for item in items {
-        match text_of(item, SIGDN_FILESYSPATH).map(|text| String::from_utf16(&text)) {
+        let path = text_of(item, SIGDN_FILESYSPATH).map(long_names);
+        match path.map(|path| String::from_utf16(&path)) {
             Ok(Ok(path)) => paths.push(path),
             Ok(Err(_)) => nameless.push(lossy(item, SIGDN_FILESYSPATH)),
             Err(_) => nameless.push(lossy(item, SIGDN_NORMALDISPLAY)),
@@ -434,6 +436,57 @@ fn paths_of(items: &[IShellItem]) -> Files {
     } else {
         Files::WithoutPath(nameless)
     }
+}
+
+/// The path with the long names of its folders and of the file. The shell gives short
+/// ones, such as `NATIVA~1`, for a path of more than 260 characters.
+fn long_names(path: Vec<u16>) -> Vec<u16> {
+    if !path.contains(&u16::from(b'~')) {
+        return path;
+    }
+    if let Some(long) = long_path(&path) {
+        return long;
+    }
+    // A SaveDialog names a file that need not exist. Its folder does.
+    let Some(end) = path.iter().rposition(|&unit| unit == u16::from(b'\\')) else {
+        return path;
+    };
+    match long_path(&path[..end]) {
+        Some(mut long) => {
+            long.extend_from_slice(&path[end..]);
+            long
+        }
+        None => path,
+    }
+}
+
+/// `GetLongPathNameW` of something that is there, in the form in which it was given.
+fn long_path(path: &[u16]) -> Option<Vec<u16>> {
+    let starts = |prefix: &str| {
+        let units = prefix.encode_utf16();
+        path.len() >= prefix.len() && units.zip(path).all(|(a, &b)| a == b)
+    };
+    // Windows takes more than 260 characters only after `\\?\`, so it is put before
+    // the path for the question and taken from the answer.
+    let (prefix, skipped) = if starts(r"\\?\") || starts(r"\\.\") {
+        ("", 0)
+    } else if starts(r"\\") {
+        (r"\\?\UNC\", 2)
+    } else {
+        (r"\\?\", 0)
+    };
+    let question: Vec<u16> = prefix
+        .encode_utf16()
+        .chain(path[skipped..].iter().copied())
+        .chain([0])
+        .collect();
+    // The most that a path of Windows has.
+    let mut answer = vec![0; 32_768];
+    // SAFETY: the question ends with a zero, and the answer is written into the slice.
+    let length = unsafe { GetLongPathNameW(PCWSTR(question.as_ptr()), Some(&mut answer)) };
+    let answer = answer.get(prefix.len()..length as usize)?;
+    // 0 says that there is no such thing.
+    (length != 0).then(|| [&path[..skipped], answer].concat())
 }
 
 /// What the user knows an item by.
@@ -592,6 +645,7 @@ mod tests {
     use std::ffi::OsString;
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
 
+    use windows::Win32::Storage::FileSystem::GetShortPathNameW;
     use windows::Win32::UI::Shell::SHCreateItemFromParsingName;
 
     use super::*;
@@ -638,5 +692,48 @@ mod tests {
         assert_eq!(names.len(), 2, "{names:?}");
         assert!(names[0].ends_with("b\u{fffd}d"), "{names:?}");
         assert!(!names[1].is_empty() && !names[1].contains('?'), "{names:?}");
+    }
+
+    #[test]
+    fn short_names_become_long_ones_in_every_form_of_a_path() {
+        let folder = std::env::temp_dir();
+        let folder = std::fs::canonicalize(folder).unwrap();
+        let folder = folder.to_str().unwrap().trim_start_matches(r"\\?\");
+        let top = format!(r"{folder}\nativane-long-{}", std::process::id());
+        let deep = format!(r"{top}\{}\{}", "a".repeat(150), "b".repeat(150));
+        std::fs::create_dir_all(&deep).unwrap();
+        let file = format!(r"{deep}\a long name.document");
+        std::fs::write(&file, "").unwrap();
+        let wide = |text: &str| text.encode_utf16().collect::<Vec<u16>>();
+        let long = |text: &str| String::from_utf16(&long_names(wide(text))).unwrap();
+        let short = |text: &str| {
+            let question = wide(&format!("\\\\?\\{text}\0"));
+            let mut answer = vec![0; 32_768];
+            // SAFETY: the question ends with a zero, the answer goes into the slice.
+            let length = unsafe { GetShortPathNameW(PCWSTR(question.as_ptr()), Some(&mut answer)) };
+            let answer = String::from_utf16(&answer[4..length as usize]).unwrap();
+            assert!(
+                answer.contains('~'),
+                "the disk has no short names: {answer}"
+            );
+            answer
+        };
+        let short_file = short(&file);
+        // The administrative share of the disk, which the tests on GitHub may use.
+        let share = |path: &str| format!(r"\\localhost\{}${}", &path[..1], &path[2..]);
+        // A file that is not there yet, and a name with a `~` of its own.
+        let new = |folder: &str| format!(r"{folder}\new~1.document");
+        let results = [
+            (long(&short_file), file.clone()),
+            (long(&format!(r"\\?\{short_file}")), format!(r"\\?\{file}")),
+            (long(&share(&short_file)), share(&file)),
+            (long(&new(&short(&deep))), new(&deep)),
+            (long(&new(&share(&short(&deep)))), new(&share(&deep))),
+            (long(&new(r"C:\nowhere~1")), new(r"C:\nowhere~1")),
+        ];
+        std::fs::remove_dir_all(format!(r"\\?\{top}")).unwrap();
+        for (given, expected) in results {
+            assert_eq!(given, expected);
+        }
     }
 }
