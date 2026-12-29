@@ -64,6 +64,7 @@ impl Scene {
     }
 
     fn focus(&self, node: NodeId) {
+        self.ui.settle();
         self.ui.app.perform(node, &Action::Focus).unwrap();
         self.ui.settle();
         assert!(self.is_focused(node));
@@ -195,6 +196,9 @@ fn all_tabs_are_in_view_by_nature_and_can_be_reached_in_a_narrow_frame() {
             ui.assert_placed(scene.window, &[scene.tabs, scene.below]);
             let outer: gtk4::Widget = ui.widget(scene.tabs);
             assert_eq!(outer.overflow(), gtk4::Overflow::Hidden);
+            let page = ui.app.observe(scene.pages[0].0).unwrap().unwrap().frame;
+            let core = ui.tap.frames.borrow()[&scene.pages[0].0];
+            assert!((page.width - core.width).abs() < 1.0, "{page:?} {core:?}");
             scene.focus(scene.tabs);
             for (page, name) in names.iter().enumerate().skip(1) {
                 user.press(RIGHT);

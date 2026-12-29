@@ -1677,6 +1677,17 @@ impl Shared {
             frame.y += rows.first_pixel() + rows.displacement(&widget);
         }
         window_frame.y += self.displacement(node);
+        if let Some(tabs) = parent.downcast_ref::<Tabs>() {
+            // GTK makes the pages no smaller than the row of tabs, and the control cuts off
+            // what sticks out.
+            let insets = tabs.insets();
+            let room = |size: i32, start: f64, end: f64| (f64::from(size) - start - end).max(0.0);
+            frame.width = frame.width.min(room(tabs.width(), frame.x, insets.right()));
+            frame.height = frame
+                .height
+                .min(room(tabs.height(), frame.y, insets.bottom()));
+            (window_frame.width, window_frame.height) = (frame.width, frame.height);
+        }
         let content_size = match &host {
             // Scrolls its content on the axis.
             Some(host) if kind == WidgetKind::ScrollView => {
