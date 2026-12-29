@@ -18,6 +18,7 @@ pub(crate) const HEADER: &str = "\
 const NATIVE_HOST: &str = "NativeHost";
 /// The kind that shows records.
 const TABLE: &str = "Table";
+const LIST: &str = "List";
 
 /// Names in the namespace `nativane`, which has a type for each kind and enum
 /// besides.
@@ -386,6 +387,11 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
     }
     if kind.name == TABLE {
         records(out, &class);
+        scroll_to(out, &class, "table");
+    }
+    if kind.name == LIST {
+        rows(out, &class);
+        scroll_to(out, &class, "list");
     }
     if kind.is_closable() {
         class.plain(
@@ -490,12 +496,48 @@ fn records(out: &mut String, class: &Class) {
             class.call("records")
         ),
     );
+}
+
+/// The method of a List for its records.
+fn rows(out: &mut String, class: &Class) {
     class.method(
         out,
-        "Scrolls to the record with this key, no further than needed to show its row, when\n\
-         all changes made so far are shown. So it can be called right after the record was\n\
-         put in. The last call before that counts. Without effect if there is no such\n\
-         record then, or the table is not shown.",
+        "Shows these records, each as a row, in place of those that it has. `row` builds\n\
+         the row of one: it gets a signal of the record, which changes with it, and returns\n\
+         a node of any kind that can be in another one. The position stays.\n\n    \
+         ui.list().grow(1).records(tasks, [=](nativane::signal<task> item) {\n        \
+         return ui.checkbox()\n            \
+         .text(item.map([](const task& t) { return t.title; }))\n            \
+         .checked(item.map([](const task& t) { return t.is_done; }))\n            \
+         .on_change([=](bool on) {\n                \
+         tasks.update(item.get().key, [=](task& t) { t.is_done = on; });\n            \
+         });\n    });\n\n\
+         It runs for the rows in view and some around them. A row that is far from the\n\
+         view is destroyed with all that belongs to it, and built again when it comes\n\
+         back; only the one that has the focus stays. So what has to last, such as a text\n\
+         that the user types, belongs into the record. All rows are equally high.\n\n\
+         `row` only builds: a change of a state or of records is an error in there, and so\n\
+         is `ui::state`. If it throws, the handler for errors learns of it, and the row\n\
+         stays empty.",
+        "    template <class T, class F>\n        requires std::copy_constructible<T> && detail::builds_rows<F, T>\n",
+        &format!("records(const nativane::records<T>& records, F&& row,\n        {WHERE})"),
+        &format!(
+            "        records.build_in(handle(), std::forward<F>(row), {});\n",
+            class.call("records")
+        ),
+    );
+}
+
+/// `scroll_to`, of the kinds that show records.
+fn scroll_to(out: &mut String, class: &Class, what: &str) {
+    class.method(
+        out,
+        &format!(
+            "Scrolls to the record with this key, no further than needed to show its row, when\n\
+             all changes made so far are shown. So it can be called right after the record was\n\
+             put in. The last call before that counts. Without effect if there is no such\n\
+             record then, or the {what} is not shown."
+        ),
         "",
         &format!("scroll_to(const detail::listed_text& key,\n        {WHERE})"),
         &format!(

@@ -12,6 +12,7 @@ extern void nativaneGoStringEvent(uintptr_t callback, char *value, size_t size);
 extern void nativaneGoStringsEvent(uintptr_t callback, char **texts, size_t *lengths, size_t count);
 extern void nativaneGoCells(uintptr_t callback, size_t first, size_t count, size_t columns,
         nva_value out);
+extern void nativaneGoRow(uintptr_t callback, size_t index, nva_signal record, nva_node parent);
 extern void nativaneGoKeys(uintptr_t callback, size_t first, size_t count, nva_value out);
 extern void nativaneGoFind(uintptr_t callback, char **keys, size_t *lengths, size_t count,
         int64_t *places);
@@ -105,6 +106,13 @@ static void on_cells(void *callback, size_t first, size_t count, size_t columns,
 {
     ++callbacks;
     nativaneGoCells((uintptr_t)callback, first, count, columns, out);
+    --callbacks;
+}
+
+static void on_row(void *callback, size_t index, nva_signal record, nva_node parent)
+{
+    ++callbacks;
+    nativaneGoRow((uintptr_t)callback, index, record, parent);
     --callbacks;
 }
 
@@ -342,6 +350,12 @@ nativane_go_result nativane_go_on_strings_event(nativane_go_strings_event_fn fun
 nativane_go_result nativane_go_set_records(nva_node table, size_t count, uintptr_t callback)
 {
     return finish(nva_table_set_records(table, count, on_cells, on_keys, on_find, (void *)callback,
+            release));
+}
+
+nativane_go_result nativane_go_set_list_records(nva_node list, size_t count, uintptr_t callback)
+{
+    return finish(nva_list_set_records(list, count, on_row, on_keys, on_find, (void *)callback,
             release));
 }
 

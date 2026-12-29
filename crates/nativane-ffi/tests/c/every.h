@@ -17,6 +17,7 @@
     KIND(message, Message, 0, 0) \
     KIND(column, Column, SIZE_MAX, 0) \
     KIND(row, Row, SIZE_MAX, 0) \
+    KIND(grid, Grid, SIZE_MAX, 0) \
     KIND(scroll_view, ScrollView, 1, 0) \
     KIND(label, Label, 0, 0) \
     KIND(button, Button, 0, 1) \
@@ -74,6 +75,7 @@
     F64(column, grow, 0.0) \
     F64(column, shrink, 0.0) \
     ENUM(column, align_self, AlignSelf) \
+    F64(column, column_span, 1.0) \
     F64(column, gap, 0.0) \
     INSETS(column, padding, 0.0) \
     ENUM(column, align, Align) \
@@ -92,10 +94,30 @@
     F64(row, grow, 0.0) \
     F64(row, shrink, 0.0) \
     ENUM(row, align_self, AlignSelf) \
+    F64(row, column_span, 1.0) \
     F64(row, gap, 0.0) \
     INSETS(row, padding, 0.0) \
     ENUM(row, align, Align) \
     ENUM(row, justify, Justify) \
+    STRING(grid, id) \
+    BOOL(grid, visible) \
+    STRING(grid, accessible_label) \
+    STRING(grid, accessible_description) \
+    BOOL(grid, enabled) \
+    LENGTH(grid, width) \
+    LENGTH(grid, height) \
+    LENGTH(grid, min_width) \
+    LENGTH(grid, min_height) \
+    LENGTH(grid, max_width) \
+    LENGTH(grid, max_height) \
+    F64(grid, grow, 0.0) \
+    F64(grid, shrink, 0.0) \
+    ENUM(grid, align_self, AlignSelf) \
+    F64(grid, column_span, 1.0) \
+    F64(grid, columns, 1.0) \
+    F64(grid, gap, 0.0) \
+    INSETS(grid, padding, 0.0) \
+    ENUM(grid, align, Align) \
     STRING(scroll_view, id) \
     BOOL(scroll_view, visible) \
     STRING(scroll_view, accessible_label) \
@@ -110,6 +132,7 @@
     F64(scroll_view, grow, 0.0) \
     F64(scroll_view, shrink, 0.0) \
     ENUM(scroll_view, align_self, AlignSelf) \
+    F64(scroll_view, column_span, 1.0) \
     ENUM(scroll_view, axis, ScrollAxis) \
     STRING(label, id) \
     BOOL(label, visible) \
@@ -125,6 +148,7 @@
     F64(label, grow, 0.0) \
     F64(label, shrink, 0.0) \
     ENUM(label, align_self, AlignSelf) \
+    F64(label, column_span, 1.0) \
     STRING(label, text) \
     BOOL(label, wrap) \
     STRING(button, id) \
@@ -141,6 +165,7 @@
     F64(button, grow, 0.0) \
     F64(button, shrink, 0.0) \
     ENUM(button, align_self, AlignSelf) \
+    F64(button, column_span, 1.0) \
     STRING(button, text) \
     BOOL(button, primary) \
     STRING(text_input, id) \
@@ -157,6 +182,7 @@
     F64(text_input, grow, 0.0) \
     F64(text_input, shrink, 0.0) \
     ENUM(text_input, align_self, AlignSelf) \
+    F64(text_input, column_span, 1.0) \
     STRING(text_input, value) \
     STRING(text_input, placeholder) \
     STRING(checkbox, id) \
@@ -173,6 +199,7 @@
     F64(checkbox, grow, 0.0) \
     F64(checkbox, shrink, 0.0) \
     ENUM(checkbox, align_self, AlignSelf) \
+    F64(checkbox, column_span, 1.0) \
     STRING(checkbox, text) \
     BOOL(checkbox, checked) \
     STRING(toggle, id) \
@@ -189,6 +216,7 @@
     F64(toggle, grow, 0.0) \
     F64(toggle, shrink, 0.0) \
     ENUM(toggle, align_self, AlignSelf) \
+    F64(toggle, column_span, 1.0) \
     STRING(toggle, text) \
     BOOL(toggle, checked) \
     STRING(slider, id) \
@@ -205,6 +233,7 @@
     F64(slider, grow, 0.0) \
     F64(slider, shrink, 0.0) \
     ENUM(slider, align_self, AlignSelf) \
+    F64(slider, column_span, 1.0) \
     F64(slider, value, -INFINITY) \
     F64(slider, minimum, -INFINITY) \
     F64(slider, maximum, -INFINITY) \
@@ -223,6 +252,7 @@
     F64(progress_bar, grow, 0.0) \
     F64(progress_bar, shrink, 0.0) \
     ENUM(progress_bar, align_self, AlignSelf) \
+    F64(progress_bar, column_span, 1.0) \
     F64(progress_bar, value, -INFINITY) \
     F64(progress_bar, maximum, -INFINITY) \
     BOOL(progress_bar, indeterminate) \
@@ -240,6 +270,7 @@
     F64(select, grow, 0.0) \
     F64(select, shrink, 0.0) \
     ENUM(select, align_self, AlignSelf) \
+    F64(select, column_span, 1.0) \
     STRINGS(select, options) \
     STRING(select, value) \
     STRING(radio_group, id) \
@@ -256,6 +287,7 @@
     F64(radio_group, grow, 0.0) \
     F64(radio_group, shrink, 0.0) \
     ENUM(radio_group, align_self, AlignSelf) \
+    F64(radio_group, column_span, 1.0) \
     STRINGS(radio_group, options) \
     STRING(radio_group, value) \
     STRING(table, id) \
@@ -272,6 +304,7 @@
     F64(table, grow, 0.0) \
     F64(table, shrink, 0.0) \
     ENUM(table, align_self, AlignSelf) \
+    F64(table, column_span, 1.0) \
     STRINGS(table, selection) \
     BOOL(table, multiple) \
     STRING(table_column, id) \
@@ -297,6 +330,7 @@
     F64(separator, grow, 0.0) \
     F64(separator, shrink, 0.0) \
     ENUM(separator, align_self, AlignSelf) \
+    F64(separator, column_span, 1.0) \
     STRING(menu, id) \
     BOOL(menu, visible) \
     STRING(menu, accessible_label) \
@@ -326,6 +360,7 @@
     F64(list, grow, 0.0) \
     F64(list, shrink, 0.0) \
     ENUM(list, align_self, AlignSelf) \
+    F64(list, column_span, 1.0) \
     LENGTH(list, row_height) \
     STRING(native_host, id) \
     BOOL(native_host, visible) \
@@ -340,7 +375,8 @@
     LENGTH(native_host, max_height) \
     F64(native_host, grow, 0.0) \
     F64(native_host, shrink, 0.0) \
-    ENUM(native_host, align_self, AlignSelf)
+    ENUM(native_host, align_self, AlignSelf) \
+    F64(native_host, column_span, 1.0)
 
 /* PLAIN(kind, event, ""), or with a payload STRING, BOOL, F64 or STRINGS(kind, event, the property that the event has changed) */
 #define EVERY_EVENT(PLAIN, STRING, BOOL, F64, STRINGS) \
@@ -531,6 +567,8 @@
     FUNCTION(nva_column_bind_shrink) \
     FUNCTION(nva_column_set_align_self) \
     FUNCTION(nva_column_bind_align_self) \
+    FUNCTION(nva_column_set_column_span) \
+    FUNCTION(nva_column_bind_column_span) \
     FUNCTION(nva_column_set_gap) \
     FUNCTION(nva_column_bind_gap) \
     FUNCTION(nva_column_set_padding) \
@@ -568,6 +606,8 @@
     FUNCTION(nva_row_bind_shrink) \
     FUNCTION(nva_row_set_align_self) \
     FUNCTION(nva_row_bind_align_self) \
+    FUNCTION(nva_row_set_column_span) \
+    FUNCTION(nva_row_bind_column_span) \
     FUNCTION(nva_row_set_gap) \
     FUNCTION(nva_row_bind_gap) \
     FUNCTION(nva_row_set_padding) \
@@ -576,6 +616,45 @@
     FUNCTION(nva_row_bind_align) \
     FUNCTION(nva_row_set_justify) \
     FUNCTION(nva_row_bind_justify) \
+    FUNCTION(nva_grid_new) \
+    FUNCTION(nva_grid_set_id) \
+    FUNCTION(nva_grid_bind_id) \
+    FUNCTION(nva_grid_set_visible) \
+    FUNCTION(nva_grid_bind_visible) \
+    FUNCTION(nva_grid_set_accessible_label) \
+    FUNCTION(nva_grid_bind_accessible_label) \
+    FUNCTION(nva_grid_set_accessible_description) \
+    FUNCTION(nva_grid_bind_accessible_description) \
+    FUNCTION(nva_grid_set_enabled) \
+    FUNCTION(nva_grid_bind_enabled) \
+    FUNCTION(nva_grid_set_width) \
+    FUNCTION(nva_grid_bind_width) \
+    FUNCTION(nva_grid_set_height) \
+    FUNCTION(nva_grid_bind_height) \
+    FUNCTION(nva_grid_set_min_width) \
+    FUNCTION(nva_grid_bind_min_width) \
+    FUNCTION(nva_grid_set_min_height) \
+    FUNCTION(nva_grid_bind_min_height) \
+    FUNCTION(nva_grid_set_max_width) \
+    FUNCTION(nva_grid_bind_max_width) \
+    FUNCTION(nva_grid_set_max_height) \
+    FUNCTION(nva_grid_bind_max_height) \
+    FUNCTION(nva_grid_set_grow) \
+    FUNCTION(nva_grid_bind_grow) \
+    FUNCTION(nva_grid_set_shrink) \
+    FUNCTION(nva_grid_bind_shrink) \
+    FUNCTION(nva_grid_set_align_self) \
+    FUNCTION(nva_grid_bind_align_self) \
+    FUNCTION(nva_grid_set_column_span) \
+    FUNCTION(nva_grid_bind_column_span) \
+    FUNCTION(nva_grid_set_columns) \
+    FUNCTION(nva_grid_bind_columns) \
+    FUNCTION(nva_grid_set_gap) \
+    FUNCTION(nva_grid_bind_gap) \
+    FUNCTION(nva_grid_set_padding) \
+    FUNCTION(nva_grid_bind_padding) \
+    FUNCTION(nva_grid_set_align) \
+    FUNCTION(nva_grid_bind_align) \
     FUNCTION(nva_scroll_view_new) \
     FUNCTION(nva_scroll_view_set_id) \
     FUNCTION(nva_scroll_view_bind_id) \
@@ -605,6 +684,8 @@
     FUNCTION(nva_scroll_view_bind_shrink) \
     FUNCTION(nva_scroll_view_set_align_self) \
     FUNCTION(nva_scroll_view_bind_align_self) \
+    FUNCTION(nva_scroll_view_set_column_span) \
+    FUNCTION(nva_scroll_view_bind_column_span) \
     FUNCTION(nva_scroll_view_set_axis) \
     FUNCTION(nva_scroll_view_bind_axis) \
     FUNCTION(nva_label_new) \
@@ -636,6 +717,8 @@
     FUNCTION(nva_label_bind_shrink) \
     FUNCTION(nva_label_set_align_self) \
     FUNCTION(nva_label_bind_align_self) \
+    FUNCTION(nva_label_set_column_span) \
+    FUNCTION(nva_label_bind_column_span) \
     FUNCTION(nva_label_set_text) \
     FUNCTION(nva_label_bind_text) \
     FUNCTION(nva_label_set_wrap) \
@@ -669,6 +752,8 @@
     FUNCTION(nva_button_bind_shrink) \
     FUNCTION(nva_button_set_align_self) \
     FUNCTION(nva_button_bind_align_self) \
+    FUNCTION(nva_button_set_column_span) \
+    FUNCTION(nva_button_bind_column_span) \
     FUNCTION(nva_button_set_text) \
     FUNCTION(nva_button_bind_text) \
     FUNCTION(nva_button_set_primary) \
@@ -703,6 +788,8 @@
     FUNCTION(nva_text_input_bind_shrink) \
     FUNCTION(nva_text_input_set_align_self) \
     FUNCTION(nva_text_input_bind_align_self) \
+    FUNCTION(nva_text_input_set_column_span) \
+    FUNCTION(nva_text_input_bind_column_span) \
     FUNCTION(nva_text_input_set_value) \
     FUNCTION(nva_text_input_bind_value) \
     FUNCTION(nva_text_input_set_placeholder) \
@@ -738,6 +825,8 @@
     FUNCTION(nva_checkbox_bind_shrink) \
     FUNCTION(nva_checkbox_set_align_self) \
     FUNCTION(nva_checkbox_bind_align_self) \
+    FUNCTION(nva_checkbox_set_column_span) \
+    FUNCTION(nva_checkbox_bind_column_span) \
     FUNCTION(nva_checkbox_set_text) \
     FUNCTION(nva_checkbox_bind_text) \
     FUNCTION(nva_checkbox_set_checked) \
@@ -772,6 +861,8 @@
     FUNCTION(nva_toggle_bind_shrink) \
     FUNCTION(nva_toggle_set_align_self) \
     FUNCTION(nva_toggle_bind_align_self) \
+    FUNCTION(nva_toggle_set_column_span) \
+    FUNCTION(nva_toggle_bind_column_span) \
     FUNCTION(nva_toggle_set_text) \
     FUNCTION(nva_toggle_bind_text) \
     FUNCTION(nva_toggle_set_checked) \
@@ -806,6 +897,8 @@
     FUNCTION(nva_slider_bind_shrink) \
     FUNCTION(nva_slider_set_align_self) \
     FUNCTION(nva_slider_bind_align_self) \
+    FUNCTION(nva_slider_set_column_span) \
+    FUNCTION(nva_slider_bind_column_span) \
     FUNCTION(nva_slider_set_value) \
     FUNCTION(nva_slider_bind_value) \
     FUNCTION(nva_slider_set_minimum) \
@@ -844,6 +937,8 @@
     FUNCTION(nva_progress_bar_bind_shrink) \
     FUNCTION(nva_progress_bar_set_align_self) \
     FUNCTION(nva_progress_bar_bind_align_self) \
+    FUNCTION(nva_progress_bar_set_column_span) \
+    FUNCTION(nva_progress_bar_bind_column_span) \
     FUNCTION(nva_progress_bar_set_value) \
     FUNCTION(nva_progress_bar_bind_value) \
     FUNCTION(nva_progress_bar_set_maximum) \
@@ -879,6 +974,8 @@
     FUNCTION(nva_select_bind_shrink) \
     FUNCTION(nva_select_set_align_self) \
     FUNCTION(nva_select_bind_align_self) \
+    FUNCTION(nva_select_set_column_span) \
+    FUNCTION(nva_select_bind_column_span) \
     FUNCTION(nva_select_set_options) \
     FUNCTION(nva_select_bind_options) \
     FUNCTION(nva_select_set_value) \
@@ -913,6 +1010,8 @@
     FUNCTION(nva_radio_group_bind_shrink) \
     FUNCTION(nva_radio_group_set_align_self) \
     FUNCTION(nva_radio_group_bind_align_self) \
+    FUNCTION(nva_radio_group_set_column_span) \
+    FUNCTION(nva_radio_group_bind_column_span) \
     FUNCTION(nva_radio_group_set_options) \
     FUNCTION(nva_radio_group_bind_options) \
     FUNCTION(nva_radio_group_set_value) \
@@ -947,6 +1046,8 @@
     FUNCTION(nva_table_bind_shrink) \
     FUNCTION(nva_table_set_align_self) \
     FUNCTION(nva_table_bind_align_self) \
+    FUNCTION(nva_table_set_column_span) \
+    FUNCTION(nva_table_bind_column_span) \
     FUNCTION(nva_table_set_selection) \
     FUNCTION(nva_table_bind_selection) \
     FUNCTION(nva_table_set_multiple) \
@@ -1002,6 +1103,8 @@
     FUNCTION(nva_separator_bind_shrink) \
     FUNCTION(nva_separator_set_align_self) \
     FUNCTION(nva_separator_bind_align_self) \
+    FUNCTION(nva_separator_set_column_span) \
+    FUNCTION(nva_separator_bind_column_span) \
     FUNCTION(nva_menu_new) \
     FUNCTION(nva_menu_set_id) \
     FUNCTION(nva_menu_bind_id) \
@@ -1064,6 +1167,8 @@
     FUNCTION(nva_list_bind_shrink) \
     FUNCTION(nva_list_set_align_self) \
     FUNCTION(nva_list_bind_align_self) \
+    FUNCTION(nva_list_set_column_span) \
+    FUNCTION(nva_list_bind_column_span) \
     FUNCTION(nva_list_set_row_height) \
     FUNCTION(nva_list_bind_row_height) \
     FUNCTION(nva_native_host_new) \
@@ -1094,7 +1199,9 @@
     FUNCTION(nva_native_host_set_shrink) \
     FUNCTION(nva_native_host_bind_shrink) \
     FUNCTION(nva_native_host_set_align_self) \
-    FUNCTION(nva_native_host_bind_align_self)
+    FUNCTION(nva_native_host_bind_align_self) \
+    FUNCTION(nva_native_host_set_column_span) \
+    FUNCTION(nva_native_host_bind_column_span)
 
 /* The same for those of nativane_gtk.h */
 #define EVERY_GTK_FUNCTION(GTK_FUNCTION) \

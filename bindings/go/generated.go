@@ -781,7 +781,7 @@ func (n Column) BindMaxHeight(value Signal[Length]) Column {
 	return n
 }
 
-// Grow sets a property: share of the container's free space the node takes.
+// Grow sets a property: share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
 //
 // Default: 0. Smallest: 0.
 func (n Column) Grow(value float64) Column {
@@ -826,6 +826,21 @@ func (n Column) BindAlignSelf(value Signal[AlignSelf]) Column {
 	return n
 }
 
+// ColumnSpan sets a property: how many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+//
+// Default: 1. Smallest: 1.
+func (n Column) ColumnSpan(value float64) Column {
+	n.setNumber(C.nativane_go_number_fn(C.nva_column_set_column_span), "Column", "ColumnSpan", value)
+	return n
+}
+
+// BindColumnSpan has the property of [Column.ColumnSpan] follow a signal, until that is called or
+// another signal is bound.
+func (n Column) BindColumnSpan(value Signal[float64]) Column {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_column_bind_column_span), "Column", "BindColumnSpan", value, passF64)
+	return n
+}
+
 // Gap sets a property: space between adjacent children in logical pixels.
 //
 // Default: 0. Smallest: 0.
@@ -863,7 +878,7 @@ func (n Column) BindPadding(value Signal[Insets]) Column {
 	return n
 }
 
-// Align sets a property: placement of the children on the cross axis.
+// Align sets a property: placement of the children on the cross axis; in a Grid, of each child in its row.
 //
 // Default: [AlignStart].
 func (n Column) Align(value Align) Column {
@@ -1138,7 +1153,7 @@ func (n Row) BindMaxHeight(value Signal[Length]) Row {
 	return n
 }
 
-// Grow sets a property: share of the container's free space the node takes.
+// Grow sets a property: share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
 //
 // Default: 0. Smallest: 0.
 func (n Row) Grow(value float64) Row {
@@ -1183,6 +1198,21 @@ func (n Row) BindAlignSelf(value Signal[AlignSelf]) Row {
 	return n
 }
 
+// ColumnSpan sets a property: how many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+//
+// Default: 1. Smallest: 1.
+func (n Row) ColumnSpan(value float64) Row {
+	n.setNumber(C.nativane_go_number_fn(C.nva_row_set_column_span), "Row", "ColumnSpan", value)
+	return n
+}
+
+// BindColumnSpan has the property of [Row.ColumnSpan] follow a signal, until that is called or
+// another signal is bound.
+func (n Row) BindColumnSpan(value Signal[float64]) Row {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_row_bind_column_span), "Row", "BindColumnSpan", value, passF64)
+	return n
+}
+
 // Gap sets a property: space between adjacent children in logical pixels.
 //
 // Default: 0. Smallest: 0.
@@ -1220,7 +1250,7 @@ func (n Row) BindPadding(value Signal[Insets]) Row {
 	return n
 }
 
-// Align sets a property: placement of the children on the cross axis.
+// Align sets a property: placement of the children on the cross axis; in a Grid, of each child in its row.
 //
 // Default: [AlignStart].
 func (n Row) Align(value Align) Row {
@@ -1314,6 +1344,378 @@ func (n Row) Detach() {
 // again is an error.
 func (n Row) Destroy() {
 	n.change(C.nativane_go_node_fn(C.nva_node_destroy), "Row", "Destroy")
+}
+
+// Grid makes a node of the kind [Grid]: lays out its children in rows and columns, which they fill row by row. A column that has a child with `grow` takes the rest of the width.
+//
+// It is not shown until it is the child of another node. One that never is stays,
+// with its handlers, until it is destroyed or the application ends.
+func (ui UI) Grid() Grid {
+	return Grid{item{ui.make(C.nativane_go_make_fn(C.nva_grid_new), "Grid")}}
+}
+
+// Grid is a handle of a node: lays out its children in rows and columns, which they fill row by row. A column that has a child with `grow` takes the rest of the width.
+//
+// [UI.Grid] makes it. Copies stand for the same node, and every method changes it at
+// once, while the interface is built and later.
+type Grid struct{ item }
+
+// ID sets a property: application-chosen name of the node for tests and agents; empty means none.
+//
+// Default: "".
+func (n Grid) ID(value string) Grid {
+	n.setString(C.nativane_go_string_fn(C.nva_grid_set_id), "Grid", "ID", value)
+	return n
+}
+
+// BindID has the property of [Grid.ID] follow a signal, until that is called or
+// another signal is bound.
+func (n Grid) BindID(value Signal[string]) Grid {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_grid_bind_id), "Grid", "BindID", value, passString)
+	return n
+}
+
+// Visible sets a property: whether the node is shown; an invisible node takes no space.
+//
+// Default: true.
+func (n Grid) Visible(value bool) Grid {
+	n.setBool(C.nativane_go_bool_fn(C.nva_grid_set_visible), "Grid", "Visible", value)
+	return n
+}
+
+// BindVisible has the property of [Grid.Visible] follow a signal, until that is called or
+// another signal is bound.
+func (n Grid) BindVisible(value Signal[bool]) Grid {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_grid_bind_visible), "Grid", "BindVisible", value, passBool)
+	return n
+}
+
+// AccessibleLabel sets a property: name of the node for assistive technology.
+//
+// Default: "".
+func (n Grid) AccessibleLabel(value string) Grid {
+	n.setString(C.nativane_go_string_fn(C.nva_grid_set_accessible_label), "Grid", "AccessibleLabel", value)
+	return n
+}
+
+// BindAccessibleLabel has the property of [Grid.AccessibleLabel] follow a signal, until that is called or
+// another signal is bound.
+func (n Grid) BindAccessibleLabel(value Signal[string]) Grid {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_grid_bind_accessible_label), "Grid", "BindAccessibleLabel", value, passString)
+	return n
+}
+
+// AccessibleDescription sets a property: longer description of the node for assistive technology.
+//
+// Default: "".
+func (n Grid) AccessibleDescription(value string) Grid {
+	n.setString(C.nativane_go_string_fn(C.nva_grid_set_accessible_description), "Grid", "AccessibleDescription", value)
+	return n
+}
+
+// BindAccessibleDescription has the property of [Grid.AccessibleDescription] follow a signal, until that is called or
+// another signal is bound.
+func (n Grid) BindAccessibleDescription(value Signal[string]) Grid {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_grid_bind_accessible_description), "Grid", "BindAccessibleDescription", value, passString)
+	return n
+}
+
+// Enabled sets a property: whether the user can operate the node.
+//
+// Default: true.
+func (n Grid) Enabled(value bool) Grid {
+	n.setBool(C.nativane_go_bool_fn(C.nva_grid_set_enabled), "Grid", "Enabled", value)
+	return n
+}
+
+// BindEnabled has the property of [Grid.Enabled] follow a signal, until that is called or
+// another signal is bound.
+func (n Grid) BindEnabled(value Signal[bool]) Grid {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_grid_bind_enabled), "Grid", "BindEnabled", value, passBool)
+	return n
+}
+
+// Width sets a property: width in logical pixels; for a Window or Dialog, the initial content width.
+//
+// Default: [Auto].
+func (n Grid) Width(value Length) Grid {
+	n.setNumber(C.nativane_go_number_fn(C.nva_grid_set_width), "Grid", "Width", float64(value))
+	return n
+}
+
+// BindWidth has the property of [Grid.Width] follow a signal, until that is called or
+// another signal is bound.
+func (n Grid) BindWidth(value Signal[Length]) Grid {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_grid_bind_width), "Grid", "BindWidth", value, passLength)
+	return n
+}
+
+// Height sets a property: height in logical pixels; for a Window or Dialog, the initial content height.
+//
+// Default: [Auto].
+func (n Grid) Height(value Length) Grid {
+	n.setNumber(C.nativane_go_number_fn(C.nva_grid_set_height), "Grid", "Height", float64(value))
+	return n
+}
+
+// BindHeight has the property of [Grid.Height] follow a signal, until that is called or
+// another signal is bound.
+func (n Grid) BindHeight(value Signal[Length]) Grid {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_grid_bind_height), "Grid", "BindHeight", value, passLength)
+	return n
+}
+
+// MinWidth sets a property: smallest width the layout may give the node.
+//
+// Default: [Auto].
+func (n Grid) MinWidth(value Length) Grid {
+	n.setNumber(C.nativane_go_number_fn(C.nva_grid_set_min_width), "Grid", "MinWidth", float64(value))
+	return n
+}
+
+// BindMinWidth has the property of [Grid.MinWidth] follow a signal, until that is called or
+// another signal is bound.
+func (n Grid) BindMinWidth(value Signal[Length]) Grid {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_grid_bind_min_width), "Grid", "BindMinWidth", value, passLength)
+	return n
+}
+
+// MinHeight sets a property: smallest height the layout may give the node.
+//
+// Default: [Auto].
+func (n Grid) MinHeight(value Length) Grid {
+	n.setNumber(C.nativane_go_number_fn(C.nva_grid_set_min_height), "Grid", "MinHeight", float64(value))
+	return n
+}
+
+// BindMinHeight has the property of [Grid.MinHeight] follow a signal, until that is called or
+// another signal is bound.
+func (n Grid) BindMinHeight(value Signal[Length]) Grid {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_grid_bind_min_height), "Grid", "BindMinHeight", value, passLength)
+	return n
+}
+
+// MaxWidth sets a property: largest width the layout may give the node.
+//
+// Default: [Auto].
+func (n Grid) MaxWidth(value Length) Grid {
+	n.setNumber(C.nativane_go_number_fn(C.nva_grid_set_max_width), "Grid", "MaxWidth", float64(value))
+	return n
+}
+
+// BindMaxWidth has the property of [Grid.MaxWidth] follow a signal, until that is called or
+// another signal is bound.
+func (n Grid) BindMaxWidth(value Signal[Length]) Grid {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_grid_bind_max_width), "Grid", "BindMaxWidth", value, passLength)
+	return n
+}
+
+// MaxHeight sets a property: largest height the layout may give the node.
+//
+// Default: [Auto].
+func (n Grid) MaxHeight(value Length) Grid {
+	n.setNumber(C.nativane_go_number_fn(C.nva_grid_set_max_height), "Grid", "MaxHeight", float64(value))
+	return n
+}
+
+// BindMaxHeight has the property of [Grid.MaxHeight] follow a signal, until that is called or
+// another signal is bound.
+func (n Grid) BindMaxHeight(value Signal[Length]) Grid {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_grid_bind_max_height), "Grid", "BindMaxHeight", value, passLength)
+	return n
+}
+
+// Grow sets a property: share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+//
+// Default: 0. Smallest: 0.
+func (n Grid) Grow(value float64) Grid {
+	n.setNumber(C.nativane_go_number_fn(C.nva_grid_set_grow), "Grid", "Grow", value)
+	return n
+}
+
+// BindGrow has the property of [Grid.Grow] follow a signal, until that is called or
+// another signal is bound.
+func (n Grid) BindGrow(value Signal[float64]) Grid {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_grid_bind_grow), "Grid", "BindGrow", value, passF64)
+	return n
+}
+
+// Shrink sets a property: how readily the node gives up size when space is short.
+//
+// Default: 1. Smallest: 0.
+func (n Grid) Shrink(value float64) Grid {
+	n.setNumber(C.nativane_go_number_fn(C.nva_grid_set_shrink), "Grid", "Shrink", value)
+	return n
+}
+
+// BindShrink has the property of [Grid.Shrink] follow a signal, until that is called or
+// another signal is bound.
+func (n Grid) BindShrink(value Signal[float64]) Grid {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_grid_bind_shrink), "Grid", "BindShrink", value, passF64)
+	return n
+}
+
+// AlignSelf sets a property: placement on the cross axis, overriding the container's `align`.
+//
+// Default: [AlignSelfAuto].
+func (n Grid) AlignSelf(value AlignSelf) Grid {
+	n.setEnum(C.nativane_go_enum_fn(C.nva_grid_set_align_self), "Grid", "AlignSelf", int32(value))
+	return n
+}
+
+// BindAlignSelf has the property of [Grid.AlignSelf] follow a signal, until that is called or
+// another signal is bound.
+func (n Grid) BindAlignSelf(value Signal[AlignSelf]) Grid {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_grid_bind_align_self), "Grid", "BindAlignSelf", value, passEnum)
+	return n
+}
+
+// ColumnSpan sets a property: how many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+//
+// Default: 1. Smallest: 1.
+func (n Grid) ColumnSpan(value float64) Grid {
+	n.setNumber(C.nativane_go_number_fn(C.nva_grid_set_column_span), "Grid", "ColumnSpan", value)
+	return n
+}
+
+// BindColumnSpan has the property of [Grid.ColumnSpan] follow a signal, until that is called or
+// another signal is bound.
+func (n Grid) BindColumnSpan(value Signal[float64]) Grid {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_grid_bind_column_span), "Grid", "BindColumnSpan", value, passF64)
+	return n
+}
+
+// Columns sets a property: how many columns the Grid has. The whole part counts, and no more than 1,000.
+//
+// Default: 1. Smallest: 1.
+func (n Grid) Columns(value float64) Grid {
+	n.setNumber(C.nativane_go_number_fn(C.nva_grid_set_columns), "Grid", "Columns", value)
+	return n
+}
+
+// BindColumns has the property of [Grid.Columns] follow a signal, until that is called or
+// another signal is bound.
+func (n Grid) BindColumns(value Signal[float64]) Grid {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_grid_bind_columns), "Grid", "BindColumns", value, passF64)
+	return n
+}
+
+// Gap sets a property: space between adjacent children in logical pixels.
+//
+// Default: 0. Smallest: 0.
+func (n Grid) Gap(value float64) Grid {
+	n.setNumber(C.nativane_go_number_fn(C.nva_grid_set_gap), "Grid", "Gap", value)
+	return n
+}
+
+// BindGap has the property of [Grid.Gap] follow a signal, until that is called or
+// another signal is bound.
+func (n Grid) BindGap(value Signal[float64]) Grid {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_grid_bind_gap), "Grid", "BindGap", value, passF64)
+	return n
+}
+
+// Padding sets a property: space between the container's edges and its children.
+//
+// Default: 0 on all sides. Smallest: 0. The number is for all four sides;
+// [Grid.PaddingInsets] has one for each.
+func (n Grid) Padding(all float64) Grid {
+	n.setInsets(C.nativane_go_insets_fn(C.nva_grid_set_padding), "Grid", "Padding", UniformInsets(all))
+	return n
+}
+
+// PaddingInsets sets the property of [Grid.Padding] with a number for each side.
+func (n Grid) PaddingInsets(value Insets) Grid {
+	n.setInsets(C.nativane_go_insets_fn(C.nva_grid_set_padding), "Grid", "PaddingInsets", value)
+	return n
+}
+
+// BindPadding has the property of [Grid.Padding] follow a signal, until that is called or
+// another signal is bound.
+func (n Grid) BindPadding(value Signal[Insets]) Grid {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_grid_bind_padding), "Grid", "BindPadding", value, passInsets)
+	return n
+}
+
+// Align sets a property: placement of the children on the cross axis; in a Grid, of each child in its row.
+//
+// Default: [AlignStart].
+func (n Grid) Align(value Align) Grid {
+	n.setEnum(C.nativane_go_enum_fn(C.nva_grid_set_align), "Grid", "Align", int32(value))
+	return n
+}
+
+// BindAlign has the property of [Grid.Align] follow a signal, until that is called or
+// another signal is bound.
+func (n Grid) BindAlign(value Signal[Align]) Grid {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_grid_bind_align), "Grid", "BindAlign", value, passEnum)
+	return n
+}
+
+// Child adds a node after its other children. One that is a child already, here or
+// elsewhere, is moved.
+func (n Grid) Child(child Child) Grid {
+	n.append("Grid", "Child", child)
+	return n
+}
+
+// Children adds several nodes of any kinds, as [Grid.Child] does. Those of a slice are
+// added with nodes..., which has to be a []Child.
+func (n Grid) Children(children ...Child) Grid {
+	n.append("Grid", "Children", children...)
+	return n
+}
+
+// Insert does the same as [Grid.Child], but the node is at index afterwards, counted
+// from 0.
+func (n Grid) Insert(index int, child Child) Grid {
+	n.insert("Grid", "Insert", index, child)
+	return n
+}
+
+// Clear destroys all its children.
+func (n Grid) Clear() Grid {
+	n.change(C.nativane_go_node_fn(C.nva_node_clear), "Grid", "Clear")
+	return n
+}
+
+// ScrollIntoView scrolls every [ScrollView] that it is in, as far as needed to show it,
+// when all changes made so far are shown. In each ScrollView the last call before that
+// counts. Without effect if it is not shown by then.
+func (n Grid) ScrollIntoView() Grid {
+	n.change(C.nativane_go_node_fn(C.nva_node_scroll_into_view), "Grid", "ScrollIntoView")
+	return n
+}
+
+// ContextMenu opens this Menu when the user asks for one here, as with the right button.
+// Where several nodes at one place have one, it is that of the innermost. A Menu that
+// is in a Window or belongs to another node is an error.
+//
+// It goes with this node, and the one that this had so far is destroyed. A shortcut in
+// it is shown and does nothing: give it to an item of the bar.
+func (n Grid) ContextMenu(menu Menu) Grid {
+	n.contextMenu("Grid", "ContextMenu", menu.node)
+	return n
+}
+
+// RemoveContextMenu destroys the Menu that ContextMenu has set.
+func (n Grid) RemoveContextMenu() Grid {
+	n.change(C.nativane_go_node_fn(C.nva_node_remove_context_menu), "Grid", "RemoveContextMenu")
+	return n
+}
+
+// Detach takes it out of its parent. It keeps its state and can be a child again.
+//
+// Until then it is alive, with its handlers and what they hold: use [Grid.Destroy]
+// if it is not needed again.
+func (n Grid) Detach() {
+	n.change(C.nativane_go_node_fn(C.nva_node_detach), "Grid", "Detach")
+}
+
+// Destroy destroys it with all that is in it. Its handlers are released, and using it
+// again is an error.
+func (n Grid) Destroy() {
+	n.change(C.nativane_go_node_fn(C.nva_node_destroy), "Grid", "Destroy")
 }
 
 // ScrollView makes a node of the kind [ScrollView]: shows one child, which may be larger than the view, and lets the user scroll it.
@@ -1495,7 +1897,7 @@ func (n ScrollView) BindMaxHeight(value Signal[Length]) ScrollView {
 	return n
 }
 
-// Grow sets a property: share of the container's free space the node takes.
+// Grow sets a property: share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
 //
 // Default: 0. Smallest: 0.
 func (n ScrollView) Grow(value float64) ScrollView {
@@ -1537,6 +1939,21 @@ func (n ScrollView) AlignSelf(value AlignSelf) ScrollView {
 // another signal is bound.
 func (n ScrollView) BindAlignSelf(value Signal[AlignSelf]) ScrollView {
 	bind(n.node, C.nativane_go_bind_fn(C.nva_scroll_view_bind_align_self), "ScrollView", "BindAlignSelf", value, passEnum)
+	return n
+}
+
+// ColumnSpan sets a property: how many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+//
+// Default: 1. Smallest: 1.
+func (n ScrollView) ColumnSpan(value float64) ScrollView {
+	n.setNumber(C.nativane_go_number_fn(C.nva_scroll_view_set_column_span), "ScrollView", "ColumnSpan", value)
+	return n
+}
+
+// BindColumnSpan has the property of [ScrollView.ColumnSpan] follow a signal, until that is called or
+// another signal is bound.
+func (n ScrollView) BindColumnSpan(value Signal[float64]) ScrollView {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_scroll_view_bind_column_span), "ScrollView", "BindColumnSpan", value, passF64)
 	return n
 }
 
@@ -1780,7 +2197,7 @@ func (n Label) BindMaxHeight(value Signal[Length]) Label {
 	return n
 }
 
-// Grow sets a property: share of the container's free space the node takes.
+// Grow sets a property: share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
 //
 // Default: 0. Smallest: 0.
 func (n Label) Grow(value float64) Label {
@@ -1822,6 +2239,21 @@ func (n Label) AlignSelf(value AlignSelf) Label {
 // another signal is bound.
 func (n Label) BindAlignSelf(value Signal[AlignSelf]) Label {
 	bind(n.node, C.nativane_go_bind_fn(C.nva_label_bind_align_self), "Label", "BindAlignSelf", value, passEnum)
+	return n
+}
+
+// ColumnSpan sets a property: how many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+//
+// Default: 1. Smallest: 1.
+func (n Label) ColumnSpan(value float64) Label {
+	n.setNumber(C.nativane_go_number_fn(C.nva_label_set_column_span), "Label", "ColumnSpan", value)
+	return n
+}
+
+// BindColumnSpan has the property of [Label.ColumnSpan] follow a signal, until that is called or
+// another signal is bound.
+func (n Label) BindColumnSpan(value Signal[float64]) Label {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_label_bind_column_span), "Label", "BindColumnSpan", value, passF64)
 	return n
 }
 
@@ -2073,7 +2505,7 @@ func (n Button) BindMaxHeight(value Signal[Length]) Button {
 	return n
 }
 
-// Grow sets a property: share of the container's free space the node takes.
+// Grow sets a property: share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
 //
 // Default: 0. Smallest: 0.
 func (n Button) Grow(value float64) Button {
@@ -2115,6 +2547,21 @@ func (n Button) AlignSelf(value AlignSelf) Button {
 // another signal is bound.
 func (n Button) BindAlignSelf(value Signal[AlignSelf]) Button {
 	bind(n.node, C.nativane_go_bind_fn(C.nva_button_bind_align_self), "Button", "BindAlignSelf", value, passEnum)
+	return n
+}
+
+// ColumnSpan sets a property: how many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+//
+// Default: 1. Smallest: 1.
+func (n Button) ColumnSpan(value float64) Button {
+	n.setNumber(C.nativane_go_number_fn(C.nva_button_set_column_span), "Button", "ColumnSpan", value)
+	return n
+}
+
+// BindColumnSpan has the property of [Button.ColumnSpan] follow a signal, until that is called or
+// another signal is bound.
+func (n Button) BindColumnSpan(value Signal[float64]) Button {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_button_bind_column_span), "Button", "BindColumnSpan", value, passF64)
 	return n
 }
 
@@ -2381,7 +2828,7 @@ func (n TextInput) BindMaxHeight(value Signal[Length]) TextInput {
 	return n
 }
 
-// Grow sets a property: share of the container's free space the node takes.
+// Grow sets a property: share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
 //
 // Default: 0. Smallest: 0.
 func (n TextInput) Grow(value float64) TextInput {
@@ -2423,6 +2870,21 @@ func (n TextInput) AlignSelf(value AlignSelf) TextInput {
 // another signal is bound.
 func (n TextInput) BindAlignSelf(value Signal[AlignSelf]) TextInput {
 	bind(n.node, C.nativane_go_bind_fn(C.nva_text_input_bind_align_self), "TextInput", "BindAlignSelf", value, passEnum)
+	return n
+}
+
+// ColumnSpan sets a property: how many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+//
+// Default: 1. Smallest: 1.
+func (n TextInput) ColumnSpan(value float64) TextInput {
+	n.setNumber(C.nativane_go_number_fn(C.nva_text_input_set_column_span), "TextInput", "ColumnSpan", value)
+	return n
+}
+
+// BindColumnSpan has the property of [TextInput.ColumnSpan] follow a signal, until that is called or
+// another signal is bound.
+func (n TextInput) BindColumnSpan(value Signal[float64]) TextInput {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_text_input_bind_column_span), "TextInput", "BindColumnSpan", value, passF64)
 	return n
 }
 
@@ -2697,7 +3159,7 @@ func (n Checkbox) BindMaxHeight(value Signal[Length]) Checkbox {
 	return n
 }
 
-// Grow sets a property: share of the container's free space the node takes.
+// Grow sets a property: share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
 //
 // Default: 0. Smallest: 0.
 func (n Checkbox) Grow(value float64) Checkbox {
@@ -2739,6 +3201,21 @@ func (n Checkbox) AlignSelf(value AlignSelf) Checkbox {
 // another signal is bound.
 func (n Checkbox) BindAlignSelf(value Signal[AlignSelf]) Checkbox {
 	bind(n.node, C.nativane_go_bind_fn(C.nva_checkbox_bind_align_self), "Checkbox", "BindAlignSelf", value, passEnum)
+	return n
+}
+
+// ColumnSpan sets a property: how many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+//
+// Default: 1. Smallest: 1.
+func (n Checkbox) ColumnSpan(value float64) Checkbox {
+	n.setNumber(C.nativane_go_number_fn(C.nva_checkbox_set_column_span), "Checkbox", "ColumnSpan", value)
+	return n
+}
+
+// BindColumnSpan has the property of [Checkbox.ColumnSpan] follow a signal, until that is called or
+// another signal is bound.
+func (n Checkbox) BindColumnSpan(value Signal[float64]) Checkbox {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_checkbox_bind_column_span), "Checkbox", "BindColumnSpan", value, passF64)
 	return n
 }
 
@@ -3005,7 +3482,7 @@ func (n Toggle) BindMaxHeight(value Signal[Length]) Toggle {
 	return n
 }
 
-// Grow sets a property: share of the container's free space the node takes.
+// Grow sets a property: share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
 //
 // Default: 0. Smallest: 0.
 func (n Toggle) Grow(value float64) Toggle {
@@ -3047,6 +3524,21 @@ func (n Toggle) AlignSelf(value AlignSelf) Toggle {
 // another signal is bound.
 func (n Toggle) BindAlignSelf(value Signal[AlignSelf]) Toggle {
 	bind(n.node, C.nativane_go_bind_fn(C.nva_toggle_bind_align_self), "Toggle", "BindAlignSelf", value, passEnum)
+	return n
+}
+
+// ColumnSpan sets a property: how many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+//
+// Default: 1. Smallest: 1.
+func (n Toggle) ColumnSpan(value float64) Toggle {
+	n.setNumber(C.nativane_go_number_fn(C.nva_toggle_set_column_span), "Toggle", "ColumnSpan", value)
+	return n
+}
+
+// BindColumnSpan has the property of [Toggle.ColumnSpan] follow a signal, until that is called or
+// another signal is bound.
+func (n Toggle) BindColumnSpan(value Signal[float64]) Toggle {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_toggle_bind_column_span), "Toggle", "BindColumnSpan", value, passF64)
 	return n
 }
 
@@ -3313,7 +3805,7 @@ func (n Slider) BindMaxHeight(value Signal[Length]) Slider {
 	return n
 }
 
-// Grow sets a property: share of the container's free space the node takes.
+// Grow sets a property: share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
 //
 // Default: 0. Smallest: 0.
 func (n Slider) Grow(value float64) Slider {
@@ -3355,6 +3847,21 @@ func (n Slider) AlignSelf(value AlignSelf) Slider {
 // another signal is bound.
 func (n Slider) BindAlignSelf(value Signal[AlignSelf]) Slider {
 	bind(n.node, C.nativane_go_bind_fn(C.nva_slider_bind_align_self), "Slider", "BindAlignSelf", value, passEnum)
+	return n
+}
+
+// ColumnSpan sets a property: how many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+//
+// Default: 1. Smallest: 1.
+func (n Slider) ColumnSpan(value float64) Slider {
+	n.setNumber(C.nativane_go_number_fn(C.nva_slider_set_column_span), "Slider", "ColumnSpan", value)
+	return n
+}
+
+// BindColumnSpan has the property of [Slider.ColumnSpan] follow a signal, until that is called or
+// another signal is bound.
+func (n Slider) BindColumnSpan(value Signal[float64]) Slider {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_slider_bind_column_span), "Slider", "BindColumnSpan", value, passF64)
 	return n
 }
 
@@ -3651,7 +4158,7 @@ func (n ProgressBar) BindMaxHeight(value Signal[Length]) ProgressBar {
 	return n
 }
 
-// Grow sets a property: share of the container's free space the node takes.
+// Grow sets a property: share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
 //
 // Default: 0. Smallest: 0.
 func (n ProgressBar) Grow(value float64) ProgressBar {
@@ -3693,6 +4200,21 @@ func (n ProgressBar) AlignSelf(value AlignSelf) ProgressBar {
 // another signal is bound.
 func (n ProgressBar) BindAlignSelf(value Signal[AlignSelf]) ProgressBar {
 	bind(n.node, C.nativane_go_bind_fn(C.nva_progress_bar_bind_align_self), "ProgressBar", "BindAlignSelf", value, passEnum)
+	return n
+}
+
+// ColumnSpan sets a property: how many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+//
+// Default: 1. Smallest: 1.
+func (n ProgressBar) ColumnSpan(value float64) ProgressBar {
+	n.setNumber(C.nativane_go_number_fn(C.nva_progress_bar_set_column_span), "ProgressBar", "ColumnSpan", value)
+	return n
+}
+
+// BindColumnSpan has the property of [ProgressBar.ColumnSpan] follow a signal, until that is called or
+// another signal is bound.
+func (n ProgressBar) BindColumnSpan(value Signal[float64]) ProgressBar {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_progress_bar_bind_column_span), "ProgressBar", "BindColumnSpan", value, passF64)
 	return n
 }
 
@@ -3959,7 +4481,7 @@ func (n Select) BindMaxHeight(value Signal[Length]) Select {
 	return n
 }
 
-// Grow sets a property: share of the container's free space the node takes.
+// Grow sets a property: share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
 //
 // Default: 0. Smallest: 0.
 func (n Select) Grow(value float64) Select {
@@ -4001,6 +4523,21 @@ func (n Select) AlignSelf(value AlignSelf) Select {
 // another signal is bound.
 func (n Select) BindAlignSelf(value Signal[AlignSelf]) Select {
 	bind(n.node, C.nativane_go_bind_fn(C.nva_select_bind_align_self), "Select", "BindAlignSelf", value, passEnum)
+	return n
+}
+
+// ColumnSpan sets a property: how many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+//
+// Default: 1. Smallest: 1.
+func (n Select) ColumnSpan(value float64) Select {
+	n.setNumber(C.nativane_go_number_fn(C.nva_select_set_column_span), "Select", "ColumnSpan", value)
+	return n
+}
+
+// BindColumnSpan has the property of [Select.ColumnSpan] follow a signal, until that is called or
+// another signal is bound.
+func (n Select) BindColumnSpan(value Signal[float64]) Select {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_select_bind_column_span), "Select", "BindColumnSpan", value, passF64)
 	return n
 }
 
@@ -4267,7 +4804,7 @@ func (n RadioGroup) BindMaxHeight(value Signal[Length]) RadioGroup {
 	return n
 }
 
-// Grow sets a property: share of the container's free space the node takes.
+// Grow sets a property: share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
 //
 // Default: 0. Smallest: 0.
 func (n RadioGroup) Grow(value float64) RadioGroup {
@@ -4309,6 +4846,21 @@ func (n RadioGroup) AlignSelf(value AlignSelf) RadioGroup {
 // another signal is bound.
 func (n RadioGroup) BindAlignSelf(value Signal[AlignSelf]) RadioGroup {
 	bind(n.node, C.nativane_go_bind_fn(C.nva_radio_group_bind_align_self), "RadioGroup", "BindAlignSelf", value, passEnum)
+	return n
+}
+
+// ColumnSpan sets a property: how many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+//
+// Default: 1. Smallest: 1.
+func (n RadioGroup) ColumnSpan(value float64) RadioGroup {
+	n.setNumber(C.nativane_go_number_fn(C.nva_radio_group_set_column_span), "RadioGroup", "ColumnSpan", value)
+	return n
+}
+
+// BindColumnSpan has the property of [RadioGroup.ColumnSpan] follow a signal, until that is called or
+// another signal is bound.
+func (n RadioGroup) BindColumnSpan(value Signal[float64]) RadioGroup {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_radio_group_bind_column_span), "RadioGroup", "BindColumnSpan", value, passF64)
 	return n
 }
 
@@ -4575,7 +5127,7 @@ func (n Table) BindMaxHeight(value Signal[Length]) Table {
 	return n
 }
 
-// Grow sets a property: share of the container's free space the node takes.
+// Grow sets a property: share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
 //
 // Default: 0. Smallest: 0.
 func (n Table) Grow(value float64) Table {
@@ -4617,6 +5169,21 @@ func (n Table) AlignSelf(value AlignSelf) Table {
 // another signal is bound.
 func (n Table) BindAlignSelf(value Signal[AlignSelf]) Table {
 	bind(n.node, C.nativane_go_bind_fn(C.nva_table_bind_align_self), "Table", "BindAlignSelf", value, passEnum)
+	return n
+}
+
+// ColumnSpan sets a property: how many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+//
+// Default: 1. Smallest: 1.
+func (n Table) ColumnSpan(value float64) Table {
+	n.setNumber(C.nativane_go_number_fn(C.nva_table_set_column_span), "Table", "ColumnSpan", value)
+	return n
+}
+
+// BindColumnSpan has the property of [Table.ColumnSpan] follow a signal, until that is called or
+// another signal is bound.
+func (n Table) BindColumnSpan(value Signal[float64]) Table {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_table_bind_column_span), "Table", "BindColumnSpan", value, passF64)
 	return n
 }
 
@@ -4852,7 +5419,7 @@ func (n TableColumn) BindWidth(value Signal[Length]) TableColumn {
 	return n
 }
 
-// Grow sets a property: share of the container's free space the node takes.
+// Grow sets a property: share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
 //
 // Default: 0. Smallest: 0.
 func (n TableColumn) Grow(value float64) TableColumn {
@@ -5098,7 +5665,7 @@ func (n Separator) BindMaxHeight(value Signal[Length]) Separator {
 	return n
 }
 
-// Grow sets a property: share of the container's free space the node takes.
+// Grow sets a property: share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
 //
 // Default: 0. Smallest: 0.
 func (n Separator) Grow(value float64) Separator {
@@ -5140,6 +5707,21 @@ func (n Separator) AlignSelf(value AlignSelf) Separator {
 // another signal is bound.
 func (n Separator) BindAlignSelf(value Signal[AlignSelf]) Separator {
 	bind(n.node, C.nativane_go_bind_fn(C.nva_separator_bind_align_self), "Separator", "BindAlignSelf", value, passEnum)
+	return n
+}
+
+// ColumnSpan sets a property: how many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+//
+// Default: 1. Smallest: 1.
+func (n Separator) ColumnSpan(value float64) Separator {
+	n.setNumber(C.nativane_go_number_fn(C.nva_separator_set_column_span), "Separator", "ColumnSpan", value)
+	return n
+}
+
+// BindColumnSpan has the property of [Separator.ColumnSpan] follow a signal, until that is called or
+// another signal is bound.
+func (n Separator) BindColumnSpan(value Signal[float64]) Separator {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_separator_bind_column_span), "Separator", "BindColumnSpan", value, passF64)
 	return n
 }
 
@@ -5498,6 +6080,315 @@ func (n MenuItem) Destroy() {
 	n.change(C.nativane_go_node_fn(C.nva_node_destroy), "MenuItem", "Destroy")
 }
 
+// List makes a node of the kind [List]: shows many records as rows of nodes, which a function of the application builds: only those in view and some around them. All rows are equally high.
+//
+// It is not shown until it is the child of another node. One that never is stays,
+// with its handlers, until it is destroyed or the application ends.
+func (ui UI) List() List {
+	return List{item{ui.make(C.nativane_go_make_fn(C.nva_list_new), "List")}}
+}
+
+// List is a handle of a node: shows many records as rows of nodes, which a function of the application builds: only those in view and some around them. All rows are equally high.
+//
+// [UI.List] makes it. Copies stand for the same node, and every method changes it at
+// once, while the interface is built and later.
+type List struct{ item }
+
+// ID sets a property: application-chosen name of the node for tests and agents; empty means none.
+//
+// Default: "".
+func (n List) ID(value string) List {
+	n.setString(C.nativane_go_string_fn(C.nva_list_set_id), "List", "ID", value)
+	return n
+}
+
+// BindID has the property of [List.ID] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindID(value Signal[string]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_id), "List", "BindID", value, passString)
+	return n
+}
+
+// Visible sets a property: whether the node is shown; an invisible node takes no space.
+//
+// Default: true.
+func (n List) Visible(value bool) List {
+	n.setBool(C.nativane_go_bool_fn(C.nva_list_set_visible), "List", "Visible", value)
+	return n
+}
+
+// BindVisible has the property of [List.Visible] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindVisible(value Signal[bool]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_visible), "List", "BindVisible", value, passBool)
+	return n
+}
+
+// AccessibleLabel sets a property: name of the node for assistive technology.
+//
+// Default: "".
+func (n List) AccessibleLabel(value string) List {
+	n.setString(C.nativane_go_string_fn(C.nva_list_set_accessible_label), "List", "AccessibleLabel", value)
+	return n
+}
+
+// BindAccessibleLabel has the property of [List.AccessibleLabel] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindAccessibleLabel(value Signal[string]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_accessible_label), "List", "BindAccessibleLabel", value, passString)
+	return n
+}
+
+// AccessibleDescription sets a property: longer description of the node for assistive technology.
+//
+// Default: "".
+func (n List) AccessibleDescription(value string) List {
+	n.setString(C.nativane_go_string_fn(C.nva_list_set_accessible_description), "List", "AccessibleDescription", value)
+	return n
+}
+
+// BindAccessibleDescription has the property of [List.AccessibleDescription] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindAccessibleDescription(value Signal[string]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_accessible_description), "List", "BindAccessibleDescription", value, passString)
+	return n
+}
+
+// Enabled sets a property: whether the user can operate the node.
+//
+// Default: true.
+func (n List) Enabled(value bool) List {
+	n.setBool(C.nativane_go_bool_fn(C.nva_list_set_enabled), "List", "Enabled", value)
+	return n
+}
+
+// BindEnabled has the property of [List.Enabled] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindEnabled(value Signal[bool]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_enabled), "List", "BindEnabled", value, passBool)
+	return n
+}
+
+// Width sets a property: width in logical pixels; for a Window or Dialog, the initial content width.
+//
+// Default: [Auto].
+func (n List) Width(value Length) List {
+	n.setNumber(C.nativane_go_number_fn(C.nva_list_set_width), "List", "Width", float64(value))
+	return n
+}
+
+// BindWidth has the property of [List.Width] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindWidth(value Signal[Length]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_width), "List", "BindWidth", value, passLength)
+	return n
+}
+
+// Height sets a property: height in logical pixels; for a Window or Dialog, the initial content height.
+//
+// Default: [Auto].
+func (n List) Height(value Length) List {
+	n.setNumber(C.nativane_go_number_fn(C.nva_list_set_height), "List", "Height", float64(value))
+	return n
+}
+
+// BindHeight has the property of [List.Height] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindHeight(value Signal[Length]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_height), "List", "BindHeight", value, passLength)
+	return n
+}
+
+// MinWidth sets a property: smallest width the layout may give the node.
+//
+// Default: [Auto].
+func (n List) MinWidth(value Length) List {
+	n.setNumber(C.nativane_go_number_fn(C.nva_list_set_min_width), "List", "MinWidth", float64(value))
+	return n
+}
+
+// BindMinWidth has the property of [List.MinWidth] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindMinWidth(value Signal[Length]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_min_width), "List", "BindMinWidth", value, passLength)
+	return n
+}
+
+// MinHeight sets a property: smallest height the layout may give the node.
+//
+// Default: [Auto].
+func (n List) MinHeight(value Length) List {
+	n.setNumber(C.nativane_go_number_fn(C.nva_list_set_min_height), "List", "MinHeight", float64(value))
+	return n
+}
+
+// BindMinHeight has the property of [List.MinHeight] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindMinHeight(value Signal[Length]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_min_height), "List", "BindMinHeight", value, passLength)
+	return n
+}
+
+// MaxWidth sets a property: largest width the layout may give the node.
+//
+// Default: [Auto].
+func (n List) MaxWidth(value Length) List {
+	n.setNumber(C.nativane_go_number_fn(C.nva_list_set_max_width), "List", "MaxWidth", float64(value))
+	return n
+}
+
+// BindMaxWidth has the property of [List.MaxWidth] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindMaxWidth(value Signal[Length]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_max_width), "List", "BindMaxWidth", value, passLength)
+	return n
+}
+
+// MaxHeight sets a property: largest height the layout may give the node.
+//
+// Default: [Auto].
+func (n List) MaxHeight(value Length) List {
+	n.setNumber(C.nativane_go_number_fn(C.nva_list_set_max_height), "List", "MaxHeight", float64(value))
+	return n
+}
+
+// BindMaxHeight has the property of [List.MaxHeight] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindMaxHeight(value Signal[Length]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_max_height), "List", "BindMaxHeight", value, passLength)
+	return n
+}
+
+// Grow sets a property: share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+//
+// Default: 0. Smallest: 0.
+func (n List) Grow(value float64) List {
+	n.setNumber(C.nativane_go_number_fn(C.nva_list_set_grow), "List", "Grow", value)
+	return n
+}
+
+// BindGrow has the property of [List.Grow] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindGrow(value Signal[float64]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_grow), "List", "BindGrow", value, passF64)
+	return n
+}
+
+// Shrink sets a property: how readily the node gives up size when space is short.
+//
+// Default: 1. Smallest: 0.
+func (n List) Shrink(value float64) List {
+	n.setNumber(C.nativane_go_number_fn(C.nva_list_set_shrink), "List", "Shrink", value)
+	return n
+}
+
+// BindShrink has the property of [List.Shrink] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindShrink(value Signal[float64]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_shrink), "List", "BindShrink", value, passF64)
+	return n
+}
+
+// AlignSelf sets a property: placement on the cross axis, overriding the container's `align`.
+//
+// Default: [AlignSelfAuto].
+func (n List) AlignSelf(value AlignSelf) List {
+	n.setEnum(C.nativane_go_enum_fn(C.nva_list_set_align_self), "List", "AlignSelf", int32(value))
+	return n
+}
+
+// BindAlignSelf has the property of [List.AlignSelf] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindAlignSelf(value Signal[AlignSelf]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_align_self), "List", "BindAlignSelf", value, passEnum)
+	return n
+}
+
+// ColumnSpan sets a property: how many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+//
+// Default: 1. Smallest: 1.
+func (n List) ColumnSpan(value float64) List {
+	n.setNumber(C.nativane_go_number_fn(C.nva_list_set_column_span), "List", "ColumnSpan", value)
+	return n
+}
+
+// BindColumnSpan has the property of [List.ColumnSpan] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindColumnSpan(value Signal[float64]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_column_span), "List", "BindColumnSpan", value, passF64)
+	return n
+}
+
+// RowHeight sets a property: height of each row in logical pixels; `auto` is that of the first row that the List makes, at the width that it has then, and stays so. A row that needs more is cut off, and its own size has no effect.
+//
+// Default: [Auto].
+func (n List) RowHeight(value Length) List {
+	n.setNumber(C.nativane_go_number_fn(C.nva_list_set_row_height), "List", "RowHeight", float64(value))
+	return n
+}
+
+// BindRowHeight has the property of [List.RowHeight] follow a signal, until that is called or
+// another signal is bound.
+func (n List) BindRowHeight(value Signal[Length]) List {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_list_bind_row_height), "List", "BindRowHeight", value, passLength)
+	return n
+}
+
+// Focus gives it the keyboard focus, when all changes made so far are shown. The last
+// call before that counts. Without effect if it is not shown or not enabled by then.
+func (n List) Focus() List {
+	n.change(C.nativane_go_node_fn(C.nva_node_focus), "List", "Focus")
+	return n
+}
+
+// ScrollIntoView scrolls every [ScrollView] that it is in, as far as needed to show it,
+// when all changes made so far are shown. In each ScrollView the last call before that
+// counts. Without effect if it is not shown by then.
+func (n List) ScrollIntoView() List {
+	n.change(C.nativane_go_node_fn(C.nva_node_scroll_into_view), "List", "ScrollIntoView")
+	return n
+}
+
+// ContextMenu opens this Menu when the user asks for one here, as with the right button.
+// Where several nodes at one place have one, it is that of the innermost. A Menu that
+// is in a Window or belongs to another node is an error.
+//
+// It goes with this node, and the one that this had so far is destroyed. A shortcut in
+// it is shown and does nothing: give it to an item of the bar.
+func (n List) ContextMenu(menu Menu) List {
+	n.contextMenu("List", "ContextMenu", menu.node)
+	return n
+}
+
+// RemoveContextMenu destroys the Menu that ContextMenu has set.
+func (n List) RemoveContextMenu() List {
+	n.change(C.nativane_go_node_fn(C.nva_node_remove_context_menu), "List", "RemoveContextMenu")
+	return n
+}
+
+// ScrollTo scrolls to the record with this key, no further than needed to show its row,
+// when all changes made so far are shown. So it can be called right after the record was
+// put in. The last call before that counts. Without effect if there is no such record
+// then, or the List is not shown. [ListRecords] says which records it has.
+func (n List) ScrollTo(key string) List {
+	n.setString(C.nativane_go_string_fn(C.nva_node_scroll_to), "List", "ScrollTo", key)
+	return n
+}
+
+// Detach takes it out of its parent. It keeps its state and can be a child again.
+//
+// Until then it is alive, with its handlers and what they hold: use [List.Destroy]
+// if it is not needed again.
+func (n List) Detach() {
+	n.change(C.nativane_go_node_fn(C.nva_node_detach), "List", "Detach")
+}
+
+// Destroy destroys it with all that is in it. Its handlers are released, and using it
+// again is an error.
+func (n List) Destroy() {
+	n.change(C.nativane_go_node_fn(C.nva_node_destroy), "List", "Destroy")
+}
+
 // NativeHost makes a node of the kind [NativeHost]: hosts one platform widget supplied by the application.
 //
 // It is not shown until it is the child of another node. One that never is stays,
@@ -5677,7 +6568,7 @@ func (n NativeHost) BindMaxHeight(value Signal[Length]) NativeHost {
 	return n
 }
 
-// Grow sets a property: share of the container's free space the node takes.
+// Grow sets a property: share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
 //
 // Default: 0. Smallest: 0.
 func (n NativeHost) Grow(value float64) NativeHost {
@@ -5719,6 +6610,21 @@ func (n NativeHost) AlignSelf(value AlignSelf) NativeHost {
 // another signal is bound.
 func (n NativeHost) BindAlignSelf(value Signal[AlignSelf]) NativeHost {
 	bind(n.node, C.nativane_go_bind_fn(C.nva_native_host_bind_align_self), "NativeHost", "BindAlignSelf", value, passEnum)
+	return n
+}
+
+// ColumnSpan sets a property: how many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+//
+// Default: 1. Smallest: 1.
+func (n NativeHost) ColumnSpan(value float64) NativeHost {
+	n.setNumber(C.nativane_go_number_fn(C.nva_native_host_set_column_span), "NativeHost", "ColumnSpan", value)
+	return n
+}
+
+// BindColumnSpan has the property of [NativeHost.ColumnSpan] follow a signal, until that is called or
+// another signal is bound.
+func (n NativeHost) BindColumnSpan(value Signal[float64]) NativeHost {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_native_host_bind_column_span), "NativeHost", "BindColumnSpan", value, passF64)
 	return n
 }
 

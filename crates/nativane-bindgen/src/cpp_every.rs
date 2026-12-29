@@ -51,6 +51,15 @@ fn call_chain(node: &SampleNode) -> String {
              [](const std::string& key) {{ return std::vector<std::string>({columns}, key); }})"
         );
     }
+    if node.has_rows_of_records() {
+        let keys = crate::samples::list(&RECORD_KEYS.map(String::from), text);
+        let _ = write!(
+            out,
+            "\n        .records(\n            ui.records(std::vector<std::string>{{{keys}}}, \
+             [](const std::string& key) {{ return key; }}),\n            \
+             [=](const nativane::signal<std::string>& key) {{ return ui.label().text(key); }})"
+        );
+    }
     out
 }
 

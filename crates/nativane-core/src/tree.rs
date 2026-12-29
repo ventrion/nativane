@@ -21,8 +21,14 @@ use crate::{
 /// platforms work through a tree recursively, and this many levels fit into a
 /// stack of 1 MB, as a browser has it. [`Application`](crate::Application)
 /// refuses an insertion that would make a tree deeper, also one that has no
-/// root.
+/// root. A Grid counts as [`GRID_DEPTH`] levels.
 pub const MAX_DEPTH: usize = 128;
+
+/// How many levels of [`MAX_DEPTH`] a Grid counts as: its layout needs that
+/// many times the stack of a Column. Measured as the deepest tree that 1 MB
+/// holds, it was 4.6 times in a native debug build, 3.8 in a debug build of
+/// WebAssembly and at least 2.5 in a release build of it.
+pub const GRID_DEPTH: usize = 5;
 
 pub(crate) struct Tree {
     pub(crate) nodes: Arena<Node>,
@@ -425,7 +431,10 @@ impl Tree {
         if self.path_to_top(parent).any(|(_, node)| is_list(node)) && self.has_list(child) {
             return Err(UsageError::ListInRow);
         }
-        let above = self.path_to_top(parent).count();
+        let above = self
+            .path_to_top(parent)
+            .map(|(id, _)| self.levels_of(id))
+            .sum();
         if !self.fits(child, MAX_DEPTH.saturating_sub(above)) {
             return Err(UsageError::TooDeep);
         }
@@ -843,11 +852,19 @@ impl Tree {
         std::iter::successors(entry(id), move |(_, node)| entry(node.parent?))
     }
 
+    /// How many levels of [`MAX_DEPTH`] a node takes by itself.
+    fn levels_of(&self, id: NodeId) -> usize {
+        match self.nodes.get(id) {
+            Some(node) if node.kind == WidgetKind::Grid => GRID_DEPTH,
+            _ => 1,
+        }
+    }
+
     /// Whether a node with its subtree has at most `levels` levels.
     fn fits(&self, id: NodeId, levels: usize) -> bool {
         let mut waiting = vec![(id, levels)];
         while let Some((id, levels)) = waiting.pop() {
-            let Some(below) = levels.checked_sub(1) else {
+            let Some(below) = levels.checked_sub(self.levels_of(id)) else {
                 return false;
             };
             let node = self.nodes.get(id);

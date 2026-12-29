@@ -4,6 +4,7 @@
 
 mod bind;
 mod drops;
+mod grid;
 mod list;
 mod mirror;
 mod post;

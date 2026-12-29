@@ -230,6 +230,8 @@ impl Bars {
                 Imp,
             >(own))
         };
+        // Whatever a test before has left.
+        STYLE.set(NSScrollerStyle::Overlay);
         Bars { before }
     }
 
@@ -564,7 +566,7 @@ fn the_keys_scroll_where_no_control_takes_them() {
     ui.settle();
     ui.press(window, NONE, TAB);
     if platform().isFullKeyboardAccessEnabled() {
-        assert!(!ui.is_focused(input) && !ui.is_focused(view));
+        assert!(!ui.is_focused(input) && ui.is_focused(view));
         scrolled("a line", DOWN, &|at| at > 0.0 && at < 50.0);
         scrolled("the top", UP, &|at| at == 0.0);
         ui.press(window, NONE, TAB);

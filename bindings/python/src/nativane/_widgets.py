@@ -23,7 +23,7 @@ from ._node import (
     set_handler,
     set_property,
 )
-from ._records import ShowsRecords
+from ._records import ShowsRecords, ShowsRows
 from ._signal import Signal
 from ._ui import UiBase
 from ._values import BOOL, F64, INSETS, LENGTH, STRING, STRINGS, Insets, Length, Texts, enum_type
@@ -35,8 +35,10 @@ __all__ = [
     "Checkbox",
     "Column",
     "Dialog",
+    "Grid",
     "Justify",
     "Label",
+    "List",
     "Menu",
     "MenuItem",
     "MenuRole",
@@ -818,7 +820,8 @@ class Column(TakesChildren, HasContextMenu, Child):
         return self
 
     def grow(self, grow: float | Signal[float]) -> Column:
-        """Share of the container's free space the node takes.
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
 
         Default: ``0``. Smallest: ``0``.
         """
@@ -862,6 +865,22 @@ class Column(TakesChildren, HasContextMenu, Child):
         )
         return self
 
+    def column_span(self, column_span: float | Signal[float]) -> Column:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_column_set_column_span,
+            library.nva_column_bind_column_span,
+            column_span,
+        )
+        return self
+
     def gap(self, gap: float | Signal[float]) -> Column:
         """Space between adjacent children in logical pixels.
 
@@ -893,7 +912,8 @@ class Column(TakesChildren, HasContextMenu, Child):
         return self
 
     def align(self, align: Align | Signal[Align]) -> Column:
-        """Placement of the children on the cross axis.
+        """Placement of the children on the cross axis; in a Grid, of each child in its
+        row.
 
         Default: ``Align.START``.
         """
@@ -1094,7 +1114,8 @@ class Row(TakesChildren, HasContextMenu, Child):
         return self
 
     def grow(self, grow: float | Signal[float]) -> Row:
-        """Share of the container's free space the node takes.
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
 
         Default: ``0``. Smallest: ``0``.
         """
@@ -1133,6 +1154,22 @@ class Row(TakesChildren, HasContextMenu, Child):
         )
         return self
 
+    def column_span(self, column_span: float | Signal[float]) -> Row:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_row_set_column_span,
+            library.nva_row_bind_column_span,
+            column_span,
+        )
+        return self
+
     def gap(self, gap: float | Signal[float]) -> Row:
         """Space between adjacent children in logical pixels.
 
@@ -1159,7 +1196,8 @@ class Row(TakesChildren, HasContextMenu, Child):
         return self
 
     def align(self, align: Align | Signal[Align]) -> Row:
-        """Placement of the children on the cross axis.
+        """Placement of the children on the cross axis; in a Grid, of each child in its
+        row.
 
         Default: ``Align.START``.
         """
@@ -1185,6 +1223,296 @@ class Row(TakesChildren, HasContextMenu, Child):
             library.nva_row_set_justify,
             library.nva_row_bind_justify,
             justify,
+        )
+        return self
+
+
+class Grid(TakesChildren, HasContextMenu, Child):
+    """Lays out its children in rows and columns, which they fill row by row. A column
+    that has a child with ``grow`` takes the rest of the width.
+
+    Made by ``Ui.grid``. This is a handle: every method changes the node at once, while
+    the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> Grid:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self, "id", STRING, library.nva_grid_set_id, library.nva_grid_bind_id, id
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> Grid:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_grid_set_visible,
+            library.nva_grid_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> Grid:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_grid_set_accessible_label,
+            library.nva_grid_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> Grid:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_grid_set_accessible_description,
+            library.nva_grid_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def enabled(self, enabled: bool | Signal[bool]) -> Grid:
+        """Whether the user can operate the node.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "enabled",
+            BOOL,
+            library.nva_grid_set_enabled,
+            library.nva_grid_bind_enabled,
+            enabled,
+        )
+        return self
+
+    def width(self, width: float | Length | Signal[float | Length]) -> Grid:
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "width",
+            LENGTH,
+            library.nva_grid_set_width,
+            library.nva_grid_bind_width,
+            width,
+        )
+        return self
+
+    def height(self, height: float | Length | Signal[float | Length]) -> Grid:
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "height",
+            LENGTH,
+            library.nva_grid_set_height,
+            library.nva_grid_bind_height,
+            height,
+        )
+        return self
+
+    def min_width(self, min_width: float | Length | Signal[float | Length]) -> Grid:
+        """Smallest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_width",
+            LENGTH,
+            library.nva_grid_set_min_width,
+            library.nva_grid_bind_min_width,
+            min_width,
+        )
+        return self
+
+    def min_height(self, min_height: float | Length | Signal[float | Length]) -> Grid:
+        """Smallest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_height",
+            LENGTH,
+            library.nva_grid_set_min_height,
+            library.nva_grid_bind_min_height,
+            min_height,
+        )
+        return self
+
+    def max_width(self, max_width: float | Length | Signal[float | Length]) -> Grid:
+        """Largest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_width",
+            LENGTH,
+            library.nva_grid_set_max_width,
+            library.nva_grid_bind_max_width,
+            max_width,
+        )
+        return self
+
+    def max_height(self, max_height: float | Length | Signal[float | Length]) -> Grid:
+        """Largest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_height",
+            LENGTH,
+            library.nva_grid_set_max_height,
+            library.nva_grid_bind_max_height,
+            max_height,
+        )
+        return self
+
+    def grow(self, grow: float | Signal[float]) -> Grid:
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
+
+        Default: ``0``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "grow",
+            F64,
+            library.nva_grid_set_grow,
+            library.nva_grid_bind_grow,
+            grow,
+        )
+        return self
+
+    def shrink(self, shrink: float | Signal[float]) -> Grid:
+        """How readily the node gives up size when space is short.
+
+        Default: ``1``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "shrink",
+            F64,
+            library.nva_grid_set_shrink,
+            library.nva_grid_bind_shrink,
+            shrink,
+        )
+        return self
+
+    def align_self(self, align_self: AlignSelf | Signal[AlignSelf]) -> Grid:
+        """Placement on the cross axis, overriding the container's ``align``.
+
+        Default: ``AlignSelf.AUTO``.
+        """
+        set_property(
+            self,
+            "align_self",
+            _ALIGN_SELF,
+            library.nva_grid_set_align_self,
+            library.nva_grid_bind_align_self,
+            align_self,
+        )
+        return self
+
+    def column_span(self, column_span: float | Signal[float]) -> Grid:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_grid_set_column_span,
+            library.nva_grid_bind_column_span,
+            column_span,
+        )
+        return self
+
+    def columns(self, columns: float | Signal[float]) -> Grid:
+        """How many columns the Grid has. The whole part counts, and no more than 1,000.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "columns",
+            F64,
+            library.nva_grid_set_columns,
+            library.nva_grid_bind_columns,
+            columns,
+        )
+        return self
+
+    def gap(self, gap: float | Signal[float]) -> Grid:
+        """Space between adjacent children in logical pixels.
+
+        Default: ``0``. Smallest: ``0``.
+        """
+        set_property(
+            self, "gap", F64, library.nva_grid_set_gap, library.nva_grid_bind_gap, gap
+        )
+        return self
+
+    def padding(self, padding: float | Insets | Signal[float | Insets]) -> Grid:
+        """Space between the container's edges and its children.
+
+        Default: ``0``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "padding",
+            INSETS,
+            library.nva_grid_set_padding,
+            library.nva_grid_bind_padding,
+            padding,
+        )
+        return self
+
+    def align(self, align: Align | Signal[Align]) -> Grid:
+        """Placement of the children on the cross axis; in a Grid, of each child in its
+        row.
+
+        Default: ``Align.START``.
+        """
+        set_property(
+            self,
+            "align",
+            _ALIGN,
+            library.nva_grid_set_align,
+            library.nva_grid_bind_align,
+            align,
         )
         return self
 
@@ -1365,7 +1693,8 @@ class ScrollView(TakesChild, HasContextMenu, Child):
         return self
 
     def grow(self, grow: float | Signal[float]) -> ScrollView:
-        """Share of the container's free space the node takes.
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
 
         Default: ``0``. Smallest: ``0``.
         """
@@ -1406,6 +1735,22 @@ class ScrollView(TakesChild, HasContextMenu, Child):
             library.nva_scroll_view_set_align_self,
             library.nva_scroll_view_bind_align_self,
             align_self,
+        )
+        return self
+
+    def column_span(self, column_span: float | Signal[float]) -> ScrollView:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_scroll_view_set_column_span,
+            library.nva_scroll_view_bind_column_span,
+            column_span,
         )
         return self
 
@@ -1596,7 +1941,8 @@ class Label(HasContextMenu, Child):
         return self
 
     def grow(self, grow: float | Signal[float]) -> Label:
-        """Share of the container's free space the node takes.
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
 
         Default: ``0``. Smallest: ``0``.
         """
@@ -1637,6 +1983,22 @@ class Label(HasContextMenu, Child):
             library.nva_label_set_align_self,
             library.nva_label_bind_align_self,
             align_self,
+        )
+        return self
+
+    def column_span(self, column_span: float | Signal[float]) -> Label:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_label_set_column_span,
+            library.nva_label_bind_column_span,
+            column_span,
         )
         return self
 
@@ -1847,7 +2209,8 @@ class Button(Focusable, HasContextMenu, Child):
         return self
 
     def grow(self, grow: float | Signal[float]) -> Button:
-        """Share of the container's free space the node takes.
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
 
         Default: ``0``. Smallest: ``0``.
         """
@@ -1888,6 +2251,22 @@ class Button(Focusable, HasContextMenu, Child):
             library.nva_button_set_align_self,
             library.nva_button_bind_align_self,
             align_self,
+        )
+        return self
+
+    def column_span(self, column_span: float | Signal[float]) -> Button:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_button_set_column_span,
+            library.nva_button_bind_column_span,
+            column_span,
         )
         return self
 
@@ -2107,7 +2486,8 @@ class TextInput(Focusable, HasContextMenu, Child):
         return self
 
     def grow(self, grow: float | Signal[float]) -> TextInput:
-        """Share of the container's free space the node takes.
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
 
         Default: ``0``. Smallest: ``0``.
         """
@@ -2148,6 +2528,22 @@ class TextInput(Focusable, HasContextMenu, Child):
             library.nva_text_input_set_align_self,
             library.nva_text_input_bind_align_self,
             align_self,
+        )
+        return self
+
+    def column_span(self, column_span: float | Signal[float]) -> TextInput:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_text_input_set_column_span,
+            library.nva_text_input_bind_column_span,
+            column_span,
         )
         return self
 
@@ -2386,7 +2782,8 @@ class Checkbox(Focusable, HasContextMenu, Child):
         return self
 
     def grow(self, grow: float | Signal[float]) -> Checkbox:
-        """Share of the container's free space the node takes.
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
 
         Default: ``0``. Smallest: ``0``.
         """
@@ -2427,6 +2824,22 @@ class Checkbox(Focusable, HasContextMenu, Child):
             library.nva_checkbox_set_align_self,
             library.nva_checkbox_bind_align_self,
             align_self,
+        )
+        return self
+
+    def column_span(self, column_span: float | Signal[float]) -> Checkbox:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_checkbox_set_column_span,
+            library.nva_checkbox_bind_column_span,
+            column_span,
         )
         return self
 
@@ -2648,7 +3061,8 @@ class Toggle(Focusable, HasContextMenu, Child):
         return self
 
     def grow(self, grow: float | Signal[float]) -> Toggle:
-        """Share of the container's free space the node takes.
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
 
         Default: ``0``. Smallest: ``0``.
         """
@@ -2689,6 +3103,22 @@ class Toggle(Focusable, HasContextMenu, Child):
             library.nva_toggle_set_align_self,
             library.nva_toggle_bind_align_self,
             align_self,
+        )
+        return self
+
+    def column_span(self, column_span: float | Signal[float]) -> Toggle:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_toggle_set_column_span,
+            library.nva_toggle_bind_column_span,
+            column_span,
         )
         return self
 
@@ -2910,7 +3340,8 @@ class Slider(Focusable, HasContextMenu, Child):
         return self
 
     def grow(self, grow: float | Signal[float]) -> Slider:
-        """Share of the container's free space the node takes.
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
 
         Default: ``0``. Smallest: ``0``.
         """
@@ -2951,6 +3382,22 @@ class Slider(Focusable, HasContextMenu, Child):
             library.nva_slider_set_align_self,
             library.nva_slider_bind_align_self,
             align_self,
+        )
+        return self
+
+    def column_span(self, column_span: float | Signal[float]) -> Slider:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_slider_set_column_span,
+            library.nva_slider_bind_column_span,
+            column_span,
         )
         return self
 
@@ -3204,7 +3651,8 @@ class ProgressBar(HasContextMenu, Child):
         return self
 
     def grow(self, grow: float | Signal[float]) -> ProgressBar:
-        """Share of the container's free space the node takes.
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
 
         Default: ``0``. Smallest: ``0``.
         """
@@ -3245,6 +3693,22 @@ class ProgressBar(HasContextMenu, Child):
             library.nva_progress_bar_set_align_self,
             library.nva_progress_bar_bind_align_self,
             align_self,
+        )
+        return self
+
+    def column_span(self, column_span: float | Signal[float]) -> ProgressBar:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_progress_bar_set_column_span,
+            library.nva_progress_bar_bind_column_span,
+            column_span,
         )
         return self
 
@@ -3472,7 +3936,8 @@ class Select(Focusable, HasContextMenu, Child):
         return self
 
     def grow(self, grow: float | Signal[float]) -> Select:
-        """Share of the container's free space the node takes.
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
 
         Default: ``0``. Smallest: ``0``.
         """
@@ -3513,6 +3978,22 @@ class Select(Focusable, HasContextMenu, Child):
             library.nva_select_set_align_self,
             library.nva_select_bind_align_self,
             align_self,
+        )
+        return self
+
+    def column_span(self, column_span: float | Signal[float]) -> Select:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_select_set_column_span,
+            library.nva_select_bind_column_span,
+            column_span,
         )
         return self
 
@@ -3738,7 +4219,8 @@ class RadioGroup(Focusable, HasContextMenu, Child):
         return self
 
     def grow(self, grow: float | Signal[float]) -> RadioGroup:
-        """Share of the container's free space the node takes.
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
 
         Default: ``0``. Smallest: ``0``.
         """
@@ -3779,6 +4261,22 @@ class RadioGroup(Focusable, HasContextMenu, Child):
             library.nva_radio_group_set_align_self,
             library.nva_radio_group_bind_align_self,
             align_self,
+        )
+        return self
+
+    def column_span(self, column_span: float | Signal[float]) -> RadioGroup:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_radio_group_set_column_span,
+            library.nva_radio_group_bind_column_span,
+            column_span,
         )
         return self
 
@@ -4003,7 +4501,8 @@ class Table(TakesChildren, ShowsRecords, Focusable, HasContextMenu, Child):
         return self
 
     def grow(self, grow: float | Signal[float]) -> Table:
-        """Share of the container's free space the node takes.
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
 
         Default: ``0``. Smallest: ``0``.
         """
@@ -4044,6 +4543,22 @@ class Table(TakesChildren, ShowsRecords, Focusable, HasContextMenu, Child):
             library.nva_table_set_align_self,
             library.nva_table_bind_align_self,
             align_self,
+        )
+        return self
+
+    def column_span(self, column_span: float | Signal[float]) -> Table:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_table_set_column_span,
+            library.nva_table_bind_column_span,
+            column_span,
         )
         return self
 
@@ -4200,7 +4715,8 @@ class TableColumn(Child):
         return self
 
     def grow(self, grow: float | Signal[float]) -> TableColumn:
-        """Share of the container's free space the node takes.
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
 
         Default: ``0``. Smallest: ``0``.
         """
@@ -4432,7 +4948,8 @@ class Separator(HasContextMenu, Child):
         return self
 
     def grow(self, grow: float | Signal[float]) -> Separator:
-        """Share of the container's free space the node takes.
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
 
         Default: ``0``. Smallest: ``0``.
         """
@@ -4473,6 +4990,22 @@ class Separator(HasContextMenu, Child):
             library.nva_separator_set_align_self,
             library.nva_separator_bind_align_self,
             align_self,
+        )
+        return self
+
+    def column_span(self, column_span: float | Signal[float]) -> Separator:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_separator_set_column_span,
+            library.nva_separator_bind_column_span,
+            column_span,
         )
         return self
 
@@ -4733,6 +5266,257 @@ class MenuItem(Child):
         return self
 
 
+class List(ShowsRows, Focusable, HasContextMenu, Child):
+    """Shows many records as rows of nodes, which a function of the application builds:
+    only those in view and some around them. All rows are equally high.
+
+    Made by ``Ui.list``. This is a handle: every method changes the node at once, while
+    the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> List:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self, "id", STRING, library.nva_list_set_id, library.nva_list_bind_id, id
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> List:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_list_set_visible,
+            library.nva_list_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> List:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_list_set_accessible_label,
+            library.nva_list_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> List:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_list_set_accessible_description,
+            library.nva_list_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def enabled(self, enabled: bool | Signal[bool]) -> List:
+        """Whether the user can operate the node.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "enabled",
+            BOOL,
+            library.nva_list_set_enabled,
+            library.nva_list_bind_enabled,
+            enabled,
+        )
+        return self
+
+    def width(self, width: float | Length | Signal[float | Length]) -> List:
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "width",
+            LENGTH,
+            library.nva_list_set_width,
+            library.nva_list_bind_width,
+            width,
+        )
+        return self
+
+    def height(self, height: float | Length | Signal[float | Length]) -> List:
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "height",
+            LENGTH,
+            library.nva_list_set_height,
+            library.nva_list_bind_height,
+            height,
+        )
+        return self
+
+    def min_width(self, min_width: float | Length | Signal[float | Length]) -> List:
+        """Smallest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_width",
+            LENGTH,
+            library.nva_list_set_min_width,
+            library.nva_list_bind_min_width,
+            min_width,
+        )
+        return self
+
+    def min_height(self, min_height: float | Length | Signal[float | Length]) -> List:
+        """Smallest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_height",
+            LENGTH,
+            library.nva_list_set_min_height,
+            library.nva_list_bind_min_height,
+            min_height,
+        )
+        return self
+
+    def max_width(self, max_width: float | Length | Signal[float | Length]) -> List:
+        """Largest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_width",
+            LENGTH,
+            library.nva_list_set_max_width,
+            library.nva_list_bind_max_width,
+            max_width,
+        )
+        return self
+
+    def max_height(self, max_height: float | Length | Signal[float | Length]) -> List:
+        """Largest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_height",
+            LENGTH,
+            library.nva_list_set_max_height,
+            library.nva_list_bind_max_height,
+            max_height,
+        )
+        return self
+
+    def grow(self, grow: float | Signal[float]) -> List:
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
+
+        Default: ``0``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "grow",
+            F64,
+            library.nva_list_set_grow,
+            library.nva_list_bind_grow,
+            grow,
+        )
+        return self
+
+    def shrink(self, shrink: float | Signal[float]) -> List:
+        """How readily the node gives up size when space is short.
+
+        Default: ``1``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "shrink",
+            F64,
+            library.nva_list_set_shrink,
+            library.nva_list_bind_shrink,
+            shrink,
+        )
+        return self
+
+    def align_self(self, align_self: AlignSelf | Signal[AlignSelf]) -> List:
+        """Placement on the cross axis, overriding the container's ``align``.
+
+        Default: ``AlignSelf.AUTO``.
+        """
+        set_property(
+            self,
+            "align_self",
+            _ALIGN_SELF,
+            library.nva_list_set_align_self,
+            library.nva_list_bind_align_self,
+            align_self,
+        )
+        return self
+
+    def column_span(self, column_span: float | Signal[float]) -> List:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_list_set_column_span,
+            library.nva_list_bind_column_span,
+            column_span,
+        )
+        return self
+
+    def row_height(self, row_height: float | Length | Signal[float | Length]) -> List:
+        """Height of each row in logical pixels; ``auto`` is that of the first row that
+        the List makes, at the width that it has then, and stays so. A row that needs
+        more is cut off, and its own size has no effect.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "row_height",
+            LENGTH,
+            library.nva_list_set_row_height,
+            library.nva_list_bind_row_height,
+            row_height,
+        )
+        return self
+
+
 class NativeHost(HostContent, Focusable, HasContextMenu, Child):
     """Hosts one platform widget supplied by the application.
 
@@ -4909,7 +5693,8 @@ class NativeHost(HostContent, Focusable, HasContextMenu, Child):
         return self
 
     def grow(self, grow: float | Signal[float]) -> NativeHost:
-        """Share of the container's free space the node takes.
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
 
         Default: ``0``. Smallest: ``0``.
         """
@@ -4950,6 +5735,22 @@ class NativeHost(HostContent, Focusable, HasContextMenu, Child):
             library.nva_native_host_set_align_self,
             library.nva_native_host_bind_align_self,
             align_self,
+        )
+        return self
+
+    def column_span(self, column_span: float | Signal[float]) -> NativeHost:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_native_host_set_column_span,
+            library.nva_native_host_bind_column_span,
+            column_span,
         )
         return self
 
@@ -5003,6 +5804,15 @@ class Ui(UiBase):
         with its handlers, until it is destroyed or the application ends.
         """
         return Row(self, create(self, "row", library.nva_row_new))
+
+    def grid(self) -> Grid:
+        """Makes a ``Grid``. Lays out its children in rows and columns, which they fill
+        row by row. A column that has a child with ``grow`` takes the rest of the width.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return Grid(self, create(self, "grid", library.nva_grid_new))
 
     def scroll_view(self) -> ScrollView:
         """Makes a ``ScrollView``. Shows one child, which may be larger than the view,
@@ -5130,6 +5940,16 @@ class Ui(UiBase):
         with its handlers, until it is destroyed or the application ends.
         """
         return MenuItem(self, create(self, "menu_item", library.nva_menu_item_new))
+
+    def list(self) -> List:
+        """Makes a ``List``. Shows many records as rows of nodes, which a function of
+        the application builds: only those in view and some around them. All rows are
+        equally high.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return List(self, create(self, "list", library.nva_list_new))
 
     def native_host(self) -> NativeHost:
         """Makes a ``NativeHost``. Hosts one platform widget supplied by the

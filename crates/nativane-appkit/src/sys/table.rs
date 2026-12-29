@@ -18,10 +18,10 @@ use objc2::runtime::{AnyObject, Bool, NSObject, NSObjectProtocol, ProtocolObject
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAccessibility, NSAccessibilitySortDirection, NSBezierPath, NSBorderType, NSColor,
-    NSControlTextEditingDelegate, NSEvent, NSEventModifierFlags, NSEventPhase, NSGraphicsContext,
-    NSImage, NSLineBreakMode, NSScrollView, NSScroller, NSTableCellView, NSTableColumn,
-    NSTableHeaderView, NSTableRowView, NSTableView, NSTableViewColumnAutoresizingStyle,
-    NSTableViewDataSource, NSTableViewDelegate, NSTableViewStyle, NSTextAlignment, NSTextField,
+    NSControlTextEditingDelegate, NSEvent, NSEventPhase, NSGraphicsContext, NSImage,
+    NSLineBreakMode, NSScrollView, NSScroller, NSTableCellView, NSTableColumn, NSTableHeaderView,
+    NSTableRowView, NSTableView, NSTableViewColumnAutoresizingStyle, NSTableViewDataSource,
+    NSTableViewDelegate, NSTableViewStyle, NSTextAlignment, NSTextField,
     NSUserInterfaceItemIdentification, NSView, NSViewBoundsDidChangeNotification,
 };
 use objc2_foundation::{
@@ -362,25 +362,7 @@ define_class!(
         /// `NSTableView` keeps Tab for its cells, of which none can be edited.
         #[unsafe(method(keyDown:))]
         fn key_down(&self, event: &NSEvent) {
-            let is_taken = guard(|| {
-                let held = NSEventModifierFlags::Command
-                    | NSEventModifierFlags::Control
-                    | NSEventModifierFlags::Option;
-                let keys = event.charactersIgnoringModifiers();
-                let key = keys.and_then(|keys| keys.to_string().chars().next());
-                let Some(window) = self.window() else {
-                    return false;
-                };
-                match key {
-                    _ if event.modifierFlags().intersects(held) => return false,
-                    Some('\t') => window.selectKeyViewFollowingView(self),
-                    // With Shift.
-                    Some('\u{19}') => window.selectKeyViewPrecedingView(self),
-                    _ => return false,
-                }
-                true
-            });
-            if !is_taken {
+            if !guard(|| super::go_with_tab(self, event)) {
                 // SAFETY: with what this method was called with.
                 unsafe { msg_send![super(self), keyDown: event] }
             }

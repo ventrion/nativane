@@ -44,8 +44,13 @@ pub enum UsageError {
     /// The node would become its own ancestor.
     #[error("a node cannot be inserted into itself or its own subtree")]
     Cycle,
-    /// The tree would get more levels than [`MAX_DEPTH`](crate::MAX_DEPTH).
-    #[error("a tree cannot have more than {} levels", crate::MAX_DEPTH)]
+    /// The tree would get more levels than [`MAX_DEPTH`](crate::MAX_DEPTH), of
+    /// which a Grid counts as [`GRID_DEPTH`](crate::GRID_DEPTH).
+    #[error(
+        "a tree cannot have more than {} levels, of which a Grid counts as {}",
+        crate::MAX_DEPTH,
+        crate::GRID_DEPTH
+    )]
     TooDeep,
     /// There is no such position among the children.
     #[error("index {index} is past the end of {len} children")]

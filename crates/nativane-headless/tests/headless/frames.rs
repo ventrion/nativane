@@ -5,7 +5,7 @@ use nativane_core::PropertyId::{
     self, AlignSelf as Own, Gap, Grow, Height, MaxHeight, MaxWidth, MinHeight, MinWidth, Padding,
     Shrink, Visible, Width, Wrap,
 };
-use nativane_core::{Align, AlignSelf, Insets, Justify, Value, WidgetKind};
+use nativane_core::{Align, AlignSelf, Insets, Justify, UsageError, Value, WidgetKind};
 
 use crate::support::{Set, Ui, length, number, px, size, text};
 
@@ -603,25 +603,61 @@ fn no_frame_is_infinite_or_not_a_number() {
 
 /// The largest tree the core allows, in the smallest stack it may meet: 1 MB,
 /// as in a browser. The number of questions grows with the tree, not with the
-/// combinations of its levels.
+/// combinations of its levels. A Grid takes more stack than the other
+/// containers, so it counts as several levels and fewer of them fit.
 #[test]
 fn the_deepest_tree_is_laid_out_quickly_and_in_a_small_stack() {
-    let deep = || {
-        let ui = Ui::new();
-        let mut parent = ui.app.create(WidgetKind::Window).unwrap();
-        let mut labels = 0;
-        for level in 2..nativane_core::MAX_DEPTH {
-            let kind = [WidgetKind::Row, WidgetKind::Column][level % 2];
-            parent = ui.add(parent, kind, &[padding(1., 1., 1., 1.)]);
-            ui.add(parent, WidgetKind::Label, &[text("aaa bbb")]);
-            labels += 1;
+    use WidgetKind::{Column, Grid, Row};
+    let trees = [([Row, Column], 127), ([Grid, Grid], 25), ([Grid, Row], 42)];
+    for (kinds, containers) in trees {
+        let deep = move || {
+            let ui = Ui::new();
+            let mut parent = ui.app.create(WidgetKind::Window).unwrap();
+            let (mut inside, mut labels) = (0, 0);
+            loop {
+                let node = ui.app.create(kinds[inside % 2]).unwrap();
+                ui.set(node, Padding, Insets::new(1., 1., 1., 1.).unwrap());
+                if let Err(error) = ui.app.append(parent, node) {
+                    assert!(matches!(error, UsageError::TooDeep), "{error}");
+                    break;
+                }
+                (parent, inside) = (node, inside + 1);
+                let label = ui.app.create(WidgetKind::Label).unwrap();
+                ui.set(label, PropertyId::Text, "aaa bbb");
+                labels += usize::from(ui.app.append(parent, label).is_ok());
+            }
+            ui.run();
+            assert_eq!(inside, containers, "{kinds:?}");
+            let questions = ui.tap.measured.take().len();
+            assert!(questions <= 20 * labels, "{kinds:?} {questions}");
+        };
+        let thread = std::thread::Builder::new().stack_size(1 << 20);
+        thread.spawn(deep).unwrap().join().unwrap();
+    }
+}
+
+/// A subtree counts with the levels of its Grids when it is put under others.
+#[test]
+fn a_subtree_with_grids_is_refused_where_its_levels_do_not_fit() {
+    let ui = Ui::new();
+    let chain = |kind: WidgetKind, length: usize| {
+        let top = ui.app.create(kind).unwrap();
+        let mut bottom = top;
+        for _ in 1..length {
+            bottom = ui.add(bottom, kind, &[]);
         }
-        ui.run();
-        let questions = ui.tap.measured.take().len();
-        assert!(questions <= 20 * labels, "{questions}");
+        (top, bottom)
     };
-    let thread = std::thread::Builder::new().stack_size(1 << 20);
-    thread.spawn(deep).unwrap().join().unwrap();
+    let (_, bottom) = chain(WidgetKind::Column, 118);
+    let (two_grids, _) = chain(WidgetKind::Grid, 2);
+    ui.app.append(bottom, two_grids).unwrap();
+    let (_, bottom) = chain(WidgetKind::Column, 119);
+    let (two_grids, _) = chain(WidgetKind::Grid, 2);
+    let error = ui.app.append(bottom, two_grids).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "a tree cannot have more than 128 levels, of which a Grid counts as 5"
+    );
 }
 
 /// CSS gives an item whose factor for the direction is zero the size its limits

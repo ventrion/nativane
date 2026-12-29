@@ -41,7 +41,6 @@ pub fn spec(root: &Path) -> Result<Spec, String> {
 /// code from files there. Returns the paths that were out of date.
 pub fn run(root: &Path, check: bool) -> Result<Vec<&'static str>, Box<dyn Error>> {
     let spec = spec(root)?;
-    let without_list = spec.without_list();
     let outputs = [
         (CORE, rust_core::generate(&spec)?),
         (RUST, rust_binding::generate(&spec)?),
@@ -51,15 +50,15 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<&'static str>, Box<dyn Error>
         (WIN32_HEADER, c_header::generate_win32()),
         (APPKIT_HEADER, c_header::generate_appkit()),
         (C_TESTS, c_tests::generate(&spec)),
-        (EVERY, rust_every::generate(&without_list)?),
-        (CPP, cpp::generate(&without_list)),
-        (CPP_EVERY, cpp_every::generate(&without_list)),
-        (PYTHON_ABI, python::generate_abi(&without_list)),
-        (PYTHON, python::generate_widgets(&without_list)),
-        (PYTHON_EVERY, python_every::generate(&without_list)),
-        (GO, go::generate(&without_list)),
+        (EVERY, rust_every::generate(&spec)?),
+        (CPP, cpp::generate(&spec)),
+        (CPP_EVERY, cpp_every::generate(&spec)),
+        (PYTHON_ABI, python::generate_abi(&spec)),
+        (PYTHON, python::generate_widgets(&spec)),
+        (PYTHON_EVERY, python_every::generate(&spec)),
+        (GO, go::generate(&spec)),
         (GO_HEADER, c_header::generate(&spec)),
-        (GO_EVERY, go_every::generate(&without_list)),
+        (GO_EVERY, go_every::generate(&spec)),
     ];
     let read = |path: &str| fs::read_to_string(root.join(path));
     let skill = reference::generate(&spec, &read)?;

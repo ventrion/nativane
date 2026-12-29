@@ -22,9 +22,11 @@ from nativane import (
     Child,
     Column,
     Error,
+    Grid,
     InterfaceError,
     Justify,
     Label,
+    List,
     MenuItem,
     MenuRole,
     ProgressBar,
@@ -32,6 +34,7 @@ from nativane import (
     Row,
     Select,
     Separator,
+    Signal,
     Slider,
     SortOrder,
     State,
@@ -98,6 +101,34 @@ def row(ui: Ui) -> Row:
     )
     # end: Row
     return row
+
+
+def grid(ui: Ui) -> Grid:
+    # snippet: Grid
+    news = ui.state(False)
+    # Cells are filled row by row. The column of the fields has `grow` and takes
+    # the rest of the width, that of the labels is as wide as the widest.
+    form = (
+        ui.grid()
+        .columns(2)
+        .gap(8)
+        .padding(16)
+        .align(Align.CENTER)
+        .child(ui.label().text("Name"))
+        .child(ui.text_input().accessible_label("Name").grow(1))
+        .child(ui.label().text("City"))
+        .child(ui.text_input().accessible_label("City").grow(1))
+        # Takes both columns of a row of its own, and makes neither wider.
+        .child(
+            ui.checkbox()
+            .text("Send me news")
+            .checked(news)
+            .on_change(news.set)
+            .column_span(2)
+        )
+    )
+    # end: Grid
+    return form
 
 
 def scroll_view(ui: Ui) -> Column:
@@ -397,6 +428,36 @@ def table(ui: Ui) -> Table:
     return table
 
 
+@dataclass(frozen=True)
+class Task:
+    key: str
+    title: str
+    is_done: bool = False
+
+
+def read_tasks() -> list[Task]:
+    return [Task("1", "Buy milk"), Task("2", "Call Ada")]
+
+
+def task_list(ui: Ui) -> List:
+    # snippet: List
+    tasks = ui.records(read_tasks(), key=lambda task: task.key)
+
+    # Builds the row of one record, whose signal it gets. `ui.state` is an error in
+    # there: what has to last belongs into the record.
+    def row(task: Signal[Task]) -> Checkbox:
+        return (
+            ui.checkbox()
+            .text(task.map(lambda task: task.title))
+            .checked(task.map(lambda task: task.is_done))
+            .on_change(lambda on: tasks.put(replace(task.get(), is_done=on)))
+        )
+
+    rows = ui.list().id("tasks").accessible_label("Tasks").grow(1).records(tasks, row)
+    # end: List
+    return rows
+
+
 def sorted_table(ui: Ui) -> Table:
     # snippet: TableColumn
     files = ui.records(read_folder(), key=lambda file: file.path)
@@ -490,6 +551,7 @@ class Reference(unittest.TestCase):
     def test_every_kind_of_node_runs(self) -> None:
         examples: list[Callable[[Ui], Child]] = [
             column,
+            grid,
             scroll_view,
             row,
             label,
@@ -503,6 +565,7 @@ class Reference(unittest.TestCase):
             radio_group,
             table,
             sorted_table,
+            task_list,
             separator,
             states,
             children,
@@ -568,6 +631,51 @@ class Reference(unittest.TestCase):
             support.perform(table, "submit")
             yield
             self.assertEqual(opened, [["src/main.rs"]])
+
+        support.run(interface)
+
+    def test_a_list_of_tasks(self) -> None:
+        def interface(ui: Ui) -> Iterator[None]:
+            # snippet: list-records
+            tasks = ui.records(read_tasks(), key=lambda task: task.key)
+            open_ = tasks.map(
+                lambda tasks: f"{sum(not task.is_done for task in tasks)} open"
+            )
+
+            # The row is built once. What may change is bound to the signal of the
+            # record.
+            def row(task: Signal[Task]) -> Row:
+                def check(is_done: bool) -> None:
+                    tasks.update(
+                        task.get().key, lambda task: replace(task, is_done=is_done)
+                    )
+
+                return (
+                    ui.row()
+                    .child(
+                        ui.checkbox()
+                        .text(task.map(lambda task: task.title))
+                        .checked(task.map(lambda task: task.is_done))
+                        .on_change(check)
+                    )
+                    .child(
+                        ui.button()
+                        .text("Remove")
+                        .on_click(lambda: tasks.remove(task.get().key))
+                    )
+                )
+
+            rows = ui.list().row_height(30).height(200).records(tasks, row)
+
+            tasks.put(Task("3", "Water the plants"))
+            tasks.sort(key=lambda task: task.title)
+            rows.scroll_to("3")
+            # end: list-records
+            ui.window().child(ui.column().child(rows).child(ui.label().text(open_)))
+            yield
+            yield from support.until(lambda: support.has_child(rows, 2))
+            self.assertTrue(support.has_child(rows, 2))
+            self.assertEqual(open_.get(), "3 open")
 
         support.run(interface)
 

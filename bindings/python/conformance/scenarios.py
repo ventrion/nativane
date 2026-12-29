@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 
 from log import Log
 
-from nativane import Align, Button, Label, Menu, State, Ui, Window
+from nativane import Align, Button, Label, Menu, Row, Signal, State, Ui, Window
 
 
 @dataclass(frozen=True)
@@ -189,6 +189,60 @@ def records(ui: Ui) -> None:
     ui.window().child(
         ui.column()
         .child(table)
+        .child(ui.label().id("count").text(count))
+        .children(buttons)
+        .child(log.label())
+    )
+
+
+def list_(ui: Ui) -> None:
+    """A List of records, with the name as the key. The row of each has two Labels and
+    a Button that doubles the size; further buttons change the records, and a Label
+    counts them."""
+    log = Log(ui)
+    files = ui.records(
+        [File("b", 2), File("a", 3), File("c", 1)], key=lambda file: file.name
+    )
+
+    def row(file: Signal[File]) -> Row:
+        name = file.get().name
+        double = f"double-{name}"
+
+        def click() -> None:
+            log.event(double, "click")
+            files.update(
+                file.get().name, lambda file: replace(file, size=2 * file.size)
+            )
+
+        return (
+            ui.row()
+            .child(ui.label().id(f"name-{name}").text(file.map(lambda file: file.name)))
+            .child(
+                ui.label()
+                .id(f"size-{name}")
+                .text(file.map(lambda file: f"{file.size} kB"))
+            )
+            .child(ui.button().id(double).text("Double").on_click(click))
+        )
+
+    list_ = (
+        ui.list()
+        .id("files")
+        .accessible_label("Files")
+        .row_height(30)
+        .height(200)
+        .width(300)
+        .records(files, row)
+    )
+    count = files.map(lambda files: f"{len(files)} files")
+    buttons = [
+        button(ui, log, "sort", lambda: files.sort(key=lambda file: file.name)),
+        button(ui, log, "add", lambda: files.put(File("d", 0))),
+        button(ui, log, "remove", lambda: files.remove("a")),
+    ]
+    ui.window().child(
+        ui.column()
+        .child(list_)
         .child(ui.label().id("count").text(count))
         .children(buttons)
         .child(log.label())

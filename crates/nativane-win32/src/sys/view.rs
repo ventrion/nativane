@@ -1,10 +1,12 @@
 //! The window of a ScrollView: its scroll bar, the wheel and the keys that scroll.
 
 use nativane_core::ScrollAxis;
-use windows::Win32::Foundation::{HWND, RECT};
-use windows::Win32::Graphics::Gdi::{DrawFocusRect, HDC};
+use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    CombineRgn, CreateRectRgn, DeleteObject, DrawFocusRect, HDC, RGN_DIFF, SetWindowRgn,
+};
 use windows::Win32::System::SystemServices::{MK_CONTROL, MK_SHIFT};
-use windows::Win32::UI::Controls::SetScrollInfo;
+use windows::Win32::UI::Controls::{EM_SETSEL, SetScrollInfo};
 use windows::Win32::UI::HiDpi::GetSystemMetricsForDpi;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetCapture, GetKeyState, ReleaseCapture, VK_CONTROL, VK_DOWN, VK_END, VK_HOME, VK_LEFT,
@@ -12,8 +14,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging as wm;
 
-use super::host::{first_tab_stop_in, has_style};
-use super::{Taken, client_size, contains, focus, restyle};
+use super::host::{has_style, tab_stop_in};
+use super::{Taken, client_size, contains, focus, restyle, set_focus};
 
 /// Where the user wants a ScrollView to go.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -56,6 +58,22 @@ impl Taken {
     /// Whether Tab was pressed, with whatever else.
     pub fn is_tab(&self) -> bool {
         self.0.message == wm::WM_KEYDOWN && self.0.wParam.0 == usize::from(VK_TAB.0)
+    }
+
+    /// Whether Tab was pressed for the focus to move: no key is held that makes it something
+    /// else, and the control with the focus does not want it.
+    pub fn is_tab_for_dialog(&self, control: HWND) -> bool {
+        let message = LPARAM(&raw const self.0 as isize);
+        let key = Some(self.0.wParam);
+        let wants = wm::DLGC_WANTTAB | wm::DLGC_WANTALLKEYS | wm::DLGC_WANTMESSAGE;
+        // SAFETY: the message is there until the call returns, and the others take numbers.
+        unsafe {
+            let is_held = [VK_CONTROL, VK_MENU]
+                .iter()
+                .any(|key| GetKeyState(key.0.into()) < 0);
+            let code = wm::SendMessageW(control, wm::WM_GETDLGCODE, key, Some(message)).0 as u32;
+            self.is_tab() && !is_held && code & wants == 0
+        }
     }
 
     /// Whether a key was pressed that scrolls, and none of those with it that give
@@ -211,8 +229,12 @@ pub(crate) fn release_mouse(control: HWND) {
 /// Whether Tab stops at a view itself, which it does if nothing in it takes the
 /// focus. Else it goes into it.
 pub(crate) fn set_tab_stop(view: HWND, can_scroll: bool) {
-    let has_stop = first_tab_stop_in(view).is_some();
-    let is_stop = can_scroll && !has_stop;
+    let has_stop = tab_stop_in(view, false).is_some();
+    set_stop(view, can_scroll && !has_stop);
+}
+
+/// Has Tab stop at a view itself, or else go into it.
+pub(crate) fn set_stop(view: HWND, is_stop: bool) {
     let set = |which, bit: u32, is_on: bool| {
         // SAFETY: takes a handle, valid or not, and numbers.
         unsafe {
@@ -225,6 +247,75 @@ pub(crate) fn set_tab_stop(view: HWND, can_scroll: bool) {
     };
     set(wm::GWL_STYLE, wm::WS_TABSTOP.0, is_stop);
     set(wm::GWL_EXSTYLE, wm::WS_EX_CONTROLPARENT.0, !is_stop);
+}
+
+pub(crate) fn is_shift_held() -> bool {
+    // SAFETY: takes a number.
+    unsafe { GetKeyState(VK_SHIFT.0.into()) < 0 }
+}
+
+/// Where Tab goes in a window from a control in it, or back with `is_back`.
+pub(crate) fn next_tab_stop(window: HWND, from: HWND, is_back: bool) -> Option<HWND> {
+    // SAFETY: takes handles, valid or not.
+    unsafe { wm::GetNextDlgTabItem(window, Some(from), is_back) }.ok()
+}
+
+/// Gives a control in a window the focus as Tab does: it shows that it has it, and a text
+/// field selects its text.
+pub(crate) fn tab_to(window: HWND, control: HWND) {
+    let cues = WPARAM((wm::UIS_CLEAR | wm::UISF_HIDEFOCUS << 16) as usize);
+    // SAFETY: the messages have no pointers.
+    unsafe {
+        wm::SendMessageW(window, wm::WM_CHANGEUISTATE, Some(cues), None);
+        set_focus(control);
+        let code = wm::SendMessageW(control, wm::WM_GETDLGCODE, None, None).0 as u32;
+        if code & wm::DLGC_HASSETSEL != 0 {
+            wm::SendMessageW(control, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1)));
+        }
+    }
+}
+
+/// Moves all windows in another one down, or up, with what is drawn there. Windows copies
+/// it in one piece, and has the rest drawn. Returns whether it has.
+pub(crate) fn scroll_all_in(view: HWND, way: i32) -> bool {
+    // Nothing would be left of it.
+    if way.saturating_abs() >= client_size(view).1 {
+        return false;
+    }
+    let flags = wm::SW_SCROLLCHILDREN | wm::SW_INVALIDATE | wm::SW_ERASE;
+    // SAFETY: takes a handle, valid or not, and numbers. The answer is 0 if it fails.
+    unsafe { wm::ScrollWindowEx(view, 0, way, None, None, None, None, flags) != 0 }
+}
+
+/// Lays the line of the focus over the edge of a List. The window has a hole.
+pub(crate) fn place_ring(ring: HWND, list: HWND) {
+    let (width, height) = client_size(list);
+    let place = super::place_in(list, ring);
+    if (place.x, place.y, place.width, place.height) == (0, 0, width, height) {
+        return;
+    }
+    // SAFETY: takes numbers, and handles, valid or not. The window owns the region that it
+    // is given, and the other is deleted once.
+    unsafe {
+        let line = wm::GetSystemMetrics(wm::SM_CXFOCUSBORDER);
+        let sill = wm::GetSystemMetrics(wm::SM_CYFOCUSBORDER);
+        let frame = CreateRectRgn(0, 0, width, height);
+        let hole = CreateRectRgn(line, sill, width - line, height - sill);
+        CombineRgn(Some(frame), Some(frame), Some(hole), RGN_DIFF);
+        let _ = DeleteObject(hole.into());
+        if SetWindowRgn(ring, Some(frame), true) == 0 {
+            let _ = DeleteObject(frame.into());
+        }
+        let flags = wm::SWP_NOACTIVATE | wm::SWP_NOCOPYBITS;
+        let top = Some(wm::HWND_TOP);
+        let _ = wm::SetWindowPos(ring, top, 0, 0, width, height, flags);
+    }
+}
+
+pub(crate) fn show_ring(ring: HWND, is_shown: bool) {
+    let how = if is_shown { wm::SW_SHOWNA } else { wm::SW_HIDE };
+    // SAFETY: takes a handle, valid or not.
+    let _ = unsafe { wm::ShowWindow(ring, how) };
 }
 
 /// Whether the focus of a window can be seen: Windows shows it once the user has

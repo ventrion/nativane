@@ -1,7 +1,9 @@
 //! The controls: how they are made, how their properties are written and what they
 //! measure. What a TextInput does with its value is in [`crate::text`].
 
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::HashMap;
+use std::hash::Hash;
 
 use nativane_core::{
     MeasureRequest, NodeId, PropertyId, Rect, Scale as Steps, ScrollAxis, Size, Strings, Value,
@@ -109,7 +111,7 @@ pub(crate) enum Native {
     RadioGroup(Retained<RadioView>),
     /// The view of a NativeHost.
     Host(Retained<HostView>),
-    /// The view of a ScrollView.
+    /// The view of a ScrollView or a List.
     View(Retained<ScrollingView>),
     /// The view that scrolls the table of a Table.
     Table(Retained<TableFrame>),
@@ -143,7 +145,7 @@ impl Native {
     }
 
     /// The view by which the backend knows the control: that of the control, but of a
-    /// Toggle the switch in it, and of a ScrollView or a Table what it scrolls.
+    /// Toggle the switch in it, and of a ScrollView, a List or a Table what it scrolls.
     pub fn told(&self) -> &NSView {
         match self {
             Native::Toggle(toggle) => toggle.switch(),
@@ -422,6 +424,7 @@ pub(crate) fn has_control(kind: WidgetKind) -> bool {
                 | WidgetKind::Dialog
                 | WidgetKind::Message
                 | WidgetKind::Column
+                | WidgetKind::Grid
                 | WidgetKind::Row
                 | WidgetKind::TableColumn
                 | WidgetKind::Menu
@@ -449,6 +452,45 @@ pub(crate) struct Rulers {
     progress: Retained<NSProgressIndicator>,
     select: Retained<NSPopUpButton>,
     radio: Retained<NSButton>,
+    /// The natural sizes of Buttons and Checkboxes with these short texts: the rows of a
+    /// List often have the same.
+    sizes: RefCell<HashMap<(bool, String), NSSize>>,
+    /// The widths of the longest word and of the longest line of Labels with these short
+    /// texts.
+    widths: RefCell<HashMap<String, (f64, f64)>>,
+}
+
+/// What the size of a control is remembered by.
+trait Key: Eq + Hash {
+    fn text(&self) -> &str;
+}
+
+impl Key for String {
+    fn text(&self) -> &str {
+        self
+    }
+}
+
+impl Key for (bool, String) {
+    fn text(&self) -> &str {
+        &self.1
+    }
+}
+
+/// Keeps what AppKit has said of a short text, of a thousand at most. A long one is not
+/// kept, as a Label whose text grows would add a copy of it with each step.
+fn remember<K: Key, T: Copy>(known: &RefCell<HashMap<K, T>>, key: K, size: T) -> T {
+    /// Of a text, in bytes, as with Win32.
+    const LONGEST: usize = 256;
+    if key.text().len() > LONGEST {
+        return size;
+    }
+    let mut known = known.borrow_mut();
+    if known.len() >= 1000 {
+        known.clear();
+    }
+    known.insert(key, size);
+    size
 }
 
 impl Rulers {
@@ -458,13 +500,67 @@ impl Rulers {
         Rulers {
             label,
             button: new_button(main, None),
-            checkbox: new_checkbox(main, None),
+            checkbox: new_checkbox(main),
             input: new_input(main, None),
             slider: SliderView::new(main, None),
             progress: new_progress_bar(main),
             select: new_select(main, None),
             radio: new_ruler_radio(main),
+            sizes: RefCell::default(),
+            widths: RefCell::default(),
         }
+    }
+
+    /// The fonts have changed.
+    pub fn forget_sizes(&self) {
+        self.sizes.borrow_mut().clear();
+        self.widths.borrow_mut().clear();
+    }
+
+    /// The widths of the longest word and of the longest line of a Label that wraps.
+    fn text_widths(&self, label: &NSTextField, text: &str) -> (f64, f64) {
+        if let Some(widths) = self.widths.borrow().get(text) {
+            return *widths;
+        }
+        let natural = text_size(label, MAX_SIZE).width;
+        let words = sys::unbreakable(text).join("\n");
+        self.label.setStringValue(&NSString::from_str(&words));
+        let longest = text_size(&self.label, MAX_SIZE).width.min(natural);
+        remember(&self.widths, text.to_owned(), (longest, natural))
+    }
+
+    /// The natural size of a Button, or of a Checkbox, with this text.
+    fn button_size(&self, is_checkbox: bool, text: &str) -> NSSize {
+        let key = (is_checkbox, text.to_owned());
+        if let Some(size) = self.sizes.borrow().get(&key) {
+            return *size;
+        }
+        let ruler = if is_checkbox {
+            &self.checkbox
+        } else {
+            self.button.setBezelStyle(bezel(text, false));
+            &self.button
+        };
+        ruler.setTitle(&NSString::from_str(text));
+        remember(&self.sizes, key, ruler.intrinsicContentSize())
+    }
+
+    /// A new Button.
+    fn new_button(&self, listener: &Listener) -> Retained<NSButton> {
+        let button = sys::button_like(&self.button);
+        button.setTitle(&NSString::new());
+        prepare(&button);
+        sys::tell_of(&button, listener, false);
+        button
+    }
+
+    /// A new Checkbox.
+    fn new_checkbox(&self, listener: &Listener) -> Retained<NSButton> {
+        let checkbox = sys::button_like(&self.checkbox);
+        checkbox.setTitle(&NSString::new());
+        prepare(&checkbox);
+        sys::tell_of(&checkbox, listener, true);
+        checkbox
     }
 }
 
@@ -483,8 +579,8 @@ pub(crate) fn new_button(
     button
 }
 
-fn new_checkbox(main: MainThreadMarker, listener: Option<&Listener>) -> Retained<NSButton> {
-    let checkbox = sys::new_checkbox(main, listener);
+fn new_checkbox(main: MainThreadMarker) -> Retained<NSButton> {
+    let checkbox = sys::new_checkbox(main);
     prepare(&checkbox);
     checkbox.setAllowsMixedState(false);
     // Only at a line break in the text, like a Button.
@@ -586,10 +682,11 @@ impl Control {
         node: NodeId,
         look: Look,
         listener: &Listener,
+        rulers: &Rulers,
     ) -> Control {
         let native = match kind {
-            WidgetKind::Button => Native::Button(new_button(main, Some(listener))),
-            WidgetKind::Checkbox => Native::Checkbox(new_checkbox(main, Some(listener))),
+            WidgetKind::Button => Native::Button(rulers.new_button(listener)),
+            WidgetKind::Checkbox => Native::Checkbox(rulers.new_checkbox(listener)),
             WidgetKind::Toggle => Native::Toggle(new_toggle(main, Some(listener))),
             WidgetKind::Separator => Native::Separator(new_separator(main)),
             WidgetKind::Slider => {
@@ -603,6 +700,7 @@ impl Control {
             WidgetKind::RadioGroup => Native::RadioGroup(RadioView::new(main)),
             WidgetKind::NativeHost => Native::Host(HostView::new(main)),
             WidgetKind::ScrollView => Native::View(ScrollingView::new(main, listener)),
+            WidgetKind::List => Native::View(ScrollingView::new_list(main, listener)),
             WidgetKind::Table => Native::Table(TableFrame::new(main, listener, node)),
             _ => Native::Label(new_label(main)),
         };
@@ -708,6 +806,9 @@ impl Control {
                 Native::Toggle(toggle) => colour(toggle.label(), new.is_enabled),
                 Native::Host(host) => host.set_enabled(new.is_enabled),
                 Native::Table(table) => table.table().show_cells(None),
+                Native::View(view) if view.content().is_list() => {
+                    view.content().set_takes_focus(new.is_enabled);
+                }
                 _ => {}
             }
         }
@@ -739,8 +840,9 @@ impl Control {
         | Native::Table(_)
         | Native::RadioGroup(_) = &self.native
         {
-            let view = match &self.native {
+            let view: &NSView = match &self.native {
                 Native::Table(table) => table.table(),
+                Native::View(view) if view.content().is_list() => view.content(),
                 _ => self.native.view(),
             };
             if old.label != new.label {
@@ -807,7 +909,10 @@ impl Control {
             }
             Native::Button(button) => {
                 let is_high = place.size.height > self.natural_size(rulers).height + 0.5;
-                button.setBezelStyle(bezel(&self.look, is_high));
+                let bezel = bezel(&self.look.text, is_high);
+                if button.bezelStyle() != bezel {
+                    button.setBezelStyle(bezel);
+                }
             }
             // What is beyond its frame is not to lie over a neighbour. A group that
             // has room is not cut, which would take from the ring of the focus.
@@ -818,7 +923,7 @@ impl Control {
             }
             Native::Select(select) => {
                 let is_high = place.size.height > self.natural_size(rulers).height + 0.5;
-                select.setBezelStyle(bezel(&self.look, is_high));
+                select.setBezelStyle(bezel(&self.look.text, is_high));
             }
             _ => {}
         }
@@ -901,16 +1006,11 @@ impl Control {
     fn widths(&self, rulers: &Rulers) -> (f64, f64) {
         *self.needs.widths.get_or_init(|| match &self.native {
             Native::Label(label) => {
-                let natural = text_size(label, MAX_SIZE).width;
-                if !self.look.wraps {
-                    return (natural, natural);
+                if self.look.wraps {
+                    return rulers.text_widths(label, &self.look.text);
                 }
-                let words = sys::unbreakable(&self.look.text).join("\n");
-                rulers.label.setStringValue(&NSString::from_str(&words));
-                (
-                    text_size(&rulers.label, MAX_SIZE).width.min(natural),
-                    natural,
-                )
+                let natural = text_size(label, MAX_SIZE).width;
+                (natural, natural)
             }
             _ => (0.0, 0.0),
         })
@@ -919,18 +1019,9 @@ impl Control {
     /// That of a control but a Label, whatever frame it has.
     fn natural_size(&self, rulers: &Rulers) -> NSSize {
         *self.needs.natural.get_or_init(|| {
-            let title = || NSString::from_str(&self.look.text);
             let size = match &self.native {
-                Native::Button(_) => {
-                    let ruler = &rulers.button;
-                    ruler.setBezelStyle(bezel(&self.look, false));
-                    ruler.setTitle(&title());
-                    ruler.intrinsicContentSize()
-                }
-                Native::Checkbox(_) => {
-                    rulers.checkbox.setTitle(&title());
-                    rulers.checkbox.intrinsicContentSize()
-                }
+                Native::Button(_) => rulers.button_size(false, &self.look.text),
+                Native::Checkbox(_) => rulers.button_size(true, &self.look.text),
                 Native::TextInput(_) => {
                     NSSize::new(INPUT_WIDTH, rulers.input.intrinsicContentSize().height)
                 }
@@ -1068,8 +1159,8 @@ pub(crate) fn text_size(label: &NSTextField, width: f64) -> NSSize {
 /// The look for a text and for a frame that is higher than a button is by itself, also
 /// than that of a Select. The usual button of macOS has one height and one line: it would lie in the middle
 /// of a higher frame, smaller than its node.
-fn bezel(look: &Look, is_high: bool) -> NSBezelStyle {
-    if is_high || look.text.contains(['\n', '\r']) {
+fn bezel(text: &str, is_high: bool) -> NSBezelStyle {
+    if is_high || text.contains(['\n', '\r']) {
         NSBezelStyle::FlexiblePush
     } else {
         NSBezelStyle::Push
@@ -1095,4 +1186,20 @@ pub(crate) fn whole_area(scale: Scale, (left, top): (f64, f64), frame: Rect) -> 
         NSPoint::new(x, y),
         NSSize::new(width.max(0.0), height.max(0.0)),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Else a Label with much text adds a copy of it for each step in which it grows.
+    #[test]
+    fn a_long_text_is_not_remembered() {
+        let known = RefCell::default();
+        for text in ["short".to_owned(), "long ".repeat(1_000)] {
+            remember(&known, text, (0.0, 0.0));
+        }
+        let texts: Vec<String> = known.into_inner().into_keys().collect();
+        assert_eq!(texts, ["short"]);
+    }
 }

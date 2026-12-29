@@ -38,6 +38,8 @@ func run(scenario string) error {
 		return app.Run(windows)
 	case "records":
 		return app.Run(records)
+	case "list":
+		return app.Run(list)
 	case "scrolling":
 		return app.Run(scrolling)
 	case "context_menu":
@@ -226,6 +228,50 @@ func records(ui nativane.UI) error {
 		table,
 		ui.Label().ID("count").BindText(count),
 		button(ui, log, "change", func() { files.Update("b", func(f *file) { f.size = 5 }) }),
+		button(ui, log, "add", func() { files.Put(file{"d", 0}) }),
+		button(ui, log, "remove", func() { files.Remove("a") }),
+		log.label(),
+	))
+	return nil
+}
+
+// list has a List of records, with the name as the key. The row of each has two Labels and
+// a Button that doubles the size; further buttons change the records, and a Label counts
+// them.
+func list(ui nativane.UI) error {
+	type file struct {
+		name string
+		size int
+	}
+	log := newEventLog(ui)
+	files := nativane.NewRecords(ui, []file{{"b", 2}, {"a", 3}, {"c", 1}},
+		func(f file) string { return f.name })
+	list := ui.List().ID("files").AccessibleLabel("Files").RowHeight(30).Height(200).Width(300)
+	nativane.ListRecords(list, files, func(item nativane.Signal[file]) nativane.Child {
+		name := item.Get().name
+		double := "double-" + name
+		return ui.Row().Children(
+			ui.Label().ID("name-"+name).BindText(nativane.Map(item, func(f file) string {
+				return f.name
+			})),
+			ui.Label().ID("size-"+name).BindText(nativane.Map(item, func(f file) string {
+				return fmt.Sprint(f.size, " kB")
+			})),
+			ui.Button().ID(double).Text("Double").OnClick(func() {
+				log.event(double, "click")
+				files.Update(item.Get().name, func(f *file) { f.size *= 2 })
+			}),
+		)
+	})
+	count := nativane.MapRecords(files, func(files []file) string {
+		return fmt.Sprint(len(files), " files")
+	})
+	ui.Window().Child(ui.Column().Children(
+		list,
+		ui.Label().ID("count").BindText(count),
+		button(ui, log, "sort", func() {
+			files.SortFunc(func(a, b file) int { return strings.Compare(a.name, b.name) })
+		}),
 		button(ui, log, "add", func() { files.Put(file{"d", 0}) }),
 		button(ui, log, "remove", func() { files.Remove("a") }),
 		log.label(),

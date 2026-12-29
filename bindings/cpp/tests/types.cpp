@@ -262,6 +262,27 @@ void test()
     IMPOSSIBLE(u.ui().post([] { return 1; }));
     IMPOSSIBLE(u.ui().post(1));
 
+    // A row of a list: a function of the signal of its record, which returns a node
+    // that can be in another one.
+    const auto records = [](auto ui) { return ui.records({1, 2}, [](int) { return "key"; }); };
+    POSSIBLE(u.ui().list().records(records(u.ui()),
+        [](nativane::signal<int>) -> nativane::label { throw 1; }));
+    POSSIBLE(u.ui().list().records(records(u.ui()),
+        [](const nativane::signal<int>&) -> nativane::child { throw 1; }));
+    POSSIBLE(u.ui().list().records(records(u.ui()), [](auto) -> nativane::row { throw 1; }));
+    // Not the record itself, nor the signal of another type of record.
+    IMPOSSIBLE(u.ui().list().records(records(u.ui()), [](int) -> nativane::label { throw 1; }));
+    IMPOSSIBLE(u.ui().list().records(records(u.ui()),
+        [](nativane::signal<std::string>) -> nativane::label { throw 1; }));
+    // A row is one node, and no window.
+    IMPOSSIBLE(u.ui().list().records(records(u.ui()), [](nativane::signal<int>) {}));
+    IMPOSSIBLE(u.ui().list().records(records(u.ui()), [](auto) -> nativane::window { throw 1; }));
+    IMPOSSIBLE(u.ui().list().records(records(u.ui()), [](auto) -> std::string { throw 1; }));
+    // The signal of a row has a copy of its record.
+    IMPOSSIBLE(u.ui().list().records(
+        u.ui().records(std::vector<std::unique_ptr<int>>{}, [](const auto&) { return "key"; }),
+        [](auto) -> nativane::label { throw 1; }));
+    IMPOSSIBLE(u.ui().table().records(records(u.ui()), [](auto) -> nativane::label { throw 1; }));
     // A widget of the platform needs the header for it. tests/gtk.cpp has it.
     POSSIBLE(u.ui().native_host().grow(1));
     IMPOSSIBLE(u.ui().native_host().content(nullptr));

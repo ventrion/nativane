@@ -10,7 +10,7 @@
 use nativane::headless::Headless;
 use nativane::untyped::{Action, Answer, Application, NodeId, Rect};
 use nativane::{
-    Align, AlignSelf, App, Button, Checkbox, Child, Column, Justify, Label, List, MenuItem,
+    Align, AlignSelf, App, Button, Checkbox, Child, Column, Grid, Justify, Label, List, MenuItem,
     MenuRole, ProgressBar, RadioGroup, Row, RunError, Select, Separator, Slider, SortOrder, State,
     Table, TextAlign, TextInput, Toggle, Ui, Window,
 };
@@ -84,6 +84,33 @@ fn row(ui: Ui) -> Row {
         .child(ui.button().text("Find"));
     // end: Row
     row
+}
+
+fn grid(ui: Ui) -> Grid {
+    // snippet: Grid
+    let news = ui.state(false);
+    // Cells are filled row by row. The column of the fields has `grow` and takes
+    // the rest of the width, that of the labels is as wide as the widest.
+    let form = ui
+        .grid()
+        .columns(2)
+        .gap(8)
+        .padding(16)
+        .align(Align::Center)
+        .child(ui.label().text("Name"))
+        .child(ui.text_input().accessible_label("Name").grow(1))
+        .child(ui.label().text("City"))
+        .child(ui.text_input().accessible_label("City").grow(1))
+        // Takes both columns of a row of its own, and makes neither wider.
+        .child(
+            ui.checkbox()
+                .text("Send me news")
+                .checked(news)
+                .on_change(move |is_checked| news.set(is_checked))
+                .column_span(2),
+        );
+    // end: Grid
+    form
 }
 
 fn scroll_view(ui: Ui) -> Column {
@@ -482,6 +509,45 @@ fn a_table_of_files() {
     headless.run().unwrap();
 }
 
+#[test]
+fn a_list_of_tasks() {
+    let (list, app, headless) = start(|ui| {
+        #[rustfmt::skip]
+        let list = {
+            // snippet: list-records
+            let tasks = ui.records(read_tasks(), |task: &Task| task.key.clone());
+            let open = tasks.map(|tasks| {
+                format!("{} open", tasks.iter().filter(|task| !task.is_done).count())
+            });
+
+            let list = ui.list().row_height(30).height(200);
+            // The row is built once. What may change is bound to the signal of the record.
+            list.records(tasks, move |task| {
+                let (done, removed) = (ui.checkbox(), task.clone());
+                ui.row()
+                    .child(done.text(task.map(|task| task.title.clone()))
+                        .checked(task.map(|task| task.is_done))
+                        .on_change(move |on| {
+                            tasks.update(&task.get().key, |task| task.is_done = on);
+                        }))
+                    .child(ui.button().text("Remove").on_click(move || {
+                        tasks.remove(&removed.get().key);
+                    }))
+            });
+
+            tasks.put(Task { key: "3".to_owned(), title: "Water the plants".to_owned(), is_done: false });
+            tasks.sort_by(|a, b| a.title.cmp(&b.title));
+            list.scroll_to("3");
+            // end: list-records
+            ui.window().child(ui.column().child(list).child(ui.label().text(open)));
+            list
+        };
+        list.node_id().unwrap()
+    });
+    headless.run().unwrap();
+    assert_eq!(app.children(list).unwrap().len(), 3);
+}
+
 fn separator(ui: Ui) -> Separator {
     // snippet: Separator
     let line = ui.separator().id("line");
@@ -557,6 +623,7 @@ fn every_kind_of_node_runs() {
     });
     show(column);
     show(row);
+    show(grid);
     show(scroll_view);
     show(label);
     show(button);

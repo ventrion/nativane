@@ -18,6 +18,7 @@ INTERFACES = {
     "signals": scenarios.signals,
     "children": scenarios.children,
     "records": scenarios.records,
+    "list": scenarios.list_,
     "windows": scenarios.windows,
     "scrolling": scenarios.scrolling,
     "context_menu": scenarios.context_menu,

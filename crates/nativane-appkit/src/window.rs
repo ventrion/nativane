@@ -459,6 +459,7 @@ impl Shared {
             self.busy(|| {
                 self.sync(node);
                 self.settle_views();
+                self.settle_lists();
             });
             self.lay_out_message(node);
             self.sink.invalidate_measurements();

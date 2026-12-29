@@ -97,6 +97,10 @@ The selection of a table is a list of keys, also without `multiple`, so it survi
 
 The table does not sort: the application does, in `on_click` of the [table_column](#tablecolumn), and `sort` of the column shows the arrow. `table.scroll_to(key)` brings a row into view.
 
+A [List](#list) shows the same records as rows of nodes: the function of `list.records(tasks, ...)` builds the row of one record and returns its node, which may have others in it. It gets a `nativane::signal<T>` of the record, which changes with it. It runs once each time a row is built, for those in view and some around them, and again for one that comes back after scrolling. It changes nothing: `ui.state` and changes of records are errors there. What it makes, such as handlers and signals with all that they capture, goes with the row. If it fails, the row stays empty and the error goes where those of handlers go.
+
+{{snippet bindings/cpp/tests/reference.cpp list-records}}
+
 ## Menus and shortcuts
 
 The [Menus](#menu) of a Window are its menu bar; on macOS they are in the bar of the screen while the window is in front. A Window takes any number of them besides its one child. A [MenuItem](#menuitem) with a `role` such as "quit" or "copy" has the text and the shortcut of the platform, and does its work without a handler; only the roles "about" and "settings" need one. The guidelines of GNOME want no menu bar but a button in the title bar; Nativane shows a bar there too for now.

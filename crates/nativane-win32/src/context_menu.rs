@@ -50,7 +50,7 @@ impl Shared {
         let is_shown = {
             let nodes = self.nodes.borrow();
             let owner = nodes.get(&menu).and_then(|entry| entry.parent);
-            owner.is_some_and(|owner| self.is_shown(&nodes, owner))
+            owner.is_some_and(|owner| self.is_shown_by_application(&nodes, owner))
         };
         if !is_shown {
             self.close_context_menu();

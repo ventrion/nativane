@@ -76,6 +76,7 @@ pub(crate) fn every(ui: Ui) {
             .grow(13)
             .shrink(14)
             .align_self(AlignSelf::Start)
+            .column_span(23)
             .gap(17)
             .padding(Insets::new(18.0, 19.0, 20.0, 21.0))
             .align(Align::Center)
@@ -95,10 +96,31 @@ pub(crate) fn every(ui: Ui) {
             .grow(13)
             .shrink(14)
             .align_self(AlignSelf::Start)
+            .column_span(23)
             .gap(17)
             .padding(Insets::new(18.0, 19.0, 20.0, 21.0))
             .align(Align::Center)
             .justify(Justify::Center),
+    );
+    all.child(
+        ui.grid()
+            .id("grid")
+            .accessible_label("accessible_label of Grid é🙂")
+            .accessible_description("accessible_description of Grid é🙂")
+            .width(105)
+            .height(106)
+            .min_width(107)
+            .min_height(108)
+            .max_width(109)
+            .max_height(110)
+            .grow(13)
+            .shrink(14)
+            .align_self(AlignSelf::Start)
+            .column_span(23)
+            .columns(22)
+            .gap(17)
+            .padding(Insets::new(18.0, 19.0, 20.0, 21.0))
+            .align(Align::Center),
     );
     all.child(
         ui.scroll_view()
@@ -114,6 +136,7 @@ pub(crate) fn every(ui: Ui) {
             .grow(13)
             .shrink(14)
             .align_self(AlignSelf::Start)
+            .column_span(23)
             .axis(ScrollAxis::Horizontal),
     );
     all.child(
@@ -130,6 +153,7 @@ pub(crate) fn every(ui: Ui) {
             .grow(13)
             .shrink(14)
             .align_self(AlignSelf::Start)
+            .column_span(23)
             .text("text of Label é🙂")
             .wrap(false),
     );
@@ -147,6 +171,7 @@ pub(crate) fn every(ui: Ui) {
             .grow(13)
             .shrink(14)
             .align_self(AlignSelf::Start)
+            .column_span(23)
             .text("text of Button é🙂")
             .primary(true)
             .on_click(move || log.event("button", "click")),
@@ -165,6 +190,7 @@ pub(crate) fn every(ui: Ui) {
             .grow(13)
             .shrink(14)
             .align_self(AlignSelf::Start)
+            .column_span(23)
             .value("value of TextInput é🙂")
             .placeholder("placeholder of TextInput é🙂")
             .on_change(move |value| log.event_with("text_input", "change", value))
@@ -184,6 +210,7 @@ pub(crate) fn every(ui: Ui) {
             .grow(13)
             .shrink(14)
             .align_self(AlignSelf::Start)
+            .column_span(23)
             .text("text of Checkbox é🙂")
             .checked(true)
             .on_change(move |value| log.event_with("checkbox", "change", value)),
@@ -202,6 +229,7 @@ pub(crate) fn every(ui: Ui) {
             .grow(13)
             .shrink(14)
             .align_self(AlignSelf::Start)
+            .column_span(23)
             .text("text of Toggle é🙂")
             .checked(true)
             .on_change(move |value| log.event_with("toggle", "change", value)),
@@ -220,10 +248,11 @@ pub(crate) fn every(ui: Ui) {
             .grow(13)
             .shrink(14)
             .align_self(AlignSelf::Start)
-            .value(29)
-            .minimum(30)
-            .maximum(31)
-            .step(32)
+            .column_span(23)
+            .value(31)
+            .minimum(32)
+            .maximum(33)
+            .step(34)
             .on_change(move |value| log.event_with("slider", "change", value)),
     );
     all.child(
@@ -240,8 +269,9 @@ pub(crate) fn every(ui: Ui) {
             .grow(13)
             .shrink(14)
             .align_self(AlignSelf::Start)
-            .value(29)
-            .maximum(31)
+            .column_span(23)
+            .value(31)
+            .maximum(33)
             .indeterminate(true),
     );
     all.child(
@@ -258,6 +288,7 @@ pub(crate) fn every(ui: Ui) {
             .grow(13)
             .shrink(14)
             .align_self(AlignSelf::Start)
+            .column_span(23)
             .options([
                 "value of Select é🙂",
                 "options of Select é🙂",
@@ -280,6 +311,7 @@ pub(crate) fn every(ui: Ui) {
             .grow(13)
             .shrink(14)
             .align_self(AlignSelf::Start)
+            .column_span(23)
             .options([
                 "value of RadioGroup é🙂",
                 "options of RadioGroup é🙂",
@@ -302,6 +334,7 @@ pub(crate) fn every(ui: Ui) {
             .grow(13)
             .shrink(14)
             .align_self(AlignSelf::Start)
+            .column_span(23)
             .selection([
                 "value of Table é🙂",
                 "selection of Table é🙂",
@@ -384,7 +417,29 @@ pub(crate) fn every(ui: Ui) {
             .max_height(110)
             .grow(13)
             .shrink(14)
-            .align_self(AlignSelf::Start),
+            .align_self(AlignSelf::Start)
+            .column_span(23),
+    );
+    all.child(
+        ui.list()
+            .id("list")
+            .accessible_label("accessible_label of List é🙂")
+            .accessible_description("accessible_description of List é🙂")
+            .width(105)
+            .height(106)
+            .min_width(107)
+            .min_height(108)
+            .max_width(109)
+            .max_height(110)
+            .grow(13)
+            .shrink(14)
+            .align_self(AlignSelf::Start)
+            .column_span(23)
+            .row_height(136)
+            .records(
+                ui.records(["a", "b"].map(String::from), |key: &String| key.clone()),
+                move |key| ui.label().text(key),
+            ),
     );
     all.child(
         ui.native_host()
@@ -399,7 +454,8 @@ pub(crate) fn every(ui: Ui) {
             .max_height(110)
             .grow(13)
             .shrink(14)
-            .align_self(AlignSelf::Start),
+            .align_self(AlignSelf::Start)
+            .column_span(23),
     );
     ui.window().id("window_visible").visible(false);
     ui.window()
@@ -409,6 +465,8 @@ pub(crate) fn every(ui: Ui) {
     all.child(ui.column().id("column_enabled").enabled(false));
     all.child(ui.row().id("row_visible").visible(false));
     all.child(ui.row().id("row_enabled").enabled(false));
+    all.child(ui.grid().id("grid_visible").visible(false));
+    all.child(ui.grid().id("grid_enabled").enabled(false));
     all.child(ui.scroll_view().id("scroll_view_visible").visible(false));
     all.child(ui.scroll_view().id("scroll_view_enabled").enabled(false));
     all.child(ui.label().id("label_visible").visible(false));
@@ -433,6 +491,14 @@ pub(crate) fn every(ui: Ui) {
     all.child(ui.table().id("table_enabled").enabled(false));
     all.child(ui.separator().id("separator_visible").visible(false));
     all.child(ui.separator().id("separator_enabled").enabled(false));
+    all.child(ui.list().id("list_visible").visible(false).records(
+        ui.records(["a", "b"].map(String::from), |key: &String| key.clone()),
+        move |key| ui.label().text(key),
+    ));
+    all.child(ui.list().id("list_enabled").enabled(false).records(
+        ui.records(["a", "b"].map(String::from), |key: &String| key.clone()),
+        move |key| ui.label().text(key),
+    ));
     all.child(ui.native_host().id("native_host_visible").visible(false));
     all.child(ui.native_host().id("native_host_enabled").enabled(false));
     all.child(

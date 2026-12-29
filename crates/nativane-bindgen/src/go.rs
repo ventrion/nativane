@@ -17,6 +17,7 @@ pub(crate) const HEADER: &str = "\
 
 /// The kind that shows records.
 const TABLE: &str = "Table";
+const LIST: &str = "List";
 
 /// Names in the package `nativane`, which has a type for each kind and enum
 /// besides.
@@ -293,15 +294,20 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
             &methods.change("RemoveContextMenu", "remove_context_menu"),
         );
     }
-    if kind.name == TABLE {
+    if kind.name == TABLE || kind.name == LIST {
+        let of = &kind.name;
         methods.chained(
             out,
-            "ScrollTo scrolls to the record with this key, no further than needed to show its row,\n\
-             when all changes made so far are shown. So it can be called right after the record was\n\
-             put in. The last call before that counts. Without effect if there is no such record\n\
-             then, or the Table is not shown. [TableRecords] says which records it has.",
+            &format!(
+                "ScrollTo scrolls to the record with this key, no further than needed to show its row,\n\
+                 when all changes made so far are shown. So it can be called right after the record was\n\
+                 put in. The last call before that counts. Without effect if there is no such record\n\
+                 then, or the {of} is not shown. [{of}Records] says which records it has."
+            ),
             "ScrollTo(key string)",
-            "n.setString(C.nativane_go_string_fn(C.nva_node_scroll_to), \"Table\", \"ScrollTo\", key)",
+            &format!(
+                "n.setString(C.nativane_go_string_fn(C.nva_node_scroll_to), \"{of}\", \"ScrollTo\", key)"
+            ),
         );
     }
     if kind.is_closable() {

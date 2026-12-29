@@ -14,8 +14,9 @@ use std::mem;
 use taffy::prelude as tf;
 
 use crate::application::Inner;
+use crate::grid;
 use crate::list::NATURAL_ROWS;
-use crate::{Insets, LayoutMode, NodeId, Op, PropertyId, Rect, Size, TurnError, WidgetKind};
+use crate::{Insets, LayoutMode, NodeId, Op, PropertyId, Rect, Size, TurnError, Value, WidgetKind};
 use boxes::{Boxes, Way};
 pub use style::MAX_LENGTH;
 
@@ -43,6 +44,8 @@ struct Engine {
     /// The Lists, whose rows are laid out one by one: for the layout around it, a List
     /// is a leaf.
     lists: HashMap<NodeId, List>,
+    /// The Grids whose children may have other cells than before.
+    stale_grids: HashSet<NodeId>,
     /// The Lists whose rows have got a height since the last computation.
     row_heights: Vec<(NodeId, f64)>,
     /// The roots of the last computation.
@@ -78,6 +81,12 @@ struct Node {
     gives_way: bool,
     /// Whether this is a ScrollView that [fills](Engine::fills) its container.
     fills: bool,
+    /// The `columns` of a Grid.
+    columns: f64,
+    /// The `grow` and `column_span`, and the cell, of a child of a Grid.
+    grow: f64,
+    column_span: f64,
+    cell: Option<grid::Cell>,
     /// The style from the properties alone, see [`Engine::restyle`].
     style: tf::Style,
     /// The frame the backend has.
@@ -218,6 +227,7 @@ impl Default for Engine {
             columns: HashMap::new(),
             menus: HashSet::new(),
             lists: HashMap::new(),
+            stale_grids: HashSet::new(),
             row_heights: Vec::new(),
             roots: Vec::new(),
             is_stale: false,
@@ -288,17 +298,33 @@ impl Engine {
                         continue;
                     };
                     style::set(&mut entry.style, entry.kind, property, value);
+                    let number = match *value {
+                        Value::F64(number) => number,
+                        _ => 0.0,
+                    };
+                    let parent = entry.parent;
                     match property {
                         PropertyId::Width => entry.root.requested[0] = true,
                         PropertyId::Height => entry.root.requested[1] = true,
+                        PropertyId::Columns => entry.columns = number,
+                        PropertyId::Grow => entry.grow = number,
+                        PropertyId::ColumnSpan => entry.column_span = number,
+                        _ => {}
+                    }
+                    match property {
+                        PropertyId::Columns => self.cells_changed(Some(node)),
+                        PropertyId::Visible | PropertyId::Grow | PropertyId::ColumnSpan => {
+                            self.cells_changed(parent);
+                        }
                         _ => {}
                     }
                     if property.affects_size() {
                         self.content_changed(node);
                     }
                     self.restyle(node);
-                    if property == PropertyId::Axis {
-                        // On which axis the content fills the view.
+                    if matches!(property, PropertyId::Axis | PropertyId::Align) {
+                        // On which axis the content fills the view, and how the
+                        // children of a Grid lie in their rows.
                         for child in self.boxes.children(node).collect::<Vec<_>>() {
                             self.restyle(child);
                         }
@@ -316,14 +342,18 @@ impl Engine {
                     }
                     self.boxes.insert(parent, child, index);
                     self.set_parent(child, Some(parent));
+                    self.cells_changed(Some(parent));
                 }
                 Op::Remove { parent, child } => {
                     self.forget_row(child);
                     self.boxes.remove(parent, child);
                     self.set_parent(child, None);
+                    self.cells_changed(Some(parent));
                 }
                 Op::Destroy { node } => {
                     self.forget_row(node);
+                    self.cells_changed(self.nodes.get(&node).and_then(|entry| entry.parent));
+                    self.stale_grids.remove(&node);
                     self.lists.remove(&node);
                     self.boxes.destroy(node);
                     if let Some(entry) = self.nodes.remove(&node) {
@@ -351,6 +381,46 @@ impl Engine {
                 | Op::SetContextMenu { .. } => {}
             }
         }
+        self.place_cells();
+    }
+
+    /// A node that is a Grid has to place its children anew.
+    fn cells_changed(&mut self, node: Option<NodeId>) {
+        let kind = |node| self.nodes.get(&node).map(|entry| entry.kind);
+        if let Some(node) = node.filter(|node| kind(*node) == Some(WidgetKind::Grid)) {
+            self.stale_grids.insert(node);
+        }
+    }
+
+    /// Gives the Grids of a batch their columns, and the children their cells.
+    fn place_cells(&mut self) {
+        for node in mem::take(&mut self.stale_grids) {
+            let Some(count) = self.nodes.get(&node).map(|entry| entry.columns) else {
+                continue;
+            };
+            let children: Vec<_> = self.boxes.children(node).collect();
+            let grid = grid::place(
+                count,
+                children.iter().map(|child| {
+                    let entry = self.nodes.get(child);
+                    grid::Child {
+                        is_visible: entry.is_some_and(|e| e.style.display != tf::Display::None),
+                        grow: entry.map_or(0.0, |entry| entry.grow),
+                        column_span: entry.map_or(1.0, |entry| entry.column_span),
+                    }
+                }),
+            );
+            if let Some(entry) = self.nodes.get_mut(&node) {
+                entry.style.grid_template_columns = style::columns(&grid.columns);
+            }
+            self.restyle(node);
+            for (child, cell) in children.into_iter().zip(grid.cells) {
+                if let Some(entry) = self.nodes.get_mut(&child) {
+                    entry.cell = cell;
+                }
+                self.restyle(child);
+            }
+        }
     }
 
     fn create(&mut self, node: NodeId, kind: WidgetKind) {
@@ -361,7 +431,8 @@ impl Engine {
         // Only containers have no content of their own. A Table has, as its columns
         // are parts of its control.
         let is_leaf = kind.children() == crate::Children::None || kind == WidgetKind::Table;
-        self.boxes.create(node, style.clone(), is_leaf);
+        let is_grid = kind == WidgetKind::Grid;
+        self.boxes.create(node, style.clone(), is_leaf, is_grid);
         self.with_views += usize::from(may_give_way(kind));
         let entry = Node {
             kind,
@@ -369,6 +440,10 @@ impl Engine {
             insets: None,
             gives_way: false,
             fills: false,
+            columns: 1.0,
+            grow: 0.0,
+            column_span: 1.0,
+            cell: None,
             style,
             frame: None,
             root: Root::default(),
@@ -397,6 +472,7 @@ impl Engine {
         if let Some(entry) = self.nodes.get_mut(&node) {
             entry.parent = parent;
             entry.root.close();
+            entry.cell = None;
         }
         self.restyle(node);
     }
@@ -420,6 +496,11 @@ impl Engine {
         let view = parent
             .flatten()
             .filter(|parent| parent.kind == WidgetKind::ScrollView);
+        let grid = parent
+            .flatten()
+            .filter(|parent| parent.kind == WidgetKind::Grid);
+        // Where the child of a Grid lies in the height of its cell.
+        let mut justify = tf::JustifyContent::FLEX_START;
         if entry.kind.is_window() {
             // Requests for a size, which `compute_root` handles.
             style.size = tf::Size::auto();
@@ -449,6 +530,23 @@ impl Engine {
             style.flex_grow = if is_auto { 1.0 } else { 0.0 };
             style.flex_shrink = 0.0;
             style.align_self = None;
+        } else if let Some(grid) = grid {
+            // In its cell it is as in a Column: the width follows from `grow`,
+            // and the place in the height from `align`. `shrink` has no say.
+            let align = style.align_self.unwrap_or(grid.style.align_items);
+            let fills = align == tf::AlignItems::STRETCH && style.size.height.is_auto();
+            justify = match align {
+                tf::AlignItems::CENTER => tf::JustifyContent::CENTER,
+                tf::AlignItems::FLEX_END => tf::JustifyContent::FLEX_END,
+                _ => tf::JustifyContent::FLEX_START,
+            };
+            style.flex_grow = if fills { 1.0 } else { 0.0 };
+            style.flex_shrink = style.flex_grow;
+            style.align_self = Some(if entry.grow > 0.0 {
+                tf::AlignSelf::STRETCH
+            } else {
+                tf::AlignSelf::FLEX_START
+            });
         }
         // As the minimum size `auto` of a container that scrolls is in CSS.
         let scrolls = scrolls(entry);
@@ -475,6 +573,9 @@ impl Engine {
                 .filter(|_| entry.kind != WidgetKind::List)
                 .unwrap_or_default(),
         };
+        if grid.is_some() {
+            self.boxes.set_cell(node, style::cell(entry.cell, justify));
+        }
         self.boxes.set_style(node, style, way);
     }
 
@@ -625,7 +726,9 @@ impl Engine {
             self.settle_container(row, false, ask);
         }
         if let Some(entry) = self.nodes.get_mut(&node) {
-            has_changed |= mem::replace(&mut entry.gives_way, gives_way) != gives_way;
+            // A Grid itself never gets lower than its rows, which do not.
+            let own = gives_way && kind != WidgetKind::Grid;
+            has_changed |= mem::replace(&mut entry.gives_way, own) != own;
         }
         if has_changed {
             self.restyle(node);

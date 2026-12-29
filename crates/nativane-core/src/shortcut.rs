@@ -237,6 +237,7 @@ impl WidgetKind {
             | WidgetKind::Message
             | WidgetKind::Column
             | WidgetKind::Row
+            | WidgetKind::Grid
             | WidgetKind::Label
             | WidgetKind::Button
             | WidgetKind::Checkbox

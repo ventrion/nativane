@@ -2,6 +2,7 @@
 #![allow(dead_code)]
 
 pub mod layout;
+pub mod list;
 pub mod looks;
 pub mod menu;
 pub mod message;

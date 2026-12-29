@@ -235,8 +235,8 @@ func nodeOf(child Child) (of node) {
 //
 // The function given to [App.Run] gets it. It is a small value, so a handler that
 // makes nodes later just uses it. Besides one method for each kind of node it has
-// [UI.Post] and [UI.Quit]; [NewState] makes a state, and [NewRecords] what a [Table]
-// shows.
+// [UI.Post] and [UI.Quit]; [NewState] makes a state, and [NewRecords] what a [Table] or a
+// [List] shows.
 type UI struct {
 	app *application
 }

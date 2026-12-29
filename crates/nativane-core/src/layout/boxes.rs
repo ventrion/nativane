@@ -1,4 +1,5 @@
-//! The boxes of the layout, sized and placed by Taffy's flexbox algorithm.
+//! The boxes of the layout, sized and placed by Taffy's flexbox and grid
+//! algorithms.
 //!
 //! In CSS a box gets its width first and its height at that width. An
 //! automatic width is `fit-content`: the available width, but no more than the
@@ -37,6 +38,8 @@ struct FlexBox {
     children: Vec<tf::NodeId>,
     /// What was measured, if the box is a leaf.
     leaf: Option<Leaf>,
+    /// Whether its children lie in cells.
+    is_grid: bool,
     /// The `min-content` and the `max-content` width. For a container they
     /// follow from the subtree and go with the cache.
     widths: [Option<f32>; 2],
@@ -89,6 +92,7 @@ impl FlexBox {
             parent: None,
             children: Vec::new(),
             leaf,
+            is_grid: false,
             widths: [None; 2],
             cache: taffy::Cache::new(),
             least_cache: None,
@@ -132,6 +136,19 @@ fn id(node: NodeId) -> tf::NodeId {
     tf::NodeId::from(node.to_u64().get())
 }
 
+/// A child of a Grid lies in a box of its own, its cell, which is no node. It
+/// has the number of the node with the highest bit, which no handle has: see
+/// [`NodeId::PART_BITS`].
+const CELL: u64 = 1 << 63;
+
+fn cell_of(node: tf::NodeId) -> tf::NodeId {
+    tf::NodeId::from(u64::from(node) | CELL)
+}
+
+fn is_cell(node: tf::NodeId) -> bool {
+    u64::from(node) & CELL != 0
+}
+
 /// Nodes that have no box are ignored by every method.
 impl Boxes {
     /// `area` is the style of the box that [`put_into_area`](Self::put_into_area)
@@ -140,12 +157,16 @@ impl Boxes {
         Boxes(HashMap::from([(AREA, FlexBox::new(area, None))]))
     }
 
-    pub fn create(&mut self, node: NodeId, style: tf::Style, is_leaf: bool) {
+    pub fn create(&mut self, node: NodeId, style: tf::Style, is_leaf: bool, is_grid: bool) {
         let leaf = is_leaf.then(|| Leaf {
             node,
             heights: Vec::new(),
         });
-        self.0.insert(id(node), FlexBox::new(style, leaf));
+        let entry = FlexBox {
+            is_grid,
+            ..FlexBox::new(style, leaf)
+        };
+        self.0.insert(id(node), entry);
     }
 
     /// Only for a node whose children are gone.
@@ -156,15 +177,34 @@ impl Boxes {
         self.0.remove(&id(node));
     }
 
+    /// Gives the cell of a child of a Grid its style.
+    pub fn set_cell(&mut self, child: NodeId, style: tf::Style) {
+        self.restyle(cell_of(id(child)), style, Way::default());
+    }
+
     pub fn insert(&mut self, parent: NodeId, child: NodeId, index: usize) {
-        if !self.0.contains_key(&id(parent)) {
+        let Some(is_grid) = self.0.get(&id(parent)).map(|above| above.is_grid) else {
             return;
-        }
+        };
+        let linked = if is_grid {
+            cell_of(id(child))
+        } else {
+            id(child)
+        };
         if let Some(below) = self.0.get_mut(&id(child)) {
-            below.parent = Some(id(parent));
+            if is_grid {
+                below.parent = Some(linked);
+                let style = style::cell(None, tf::JustifyContent::FLEX_START);
+                let mut cell = FlexBox::new(style, None);
+                cell.parent = Some(id(parent));
+                cell.children.push(id(child));
+                self.0.insert(linked, cell);
+            } else {
+                below.parent = Some(id(parent));
+            }
             if let Some(above) = self.0.get_mut(&id(parent)) {
                 let index = index.min(above.children.len());
-                above.children.insert(index, id(child));
+                above.children.insert(index, linked);
             }
             self.outdate(id(parent));
         }
@@ -174,10 +214,23 @@ impl Boxes {
         self.unlink(id(parent), id(child));
     }
 
+    /// `parent` is the box that the child is in, or the Grid around that.
     fn unlink(&mut self, parent: tf::NodeId, child: tf::NodeId) {
         if let Some(below) = self.0.get_mut(&child) {
             below.parent = None;
         }
+        // The cell goes with its child.
+        let (parent, child) = if is_cell(parent) {
+            match self.0.remove(&parent).and_then(|cell| cell.parent) {
+                Some(grid) => (grid, parent),
+                None => return,
+            }
+        } else if self.0.get(&parent).is_some_and(|above| above.is_grid) {
+            self.0.remove(&cell_of(child));
+            (parent, cell_of(child))
+        } else {
+            (parent, child)
+        };
         if let Some(above) = self.0.get_mut(&parent) {
             above.children.retain(|other| *other != child);
         }
@@ -185,13 +238,17 @@ impl Boxes {
     }
 
     pub fn set_style(&mut self, node: NodeId, style: tf::Style, way: Way) {
-        if let Some(entry) = self.0.get_mut(&id(node))
+        self.restyle(id(node), style, way);
+    }
+
+    fn restyle(&mut self, node: tf::NodeId, style: tf::Style, way: Way) {
+        if let Some(entry) = self.0.get_mut(&node)
             && (entry.way != way || entry.style != style)
         {
             entry.container_style = as_container(&style, &way);
             entry.style = style;
             entry.way = way;
-            self.outdate(id(node));
+            self.outdate(node);
         }
     }
 
@@ -214,7 +271,7 @@ impl Boxes {
     pub fn children(&self, node: NodeId) -> impl DoubleEndedIterator<Item = NodeId> {
         let children = self.0.get(&id(node)).map(|entry| entry.children.iter());
         let children = children.into_iter().flatten();
-        children.filter_map(|child| NodeId::from_u64(u64::from(*child)))
+        children.filter_map(|child| NodeId::from_u64(u64::from(*child) & !CELL))
     }
 
     /// Makes a root the only child of a content area, which stands in for the
@@ -242,7 +299,17 @@ impl Boxes {
     /// The position in the parent, and the size, of the last
     /// [`place`](Solver::place).
     pub fn frame(&self, node: NodeId) -> [f32; 4] {
-        self.0.get(&id(node)).map_or([0.0; 4], |entry| entry.frame)
+        let Some(entry) = self.0.get(&id(node)) else {
+            return [0.0; 4];
+        };
+        let mut frame = entry.frame;
+        // Frames are relative to the parent, and a cell is none.
+        let cell = entry.parent.filter(|parent| is_cell(*parent));
+        if let Some(cell) = cell.and_then(|cell| self.0.get(&cell)) {
+            frame[0] += cell.frame[0];
+            frame[1] += cell.frame[1];
+        }
+        frame
     }
 
     /// The content area of a root: the box of a Window, or for another root
@@ -378,9 +445,14 @@ impl Solver<'_> {
             };
             (self.measure)(leaf, request).width as f32
         } else {
+            let is_grid = entry.is_grid;
             let was_set = mem::replace(&mut self.only_widths, true);
             let inputs = size_question(tf::Size::NONE, which);
-            let width = taffy::compute_flexbox_layout(self, node, inputs).size.width;
+            let width = if is_grid {
+                taffy::compute_grid_layout(self, node, inputs).size.width
+            } else {
+                taffy::compute_flexbox_layout(self, node, inputs).size.width
+            };
             self.only_widths = was_set;
             width
         };
@@ -635,6 +707,12 @@ impl LayoutPartialTree for Solver<'_> {
             return LayoutOutput::from_outer_size(tf::Size { width, height });
         }
         taffy::compute_cached_layout(self, node, inputs, |solver, node, inputs| {
+            if solver.entry(node).is_grid {
+                let mut output = taffy::compute_grid_layout(solver, node, inputs);
+                output.size.width = width;
+                output.size.height = known_height.unwrap_or(output.size.height);
+                return output;
+            }
             if solver.entry(node).leaf.is_none() {
                 // First, as it asks for a content width, which depends on the
                 // factors that `freeze` sets aside.
@@ -649,6 +727,25 @@ impl LayoutPartialTree for Solver<'_> {
             let height = known_height.unwrap_or_else(|| solver.leaf_height(node, width));
             LayoutOutput::from_outer_size(tf::Size { width, height })
         })
+    }
+}
+
+impl taffy::LayoutGridContainer for Solver<'_> {
+    type GridContainerStyle<'a>
+        = &'a tf::Style
+    where
+        Self: 'a;
+    type GridItemStyle<'a>
+        = &'a tf::Style
+    where
+        Self: 'a;
+
+    fn get_grid_container_style(&self, node: tf::NodeId) -> &tf::Style {
+        &self.entry(node).container_style
+    }
+
+    fn get_grid_child_style(&self, node: tf::NodeId) -> &tf::Style {
+        &self.entry(node).style
     }
 }
 

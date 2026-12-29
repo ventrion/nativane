@@ -34,13 +34,14 @@ use crate::controls::{
 use crate::dialog::{Opened, Sheets};
 use crate::event_loop::{self, Requests};
 use crate::host::{self, Content};
+use crate::list::{Item, List, is_row};
 use crate::menu::Entry;
 use crate::menu_bar;
 use crate::message::Question;
 use crate::radio::focus_radio;
 use crate::scale::Scale;
 use crate::scroll::Kept;
-use crate::sys::{self, Group, Listener, Observer, TURNS};
+use crate::sys::{self, Group, Listener, Observer, RowView, TURNS};
 use crate::table::{Column, Table, inside};
 use crate::text;
 use crate::window::Window;
@@ -106,8 +107,12 @@ pub(crate) struct Node {
     padding: [f64; 4],
     /// Of a Slider or a ProgressBar.
     range: Range,
-    /// Of a ScrollView.
+    /// Of a ScrollView, and that of a List.
     pub axis: ScrollAxis,
+    /// Of a List.
+    pub list: List,
+    /// Of a row of a List: the view around it.
+    pub item: Option<Item>,
     /// Of a Table.
     pub table: Table,
     /// Of a TableColumn.
@@ -173,7 +178,7 @@ pub(crate) struct Shared {
     pub first_click: Cell<Option<NodeId>>,
     /// The nodes of the controls and windows, by the address of the object.
     objects: RefCell<HashMap<usize, NodeId>>,
-    listener: Retained<Listener>,
+    pub listener: Retained<Listener>,
     rulers: Rulers,
     /// How many methods of [`Backend`] are running, `perform` not counted.
     pub busy: Cell<u32>,
@@ -209,6 +214,9 @@ pub(crate) struct Shared {
 
 /// The views of nodes.
 type Views = Vec<(NodeId, Retained<NSView>)>;
+
+/// A view, and those that belong right in it, in their order.
+type Container = (Retained<NSView>, Vec<Retained<NSView>>);
 
 type ErrorHandler = Rc<dyn Fn(&TurnError)>;
 
@@ -259,6 +267,12 @@ impl AppKit {
         let shared = self.0.upgrade();
         shared.is_none_or(|shared| shared.has_failed.get()) || app.is_finished()
     }
+}
+
+/// Whether a view is right in that around a row that has left its List.
+fn is_in_left_row(view: &NSView) -> bool {
+    let around = sys::around(view).and_then(|around| around.downcast::<RowView>().ok());
+    around.is_some_and(|around| around.is_left())
 }
 
 pub(crate) fn retain(view: &NSView) -> Retained<NSView> {
@@ -365,15 +379,25 @@ impl Drop for AppKitBackend {
     }
 }
 
+/// What the controls of a node are in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Holder {
+    /// The content view of the window.
+    Window,
+    /// That of this ScrollView, the innermost one, or of a List, which has nothing but the
+    /// views around its rows right in it.
+    View(NodeId),
+    /// The view around this row of a List.
+    Row(NodeId),
+}
+
 /// Where a node is: in which window, and what is around it says of it.
 pub(crate) struct Surroundings {
     /// The content view of the window.
     inside: Option<Retained<NSView>>,
     pub scale: Scale,
-    /// The ScrollView that it is in, the innermost one.
-    pub view: Option<NodeId>,
-    /// The corner of the parent in what that scrolls, or in the content area of the
-    /// window.
+    pub holder: Holder,
+    /// The corner of the parent in what the holder scrolls or shows.
     corner: (f64, f64),
     pub is_visible: bool,
     is_enabled: bool,
@@ -383,8 +407,7 @@ pub(crate) struct Surroundings {
 struct Wanted {
     node: NodeId,
     look: Look,
-    /// The ScrollView that its control belongs in, if it is not the window.
-    view: Option<NodeId>,
+    holder: Holder,
     place: NSRect,
     is_visible: bool,
 }
@@ -393,7 +416,7 @@ struct Wanted {
 #[derive(Clone, Copy)]
 struct Step {
     node: NodeId,
-    view: Option<NodeId>,
+    holder: Holder,
     corner: (f64, f64),
     is_visible: bool,
     is_enabled: bool,
@@ -412,6 +435,8 @@ pub(crate) struct Batch {
     named: Vec<NodeId>,
     /// Nodes that the application has given a value.
     written: Vec<NodeId>,
+    /// Nodes that were taken out of something, such as a List.
+    removed: Vec<NodeId>,
     /// Windows that something was taken out of.
     left: HashSet<NodeId>,
     /// Windows that get the size of their frame.
@@ -467,11 +492,18 @@ impl Shared {
         let mut around = Surroundings {
             inside: None,
             scale: Scale(1.0),
-            view: None,
+            holder: Holder::Window,
             corner: (0.0, 0.0),
             is_visible: true,
             is_enabled: true,
         };
+        if is_row(nodes, node)
+            && let Some(entry) = nodes.get(&node)
+        {
+            around.holder = Holder::Row(node);
+            // A row is in the corner of the view around it.
+            around.corner = (-entry.frame.x, -entry.frame.y);
+        }
         // A Window or Dialog is around itself.
         let is_window = nodes.get(&node).is_some_and(|entry| entry.window.is_some());
         let mut above = if is_window {
@@ -485,9 +517,11 @@ impl Shared {
                 around.scale = window.scale;
                 return around;
             }
-            if around.view.is_none() {
+            if around.holder == Holder::Window {
                 if entry.kind == WidgetKind::ScrollView {
-                    around.view = Some(*node);
+                    around.holder = Holder::View(*node);
+                } else if is_row(nodes, *node) {
+                    around.holder = Holder::Row(*node);
                 } else {
                     around.corner.0 += entry.frame.x;
                     around.corner.1 += entry.frame.y;
@@ -535,7 +569,7 @@ impl Shared {
         let mut all = Vec::new();
         let mut waiting = vec![Step {
             node,
-            view: around.view,
+            holder: around.holder,
             corner: around.corner,
             is_visible: around.is_visible,
             is_enabled: around.is_enabled,
@@ -554,18 +588,25 @@ impl Shared {
             let is_enabled = step.is_enabled && entry.enabled;
             let (x, y) = step.corner;
             let own = (x + entry.frame.x, y + entry.frame.y);
-            let (view, corner) = match entry.kind {
-                WidgetKind::Window => (None, (0.0, 0.0)),
-                WidgetKind::ScrollView => (Some(node), (0.0, 0.0)),
-                _ => (step.view, own),
+            let (holder, corner) = match entry.kind {
+                WidgetKind::Window => (Holder::Window, (0.0, 0.0)),
+                WidgetKind::ScrollView => (Holder::View(node), (0.0, 0.0)),
+                _ => (step.holder, own),
             };
-            waiting.extend(entry.children.iter().map(|child| Step {
-                node: *child,
-                view,
-                corner,
-                is_visible: is_visible && !is_unfinished(entry.kind),
-                is_enabled,
-                is_in_menu: step.is_in_menu || entry.kind == WidgetKind::Menu,
+            waiting.extend(entry.children.iter().map(|child| {
+                let row = nodes.get(child).filter(|_| entry.kind == WidgetKind::List);
+                let (holder, corner) = match row {
+                    Some(row) => (Holder::Row(*child), (-row.frame.x, -row.frame.y)),
+                    None => (holder, corner),
+                };
+                Step {
+                    node: *child,
+                    holder,
+                    corner,
+                    is_visible: is_visible && !is_unfinished(entry.kind),
+                    is_enabled,
+                    is_in_menu: step.is_in_menu || entry.kind == WidgetKind::Menu,
+                }
             }));
             // A Separator that comes into a Menu has one, which nobody sees any more.
             if has_control(entry.kind) && !(step.is_in_menu && entry.control.is_none()) {
@@ -587,7 +628,7 @@ impl Shared {
                         description: entry.description.clone(),
                         options: entry.options.clone(),
                     },
-                    view: step.view,
+                    holder: step.holder,
                     place: area(around.scale, own, entry.frame),
                     is_visible: is_visible && !step.is_in_menu,
                 });
@@ -603,7 +644,11 @@ impl Shared {
         for wanted in all {
             let node = wanted.node;
             // That of the ScrollView is there by now, unless both are in no window.
-            let view = wanted.view.and_then(|view| self.view_content(view));
+            let view = match wanted.holder {
+                Holder::Window => None,
+                Holder::View(view) => self.view_content(view),
+                Holder::Row(row) => self.item(row),
+            };
             let inside = view.or_else(|| content.clone());
             let Some((kind, control, value)) = self.with_node(node, |entry| {
                 (entry.kind, entry.control.take(), entry.value.clone())
@@ -616,7 +661,14 @@ impl Shared {
             let look = wanted.look;
             let is_new = control.is_none();
             let mut control = control.unwrap_or_else(|| {
-                let control = Control::new(self.main, kind, node, look.clone(), &self.listener);
+                let control = Control::new(
+                    self.main,
+                    kind,
+                    node,
+                    look.clone(),
+                    &self.listener,
+                    &self.rulers,
+                );
                 // The same view, but for a Toggle, whose switch tells of the user.
                 // And that with the content of a ScrollView.
                 for view in [control.native.view(), control.native.told()] {
@@ -702,7 +754,10 @@ impl Shared {
     /// order of the tree. It is the order in which they are drawn, in which Tab goes and
     /// in which a screen reader finds them.
     fn arrange(&self, window: NodeId) {
-        for (container, views) in self.containers_of(window) {
+        // What is in a new row before the row itself, which so gets into the window in one
+        // piece.
+        let (containers, items) = self.containers_of(window);
+        for (container, views) in containers.into_iter().rev() {
             let current = container.subviews().to_vec();
             let is_same = current.len() == views.len()
                 && current
@@ -713,6 +768,13 @@ impl Shared {
                 let views: Vec<&NSView> = views.iter().map(|view| &**view).collect();
                 // It leaves alone what is there already, with the focus.
                 container.setSubviews(&NSArray::from_slice(&views));
+            }
+        }
+        for [rows, item] in items {
+            // Beside those that have left the List. No row lies over another one, so their
+            // order says nothing.
+            if sys::around(&item).is_none_or(|around| around != rows) {
+                rows.addSubview(&item);
             }
         }
         self.color_buttons(window);
@@ -735,24 +797,27 @@ impl Shared {
         }
     }
 
-    /// The content view of a window and of each ScrollView in it, with the views that
-    /// belong right in them, in the order of the tree.
-    fn containers_of(&self, window: NodeId) -> Vec<(Retained<NSView>, Vec<Retained<NSView>>)> {
+    /// The content view of a window and of each ScrollView in it, and the views around the
+    /// rows of Lists, with the views that belong right in them, in the order of the tree. And
+    /// the views around rows, each after that of its List.
+    fn containers_of(&self, window: NodeId) -> (Vec<Container>, Vec<[Retained<NSView>; 2]>) {
         let nodes = self.nodes.borrow();
-        let mut all = Vec::new();
-        let mut containers = vec![window];
-        while let Some(container) = containers.pop() {
-            let Some(entry) = nodes.get(&container) else {
-                continue;
-            };
+        let (mut all, mut all_items) = (Vec::new(), Vec::new());
+        let content = |node: NodeId| {
+            let entry = nodes.get(&node)?;
             let native = entry.control.as_ref().map(|control| &control.native);
             let content = match (&entry.window, native) {
                 (Some(window), _) => window.content.clone(),
                 (None, Some(Native::View(view))) => retain(view.content()),
-                _ => continue,
+                _ => return None,
             };
+            Some((content, entry.children.clone()))
+        };
+        // A view, and the nodes whose controls are in it.
+        let mut containers: Vec<_> = content(window).into_iter().collect();
+        while let Some((content_view, children)) = containers.pop() {
             let mut views = Vec::new();
-            let mut waiting: Vec<_> = entry.children.iter().rev().copied().collect();
+            let mut waiting: Vec<_> = children.into_iter().rev().collect();
             while let Some(node) = waiting.pop() {
                 let Some(entry) = nodes.get(&node) else {
                     continue;
@@ -760,27 +825,62 @@ impl Shared {
                 let control = entry.control.as_ref();
                 views.extend(control.map(|control| retain(control.native.view())));
                 if entry.kind == WidgetKind::ScrollView {
-                    containers.push(node);
+                    containers.extend(content(node));
+                } else if entry.kind == WidgetKind::List {
+                    let Some((rows, children)) = content(node) else {
+                        continue;
+                    };
+                    for row in children {
+                        let item = nodes.get(&row).and_then(|entry| entry.item.as_ref());
+                        if let Some(item) = item.map(|item| retain(&item.view)) {
+                            all_items.push([rows.clone(), item.clone()]);
+                            containers.push((item, vec![row]));
+                        }
+                    }
                 } else {
                     waiting.extend(entry.children.iter().rev());
                 }
             }
-            all.push((content, views));
+            all.push((content_view, views));
         }
-        all
+        (all, all_items)
     }
 
     /// The content view of a window, and the views of its nodes in the order of the
     /// tree.
     pub fn controls_of(&self, window: NodeId) -> Option<(Retained<NSView>, Views)> {
+        self.controls_with_rows(window, |list| {
+            let rows = self.with_node(list, |entry| entry.children.clone());
+            rows.unwrap_or_default()
+        })
+    }
+
+    /// The same without the rows of Lists that nobody sees, but for one with the focus.
+    fn controls_at_hand(&self, window: NodeId) -> Option<(Retained<NSView>, Views)> {
+        self.controls_with_rows(window, |list| self.rows_at_hand(list))
+    }
+
+    fn controls_with_rows(
+        &self,
+        window: NodeId,
+        rows: impl Fn(NodeId) -> Vec<NodeId>,
+    ) -> Option<(Retained<NSView>, Views)> {
         let nodes = self.nodes.borrow();
         let content = nodes.get(&window)?.window.as_ref()?.content.clone();
         let mut views = Vec::new();
         let mut waiting = vec![window];
+        drop(nodes);
         while let Some(node) = waiting.pop() {
-            if let Some(entry) = nodes.get(&node) {
-                let control = entry.control.as_ref();
-                views.extend(control.map(|control| (node, retain(control.native.view()))));
+            let nodes = self.nodes.borrow();
+            let Some(entry) = nodes.get(&node) else {
+                continue;
+            };
+            let control = entry.control.as_ref();
+            views.extend(control.map(|control| (node, retain(control.native.view()))));
+            if entry.kind == WidgetKind::List {
+                drop(nodes);
+                waiting.extend(rows(node).into_iter().rev());
+            } else {
                 waiting.extend(entry.children.iter().rev());
             }
         }
@@ -790,7 +890,7 @@ impl Shared {
     /// Tells the views of a window which one is next with Tab: the order of the tree,
     /// and in a NativeHost that of its content.
     pub fn order_tab(&self, window: NodeId) {
-        let Some((content, views)) = self.controls_of(window) else {
+        let Some((content, views)) = self.controls_at_hand(window) else {
             return;
         };
         if let Some(question) = self.question(window) {
@@ -848,10 +948,16 @@ impl Shared {
             if let Native::Select(select) = &control.native {
                 sys::close_menu(select);
             }
-            view.removeFromSuperview();
+            // It goes with the view around its row, if that goes too.
+            if !is_in_left_row(view) {
+                view.removeFromSuperview();
+            }
             control.native.unchain();
             let view = retain(view).into_super().into_super();
             self.dead.borrow_mut().push(view);
+        }
+        if let Some(item) = node.item {
+            self.bury_item(item);
         }
         if let Some(question) = &node.question {
             question.silence();
@@ -884,6 +990,7 @@ impl Shared {
 
     /// The fonts have changed.
     pub fn measure_again(&self) {
+        self.rulers.forget_sizes();
         for entry in self.nodes.borrow_mut().values_mut() {
             if let Some(control) = &mut entry.control {
                 control.measure_again(&self.rulers);
@@ -927,6 +1034,7 @@ impl Shared {
             }
             Op::Remove { child, .. } => {
                 self.unlink(child, batch);
+                batch.removed.push(child);
                 batch.changed.insert(child);
             }
             Op::Destroy { node } => {
@@ -942,11 +1050,12 @@ impl Shared {
                 let Some(entry) = nodes.get_mut(&node) else {
                     return Ok(());
                 };
-                entry.frame = frame;
+                let before = std::mem::replace(&mut entry.frame, frame);
                 let is_first = !std::mem::replace(&mut entry.has_frame, true);
+                let is_same_size = (before.width, before.height) == (frame.width, frame.height);
                 if entry.window.is_some() {
                     batch.sized.push((node, is_first));
-                } else {
+                } else if is_first || !is_same_size || !is_row(&nodes, node) {
                     batch.changed.insert(node);
                 }
             }
@@ -960,9 +1069,10 @@ impl Shared {
             Op::SetRows { node, ref rows } => {
                 self.with_node(node, |entry| entry.table.next = Some(rows.clone()));
             }
-            // For the List, which this backend does not have yet.
-            Op::SetListRows { .. } => {}
             Op::SetContextMenu { node, menu } => self.set_context_menu(node, menu, batch),
+            Op::SetListRows { node, ref rows } => {
+                self.with_node(node, |entry| entry.list.rows = rows.clone());
+            }
             Op::SetClickable { node, is_clickable } => {
                 self.with_node(node, |entry| entry.column.is_clickable = is_clickable);
             }
@@ -1012,6 +1122,8 @@ impl Shared {
             padding: [0.0; 4],
             range: Range::default(),
             axis: ScrollAxis::Vertical,
+            list: List::default(),
+            item: None,
             table: Table::default(),
             column: Column::default(),
             control: None,
@@ -1139,13 +1251,26 @@ impl Shared {
                 above.any(|above| batch.changed.contains(&above))
             };
             let changed = batch.changed.iter();
-            let changed = changed.filter(|node| nodes.contains_key(node) && !is_covered(node));
+            // A row that has left its List goes as it is, with the view around it.
+            let is_left = |node: &NodeId| {
+                let entry = nodes.get(node);
+                entry.is_some_and(|entry| entry.parent.is_none() && entry.item.is_some())
+            };
+            let changed = changed
+                .filter(|node| nodes.contains_key(node) && !is_covered(node) && !is_left(node));
             changed.copied().collect()
         };
+        self.leave_lists(&batch.removed);
         topmost.into_iter().for_each(|node| self.sync(node));
+        self.drop_empty_items(batch.inserted.iter().copied());
         self.settle_tables();
         self.settle_views();
+        self.settle_lists();
         self.take_sheets_down();
+        // What is in a row goes with it in one piece.
+        let items = batch.destroyed.iter();
+        let items = items.filter_map(|(_, entry)| entry.item.as_ref());
+        items.for_each(|item| item.view.set_left(true));
         // Before a window is chained anew, which leaves out what is gone.
         for (node, entry) in batch.destroyed {
             self.release(node);
@@ -1536,7 +1661,7 @@ impl Shared {
                 whole_area(around.scale, corner, entry.frame)
             }
         };
-        let origin = Self::origin(nodes, around.view)?;
+        let origin = Self::origin(nodes, around.holder)?;
         place.origin.x += origin.x;
         place.origin.y += origin.y;
         Some(place)
@@ -1547,18 +1672,25 @@ impl Shared {
         // An entry of a menu has no place in the window.
         let entry = nodes.get(&node).filter(|_| !Self::is_entry(&nodes, node))?;
         let root = Self::top(&nodes, node)?;
-        let window = nodes.get(&root)?.window.as_ref()?;
+        nodes.get(&root)?.window.as_ref()?;
         let around = Self::surroundings(&nodes, node);
         let is_shown = self.is_shown(&nodes, root) && entry.visible && around.is_visible;
         if !is_shown {
             return None;
         }
         let place = Self::place_in(&nodes, node)?;
-        let origin = Self::origin(&nodes, around.view)?;
-        let parent = NSPoint::new(
-            origin.x + around.scale.edge(around.corner.0),
-            origin.y + around.scale.edge(around.corner.1),
-        );
+        let origin = Self::origin(&nodes, around.holder)?;
+        let parent = match &entry.item {
+            // The corner of all rows.
+            Some(item) if around.holder == Holder::Row(node) => NSPoint::new(
+                origin.x - item.place.origin.x,
+                origin.y - item.place.origin.y,
+            ),
+            _ => NSPoint::new(
+                origin.x + around.scale.edge(around.corner.0),
+                origin.y + around.scale.edge(around.corner.1),
+            ),
+        };
         let frame = |x: f64, y: f64| Rect {
             x,
             y,
@@ -1597,18 +1729,29 @@ impl Shared {
                 size
             }
         };
-        // Nobody has it if a ScrollView itself does. A window behind a Dialog
-        // remembers its focus, and no key reaches it.
-        let can_have_focus = entry.control.is_some()
-            && entry.kind != WidgetKind::ScrollView
-            && !Self::top(&nodes, node).is_some_and(|root| self.is_covered(root));
-        let is_focused = can_have_focus && self.focus_in(&window.native) == Some(node);
         Some(Observed {
             frame: frame(place.origin.x - parent.x, place.origin.y - parent.y),
             window_frame: frame(place.origin.x, place.origin.y),
             content_size,
-            focused: is_focused,
+            focused: self.is_focused(&nodes, node),
         })
+    }
+
+    /// Whether the control of a node has the focus, or something in it that is no node of
+    /// its own.
+    fn is_focused(&self, nodes: &HashMap<NodeId, Node>, node: NodeId) -> bool {
+        let entry = nodes.get(&node).filter(|entry| entry.control.is_some());
+        let Some((entry, root)) = entry.zip(Self::top(nodes, node)) else {
+            return false;
+        };
+        let window = nodes.get(&root).and_then(|top| top.window.as_ref());
+        // Most have it not, and then nothing else has to be looked at. A window behind a
+        // Dialog remembers its focus, and no key reaches it.
+        window.is_some_and(|window| self.focus_in(&window.native) == Some(node))
+            && !self.is_covered(root)
+            && self.is_shown(nodes, root)
+            && entry.visible
+            && Self::surroundings(nodes, node).is_visible
     }
 
     fn act(&self, node: NodeId, action: &Action) -> Result<(), ActionError> {
@@ -1693,6 +1836,9 @@ impl Shared {
                 table.table().choose(rows);
             }
             (&Action::ScrollToRow(row), _, Some(Native::Table(table))) => table.show_row(row),
+            (&Action::ScrollToRow(row), WidgetKind::List, Some(_)) => {
+                self.show_list_row(node, row);
+            }
             (Action::Submit, _, Some(Native::Table(_))) => self.signal(node, Signal::Enter),
             (Action::Submit, _, Some(Native::TextInput(field))) => {
                 // Return would end the composition, and do no more.
@@ -1714,6 +1860,7 @@ impl Shared {
                     self.show_focus(&window);
                 }
             }
+            (Action::Focus, WidgetKind::List, Some(_)) => self.give_focus(node)?,
             (Action::Focus, _, Some(native)) if native.takes_focus() => self.give_focus(node)?,
             (Action::ScrollTo, WidgetKind::TableColumn, _) => self.show_heading(node),
             (Action::ScrollTo, ..) => self.show_part(node, None),
@@ -1780,6 +1927,11 @@ impl Backend for AppKitBackend {
 
     fn observe(&self, node: NodeId) -> Option<Observed> {
         self.shared.busy(|| self.shared.observed(node))
+    }
+
+    fn has_focus(&self, node: NodeId) -> bool {
+        let shared = &self.shared;
+        shared.busy(|| shared.is_focused(&shared.nodes.borrow(), node))
     }
 
     fn is_current(&self, root: NodeId) -> bool {

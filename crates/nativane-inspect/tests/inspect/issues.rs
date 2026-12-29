@@ -134,6 +134,29 @@ fn normal(mut json: Json) -> Json {
     json
 }
 
+/// A Grid is in the tree under its kind, and what sticks out of it is reported
+/// as of any container.
+#[test]
+fn a_grid_and_what_sticks_out_of_it() {
+    let (ui, _, grid) = one(WidgetKind::Grid, "");
+    ui.set(grid, PropertyId::Columns, 2.0);
+    let label = ui.add(grid, WidgetKind::Label, "", "Hello");
+    ui.headless.run().unwrap();
+    show(&ui, grid, [0.0, 0.0, 40.0, 16.0], [40.0, 16.0]);
+    show(&ui, label, [2.0, 0.0, 40.0, 16.0], [40.0, 16.0]);
+    let mut issues = ui.issues();
+    issues.retain(|(_, issue)| issue["type"] != "frame_mismatch");
+    let issue = json!({ "type": "overflow", "side": "right", "amount": 2.0, "children": 1 });
+    let path = "main/column[0]/grid[0]/label[0]".to_string();
+    assert_eq!(issues, [(path, normal(issue))]);
+    let tree = ui.answer("tree", "{}").response.to_json();
+    let tree: Json = serde_json::from_str(&tree).unwrap();
+    let node = &tree["result"]["roots"][0]["children"][0]["children"][0];
+    assert_eq!(node["path"], "main/column[0]/grid[0]", "{tree}");
+    assert_eq!(node["kind"], "Grid");
+    assert_eq!(node["properties"]["columns"], 2.0, "{node}");
+}
+
 #[test]
 fn overflow() {
     for (frame, side, amount) in [

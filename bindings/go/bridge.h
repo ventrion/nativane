@@ -97,6 +97,7 @@ nativane_go_result nativane_go_on_strings_event(nativane_go_strings_event_fn fun
         nva_node node, uintptr_t callback);
 
 nativane_go_result nativane_go_set_records(nva_node table, size_t count, uintptr_t callback);
+nativane_go_result nativane_go_set_list_records(nva_node list, size_t count, uintptr_t callback);
 nativane_go_result nativane_go_reset_records(nva_node table, size_t count);
 nativane_go_result nativane_go_update_record(nva_node table, size_t index);
 

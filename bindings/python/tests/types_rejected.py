@@ -102,6 +102,28 @@ def records(ui: Ui) -> None:
     ui.table().scroll_to(0)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
 
 
+def rows_of_a_list(ui: Ui) -> None:
+    words = ui.records(["a", "b"], str)
+
+    def of_numbers(number: Signal[int]) -> Child:
+        return ui.label().text(number.map(str))
+
+    def of_values(word: str) -> Child:
+        return ui.label().text(word)
+
+    def of_nothing(word: Signal[str]) -> None:
+        ui.label().text(word)
+
+    ui.list().records(words, of_numbers)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+    ui.list().records(words, of_values)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+    ui.list().records(words, of_nothing)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+    ui.list().records(words, lambda word: word.get())  # type: ignore[arg-type, return-value] # pyright: ignore[reportArgumentType]
+    ui.list().records(words, lambda word: ui.window())  # type: ignore[arg-type, return-value] # pyright: ignore[reportArgumentType]
+    ui.list().records(words, lambda word: ui.label().text(word.map(len)))  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+    ui.list().records(["a"], of_values)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+    ui.list().scroll_to(0)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+
+
 def start() -> None:
     App(5)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
     App("dev.nativane.Test").run(lambda: None)  # type: ignore[arg-type, misc] # pyright: ignore[reportArgumentType]
@@ -128,3 +150,9 @@ def accepted(ui: Ui, title: str | Signal[str], part: Child) -> None:
     ui.table().records(words, lambda word: [word, word.upper()]).scroll_to("a")
     ui.table().records(words, lambda word: (word,)).selection(chosen)
     ui.table().on_change(chosen.set)
+
+    def row(word: Signal[str]) -> Child:
+        return ui.label().text(word)
+
+    ui.list().records(words, row).scroll_to("a").row_height(30)
+    ui.list().records(words, lambda word: ui.button().text(word.map(str.upper)))

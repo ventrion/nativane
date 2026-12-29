@@ -27,7 +27,7 @@ nativane_win32::run(|app| {
 | Window | a window with a frame and a title bar |
 | Dialog | the same without the buttons to minimize and maximize it, with the window of its owner as its owner |
 | Message | a window with an owner, built like a task dialog: two `STATIC`, and a `BUTTON` for each answer. A text that is higher than the screen is in an `EDIT` that scrolls it |
-| Column, Row | none: the controls in it are in the window itself, or in the ScrollView |
+| Column, Row, Grid | none: the controls in it are in the window itself, or in the ScrollView |
 | Label | `STATIC` |
 | Button | `BUTTON` |
 | TextInput | `EDIT` with one line |
@@ -40,6 +40,7 @@ nativane_win32::run(|app| {
 | Table | a list view in report mode, `SysListView32`, that knows only the number of its rows (`LVS_OWNERDATA`) |
 | TableColumn | none: its heading is an item in the header of the list view |
 | ScrollView | a window with the scroll bar of Windows, and what it scrolls in it |
+| List | the same, with a window around each row that there is, which cuts it off and says its place to screen readers |
 | Separator | `STATIC`, drawn here with the edge that Windows etches, or one dim line where it is dark |
 | Menu | a menu of Windows, `HMENU`: the first ones are in the bar of the window |
 | MenuItem | an entry in it; a Separator in a Menu is one too |
@@ -83,7 +84,7 @@ Windows strings cannot hold the character U+0000; it is shown as U+FFFD.
 
 A root that is no Window (`add_root`) is not shown: embedding it in a foreign
 window has no API yet. An `accessible_label` or `accessible_description` of a
-Column or Row reaches nobody, as it has no control.
+Column, Row or Grid reaches nobody, as it has no control.
 "#
 )]
 #![cfg(windows)]
@@ -95,6 +96,7 @@ mod controls;
 mod dialog;
 mod event_loop;
 mod host;
+mod list;
 mod menu;
 mod message;
 mod radio;

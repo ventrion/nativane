@@ -26,7 +26,7 @@
 //! | Window | `gtk::Window` with one container for its content, below its menu bar |
 //! | Dialog | a modal `gtk::Window`, transient for that of its owner |
 //! | Message | such a window of our own, which looks like GTK's message dialog |
-//! | Column, Row | a container with Nativane's layout manager |
+//! | Column, Row, Grid | a container with Nativane's layout manager |
 //! | Label | `gtk::Label` |
 //! | Button | `gtk::Button` |
 //! | TextInput | `gtk::Entry` |

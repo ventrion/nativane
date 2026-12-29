@@ -9,6 +9,7 @@ mod chosen;
 mod closing;
 mod containers;
 mod dialogs;
+mod grid;
 mod items;
 mod list;
 mod menus;
@@ -69,7 +70,9 @@ pub static SCENARIOS: &[Scenario] = &[
     containers::CONTAINERS,
     items::COLUMN,
     items::ROW,
+    items::GRID,
     items::SCROLL_VIEW,
+    grid::GRID,
     items::LABEL,
     items::BUTTON,
     items::TEXT_INPUT,

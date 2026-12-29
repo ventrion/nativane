@@ -277,6 +277,44 @@ The selection of a Table is a list of keys, also without `multiple`, so it survi
 
 The Table does not sort: the application does, in `on_click` of the [TableColumn](#tablecolumn), and `sort` of the column shows the arrow. `table.scroll_to(key)` brings a row into view.
 
+A [List](#list) shows the same records as rows of nodes: the function of `list.records(tasks, row)` builds the row of one record and returns its node, which may have others in it. It gets a `Signal[T]` of the record, which changes with it. It runs once each time a row is built, for those in view and some around them, and again for one that comes back after scrolling. It changes nothing: `ui.state` and changes of records are errors there. What it makes, such as handlers and signals with all that they capture, goes with the row. If it fails, the row stays empty and the error goes where those of handlers go.
+
+```python
+tasks = ui.records(read_tasks(), key=lambda task: task.key)
+open_ = tasks.map(
+    lambda tasks: f"{sum(not task.is_done for task in tasks)} open"
+)
+
+# The row is built once. What may change is bound to the signal of the
+# record.
+def row(task: Signal[Task]) -> Row:
+    def check(is_done: bool) -> None:
+        tasks.update(
+            task.get().key, lambda task: replace(task, is_done=is_done)
+        )
+
+    return (
+        ui.row()
+        .child(
+            ui.checkbox()
+            .text(task.map(lambda task: task.title))
+            .checked(task.map(lambda task: task.is_done))
+            .on_change(check)
+        )
+        .child(
+            ui.button()
+            .text("Remove")
+            .on_click(lambda: tasks.remove(task.get().key))
+        )
+    )
+
+rows = ui.list().row_height(30).height(200).records(tasks, row)
+
+tasks.put(Task("3", "Water the plants"))
+tasks.sort(key=lambda task: task.title)
+rows.scroll_to("3")
+```
+
 ## Menus and shortcuts
 
 The [Menus](#menu) of a Window are its menu bar; on macOS they are in the bar of the screen while the window is in front. A Window takes any number of them besides its one child. A [MenuItem](#menuitem) with a `role` such as "quit" or "copy" has the text and the shortcut of the platform, and does its work without a handler; only the roles "about" and "settings" need one. The guidelines of GNOME want no menu bar but a button in the title bar; Nativane shows a bar there too for now.
@@ -355,7 +393,7 @@ On macOS it is a view of AppKit, made with PyObjC (`pyobjc-framework-Cocoa`): `u
 
 ## Node kinds
 
-The kinds are `Window`, `Dialog`, `Message`, `Column`, `Row`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `NativeHost`. Signatures are without `self`, and each method returns the node.
+The kinds are `Window`, `Dialog`, `Message`, `Column`, `Row`, `Grid`, `ScrollView`, `Label`, `Button`, `TextInput`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `List`, `NativeHost`. Signatures are without `self`, and each method returns the node.
 
 ### Window
 
@@ -506,7 +544,7 @@ Lays out its children from top to bottom.
 |---|---|---|
 | `gap(gap: float \| Signal[float])` | `0` | Space between adjacent children in logical pixels. Smallest: `0`. |
 | `padding(padding: float \| Insets \| Signal[float \| Insets])` | `0` | Space between the container's edges and its children. Smallest: `0`. |
-| `align(align: Align \| Signal[Align])` | `Align.START` | Placement of the children on the cross axis. |
+| `align(align: Align \| Signal[Align])` | `Align.START` | Placement of the children on the cross axis; in a Grid, of each child in its row. |
 | `justify(justify: Justify \| Signal[Justify])` | `Justify.START` | Distribution of the children on the main axis. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
@@ -537,7 +575,7 @@ Lays out its children from left to right.
 |---|---|---|
 | `gap(gap: float \| Signal[float])` | `0` | Space between adjacent children in logical pixels. Smallest: `0`. |
 | `padding(padding: float \| Insets \| Signal[float \| Insets])` | `0` | Space between the container's edges and its children. Smallest: `0`. |
-| `align(align: Align \| Signal[Align])` | `Align.START` | Placement of the children on the cross axis. |
+| `align(align: Align \| Signal[Align])` | `Align.START` | Placement of the children on the cross axis; in a Grid, of each child in its row. |
 | `justify(justify: Justify \| Signal[Justify])` | `Justify.START` | Distribution of the children on the main axis. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
@@ -551,6 +589,48 @@ row = (
     .align(Align.CENTER)
     .child(ui.text_input().accessible_label("Search").grow(1))
     .child(ui.button().text("Find"))
+)
+```
+
+### Grid
+
+Lays out its children in rows and columns, which they fill row by row. A column that has a child with `grow` takes the rest of the width.
+
+`ui.grid()` makes one, a `Grid`. It takes any number of children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `columns(columns: float \| Signal[float])` | `1` | How many columns the Grid has. The whole part counts, and no more than 1,000. Smallest: `1`. |
+| `gap(gap: float \| Signal[float])` | `0` | Space between adjacent children in logical pixels. Smallest: `0`. |
+| `padding(padding: float \| Insets \| Signal[float \| Insets])` | `0` | Space between the container's edges and its children. Smallest: `0`. |
+| `align(align: Align \| Signal[Align])` | `Align.START` | Placement of the children on the cross axis; in a Grid, of each child in its row. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+[Other methods](#other-methods): `child(node)`, `children([first, second])`, `insert(index, node)`, `clear()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
+
+```python
+news = ui.state(False)
+# Cells are filled row by row. The column of the fields has `grow` and takes
+# the rest of the width, that of the labels is as wide as the widest.
+form = (
+    ui.grid()
+    .columns(2)
+    .gap(8)
+    .padding(16)
+    .align(Align.CENTER)
+    .child(ui.label().text("Name"))
+    .child(ui.text_input().accessible_label("Name").grow(1))
+    .child(ui.label().text("City"))
+    .child(ui.text_input().accessible_label("City").grow(1))
+    # Takes both columns of a row of its own, and makes neither wider.
+    .child(
+        ui.checkbox()
+        .text("Send me news")
+        .checked(news)
+        .on_change(news.set)
+        .column_span(2)
+    )
 )
 ```
 
@@ -902,7 +982,7 @@ A column of a Table, with its header.
 |---|---|---|
 | `text(text: str \| Signal[str])` | `""` | Text the node shows. |
 | `width(width: float \| Length \| Signal[float \| Length])` | `Length.AUTO` | Width in logical pixels; for a Window or Dialog, the initial content width. |
-| `grow(grow: float \| Signal[float])` | `0` | Share of the container's free space the node takes. Smallest: `0`. |
+| `grow(grow: float \| Signal[float])` | `0` | Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width. Smallest: `0`. |
 | `text_align(text_align: TextAlign \| Signal[TextAlign])` | `TextAlign.START` | Where the texts of the column and its header are. |
 | `sort(sort: SortOrder \| Signal[SortOrder])` | `SortOrder.NONE` | The arrow in the header. The rows are as the records are: the application sorts these. |
 
@@ -1023,6 +1103,36 @@ item = (
 )
 ```
 
+### List
+
+Shows many records as rows of nodes, which a function of the application builds: only those in view and some around them. All rows are equally high.
+
+`ui.list()` makes one, a `List`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `row_height(row_height: float \| Length \| Signal[float \| Length])` | `Length.AUTO` | Height of each row in logical pixels; `auto` is that of the first row that the List makes, at the width that it has then, and stays so. A row that needs more is cut off, and its own size has no effect. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `records(records, function)`, `scroll_to(key)`, `detach()`, `destroy()`.
+
+```python
+tasks = ui.records(read_tasks(), key=lambda task: task.key)
+
+# Builds the row of one record, whose signal it gets. `ui.state` is an error in
+# there: what has to last belongs into the record.
+def row(task: Signal[Task]) -> Checkbox:
+    return (
+        ui.checkbox()
+        .text(task.map(lambda task: task.title))
+        .checked(task.map(lambda task: task.is_done))
+        .on_change(lambda on: tasks.put(replace(task.get(), is_done=on)))
+    )
+
+rows = ui.list().id("tasks").accessible_label("Tasks").grow(1).records(tasks, row)
+```
+
 ### NativeHost
 
 Hosts one platform widget supplied by the application.
@@ -1085,28 +1195,30 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 | `min_height(min_height: float \| Length \| Signal[float \| Length])` | `Length.AUTO` | Smallest height the layout may give the node. |
 | `max_width(max_width: float \| Length \| Signal[float \| Length])` | `Length.AUTO` | Largest width the layout may give the node. |
 | `max_height(max_height: float \| Length \| Signal[float \| Length])` | `Length.AUTO` | Largest height the layout may give the node. |
-| `grow(grow: float \| Signal[float])` | `0` | Share of the container's free space the node takes. Smallest: `0`. |
+| `grow(grow: float \| Signal[float])` | `0` | Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width. Smallest: `0`. |
 | `shrink(shrink: float \| Signal[float])` | `1` | How readily the node gives up size when space is short. Smallest: `0`. |
 | `align_self(align_self: AlignSelf \| Signal[AlignSelf])` | `AlignSelf.AUTO` | Placement on the cross axis, overriding the container's `align`. |
+| `column_span(column_span: float \| Signal[float])` | `1` | How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them. Smallest: `1`. |
 
 ## Other methods
 
 | Method | Kinds | What it does |
 |---|---|---|
-| `child(node)` | Window, Dialog, Column, Row, ScrollView, Table, Menu | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window, a Dialog and a ScrollView take one only. |
-| `children([first, second])` | Column, Row, Table, Menu | Adds several nodes, as `child` does. |
-| `insert(index, node)` | Column, Row, Table, Menu | The same as `child`, but the node is at `index` afterwards, counted from 0. |
-| `clear()` | Column, Row, Table, Menu | Destroys all children. |
-| `focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, RadioGroup, Table, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
-| `scroll_into_view()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
-| `context_menu(menu)` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, NativeHost | Opens this Menu when the user asks for one here: with the right button, with Ctrl and a click on macOS, or with the key for it on Windows and Linux. Of several nodes at one place the innermost one with a menu counts. The Menu is no child, but goes with the node, and with another one in its place. A right click in a Table selects the row first, so the handler of an item finds it in the selection. |
-| `remove_context_menu()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, NativeHost | Destroys the Menu that `context_menu` has set. |
+| `child(node)` | Window, Dialog, Column, Row, Grid, ScrollView, Table, Menu | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window, a Dialog and a ScrollView take one only. |
+| `children([first, second])` | Column, Row, Grid, Table, Menu | Adds several nodes, as `child` does. |
+| `insert(index, node)` | Column, Row, Grid, Table, Menu | The same as `child`, but the node is at `index` afterwards, counted from 0. |
+| `clear()` | Column, Row, Grid, Table, Menu | Destroys all children. |
+| `focus()` | Button, TextInput, Checkbox, Toggle, Slider, Select, RadioGroup, Table, List, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
+| `scroll_into_view()` | Column, Row, Grid, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, List, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
+| `context_menu(menu)` | Column, Row, Grid, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, List, NativeHost | Opens this Menu when the user asks for one here: with the right button, with Ctrl and a click on macOS, or with the key for it on Windows and Linux. Of several nodes at one place the innermost one with a menu counts. The Menu is no child, but goes with the node, and with another one in its place. A right click in a Table selects the row first, so the handler of an item finds it in the selection. |
+| `remove_context_menu()` | Column, Row, Grid, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, Separator, List, NativeHost | Destroys the Menu that `context_menu` has set. |
 | `open(window)` | Dialog, Message | Shows it over a Window or a Dialog, its owner, and returns at once. While it is shown, the user cannot operate the windows that it is in front of; handlers, posted work and other windows go on. It is open until it is closed or, for a Message, answered, and goes with its owner. Opening it again is an error: make a new one. |
 | `records(records, function)` | Table | Shows these records, each as a row, in place of those that it has. The function returns the texts of one, in the order of the columns. It is called again when the record has changed. Selection and position stay. |
-| `scroll_to(key)` | Table | Scrolls to the record with this key, as far as needed to show its row, when all changes made so far are shown. Without effect if there is no such record then. |
+| `records(records, function)` | List | Shows these records, each as a row of nodes, in place of those that it has. The function builds the row of one from the signal of its record and returns its node. It runs for the rows in view and some around them, and what it makes goes with the row. |
+| `scroll_to(key)` | Table, List | Scrolls to the record with this key, as far as needed to show its row, when all changes made so far are shown. Without effect if there is no such record then. |
 | `close()` | Window, Dialog | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. The Dialogs over it are closed before it, and a Message over it goes without an answer. It does not ask `close_requested`. |
-| `detach()` | Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
-| `destroy()` | Message, Column, Row, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
+| `detach()` | Column, Row, Grid, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, List, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
+| `destroy()` | Message, Column, Row, Grid, ScrollView, Label, Button, TextInput, Checkbox, Toggle, Slider, ProgressBar, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, List, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
 | `content(widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `remove_content()` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
 

@@ -209,7 +209,10 @@ fn what_sticks_out_of_its_container_can_be_clicked() {
 }
 
 /// Posts work, and returns whether it has run while AppKit followed the mouse.
-fn tracked_work(ui: &Ui, work: impl FnOnce(&nativane_core::Application) + Send + 'static) {
+pub(crate) fn tracked_work(
+    ui: &Ui,
+    work: impl FnOnce(&nativane_core::Application) + Send + 'static,
+) {
     let post = move |app: &nativane_core::Application| {
         assert!(is_tracking(), "the turn has waited for the user");
         work(app);
@@ -543,7 +546,8 @@ fn a_column_or_row_with_a_name_is_a_group() {
     let ui = Ui::new();
     let [one, two, three, four] =
         ["one", "two", "three", "four"].map(|text| ui.text(WidgetKind::Button, text));
-    let [outer, plain, inner] = [(); 3].map(|()| ui.node(WidgetKind::Column, &[]));
+    let [outer, plain] = [(); 2].map(|()| ui.node(WidgetKind::Column, &[]));
+    let inner = ui.node(WidgetKind::Grid, &[]);
     for (parent, child) in [
         (outer, one),
         (outer, plain),

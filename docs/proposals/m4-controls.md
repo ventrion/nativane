@@ -317,10 +317,10 @@ ui.Tabs().Grow(1).Children(
 | natural width | an `auto` column has that of its widest child; `fr` columns with the same `grow` are all as wide as the widest of them |
 | too little room | the `fr` columns give way first, down to their `min-content` width, then the others, where a Label wraps; after that the Grid sticks out, like a Row |
 | a child in its cell | with `grow` it fills the width, any other has its natural width, at the start; `width` and the limits apply, `shrink` has no effect |
-| height | a row is as high as its highest child and does not grow; `align` places the others in it |
+| height | a row is as high as its highest child and neither grows nor shrinks, so a Grid does not get lower than its content (`grid-auto-rows: max-content`; with `auto` rows, whether Chromium shrinks them depends on details that Taffy does not have); `align` or the child's `align_self` places a child in it. There are at most 10,000 rows |
 | a child that spans | its cell has the width of its columns and the gaps between them. It makes no column wider, and with `grow` it fills the cell, but no column takes the rest for it. If it does not fit into the row, it begins the next one; more than `columns` counts as all |
 
-- **Why a child that spans widens nothing:** the engines do not agree on which column then gets how much. I compared Taffy 0.17 with Chromium and Firefox on 3,000 random grids: with ordinary cells over several columns, 2 to 4 % differed, and with this rule none. In CSS and Taffy, the cell is a box with `width: 0; min-width: 100%`, and the child lies in it as in a Column. What is wider than the form, such as a row of buttons, goes into a Column with the Grid.
+- **Why a child that spans widens nothing:** the engines do not agree on which column then gets how much. I compared Taffy 0.17 with Chromium and Firefox on 3,000 random grids: with ordinary cells over several columns, 2 to 4 % differed, and with this rule none. In CSS and Taffy, every child lies in a box for its cell, in which it is as in a Column; that of a child that spans has `width: 0; min-width: 100%`. What is wider than the form, such as a row of buttons, goes into a Column with the Grid.
 - Cells over several rows are left out.
 
 ## 4. Many rows
@@ -1037,6 +1037,32 @@ All rows of the place before went in the first turn, up to 200 with 40 in view. 
 
 So a jump shows empty rows for one picture, or two with 40 in view: the first turn runs before the browser draws, but builds only 16 of these rows. Two thirds of the time went where nobody had looked: in the browser each question for the position lays out the page if something has changed, so it is asked before a batch and after it, but not within; the styles of a node were written again with each of its properties; and all of the rows that go were measured for the focus.
 
+**Measured on Windows** Server 2025 on GitHub's machines, which have no graphics card, with `cargo test --release -p nativane-win32 --test win32 -- --ignored --nocapture times_of_a_list` ([list_times.rs](../../crates/nativane-win32/tests/win32/list_times.rs)): the same rows, 18 pixels high, so that 40 are in view on that screen. A turn is one with all controls that it makes and destroys, a move what the wheel or the bar does before it, a picture all that is drawn at once. The median of 15 runs and the longest, in ms. Opening takes 74 ms with 25 rows in view and 86 with 40. The process has 178 and 338 windows then. While the List is scrolled it has at most 200 rows, so 800 windows, and for a moment as many more that wait to be destroyed; this is computed from the margin of the core, not counted.
+
+| | 25 in view: move | Turns | Longest turn | Picture | 40 in view: move | Turns | Longest turn | Picture |
+|---|---|---|---|---|---|---|---|---|
+| a step of the wheel by three lines | 1.1, 1.3 | 1, two in 15 | 8.9 | 0.9, 1.4 | 1.2, 1.8 | 2, one in 15 | 9.0 | 0.8, 1.5 |
+| Page Down | 4.0, 4.9 | 2 | 9.8, 14 | 6.5, 9.6 | 6.1, 7.0 | 3 | 9.9, 11 | 10, 15 |
+| sorting | | 4 | 11, 12 | 4.0, 4.8 | | 5 | 11, 12 | 4.0, 5.2 |
+| the bar to another place | 0.7, 0.9 | 5 | 11, 15 | 4.1, 5.6 | 1.0, 1.2 | 8 | 11, 13 | 3.9, 4.8 |
+
+GitHub's machines differ: on another one all took twice as long, so a turn 20 ms and Page Down more than a picture. There the first version had turns of 45 ms, and what made it faster is in [ADR 0017](../adr/0017-win32-backend.md#list). No row was empty with the wheel at 1 or 3 steps every 16 ms, nor with Page Down four times a second; at 25 times a second 21 of 40 pages were painted with an empty row with 40 in view, and none with 25. With 10 steps of the wheel every 16 ms, a jump and the bar, the rows are empty for a picture or more, as with GTK4.
+
+**What a store would give on Windows:** of 0.54 ms that a row of three controls takes, 0.31 are for making its four windows and 0.07 for destroying them. So a store would save up to two thirds of a turn, more than with GTK4, but a theme, a font, a subclass and the state of each control would have to be as new.
+
+**Measured on macOS** 27.3, on a MacBook Pro with an M2 and a load of 6 on its 8 processors from other work, with `NATIVANE_MEASURE=1 cargo test --release -p nativane-appkit --test appkit -- times_of_a_list` ([list_times.rs](../../crates/nativane-appkit/tests/appkit/list_times.rs)): the same rows, 24 points high, 40 in view. The columns are those of Windows; the picture is what AppKit does to lay out and draw all that is new, without what the window server does. Opening takes 460 to 570 ms with the first window of the process.
+
+| | Move | Turns | Longest turn | Picture |
+|---|---|---|---|---|
+| a step of the wheel by three rows | 0.1, 0.7 | 2, two in 15 | 17 | 0.7, 25 |
+| Page Down | 0.4, 0.9 | 3 | 17, 20 | 24, 52 |
+| sorting | | 5 | 12, 17 | 24, 29 |
+| the bar to another place | 1.1, 1.4 | 8 | 17, 19 | 23, 28 |
+
+So a turn is at the 16 ms, and not below on a busy Mac. The first version had turns of 31 to 48 ms; what made it faster is in [ADR 0018](../adr/0018-appkit-backend.md#list). **The picture takes longer than the turn:** macOS 27 draws each button and check box with SwiftUI, 0.4 to 0.5 ms for a new one, whoever makes it. As the rows of the margin are drawn before they come into view, a step of the wheel and a page show nothing empty, but the wheel stops for about 40 ms once in seven steps. Rows that are hidden in the margin did not change that, as AppKit lays them out all the same. To put the rows of the margin into the window a few at a time, between two pictures, would spread it; that is not built. No row was empty with the wheel at 1 or 3 steps every 16 ms, though the second needs 26 ms a step, nor with Page Down four times a second. With 10 steps every 16 ms, Page Down 25 times a second, a jump and the bar they are.
+
+**What a store would give on macOS:** a new check box is 0.1 ms to make, 0.14 to measure, 0.05 to put into the window and as much to take out, and 0.4 to 0.5 to draw first. A store would save what is made and part of what is drawn, so more than elsewhere.
+
 **A store of unused controls is not built.** It would save making and destroying, but not measuring with the new text, so a third of what a control costs at most, and the rows of a jump would still be empty for one picture or two. For that each backend would have to put every property, handler and state of a control back to what it was when it was new. It can still come without a change of the API.
 
 **Measured in slice 12** in Python 3.14, without a screen, with [scripts/measure/records.py](../../scripts/measure/records.py) on the same machine while other work ran, next to Rust in the same minute. The median of 15 runs with 100,000 records, in ms. "Busy" is Python next to a second thread that computes all the time.
@@ -1056,6 +1082,16 @@ So a jump shows empty rows for one picture, or two with 40 in view: the first tu
 | sorting by a text, all selected | 62 | 261 | 336 | 487 |
 
 So in Python too, opening is far below half a second, and what touches one record or scrolls far below a picture. A turn needs the global interpreter lock once for the texts and once for the keys of a range, and only now and then waits for the other thread. What touches all 100,000 takes several pictures: a sort 0.1 s, which Python itself needs, and all selected 0.1 s, for 100,000 keys that go to the library and come back as `str`. The places of the keys are only looked for when somebody asks for one, so a new record at the front is no more work than moving two lists.
+
+**Measured for the List in the bindings:** a jump in Python 3.14, without a screen, with [scripts/measure/list.py](../../scripts/measure/list.py), next to Rust with [list.rs](../../scripts/measure/list.rs) on the same machine in the same minutes, while other work ran (a load of 8 on 4 processors). 100,000 records and rows of a check box, a Label and a Button, four nodes with their Row. Three runs of 15 jumps each; the table has the lowest and the highest of the three medians, in ms.
+
+| a jump | Rust | Python |
+|---|---|---|
+| 15 in view, 45 rows built: all there | 2.1 to 5.5 | 7.0 to 13 |
+| 40 in view, 120 rows built: the longest turn | 1.7 to 6.0 | 4.5 to 5.9 |
+| 40 in view, 120 rows built: all there | 8 to 16 | 21 to 27 |
+
+So a row costs about 0.1 ms more in Python. A turn builds 64 nodes, 16 such rows, in either language, and with the 6 to 8 ms that GTK4 adds for its controls the median of the longest turn stays below 16 ms.
 
 ## 12. Left out
 
