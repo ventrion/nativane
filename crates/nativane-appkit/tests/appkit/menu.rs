@@ -894,17 +894,25 @@ fn a_key_asks_nothing_of_the_clipboard() {
     ui.settle();
     scene.focus(scene.input);
     let _keyboard = Keyboard::of(&ui.native(scene.window));
+    // Up to macOS 26 AppKit asks for it by itself, once for each action.
+    let nobody = sel!(nobodyHasThisAction:);
     questions_to_the_clipboard();
+    // SAFETY: nothing has a method of this name.
+    unsafe { platform().sendAction_to_from(nobody, None, None) };
+    let of_an_action = questions_to_the_clipboard();
+    assert!(of_an_action <= 1);
     let native = ui.native(scene.window);
     for (held, key) in [(COMMAND, Key("u", 32)), (COMMAND, Key("j", 38)), (NONE, F5)] {
         let [down, _] = key_events(native.windowNumber(), held, key, false);
         bar().performKeyEquivalent(&down);
     }
-    assert_eq!(questions_to_the_clipboard(), 0);
+    assert_eq!(questions_to_the_clipboard(), of_an_action);
     assert_eq!(scene.chosen(1), [own]);
     // Nor when it is one of an editing role.
+    questions_to_the_clipboard();
     scene.press(scene.window, COMMAND, Key("a", 0));
-    assert_eq!(questions_to_the_clipboard(), 0);
+    // That of the menu, and that of the text.
+    assert_eq!(questions_to_the_clipboard(), 2 * of_an_action);
     // The user is about to see it.
     assert!(!enabled(&menu("File")).is_empty());
     assert!(questions_to_the_clipboard() > 0);

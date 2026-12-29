@@ -18,8 +18,8 @@ use crate::input::outline;
 use crate::native_host::{parent, two_fields};
 use crate::slider::{DOWN, END, HOME, PAGE_DOWN, PAGE_UP, UP};
 use crate::support::{
-    BACK_TAB, BEGAN, CHANGED, ENDED, Key, MAY_BEGIN, TAB, Ui, handled, platform, swipe,
-    tilted_wheel,
+    BACK_TAB, BEGAN, CHANGED, ENDED, Key, MAY_BEGIN, TAB, Ui, handled, is_tracking, platform,
+    swipe, tilted_wheel,
 };
 use crate::text_input::{change, compose, composed, insert, select, selection, shown, undo};
 
@@ -378,7 +378,7 @@ fn views_in_views_scroll_each_and_cut_off() {
     let half = ui.picture(buttons[3]);
     let scale = ui.native(outer.window).backingScaleFactor() as usize;
     assert_eq!((top(&ui, buttons[3]), half.len()), (80.0, 20 * scale));
-    let hit = |y: f64| under(&ui, outer.window, 20.0, y, &buttons);
+    let hit = |y: f64| under(&ui, outer.window, 8.0, y, &buttons);
     assert_eq!(hit(110.0), Some(buttons[3]));
     assert_eq!(hit(90.0), None);
 }
@@ -704,25 +704,38 @@ fn a_drag_of_a_slider_ends_when_it_gets_into_a_view() {
         let slider: Retained<NSSlider> = ui.view(slider).downcast().unwrap();
         slider.doubleValue()
     };
-    let drag = |from: f64, to: f64| {
+    let drag = || {
         let middle = ui.middle(slider);
         let at = move |x: f64| NSPoint::new(middle.x + x, middle.y);
-        ui.mouse(window, NSEventType::LeftMouseDown, at(from));
-        ui.drag(window, at(to));
-        ui.wait_for("the knob", || (45.0..=55.0).contains(&value()));
+        ui.mouse(window, NSEventType::LeftMouseDown, at(-92.0));
+        ui.drag(window, at(0.0));
         at
     };
-    let at = drag(-92.0, 0.0);
-    ui.pass();
-    handled(ui.app.append(content, slider));
-    ui.wait_for("the move", || {
-        parent(&ui.view(slider)).is_some_and(|around| around.enclosingScrollView().is_some())
+    let is_there = || !ui.app.is_turn_requested() && (45.0..=55.0).contains(&value());
+    let at = drag();
+    let (mut step, mut calls, mut shown) = (0, 0, 0.0);
+    ui.wait_for("the end of the drag", || {
+        if step == 0 && is_there() {
+            step = 1;
+            handled(ui.app.append(content, slider));
+        } else if step == 1
+            && !ui.app.is_turn_requested()
+            && parent(&ui.view(slider)).is_some_and(|around| around.enclosingScrollView().is_some())
+        {
+            step = 2;
+            shown = value();
+            ui.take_events();
+            ui.drag(window, at(60.0));
+        } else if step == 2 {
+            // The mouse is moved again and again.
+            calls += 1;
+            if calls == 30 {
+                step = 3;
+                ui.mouse(window, NSEventType::LeftMouseUp, at(60.0));
+            }
+        }
+        step == 3 && !is_tracking()
     });
-    let shown = value();
-    ui.take_events();
-    ui.drag(window, at(60.0));
-    ui.pass();
-    ui.mouse(window, NSEventType::LeftMouseUp, at(60.0));
     ui.settle();
     assert_eq!(value(), shown);
     assert_eq!(ui.take_events(), []);
@@ -730,8 +743,15 @@ fn a_drag_of_a_slider_ends_when_it_gets_into_a_view() {
     ui.set(slider, PropertyId::Number, 0.0);
     handled(ui.app.insert(column, slider, 0));
     ui.settle();
-    let at = drag(-92.0, 0.0);
-    ui.mouse(window, NSEventType::LeftMouseUp, at(0.0));
+    let at = drag();
+    let mut is_done = false;
+    ui.wait_for("the end of the next drag", || {
+        if !is_done && is_there() {
+            is_done = true;
+            ui.mouse(window, NSEventType::LeftMouseUp, at(0.0));
+        }
+        is_done && !is_tracking()
+    });
     ui.settle();
     assert!(!ui.take_events().is_empty());
 }
@@ -801,7 +821,8 @@ fn a_picture_is_the_same_after_scrolling_there_and_back() {
     assert!(ui.picture(view) != before);
     ui.app.perform(buttons[0], &Action::ScrollTo).unwrap();
     ui.settle();
-    assert!(ui.picture(view) == before, "it looks different");
+    // Where AppKit shows a bar for a scroll of the application, it goes in a moment.
+    ui.wait_for("it looks the same", || ui.picture(view) == before);
 }
 
 fn a_screen_reader_finds_groups_in_a_view() {

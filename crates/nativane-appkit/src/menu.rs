@@ -11,8 +11,8 @@ use nativane_core::{ActionError, EnumValue, MenuRole, NodeId, Op, Shortcut, Valu
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{
-    NSAccessibility, NSApplication, NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSMenu,
-    NSMenuItem, NSRunningApplication, NSWindow,
+    NSAccessibility, NSApplication, NSControlStateValueOff, NSControlStateValueOn, NSEvent,
+    NSEventModifierFlags, NSMenu, NSMenuItem, NSRunningApplication, NSWindow,
 };
 use objc2_foundation::{NSProcessInfo, NSString};
 
@@ -667,8 +667,16 @@ impl Shared {
         let is_kept = kind.is_some_and(|kind| {
             kind.keeps(&shortcut) || kind == WidgetKind::NativeHost && !is_left
         });
-        if is_kept || sys::is_composing(window) {
+        if is_kept {
             return Press::Kept;
+        }
+        if sys::is_composing(window) {
+            // One for Chinese takes a letter with Command for a part of the word.
+            let held = event.modifierFlags();
+            return match held.contains(NSEventModifierFlags::Command) {
+                true => Press::Taken,
+                false => Press::Kept,
+            };
         }
         // The editing roles are for AppKit, with the menu that `menu_bar.rs` has for them.
         let of_role = |role| keys::of_role(role).filter(|_| sys::edit_of(role).is_none());

@@ -83,6 +83,26 @@ pub fn use_bars_that_take_no_room() {
     }
 }
 
+/// Whether a test holds the button of the mouse.
+static IS_HELD: AtomicBool = AtomicBool::new(false);
+
+/// Has this process alone find the button of the mouse down while a test holds it. Up to
+/// macOS 26 a slider asks for that, and ends a drag that nobody makes with a real mouse.
+pub fn use_the_button_of_the_tests() {
+    extern "C-unwind" fn pressed(_: *const AnyClass, _: Sel) -> usize {
+        usize::from(IS_HELD.load(Ordering::Relaxed))
+    }
+    let class = NSEvent::class().metaclass();
+    // SAFETY: the method has this signature, and this is for the process alone.
+    unsafe {
+        let new = pressed as extern "C-unwind" fn(*const AnyClass, Sel) -> usize;
+        let new =
+            std::mem::transmute::<extern "C-unwind" fn(*const AnyClass, Sel) -> usize, Imp>(new);
+        let class = std::ptr::from_ref(class).cast_mut();
+        objc2::ffi::class_replaceMethod(class, sel!(pressedMouseButtons), new, c"Q@:".as_ptr());
+    }
+}
+
 static QUESTIONS: AtomicUsize = AtomicUsize::new(0);
 
 /// The name of that, as each thread has to find the same. `None` where macOS has no
@@ -136,6 +156,9 @@ pub fn in_its_own_process(name: &str, in_background: bool) {
     let program = std::env::current_exe().unwrap();
     let output = Command::new(program)
         .env(CHILD, name)
+        // On macOS 26 `malloc` keeps hundreds of megabytes that are free again until another
+        // process needs them, and nobody can tell those from what is still in use.
+        .env("MallocLargeCache", "0")
         .env("NATIVANE_BACKGROUND", if in_background { "1" } else { "0" })
         .output()
         .unwrap();
@@ -303,6 +326,12 @@ impl Ui {
                     .iter()
                     .all(|root| self.app.is_current(*root) == Ok(true))
         });
+        // Up to macOS 15 AppKit does not lay out a window behind others by itself.
+        for root in self.app.roots() {
+            if let Some(window) = self.appkit.window(root) {
+                window.layoutIfNeeded();
+            }
+        }
     }
 
     /// Runs the loop until it has taken the events of the mouse that were posted. With a
@@ -521,6 +550,11 @@ fn post_click(
     held: NSEventModifierFlags,
     count: isize,
 ) {
+    match kind {
+        NSEventType::LeftMouseDown => IS_HELD.store(true, Ordering::Relaxed),
+        NSEventType::LeftMouseUp => IS_HELD.store(false, Ordering::Relaxed),
+        _ => {}
+    }
     let event = click_event(window, kind, place, held, count);
     platform().postEvent_atStart(&event, false);
 }
@@ -627,7 +661,9 @@ impl Front {
                 .implementation();
             // SAFETY: the method has this signature, and the class is one of this process.
             unsafe {
-                let class = std::ptr::from_ref(native.class()).cast_mut();
+                // Its own, and not the one that AppKit gives it as long as it observes it.
+                let class: *const AnyClass = msg_send![&*native, class];
+                let class = class.cast_mut();
                 let new = is_key as extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool;
                 let new = std::mem::transmute::<
                     extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool,

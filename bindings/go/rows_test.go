@@ -240,10 +240,11 @@ func TestWhatARowMakesGoesWithIt(t *testing.T) {
 		show()
 		return []func(){
 			func() {
-				if built >= 10_000 {
+				if built >= 3_000 {
 					return
 				}
-				// Another part of the list each time. A turn builds some rows only.
+				// Another part of the list each time. A turn builds some rows only. Drawing a
+				// new button takes macOS 26 some milliseconds, so there are not more.
 				next = (next + 997) % 100_000
 				if next == 0 {
 					t.Fatal("too few rows are built")

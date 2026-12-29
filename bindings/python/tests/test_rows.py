@@ -232,8 +232,10 @@ class Lifetime(Test):
 
             make()
             next_ = 0
-            while built[0] < 10_000:
+            while built[0] < 3_000:
                 # Another part of the list each time. A turn builds some rows only.
+                # Drawing a new button takes macOS 26 some milliseconds, so there are
+                # not more.
                 next_ = (next_ + 997) % 100_000
                 self.assertNotEqual(next_, 0)
                 list_.scroll_to(str(next_))

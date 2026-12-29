@@ -31,6 +31,10 @@ const ENDLESS: f64 = 1e7;
 /// The height by nature, in lines.
 const LINES: f64 = 4.0;
 
+/// What AppKit asks for as it pastes a text, up to macOS 26: the name that this kind had
+/// before it got the one of `NSPasteboardTypeString`.
+const OLD_TEXT: &str = "NSStringPboardType";
+
 const BORDER: NSBorderType = NSBorderType::BezelBorder;
 
 /// What only the text view of a TextArea has.
@@ -153,7 +157,8 @@ define_class!(
         #[unsafe(method(readSelectionFromPasteboard:type:))]
         fn read_selection(&self, board: &NSPasteboard, kind: &NSPasteboardType) -> bool {
             // SAFETY: a constant of the system.
-            let is_text = kind.isEqualToString(unsafe { NSPasteboardTypeString });
+            let is_text = kind.isEqualToString(unsafe { NSPasteboardTypeString })
+                || kind.to_string() == OLD_TEXT;
             let text = is_text.then(|| board.stringForType(kind)).flatten();
             let text = text.map(|text| text.to_string());
             if let Some(text) = text.filter(|text| text.contains('\r')) {

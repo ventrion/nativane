@@ -114,17 +114,28 @@ fn dragging_the_knob_reports_each_value_it_passes() {
     let value = || view(&ui, node).doubleValue();
     // On the knob at the left end.
     ui.mouse(window, NSEventType::LeftMouseDown, at(-92.0));
-    for (from_middle, at_least, at_most) in [
+    // Beyond the end, and back.
+    let way = [
         (-50.0, 15.0, 30.0),
         (0.0, 45.0, 55.0),
         (120.0, 100.0, 100.0),
-    ] {
-        ui.drag(window, at(from_middle));
-        ui.wait_for("the knob", || (at_least..=at_most).contains(&value()));
-    }
-    ui.drag(window, at(0.0));
-    ui.wait_for("the knob comes back", || (45.0..=55.0).contains(&value()));
-    ui.mouse(window, NSEventType::LeftMouseUp, at(0.0));
+        (0.0, 45.0, 55.0),
+    ];
+    ui.drag(window, at(way[0].0));
+    let mut step = 0;
+    // Up to macOS 26 AppKit has a loop of its own for the whole drag.
+    ui.wait_for("the end of the drag", || {
+        if let Some((_, at_least, at_most)) = way.get(step)
+            && (at_least..=at_most).contains(&&value())
+        {
+            step += 1;
+            match way.get(step) {
+                Some((from_middle, ..)) => ui.drag(window, at(*from_middle)),
+                None => ui.mouse(window, NSEventType::LeftMouseUp, at(0.0)),
+            }
+        }
+        step == way.len() && !is_tracking()
+    });
     ui.settle();
     let seen = values(&ui.take_events());
     let top = seen.iter().position(|value| *value == 100.0);

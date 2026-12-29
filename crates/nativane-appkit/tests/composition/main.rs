@@ -167,25 +167,29 @@ mod composing {
         }
 
         fn press(key: u16) {
-            Self::press_with(key, 0);
-        }
-
-        fn press_with_command(key: u16) {
-            // `kCGEventFlagMaskCommand`.
-            Self::press_with(key, 1 << 20);
-        }
-
-        fn press_with(key: u16, held: u64) {
             for is_down in [true, false] {
-                // SAFETY: gives a new event, and puts it where those of the keyboard are.
-                unsafe {
-                    let event = CGEventCreateKeyboardEvent(std::ptr::null(), key, is_down);
-                    let event = Retained::from_raw(event).unwrap();
-                    if held != 0 {
-                        CGEventSetFlags(&event, held);
-                    }
-                    CGEventPost(0, &event);
-                }
+                Self::send(key, is_down, 0);
+            }
+        }
+
+        /// As a hand does it. Else macOS takes Command for held with all keys that follow.
+        fn press_with_command(key: u16) {
+            const COMMAND: u16 = 55;
+            // `kCGEventFlagMaskCommand`.
+            const HELD: u64 = 1 << 20;
+            Self::send(COMMAND, true, HELD);
+            Self::send(key, true, HELD);
+            Self::send(key, false, HELD);
+            Self::send(COMMAND, false, 0);
+        }
+
+        fn send(key: u16, is_down: bool, held: u64) {
+            // SAFETY: gives a new event, and puts it where those of the keyboard are.
+            unsafe {
+                let event = CGEventCreateKeyboardEvent(std::ptr::null(), key, is_down);
+                let event = Retained::from_raw(event).unwrap();
+                CGEventSetFlags(&event, held);
+                CGEventPost(0, &event);
             }
         }
 
