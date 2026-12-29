@@ -104,6 +104,7 @@
 mod backend;
 mod dialog;
 mod host;
+mod image;
 mod input;
 mod list;
 mod message;

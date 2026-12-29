@@ -1,6 +1,6 @@
 //! The sizes of the headless controls: the table in the crate documentation.
 
-use nativane_core::{Answer, MeasureRequest, PropertyId, Size, Value, WidgetKind};
+use nativane_core::{Answer, ImageFile, MeasureRequest, PropertyId, Size, Value, WidgetKind};
 
 use crate::{Properties, StandIn};
 
@@ -176,6 +176,15 @@ pub(crate) fn natural(kind: WidgetKind, properties: &Properties, limit: Option<f
         WidgetKind::Separator => SEPARATOR,
         WidgetKind::Slider => SLIDER,
         WidgetKind::ProgressBar => PROGRESS_BAR,
+        WidgetKind::Image => {
+            // There is no decoder, so it is as if all that follows a header were good.
+            let picture = match properties.get(&PropertyId::Data) {
+                Some(Value::Bytes(file)) => ImageFile::read(file).ok(),
+                _ => None,
+            };
+            let request = limit.map_or(MeasureRequest::MaxContent, MeasureRequest::Width);
+            ImageFile::measure(picture, request)
+        }
         WidgetKind::Window
         | WidgetKind::Dialog
         | WidgetKind::Column

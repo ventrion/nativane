@@ -39,6 +39,7 @@ nativane_appkit::run(|app| {
 | RadioGroup | `NSView` with a radio `NSButton` for each option |
 | Slider | `NSSlider` |
 | ProgressBar | `NSProgressIndicator` |
+| Image | a view in which the backend draws what Image I/O has decoded |
 | Separator | `NSBox` of the type separator |
 | ScrollView | `NSScrollView` |
 | Tabs | `NSSegmentedControl` over the edge of an `NSTabView` without tabs, which draws the box around the page |
@@ -115,6 +116,7 @@ mod event_loop;
 mod files;
 mod groups;
 mod host;
+mod image;
 mod keys;
 mod list;
 mod menu;

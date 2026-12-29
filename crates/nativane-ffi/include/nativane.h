@@ -226,6 +226,15 @@ typedef int32_t nva_menu_role;
 /* Selects all in the control with the focus. */
 #define NVA_MENU_ROLE_SELECT_ALL 710
 
+/* How the picture of an Image lies in a frame of other proportions. */
+typedef int32_t nva_image_fit;
+/* All of it, as large as fits, in the middle. */
+#define NVA_IMAGE_FIT_CONTAIN 801
+/* It fills the frame, and what sticks out of the middle is cut off. */
+#define NVA_IMAGE_FIT_COVER 802
+/* Stretched to the frame, out of its proportions. */
+#define NVA_IMAGE_FIT_FILL 803
+
 /* Releases the user data of a callback, which is not called again. */
 typedef void (*nva_release_fn)(void *user_data);
 
@@ -572,6 +581,9 @@ nva_status nva_value_set_insets(nva_value out, double top, double right,
 /* The value is a list of texts, which are copied. */
 nva_status nva_value_set_strings(nva_value out, const char *const *texts,
         const size_t *lengths, size_t count);
+
+/* The value is the content of a file, which is copied. */
+nva_status nva_value_set_bytes(nva_value out, const void *data, size_t size);
 
 /* The value is one of the enum of the property, such as NVA_ALIGN_CENTER. */
 nva_status nva_value_set_enum(nva_value out, int32_t value);
@@ -3515,6 +3527,181 @@ nva_status nva_progress_bar_set_indeterminate(nva_node node, nva_bool value);
 nva_status nva_progress_bar_bind_indeterminate(nva_node node,
         const nva_signal *signals, size_t count, nva_value_fn value,
         void *user_data, nva_release_fn release);
+
+/* ---- Image ---------------------------------------------------------------- */
+
+/* A picture. Without an `accessible_label` it is decoration, which screen
+   readers pass over. */
+
+/* Makes an Image. Returns 0 if it fails. */
+nva_node nva_image_new(nva_app app);
+
+/* Application-chosen name of the node for tests and agents; empty means none.
+   Default: "". */
+nva_status nva_image_set_id(nva_node node, const char *value, size_t value_len);
+
+/* Has `id` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_image_bind_id(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Whether the node is shown; an invisible node takes no space. Default: 1. */
+nva_status nva_image_set_visible(nva_node node, nva_bool value);
+
+/* Has `visible` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_image_bind_visible(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Name of the node for assistive technology. Default: "". */
+nva_status nva_image_set_accessible_label(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `accessible_label` follow signals, through nva_value_set_string, until it
+   is set or bound again. */
+nva_status nva_image_bind_accessible_label(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Longer description of the node for assistive technology. Default: "". */
+nva_status nva_image_set_accessible_description(nva_node node,
+        const char *value, size_t value_len);
+
+/* Has `accessible_description` follow signals, through nva_value_set_string,
+   until it is set or bound again. */
+nva_status nva_image_bind_accessible_description(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Whether the user can operate the node. Default: 1. */
+nva_status nva_image_set_enabled(nva_node node, nva_bool value);
+
+/* Has `enabled` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_image_bind_enabled(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Width in logical pixels; for a Window or Dialog, the initial content width.
+   Default: NVA_AUTO. */
+nva_status nva_image_set_width(nva_node node, double value);
+
+/* Has `width` follow signals, through nva_value_set_length, until it is set or
+   bound again. */
+nva_status nva_image_bind_width(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Height in logical pixels; for a Window or Dialog, the initial content height.
+   Default: NVA_AUTO. */
+nva_status nva_image_set_height(nva_node node, double value);
+
+/* Has `height` follow signals, through nva_value_set_length, until it is set or
+   bound again. */
+nva_status nva_image_bind_height(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Smallest width the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_image_set_min_width(nva_node node, double value);
+
+/* Has `min_width` follow signals, through nva_value_set_length, until it is set
+   or bound again. */
+nva_status nva_image_bind_min_width(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Smallest height the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_image_set_min_height(nva_node node, double value);
+
+/* Has `min_height` follow signals, through nva_value_set_length, until it is
+   set or bound again. */
+nva_status nva_image_bind_min_height(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Largest width the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_image_set_max_width(nva_node node, double value);
+
+/* Has `max_width` follow signals, through nva_value_set_length, until it is set
+   or bound again. */
+nva_status nva_image_bind_max_width(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Largest height the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_image_set_max_height(nva_node node, double value);
+
+/* Has `max_height` follow signals, through nva_value_set_length, until it is
+   set or bound again. */
+nva_status nva_image_bind_max_height(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Share of the container's free space the node takes. In a Grid, it fills its
+   cell, and its column takes the rest of the width. Default: 0. Smallest: 0. */
+nva_status nva_image_set_grow(nva_node node, double value);
+
+/* Has `grow` follow signals, through nva_value_set_f64, until it is set or
+   bound again. */
+nva_status nva_image_bind_grow(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* How readily the node gives up size when space is short. Default: 1. Smallest:
+   0. */
+nva_status nva_image_set_shrink(nva_node node, double value);
+
+/* Has `shrink` follow signals, through nva_value_set_f64, until it is set or
+   bound again. */
+nva_status nva_image_bind_shrink(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Placement on the cross axis, overriding the container's `align`. Default:
+   NVA_ALIGN_SELF_AUTO. */
+nva_status nva_image_set_align_self(nva_node node, nva_align_self value);
+
+/* Has `align_self` follow signals, through nva_value_set_enum, until it is set
+   or bound again. */
+nva_status nva_image_bind_align_self(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* How many columns of a Grid the node takes. It counts only in a Grid. The
+   whole part counts, and more than the Grid has counts as all of them. Default:
+   1. Smallest: 1. */
+nva_status nva_image_set_column_span(nva_node node, double value);
+
+/* Has `column_span` follow signals, through nva_value_set_f64, until it is set
+   or bound again. */
+nva_status nva_image_bind_column_span(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* The file of the picture, PNG or JPEG. One pixel of it is one logical pixel,
+   unless the Image has a `width`: then the height follows. By itself it gets no
+   narrower than the picture: a large one that is to follow its window has a
+   `width` of 0 and `grow` in a Row. Default: none. */
+nva_status nva_image_set_data(nva_node node, const void *data, size_t size);
+
+/* Has `data` follow signals, through nva_value_set_bytes, until it is set or
+   bound again. */
+nva_status nva_image_bind_data(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* How the picture lies in a frame of other proportions. Default:
+   NVA_IMAGE_FIT_CONTAIN. */
+nva_status nva_image_set_fit(nva_node node, nva_image_fit value);
+
+/* Has `fit` follow signals, through nva_value_set_enum, until it is set or
+   bound again. */
+nva_status nva_image_bind_fit(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
 
 /* ---- Select --------------------------------------------------------------- */
 

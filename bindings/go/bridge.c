@@ -286,6 +286,12 @@ nativane_go_result nativane_go_set_string(nativane_go_string_fn function, nva_no
     return finish(function(node, value, size));
 }
 
+nativane_go_result nativane_go_set_bytes(nativane_go_bytes_fn function, nva_node node,
+        const void *data, size_t size)
+{
+    return finish(function(node, data, size));
+}
+
 /* Where each text begins; free() takes it. NULL if there is no memory, which the
    library then refuses. */
 static const char **starts(const char *texts, const size_t *lengths, size_t count)
@@ -422,6 +428,11 @@ nativane_go_result nativane_go_pass_enum(nva_value out, int32_t value)
 nativane_go_result nativane_go_pass_string(nva_value out, const char *value, size_t size)
 {
     return finish(nva_value_set_string(out, value, size));
+}
+
+nativane_go_result nativane_go_pass_bytes(nva_value out, const void *data, size_t size)
+{
+    return finish(nva_value_set_bytes(out, data, size));
 }
 
 nativane_go_result nativane_go_pass_strings(nva_value out, const char *texts, const size_t *lengths,

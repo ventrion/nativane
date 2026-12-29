@@ -11,8 +11,8 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use nativane_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, CaptureError, Event,
-    EventKind, Image, Insets, Length, MeasureRequest, NodeId, Observed, Op, PropertyId, Rect, Size,
-    Value, WidgetKind,
+    EventKind, Image, ImageFileError, Insets, Length, MeasureRequest, NodeId, Observed, Op,
+    PropertyId, Rect, Size, Value, WidgetKind,
 };
 use nativane_gtk::{Gtk, GtkBackend};
 
@@ -164,6 +164,10 @@ impl Backend for Tapped {
 
     fn has_focus(&self, node: NodeId) -> bool {
         self.backend.has_focus(node)
+    }
+
+    fn decode_error(&self, node: NodeId) -> Option<ImageFileError> {
+        self.backend.decode_error(node)
     }
 
     fn is_current(&self, root: NodeId) -> bool {

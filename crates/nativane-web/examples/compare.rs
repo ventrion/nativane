@@ -168,7 +168,8 @@ fn build(
         }
         // A kind has each name once; "value" is a text or a number.
         let property = kind.properties().iter().find(|p| p.name() == name);
-        let property = *property.ok_or_else(|| JsError::new("no such property"))?;
+        let property = *property
+            .ok_or_else(|| JsError::new(&format!("a {} has no property {name}", kind.name())))?;
         let value = convert(property, &value)
             .ok_or_else(|| JsError::new(&format!("a bad value of {name}: {value:?}")))?;
         app.set(node, property, value)?;
@@ -186,6 +187,19 @@ fn convert(property: PropertyId, value: &JsValue) -> Option<Value> {
         ValueType::F64 => Value::F64(value.as_f64()?),
         ValueType::String => Value::String(value.as_string()?),
         ValueType::Length => Value::Length(Length::px(value.as_f64()?).ok()?),
+        // The width and height of a picture, whose header is all that counts here.
+        ValueType::Bytes => {
+            let sides = Array::from(value);
+            let side = |index| Some((sides.get(index).as_f64()? as u32).to_be_bytes());
+            let start = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR";
+            let header = [
+                &start[..],
+                &side(0)?,
+                &side(1)?,
+                &[8, 2, 0, 0, 0, 0, 0, 0, 0],
+            ];
+            Value::Bytes(header.concat().into())
+        }
         ValueType::Strings => {
             let texts = js_sys::Array::from(value);
             let texts = texts.iter().map(|text| text.as_string());

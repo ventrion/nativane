@@ -13,8 +13,8 @@ use std::rc::Rc;
 
 use nativane_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, CaptureError, EnumValue,
-    Image, Insets, LayoutMode, Length, ListRows, MeasureRequest, NodeId, Observed, Op, PropertyId,
-    Rect, RowSource, SignalId, Size, UsageError, Value, WidgetKind,
+    Image, ImageFileError, Insets, LayoutMode, Length, ListRows, MeasureRequest, NodeId, Observed,
+    Op, PropertyId, Rect, RowSource, SignalId, Size, UsageError, Value, WidgetKind,
 };
 
 use crate::{Headless, HeadlessBackend};
@@ -333,6 +333,10 @@ impl Backend for FaultyBackend {
 
     fn observe(&self, node: NodeId) -> Option<Observed> {
         self.controls.observe(node)
+    }
+
+    fn decode_error(&self, node: NodeId) -> Option<ImageFileError> {
+        self.controls.decode_error(node)
     }
 
     fn is_current(&self, root: NodeId) -> bool {

@@ -3,16 +3,18 @@
 
 //! The widget kinds of the API spec as types.
 
-pub use nativane_core::{Align, AlignSelf, Justify, MenuRole, ScrollAxis, SortOrder, TextAlign};
+pub use nativane_core::{
+    Align, AlignSelf, ImageFit, Justify, MenuRole, ScrollAxis, SortOrder, TextAlign,
+};
 use nativane_core::{EventKind, NodeId, PropertyId, WidgetKind};
 
 use crate::node::{Child, Node, Owner};
 use crate::property::{IntoProperty, enum_values};
 use crate::ui::Ui;
-use crate::{Insets, Length};
+use crate::{Bytes, Insets, Length};
 
 enum_values!(
-    Align, AlignSelf, Justify, ScrollAxis, TextAlign, SortOrder, MenuRole
+    Align, AlignSelf, Justify, ScrollAxis, TextAlign, SortOrder, MenuRole, ImageFit
 );
 
 /// One method for each widget kind.
@@ -185,6 +187,15 @@ impl Ui {
     #[track_caller]
     pub fn progress_bar(&self) -> ProgressBar {
         ProgressBar(self.create(WidgetKind::ProgressBar, "progress_bar"))
+    }
+
+    /// Makes an [`Image`]. A picture. Without an `accessible_label` it is decoration, which screen readers pass over.
+    ///
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn image(&self) -> Image {
+        Image(self.create(WidgetKind::Image, "image"))
     }
 
     /// Makes a [`Select`]. Shows one of several options and lets the user choose another from a list.
@@ -4414,6 +4425,237 @@ impl ProgressBar {
 }
 
 impl Child for ProgressBar {
+    fn node(&self) -> &Node {
+        &self.0
+    }
+}
+
+/// A picture. Without an `accessible_label` it is decoration, which screen readers pass over.
+///
+/// Made by [`Ui::image`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Image(Node);
+
+impl Image {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> Image {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> Image {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> Image {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> Image {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> Image {
+        self.0.set(PropertyId::Enabled, enabled.into_property());
+        *self
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn width(&self, width: impl IntoProperty<Length>) -> Image {
+        self.0.set(PropertyId::Width, width.into_property());
+        *self
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn height(&self, height: impl IntoProperty<Length>) -> Image {
+        self.0.set(PropertyId::Height, height.into_property());
+        *self
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_width(&self, min_width: impl IntoProperty<Length>) -> Image {
+        self.0.set(PropertyId::MinWidth, min_width.into_property());
+        *self
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_height(&self, min_height: impl IntoProperty<Length>) -> Image {
+        self.0
+            .set(PropertyId::MinHeight, min_height.into_property());
+        *self
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_width(&self, max_width: impl IntoProperty<Length>) -> Image {
+        self.0.set(PropertyId::MaxWidth, max_width.into_property());
+        *self
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_height(&self, max_height: impl IntoProperty<Length>) -> Image {
+        self.0
+            .set(PropertyId::MaxHeight, max_height.into_property());
+        *self
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    #[track_caller]
+    pub fn grow(&self, grow: impl IntoProperty<f64>) -> Image {
+        self.0.set(PropertyId::Grow, grow.into_property());
+        *self
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    #[track_caller]
+    pub fn shrink(&self, shrink: impl IntoProperty<f64>) -> Image {
+        self.0.set(PropertyId::Shrink, shrink.into_property());
+        *self
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: [`AlignSelf::Auto`].
+    #[track_caller]
+    pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> Image {
+        self.0
+            .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> Image {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
+        *self
+    }
+
+    /// The file of the picture, PNG or JPEG. One pixel of it is one logical pixel, unless the Image has a `width`: then the height follows. By itself it gets no narrower than the picture: a large one that is to follow its window has a `width` of 0 and `grow` in a Row.
+    ///
+    /// Default: none.
+    #[track_caller]
+    pub fn data(&self, data: impl IntoProperty<Bytes>) -> Image {
+        self.0.set(PropertyId::Data, data.into_property());
+        *self
+    }
+
+    /// How the picture lies in a frame of other proportions.
+    ///
+    /// Default: [`ImageFit::Contain`].
+    #[track_caller]
+    pub fn fit(&self, fit: impl IntoProperty<ImageFit>) -> Image {
+        self.0.set(PropertyId::Fit, fit.into_property());
+        *self
+    }
+
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> Image {
+        self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> Image {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> Image {
+        self.0.remove_context_menu();
+        *self
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
+    #[track_caller]
+    pub fn detach(&self) {
+        self.0.detach();
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
+impl Child for Image {
     fn node(&self) -> &Node {
         &self.0
     }

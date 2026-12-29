@@ -30,6 +30,7 @@ typedef nva_status (*nativane_go_number_fn)(nva_node, double);
 typedef nva_status (*nativane_go_insets_fn)(nva_node, double, double, double, double);
 typedef nva_status (*nativane_go_enum_fn)(nva_node, int32_t);
 typedef nva_status (*nativane_go_string_fn)(nva_node, const char *, size_t);
+typedef nva_status (*nativane_go_bytes_fn)(nva_node, const void *, size_t);
 typedef nva_status (*nativane_go_strings_fn)(nva_node, const char *const *, const size_t *, size_t);
 typedef nva_status (*nativane_go_bind_fn)(nva_node, const nva_signal *, size_t, nva_value_fn,
         void *, nva_release_fn);
@@ -79,6 +80,8 @@ nativane_go_result nativane_go_set_string(nativane_go_string_fn function, nva_no
         const char *value, size_t size);
 /* The texts are one after the other at `texts`, as Go may hand over no pointers to
    pointers of its own. */
+nativane_go_result nativane_go_set_bytes(nativane_go_bytes_fn function, nva_node node,
+        const void *data, size_t size);
 nativane_go_result nativane_go_set_strings(nativane_go_strings_fn function, nva_node node,
         const char *texts, const size_t *lengths, size_t count);
 /* A signal that is 0 never changes. */
@@ -114,6 +117,7 @@ nativane_go_result nativane_go_pass_insets(nva_value out, double top, double rig
         double left);
 nativane_go_result nativane_go_pass_enum(nva_value out, int32_t value);
 nativane_go_result nativane_go_pass_string(nva_value out, const char *value, size_t size);
+nativane_go_result nativane_go_pass_bytes(nva_value out, const void *data, size_t size);
 nativane_go_result nativane_go_pass_strings(nva_value out, const char *texts, const size_t *lengths,
         size_t count);
 

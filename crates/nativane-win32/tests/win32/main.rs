@@ -11,6 +11,7 @@ mod checkbox;
 mod context_menu;
 mod dialog;
 mod files;
+mod image;
 mod input;
 mod layout;
 mod lifecycle;

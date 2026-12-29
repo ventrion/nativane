@@ -23,7 +23,7 @@ use crate::backend::{is_unfinished, retain};
 use crate::menu::one_line;
 use crate::scale::{MAX_SIZE, Scale};
 use crate::sys::{
-    self, AreaFrame, HostView, Listener, PageView, RadioView, ScrollingView, SliderView,
+    self, AreaFrame, HostView, ImageView, Listener, PageView, RadioView, ScrollingView, SliderView,
     TableFrame, TabsView, TextField, ToggleView, new_radio,
 };
 use crate::text;
@@ -107,6 +107,7 @@ pub(crate) enum Native {
     Separator(Retained<NSBox>),
     Slider(Retained<SliderView>),
     ProgressBar(Retained<NSProgressIndicator>),
+    Image(Retained<ImageView>),
     TextInput(Retained<TextField>),
     /// The view that scrolls the text of a TextArea.
     TextArea(Retained<AreaFrame>),
@@ -147,6 +148,7 @@ impl Native {
             Native::Separator(line) => line,
             Native::Slider(slider) => slider,
             Native::ProgressBar(bar) => bar,
+            Native::Image(image) => image,
             Native::TextInput(field) => field,
             Native::TextArea(frame) => frame,
             Native::Select(select) => select,
@@ -216,6 +218,7 @@ impl Native {
             | Native::View(_)
             | Native::Separator(_)
             | Native::ProgressBar(_)
+            | Native::Image(_)
             | Native::TextArea(_)
             | Native::Page(_)
             | Native::RadioGroup(_) => None,
@@ -732,6 +735,7 @@ impl Control {
                 Native::Slider(slider)
             }
             WidgetKind::ProgressBar => Native::ProgressBar(new_progress_bar(main)),
+            WidgetKind::Image => Native::Image(ImageView::new(main)),
             WidgetKind::TextInput => Native::TextInput(new_input(main, Some(listener))),
             WidgetKind::TextArea => Native::TextArea(AreaFrame::new(main, Some(listener))),
             WidgetKind::Select => Native::Select(new_select(main, Some(listener))),
@@ -809,6 +813,7 @@ impl Control {
                 | Native::Page(_)
                 | Native::Separator(_)
                 | Native::Slider(_)
+                | Native::Image(_)
                 | Native::ProgressBar(_) => {}
             }
         }
@@ -872,6 +877,9 @@ impl Control {
             sys::make_group(host, is_named);
             host.setAccessibilityLabel(name(&new.label).as_deref());
             host.setAccessibilityHelp(name(&new.description).as_deref());
+        }
+        if let Native::Image(image) = &self.native {
+            image.name(&new.label, &new.description);
         }
         if let Native::Page(page) = &self.native {
             // As its tab. What that is described with is said there.
@@ -1069,7 +1077,8 @@ impl Control {
             | Native::View(_)
             | Native::Tabs(_)
             | Native::Page(_)
-            | Native::Separator(_) => logical(self.place.size),
+            | Native::Separator(_)
+            | Native::Image(_) => logical(self.place.size),
             Native::Button(_)
             | Native::Checkbox(_)
             | Native::Toggle(_)
@@ -1139,7 +1148,9 @@ impl Control {
                 Native::ProgressBar(_) => {
                     NSSize::new(BAR_WIDTH, rulers.progress.intrinsicContentSize().height)
                 }
+                // The size of an Image is that of its file.
                 Native::Label(_)
+                | Native::Image(_)
                 | Native::Host(_)
                 | Native::View(_)
                 | Native::Tabs(_)

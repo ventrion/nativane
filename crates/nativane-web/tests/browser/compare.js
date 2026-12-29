@@ -289,6 +289,14 @@ function element(tree, parent, isInside = false) {
     const content = control.appendChild(document.createElement('div'));
     content.style.cssText = `width:${px(width)};height:${px(height)}`;
   }
+  if (kind === 'Image' && properties.data) {
+    // As section 5 says: as wide as the picture by nature, and as high as that
+    // makes it at the width that it gets.
+    const [width, height] = properties.data;
+    const [across, down] = [0, 1].map(() => node.appendChild(document.createElement('div')));
+    across.style.cssText = `width:${px(width)}`;
+    down.style.cssText = `width:100%;aspect-ratio:${width}/${height}`;
+  }
   if (kind === 'Grid') {
     const { template, cells } = place(properties, children);
     node.style.gridTemplateColumns = template;
@@ -473,7 +481,7 @@ const ALIGNS = ['start', 'center', 'end', 'stretch'];
 const JUSTIFIES = ['start', 'center', 'end', 'space_between'];
 const LEAVES = [
   'Label', 'Label', 'Label', 'Button', 'TextInput', 'TextArea', 'Checkbox', 'Toggle', 'Slider',
-  'ProgressBar', 'Select', 'RadioGroup', 'Separator', 'NativeHost',
+  'ProgressBar', 'Select', 'RadioGroup', 'Separator', 'NativeHost', 'Image',
 ];
 
 // Words and spaces, which is all the headless backend breaks at.
@@ -564,6 +572,9 @@ function node(r, depth, budget) {
       properties.text = r.chance(0.2) ? '' : text(r, false);
     }
     if (kind === 'Select' || kind === 'RadioGroup') properties.options = options(r);
+    // The size of the picture. Without one an Image is nothing. One that is much
+    // higher than wide would show how a browser rounds the width: many times that.
+    if (kind === 'Image' && r.chance(0.9)) properties.data = [r.between(50, 150), r.between(50, 150)];
     if (['Button', 'TextInput', 'TextArea', 'Select'].includes(kind)) decorate(r, properties);
     return [kind, properties];
   }
@@ -682,8 +693,8 @@ function* simpler([kind, properties, ...children]) {
     } else if (kind === 'Grid') {
       yield ['Column', omit(properties, 'columns'), ...children];
     } else if (kind !== 'Column' && kind !== 'Row') {
-      if (kind !== 'Label') yield ['Label', omit(properties, 'text')];
-      yield ['Column', omit(properties, 'text', 'wrap')];
+      if (kind !== 'Label') yield ['Label', omit(properties, 'text', 'data', 'options')];
+      yield ['Column', omit(properties, 'text', 'wrap', 'data', 'options')];
     }
   }
   if (kind !== 'Root') {
@@ -892,12 +903,27 @@ export function runResized(seed, count, report) {
 
 // ------------------------------------------------------- the web backend ----
 
-/** The tree with empty Columns in place of the leaves, whose sizes the platform decides. */
+/**
+ * The tree with empty Columns in place of the leaves whose sizes the platform
+ * decides. That of an Image follows from its file.
+ */
 function containersOnly([kind, properties, ...children]) {
   if (['Window', 'Column', 'Row', 'Grid', 'ScrollView', 'Tabs', 'Tab'].includes(kind)) return [kind, properties, ...children.map(containersOnly)];
+  if (kind === 'Image') return [kind, properties];
   const { text, wrap, options, control_padding, control_border, ...item } = properties;
   const [min_width, min_height] = controlSize(kind, properties) ?? [(text ?? '').length, 16];
   return ['Column', { min_width, min_height, ...item }];
+}
+
+/** The tree with a file for each Image in place of the size of its picture. */
+async function withFiles([kind, properties, ...children]) {
+  const own = { ...properties };
+  if (own.data) {
+    const canvas = new OffscreenCanvas(...own.data);
+    canvas.getContext('2d');
+    own.data = new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer());
+  }
+  return [kind, own, ...await Promise.all(children.map(withFiles))];
 }
 
 // The row of tabs of the web backend with the sizes of the headless one.
@@ -937,7 +963,7 @@ export async function runWeb(seed, count) {
       for (const child of children) app.append(node, build(child));
       return node;
     };
-    build(containers);
+    build(await withFiles(containers));
     cases.push({ tree: containers, core, element, app, nodes });
   }
   await new Promise((resolve) => setTimeout(resolve));

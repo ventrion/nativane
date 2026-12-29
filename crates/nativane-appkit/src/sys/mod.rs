@@ -7,6 +7,7 @@ mod classes;
 mod files;
 mod group;
 mod host;
+mod image;
 mod list;
 mod menu;
 mod radio;
@@ -45,6 +46,7 @@ pub(crate) use classes::{Listener, ProcessListener, new_content_view, open_menu,
 pub(crate) use files::{Panel, Wish};
 pub(crate) use group::{Group, put_into_group, told, told_around};
 pub(crate) use host::{HostView, class_name, next_in_chain};
+pub(crate) use image::{ImageView, Picture, decode};
 pub(crate) use list::RowView;
 pub(crate) use menu::{
     EditKeys, asks_for_menu, can_edit, choose_entry, edit, edit_of, is_composing, is_on_bar,

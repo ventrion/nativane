@@ -382,6 +382,7 @@ pub(crate) fn default_value(property: &Property, link: fn(&str) -> String) -> St
         Default::Insets([t, r, b, l]) => format!("Insets{{{t}, {r}, {b}, {l}}}"),
         Default::Strings(texts) if texts.is_empty() => "none".into(),
         Default::Strings(texts) => format!("{texts:?}"),
+        Default::Bytes => "none".into(),
         Default::Enum(value) => match &property.ty {
             Type::Enum(of) => link(&constant(of, value)),
             _ => value.clone(),
@@ -432,6 +433,7 @@ fn setters(out: &mut String, methods: &Methods, property: &Property) {
         Type::Length => ("setNumber", "number", "float64(value)", "passLength"),
         Type::Insets => ("setInsets", "insets", "UniformInsets(all)", "passInsets"),
         Type::Strings => ("setStrings", "strings", "texts", "passStrings"),
+        Type::Bytes => ("setBytes", "bytes", "value", "passBytes"),
         Type::String => ("setString", "string", "value", "passString"),
         Type::Enum(_) => ("setEnum", "enum", "int32(value)", "passEnum"),
     };
@@ -500,6 +502,7 @@ fn handler(out: &mut String, methods: &Methods, event: &KindEvent, doc: &str) {
         Some(Type::Bool) => ("onBoolEvent", "bool_event"),
         Some(Type::F64) => ("onF64Event", "f64_event"),
         Some(Type::Strings) => ("onStringsEvent", "strings_event"),
+        Some(Type::Bytes) => ("onBytesEvent", "bytes_event"),
         Some(_) => ("onStringEvent", "string_event"),
     };
     methods.chained(
@@ -586,6 +589,7 @@ fn go_type(ty: &Type) -> String {
         Type::Length => "Length".into(),
         Type::Insets => "Insets".into(),
         Type::Strings => "[]string".into(),
+        Type::Bytes => "[]byte".into(),
         Type::Enum(of) => name(of),
     }
 }

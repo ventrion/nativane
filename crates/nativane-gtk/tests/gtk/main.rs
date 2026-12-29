@@ -11,6 +11,7 @@ mod direction;
 mod drawing;
 mod files;
 mod focus;
+mod image;
 mod input;
 mod layout;
 mod lifecycle;

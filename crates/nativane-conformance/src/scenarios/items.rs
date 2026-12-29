@@ -515,6 +515,20 @@ items!(
 );
 
 items!(
+    "image_items", build_image, check_image, IMAGE,
+    is_host: false,
+    traits: Traits { text: false, operated: None, is_line: false, higher: 0, is_tall: false },
+    make: |ui| ui.image().accessible_label("x").data(super::image::BAR),
+    more: |column, boxed, changed| column.child(boxed("enabled").child(
+        ui.image()
+            .id("enabled")
+            .accessible_label("x")
+            .data(super::image::BAR)
+            .enabled(enabled(changed)),
+    ))
+);
+
+items!(
     "separator_items", build_separator, check_separator, SEPARATOR,
     is_host: false,
     traits: Traits { text: false, operated: None, is_line: true, higher: 0, is_tall: false },

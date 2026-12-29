@@ -6,6 +6,7 @@ package nativane_test
 
 import (
 	"cmp"
+	_ "embed"
 	"errors"
 	"fmt"
 	"log"
@@ -215,6 +216,20 @@ func exampleProgressBar(ui nativane.UI) nativane.Child {
 		BindValue(done)
 	// end: ProgressBar
 	return progress
+}
+
+//go:embed testdata/logo.png
+var logoFile []byte
+
+func exampleImage(ui nativane.UI) nativane.Child {
+	// snippet: Image
+	logo := ui.Image().
+		ID("logo").
+		AccessibleLabel("Logo of Example").
+		Data(logoFile).
+		Width(120)
+	// end: Image
+	return logo
 }
 
 func exampleToggle(ui nativane.UI) nativane.Child {
@@ -556,7 +571,7 @@ func TestReferenceKinds(t *testing.T) {
 			exampleColumn(ui), exampleRow(ui), exampleGrid(ui), exampleScrollView(ui), exampleTabs(ui),
 			exampleTab(ui), exampleLabel(ui),
 			exampleButton(ui), exampleTextInput(ui), exampleTextArea(ui), exampleCheckbox(ui), exampleToggle(ui),
-			exampleSlider(ui), exampleProgressBar(ui), exampleSelect(ui), exampleRadioGroup(ui), exampleTable(ui), exampleSortedTable(ui),
+			exampleSlider(ui), exampleProgressBar(ui), exampleImage(ui), exampleSelect(ui), exampleRadioGroup(ui), exampleTable(ui), exampleSortedTable(ui),
 			exampleList(ui),
 			exampleSeparator(ui),
 			exampleStates(ui), exampleChildren(ui),

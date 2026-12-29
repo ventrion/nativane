@@ -50,12 +50,13 @@ from ._errors import Error, InterfaceError, RunError
 from ._node import Child, Node
 from ._records import Records
 from ._signal import Signal, State
-from ._values import Insets, Length, Texts
+from ._values import Data, Insets, Length, Texts
 from ._widgets import *  # noqa: F403
 
 __all__ = [
     "App",
     "Child",
+    "Data",
     "Error",
     "Insets",
     "InterfaceError",

@@ -14,6 +14,8 @@ mod dialog;
 #[cfg(target_os = "macos")]
 mod files;
 #[cfg(target_os = "macos")]
+mod image;
+#[cfg(target_os = "macos")]
 mod input;
 #[cfg(target_os = "macos")]
 mod layout;
@@ -97,6 +99,7 @@ fn main() -> std::process::ExitCode {
         context_menu::TESTS,
         dialog::TESTS,
         files::TESTS,
+        image::TESTS,
         input::TESTS,
         layout::TESTS,
         lifecycle::TESTS,

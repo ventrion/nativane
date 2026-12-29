@@ -9,7 +9,7 @@ use windows::Win32::UI::WindowsAndMessaging::{MINMAXINFO, SWP_NOSIZE, WINDOWPOS}
 
 use crate::backend::{Shared, Signal, all_backends};
 use crate::controls;
-use crate::event_loop::{COVER, FLUSH, LOOK, TURN};
+use crate::event_loop::{COVER, FLUSH, LOOK, PICTURE, TURN};
 use crate::menu::Bar;
 use crate::scale::{MAX_SIZE, Scale};
 use crate::sys::{self, Area, CheckState, Class, Message, Pixels, SliderPart};
@@ -131,6 +131,7 @@ impl Shared {
             Message::Posted(FLUSH) => self.flush(),
             Message::Posted(LOOK) => self.tell_drawn(),
             Message::Posted(COVER) => self.cover_again(),
+            Message::Posted(PICTURE) => self.take_pictures(),
             Message::Settings => self.settings_changed(false),
             Message::Theme => self.settings_changed(true),
             // What a text control tells the window that it was made in. An input
@@ -322,6 +323,10 @@ impl Shared {
                     let theme = self.theme_of(node);
                     theme.erase(context, area);
                     sys::draw_separator(context, area, is_upright, &theme);
+                    return Some(1);
+                }
+                if self.kind_of(handle) == Some(WidgetKind::Image) {
+                    self.draw_image(node, context, area);
                     return Some(1);
                 }
                 let label = self.control(node)?;
@@ -885,7 +890,8 @@ impl Shared {
         };
         let is_seen = sys::is_visible(handle) && !sys::is_minimized(handle);
         let is_host = |window| self.kind_of(window) == Some(WidgetKind::NativeHost);
-        !is_seen || (!may_be_small && sys::is_drawn(handle, &is_host))
+        let is_drawn = || sys::is_drawn(handle, &is_host) && !self.is_decoding_in(root);
+        !is_seen || (!may_be_small && is_drawn())
     }
 
     /// See [`Backend::request_drawing`](nativane_core::Backend::request_drawing).

@@ -15,7 +15,7 @@ use windows::Win32::UI::Accessibility::{
     IRawElementProviderSimple_Impl, OrientationType_Horizontal, ProviderOptions,
     ProviderOptions_ServerSideProvider, ProviderOptions_UseComThreading, UIA_ControlTypePropertyId,
     UIA_E_ELEMENTNOTAVAILABLE, UIA_E_ELEMENTNOTENABLED, UIA_FullDescriptionPropertyId,
-    UIA_IsContentElementPropertyId, UIA_IsControlElementPropertyId,
+    UIA_ImageControlTypeId, UIA_IsContentElementPropertyId, UIA_IsControlElementPropertyId,
     UIA_IsKeyboardFocusablePropertyId, UIA_NamePropertyId, UIA_OrientationPropertyId,
     UIA_PATTERN_ID, UIA_PROPERTY_ID, UIA_RangeValueMaximumPropertyId,
     UIA_RangeValueMinimumPropertyId, UIA_RangeValuePatternId, UIA_RangeValueValuePropertyId,
@@ -127,18 +127,103 @@ impl Slider {
         lock(&self.0.wanted).take()
     }
 
-    fn provider(&self) -> IRawElementProviderSimple {
+    pub fn provider(&self) -> IRawElementProviderSimple {
         SliderProvider(Arc::downgrade(&self.0)).into()
     }
+}
 
-    /// What answers the control's `WM_GETOBJECT`, see [`is_asked`]. It is not to be
-    /// called while the backend holds anything.
-    pub fn answer(&self) -> impl FnOnce(HWND, WPARAM, LPARAM) -> isize + use<> {
-        let provider = self.provider();
-        // SAFETY: with what the control was sent.
-        move |control, wparam, lparam| unsafe {
-            UiaReturnRawElementProvider(control, wparam, lparam, &provider).0
-        }
+/// The answer to a control's `WM_GETOBJECT`, see [`is_asked`]. It is not to be called
+/// while the backend holds anything.
+pub(super) fn answer(
+    provider: &IRawElementProviderSimple,
+    control: HWND,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> isize {
+    // SAFETY: with what the control was sent.
+    unsafe { UiaReturnRawElementProvider(control, wparam, lparam, provider).0 }
+}
+
+/// An Image, for UI Automation. Its provider ends with it.
+#[derive(Debug)]
+pub(crate) struct Image(Arc<Drawn>);
+
+/// What is drawn by the backend, and nothing for Windows.
+#[derive(Debug)]
+struct Drawn {
+    control: isize,
+    /// The name and the description.
+    texts: Mutex<(String, String)>,
+}
+
+impl Image {
+    pub fn new(control: HWND) -> Image {
+        Image(Arc::new(Drawn {
+            control: control.0 as isize,
+            texts: Mutex::default(),
+        }))
+    }
+
+    pub fn set_texts(&self, name: &str, description: &str) {
+        *lock(&self.0.texts) = (name.to_owned(), description.to_owned());
+    }
+
+    pub fn provider(&self) -> IRawElementProviderSimple {
+        ImageProvider(Arc::downgrade(&self.0)).into()
+    }
+}
+
+#[implement(IRawElementProviderSimple)]
+struct ImageProvider(Weak<Drawn>);
+
+impl ImageProvider {
+    fn image(&self) -> Result<Arc<Drawn>> {
+        let image = self.0.upgrade();
+        image.ok_or_else(|| refused(UIA_E_ELEMENTNOTAVAILABLE))
+    }
+}
+
+/// A text for UI Automation, which has none for an empty one.
+fn text(text: &str) -> VARIANT {
+    if text.is_empty() {
+        VARIANT::default()
+    } else {
+        VARIANT::from(text)
+    }
+}
+
+impl IRawElementProviderSimple_Impl for ImageProvider_Impl {
+    fn ProviderOptions(&self) -> Result<ProviderOptions> {
+        Ok(ProviderOptions_ServerSideProvider | ProviderOptions_UseComThreading)
+    }
+
+    fn GetPatternProvider(&self, _: UIA_PATTERN_ID) -> Result<IUnknown> {
+        // None, which is no failure.
+        Err(Error::empty())
+    }
+
+    fn GetPropertyValue(&self, property: UIA_PROPERTY_ID) -> Result<VARIANT> {
+        let image = self.image()?;
+        let (name, description) = &*lock(&image.texts);
+        #[allow(non_upper_case_globals)]
+        Ok(match property {
+            UIA_ControlTypePropertyId => VARIANT::from(UIA_ImageControlTypeId.0),
+            UIA_NamePropertyId => text(name),
+            UIA_FullDescriptionPropertyId => text(description),
+            UIA_IsKeyboardFocusablePropertyId => VARIANT::from(false),
+            // Without a name it is decoration, which screen readers pass over.
+            UIA_IsControlElementPropertyId | UIA_IsContentElementPropertyId => {
+                VARIANT::from(!name.is_empty())
+            }
+            // Windows answers the others, or they have their default.
+            _ => VARIANT::default(),
+        })
+    }
+
+    fn HostRawElementProvider(&self) -> Result<IRawElementProviderSimple> {
+        let control = HWND(self.image()?.control as *mut _);
+        // SAFETY: takes a handle, valid or not.
+        unsafe { UiaHostProviderFromHwnd(control) }
     }
 }
 
@@ -184,10 +269,6 @@ impl IRawElementProviderSimple_Impl for SliderProvider_Impl {
 
     fn GetPropertyValue(&self, property: UIA_PROPERTY_ID) -> Result<VARIANT> {
         let state = self.state()?;
-        let text = |text: &String| match text.as_str() {
-            "" => VARIANT::default(),
-            text => VARIANT::from(text),
-        };
         #[allow(non_upper_case_globals)]
         Ok(match property {
             UIA_ControlTypePropertyId => VARIANT::from(UIA_SliderControlTypeId.0),

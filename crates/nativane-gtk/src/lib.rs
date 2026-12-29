@@ -36,6 +36,7 @@
 //! | Toggle | a `gtk::Label` and a `gtk::Switch` in a box |
 //! | Slider | `gtk::Scale` |
 //! | ProgressBar | a `gtk::ProgressBar` in a box |
+//! | Image | a widget of its own that draws a `gdk::Texture` |
 //! | Tabs | a scrollable `gtk::Notebook`, cut off where its frame is too small for it |
 //! | Tab | a page of that notebook, a container like that of a Column |
 //! | RadioGroup | a vertical `gtk::Box` of `gtk::CheckButton`s in one group, one for each option |
@@ -96,6 +97,7 @@ mod dialog;
 mod drawing;
 mod files;
 mod host;
+mod image;
 mod list;
 mod menu;
 mod message;

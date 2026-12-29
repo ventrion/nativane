@@ -5,7 +5,7 @@ from __future__ import annotations
 import ctypes
 import enum
 from collections.abc import Callable, Iterator, Sequence
-from typing import Final, NamedTuple, Protocol
+from typing import Final, NamedTuple, Protocol, TypeAlias
 
 from ._abi import AUTO
 
@@ -44,6 +44,10 @@ class Texts(Protocol):
 
 
 Texts.__module__ = "nativane"
+
+
+Data: TypeAlias = "bytes | bytearray | memoryview"
+"""The content of a file, as ``Path("logo.png").read_bytes()`` gives it."""
 
 
 class Refused(Exception):
@@ -155,6 +159,14 @@ def _insets(value: object) -> tuple[object, ...]:
     return (_number(value, takes),) * 4
 
 
+def _bytes(value: object) -> tuple[object, ...]:
+    if not isinstance(value, (bytes, bytearray, memoryview)):
+        raise Refused("bytes")
+    # The same object if it is one of bytes already.
+    data = bytes(value)
+    return data, len(data)
+
+
 def enum_type(values: type[enum.Enum]) -> PropertyType:
     """The type of a property that takes the values of an enum of the spec."""
 
@@ -171,4 +183,5 @@ F64: Final = PropertyType(_f64, "nva_value_set_f64")
 STRING: Final = PropertyType(_text, "nva_value_set_string")
 LENGTH: Final = PropertyType(_length, "nva_value_set_length")
 INSETS: Final = PropertyType(_insets, "nva_value_set_insets")
+BYTES: Final = PropertyType(_bytes, "nva_value_set_bytes")
 STRINGS: Final = PropertyType(_texts, "nva_value_set_strings")

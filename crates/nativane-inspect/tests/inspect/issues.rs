@@ -2,7 +2,8 @@
 //! reported once.
 
 use nativane_core::{
-    EnumValue, MenuRole, NodeId, Observed, PropertyId, Rect, Size, Value, WidgetKind,
+    Bytes, EnumValue, ImageFileError, MenuRole, NodeId, Observed, PropertyId, Rect, Size, Value,
+    WidgetKind,
 };
 use serde_json::{Value as Json, json};
 
@@ -89,6 +90,35 @@ fn a_radio_group_narrower_than_an_option_is_clipped() {
     );
     ui.headless.run().unwrap();
     assert_eq!(types(&ui.issues()), ["text_clipped"]);
+}
+
+/// The file is fine then, so it is not the place to look.
+#[test]
+fn a_picture_without_memory_for_it_is_told_apart() {
+    const PNG: &[u8] = include_bytes!("../../../nativane-conformance/pictures/quarters.png");
+    let (ui, column, _) = one(WidgetKind::Label, "");
+    let image = ui.add(column, WidgetKind::Image, "", "");
+    ui.set(image, PropertyId::Data, Bytes::from(PNG));
+    for (error, expected) in [
+        (
+            ImageFileError::Content,
+            "The Image shows nothing, as what follows its header cannot be decoded: give it the \
+             bytes of a PNG or JPEG file as `data`, or no `data`.",
+        ),
+        (
+            ImageFileError::Memory,
+            "The Image shows nothing, as there is not enough memory for its picture: give a \
+             smaller picture, or show fewer large ones at once.",
+        ),
+    ] {
+        ui.tamper.decode_error.set(Some(error));
+        ui.headless.run().unwrap();
+        let Ok(MethodResult::Issues(found)) = ui.call("issues", "{}") else {
+            panic!("no issues");
+        };
+        let messages = found.issues.into_iter().map(|found| found.issue.message);
+        assert_eq!(messages.collect::<Vec<_>>(), [expected]);
+    }
 }
 
 /// A text that wraps can do with the width of its longest word, which says

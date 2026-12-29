@@ -116,6 +116,8 @@ pub enum Type {
     Insets,
     /// `strings`: a list of texts, each UTF-8.
     Strings,
+    /// `bytes`: the content of a file.
+    Bytes,
     /// The enum of this name.
     Enum(String),
 }
@@ -135,6 +137,8 @@ pub enum Default {
     Insets([f64; 4]),
     /// Default of `strings`.
     Strings(Vec<String>),
+    /// Default of `bytes`, which is always none.
+    Bytes,
     /// Name of the default value of the property's enum.
     Enum(String),
 }

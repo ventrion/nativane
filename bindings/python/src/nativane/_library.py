@@ -44,6 +44,7 @@ _TYPES: Final[dict[str, Any]] = {
     "Window": ctypes.c_void_p,
     "NSView": ctypes.c_void_p,
     "UserData": ctypes.c_void_p,
+    "Data": ctypes.c_void_p,
 }
 
 # The functions that take their time, so that other threads run meanwhile. All

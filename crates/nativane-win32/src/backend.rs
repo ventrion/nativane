@@ -18,9 +18,9 @@ use std::thread::JoinHandle;
 
 use nativane_core::{
     Action, ActionError, Answer, Application, Backend, BackendError, BackendInfo, Capability,
-    CaptureError, EnumValue, Image, InputEvent, InputSink, Insets, LayoutMode, MeasureRequest,
-    NodeId, Observed, Op, PropertyId, Rect, Size, SliderMove, Strings, TurnError, Value,
-    WidgetKind,
+    CaptureError, EnumValue, Image, ImageFileError, InputEvent, InputSink, Insets, LayoutMode,
+    MeasureRequest, NodeId, Observed, Op, Pictures, PropertyId, Rect, Size, SliderMove, Strings,
+    TurnError, Value, WidgetKind,
 };
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -34,14 +34,15 @@ use crate::dialog::Opened;
 use crate::event_loop::{FLUSH, Requests};
 use crate::files::FileDialog;
 use crate::host::Content;
+use crate::image;
 use crate::list::{Item, List, Part, is_row};
 use crate::menu::{ItemIds, MenuEntry};
 use crate::message::Question;
 use crate::scale::{MAX_SIZE, Scale};
 use crate::scroll::{Port, Scroll};
 use crate::sys::{
-    self, Area, Class, Colors, Composition, FontKey, Move, Names, OpenFiles, Popup, Sort, Styles,
-    Theme,
+    self, Area, Class, Colors, Composition, FontKey, Move, Names, OpenFiles, Picture, Popup, Sort,
+    Styles, Theme,
 };
 use crate::table::{Column, Table};
 use crate::tabs::Pages;
@@ -124,6 +125,8 @@ pub(crate) struct Node {
     pub entry: MenuEntry,
     /// Of a kind that has one, if the node is or was in a window.
     pub control: Option<Control>,
+    /// Of an Image.
+    pub image: image::Image,
     /// Of a Window, a Dialog or a Message.
     pub window: Option<Window>,
     /// Of a Message.
@@ -218,6 +221,7 @@ pub(crate) struct Shared {
     /// The font of the menus and the height of a line of a bar, as the windows have
     /// been sized for them.
     pub menu_font: Cell<(FontKey, i32)>,
+    pub pictures: Pictures<Arc<Picture>>,
     pub styles: Styles,
     pub names: Names,
 }
@@ -336,6 +340,7 @@ impl Win32Backend {
             has_failed: Cell::new(false),
             bars: Cell::new(sys::bar_sizes(96)),
             menu_font: Cell::new(sys::menu_font()),
+            pictures: Pictures::default(),
             styles,
             names: Names::new(),
         });
@@ -1162,7 +1167,8 @@ impl Shared {
         // A control with an `&` in its text has a name too.
         let is_named =
             node.question.is_some() || !node.label.is_empty() || !node.description.is_empty();
-        let is_known = is_named || node.text.contains('&') || node.kind == WidgetKind::Slider;
+        let is_answered = matches!(node.kind, WidgetKind::Slider | WidgetKind::Image);
+        let is_known = is_named || node.text.contains('&') || is_answered;
         if let Some(item) = &node.item {
             // It may stay a while, and is told of its controls until then.
             self.names.forget_in_group(item.handle);
@@ -1355,6 +1361,7 @@ impl Shared {
             column: Column::default(),
             entry: MenuEntry::new(kind, &self.theme())?,
             control: None,
+            image: image::Image::default(),
             window,
             question: question.transpose()?,
             files: kind.is_file_dialog().then(|| FileDialog::new(kind)),
@@ -1364,6 +1371,11 @@ impl Shared {
     }
 
     fn set(&self, node: NodeId, property: PropertyId, value: &Value, batch: &mut Batch) {
+        match value {
+            Value::Bytes(file) => return self.set_file(node, file),
+            Value::Enum(EnumValue::ImageFit(fit)) => return self.set_fit(node, *fit),
+            _ => {}
+        }
         let is_on = *value == Value::Bool(true);
         let (window, label, description) = {
             let mut nodes = self.nodes.borrow_mut();
@@ -2452,6 +2464,9 @@ impl Backend for Win32Backend {
         let found = {
             let nodes = shared.nodes.borrow();
             let entry = nodes.get(&node);
+            if let Some(image) = entry.filter(|entry| entry.kind == WidgetKind::Image) {
+                return image.image.measure(request);
+            }
             entry.and_then(|entry| Some((entry.kind, entry.control.clone()?)))
         };
         shared.busy(|| {
@@ -2478,6 +2493,13 @@ impl Backend for Win32Backend {
 
     fn has_focus(&self, node: NodeId) -> bool {
         self.0.busy(|| self.0.is_focus_at(node))
+    }
+
+    fn decode_error(&self, node: NodeId) -> Option<ImageFileError> {
+        let nodes = self.0.nodes.borrow();
+        nodes
+            .get(&node)
+            .and_then(|entry| entry.image.decode_error())
     }
 
     fn is_current(&self, root: NodeId) -> bool {

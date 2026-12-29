@@ -18,7 +18,7 @@ pub fn generate(spec: &Spec) -> io::Result<String> {
 fn source(spec: &Spec) -> String {
     let mut out = format!(
         "{HEADER}\n//! Types generated from the API spec.\n\n\
-         use crate::{{Insets, Length, Strings, Value, ValueType}};\n\n"
+         use crate::{{Bytes, Insets, Length, Strings, Value, ValueType}};\n\n"
     );
 
     let _ = writeln!(
@@ -364,6 +364,7 @@ fn type_expr(ty: &Type) -> String {
         Type::Length => "ValueType::Length".to_owned(),
         Type::Insets => "ValueType::Insets".to_owned(),
         Type::Strings => "ValueType::Strings".to_owned(),
+        Type::Bytes => "ValueType::Bytes".to_owned(),
         Type::Enum(name) => format!("ValueType::Enum(EnumId::{name})"),
     }
 }
@@ -383,6 +384,7 @@ fn default_expr(ty: &Type, default: &Default) -> String {
         }
         Default::Strings(v) if v.is_empty() => "Value::Strings(Strings::default())".to_owned(),
         Default::Strings(v) => format!("Value::Strings(Strings::from({v:?}))"),
+        Default::Bytes => "Value::Bytes(Bytes::default())".to_owned(),
         Default::Enum(v) => {
             let name = match ty {
                 Type::Enum(name) => name.as_str(),
