@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Any, Final, NamedTuple, Self
 
 from ._library import library
 from ._node import Node
-from ._values import shown
 
 if TYPE_CHECKING:
     from AppKit import NSView
@@ -61,7 +60,7 @@ class HostContent(Node):
             return self
         address = _WIDGET.of(widget)
         if address is None:
-            message = f"takes {_WIDGET.name}, not {shown(widget)}"
+            message = f"takes {_WIDGET.name}, not {self._ui._shown(widget)}"
             self._ui._report(self._call("content").error(message))
         else:
             self._change_content("content", "set_content", address)

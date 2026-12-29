@@ -450,12 +450,12 @@ class Mistakes(Test):
                 "Records.set: the key of a record cannot be empty",
                 "Records.put: the key of a record has to be a str, not 5",
                 "Records.put: the key of a record has to be a str without halves of "
-                "surrogate pairs such as '\\ud800' at 0, not '\\ud800'",
+                "surrogate pairs such as '\\ud800' at 0, not a str",
                 "Records.set: takes several records, in a list for example, not 5",
-                "Records.set: takes several records, in a list for example, not 'ab'",
+                "Records.set: takes several records, in a list for example, not a str",
                 "Records.update: the function has returned None, not the new record",
                 'Ui.records: two records have the key "1"',
-                "Ui.records: takes several records, in a list for example, not 'a'",
+                "Ui.records: takes several records, in a list for example, not a str",
             ],
         )
 
@@ -604,12 +604,12 @@ class Mistakes(Test):
                 "Table.records: the function has raised ValueError: no",
                 f'{each} 1 as for the record "b"',
                 f'{each} 3 as for the record "b"',
-                f"{a_list} 'b!', as for the record \"b\"",
+                f'{a_list} a str, as for the record "b"',
                 f'{a_list} None, as for the record "b"',
                 f"{wrong} a list, each a str, which number 1, counted from 0, is not, "
-                "not ['b', 5], as for the record \"b\"",
+                'not a list, as for the record "b"',
                 f"{wrong} a list, each a str, which number 1, counted from 0, is not, "
-                "not ['b', 5], as for the record \"b\"",
+                'not a list, as for the record "b"',
             ],
         )
 

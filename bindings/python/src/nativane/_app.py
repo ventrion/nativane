@@ -23,7 +23,7 @@ from ._errors import (
 )
 from ._interrupts import Interrupts
 from ._library import last_error, library
-from ._values import shown
+from ._values import kind_of, shown
 from ._widgets import Ui
 
 
@@ -68,7 +68,9 @@ class App:
         if callable(handler):
             self._on_error = Given(call, handler)
         else:
-            self._wrong.append(call.error(f"takes a function, not {shown(handler)}"))
+            # In a handler the value may be what the user has typed or pasted.
+            how = kind_of if is_in_callback(sys._getframe()) else shown
+            self._wrong.append(call.error(f"takes a function, not {how(handler)}"))
         return self
 
     @edge
