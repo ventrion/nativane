@@ -134,11 +134,16 @@ impl Ui {
         // The loop may ask again after the answer was yes, and `is_done` may have
         // taken something then, such as from a channel.
         let mut has_been = false;
+        // Else the loop, which waits for a message, would never see that it is late.
+        // SAFETY: a timer of the thread, without a function.
+        let timer = unsafe { wm::SetTimer(None, 0, 100, None) };
         let result = run_until(&self.app, &self.win32, || {
             is_late = Instant::now() > deadline;
             has_been = has_been || is_late || is_done();
             has_been
         });
+        // SAFETY: takes the number of the timer above.
+        let _ = unsafe { wm::KillTimer(None, timer) };
         result.unwrap();
         assert!(!is_late, "never: {what}, {}", desktop());
     }

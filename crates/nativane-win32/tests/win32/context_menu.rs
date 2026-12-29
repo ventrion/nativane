@@ -844,11 +844,15 @@ fn what_is_held_of_the_keys_for_a_menu_reaches_a_widget_and_without_shift_a_cont
         // One by one: Windows makes one message of repeats that wait together.
         for times in 1..=3 {
             hold(key, 1);
-            ui.wait_for(what, || KEYS_DOWN.load(Ordering::SeqCst) == down + times);
+            ui.wait_for(&format!("{what}, press {times}"), || {
+                KEYS_DOWN.load(Ordering::SeqCst) == down + times
+            });
         }
         release(key);
         keys.iter().for_each(|key| release(*key));
-        ui.wait_for(what, || KEYS_UP.load(Ordering::SeqCst) > up);
+        ui.wait_for(&format!("{what}, release"), || {
+            KEYS_UP.load(Ordering::SeqCst) > up
+        });
     };
     scene.focus_input();
     held(&[], VK_F10, "F10 without Shift");
