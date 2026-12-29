@@ -642,7 +642,9 @@ fn a_text_from_assistive_software_is_reported() {
 fn another_program_can_write_a_text() {
     let ui = Ui::new();
     let [held, other] = [input(&ui, ""), input(&ui, "")];
-    ui.window(&[held, other]);
+    let (window, _) = ui.window(&[held, other]);
+    // Another program may still see the window of an earlier test.
+    ui.set(window, PropertyId::Title, "From outside");
     for node in [held, other] {
         ui.listen(node, EventKind::Change);
     }
@@ -651,15 +653,19 @@ fn another_program_can_write_a_text() {
     for (index, node) in [held, other].into_iter().enumerate() {
         let script = format!(
             "tell application \"System Events\" to tell (first process whose unix id is {}) \
-             to set value of text field {} of window 1 to \"from outside\"",
+             to set value of text field {} of window \"From outside\" to \"from outside\"",
             std::process::id(),
             index + 1
         );
         let mut script = std::process::Command::new("osascript")
             .args(["-e", &script])
+            .stderr(std::process::Stdio::piped())
             .spawn()
             .unwrap();
         ui.wait_for("the script", || script.try_wait().unwrap().is_some());
+        let output = script.wait_with_output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{errors}");
         assert_eq!(ui.events(1), [change(node, "from outside")]);
     }
 }

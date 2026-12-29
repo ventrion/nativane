@@ -652,7 +652,9 @@ impl Front {
                 .implementation();
             // SAFETY: the method has this signature, and the class is one of this process.
             unsafe {
-                let class = std::ptr::from_ref(native.class()).cast_mut();
+                // Its own, and not the one that AppKit gives it as long as it observes it.
+                let class: *const AnyClass = msg_send![&*native, class];
+                let class = class.cast_mut();
                 let new = is_key as extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool;
                 let new = std::mem::transmute::<
                     extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool,
