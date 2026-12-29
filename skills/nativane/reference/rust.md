@@ -318,6 +318,26 @@ The [Menus](#menu) of a Window are its menu bar; on macOS they are in the bar of
 
 A shortcut is a text such as `"Ctrl+Shift+S"`: `Ctrl` (Command on macOS), `Alt` and `Shift`, then a letter, a digit, `Plus`, `Minus`, `F1` to `F12`, `Delete`, `Enter`, an arrow (`Up`, `Down`, `Left`, `Right`), `Home`, `End`, `PageUp` or `PageDown`. A letter, a digit, `Plus` and `Minus` need `Ctrl`. Those of text fields, such as `Ctrl+C`, and `Ctrl+Q` belong to the roles and are an error here. The control with the focus comes first, so `Delete` deletes a character while the user types in a TextInput. On the web there are no menus and no shortcuts, and the same program runs without them.
 
+## The clipboard
+
+`ui.copy_text("…")` puts a text on the clipboard, for a button "Copy link", and `ui.paste_text(|text| …)` reads the one that is there. Text fields copy and paste by themselves. The handler runs once and never inside the call: many platforms answer later, and some ask the user before a program may read. It gets an empty text if there is none or the platform refuses. An error of the turn, which `run` prints, tells why, if the platform says it. In a browser both need a page from `https` or `localhost`, and only work right after a click or a key. Each line break is `\n`. On Linux a text that was copied is gone when the application ends, unless the desktop has a clipboard manager, as the large ones do.
+
+```rust
+let copy = ui
+    .button()
+    .text("Copy link")
+    .on_click(move || ui.copy_text("https://nativane.dev"));
+let address = ui.state(String::new());
+let paste = ui.button().text("Paste address").on_click(move || {
+    // Runs later, once. Without a text, or if the user refuses, it is empty.
+    ui.paste_text(move |text| {
+        if !text.is_empty() {
+            address.set(text);
+        }
+    });
+});
+```
+
 ## Other threads
 
 Nodes and states stay on the thread of the application: they are not `Send`. `ui.sender(handler)` returns a `Sender<T>`, which another thread uses and which can be cloned; `handler` gets each value on the thread of the application. In a browser, which has no threads, a future sends in the same way (`wasm_bindgen_futures::spawn_local`). A handler that waits or computes for long stops the whole interface, so do that in a thread. However much is sent, the window goes on to react, but the values arrive later and later. So report at most as often as the screen changes, about 60 times in a second, and the last state instead of every step.

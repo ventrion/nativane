@@ -52,6 +52,7 @@ Layout is CSS flexbox. A Column places its children from top to bottom, a Row fr
 - **Do** ask a question with up to three answers, or tell something, with a Message: it looks as the platform has it, and each button has a handler. The first answer destroys it, so make a new one each time. **Don't** look for a call that waits for the answer: it would stop the whole interface meanwhile, and a browser cannot do it at all.
 - **Do** let the user choose files with an OpenDialog, and the place for one with a SaveDialog. The handler of `confirm` gets full paths; reading and writing is up to you. Opening one is no error on the web, but only runs `cancel`, as a page never learns a path.
 - **Do** ask for anything else that the user has to say before going on with a Dialog: make it, give it one child, and `open` it over the window. What follows belongs into the handlers of its buttons, which call `close`. Mark the button that confirms with `primary`, so that Enter presses it.
+- **Do** copy a link or a code with `ui.copy_text`, and read a text with `ui.paste_text`, whose handler runs later. **Don't** build copy and paste for text fields: they have both.
 - **Don't** put a second child into a Window, a Dialog or a ScrollView. Put a Column into it.
 
 ## The loop: start, look, operate, correct

@@ -93,6 +93,13 @@ static void on_string_event(void *callback, nva_node node, const char *value, si
     --callbacks;
 }
 
+static void on_text(void *callback, const char *text, size_t size)
+{
+    ++callbacks;
+    nativaneGoStringEvent((uintptr_t)callback, (char *)text, size);
+    --callbacks;
+}
+
 static void on_strings_event(void *callback, nva_node node, const char *const *texts,
         const size_t *lengths, size_t count)
 {
@@ -205,6 +212,16 @@ nativane_go_result nativane_go_app_run(nva_app app)
 nativane_go_result nativane_go_app_post(nva_app app, uintptr_t callback)
 {
     return finish(nva_app_post(app, on_task, (void *)callback, release));
+}
+
+nativane_go_result nativane_go_app_copy_text(nva_app app, const char *text, size_t size)
+{
+    return finish(nva_app_copy_text(app, text, size));
+}
+
+nativane_go_result nativane_go_app_paste_text(nva_app app, uintptr_t callback)
+{
+    return finish(nva_app_paste_text(app, on_text, (void *)callback, release));
 }
 
 nativane_go_result nativane_go_app_check(nva_app app)

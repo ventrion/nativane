@@ -28,6 +28,9 @@ func mistakes(ui nativane.UI) error {
 	ui.TextInput().OnChange(func(bool) {})           // wrong
 	ui.Checkbox().OnChange(name.Set)                 // wrong
 
+	ui.PasteText(count.Set) // wrong
+	ui.CopyText(number)     // wrong
+
 	// Children.
 	label.Child(ui.Label())            // wrong
 	ui.Column().Child(ui.Window())     // wrong

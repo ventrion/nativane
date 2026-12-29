@@ -261,6 +261,12 @@ void test()
     POSSIBLE(u.ui().post([] {}));
     IMPOSSIBLE(u.ui().post([] { return 1; }));
     IMPOSSIBLE(u.ui().post(1));
+    POSSIBLE(u.ui().copy_text("a"sv));
+    IMPOSSIBLE(u.ui().copy_text(1));
+    IMPOSSIBLE(u.ui().copy_text(nullptr));
+    POSSIBLE(u.ui().paste_text([](const std::string&) {}));
+    IMPOSSIBLE(u.ui().paste_text([] {}));
+    IMPOSSIBLE(u.ui().paste_text([](int) {}));
 
     // A row of a list: a function of the signal of its record, which returns a node
     // that can be in another one.

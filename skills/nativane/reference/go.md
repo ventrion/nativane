@@ -318,6 +318,24 @@ The [Menus](#menu) of a Window are its menu bar; on macOS they are in the bar of
 
 A shortcut is a text such as `"Ctrl+Shift+S"`: `Ctrl` (Command on macOS), `Alt` and `Shift`, then a letter, a digit, `Plus`, `Minus`, `F1` to `F12`, `Delete`, `Enter`, an arrow (`Up`, `Down`, `Left`, `Right`), `Home`, `End`, `PageUp` or `PageDown`. A letter, a digit, `Plus` and `Minus` need `Ctrl`. Those of text fields, such as `Ctrl+C`, and `Ctrl+Q` belong to the roles and are an error here. The control with the focus comes first, so `Delete` deletes a character while the user types in a TextInput. On the web there are no menus and no shortcuts, and the same program runs without them.
 
+## The clipboard
+
+`ui.CopyText("…")` puts a text on the clipboard, for a button "Copy link", and `ui.PasteText(function)` reads the one that is there. Text fields copy and paste by themselves. The function runs once and never inside the call: many platforms answer later, and some ask the user before a program may read. It gets an empty text if there is none or the platform refuses. The handler of `App.OnError` is told why, if the platform says it. Each line break is `\n`. On Linux a text that was copied is gone when the application ends, unless the desktop has a clipboard manager, as the large ones do.
+
+```go
+copyLink := ui.Button().Text("Copy link").
+	OnClick(func() { ui.CopyText("https://nativane.dev") })
+address := nativane.NewState(ui, "")
+paste := ui.Button().Text("Paste address").OnClick(func() {
+	// Runs later, once. Without a text, or if the user refuses, it is empty.
+	ui.PasteText(func(text string) {
+		if text != "" {
+			address.Set(text)
+		}
+	})
+})
+```
+
 ## Other goroutines
 
 Only `ui.Post` and `ui.Quit` work on another goroutine; `Set` changes nothing there and `Get` returns the zero value. `Post` runs a function on the goroutine of the application, in its next turn. A handler that waits, for a channel for example, stops the whole interface. However much is posted, the window goes on to react, but the functions run later and later. So report at most as often as the screen changes, about 60 times in a second, and the last state instead of every step.

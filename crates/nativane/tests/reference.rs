@@ -818,6 +818,36 @@ fn wrong_calls_are_returned_together_or_go_to_the_handler() {
 }
 
 #[test]
+fn a_link_is_copied_and_pasted() {
+    let ((copy, paste, address), app, headless) = start(|ui| {
+        // snippet: clipboard
+        let copy = ui
+            .button()
+            .text("Copy link")
+            .on_click(move || ui.copy_text("https://nativane.dev"));
+        let address = ui.state(String::new());
+        let paste = ui.button().text("Paste address").on_click(move || {
+            // Runs later, once. Without a text, or if the user refuses, it is empty.
+            ui.paste_text(move |text| {
+                if !text.is_empty() {
+                    address.set(text);
+                }
+            });
+        });
+        // end: clipboard
+        ui.window().child(ui.row().children([copy, paste]));
+        (copy, paste, address)
+    });
+    for button in [copy, paste] {
+        let button = button.node_id().unwrap();
+        app.perform(button, &Action::Click).unwrap();
+        headless.run().unwrap();
+    }
+    assert_eq!(headless.clipboard(), "https://nativane.dev");
+    assert_eq!(address.get(), "https://nativane.dev");
+}
+
+#[test]
 fn quitting_closes_every_window() {
     let (quit, app, headless) = start(|ui| {
         // snippet: quit

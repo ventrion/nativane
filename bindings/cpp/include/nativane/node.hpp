@@ -99,6 +99,13 @@ void run_task(void* user_data) noexcept
     guard(task.from, [&] { task.function(); });
 }
 
+template <class F>
+void run_text(void* user_data, const char* text, std::size_t size) noexcept
+{
+    auto& handler = *static_cast<kept<F>*>(user_data);
+    guard(handler.from, [&] { handler.function(std::string(text, size)); });
+}
+
 /// Gives a node a handler for an event, with the function for it and `run` for
 /// its payload.
 template <class Run, class F>
@@ -253,6 +260,47 @@ public:
         using kept = detail::kept<std::decay_t<F>>;
         auto* const task = new kept{{"ui", "post", where}, std::forward<F>(function)};
         return nva_app_post(handle_, &run_task<std::decay_t<F>>, task, &release<kept>) == NVA_OK;
+    }
+
+    /// Puts a text on the clipboard, in place of what is there, for a button such as
+    /// "Copy link". Text fields copy by themselves.
+    ///
+    ///     ui.button().text("Copy link").on_click([=] { ui.copy_text(link); });
+    ///
+    /// It takes effect after the handler that is running, or when the application
+    /// starts. If the platform refuses the text, the error handler is told.
+    template <class V>
+        requires(detail::transfer<std::string>::accepts<std::remove_cvref_t<V>>)
+    void copy_text(const V& text, std::source_location where = std::source_location::current()) const
+    {
+        const call from{"ui", "copy_text", where};
+        if (detail::computing::refuses(handle_, from))
+            return;
+        const auto raw = detail::transfer<std::string>::from(text);
+        detail::check(nva_app_copy_text(handle_, raw.start, raw.size), from);
+    }
+
+    /// Reads the text on the clipboard and gives it to a function, with `\n` for each
+    /// line break. Text fields paste by themselves.
+    ///
+    ///     ui.paste_text([=](const std::string& text) { address.set(text); });
+    ///
+    /// The function runs once and later, never inside this call: many platforms answer
+    /// later, and may ask the user first. It gets an empty text if there is none, or if
+    /// it is refused. If the application ends before the answer, the function is
+    /// destroyed without having run.
+    template <class F>
+        requires detail::handler_of<F, std::string>
+    void paste_text(F&& function, std::source_location where = std::source_location::current()) const
+    {
+        const call from{"ui", "paste_text", where};
+        if (detail::computing::refuses(handle_, from))
+            return;
+        using kept = detail::kept<std::decay_t<F>>;
+        auto* const handler = new kept{from, std::forward<F>(function)};
+        detail::check(nva_app_paste_text(handle_, &detail::run_text<std::decay_t<F>>, handler,
+                          &detail::release<kept>),
+            from);
     }
 
     /// Ends the application, for a "Quit" in a menu: closes all windows without

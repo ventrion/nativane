@@ -991,6 +991,36 @@ static void a_context_menu_belongs_to_its_node(void)
     CHECK(at_label.clicks == 1);
 }
 
+static struct {
+    nva_app app;
+    int calls, releases;
+} pasted;
+
+static void take_the_text(void *user_data, const char *text, size_t length)
+{
+    CHECK(user_data == &pasted && length == 5 && memcmp(text, "a\nb\303", 4) == 0);
+    CHECK(text[length] == '\0');
+    pasted.calls++;
+    CHECK(nva_app_quit(pasted.app) == NVA_OK);
+}
+
+static void text_released(void *user_data)
+{
+    CHECK(user_data == &pasted && pasted.calls == 1);
+    pasted.releases++;
+}
+
+static void a_text_is_copied_and_pasted(void)
+{
+    nva_app app = pasted.app = test_app();
+    CHECK(nva_window_new(app) != 0);
+    CHECK(USE(nva_app_copy_text)(app, "a\r\nb\303\274 and more", 6) == NVA_OK);
+    CHECK(USE(nva_app_paste_text)(app, take_the_text, &pasted, text_released) == NVA_OK);
+    CHECK(pasted.calls == 0);
+    CHECK(nva_app_run(app) == NVA_OK);
+    CHECK(pasted.calls == 1 && pasted.releases == 1);
+}
+
 static void an_error_can_be_asked_for(void)
 {
     CHECK(USE(nva_abi_version)() == NVA_ABI_VERSION);
@@ -1039,6 +1069,7 @@ int main(void)
     the_tree_takes_the_shape_that_is_asked_for();
     a_node_is_scrolled_into_view();
     a_context_menu_belongs_to_its_node();
+    a_text_is_copied_and_pasted();
     an_error_can_be_asked_for();
     a_callback_can_fail();
     nothing_was_left_out();

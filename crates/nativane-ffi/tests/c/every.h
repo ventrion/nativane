@@ -491,6 +491,8 @@
     FUNCTION(nva_app_destroy) \
     FUNCTION(nva_app_post) \
     FUNCTION(nva_app_quit) \
+    FUNCTION(nva_app_copy_text) \
+    FUNCTION(nva_app_paste_text) \
     FUNCTION(nva_app_on_error) \
     FUNCTION(nva_app_has) \
     FUNCTION(nva_node_append) \

@@ -48,9 +48,11 @@ const TYPES: &[&str] = &[
 const UI_METHODS: &[&str] = &[
     "application",
     "call",
+    "copy_text",
     "create",
     "finish",
     "new",
+    "paste_text",
     "quit",
     "records",
     "report",

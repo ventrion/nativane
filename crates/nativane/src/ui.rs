@@ -155,6 +155,51 @@ impl Ui {
         }
     }
 
+    /// Puts a text on the clipboard, in place of what is there, for a button such as
+    /// "Copy link". Text fields copy by themselves.
+    ///
+    /// It takes effect after the handler that is running, or when the application starts.
+    /// If the platform refuses the text, that is an error of the turn, which is printed. A
+    /// browser takes one only from a secure page, right after a click or a key.
+    ///
+    /// ```
+    /// # fn build(ui: nativane::Ui) {
+    /// ui.button()
+    ///     .text("Copy link")
+    ///     .on_click(move || ui.copy_text("https://nativane.dev"));
+    /// # }
+    /// ```
+    #[track_caller]
+    pub fn copy_text(&self, text: impl Into<String>) {
+        let call = self.call("Ui", "copy_text");
+        let result = self.upgrade().and_then(|app| app.copy_text(text));
+        result.unwrap_or_else(|error| self.report(call.error(error)));
+    }
+
+    /// Reads the text on the clipboard and gives it to `handler`, with `\n` for each line
+    /// break. Text fields paste by themselves.
+    ///
+    /// The handler runs once and later, never inside this call: many platforms answer
+    /// later, and browsers and macOS may ask the user first. It gets an empty text if there
+    /// is none, or if it is refused. If the application ends before the answer, it does not
+    /// run.
+    ///
+    /// ```
+    /// # fn build(ui: nativane::Ui) {
+    /// let address = ui.state(String::new());
+    /// ui.text_input().value(address).on_change(move |text| address.set(text));
+    /// ui.button()
+    ///     .text("Paste address")
+    ///     .on_click(move || ui.paste_text(move |text| address.set(text)));
+    /// # }
+    /// ```
+    #[track_caller]
+    pub fn paste_text(&self, handler: impl FnOnce(String) + 'static) {
+        let call = self.call("Ui", "paste_text");
+        let result = self.upgrade().and_then(|app| app.paste_text(handler));
+        result.unwrap_or_else(|error| self.report(call.error(error)));
+    }
+
     /// Makes a way for other threads into the interface: what is
     /// [sent](Sender::send) through it, `handler` gets on the UI thread. So a
     /// thread that downloads or computes something reports its result, and its

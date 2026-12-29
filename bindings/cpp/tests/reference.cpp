@@ -647,6 +647,42 @@ void click(nativane::ui ui, nativane::button button)
     });
 }
 
+/// Quits as soon as the state has a text.
+void quit_with(nativane::ui ui, nativane::state<std::string> text, std::string& found)
+{
+    ui.post([=, &found] {
+        found = text.get();
+        if (found.empty())
+            quit_with(ui, text, found);
+        else
+            ui.quit();
+    });
+}
+
+void a_link_is_copied_and_pasted()
+{
+    std::string found;
+    const int status = nativane::app("dev.nativane.Reference").run([&](nativane::ui ui) {
+        // snippet: clipboard
+        auto copy = ui.button().text("Copy link").on_click(
+            [=] { ui.copy_text("https://nativane.dev"); });
+        auto address = ui.state("");
+        auto paste = ui.button().text("Paste address").on_click([=] {
+            // Runs later, once. Without a text, or if the user refuses, it is empty.
+            ui.paste_text([=](const std::string& text) {
+                if (!text.empty())
+                    address.set(text);
+            });
+        });
+        // end: clipboard
+        ui.window().child(ui.row().children({copy, paste}));
+        click(ui, copy);
+        click(ui, paste);
+        quit_with(ui, address, found);
+    });
+    CHECK(status == 0 && found == "https://nativane.dev");
+}
+
 void quitting_closes_every_window()
 {
     int closed = 0;
@@ -824,6 +860,7 @@ int main()
     every_kind_of_node_runs();
     a_thread_brings_its_result_into_the_interface();
     wrong_calls_are_returned_together();
+    a_link_is_copied_and_pasted();
     quitting_closes_every_window();
     a_table_of_files();
     a_list_of_tasks();

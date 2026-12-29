@@ -253,6 +253,11 @@ def run_string_event(number: int, _node: int, start: int, length: int) -> None:
     _held[number].run(ctypes.string_at(start, length).decode())
 
 
+@_callback("nva_text_fn")
+def run_text(number: int, start: int, length: int) -> None:
+    _held[number].run(ctypes.string_at(start, length).decode())
+
+
 @_callback("nva_strings_event_fn")
 def run_strings_event(
     number: int, _node: int, starts: Any, lengths: Sequence[int], count: int
