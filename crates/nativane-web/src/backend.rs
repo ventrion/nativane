@@ -25,6 +25,7 @@ use crate::message::{self, Message};
 use crate::style::Place;
 use crate::table::{Column, Table};
 use crate::tabs::{self, Tabs};
+use crate::text::{self, TextField};
 use crate::{radio, schedule, style};
 
 /// The name in [`BackendInfo`].
@@ -125,8 +126,10 @@ pub(crate) struct Node {
     /// How far a ScrollView was scrolled when it was shown last, see
     /// [`Page::keep_positions`].
     position: Cell<f64>,
-    /// The one the user operates: the `button`, `input`, `select` or
-    /// `progress` in `element` for a Button, TextInput, Checkbox, Toggle,
+    /// The same for a TextArea.
+    place: Cell<[i32; 2]>,
+    /// The one the user operates: the `button`, `input`, `textarea`, `select` or
+    /// `progress` in `element` for a Button, TextInput, TextArea, Checkbox, Toggle,
     /// Slider, ProgressBar or Select, else `element`, which for a RadioGroup
     /// holds one `input` for each option. For Tabs the row with the tabs, and for a Tab
     /// its button in it.
@@ -253,12 +256,13 @@ impl Node {
 
     /// The element the user sees as the node, which its frame is that of. The
     /// label of a Checkbox or a Toggle shows with its `input`; the element
-    /// around a Button, TextInput or Select shows nothing.
+    /// around a Button, TextInput, TextArea or Select shows nothing.
     fn seen(&self) -> &HtmlElement {
         match self.kind {
             // A Slider fills the element around it, a ProgressBar does not.
             WidgetKind::Button
             | WidgetKind::TextInput
+            | WidgetKind::TextArea
             | WidgetKind::Slider
             | WidgetKind::Select => &self.control,
             // Its size is that of the box of its child, without the title.
@@ -583,6 +587,11 @@ impl Page {
                 let element = around(document, &input)?;
                 (element, input.into(), "nv-text-input", listeners)
             }
+            WidgetKind::TextArea => {
+                let (element, area) = text::area(document)?;
+                let listeners = self.input.text_area(id, &area);
+                (element, area.into(), "nv-text-area", listeners)
+            }
             WidgetKind::Checkbox => {
                 let element = create_element(document, "label")?;
                 let input = create_input(document, "checkbox")?;
@@ -663,6 +672,7 @@ impl Page {
             kind,
             content: content.unwrap_or_else(|| element.clone()),
             position: Cell::new(0.0),
+            place: Cell::default(),
             element,
             control,
             range,
@@ -988,15 +998,15 @@ impl Page {
             PropertyId::Value => {
                 // Writing the content it has would move the caret and end a
                 // composition.
-                if let Some(input) = node.control.dyn_ref::<HtmlInputElement>() {
+                if let Some(field) = TextField::of(&node.control) {
                     let value = node.string(property);
-                    let old = input.value();
+                    let old = field.value();
                     if old != value {
                         // A node that moves is out of the document by now and
                         // gets its focus back after the batch.
                         let focused = self.is_focused(&node.control)
                             || focused.is_some_and(|f| f.is_same_node(Some(&node.control)));
-                        rewrite(input, &old, value, focused)?;
+                        field.rewrite(&old, value, focused)?;
                         // No event says that the composition is over.
                         node.composing.set(false);
                     }
@@ -1207,12 +1217,16 @@ impl Page {
             None => relative_to(own, own),
         };
         let window_frame = relative_to(own, rect(&root.content));
-        // A text input, a Table and a List scroll what does not fit; nothing is clipped.
+        // A text field, a Table and a List scroll what does not fit; nothing is clipped.
         // What sticks out of a page does so out of the Tab.
         let overflow = |scroll: i32, client: i32| {
             if matches!(
                 node.kind,
-                WidgetKind::TextInput | WidgetKind::Table | WidgetKind::List | WidgetKind::Tabs
+                WidgetKind::TextInput
+                    | WidgetKind::TextArea
+                    | WidgetKind::Table
+                    | WidgetKind::List
+                    | WidgetKind::Tabs
             ) {
                 0.0
             } else {
@@ -1326,6 +1340,9 @@ impl Page {
             {
                 node.position.set(position(&scroller, axis));
             }
+            if node.kind == WidgetKind::TextArea && is_shown(&node.element) {
+                node.place.set(text::position(&node.control));
+            }
             if let Some(table) = &node.table {
                 table.keep();
             }
@@ -1343,6 +1360,9 @@ impl Page {
                 && position(&scroller, axis) != node.position.get()
             {
                 set_position(&scroller, axis, node.position.get());
+            }
+            if node.kind == WidgetKind::TextArea && is_shown(&node.element) {
+                text::set_position(&node.control, node.place.get());
             }
             if let Some(table) = &node.table {
                 table.restore();
@@ -1380,52 +1400,6 @@ impl Page {
         let active = self.shadow.active_element();
         active.is_some_and(|active| active.is_same_node(Some(element)))
     }
-}
-
-/// Puts another value into a text input. A caret at the end of the old content
-/// goes to the end of the new one; any other keeps its distance from the start,
-/// counted in characters and limited to the new length; a selection collapses
-/// to the caret (rule 5).
-fn rewrite(
-    input: &HtmlInputElement,
-    old: &str,
-    new: &str,
-    focused: bool,
-) -> Result<(), BackendError> {
-    let backward = input.selection_direction().map_err(failed)?;
-    let caret = if backward.is_some_and(|direction| direction == "backward") {
-        input.selection_start()
-    } else {
-        input.selection_end()
-    };
-    let caret = caret.map_err(failed)?;
-    input.set_value(new);
-    // In some browsers a selection takes the focus, so an input without it
-    // keeps what the browser does.
-    let Some(caret) = caret.filter(|_| focused) else {
-        return Ok(());
-    };
-    // The browser counts UTF-16 units and has put the caret at the end.
-    let Some(characters) = characters_before(old, caret) else {
-        return Ok(());
-    };
-    let content = input.value();
-    let units = content.chars().take(characters).map(char::len_utf16);
-    let at = u32::try_from(units.sum::<usize>()).unwrap_or(u32::MAX);
-    input.set_selection_range(at, at).map_err(failed)
-}
-
-/// The number of characters before a position given in UTF-16 units, or `None`
-/// if it is the end of the text.
-fn characters_before(text: &str, position: u32) -> Option<usize> {
-    let mut units = 0;
-    for (characters, character) in text.chars().enumerate() {
-        if units >= position as usize {
-            return Some(characters);
-        }
-        units += character.len_utf16();
-    }
-    None
 }
 
 /// Whether the browser lays the element out, also if it is not visible, as on a page of Tabs
@@ -1798,6 +1772,7 @@ fn refresh_enabled(nodes: &HashMap<NodeId, Node>, id: NodeId) {
             WidgetKind::Tab
             | WidgetKind::Button
             | WidgetKind::TextInput
+            | WidgetKind::TextArea
             | WidgetKind::Checkbox
             | WidgetKind::Toggle
             | WidgetKind::Slider
@@ -1810,7 +1785,7 @@ fn refresh_enabled(nodes: &HashMap<NodeId, Node>, id: NodeId) {
         if let Some(attribute) = attribute {
             // The browser takes the focus from a disabled input only when it
             // renders. Until then a composition would go on in it.
-            if !enabled && node.kind == WidgetKind::TextInput {
+            if !enabled && matches!(node.kind, WidgetKind::TextInput | WidgetKind::TextArea) {
                 // Does nothing without the focus.
                 let _ = node.control.blur();
             }
@@ -2186,12 +2161,12 @@ impl Backend for WebBackend {
             (Action::ScrollToRow(row), WidgetKind::List, _) => {
                 list.iter().for_each(|list| list.scroll_to(*row));
             }
-            (Action::SetValue(value), WidgetKind::TextInput, Some(input)) => {
+            (Action::SetValue(value), WidgetKind::TextInput | WidgetKind::TextArea, _) => {
                 PropertyId::Value
                     .check(value)
                     .map_err(|error| ActionError::Failed(error.to_string()))?;
-                if let Value::String(text) = value {
-                    input.set_value(text);
+                if let (Value::String(text), Some(field)) = (value, TextField::of(&control)) {
+                    field.set_value(text);
                     // No event says that a composition is over.
                     page.end_composition(node);
                 }
@@ -2199,7 +2174,7 @@ impl Backend for WebBackend {
                 init.set_bubbles(true);
                 init.set_composed(true);
                 let event = web_sys::Event::new_with_event_init_dict("input", &init);
-                input
+                control
                     .dispatch_event(&event.map_err(refused)?)
                     .map_err(refused)?;
             }
@@ -2243,6 +2218,7 @@ impl Backend for WebBackend {
                 Action::Focus,
                 WidgetKind::Button
                 | WidgetKind::TextInput
+                | WidgetKind::TextArea
                 | WidgetKind::Checkbox
                 | WidgetKind::Toggle
                 | WidgetKind::Slider

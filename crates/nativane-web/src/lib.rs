@@ -113,6 +113,7 @@ mod scroll;
 mod style;
 mod table;
 mod tabs;
+mod text;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;

@@ -82,6 +82,10 @@ _Avoid_: Accelerator, key equivalent, hotkey
 What a MenuItem is for, if it is one that every platform has, such as "Quit" or "Copy".
 _Avoid_: Standard item, stock item
 
+**TextArea**:
+The widget kind of a text field with several lines, which scrolls by itself. Its value has a line feed between two lines, on every platform.
+_Avoid_: Textarea, TextView, Editor, MultilineInput
+
 **Slider**:
 The widget kind of a handle on a line that the user moves to choose a number.
 _Avoid_: Scale, range, trackbar (the names of single platforms)

@@ -170,7 +170,7 @@ const RADIO_GAP: f64 = 7.0;
 /// scale.
 const LINE: i32 = 2;
 
-/// The natural width of a TextInput, in logical pixels, whatever is in it.
+/// The natural width of a TextInput or a TextArea, in logical pixels, whatever is in it.
 const INPUT_WIDTH: f64 = 160.0;
 
 /// What a TextInput has above and below its line in all, in logical pixels, so
@@ -292,6 +292,7 @@ pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
         WidgetKind::Slider => Some(Sort::Slider),
         WidgetKind::ProgressBar => Some(Sort::ProgressBar),
         WidgetKind::TextInput => Some(Sort::TextInput),
+        WidgetKind::TextArea => Some(Sort::TextArea { wraps }),
         WidgetKind::Select => Some(Sort::Select),
         WidgetKind::NativeHost => Some(Sort::Host),
         WidgetKind::ScrollView => Some(Sort::View),
@@ -317,9 +318,10 @@ pub(crate) fn sort(kind: WidgetKind, wraps: bool) -> Option<Sort> {
 /// What the user can edit in a new control.
 pub(crate) fn first_content(kind: WidgetKind) -> Option<Value> {
     match kind {
-        WidgetKind::TextInput | WidgetKind::Select | WidgetKind::RadioGroup => {
-            Some(Value::String(String::new()))
-        }
+        WidgetKind::TextInput
+        | WidgetKind::TextArea
+        | WidgetKind::Select
+        | WidgetKind::RadioGroup => Some(Value::String(String::new())),
         WidgetKind::Checkbox | WidgetKind::Toggle => Some(Value::Bool(false)),
         _ => None,
     }
@@ -330,14 +332,19 @@ pub(crate) fn first_content(kind: WidgetKind) -> Option<Value> {
 /// each half as a letter of its own, and the other follows.
 pub(crate) fn content(kind: WidgetKind, handle: HWND) -> Option<Value> {
     match kind {
-        WidgetKind::TextInput => {
+        WidgetKind::TextInput | WidgetKind::TextArea => {
             let text = sys::content(handle);
             let typed = sys::caret(handle).checked_sub(1);
             let is_half = typed
                 .and_then(|typed| text.get(typed..))
                 .and_then(|rest| char::decode_utf16(rest.iter().copied()).next())
                 .is_some_and(|c| c.is_err_and(|half| half.unpaired_surrogate() < 0xdc00));
-            (!is_half).then(|| Value::String(String::from_utf16_lossy(&text)))
+            (!is_half).then(|| {
+                Value::String(match kind {
+                    WidgetKind::TextArea => sys::area_value(&text),
+                    _ => String::from_utf16_lossy(&text),
+                })
+            })
         }
         WidgetKind::Checkbox | WidgetKind::Toggle => Some(Value::Bool(sys::is_checked(handle))),
         _ => None,
@@ -446,8 +453,10 @@ pub(crate) fn create(
     if has_lines(kind, look) {
         sys::show_lines(handle, true);
     }
-    if kind == WidgetKind::TextInput {
+    if matches!(kind, WidgetKind::TextInput | WidgetKind::TextArea) {
         sys::allow_long_texts(handle);
+    }
+    if kind == WidgetKind::TextInput {
         sys::set_placeholder(handle, &look.placeholder);
     }
     match kind {
@@ -709,6 +718,12 @@ pub(crate) fn measure(
             let height = input_height(control, fonts) + space;
             (scale.up(INPUT_WIDTH), height.max(scale.up(BUTTON_SIZE.1)))
         }
+        (WidgetKind::TextArea, _) => {
+            let lines = 4 * fonts.line_height + scale.up(INPUT_SPACE);
+            let bar = sys::bar_sizes(control.dpi).1;
+            let around = sys::input_border(control.dpi).1 + if look.wraps { 0 } else { bar };
+            (scale.up(INPUT_WIDTH), lines + around)
+        }
         (WidgetKind::Select, _) => {
             // As high as a TextInput, so that both fit in a Row.
             let height = input_height(control, fonts) + scale.up(INPUT_SPACE);
@@ -790,7 +805,7 @@ pub(crate) fn content_size(kind: WidgetKind, control: &Control, fonts: &FontSet)
             Scale::of(control.dpi).up(PROGRESS_HEIGHT),
         ),
         // They scroll what is larger, or cut it off.
-        WidgetKind::Table | WidgetKind::List | WidgetKind::Tabs => {
+        WidgetKind::Table | WidgetKind::List | WidgetKind::TextArea | WidgetKind::Tabs => {
             (control.place.width, control.place.height)
         }
         // Nothing of a line is cut off.

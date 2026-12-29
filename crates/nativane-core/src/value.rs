@@ -5,7 +5,7 @@ use std::num::NonZeroU64;
 use std::ops::Deref;
 use std::sync::Arc;
 
-use crate::{EnumId, EnumValue, PropertyId, Shortcut};
+use crate::{EnumId, EnumValue, PropertyId, Shortcut, WidgetKind};
 
 /// A value that a value type or a property does not allow.
 #[derive(Clone, Copy, Debug, PartialEq, thiserror::Error)]
@@ -124,7 +124,7 @@ impl PropertyId {
     /// Whether the texts are different and not empty as a node stores them.
     fn check_distinct(self, texts: &Strings) -> Result<(), InvalidValue> {
         let property = self.name();
-        let texts = self.normalize(Value::Strings(texts.clone()));
+        let texts = self.without_breaks(Value::Strings(texts.clone()));
         let Value::Strings(texts) = &texts else {
             return Ok(());
         };
@@ -144,19 +144,33 @@ impl PropertyId {
         Ok(())
     }
 
-    /// Whether a text of it is one line.
+    /// Whether a text of it is one line, but for the value of a TextArea.
     fn is_one_line(self) -> bool {
         use PropertyId::{Cancel, Confirm, Key, Options, Placeholder, Reject, Value};
         let is_button = matches!(self, Confirm | Reject | Cancel);
         is_button || matches!(self, Value | Placeholder | Options | Key)
     }
 
-    /// The value as a node stores it, whoever sets it. A TextInput has one
+    /// The value as a node of this kind stores it, whoever sets it. A TextArea has
+    /// `\n` for each line break, however it was written. A TextInput has one
     /// line, and so have an option, a key and a button of a Message, so CR and LF go from
     /// them. A Message always has the button that confirms, so that it can be
     /// answered: without a text of its own it is called as by default. A shortcut is
     /// written in one way.
-    pub(crate) fn normalize(self, value: Value) -> Value {
+    pub(crate) fn normalize(self, kind: WidgetKind, value: Value) -> Value {
+        match value {
+            Value::String(text) if (kind, self) == (WidgetKind::TextArea, PropertyId::Value) => {
+                Value::String(if text.contains('\r') {
+                    text.replace("\r\n", "\n").replace('\r', "\n")
+                } else {
+                    text
+                })
+            }
+            value => self.without_breaks(value),
+        }
+    }
+
+    fn without_breaks(self, value: Value) -> Value {
         let is_break = |character: char| matches!(character, '\r' | '\n');
         match value {
             Value::String(mut text) if self.is_one_line() => {

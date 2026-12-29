@@ -330,9 +330,24 @@ impl Shared {
                 sys::draw_text(context, &font.font, &look.text, look.wraps, area);
                 return Some(1);
             }
+            Message::BorderDrawn => {
+                let theme = self.theme();
+                let dpi = self.control(node)?.dpi;
+                if let Some(color) = theme.colors.field_border() {
+                    sys::draw_border(handle, dpi, &theme, color);
+                }
+            }
             Message::DrawnInput(context) => {
                 let theme = self.theme();
                 let input = self.control(node)?;
+                if self.kind_of(handle) == Some(WidgetKind::TextArea) {
+                    if theme.is_dark && !input.look.is_enabled {
+                        theme.color_disabled(context);
+                        let fonts = self.fonts(input.dpi);
+                        sys::draw_dark_lines(handle, context, &fonts.font);
+                    }
+                    return Some(0);
+                }
                 if self.kind_of(handle) == Some(WidgetKind::Select) {
                     if let Some(option) = sys::chosen(handle).filter(|_| theme.is_dark) {
                         let fonts = self.fonts(input.dpi);
@@ -449,7 +464,7 @@ impl Shared {
         let theme = self.theme_at(control);
         if matches!(
             self.kind_of(control),
-            Some(WidgetKind::TextInput | WidgetKind::Select)
+            Some(WidgetKind::TextInput | WidgetKind::TextArea | WidgetKind::Select)
         ) {
             return theme.color_input(context, sys::is_enabled(control));
         }

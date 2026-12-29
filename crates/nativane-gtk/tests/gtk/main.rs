@@ -25,5 +25,6 @@ mod slider;
 mod support;
 mod table;
 mod tabs;
+mod text_area;
 mod toggle;
 mod x11;

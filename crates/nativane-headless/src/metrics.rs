@@ -30,6 +30,8 @@ pub(crate) const TABS_FRAME: f64 = 2.0;
 pub(crate) const TABLE_ROW: f64 = 20.0;
 /// How many rows the natural height of a Table shows.
 pub(crate) const TABLE_ROWS: f64 = 10.0;
+/// How many lines a TextArea shows by nature.
+const TEXT_AREA_LINES: f64 = 4.0;
 const CHECK_BOX: f64 = 16.0;
 const CHECK_SPACING: f64 = 8.0;
 /// Between the options of a RadioGroup.
@@ -97,6 +99,10 @@ pub(crate) fn natural(kind: WidgetKind, properties: &Properties, limit: Option<f
             height: LINE + 2.0 * BUTTON_PADDING[1],
         },
         WidgetKind::TextInput => TEXT_INPUT,
+        WidgetKind::TextArea => Size {
+            height: TEXT_AREA_LINES * LINE + TEXT_INPUT.height - LINE,
+            ..TEXT_INPUT
+        },
         WidgetKind::Checkbox => Size {
             width: if text.is_empty() {
                 CHECK_BOX

@@ -54,6 +54,7 @@ features = [
     "HtmlOptionsCollection",
     "HtmlSelectElement",
     "HtmlSlotElement",
+    "HtmlTextAreaElement",
     "KeyboardEvent",
     "KeyboardEventInit",
     "MouseEvent",

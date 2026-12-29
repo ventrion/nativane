@@ -141,7 +141,7 @@ pub fn composed(ui: &Ui, input: NodeId) -> Option<Range<usize>> {
 
 /// Has the application give an input what this makes of each text of the user. Counts
 /// how often.
-fn rewrite(ui: &Ui, input: NodeId, how: fn(&str) -> String) -> Rc<Cell<usize>> {
+pub fn rewrite(ui: &Ui, input: NodeId, how: fn(&str) -> String) -> Rc<Cell<usize>> {
     let handled = Rc::new(Cell::new(0));
     let count = Rc::clone(&handled);
     let app = ui.app.downgrade();

@@ -140,6 +140,21 @@ All have the groups `common`, `control` and `item`, and no children.
 - **Tab leaves the field.** `GtkTextView` would [insert a tab](https://docs.gtk.org/gtk4/property.TextView.accepts-tab.html), and so would `NSTextView`. A form must be usable with the keyboard, and all platforms should do the same.
 - **No `placeholder`:** GTK and AppKit offer none for this control, and Windows [says no](https://learn.microsoft.com/en-us/windows/win32/controls/em-setcuebanner). The kind does not have the property, instead of ignoring it.
 - **Every edit sends the whole text.** That is right for notes and too slow for a file of many megabytes. A code editor goes into a NativeHost.
+- **Each key costs the whole text once more,** as measured with [scripts/measure/text.rs](../../scripts/measure/text.rs) (`scripts/measure/run.sh text` and `text-web`) on an Ampere Neoverse-N1, in Rust, with a state that takes over each `change` and a Label that follows it. The median of 15 keys in the middle of the text, with GTK4 the work of the processor until nothing is left to do, in headless Chromium the time until the page is laid out again:
+
+  | In the text | GTK4 | a plain `GtkTextView` | Chromium | a plain `<textarea>` |
+  |---|---|---|---|---|
+  | 1,000 lines, 60 KB | 8 ms | 1 ms | 2 ms | 1 ms |
+  | 100 KB | 3 ms | 1 ms | 3 ms | 1 ms |
+  | 1 MB | 5 ms | 1 ms | 34 ms | 25 ms |
+  | 5 MB | 17 ms | 1 ms | 173 ms | 137 ms |
+
+  The 1,000 lines were the first to be measured, right after the start. So a key is felt from about 1 MB on in a browser, most of which is the browser's own, and from about 5 MB with GTK4. The other languages copy the text once more.
+
+  On Windows, on a runner of GitHub and so not to be compared with these, it takes 1.6 ms with 60 KB, 2.5 ms with 100 KB, 7.6 ms with 1 MB and 33 ms with 5 MB, until the turn is over (`times_of_a_text` in `crates/nativane-win32/tests/win32/text_area.rs`). About two thirds of that with 1 MB or more pass while the control takes the key and the backend reads the text.
+  On macOS, on a MacBook Pro with an M2 and not to be compared with these either, it takes 17 ms with 60 KB, 34 ms with 1 MB and 65 ms with 2 MB, in a build without optimization and with the time until the window is drawn (`NATIVANE_MEASURE=1`, `times_of_a_text` in `crates/nativane-appkit/tests/appkit/text_area.rs`). Another text of the application that has nothing in common with the one before takes 0.8 s with 1 MB, as AppKit lays out all of it so that it stays where it was scrolled to.
+- **Undo ends at a value of the application,** as in a TextInput.
+- **Disabled,** a browser and macOS still let the wheel scroll it, GTK4 and Windows do not.
 - **Rule 5 holds** for caret and input methods, and the scroll position stays too. This is most of the work: for the TextInput and the Checkbox of Windows together, it took about 2,500 lines with tests.
 
 **Image**
@@ -706,7 +721,7 @@ table.ContextMenu(ui.Menu().Children(ui.MenuItem().Text("Delete").OnClick(remove
 | Menu | MenuItem, Menu, Separator | `text` (""), `enabled` | |
 | MenuItem | none | `text` (""), `enabled`, `checked` (false), `shortcut`: shortcut (none), `role`: MenuRole (none; about, settings, quit, undo, redo, cut, copy, paste, select_all) | `click` |
 
-A Window takes any number of Menus besides its one child. Every node of the group `item` has the methods `context_menu(menu)` and `remove_context_menu()`. A TextInput without one keeps the menu of the platform, and with one shows that instead.
+A Window takes any number of Menus besides its one child. Every node of the group `item` has the methods `context_menu(menu)` and `remove_context_menu()`. A TextInput or a TextArea without one keeps the menu of the platform, and with one shows that instead.
 
 | | GTK4 | Win32 | AppKit | Web |
 |---|---|---|---|---|

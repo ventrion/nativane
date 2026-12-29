@@ -414,10 +414,11 @@ impl Tree {
     /// if both are empty.
     fn page_name(&self, page: NodeId) -> Option<String> {
         let node = self.nodes.get(page)?;
-        let text = |property| match PropertyId::Value.normalize(node.value(property)) {
-            Value::String(text) => Some(text).filter(|text| !text.is_empty()),
-            _ => None,
-        };
+        let text =
+            |property| match PropertyId::Value.normalize(WidgetKind::Tab, node.value(property)) {
+                Value::String(text) => Some(text).filter(|text| !text.is_empty()),
+                _ => None,
+            };
         text(PropertyId::Key).or_else(|| text(PropertyId::Text))
     }
 
@@ -786,7 +787,7 @@ impl Tree {
         let node = self.node_mut(id)?;
         node.check_property(property)?;
         property.check(&value)?;
-        let value = property.normalize(value);
+        let value = property.normalize(node.kind, value);
         let old = node.value(property);
         if old == value {
             return Ok(());
@@ -827,7 +828,7 @@ impl Tree {
     /// sent the value.
     pub fn store_edit(&mut self, id: NodeId, property: PropertyId, shown: Value) -> Option<Value> {
         let node = self.nodes.get_mut(id)?;
-        let value = property.normalize(shown.clone());
+        let value = property.normalize(node.kind, shown.clone());
         node.sent.properties.retain(|(sent, _)| *sent != property);
         let changed = node.value(property) != value;
         node.store(property, value.clone());

@@ -1756,10 +1756,11 @@ nva_status nva_tabs_bind_column_span(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* What the user edits: the content of a text input, the chosen option, empty
+/* What the user edits: the content of a text field, the chosen option, empty
    for none, or the `key` of the page that Tabs show, or its `text` if it has
-   none. It is one line: the core removes line breaks (CR and LF). Default:
-   "". */
+   none. In a TextArea each line break is one LF: the core turns CR LF and CR
+   into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+   Default: "". */
 nva_status nva_tabs_set_value(nva_node node, const char *value,
         size_t value_len);
 
@@ -1770,9 +1771,10 @@ nva_status nva_tabs_bind_value(nva_node node, const nva_signal *signals,
         nva_release_fn release);
 
 /* The user changed the node's value. Gets `value`: What the user edits: the
-   content of a text input, the chosen option, empty for none, or the `key` of
-   the page that Tabs show, or its `text` if it has none. It is one line: the
-   core removes line breaks (CR and LF). */
+   content of a text field, the chosen option, empty for none, or the `key` of
+   the page that Tabs show, or its `text` if it has none. In a TextArea each
+   line break is one LF: the core turns CR LF and CR into it. Elsewhere it is
+   one line: the core removes line breaks (CR and LF). */
 nva_status nva_tabs_on_change(nva_node node, nva_string_event_fn handler,
         void *user_data, nva_release_fn release);
 
@@ -2012,8 +2014,8 @@ nva_status nva_label_bind_text(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* Whether the text breaks into several lines when it does not fit. Default:
-   1. */
+/* Whether the text breaks into several lines when it does not fit. A TextArea
+   without it scrolls sideways. Default: 1. */
 nva_status nva_label_set_wrap(nva_node node, nva_bool value);
 
 /* Has `wrap` follow signals, through nva_value_set_bool, until it is set or
@@ -2353,10 +2355,11 @@ nva_status nva_text_input_bind_column_span(nva_node node,
         const nva_signal *signals, size_t count, nva_value_fn value,
         void *user_data, nva_release_fn release);
 
-/* What the user edits: the content of a text input, the chosen option, empty
+/* What the user edits: the content of a text field, the chosen option, empty
    for none, or the `key` of the page that Tabs show, or its `text` if it has
-   none. It is one line: the core removes line breaks (CR and LF). Default:
-   "". */
+   none. In a TextArea each line break is one LF: the core turns CR LF and CR
+   into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+   Default: "". */
 nva_status nva_text_input_set_value(nva_node node, const char *value,
         size_t value_len);
 
@@ -2378,14 +2381,200 @@ nva_status nva_text_input_bind_placeholder(nva_node node,
         void *user_data, nva_release_fn release);
 
 /* The user changed the node's value. Gets `value`: What the user edits: the
-   content of a text input, the chosen option, empty for none, or the `key` of
-   the page that Tabs show, or its `text` if it has none. It is one line: the
-   core removes line breaks (CR and LF). */
+   content of a text field, the chosen option, empty for none, or the `key` of
+   the page that Tabs show, or its `text` if it has none. In a TextArea each
+   line break is one LF: the core turns CR LF and CR into it. Elsewhere it is
+   one line: the core removes line breaks (CR and LF). */
 nva_status nva_text_input_on_change(nva_node node, nva_string_event_fn handler,
         void *user_data, nva_release_fn release);
 
 /* The user confirmed the text input, or the selected rows. */
 nva_status nva_text_input_on_submit(nva_node node, nva_event_fn handler,
+        void *user_data, nva_release_fn release);
+
+/* ---- TextArea ------------------------------------------------------------- */
+
+/* A text field with several lines, which scrolls by itself. */
+
+/* Makes a TextArea. Returns 0 if it fails. */
+nva_node nva_text_area_new(nva_app app);
+
+/* Application-chosen name of the node for tests and agents; empty means none.
+   Default: "". */
+nva_status nva_text_area_set_id(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `id` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_text_area_bind_id(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Whether the node is shown; an invisible node takes no space. Default: 1. */
+nva_status nva_text_area_set_visible(nva_node node, nva_bool value);
+
+/* Has `visible` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_text_area_bind_visible(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Name of the node for assistive technology. Default: "". */
+nva_status nva_text_area_set_accessible_label(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `accessible_label` follow signals, through nva_value_set_string, until it
+   is set or bound again. */
+nva_status nva_text_area_bind_accessible_label(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Longer description of the node for assistive technology. Default: "". */
+nva_status nva_text_area_set_accessible_description(nva_node node,
+        const char *value, size_t value_len);
+
+/* Has `accessible_description` follow signals, through nva_value_set_string,
+   until it is set or bound again. */
+nva_status nva_text_area_bind_accessible_description(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Whether the user can operate the node. Default: 1. */
+nva_status nva_text_area_set_enabled(nva_node node, nva_bool value);
+
+/* Has `enabled` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_text_area_bind_enabled(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Width in logical pixels; for a Window or Dialog, the initial content width.
+   Default: NVA_AUTO. */
+nva_status nva_text_area_set_width(nva_node node, double value);
+
+/* Has `width` follow signals, through nva_value_set_length, until it is set or
+   bound again. */
+nva_status nva_text_area_bind_width(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Height in logical pixels; for a Window or Dialog, the initial content height.
+   Default: NVA_AUTO. */
+nva_status nva_text_area_set_height(nva_node node, double value);
+
+/* Has `height` follow signals, through nva_value_set_length, until it is set or
+   bound again. */
+nva_status nva_text_area_bind_height(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Smallest width the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_text_area_set_min_width(nva_node node, double value);
+
+/* Has `min_width` follow signals, through nva_value_set_length, until it is set
+   or bound again. */
+nva_status nva_text_area_bind_min_width(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Smallest height the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_text_area_set_min_height(nva_node node, double value);
+
+/* Has `min_height` follow signals, through nva_value_set_length, until it is
+   set or bound again. */
+nva_status nva_text_area_bind_min_height(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Largest width the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_text_area_set_max_width(nva_node node, double value);
+
+/* Has `max_width` follow signals, through nva_value_set_length, until it is set
+   or bound again. */
+nva_status nva_text_area_bind_max_width(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Largest height the layout may give the node. Default: NVA_AUTO. */
+nva_status nva_text_area_set_max_height(nva_node node, double value);
+
+/* Has `max_height` follow signals, through nva_value_set_length, until it is
+   set or bound again. */
+nva_status nva_text_area_bind_max_height(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* Share of the container's free space the node takes. In a Grid, it fills its
+   cell, and its column takes the rest of the width. Default: 0. Smallest: 0. */
+nva_status nva_text_area_set_grow(nva_node node, double value);
+
+/* Has `grow` follow signals, through nva_value_set_f64, until it is set or
+   bound again. */
+nva_status nva_text_area_bind_grow(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* How readily the node gives up size when space is short. Default: 1. Smallest:
+   0. */
+nva_status nva_text_area_set_shrink(nva_node node, double value);
+
+/* Has `shrink` follow signals, through nva_value_set_f64, until it is set or
+   bound again. */
+nva_status nva_text_area_bind_shrink(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Placement on the cross axis, overriding the container's `align`. Default:
+   NVA_ALIGN_SELF_AUTO. */
+nva_status nva_text_area_set_align_self(nva_node node, nva_align_self value);
+
+/* Has `align_self` follow signals, through nva_value_set_enum, until it is set
+   or bound again. */
+nva_status nva_text_area_bind_align_self(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* How many columns of a Grid the node takes. It counts only in a Grid. The
+   whole part counts, and more than the Grid has counts as all of them. Default:
+   1. Smallest: 1. */
+nva_status nva_text_area_set_column_span(nva_node node, double value);
+
+/* Has `column_span` follow signals, through nva_value_set_f64, until it is set
+   or bound again. */
+nva_status nva_text_area_bind_column_span(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* What the user edits: the content of a text field, the chosen option, empty
+   for none, or the `key` of the page that Tabs show, or its `text` if it has
+   none. In a TextArea each line break is one LF: the core turns CR LF and CR
+   into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+   Default: "". */
+nva_status nva_text_area_set_value(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `value` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_text_area_bind_value(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* Whether the text breaks into several lines when it does not fit. A TextArea
+   without it scrolls sideways. Default: 1. */
+nva_status nva_text_area_set_wrap(nva_node node, nva_bool value);
+
+/* Has `wrap` follow signals, through nva_value_set_bool, until it is set or
+   bound again. */
+nva_status nva_text_area_bind_wrap(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* The user changed the node's value. Gets `value`: What the user edits: the
+   content of a text field, the chosen option, empty for none, or the `key` of
+   the page that Tabs show, or its `text` if it has none. In a TextArea each
+   line break is one LF: the core turns CR LF and CR into it. Elsewhere it is
+   one line: the core removes line breaks (CR and LF). */
+nva_status nva_text_area_on_change(nva_node node, nva_string_event_fn handler,
         void *user_data, nva_release_fn release);
 
 /* ---- Checkbox ------------------------------------------------------------- */
@@ -3286,10 +3475,11 @@ nva_status nva_select_bind_options(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
-/* What the user edits: the content of a text input, the chosen option, empty
+/* What the user edits: the content of a text field, the chosen option, empty
    for none, or the `key` of the page that Tabs show, or its `text` if it has
-   none. It is one line: the core removes line breaks (CR and LF). Default:
-   "". */
+   none. In a TextArea each line break is one LF: the core turns CR LF and CR
+   into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+   Default: "". */
 nva_status nva_select_set_value(nva_node node, const char *value,
         size_t value_len);
 
@@ -3300,9 +3490,10 @@ nva_status nva_select_bind_value(nva_node node, const nva_signal *signals,
         nva_release_fn release);
 
 /* The user changed the node's value. Gets `value`: What the user edits: the
-   content of a text input, the chosen option, empty for none, or the `key` of
-   the page that Tabs show, or its `text` if it has none. It is one line: the
-   core removes line breaks (CR and LF). */
+   content of a text field, the chosen option, empty for none, or the `key` of
+   the page that Tabs show, or its `text` if it has none. In a TextArea each
+   line break is one LF: the core turns CR LF and CR into it. Elsewhere it is
+   one line: the core removes line breaks (CR and LF). */
 nva_status nva_select_on_change(nva_node node, nva_string_event_fn handler,
         void *user_data, nva_release_fn release);
 
@@ -3471,10 +3662,11 @@ nva_status nva_radio_group_bind_options(nva_node node,
         const nva_signal *signals, size_t count, nva_value_fn value,
         void *user_data, nva_release_fn release);
 
-/* What the user edits: the content of a text input, the chosen option, empty
+/* What the user edits: the content of a text field, the chosen option, empty
    for none, or the `key` of the page that Tabs show, or its `text` if it has
-   none. It is one line: the core removes line breaks (CR and LF). Default:
-   "". */
+   none. In a TextArea each line break is one LF: the core turns CR LF and CR
+   into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+   Default: "". */
 nva_status nva_radio_group_set_value(nva_node node, const char *value,
         size_t value_len);
 
@@ -3485,9 +3677,10 @@ nva_status nva_radio_group_bind_value(nva_node node, const nva_signal *signals,
         nva_release_fn release);
 
 /* The user changed the node's value. Gets `value`: What the user edits: the
-   content of a text input, the chosen option, empty for none, or the `key` of
-   the page that Tabs show, or its `text` if it has none. It is one line: the
-   core removes line breaks (CR and LF). */
+   content of a text field, the chosen option, empty for none, or the `key` of
+   the page that Tabs show, or its `text` if it has none. In a TextArea each
+   line break is one LF: the core turns CR LF and CR into it. Elsewhere it is
+   one line: the core removes line breaks (CR and LF). */
 nva_status nva_radio_group_on_change(nva_node node, nva_string_event_fn handler,
         void *user_data, nva_release_fn release);
 

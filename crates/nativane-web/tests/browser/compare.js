@@ -171,6 +171,8 @@ function controlSize(kind, { text = '', options = [] }) {
       return [line + 16, 24];
     case 'TextInput':
       return [160, 24];
+    case 'TextArea':
+      return [160, 72];
     case 'Checkbox':
       return [text === '' ? 16 : 24 + line, 16];
     case 'Toggle':
@@ -275,7 +277,7 @@ function element(tree, parent, isInside = false) {
     let control = node;
     // As section 5 says: such a control fills an element without them, which is
     // the item of the layout.
-    if (kind === 'Button' || kind === 'TextInput' || kind === 'Select') {
+    if (['Button', 'TextInput', 'TextArea', 'Select'].includes(kind)) {
       node.style.display = properties.visible === false ? 'none' : 'flex';
       node.style.flexDirection = 'column';
       control = node.appendChild(document.createElement('div'));
@@ -470,8 +472,8 @@ const FACTORS = [0, 0.1, 0.25, 0.3, 0.5, 0.7, 1, 1, 1, 2, 3, 10];
 const ALIGNS = ['start', 'center', 'end', 'stretch'];
 const JUSTIFIES = ['start', 'center', 'end', 'space_between'];
 const LEAVES = [
-  'Label', 'Label', 'Label', 'Button', 'TextInput', 'Checkbox', 'Toggle', 'Slider', 'ProgressBar',
-  'Select', 'RadioGroup', 'Separator', 'NativeHost',
+  'Label', 'Label', 'Label', 'Button', 'TextInput', 'TextArea', 'Checkbox', 'Toggle', 'Slider',
+  'ProgressBar', 'Select', 'RadioGroup', 'Separator', 'NativeHost',
 ];
 
 // Words and spaces, which is all the headless backend breaks at.
@@ -540,7 +542,7 @@ function line(r) {
     const properties = r.chance(0.3) ? { text: text(r, true) } : {};
     let leaf = properties.text === undefined ? 'Column' : 'Label';
     if (r.chance(0.25)) {
-      leaf = r.of(['Button', 'TextInput', 'Select']);
+      leaf = r.of(['Button', 'TextInput', 'TextArea', 'Select']);
       decorate(r, properties);
       if (leaf !== 'Button') delete properties.text;
       if (leaf === 'Select') properties.options = options(r);
@@ -562,7 +564,7 @@ function node(r, depth, budget) {
       properties.text = r.chance(0.2) ? '' : text(r, false);
     }
     if (kind === 'Select' || kind === 'RadioGroup') properties.options = options(r);
-    if (kind === 'Button' || kind === 'TextInput' || kind === 'Select') decorate(r, properties);
+    if (['Button', 'TextInput', 'TextArea', 'Select'].includes(kind)) decorate(r, properties);
     return [kind, properties];
   }
   if (r.chance(0.2)) {
@@ -611,7 +613,7 @@ function form(r) {
   if (r.chance(0.3)) properties.grow = r.of([0.5, 1, 2]);
   const items = [];
   for (let count = r.between(1, 4 * columns); count > 0; count--) {
-    const kind = r.of(['Label', 'Label', 'Label', 'TextInput', 'Button', 'Checkbox', 'Separator', 'Row', 'ScrollView']);
+    const kind = r.of(['Label', 'Label', 'Label', 'TextInput', 'TextArea', 'Button', 'Checkbox', 'Separator', 'Row', 'ScrollView']);
     const item = {};
     if (r.chance(0.35)) item.grow = r.of(FACTORS);
     if (r.chance(0.2)) item.column_span = r.between(2, columns + 1);
@@ -621,7 +623,7 @@ function form(r) {
     if (r.chance(0.2)) limit(r, item, r.of(['width', 'height']));
     if (kind === 'Label' || kind === 'Button' || kind === 'Checkbox') item.text = text(r, kind === 'Label');
     if (kind === 'Label' && r.chance(0.1)) item.wrap = false;
-    if (kind === 'Button' || kind === 'TextInput') decorate(r, item);
+    if (['Button', 'TextInput', 'TextArea'].includes(kind)) decorate(r, item);
     let child = [kind, item];
     if (kind === 'Row') {
       child = [kind, item, ['Label', { text: text(r, false) }], ['Button', { text: text(r, false) }]];

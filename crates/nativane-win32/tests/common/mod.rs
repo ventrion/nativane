@@ -13,5 +13,6 @@ pub mod select;
 pub mod support;
 pub mod table;
 pub mod tabs;
+pub mod text_area;
 pub mod toggle;
 pub mod user;

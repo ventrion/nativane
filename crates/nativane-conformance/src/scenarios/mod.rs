@@ -29,6 +29,7 @@ mod slider;
 mod table;
 mod tabs;
 mod text;
+mod text_area;
 mod text_input;
 mod toggle;
 mod turns;
@@ -43,6 +44,7 @@ pub static SCENARIOS: &[Scenario] = &[
     answers::WINDOW_ANSWERS,
     checkbox::CHECKBOX,
     chosen::CHOSEN,
+    chosen::CHOSEN_TEXT,
     chosen::CHOSEN_ROWS,
     toggle::TOGGLE,
     menus::MENUS,
@@ -78,6 +80,7 @@ pub static SCENARIOS: &[Scenario] = &[
     items::LABEL,
     items::BUTTON,
     items::TEXT_INPUT,
+    items::TEXT_AREA,
     items::CHECKBOX,
     items::TOGGLE,
     items::SELECT,
@@ -108,6 +111,7 @@ pub static SCENARIOS: &[Scenario] = &[
     scrolling::NESTED,
     text::LABEL_TEXT,
     text_input::TEXT_INPUT,
+    text_area::TEXT_AREA,
     turns::DESTRUCTION,
     turns::ECHO,
     turns::FOCUS,

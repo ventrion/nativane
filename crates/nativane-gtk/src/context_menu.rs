@@ -17,6 +17,7 @@ use crate::backend::{Shared, find};
 use crate::menu::GROUP;
 use crate::table::Table;
 use crate::tabs;
+use crate::text_area::TextArea;
 
 /// Names the controllers of a node that has one.
 const NAME: &str = "nativane-context-menu";
@@ -95,12 +96,12 @@ impl Shared {
 
     fn listen_for_menu(&self, node: NodeId, widget: &gtk4::Widget) {
         let id = self.id;
-        let is_text = self.kind(node) == Some(WidgetKind::TextInput);
+        let is_text = self.kind(node).is_some_and(has_text_menu);
         let click = gtk4::GestureClick::new();
         click.set_button(gdk::BUTTON_SECONDARY);
         click.set_name(Some(NAME));
         if is_text {
-            // Before the menu that a GtkText has itself.
+            // Before the menu that a GtkText or a GtkTextView has itself.
             click.set_propagation_phase(gtk4::PropagationPhase::Capture);
         }
         click.connect_pressed(move |click, _, x, y| {
@@ -159,22 +160,24 @@ impl Shared {
         };
         let under = widget.pick(x, y, gtk4::PickFlags::DEFAULT);
         let holder = under.clone().and_then(|under| self.holder(under));
-        if holder.is_some_and(|(under, kind)| kind == WidgetKind::TextInput && under != node) {
-            // It has a menu of its own. At its edge, beside the text, none opens.
+        if holder.is_some_and(|(under, kind)| has_text_menu(kind) && under != node) {
+            // It has a menu of its own. At its edge and on its bars, none opens.
             return false;
         }
         let at = graphene::Point::new(x as f32, y as f32);
-        if let Some(text) = text_of(&widget)
-            && !text.has_focus()
-        {
-            // The caret stays, and so does what is selected.
-            text.grab_focus_without_selecting();
-        }
         let is_bar =
             |under: &gtk4::Widget| under.ancestor(gtk4::Scrollbar::static_type()).is_some();
         if under.as_ref().is_some_and(is_bar) {
             // GTK does what it does with it.
             return false;
+        }
+        // The caret stays, and so does what is selected.
+        if let Some(text) = text_of(&widget) {
+            if !text.has_focus() {
+                text.grab_focus_without_selecting();
+            }
+        } else if let Some(area) = widget.downcast_ref::<TextArea>() {
+            area.view().grab_focus();
         }
         let table = under.and_then(|under| under.ancestor(Table::static_type()));
         if let Some(table) = table.and_downcast::<Table>()
@@ -257,7 +260,7 @@ impl Shared {
             return false;
         };
         // It has a menu of its own.
-        if kind == WidgetKind::TextInput && owner != node {
+        if has_text_menu(kind) && owner != node {
             return false;
         }
         let Some((widget, control)) = self.widget(owner).zip(self.widget(node)) else {
@@ -452,6 +455,11 @@ impl Shared {
         let open = open.as_ref().filter(|open| open.root == Some(root))?;
         open.has_focus(focus).then(|| open.before.upgrade())
     }
+}
+
+/// Whether GTK has a menu for the text of a control.
+fn has_text_menu(kind: WidgetKind) -> bool {
+    matches!(kind, WidgetKind::TextInput | WidgetKind::TextArea)
 }
 
 /// The text of a TextInput, or the widget itself if it is one.

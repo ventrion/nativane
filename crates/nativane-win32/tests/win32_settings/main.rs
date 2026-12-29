@@ -22,4 +22,5 @@ mod settings;
 mod slider;
 mod table;
 mod tabs;
+mod text_area;
 mod toggle;

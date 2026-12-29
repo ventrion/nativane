@@ -31,6 +31,7 @@ nativane_win32::run(|app| {
 | Label | `STATIC` |
 | Button | `BUTTON` |
 | TextInput | `EDIT` with one line |
+| TextArea | `EDIT` with several lines; another `wrap` makes a new one |
 | Checkbox | `BUTTON` with `BS_AUTOCHECKBOX` |
 | Toggle | the same, drawn here like the switch in the settings of Windows |
 | Select | `COMBOBOX` with `CBS_DROPDOWNLIST` |
@@ -60,9 +61,9 @@ scrolled may be 16,777,216 logical pixels long; what is out of view has its cont
 just outside of the view.
 
 Tab moves the focus in the order of the tree, and Enter presses the focused
-Button, as Space does, or submits the focused TextInput. In a Table the core says
+Button, as Space does, or submits the focused TextInput, or starts a new line in a TextArea. In a Table the core says
 what Enter does. The arrow keys move
-the focus too, except in a TextInput, a Slider or a Table, as in the dialogs of
+the focus too, except in a TextInput, a TextArea, a Slider or a Table, as in the dialogs of
 Windows. Page Up
 and Down, Home and End scroll the ScrollView around a control that has no use for
 them. One in which nothing takes the focus takes it itself. The backend asks the

@@ -209,6 +209,7 @@ fn the_spec_holds_the_first_widget_set() {
         ("Label", &widget, "text wrap", ""),
         ("Button", &widget, "text primary", "click"),
         ("TextInput", &widget, "value placeholder", "change submit"),
+        ("TextArea", &widget, "value wrap", "change"),
         ("Checkbox", &widget, "text checked", "change"),
         ("Toggle", &widget, "text checked", "change"),
         ("Slider", &widget, "number minimum maximum step", "change"),
@@ -896,6 +897,7 @@ fn the_kinds_that_can_take_the_focus_are_marked() {
             "Tabs",
             "Button",
             "TextInput",
+            "TextArea",
             "Checkbox",
             "Toggle",
             "Slider",
@@ -951,7 +953,7 @@ fn the_binding_has_only_the_methods_that_fit_a_kind() {
     );
     assert_eq!(
         methods(NATIVANE, "Ui"),
-        "window dialog message column row grid scroll_view tabs tab label button text_input checkbox toggle \
+        "window dialog message column row grid scroll_view tabs tab label button text_input text_area checkbox toggle \
          slider progress_bar select radio_group table table_column separator menu menu_item \
          list native_host"
     );

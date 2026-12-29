@@ -22,6 +22,7 @@ use objc2_foundation::{
     NSUndoManagerDidRedoChangeNotification, NSUndoManagerDidUndoChangeNotification, NSValue,
 };
 
+use super::area::AreaView;
 use super::text::TextField;
 use super::view::Way;
 use super::{Command, Key};
@@ -419,23 +420,31 @@ define_class!(
             }
             guard(|| {
                 let editor = notification.object();
-                let editor = editor.and_then(|editor| editor.downcast::<NSTextView>().ok());
-                let Some(editor) = editor.filter(|editor| editor.isFieldEditor()) else {
+                let Some(editor) =
+                    editor.and_then(|editor| editor.downcast::<NSTextView>().ok())
+                else {
                     return;
                 };
+                let old = notification.userInfo().and_then(|info| {
+                    let key = NSString::from_str("NSOldSelectedCharacterRange");
+                    info.objectForKey(&key)?.downcast::<NSValue>().ok()
+                });
+                // SAFETY: AppKit has put a range there.
+                let old = old.map(|old| unsafe { old.rangeValue() });
+                let new = NSTextInputClient::selectedRange(&*editor);
+                if let (Some(area), Some(old)) = (editor.downcast_ref::<AreaView>(), old) {
+                    area.caret().follow(old, new);
+                }
+                if !editor.isFieldEditor() {
+                    return;
+                }
                 // Of the editor of a field, that is the field.
                 let field = editor.delegate().and_then(|field| {
                     let field: Retained<AnyObject> = field.into();
                     field.downcast::<TextField>().ok()
                 });
-                let old = notification.userInfo().and_then(|info| {
-                    let key = NSString::from_str("NSOldSelectedCharacterRange");
-                    info.objectForKey(&key)?.downcast::<NSValue>().ok()
-                });
                 if let (Some(field), Some(old)) = (field, old) {
-                    let new = NSTextInputClient::selectedRange(&*editor);
-                    // SAFETY: AppKit has put a range there.
-                    field.selection_changed(unsafe { old.rangeValue() }, new);
+                    field.caret().follow(old, new);
                     // AppKit does not say that the text is another one when an input
                     // method begins to compose where something was selected.
                     if field.was_marked(super::text::marked(&editor).is_some()) {

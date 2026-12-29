@@ -251,6 +251,80 @@ fn a_text_input_has_its_own_menu_until_it_gets_another() {
 }
 
 #[test]
+fn a_text_area_has_its_own_menu_until_it_gets_another() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let ui = &scene.ui;
+        ui.set(scene.window, PropertyId::Height, px(300.0));
+        let value = "line\n".repeat(50);
+        let area = [
+            (PropertyId::Value, Value::from(value.as_str())),
+            (PropertyId::Width, px(200.0)),
+        ];
+        let area = ui.add(scene.column, WidgetKind::TextArea, &area);
+        scene.give(scene.column, "Outer");
+        let user = scene.user();
+        let widget: gtk4::Widget = ui.widget(area);
+        let scrolled = widget.first_child().and_downcast::<gtk4::ScrolledWindow>();
+        let view = scrolled.unwrap().child().and_downcast::<gtk4::TextView>();
+        let view = view.unwrap();
+        let of_gtk = || {
+            let mut children = std::iter::successors(view.first_child(), WidgetExt::next_sibling);
+            children.any(|child| child.is::<gtk4::PopoverMenu>() && child.is_mapped())
+        };
+        scene.right_click(&user, area);
+        wait_until("the menu of GTK", of_gtk);
+        ui.settle();
+        assert!(scene.open_at(scene.column).is_none());
+        user.press(ESCAPE);
+        wait_until("the menu of GTK to close", || !of_gtk());
+        // Its border, and its scroll bar.
+        let (width, height) = (widget.width() as f32, widget.height() as f32);
+        for place in [
+            (0.5, height / 2.0),
+            (width / 2.0, 0.5),
+            (width - 4.0, height / 2.0),
+        ] {
+            user.right_click_at(&scene.gtk(), &widget, place);
+            ui.settle();
+            assert!(scene.open_at(scene.column).is_none(), "{place:?}");
+        }
+        user.press(ESCAPE);
+        wait_until("no menu of GTK", || !of_gtk());
+        ui.set(area, PropertyId::Enabled, false);
+        ui.settle();
+        scene.right_click(&user, area);
+        scene.wait_for_menu(scene.column);
+        user.press(ESCAPE);
+        scene.wait_for_no_menu(scene.column);
+        ui.set(area, PropertyId::Enabled, true);
+        scene.focus_on(scene.button);
+
+        let (_, all) = scene.give(area, "");
+        let role = Value::Enum(EnumValue::MenuRole(MenuRole::SelectAll));
+        ui.set(all, PropertyId::Role, role);
+        ui.settle();
+        scene.right_click(&user, area);
+        scene.wait_for_menu(area);
+        assert!(!of_gtk());
+        user.press(RETURN);
+        scene.wait_for_no_menu(area);
+        // It acts on the text, which has the focus since the click.
+        let count = view.buffer().char_count();
+        let selected = || {
+            let bounds = view.buffer().selection_bounds();
+            bounds.map(|(start, end)| (start.offset(), end.offset()))
+        };
+        wait_until("the selection", || selected() == Some((0, count)));
+        assert!(view.has_focus());
+        user.right_click_at(&scene.gtk(), &widget, (0.5, height / 2.0));
+        scene.wait_for_menu(area);
+        // The caret and the selection stay.
+        assert_eq!(selected(), Some((0, count)));
+    });
+}
+
+#[test]
 fn a_table_selects_the_row_before_its_menu_opens() {
     gtk_test(|| {
         let scene = Scene::new();
