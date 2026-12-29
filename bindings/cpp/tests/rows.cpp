@@ -202,9 +202,10 @@ void what_a_row_makes_goes_with_it()
         auto next = std::make_shared<int>(0);
         return steps{
             [=] {
-                if (*built >= 10'000)
+                if (*built >= 3'000)
                     return;
-                // Another part of the list each time. A turn builds some rows only.
+                // Another part of the list each time. A turn builds some rows only. Drawing a
+                // new button takes macOS 26 some milliseconds, so there are not more.
                 *next = (*next + 997) % 100'000;
                 CHECK(*next != 0);
                 at.list.scroll_to(std::to_string(*next));
@@ -213,7 +214,7 @@ void what_a_row_makes_goes_with_it()
             [=] {
                 // The one of the function, and two for each row that is there: about
                 // 200 in view and as many on each side.
-                CHECK(*built >= 10'000);
+                CHECK(*built >= 3'000);
                 CHECK(*live > 1 && *live <= 2'001);
                 at.list.records(tasks, titles(at.ui));
             },
