@@ -6,6 +6,9 @@
 #ifndef EVERY_HPP
 #define EVERY_HPP
 
+#include <array>
+#include <cstddef>
+
 #include <nativane.hpp>
 
 #include "log.hpp"

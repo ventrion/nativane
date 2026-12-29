@@ -269,12 +269,11 @@ fn a_large_picture_does_not_hold_up_the_interface() {
     });
     let all = start.elapsed();
     let picture = 8_000 * 6_000 * 4;
-    let (stays, most) = [memory(), most]
-        .map(|now| now.saturating_sub(before))
-        .into();
+    let most = most.saturating_sub(before);
     assert!(held_up * 4 < all, "held up for {held_up:?} of {all:?}");
     assert!(longest * 2 < all, "a wait of {longest:?} of {all:?}");
-    assert!(stays < picture * 5 / 4, "{stays} for {picture}");
+    // What AppKit needs to draw goes a moment later.
+    ui.wait_for("the memory for one", || memory() < before + picture * 5 / 4);
     assert!(most < picture * 9 / 4, "{most} for {picture}");
     assert_eq!(ui.app.image_error(images[0]).unwrap(), None);
     expect_colors(&ui, images[0], [(0.5, 0.5)], [[0; 3]]);

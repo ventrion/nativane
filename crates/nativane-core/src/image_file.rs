@@ -605,7 +605,7 @@ mod tests {
             let row = width as usize;
             let bytes: Vec<u8> = stored
                 .chunks(row)
-                .flat_map(|row| [&row.as_flattened()[..], &[9; 3]].concat())
+                .flat_map(|row| [row.as_flattened(), &[9; 3]].concat())
                 .collect();
             let turned = small.turn::<4>(&bytes, row * 4 + 3).unwrap();
             assert_eq!(turned, upright.as_flattened(), "{orientation}");
@@ -694,7 +694,7 @@ mod tests {
         // An orientation there is none of this picture.
         let late = [&JPEG[..scan], &with_orientation(6)[2..]].concat();
         assert_eq!(read(&late).unwrap().shown(), (16, 32));
-        let too_late = [&JPEG[..], &with_orientation(6)].concat();
+        let too_late = [JPEG, &with_orientation(6)].concat();
         assert_eq!(read(&too_late).unwrap().shown(), (32, 16));
     }
 
