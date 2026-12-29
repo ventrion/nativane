@@ -799,7 +799,8 @@ fn a_menu_that_waits_for_a_turn_gives_way_to_the_next_one() {
 static KEYS_DOWN: AtomicUsize = AtomicUsize::new(0);
 static KEYS_UP: AtomicUsize = AtomicUsize::new(0);
 
-/// Counts what a control gets of the keys for a menu, which it then does not act on.
+/// Counts what a control gets of the keys for a menu, which it then does not act on. The
+/// menu that Windows asks it for after them it does not open: an Edit has one of its own.
 unsafe extern "system" fn count_menu_keys(
     window: HWND,
     message: u32,
@@ -808,6 +809,9 @@ unsafe extern "system" fn count_menu_keys(
     _: usize,
     _: usize,
 ) -> LRESULT {
+    if message == wm::WM_CONTEXTMENU {
+        return LRESULT(0);
+    }
     let key = VIRTUAL_KEY(wparam.0 as u16);
     let count = match message {
         wm::WM_KEYDOWN | wm::WM_SYSKEYDOWN => Some(&KEYS_DOWN),
