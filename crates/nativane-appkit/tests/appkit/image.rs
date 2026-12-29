@@ -244,21 +244,21 @@ fn memory() -> usize {
 fn a_large_picture_does_not_hold_up_the_interface() {
     let ui = Ui::new();
     let file = grey(8_000, 6_000, |_, _| 0);
-    let [first, second, third] = [(); 3].map(|()| image(&ui, &file));
-    for node in [first, second, third] {
-        ui.length(node, PropertyId::Width, 200.0);
-    }
     let (window, column) = ui.window(&[]);
     ui.settle();
     let before = memory();
-    for node in [first, second, third] {
+    // Each has a copy of the file, as in the rows of a List.
+    let images = [(); 3].map(|()| {
+        let node = image(&ui, &file);
+        ui.length(node, PropertyId::Width, 200.0);
         ui.app.append(column, node).unwrap();
-    }
+        node
+    });
     let start = Instant::now();
     ui.app.run_turn().unwrap();
     let held_up = start.elapsed();
     assert_eq!(ui.app.is_current(window), Ok(false));
-    assert_eq!(size(&ui, first), (200.0, 150.0));
+    assert_eq!(size(&ui, images[0]), (200.0, 150.0));
     let (mut most, mut longest, mut last) = (0, Duration::ZERO, Instant::now());
     ui.app.request_drawing(window).unwrap();
     ui.wait_for("the picture", || {
@@ -269,16 +269,16 @@ fn a_large_picture_does_not_hold_up_the_interface() {
     });
     let all = start.elapsed();
     let picture = 8_000 * 6_000 * 4;
-    let stays = memory() - before;
-    println!(
-        "held up {held_up:?}, a wait of {longest:?}, all {all:?}, stays {stays}, most {}, one {picture}",
-        most - before
-    );
+    let (stays, most) = [memory(), most]
+        .map(|now| now.saturating_sub(before))
+        .into();
     assert!(held_up * 4 < all, "held up for {held_up:?} of {all:?}");
+    assert!(longest * 2 < all, "a wait of {longest:?} of {all:?}");
     assert!(stays < picture * 5 / 4, "{stays} for {picture}");
-    assert_eq!(ui.app.image_error(first).unwrap(), None);
-    expect_colors(&ui, first, [(0.5, 0.5)], [[0; 3]]);
-    for node in [first, second, third] {
+    assert!(most < picture * 9 / 4, "{most} for {picture}");
+    assert_eq!(ui.app.image_error(images[0]).unwrap(), None);
+    expect_colors(&ui, images[0], [(0.5, 0.5)], [[0; 3]]);
+    for node in images {
         ui.app.destroy(node).unwrap();
     }
     ui.settle();

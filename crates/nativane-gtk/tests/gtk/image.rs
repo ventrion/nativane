@@ -308,7 +308,6 @@ fn a_picture_is_in_memory_once() {
             }
             ui.settle();
             let left = of_pixels(memory().0);
-            println!("{what}: {now} {peak} {left}");
             // A copy of the file, and what the threads need, are the rest.
             assert!(now < stays as f64 + 0.5, "{what} takes {now} bytes a pixel");
             assert!(peak < most as f64 + 1.0, "{what} takes {peak} for a moment");
@@ -425,46 +424,5 @@ fn a_picture_is_as_sharp_as_the_screen() {
             assert_eq!((picture[0].len(), picture.len()), (80, 40), "{scale}");
             assert!(picture.concat() == shades, "at {scale}: {:?}", picture[1]);
         }
-    });
-}
-
-#[test]
-fn stall_probe() {
-    gtk_test(|| {
-        let ui = Ui::new();
-        let window = ui.window(300.0, 300.0);
-        let column = ui.add(window, WidgetKind::Column, &[]);
-        ui.settle();
-        let node = image(
-            &ui,
-            column,
-            &black_as(8_000, 8_000, gdk::MemoryFormat::R8g8b8a8, 4),
-        );
-        ui.set(node, PropertyId::Width, px(200.0));
-        println!("renderer {:?}", ui.gtk_window(window).renderer());
-        ui.app.run_turn().unwrap();
-        ui.app.request_drawing(window).unwrap();
-        let (mut last, mut longest) = (Instant::now(), std::time::Duration::ZERO);
-        wait_until("the picture", || {
-            longest = longest.max(last.elapsed());
-            last = Instant::now();
-            ui.app.is_current(window).unwrap()
-        });
-        println!("first {longest:?} {:?}", memory());
-        for fit in [ImageFit::Cover, ImageFit::Fill, ImageFit::Contain] {
-            ui.set(node, PropertyId::Fit, fit);
-            ui.app.run_turn().unwrap();
-            ui.app.request_drawing(window).unwrap();
-            let start = Instant::now();
-            wait_until("the picture", || ui.app.is_current(window).unwrap());
-            println!("again {:?} {:?}", start.elapsed(), memory());
-        }
-        let label = ui.add(column, WidgetKind::Label, &[]);
-        ui.set(label, PropertyId::Text, "x".to_owned());
-        ui.app.run_turn().unwrap();
-        ui.app.request_drawing(window).unwrap();
-        let start = Instant::now();
-        wait_until("the picture", || ui.app.is_current(window).unwrap());
-        println!("beside {:?} {:?}", start.elapsed(), memory());
     });
 }

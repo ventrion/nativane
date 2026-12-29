@@ -68,8 +68,19 @@ fn room(length: usize) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
+/// Whether a file is a PNG without its last chunk. Windows would show one that is cut
+/// off with transparent or black pixels in place of those that are missing.
+fn is_cut_off(file: &[u8]) -> bool {
+    /// The name of the chunk and its check sum. It has no content.
+    const END: &[u8] = b"IEND\xae\x42\x60\x82";
+    file.starts_with(b"\x89PNG") && !file.windows(END.len()).rev().any(|part| part == END)
+}
+
 /// The picture in a file, upright. `None` if Windows cannot decode it.
 pub(crate) fn decode(header: ImageFile, file: &Bytes) -> Option<Picture> {
+    if is_cut_off(file) {
+        return None;
+    }
     let (width, height) = header.stored();
     let row = width * 4;
     let mut pixels = room(row as usize * height as usize)?;
