@@ -345,7 +345,7 @@ paste = ui.button().text("Paste address").on_click(paste_address)
 
 ## Other threads
 
-Only `ui.post` and `ui.quit` may be called on another thread; another call there is an error. `post(function, *arguments)` runs the function on the thread of the application, in its next turn. A handler that waits or computes for long stops the whole interface, so do that in a thread. However much is posted, the window goes on to react, but the functions run later and later. So report at most as often as the screen changes, about 60 times in a second, and the last state instead of every step. There is no support for `asyncio`: run its loop in a thread and post the results.
+Only `ui.post` and `ui.quit` may be called on another thread; another call there is an error. `post(function, *arguments)` runs the function on the thread of the application, in its next turn. It returns `False` once the application has ended, as when its last window has closed; to tell a thread that waits or posts seldom, set a `threading.Event` in `on_closed` of the window. A handler that waits or computes for long stops the whole interface, so do that in a thread. However much is posted, the window goes on to react, but the functions run later and later. So report at most as often as the screen changes, about 60 times in a second, and the last state instead of every step. There is no support for `asyncio`: run its loop in a thread and post the results.
 
 ```python
 status = ui.state("Loading ...")
@@ -394,7 +394,7 @@ quit_ = ui.button().text("Quit").on_click(ui.quit)
 
 ## Widgets of the platform
 
-What no kind of node offers, such as a drawing or a video, is a widget of the platform in a `NativeHost`.
+What no kind of node offers, such as a drawing or a video, is a widget of the platform in a `NativeHost`. The guide [A control of your own](https://github.com/ventrion/nativane/blob/main/docs/guides/own-control.md) shows how to write one that draws itself, with keys, focus, a name for screen readers, dark colours and animation.
 
 On Linux it is one of GTK, made with PyGObject. Import `Gtk` from `nativane.gtk`, which asks for the right version. The example is under [NativeHost](#nativehost).
 
@@ -1435,7 +1435,7 @@ What no kind of node offers, such as a drawing, a video or a browser view, is a 
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`, `content(widget)`, `remove_content()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`, `content(widget)`, `remove_content()`, `follow(signal, function)`.
 
 ```python
 # The GTK of this module, in the version that Nativane uses.
@@ -1443,7 +1443,6 @@ from nativane.gtk import Gtk
 
 volume = ui.state(50.0)
 scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
-scale.set_value(volume.get())
 # What happens in the widget comes into the interface through a state.
 scale.connect("value-changed", lambda scale: volume.set(scale.get_value()))
 # A widget asks for little space, so say what it gets.
@@ -1453,6 +1452,8 @@ host = (
     .accessible_label("Volume")
     .width(200)
     .content(scale)
+    # And the state into the widget.
+    .follow(volume, scale.set_value)
 )
 ```
 
@@ -1515,6 +1516,7 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 | `destroy()` | Message, OpenDialog, SaveDialog, Column, Row, Grid, ScrollView, Tabs, Tab, Label, Button, TextInput, TextArea, Checkbox, Toggle, Slider, ProgressBar, Image, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, List, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
 | `content(widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `remove_content()` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
+| `follow(signal, function)` | NativeHost | Has the widget in it follow a state or signal: the function gets the value and shows it in the widget. It runs once the interface is built, and again after each handler that has changed the signal, until the node is destroyed. It may do what a handler may. A second call adds a function. |
 
 ## Enums
 

@@ -385,6 +385,7 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
     }
     if kind.name == NATIVE_HOST {
         content(out, &class);
+        follow(out, &class);
     }
     if kind.name == TABLE {
         records(out, &class);
@@ -578,6 +579,33 @@ fn content(out: &mut String, class: &Class) {
          void remove_content({WHERE}) const\n    {{\n        \
          change(&Platform::remove_content, {});\n    }}\n",
         class.call("remove_content")
+    );
+}
+
+/// The method that has the widget in a NativeHost follow a signal.
+fn follow(out: &mut String, class: &Class) {
+    class.method(
+        out,
+        "Has the widget in it follow a state or a signal: `show` gets the value and shows it\n\
+         in the widget, whose properties Nativane does not know.\n\n    \
+         auto level = ui.state(0.5);\n    \
+         ui.native_host().content(bar).follow(level, [=](double level) {\n        \
+         gtk_level_bar_set_value(GTK_LEVEL_BAR(bar), level);\n    });\n\n\
+         It never runs inside this call: first after the function or handler that makes it,\n\
+         in the turn that shows the interface or the change. Then it runs after each handler\n\
+         that has changed the signal, once, with the value of that moment.\n\n\
+         `show` may do whatever a handler may. Nothing but the signal is followed, so\n\
+         `combine` several, or call this for each: a second call adds a function and\n\
+         replaces none.\n\n\
+         It ends with the node. Until then it also runs while the host is hidden, is in no\n\
+         window or has no widget. So who takes the widget out, or puts another one in, with\n\
+         GTK or on macOS keeps a reference to the one that `show` uses.",
+        "    template <class T, class F>\n        requires detail::handler_of<F, const T&>\n",
+        &format!("follow(const nativane::signal<T>& signal, F&& show,\n        {WHERE})"),
+        &format!(
+            "        signal.show_in(handle(), std::forward<F>(show), {});\n",
+            class.call("follow")
+        ),
     );
 }
 

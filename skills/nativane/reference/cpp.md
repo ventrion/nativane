@@ -76,7 +76,7 @@ $env:NATIVANE_INSPECT = 1
 
 On Linux, pkg-config finds an installed library as `nativane`, and `nativane-gtk` with the header for widgets of GTK.
 
-On Windows, a program has the library next to it or in a directory of `PATH`. Text is UTF-8 there too: the target `nativane::nativane` compiles with `/utf-8`. `add_executable(notes WIN32 main.cpp)` with `target_link_options(notes PRIVATE /ENTRY:mainCRTStartup)` makes a program without a console, where printed errors are lost.
+On Windows, a program has the library next to it or in a directory of `PATH`. Text is UTF-8 there too: the target `nativane::nativane` compiles with `/utf-8`. Paths, as those of the dialogs for files, are UTF-8 as well, so open one as `std::filesystem::path(std::u8string(path.begin(), path.end()))`, because a stream reads a `std::string` in the code page of Windows. `add_executable(notes WIN32 main.cpp)` with `target_link_options(notes PRIVATE /ENTRY:mainCRTStartup)` makes a program without a console, where printed errors are lost.
 
 On macOS, CMake gives the program an rpath to the library, so it runs from `build`. For others, put `libnativane_ffi.dylib` next to the program, set `INSTALL_RPATH` to `@executable_path` for the target and use `cmake --install`. `run` has to be called on the first thread of the process, as from `main`; on another it is an error. Command and Q asks every window to close, as the user does with its button. A program that is no application bundle has a place in the Dock and a menu bar too, with the name of its file; `NATIVANE_BACKGROUND=1` keeps its windows behind those of others and gives the application a clipboard of its own, so that it neither reads nor changes that of the user, for tests.
 
@@ -212,7 +212,7 @@ int main()
 
 ## States and signals
 
-`ui.state(value)` makes a `nativane::state<T>`, which `set` and `update` change and `get` reads. The function of `update` gets a copy of the value by reference and returns nothing. `map` and `combine` derive a `nativane::signal<T>`, which is read only. A derived signal is computed again only when one of its inputs changes: what else its function reads, such as another state with `get`, is not followed, so name it as an input. A `state` is a `signal` too, and every signal has `get`. A property that is given a state or a signal follows it; a property that is given a value stops following. `get` returns a copy: keep it in a variable before you take iterators of it.
+`ui.state(value)` makes a `nativane::state<T>`, which `set` and `update` change and `get` reads. The function of `update` gets a copy of the value by reference and returns nothing. `map` and `combine` derive a `nativane::signal<T>`, which is read only. A derived signal is computed again only when one of its inputs changes: what else its function reads, such as another state with `get`, is not followed, so name it as an input. A `state` is a `signal` too, and every signal has `get`. A property that is given a state or a signal follows it; a property that is given a value stops following. `get` returns a copy, and two calls give two: keep one in a variable before you take its `begin()` and `end()`.
 
 State goes one way. A control that the user changes, such as a text input, check box, select or slider, and that follows a state needs `on_change` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
 
@@ -362,7 +362,7 @@ auto paste = ui.button().text("Paste address").on_click([=] {
 
 ## Other threads
 
-Only `ui.post` and `ui.quit` may be called on another thread; `set` changes nothing there and `get` throws. `post` runs a function on the thread of the application, in its next turn. A handler that waits or computes for long stops the whole interface, so do that in a thread. However much is posted, the window goes on to react, but the functions run later and later. So report at most as often as the screen changes, about 60 times in a second, and the last state instead of every step.
+Only `ui.post` and `ui.quit` may be called on another thread; `set` changes nothing there and `get` throws. `post` runs a function on the thread of the application, in its next turn. It returns false once the application has ended, as when its last window has closed; to tell a thread that waits or posts seldom, set a `std::atomic<bool>` or request a stop in `on_closed` of the window. A handler that waits or computes for long stops the whole interface, so do that in a thread. However much is posted, the window goes on to react, but the functions run later and later. So report at most as often as the screen changes, about 60 times in a second, and the last state instead of every step.
 
 ```cpp
 auto status = ui.state(std::string{"Loading ..."});
@@ -409,7 +409,7 @@ auto quit = ui.button().text("Quit").on_click([=] { ui.quit(); });
 
 ## Widgets of the platform
 
-What no kind of node offers, such as a drawing or a video, is a widget of the platform in a `native_host`.
+What no kind of node offers, such as a drawing or a video, is a widget of the platform in a `native_host`. The guide [A control of your own](https://github.com/ventrion/nativane/blob/main/docs/guides/own-control.md) shows how to write one that draws itself, with keys, focus, a name for screen readers, dark colours and animation.
 
 On Linux it is one of GTK. Include `<nativane/gtk.hpp>`, find the component with `find_package(nativane REQUIRED COMPONENTS gtk)` and link `nativane::gtk`. `content` takes a `GtkWidget *`; with gtkmm, pass `widget.gobj()`. The example is under [NativeHost](#nativehost).
 
@@ -1404,13 +1404,12 @@ What no kind of node offers, such as a drawing, a video or a browser view, is a 
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`, `content(widget)`, `remove_content()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`, `content(widget)`, `remove_content()`, `follow(signal, function)`.
 
 ```cpp
 // With <nativane/gtk.hpp>, and `nativane::gtk` to link in CMake.
 auto volume = ui.state(50.0);
 GtkWidget* scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0, 100, 1);
-gtk_range_set_value(reinterpret_cast<GtkRange*>(scale), volume.get());
 // What happens in the widget comes into the interface through a state. GTK
 // keeps a copy of the handle and deletes it with the connection.
 g_signal_connect_data(scale, "value-changed",
@@ -1422,6 +1421,10 @@ g_signal_connect_data(scale, "value-changed",
     GConnectFlags{});
 // A widget asks for little space, so say what it gets.
 auto host = ui.native_host().id("volume").accessible_label("Volume").width(200).content(scale);
+// And the state into the widget.
+host.follow(volume, [scale](double value) {
+    gtk_range_set_value(reinterpret_cast<GtkRange*>(scale), value);
+});
 ```
 
 ## Shared properties
@@ -1483,6 +1486,7 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 | `destroy()` | Message, OpenDialog, SaveDialog, Column, Row, Grid, ScrollView, Tabs, Tab, Label, Button, TextInput, TextArea, Checkbox, Toggle, Slider, ProgressBar, Image, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, List, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
 | `content(widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `remove_content()` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
+| `follow(signal, function)` | NativeHost | Has the widget in it follow a state or signal: the function gets the value and shows it in the widget. It runs once the interface is built, and again after each handler that has changed the signal, until the node is destroyed. It may do what a handler may. A second call adds a function. |
 
 ## Enums
 

@@ -510,6 +510,9 @@ pub(crate) fn fence(out: &mut String, path: &str, code: &str) {
         "ps1" => "powershell",
         "toml" => "toml",
         "json" => "json",
+        "c" | "h" => "c",
+        "m" => "objc",
+        "js" => "javascript",
         _ if path.ends_with("CMakeLists.txt") => "cmake",
         _ => "text",
     };
@@ -518,7 +521,8 @@ pub(crate) fn fence(out: &mut String, path: &str, code: &str) {
 
 /// The lines between `snippet: NAME` and `end: NAME` in a comment, or all of
 /// them without a name, in both cases without such marks and without the
-/// indentation that all of them have.
+/// indentation that all of them have. Where a name comes again, its lines follow
+/// after a blank one.
 pub(crate) fn snippet(text: &str, name: Option<&str>) -> Option<String> {
     let mark = |line: &str| {
         let line = line.trim_start();
@@ -529,11 +533,14 @@ pub(crate) fn snippet(text: &str, name: Option<&str>) -> Option<String> {
     };
     let mut inside = name.is_none();
     let mut is_ended = name.is_none();
-    let mut lines = Vec::new();
+    let mut lines: Vec<&str> = Vec::new();
     for line in text.lines() {
         match mark(line) {
             Some((kind, found)) if Some(found.as_str()) == name => {
                 inside = kind == "snippet";
+                if inside && lines.last().is_some_and(|line| !line.is_empty()) {
+                    lines.push("");
+                }
                 is_ended = kind == "end";
             }
             Some(_) => {}
@@ -652,6 +659,13 @@ const METHODS: &[(&str, &str)] = &[
         "remove_content",
         "Takes the widget out of it, so that it can be used elsewhere.",
     ),
+    (
+        "follow",
+        "Has the widget in it follow a state or signal: the function gets the value and shows it \
+         in the widget. It runs once the interface is built, and again after each handler that \
+         has changed the signal, until the node is destroyed. It may do what a handler may. A \
+         second call adds a function.",
+    ),
 ];
 
 /// The names in [`METHODS`] that a kind has.
@@ -764,6 +778,7 @@ impl Spelling for Rust {
             "detach" => "detach()",
             "destroy" => "destroy()",
             "content" => "content(&widget)",
+            "follow" => "follow(signal, |value| ...)",
             _ => "remove_content()",
         }
     }
@@ -833,6 +848,7 @@ impl Spelling for Cpp {
             "detach" => "detach()",
             "destroy" => "destroy()",
             "content" => "content(widget)",
+            "follow" => "follow(signal, function)",
             _ => "remove_content()",
         }
     }
@@ -896,6 +912,7 @@ impl Spelling for Python {
             "detach" => "detach()",
             "destroy" => "destroy()",
             "content" => "content(widget)",
+            "follow" => "follow(signal, function)",
             _ => "remove_content()",
         }
     }
@@ -965,6 +982,7 @@ impl Spelling for Go {
             "detach" => "Detach()",
             "destroy" => "Destroy()",
             "content" => "gtk.Content(host, widget)",
+            "follow" => "nativane.Follow(host, signal, function)",
             _ => "gtk.RemoveContent(host)",
         }
     }

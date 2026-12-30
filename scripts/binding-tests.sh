@@ -103,6 +103,10 @@ guide_tests=(the_guide_form_refuses_what_is_missing_and_says_where
     the_guide_work_is_cancelled_fails_ends_and_stops_with_the_window
     the_guide_check_has_two_faults_and_then_none)
 
+# That with a control of its own, for which there has to be a screen.
+own_control_test=the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys
+[[ $backend == headless ]] || guide_tests+=("$own_control_test")
+
 # examples <directory> [test...]: operates the programs `counter`, `form` and `tasks` in a
 # directory, and those of the guides, as their user would. The test is that of the examples in Rust, which
 # have the same ids and texts. With NATIVANE_PYTHON it runs `counter.py` and so on.
@@ -157,6 +161,7 @@ test_cpp() {
     if [[ -z $sanitizer ]]; then
         cpp_package "$build" "$prefix" "$components"
     fi
+    cpp_refuses "$build" wrong_key "the key of a record is a text"
     find_library_in_path
     for program in "$build"/tests/*; do
         # The compiler of Visual Studio leaves more there than the programs.
@@ -173,6 +178,22 @@ test_cpp() {
         ASAN_OPTIONS=detect_leaks=0 examples "$build/examples" "${guide_tests[2]}"
     fi
     suite "$build/conformance/conformance"
+}
+
+# cpp_refuses <build> <target> <sentence>: what must not compile, and says why in
+# one error. The compiler of Visual Studio names it twice.
+cpp_refuses() {
+    local build=$1 target=$2 sentence=$3 log=$out/$2.log errors
+    if cmake --build "$build" --target "$target" > "$log" 2>&1; then
+        echo "$target compiles, but must not" >&2
+        return 1
+    fi
+    errors=$(grep -oE "(error:|error C[0-9]+:).*" "$log" | sort -u)
+    if [[ $errors != *"$sentence"* || $errors == *$'\n'* ]]; then
+        echo "$target does not say in one error: $sentence" >&2
+        cat "$log" >&2
+        return 1
+    fi
 }
 
 # The installed binding is found with CMake and with pkg-config, as the README
@@ -240,6 +261,12 @@ test_python() {
             NATIVANE_PYTHON=$python examples "$root/$files/examples" the_counter_counts
         fi
         find_python 3.14+gil
+        # The guide on a control of one's own makes a class of AppKit with it. It has the
+        # MIT licence, and needs the network the first time.
+        local install=(uv pip install --python "$python" --target "$out/pyobjc"
+            pyobjc-framework-Cocoa==13.1 pyobjc-core==13.1)
+        "${install[@]}" --offline 2> /dev/null || "${install[@]}"
+        export PYTHONPATH=$PYTHONPATH:$out/pyobjc
         python_tests
     elif [[ $is_windows ]]; then
         find_python 3.14+gil
@@ -255,6 +282,8 @@ test_python() {
     for i in "${!guides[@]}"; do
         NATIVANE_PYTHON=$python examples "$root/docs/guides/${guides[i]}" "${guide_tests[i]}"
     done
+    [[ $backend == headless ]] || NATIVANE_PYTHON=$python examples \
+        "$root/docs/guides/own-control" "$own_control_test"
     # Without a console, so with neither stdout nor stderr.
     [[ ! $is_windows ]] || NATIVANE_PYTHON=${python%.exe}w.exe examples \
         "$root/$files/examples" the_counter_counts
@@ -370,8 +399,31 @@ test_go() {
                 -o "$programs/$(basename "$program" .go)$suffix" "$program"
         done
     done
+    [[ $backend == headless ]] || go_own_control "$programs/guide_own_control$suffix" \
+        ${flags[@]+"${flags[@]}"}
     examples "$programs"
     suite "$programs/conformance"
+}
+
+# go_own_control <program> [flag...]: the guide with files in C. Go compiles these only as a
+# part of a package, so it is one here, in a module of its own like that of an application.
+go_own_control() {
+    local program=$1 module=$out/own-control binding=github.com/ventrion/nativane/bindings/go
+    shift
+    rm -rf "$module"
+    mkdir -p "$module"
+    cp "$root"/docs/guides/own-control/*.{go,h,c,m} "$module"
+    cat > "$module/go.mod" << END
+module own-control
+
+go 1.24
+
+require $binding v0.0.0
+
+replace $binding => "$root/bindings/go"
+END
+    go -C "$module" vet "$@" .
+    go -C "$module" build "$@" -o "$program" .
 }
 
 [[ -n $language && $(type -t "test_$language") == function ]] || usage

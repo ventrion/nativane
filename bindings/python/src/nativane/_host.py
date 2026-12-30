@@ -5,14 +5,18 @@ from __future__ import annotations
 import ctypes
 import sys
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, Final, NamedTuple, Self
+from typing import TYPE_CHECKING, Any, Final, NamedTuple, Self, TypeVar
 
 from ._library import library
-from ._node import Node
+from ._node import Node, follow
 
 if TYPE_CHECKING:
     from AppKit import NSView
     from gi.repository import Gtk
+
+    from ._signal import Signal
+
+T = TypeVar("T")
 
 
 class HostContent(Node):
@@ -75,6 +79,28 @@ class HostContent(Node):
         the host was the only one to keep a view that the program has no object for.
         """
         self._change_content("remove_content", "remove_content")
+
+    def follow(self, signal: Signal[T], function: Callable[[T], object]) -> Self:
+        """Has the widget in it follow a state or a signal: the function gets the value
+        and shows it in the widget, whose properties Nativane does not know::
+
+            level = ui.state(0.5)
+            bar = Gtk.LevelBar()
+            ui.native_host().content(bar).follow(level, bar.set_value)
+
+        It never runs inside this call: first after the function or handler that makes
+        it, in the turn that shows the interface or the change. Then it runs after each
+        handler that has changed the signal, once, with the value of that moment.
+
+        The function may do whatever a handler may. Nothing but the signal is followed,
+        so ``combine`` several, or call this for each: a second call adds a function and
+        replaces none.
+
+        It ends with the node. Until then it also runs while the host is hidden, is in
+        no window or has no widget.
+        """
+        follow(self, "follow", signal, function)
+        return self
 
     def _change_content(self, method: str, name: str, *arguments: int) -> None:
         if not self._id or self._is_out_of_reach(method):

@@ -141,6 +141,26 @@ class WithGtk(unittest.TestCase):
 
         run(interface)
 
+    def test_a_widget_follows_a_state_that_it_changes(self) -> None:
+        def interface(ui: Ui) -> Iterator[None]:
+            level = ui.state(3.0)
+            scale = self.Gtk.Scale.new_with_range(
+                self.Gtk.Orientation.HORIZONTAL, 0, 10, 1
+            )
+            scale.connect("value-changed", lambda scale: level.set(scale.get_value()))
+            host = ui.native_host().follow(level, scale.set_value)
+            ui.window().child(host.content(scale))
+            yield
+            self.assertEqual(scale.get_value(), 3)
+            level.set(7)
+            yield
+            self.assertEqual(scale.get_value(), 7)
+            scale.set_value(5)
+            yield
+            self.assertEqual((level.get(), scale.get_value()), (5, 5))
+
+        run(interface)
+
     def test_an_application_in_the_loop_of_another(self) -> None:
         # Not in a handler, but in a function that GLib calls.
         from gi.repository import GLib

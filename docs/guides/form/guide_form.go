@@ -58,11 +58,14 @@ func build(ui nativane.UI) error {
 	})
 
 	addRow(ui, form, "Name", nameField)
-	addHint(ui, form, "name-hint", "Enter your name.", noName)
+	nameField.BindAccessibleDescription(
+		addHint(ui, form, "name-hint", "Enter your name.", noName))
 	addRow(ui, form, "Email", emailField)
-	addHint(ui, form, "email-hint", "Enter an email address.", noEmail)
+	emailField.BindAccessibleDescription(
+		addHint(ui, form, "email-hint", "Enter an email address.", noEmail))
 	addRow(ui, form, "Course", courseField)
-	addHint(ui, form, "course-hint", "Choose a course.", noCourse)
+	courseField.BindAccessibleDescription(
+		addHint(ui, form, "course-hint", "Choose a course.", noCourse))
 	// end: missing
 
 	// snippet: send
@@ -99,10 +102,19 @@ func addRow(ui nativane.UI, form nativane.Grid, label string, field nativane.Chi
 	form.Child(ui.Label().Text(label)).Child(field)
 }
 
-// addHint adds a row below a field that says what is missing there.
-func addHint(ui nativane.UI, form nativane.Grid, id, text string, isMissing nativane.Signal[bool]) {
+// addHint adds a row below a field that says what is missing there. It returns
+// what a screen reader is to read with the field: the same line, while it is
+// shown.
+func addHint(ui nativane.UI, form nativane.Grid, id, text string,
+	isMissing nativane.Signal[bool]) nativane.Signal[string] {
 	hint := ui.Label().ID(id).Text(text).ColumnSpan(2)
 	form.Child(hint.BindVisible(isMissing))
+	return nativane.Map(isMissing, func(missing bool) string {
+		if missing {
+			return text
+		}
+		return ""
+	})
 }
 
 // end: rows

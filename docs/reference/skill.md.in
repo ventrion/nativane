@@ -20,7 +20,7 @@ Read the reference of your language before you write code: how to depend on Nati
 
 ## What there is
 
-The kinds of node are {{kind_names}}. A `NativeHost` takes a widget of the platform, which is how anything else gets into an interface.
+The kinds of node are {{kind_names}}. All else is a platform widget in a `NativeHost`: [how](https://github.com/ventrion/nativane/blob/main/docs/guides/own-control.md).
 
 ## What there is not
 

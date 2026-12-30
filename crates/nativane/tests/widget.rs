@@ -17,7 +17,6 @@ fn main() -> Result<(), nativane::RunError> {
 
         let volume = ui.state(50.0);
         let scale = Scale::with_range(Orientation::Horizontal, 0.0, 100.0, 1.0);
-        scale.set_value(volume.get());
         // What happens in the widget comes into the interface through a state.
         scale.connect_value_changed(move |scale| volume.set(scale.value()));
         // A widget asks for little space, so say what it gets.
@@ -26,7 +25,9 @@ fn main() -> Result<(), nativane::RunError> {
             .id("volume")
             .accessible_label("Volume")
             .width(200)
-            .content(&scale);
+            .content(&scale)
+            // And the state into the widget.
+            .follow(volume, move |volume| scale.set_value(*volume));
         // end: NativeHost
         let label = ui
             .label()

@@ -877,7 +877,6 @@ nativane::column volume_control(nativane::ui ui)
     // With <nativane/gtk.hpp>, and `nativane::gtk` to link in CMake.
     auto volume = ui.state(50.0);
     GtkWidget* scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0, 100, 1);
-    gtk_range_set_value(reinterpret_cast<GtkRange*>(scale), volume.get());
     // What happens in the widget comes into the interface through a state. GTK
     // keeps a copy of the handle and deletes it with the connection.
     g_signal_connect_data(scale, "value-changed",
@@ -889,6 +888,10 @@ nativane::column volume_control(nativane::ui ui)
         GConnectFlags{});
     // A widget asks for little space, so say what it gets.
     auto host = ui.native_host().id("volume").accessible_label("Volume").width(200).content(scale);
+    // And the state into the widget.
+    host.follow(volume, [scale](double value) {
+        gtk_range_set_value(reinterpret_cast<GtkRange*>(scale), value);
+    });
     // end: NativeHost
     auto label = ui.label().text(volume.map(
         [](double value) { return std::to_string(static_cast<int>(value)) + " %"; }));

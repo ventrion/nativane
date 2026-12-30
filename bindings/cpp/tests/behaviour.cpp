@@ -701,7 +701,148 @@ void signals_of_two_applications()
     CHECK_EQUAL(error.errors()[0].method(), "combine");
 }
 
+/// The contract of `follow`, in section 10 of the architecture document.
+void a_function_follows_a_signal()
+{
+    auto live = std::make_shared<int>(0);
+    auto seen = std::make_shared<std::vector<int>>();
+    auto told = run([=](nativane::ui ui) {
+        auto level = ui.state(1);
+        auto limit = ui.state(10);
+        auto column = ui.column();
+        auto host = ui.native_host();
+        ui.window().child(column.child(host));
+        const auto expect = [=](std::vector<int> expected) {
+            CHECK(*seen == expected);
+            seen->clear();
+        };
+        host.follow(level, [=, held = token(live)](int value) {
+            held.use();
+            seen->push_back(value);
+        });
+        // The library keeps the signal that nobody else has. Reading is not following.
+        host.follow(level.map([held = token(live)](int value) { return value / 100; }),
+            [=, held = token(live)](const int& value) mutable {
+                held.use();
+                seen->push_back(1000 + value + limit.get());
+            });
+        CHECK(*live == 3);
+        level.set(2);
+        CHECK(seen->empty());
+        run_steps(ui,
+            {
+                [=] {
+                    expect({2, 1010});
+                    level.set(3);
+                    level.set(4);
+                    CHECK(seen->empty());
+                },
+                [=] {
+                    expect({4});
+                    limit.set(20);
+                },
+                [=] {
+                    expect({});
+                    host.visible(false).detach();
+                    level.set(100);
+                },
+                [=] {
+                    expect({100, 1021});
+                    column.child(host);
+                    // It may change what it follows, and what it makes runs as well.
+                    host.follow(limit, [=, once = true](int value) mutable {
+                        limit.set(std::min(value + 1, 22));
+                        if (std::exchange(once, false))
+                            host.follow(level, [=](int now) { seen->push_back(-now); });
+                    });
+                },
+                [=] {
+                    CHECK(limit.get() == 22);
+                    expect({-100});
+                    level.set(5);
+                    host.destroy();
+                    CHECK(*live == 0);
+                },
+                [=] { expect({}); },
+                [=] {
+                    auto last = ui.native_host();
+                    last.follow(level, [=, held = token(live)](int value) {
+                        seen->push_back(value);
+                        last.destroy();
+                        level.set(6);
+                        held.use();
+                        CHECK(*live == 1);
+                    });
+                },
+                [=] {
+                    expect({5});
+                    CHECK(*live == 0);
+                    // Refused, and released.
+                    host.follow(level, [held = token(live)](int) { CHECK(false); });
+                    CHECK(*live == 0);
+                    ui.native_host().follow(level, [held = token(live)](int) {});
+                    CHECK(*live == 1);
+                },
+            });
+    });
+    CHECK(*live == 0);
+    CHECK(told->size() == 1);
+    CHECK_EQUAL((*told)[0], "native_host.follow: the node was destroyed");
+}
+
+void a_function_follows_a_signal_of_its_application_only()
+{
+    auto seen = std::make_shared<std::vector<int>>();
+    nativane::run_error error;
+    nativane::app("org.example.Outer").run(
+        [=](nativane::ui one) {
+            auto count = one.state(1);
+            auto told = run([=](nativane::ui two) {
+                auto host = two.native_host();
+                two.window().child(host);
+                run_steps(two, {
+                                   [=] { host.follow(count, [](int) { CHECK(false); }); },
+                                   [=] {
+                                       // Never changes, but has a value.
+                                       auto sum = count.combine(
+                                           two.state(2), [](int a, int b) { return a + b; });
+                                       host.follow(sum, [=](int value) { seen->push_back(value); });
+                                       count.set(5);
+                                   },
+                               });
+            });
+            CHECK(told->size() == 1);
+            CHECK_EQUAL((*told)[0].substr(0, 19), "native_host.follow:");
+        },
+        error);
+    CHECK(*seen == std::vector<int>{3});
+    CHECK(error.errors().size() == 1);
+}
+
 #ifdef __cpp_exceptions
+
+/// Also what goes wrong in the first turn is no error of the start.
+void what_fails_in_a_function_that_follows_is_told()
+{
+    auto seen = std::make_shared<std::vector<int>>();
+    auto told = run([=](nativane::ui ui) {
+        auto level = ui.state(0);
+        auto row = ui.row();
+        auto host = ui.native_host().follow(level, [=](int value) {
+            seen->push_back(value);
+            row.gap(-1);
+            if (value < 2)
+                throw std::runtime_error("at " + std::to_string(value));
+        });
+        ui.window().child(row.child(host));
+        run_steps(ui, {[=] { level.set(1); }, [=] { level.set(2); }, [] {}});
+    });
+    CHECK((*seen == std::vector<int>{0, 1, 2}));
+    const std::string wrong = "row.gap: property \"gap\" takes numbers >= 0, not -1";
+    const std::vector<std::string> expected{
+        wrong, "native_host.follow: at 0", wrong, "native_host.follow: at 1", wrong};
+    CHECK(*told == expected);
+}
 
 /// Has nothing to say, not even an empty text.
 struct speechless : std::exception {
@@ -910,7 +1051,10 @@ int main(int count, char** arguments)
     RUN(get_on_another_thread_ends_the_program);
 #endif
     RUN(signals_of_two_applications);
+    RUN(a_function_follows_a_signal);
+    RUN(a_function_follows_a_signal_of_its_application_only);
 #ifdef __cpp_exceptions
+    RUN(what_fails_in_a_function_that_follows_is_told);
     RUN(exceptions_reach_the_error_handler);
     RUN(an_exception_while_building_ends_the_start);
     RUN(the_error_handler_may_fail_itself);

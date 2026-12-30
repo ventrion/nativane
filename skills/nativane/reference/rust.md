@@ -337,7 +337,7 @@ let paste = ui.button().text("Paste address").on_click(move || {
 
 ## Other threads
 
-Nodes and states stay on the thread of the application: they are not `Send`. `ui.sender(handler)` returns a `Sender<T>`, which another thread uses and which can be cloned; `handler` gets each value on the thread of the application. In a browser, which has no threads, a future sends in the same way (`wasm_bindgen_futures::spawn_local`). A handler that waits or computes for long stops the whole interface, so do that in a thread. However much is sent, the window goes on to react, but the values arrive later and later. So report at most as often as the screen changes, about 60 times in a second, and the last state instead of every step.
+Nodes and states stay on the thread of the application: they are not `Send`. `ui.sender(handler)` returns a `Sender<T>`, which another thread uses and which can be cloned; `handler` gets each value on the thread of the application. In a browser, which has no threads, a future sends in the same way (`wasm_bindgen_futures::spawn_local`). `send` returns an error once the application has ended, as when its last window has closed; to tell a thread that waits or sends seldom, set an `Arc<AtomicBool>` in `on_closed` of the window. A handler that waits or computes for long stops the whole interface, so do that in a thread. However much is sent, the window goes on to react, but the values arrive later and later. So report at most as often as the screen changes, about 60 times in a second, and the last state instead of every step.
 
 ```rust
 let status = ui.state(String::from("Loading ..."));
@@ -384,9 +384,26 @@ let quit = ui.button().text("Quit").on_click(move || ui.quit());
 
 `window.close()` closes one window, without asking. To ask before the user closes a window, give it `on_close_requested`, as in the example of [Window](#window). A MenuItem with the role "quit" asks each window in the same way.
 
+## What a platform lacks
+
+A browser shows no Menus and no dialogs for files, and has one window. All of it can be described, and the same program runs there; a second Window is an error. To leave out what would do nothing, such as a button "Open…", ask for the capability:
+
+```rust
+use nativane::untyped::Capability;
+
+// `application` is `None` only once the application has ended.
+let has_dialogs = ui.application().is_some_and(|app| {
+    let has = app.backend_info().capabilities;
+    has.contains(&Capability::FileDialogs)
+});
+let open = ui.button().text("Open…").visible(has_dialogs);
+```
+
+The others are `Menus`, `MultipleWindows`, `NativeHost` and `Screenshot`.
+
 ## Widgets of the platform
 
-What no kind of node offers, such as a drawing, a video or a browser view, is a widget of the platform in a `NativeHost`. The method `content` comes from a trait in the module of the platform, `nativane::gtk`, `nativane::win32`, `nativane::appkit` or `nativane::web`, and takes the widget type of that platform: a `gtk4` widget, an `HWND`, an `NSView` or a `web_sys::Element`. Use the `gtk4`, `windows`, `objc2_app_kit` and `web_sys` that these modules export, so that both sides have the same version. The example for GTK is under [NativeHost](#nativehost). In a browser:
+What no kind of node offers, such as a drawing, a video or a browser view, is a widget of the platform in a `NativeHost`. The method `content` comes from a trait in the module of the platform, `nativane::gtk`, `nativane::win32`, `nativane::appkit` or `nativane::web`, and takes the widget type of that platform: a `gtk4` widget, an `HWND`, an `NSView` or a `web_sys::Element`. Use the `gtk4`, `windows`, `objc2_app_kit` and `web_sys` that these modules export, so that both sides have the same version. The example for GTK is under [NativeHost](#nativehost). In a browser: The guide [A control of your own](https://github.com/ventrion/nativane/blob/main/docs/guides/own-control.md) shows how to write one that draws itself, with keys, focus, a name for screen readers, dark colours and animation.
 
 ```rust
 use nativane::web::HostContent;
@@ -1455,7 +1472,7 @@ What no kind of node offers, such as a drawing, a video or a browser view, is a 
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`, `content(&widget)`, `remove_content()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`, `content(&widget)`, `remove_content()`, `follow(signal, |value| ...)`.
 
 ```rust
 use nativane::gtk::HostContent;
@@ -1465,7 +1482,6 @@ use nativane::gtk::gtk4::{Orientation, Scale};
 
 let volume = ui.state(50.0);
 let scale = Scale::with_range(Orientation::Horizontal, 0.0, 100.0, 1.0);
-scale.set_value(volume.get());
 // What happens in the widget comes into the interface through a state.
 scale.connect_value_changed(move |scale| volume.set(scale.value()));
 // A widget asks for little space, so say what it gets.
@@ -1474,7 +1490,9 @@ let host = ui
     .id("volume")
     .accessible_label("Volume")
     .width(200)
-    .content(&scale);
+    .content(&scale)
+    // And the state into the widget.
+    .follow(volume, move |volume| scale.set_value(*volume));
 ```
 
 ## Shared properties
@@ -1536,6 +1554,7 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 | `destroy()` | Message, OpenDialog, SaveDialog, Column, Row, Grid, ScrollView, Tabs, Tab, Label, Button, TextInput, TextArea, Checkbox, Toggle, Slider, ProgressBar, Image, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, List, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
 | `content(&widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `remove_content()` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
+| `follow(signal, \|value\| ...)` | NativeHost | Has the widget in it follow a state or signal: the function gets the value and shows it in the widget. It runs once the interface is built, and again after each handler that has changed the signal, until the node is destroyed. It may do what a handler may. A second call adds a function. |
 
 ## Enums
 

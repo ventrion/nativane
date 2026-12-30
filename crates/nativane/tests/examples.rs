@@ -14,8 +14,10 @@ use std::time::{Duration, Instant};
 use nativane_inspect::client::{self, Client};
 use nativane_inspect::protocol::{
     ActionKind, ActionParams, ActionResult, Argument, Call, Defect, FoundIssue, Issues, Node,
-    NodeParams, PropertyValue,
+    NodeParams, PropertyValue, Screenshot, ScreenshotParams,
 };
+
+mod user;
 
 /// The variable that says where the directory of the sockets is.
 const PLACE: &str = if cfg!(windows) {
@@ -57,6 +59,8 @@ impl Example {
             .env(PLACE, directory)
             // Whoever runs the tests goes on with their work meanwhile.
             .env("NATIVANE_BACKGROUND", "1")
+            // Where the tests know what screen readers get, they ask for it.
+            .envs(user::LISTENS)
             .spawn()
             .unwrap();
         let deadline = Instant::now() + Duration::from_secs(30);
@@ -102,6 +106,7 @@ impl Example {
 
     /// Asks until the text of a node is as expected, which work in a thread
     /// brings about.
+    #[track_caller]
     fn wait_for_text(&mut self, target: &str, is_expected: impl Fn(&str) -> bool) {
         first_drawn(|| self.text(target), |text| is_expected(text));
     }
@@ -155,6 +160,64 @@ impl Example {
         node.frame.map(|f| [f.width, f.height]).unwrap()
     }
 
+    /// What a node looks like, as a file in PNG.
+    #[track_caller]
+    fn picture(&mut self, target: &str) -> Vec<u8> {
+        let ask = || {
+            let target = Some(target.into());
+            let call = Call::Screenshot(ScreenshotParams { target });
+            self.client.call(call).unwrap().read().unwrap()
+        };
+        first_drawn(ask, |picture: &Screenshot| !picture.outdated).png
+    }
+
+    /// Has the user do something at a node, if there is one here, until the Label
+    /// `rating` has this text.
+    fn user_acts(&mut self, target: &str, does: user::Does, expected: &str) {
+        let window = first_drawn(|| self.node("main"), |node| !node.outdated);
+        let node = self.node(target).window_frame.unwrap();
+        let place = user::Place {
+            process: self.process.id(),
+            node: [node.x, node.y, node.width, node.height],
+            height: window.frame.unwrap().height,
+        };
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while user::acts(place, does) {
+            // It takes the program a moment.
+            for _ in 0..20 {
+                if self.text("rating") == expected {
+                    return;
+                }
+            }
+            assert!(Instant::now() < deadline, "{does:?} has no effect");
+        }
+    }
+
+    /// Asks until a node looks like this, which an animation brings about.
+    #[track_caller]
+    fn wait_for_picture(&mut self, target: &str, expected: &[u8]) {
+        first_drawn(|| self.picture(target), |picture| picture == expected);
+    }
+
+    /// Asks until a screen reader gets this of the control that is called "Rating", if one
+    /// can be asked here.
+    #[track_caller]
+    fn wait_until_heard(&mut self, value: f64, is_enabled: bool) {
+        let expected = user::Heard {
+            is_slider: true,
+            value,
+            is_enabled,
+        };
+        let process = self.process.id();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while let Some(heard) = user::hears(process, "Rating") {
+            if heard == expected {
+                return;
+            }
+            assert!(Instant::now() < deadline, "it is heard as {heard:?}");
+        }
+    }
+
     fn close(mut self) {
         assert!(self.act("main", ActionKind::Close, None).is_none());
         assert!(self.process.wait().unwrap().success());
@@ -163,6 +226,7 @@ impl Example {
 
 /// The first answer that is not `outdated`: on a busy machine a picture may take
 /// longer than an answer waits for it.
+#[track_caller]
 fn first_drawn<T>(mut ask: impl FnMut() -> T, is_drawn: impl Fn(&T) -> bool) -> T {
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
@@ -445,6 +509,19 @@ fn the_contacts_are_edited_saved_and_opened_again() {
     assert!(std::fs::read_to_string(file).unwrap().contains("Turin"));
 }
 
+/// The accessible description of a node, "" if it has none.
+fn description(example: &mut Example, target: &str) -> String {
+    match example
+        .node(target)
+        .properties
+        .get("accessible_description")
+    {
+        Some(PropertyValue::String(text)) => text.clone(),
+        None => String::new(),
+        Some(other) => panic!("{other:?}"),
+    }
+}
+
 /// The programs of the guides in `docs/guides`, which have the same ids and
 /// texts in every language.
 #[test]
@@ -460,10 +537,17 @@ fn the_guide_form_refuses_what_is_missing_and_says_where() {
     // Enter in a field presses the primary button.
     form.act("name", ActionKind::Submit, None);
     assert!(hints.iter().all(|hint| form.node(hint).visible));
+    // A screen reader reads the line with its field.
+    let fields = ["name", "email", "course"];
+    for (field, hint) in fields.into_iter().zip(hints) {
+        let line = form.text(hint);
+        assert_eq!(description(&mut form, field), line);
+    }
     assert_eq!(form.text("result"), "");
 
     form.act("name", ActionKind::SetValue, text(" Ada "));
     assert!(!form.node("name-hint").visible);
+    assert_eq!(description(&mut form, "name"), "");
     form.act("send", ActionKind::Click, None);
     assert!(form.node("email").focused);
     form.act("email", ActionKind::SetValue, text("ada"));
@@ -478,6 +562,9 @@ fn the_guide_form_refuses_what_is_missing_and_says_where() {
     form.act("course", ActionKind::SetValue, text("Drawing"));
     form.act("send", ActionKind::Click, None);
     assert!(hints.iter().all(|hint| !form.node(hint).visible));
+    for field in ["name", "email", "course"] {
+        assert_eq!(description(&mut form, field), "");
+    }
     assert_eq!(form.text("result"), "Thank you, Ada. Your course: Drawing.");
     assert_eq!(form.issues(), []);
     form.close();
@@ -674,6 +761,96 @@ fn the_sessions_of_the_skill_are_what_the_command_prints() {
     }
 }
 
+/// The guide "A control of your own": what a NativeHost has in it is drawn by the
+/// application. Without a screen the host is empty.
+#[test]
+fn the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys() {
+    let place = tempfile::tempdir().unwrap();
+    let mut film = Example::start("guide_own_control", place.path());
+    let expected = if cfg!(all(windows, feature = "win32")) {
+        Some("msctls_trackbar32")
+    } else if cfg!(any(
+        all(target_os = "linux", feature = "gtk"),
+        all(target_os = "macos", feature = "appkit")
+    )) {
+        Some("OwnStars")
+    } else {
+        None
+    };
+    let stars = film.node("stars");
+    assert_eq!(stars.content.as_deref(), expected);
+    assert_eq!(film.text("rating"), "3 stars");
+
+    let has_screen = expected.is_some();
+    if has_screen {
+        assert_eq!(film.size("stars"), [136.0, 24.0]);
+        assert_eq!(film.issues(), vec![]);
+        film.act("stars", ActionKind::Focus, None);
+        assert!(film.node("stars").focused);
+    }
+    // It draws what the application says.
+    let three = has_screen.then(|| film.picture("stars"));
+    film.act("rate-5", ActionKind::Click, None);
+    assert_eq!(film.text("rating"), "5 stars");
+    assert!(!has_screen || three != Some(film.picture("stars")));
+    film.act("rate-3", ActionKind::Click, None);
+    if let Some(three) = &three {
+        // A star is filled little by little, and is then as if it had always been.
+        film.wait_for_picture("stars", three);
+    }
+
+    // A screen reader says what it is and what is chosen, and can choose.
+    if has_screen {
+        film.wait_until_heard(3.0, true);
+        if user::says(film.process.id(), "Rating", 4.0) {
+            film.wait_for_text("rating", |text| text == "4 stars");
+            film.wait_until_heard(4.0, true);
+        }
+    }
+
+    // The user has a mouse and keys, and the application hears of it.
+    use user::Does;
+    for (does, text) in [
+        (Does::Click(100.0), "4 stars"),
+        (Does::Click(5.0), "1 star"),
+        (Does::Digit(4), "4 stars"),
+        (Does::Right, "5 stars"),
+        (Does::Digit(2), "2 stars"),
+        // Where the program is slow, a key was pressed twice. The last ones may arrive
+        // after what comes next, so they ask for the same.
+        (Does::Digit(3), "3 stars"),
+    ] {
+        film.user_acts("stars", does, text);
+    }
+
+    film.act("rate-3", ActionKind::Click, None);
+    film.act("locked", ActionKind::Toggle, None);
+    assert!(!film.node("stars").enabled);
+    let locked = has_screen.then(|| film.picture("stars"));
+    if has_screen {
+        film.wait_until_heard(3.0, false);
+    }
+    film.act("locked", ActionKind::Toggle, None);
+    assert_eq!(film.text("rating"), "3 stars");
+    if let Some(three) = &three {
+        // Both without the focus, which it has lost.
+        assert!(locked != Some(film.picture("stars")));
+        // Windows may draw a line around what has it.
+        film.act("stars", ActionKind::Focus, None);
+        film.wait_for_picture("stars", three);
+    }
+    // The button knows nothing of the control, which follows the state.
+    film.act("clear", ActionKind::Click, None);
+    assert_eq!(film.text("rating"), "No stars");
+    if let Some(three) = &three {
+        assert!(*three != film.picture("stars"));
+        film.wait_until_heard(0.0, true);
+        film.act("rate-3", ActionKind::Click, None);
+        film.wait_for_picture("stars", three);
+    }
+    film.close();
+}
+
 /// What the guide "Check an application" shows of the command is what it prints,
 /// and its test script passes for the repaired program. As above, only with
 /// GTK4.
@@ -683,6 +860,7 @@ fn the_sessions_and_the_script_of_the_guide_are_right() {
     {
         session::check("guide_check_first", "docs/guides/check/first.txt");
         session::check("guide_check", "docs/guides/check/repaired.txt");
+        session::check("guide_own_control", "docs/guides/own-control/session.txt");
         session::script("guide_check", "docs/guides/check/test.sh");
     }
 }

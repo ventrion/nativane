@@ -242,6 +242,11 @@ def run_nothing(_nothing: int) -> None:
     pass
 
 
+@_callback("nva_task_fn")
+def run_effect(number: int) -> None:
+    _held[number].run()
+
+
 @_callback("nva_event_fn")
 def run_event(number: int, _node: int) -> None:
     _held[number].run()

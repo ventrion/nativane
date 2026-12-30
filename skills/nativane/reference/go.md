@@ -335,7 +335,7 @@ paste := ui.Button().Text("Paste address").OnClick(func() {
 
 ## Other goroutines
 
-Only `ui.Post` and `ui.Quit` work on another goroutine; `Set` changes nothing there and `Get` returns the zero value. `Post` runs a function on the goroutine of the application, in its next turn. A handler that waits, for a channel for example, stops the whole interface. However much is posted, the window goes on to react, but the functions run later and later. So report at most as often as the screen changes, about 60 times in a second, and the last state instead of every step.
+Only `ui.Post` and `ui.Quit` work on another goroutine; `Set` changes nothing there and `Get` returns the zero value. `Post` runs a function on the goroutine of the application, in its next turn. It returns false once the application is ending, as when its last window has closed; to tell a goroutine that waits or posts seldom, cancel a `context.Context` in `OnClosed` of the window. A handler that waits, for a channel for example, stops the whole interface. However much is posted, the window goes on to react, but the functions run later and later. So report at most as often as the screen changes, about 60 times in a second, and the last state instead of every step.
 
 ```go
 status := nativane.NewState(ui, "Loading ...")
@@ -385,7 +385,7 @@ quit := ui.Button().Text("Quit").OnClick(ui.Quit)
 
 ## Widgets of the platform
 
-What no kind of node offers, such as a drawing or a video, is a widget of the platform in a `NativeHost`.
+What no kind of node offers, such as a drawing or a video, is a widget of the platform in a `NativeHost`. The guide [A control of your own](https://github.com/ventrion/nativane/blob/main/docs/guides/own-control.md) shows how to write one that draws itself, with keys, focus, a name for screen readers, dark colours and animation.
 
 On Linux it is one of GTK, with the package `github.com/ventrion/nativane/bindings/go/gtk`. `gtk.Content(host, widget)` takes the address of a `GtkWidget`, so it works with any binding of GTK4 for Go and with cgo. The example is under [NativeHost](#nativehost).
 
@@ -1400,16 +1400,19 @@ What no kind of node offers, such as a drawing, a video or a browser view, is a 
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `Focus()`, `ScrollIntoView()`, `ContextMenu(menu)`, `RemoveContextMenu()`, `Detach()`, `Destroy()`, `gtk.Content(host, widget)`, `gtk.RemoveContent(host)`.
+[Other methods](#other-methods): `Focus()`, `ScrollIntoView()`, `ContextMenu(menu)`, `RemoveContextMenu()`, `Detach()`, `Destroy()`, `gtk.Content(host, widget)`, `gtk.RemoveContent(host)`, `nativane.Follow(host, signal, function)`.
 
 ```go
 // showWidget puts a widget of GTK into the interface, with the package
 // bindings/go/gtk. The pointer is that of a GtkWidget, from any binding of GTK4
 // or from cgo: what gotk4 returns from Native, for example.
-func showWidget(ui nativane.UI, widget unsafe.Pointer) nativane.NativeHost {
+// It follows a state: show gives it the value.
+func showWidget(ui nativane.UI, widget unsafe.Pointer, level *nativane.State[float64],
+	show func(level float64),
+) nativane.NativeHost {
 	// A widget asks for little space, so say what it gets.
 	host := ui.NativeHost().ID("chart").AccessibleLabel("Chart").Width(200).Height(100)
-	return gtk.Content(host, widget)
+	return nativane.Follow(gtk.Content(host, widget), level, show)
 }
 ```
 
@@ -1472,6 +1475,7 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 | `Destroy()` | Message, OpenDialog, SaveDialog, Column, Row, Grid, ScrollView, Tabs, Tab, Label, Button, TextInput, TextArea, Checkbox, Toggle, Slider, ProgressBar, Image, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, List, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
 | `gtk.Content(host, widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `gtk.RemoveContent(host)` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
+| `nativane.Follow(host, signal, function)` | NativeHost | Has the widget in it follow a state or signal: the function gets the value and shows it in the widget. It runs once the interface is built, and again after each handler that has changed the signal, until the node is destroyed. It may do what a handler may. A second call adds a function. |
 
 ## Enums
 

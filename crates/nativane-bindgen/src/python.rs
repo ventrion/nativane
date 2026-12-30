@@ -77,6 +77,7 @@ const HANDLE_METHODS: &[&str] = &[
     "destroy",
     "detach",
     "focus",
+    "follow",
     "insert",
     "node_id",
     "open",
