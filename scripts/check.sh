@@ -604,6 +604,34 @@ steps_macos() {
 
 # ---------------------------------------------------------------- parts -----
 
+# What a log says of a failure, in up to 200 lines. A message stands where its
+# test fails, or far above the names at the end, so the lines of what passed and
+# of what was built are left out. If that is still too much, it starts a little
+# before the first sign of a failure and ends with the last lines. Without
+# colours, which cargo has in CI. For the Bash and the tools of macOS too.
+failure_lines() {
+    sed "s/$(printf '\033')\[[0-9;]*m//g" "$1" 2> /dev/null |
+        grep -Ev -e '^test .* \.\.\. (ok|ignored.*)$' \
+            -e '^ *(Compiling|Checking|Documenting|Downloading|Downloaded|Locking|Adding|Fresh) ' \
+            -e '^\[[0-9]+/[0-9]+\] ' |
+        awk '
+            { line[NR] = $0 }
+            !first && /panicked at|^---- |^error|FAILED|^ +[0-9]+\) / { first = NR }
+            END {
+                if (NR <= 200) { from = 1; to = NR }
+                else {
+                    from = first > 5 ? first - 5 : 1
+                    if (!first || from > NR - 199) from = NR - 199
+                    to = from + 199 < NR ? from + 178 : NR
+                }
+                for (i = from; i <= to; i++) print line[i]
+                if (to < NR) {
+                    print "[...]"
+                    for (i = NR - 19; i <= NR; i++) print line[i]
+                }
+            }'
+}
+
 report_failure() {
     local part=$1 status=$2 start=$3 name log reason
     name=$(cat "$logs/$part/current" 2> /dev/null || echo start)
@@ -615,15 +643,8 @@ report_failure() {
     elif ((status == 124)); then
         reason="timed out"
     fi
-    if [[ $name == browser-tests ]]; then
-        # Playwright writes a message where the test fails, far above the end, where
-        # only the names are. Its lines for the tests that run are left out.
-        echo "---- $part failed at step '$name' ($reason); its failures, up to 200 lines:"
-        grep -v '^\[[0-9]*/' "$log" 2> /dev/null | head -n 200 || true
-    else
-        echo "---- $part failed at step '$name' ($reason); last 40 lines:"
-        tail -n 40 "$log" 2> /dev/null || true
-    fi
+    echo "---- $part failed at step '$name' ($reason); up to 200 lines about it:"
+    failure_lines "$log" || true
     echo "---- full log: $log"
 }
 

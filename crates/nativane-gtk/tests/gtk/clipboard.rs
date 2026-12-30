@@ -376,18 +376,23 @@ fn one_character_more_or_less_selected_is_offered_or_not() {
 #[test]
 fn copy_and_cut_in_the_menu_of_a_text_area_give_a_long_text() {
     gtk_test(|| {
-        let (scene, user) = selected(&pages());
-        let view = view_of(&scene.ui, scene.control.unwrap());
-        // The view is as long as the text, so the click is on what shows it.
-        let shown: gtk4::Widget = scene.ui.widget(scene.control.unwrap());
-        let window = view.root().and_downcast::<gtk4::Window>().unwrap();
-        let menu = || {
-            let mut children = std::iter::successors(view.first_child(), WidgetExt::next_sibling);
-            children.any(|child| child.is::<gtk4::PopoverMenu>() && child.is_mapped())
-        };
-        let own = gdk::Display::default().unwrap().clipboard();
-        // The menu begins with Cut and Copy, and its first entry has the focus.
+        // The menu begins with Cut and Copy, and its first entry has the focus. Each
+        // has a window of its own: on X11 a GtkTextView can miss the right click that
+        // follows a menu from which a program has chosen at once, also one without
+        // Nativane.
         for down in [true, false] {
+            let (scene, user) = selected(&pages());
+            let area = scene.control.unwrap();
+            let view = view_of(&scene.ui, area);
+            // The view is as long as the text, so the click is on what shows it.
+            let shown: gtk4::Widget = scene.ui.widget(area);
+            let window = view.root().and_downcast::<gtk4::Window>().unwrap();
+            let menu = || {
+                let mut children =
+                    std::iter::successors(view.first_child(), WidgetExt::next_sibling);
+                children.any(|child| child.is::<gtk4::PopoverMenu>() && child.is_mapped())
+            };
+            let own = gdk::Display::default().unwrap().clipboard();
             own.set_text("before");
             let before = own.content();
             scene.ui.settle();
@@ -400,13 +405,14 @@ fn copy_and_cut_in_the_menu_of_a_text_area_give_a_long_text() {
             wait_until("the copy", || own.content() != before);
             read_elsewhere("clipboard");
             wait_until("the menu to close", || !menu());
+            if !down {
+                wait_until("the cut", || {
+                    scene.ui.value(area, PropertyId::Value) == Value::String(String::new())
+                });
+            }
+            // As in the test of the keys.
+            take_warnings();
         }
-        let area = scene.control.unwrap();
-        wait_until("the cut", || {
-            scene.ui.value(area, PropertyId::Value) == Value::String(String::new())
-        });
-        // As in the test of the keys, and the warning of a menu after another.
-        take_warnings();
     });
 }
 
