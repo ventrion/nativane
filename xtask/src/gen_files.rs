@@ -6,8 +6,8 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use nativane_bindgen::{
-    Spec, c_header, c_tests, cpp, cpp_every, go, go_every, guides, notes, python, python_every,
-    reference, rust_binding, rust_core, rust_every, rust_ffi,
+    Spec, c_header, c_tests, cpp, cpp_every, go, go_every, guides, notes, own_control, python,
+    python_every, reference, rust_binding, rust_core, rust_every, rust_ffi,
 };
 
 const SPEC: &str = "spec/nativane.toml";
@@ -76,9 +76,17 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<String>, Box<dyn Error>> {
         .map(|(path, content)| (path.to_owned(), content))
         .collect();
     let guides = guides(root, &outputs)?;
+    // The skill has the guide on own controls, made from it once it is filled.
+    let own_control = match guides.iter().find(|(path, _)| path == own_control::GUIDE) {
+        Some((_, guide)) => own_control::generate(guide, &read)?,
+        None => Vec::new(),
+    };
 
     let mut stale = Vec::new();
-    for (path, content) in outputs.into_iter().chain(guides) {
+    let own_control = own_control
+        .into_iter()
+        .map(|(path, content)| (path.to_owned(), content));
+    for (path, content) in outputs.into_iter().chain(guides).chain(own_control) {
         let file = root.join(&path);
         match fs::read_to_string(&file) {
             Ok(current) if current == content => continue,
@@ -149,7 +157,7 @@ fn guides(
 mod tests {
     use super::*;
 
-    const ALL: [&str; 23] = [
+    const ALL: [&str; 27] = [
         CORE,
         RUST,
         FFI,
@@ -173,12 +181,16 @@ mod tests {
         "skills/nativane/reference/python.md",
         "skills/nativane/reference/go.md",
         README,
+        "skills/nativane/reference/own-control-rust.md",
+        "skills/nativane/reference/own-control-cpp.md",
+        "skills/nativane/reference/own-control-python.md",
+        "skills/nativane/reference/own-control-go.md",
     ];
 
     fn workspace() -> tempfile::TempDir {
         let root = tempfile::tempdir().unwrap();
         fs::create_dir_all(root.path().join("spec")).unwrap();
-        for file in &ALL[..ALL.len() - 1] {
+        for file in ALL.iter().filter(|file| **file != README) {
             fs::create_dir_all(root.path().join(file).parent().unwrap()).unwrap();
         }
         let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");

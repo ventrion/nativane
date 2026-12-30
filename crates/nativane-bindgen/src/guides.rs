@@ -393,7 +393,7 @@ pub fn links(text: &str) -> Vec<String> {
 }
 
 /// The path of `file` as seen from the file `from`.
-fn resolve(from: &str, file: &str) -> Option<String> {
+pub(crate) fn resolve(from: &str, file: &str) -> Option<String> {
     let mut parts: Vec<&str> = from.split('/').collect();
     parts.pop();
     for part in file.split('/') {

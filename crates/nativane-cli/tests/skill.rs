@@ -100,6 +100,19 @@ impl Project {
             .map(|name| name.strip_suffix(".md").unwrap().to_owned())
             .collect();
         names.sort();
+        // Each language comes with its guide on own controls, which its
+        // reference links to.
+        let (guides, names): (Vec<String>, Vec<String>) = names
+            .into_iter()
+            .partition(|name| name.starts_with("own-control-"));
+        let expected: Vec<String> = names.iter().map(|n| format!("own-control-{n}")).collect();
+        assert_eq!(guides, expected);
+        for name in &names {
+            let reference = self.read(&format!("{folder}/reference/{name}.md"));
+            let link = format!("](own-control-{name}.md)");
+            let is_ours = reference.contains("Generated from the API");
+            assert!(!is_ours || reference.contains(&link), "{name}");
+        }
         names
     }
 
@@ -178,12 +191,13 @@ fn the_whole_skill_goes_to_the_root_of_the_project() {
         .into_iter()
         .map(str::to_owned)
         .chain(ALL.map(|language| format!("reference/{language}.md")))
+        .chain(ALL.map(|language| format!("reference/own-control-{language}.md")))
     {
         assert_eq!(project.read(&format!("{SKILL}/{name}")), source(&name));
     }
     let skill = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/nativane");
     assert_eq!(fs::read_dir(&skill).unwrap().count(), 2);
-    assert_eq!(fs::read_dir(skill.join("reference")).unwrap().count(), 4);
+    assert_eq!(fs::read_dir(skill.join("reference")).unwrap().count(), 8);
     assert!(source("SKILL.md").contains(&format!("version: \"{VERSION}\"")));
     // No agent has left a sign.
     assert!(!project.path(".claude").exists());
@@ -475,7 +489,7 @@ fn status_and_install_print_json() {
     let done: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(done["languages"], serde_json::json!(["rust"]));
     assert_eq!(done["path"], SKILL);
-    assert_eq!(done["written"].as_array().unwrap().len(), 2);
+    assert_eq!(done["written"].as_array().unwrap().len(), 3);
     assert_eq!(done["agents"][0]["path"], ".claude/skills/nativane");
 
     let after = project.status();
