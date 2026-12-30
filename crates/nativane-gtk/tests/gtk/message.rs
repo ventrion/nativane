@@ -616,3 +616,79 @@ fn nothing_is_left_of_a_message() {
         }
     });
 }
+
+/// The labels of the title and of the text.
+fn said(window: &gtk4::Window) -> [gtk4::Label; 2] {
+    let child = window.child().unwrap();
+    let mut labels = all::<gtk4::Label>(&child).into_iter();
+    [labels.next().unwrap(), labels.next().unwrap()]
+}
+
+/// The lines of a label, as they are shown.
+fn lines(label: &gtk4::Label) -> Vec<String> {
+    let layout = label.layout();
+    let shown = layout.text();
+    let lines = layout.lines_readonly().into_iter();
+    lines
+        .map(|line| {
+            let start = usize::try_from(line.start_index()).unwrap();
+            let length = usize::try_from(line.length()).unwrap();
+            shown[start..start + length].trim_end().to_owned()
+        })
+        .collect()
+}
+
+#[test]
+fn it_is_as_wide_as_its_text_and_not_only_as_its_buttons() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let message = scene.message(&[Answer::Cancel]);
+        let window = scene.ui.gtk_window(message);
+        let [title, text] = said(&window);
+        let written = |heading: &str, detail: &str| {
+            scene.ui.set(message, PropertyId::Title, heading);
+            scene.ui.set(message, PropertyId::Text, detail);
+            scene.ui.settle();
+        };
+
+        // A short question is one line, whatever the buttons take.
+        written("Delete report.txt?", "The file cannot be restored.");
+        assert_eq!(lines(&title), ["Delete report.txt?"]);
+        assert_eq!(lines(&text), ["The file cannot be restored."]);
+
+        // A long one wraps between words, at a width that can be read.
+        let long = "The report of the third quarter has changes that are not saved \
+                    yet, and closing it now loses all that was written since this morning. ";
+        written(long.trim_end(), &long.repeat(2));
+        for label in [&title, &text] {
+            let shown = lines(label);
+            assert!(shown.len() > 1, "{shown:?}");
+            let words: Vec<_> = shown.iter().flat_map(|l| l.split_whitespace()).collect();
+            let wanted: Vec<_> = label.label().split_whitespace().map(str::to_owned).collect();
+            assert_eq!(words, wanted, "a word is broken");
+        }
+        assert!(window.width() < 900, "{}", window.width());
+
+        // A title without a detail.
+        written("Save the changes to the document?", "");
+        assert_eq!(lines(&title), ["Save the changes to the document?"]);
+
+        // A word that is longer than a line is broken rather than cut off.
+        written(&"a".repeat(200), "");
+        assert!(lines(&title).len() > 1);
+        assert!(window.width() < 900, "{}", window.width());
+    });
+}
+
+/// Three buttons one below the other do not make the text narrower.
+#[test]
+fn with_three_buttons_the_title_is_one_line() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let message = scene.message(&Answer::ALL);
+        scene.ui.set(message, PropertyId::Title, "Delete report.txt?");
+        scene.ui.settle();
+        let [title, _] = said(&scene.ui.gtk_window(message));
+        assert_eq!(lines(&title), ["Delete report.txt?"]);
+    });
+}
