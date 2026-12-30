@@ -57,20 +57,19 @@ def reader(name):
         found = call(bus, owner, path, accessible, "GetChildren")
         return found[0] if found else []
     def find(owner, path):
+        """All with the name: an application may have given it to the host, too."""
         if get(owner, path, accessible, "Name") == name:
-            return owner, path
+            yield owner, path
         for child in children(owner, path):
-            found = find(*child)
-            if found:
-                return found
+            yield from find(*child)
     for owner, path in children("org.a11y.atspi.Registry", "/org/a11y/atspi/accessible/root"):
         found = call(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus",
                      "org.freedesktop.DBus", "GetConnectionUnixProcessID",
                      GLib.Variant("(s)", (owner,)))
         if found and found[0] == pid:
-            control = find(owner, path)
-            if control:
-                role = call(bus, *control, accessible, "GetRoleName")
+            named = [(call(bus, *one, accessible, "GetRoleName"), one) for one in find(owner, path)]
+            if named:
+                role, control = next((n for n in named if n[0] and n[0][0] == "slider"), named[0])
                 state = call(bus, *control, accessible, "GetState")
                 return {"role": role[0] if role else None,
                         "value": get(*control, "org.a11y.atspi.Value", "CurrentValue"),

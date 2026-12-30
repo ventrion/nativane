@@ -771,6 +771,11 @@ fn install(
         project.described(),
         names(&languages),
     );
+    // A new project shows no language, and four references are three too many.
+    if !asked && detected(project).is_empty() {
+        output +=
+            "Only those of one language: `nativane skill install --language cpp|go|python|rust`\n";
+    }
     for (one, kind) in agents {
         output += &match kind {
             "link" => format!("{}: a link to it for {}\n", one.place(), one.name()),

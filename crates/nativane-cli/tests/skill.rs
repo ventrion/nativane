@@ -184,6 +184,8 @@ fn the_whole_skill_goes_to_the_root_of_the_project() {
     let said = out(&output);
     assert!(said.contains(VERSION), "{said}");
     assert!(said.contains("cpp, go, python, rust"), "{said}");
+    // How to keep only one, as an empty project shows none.
+    assert!(said.contains("skill install --language"), "{said}");
     assert!(said.contains("project"), "{said}");
 
     // All that the repository has, and nothing else.
