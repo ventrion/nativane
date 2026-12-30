@@ -110,10 +110,20 @@ mod suite {
                 let reason = format!("the backend has no {}", capability.name());
                 return Ok(Completion::ignored_with(reason));
             }
-            let mut covered = self.attempt(scenario, |mut driver| {
+            let covered = self.attempt(scenario, |mut driver| {
+                if let Some(kind) = driver.unfinished() {
+                    return Err(kind);
+                }
                 (scenario.check)(&mut driver);
-                driver.finish()
+                Ok(driver.finish())
             })?;
+            let mut covered = match covered {
+                Ok(covered) => covered,
+                Err(kind) => {
+                    let reason = format!("the backend has no {kind} yet");
+                    return Ok(Completion::ignored_with(reason));
+                }
+            };
             scenario.needs.iter().for_each(|c| covered.capability(*c));
             self.covered().push((scenario, covered));
             Ok(Completion::Completed)
@@ -163,7 +173,7 @@ mod suite {
         fn break_property(&self, defect: &str, pair: &str) -> Result<(), Failed> {
             let fault = format!("{defect} {pair}");
             let failure = self.first_to_fail(&fault, |covered| covered.has_property(pair))?;
-            let difference = match (failure, no_effect(pair)) {
+            let difference = match (failure, no_effect(defect, pair)) {
                 (Some(_), None) | (None, Some(_)) => return Ok(()),
                 (None, None) => format!(
                     "no scenario that reads {pair} fails with a backend {fault}: \
@@ -176,12 +186,20 @@ mod suite {
             Err(difference.into())
         }
 
-        /// The same for one value of an enum, which always has an effect.
+        /// The same for one value of an enum, which has an effect unless its
+        /// property has none.
         fn break_value(&self, value: &str) -> Result<(), Failed> {
             let fault = format!("without value {value}");
             let failure = self.first_to_fail(&fault, |covered| covered.has_value(value))?;
-            let unnoticed = || format!("no scenario that reads {value} fails {fault}").into();
-            failure.map(drop).ok_or_else(unnoticed)
+            let property = value.split('.').next().unwrap_or_default();
+            let difference = match (failure, no_effect("without", property)) {
+                (Some(_), None) | (None, Some(_)) => return Ok(()),
+                (None, None) => format!("no scenario that reads {value} fails {fault}"),
+                (Some(failure), Some(_)) => format!(
+                    "{value} has an effect, so take {property} off the list NO_EFFECT: {failure}"
+                ),
+            };
+            Err(difference.into())
         }
 
         /// What the first of the scenarios that `is_meant` chooses by what they
@@ -225,7 +243,11 @@ mod suite {
         }
 
         fn compare_coverage(&self) -> Result<(), Failed> {
-            let differences = differences(&self.all_covered(), self.capabilities());
+            let differences = differences(
+                &self.all_covered(),
+                self.launcher.backend(),
+                self.capabilities(),
+            );
             if differences.is_empty() {
                 return Ok(());
             }

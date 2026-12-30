@@ -174,6 +174,56 @@ pub(crate) fn windows(ui: Ui) {
         );
 }
 
+/// A ScrollView with more in it than it shows, and `scroll_into_view`.
+pub(crate) fn scrolling(ui: Ui) {
+    let log = Log::new(ui);
+    let lines: Vec<_> = (0..20)
+        .map(|index| ui.label().id(format!("line{index}")).height(50))
+        .collect();
+    let (first, last) = (lines[0], lines[19]);
+    let end = button(ui, log, "end", move || {
+        last.scroll_into_view();
+    });
+    let start = button(ui, log, "start", move || {
+        first.scroll_into_view();
+    });
+    let view = ui.scroll_view().id("view").height(100);
+    view.child(ui.column().children(lines));
+    ui.window().id("main").child(
+        ui.column()
+            .children([end, start])
+            .child(view)
+            .child(log.label()),
+    );
+}
+
+/// A Label with a context menu, which is replaced and taken away.
+pub(crate) fn context_menu(ui: Ui) {
+    let log = Log::new(ui);
+    let menu = move |id: &'static str| {
+        let item = ui.menu_item().id(id).text(id);
+        ui.menu()
+            .child(item.on_click(move || log.event(id, "click")))
+    };
+    let label = ui
+        .label()
+        .id("label")
+        .text("Label")
+        .context_menu(menu("old"));
+    let replace = button(ui, log, "replace", move || {
+        label.context_menu(menu("new"));
+    });
+    let remove = button(ui, log, "remove", move || {
+        label.remove_context_menu();
+    });
+    ui.window().id("main").child(
+        ui.column()
+            .child(label)
+            .children([replace, remove])
+            .child(log.label()),
+    );
+}
+
 /// `quit`, which ends the application although a second window is there that
 /// stays when the user asks to close it. The handler hands over work before that,
 /// as in `post`, which would end the program with a failure and must not run.
@@ -195,4 +245,161 @@ pub(crate) fn quit(ui: Ui) {
         .id("main")
         .title("Main")
         .child(ui.column().children([open, quit]).child(log.label()));
+}
+
+/// `copy` puts the text of the field `text` on the clipboard, and `paste` reads the text
+/// there and adds it to the state `found` as `[<text>]`, which the Label `found` shows.
+/// The Checkbox `both` has the handler of `copy` ask for the text as well, after copying it.
+pub(crate) fn clipboard(ui: Ui) {
+    let log = Log::new(ui);
+    let text = ui.state(String::new());
+    let is_both = ui.state(false);
+    let found = ui.state(String::new());
+    let paste = move || {
+        ui.paste_text(move |text| found.update(|found| *found += &format!("[{text}]")));
+    };
+    let input = ui.text_area().id("text").accessible_label("Text");
+    let input = input.value(text).on_change(move |value| {
+        text.set(value);
+        log.event("text", "change");
+    });
+    let both = ui.checkbox().id("both").text("Both").checked(is_both);
+    let both = both.on_change(move |checked| {
+        is_both.set(checked);
+        log.event("both", "change");
+    });
+    let copy = button(ui, log, "copy", move || {
+        ui.copy_text(text.get());
+        if is_both.get() {
+            paste();
+        }
+    });
+    ui.window().id("main").title("Main").child(
+        ui.column()
+            .child(input)
+            .child(both)
+            .children([copy, button(ui, log, "paste", paste)])
+            .child(ui.label().id("found").text(found))
+            .child(log.label()),
+    );
+}
+
+/// A Table of records: `(name, size)`, with the name as the key, and the texts
+/// name and `<size> kB`. A click on a header sorts, the buttons `change` (b gets
+/// the size 5), `add` (d of size 0) and `remove` (a) change the records, and a
+/// Label counts them. What the user selects goes into a state that the Table is
+/// bound to.
+pub(crate) fn records(ui: Ui) {
+    let log = Log::new(ui);
+    let files = ui.records(
+        [("b", 2), ("a", 3), ("c", 1)].map(|(name, size)| (name.to_owned(), size)),
+        |file: &(String, i32)| file.0.clone(),
+    );
+    let chosen = ui.state(Vec::new());
+    let table = ui
+        .table()
+        .id("files")
+        .accessible_label("Files")
+        .multiple(true)
+        .height(200)
+        .width(300)
+        .child(
+            ui.table_column()
+                .id("name")
+                .text("Name")
+                .grow(1)
+                .on_click(move || {
+                    log.event("name", "click");
+                    files.sort_by(|a, b| a.0.cmp(&b.0));
+                }),
+        )
+        .child(
+            ui.table_column()
+                .id("size")
+                .text("Size")
+                .width(90)
+                .on_click(move || {
+                    log.event("size", "click");
+                    files.sort_by(|a, b| a.1.cmp(&b.1));
+                }),
+        )
+        .records(files, |file| [file.0.clone(), format!("{} kB", file.1)])
+        .selection(chosen)
+        .on_change(move |keys| {
+            log.event_with("files", "change", keys.join(" "));
+            chosen.set(keys);
+        })
+        .on_submit(move || log.event("files", "submit"));
+    let change = button(ui, log, "change", move || {
+        files.update("b", |file| file.1 = 5);
+    });
+    let add = button(ui, log, "add", move || files.put(("d".to_owned(), 0)));
+    let remove = button(ui, log, "remove", move || {
+        files.remove("a");
+    });
+    let count = files.map(|files| format!("{} files", files.len()));
+    ui.window().child(
+        ui.column()
+            .child(table)
+            .child(ui.label().id("count").text(count))
+            .children([change, add, remove])
+            .child(log.label()),
+    );
+}
+
+/// A List of files, each of which is a name and a size: `b` of 2, `a` of 3 and `c`
+/// of 1. The row of each has a Label `name-<name>`, a Label `size-<name>` with the
+/// size as `2 kB`, and a Button `double-<name>` that doubles the size. Buttons
+/// `sort` (by the name), `add` (d of size 0) and `remove` (a) change the records,
+/// and a Label counts them.
+pub(crate) fn list(ui: Ui) {
+    let log = Log::new(ui);
+    let files = ui.records(
+        [("b", 2), ("a", 3), ("c", 1)].map(|(name, size)| (name.to_owned(), size)),
+        |file: &(String, i32)| file.0.clone(),
+    );
+    let list = ui
+        .list()
+        .id("files")
+        .accessible_label("Files")
+        .row_height(30)
+        .height(200)
+        .width(300)
+        .records(files, move |file| {
+            let name = file.get().0;
+            let double = format!("double-{name}");
+            ui.row()
+                .child(
+                    ui.label()
+                        .id(format!("name-{name}"))
+                        .text(file.map(|file| file.0.clone())),
+                )
+                .child(
+                    ui.label()
+                        .id(format!("size-{name}"))
+                        .text(file.map(|file| format!("{} kB", file.1))),
+                )
+                .child(
+                    ui.button()
+                        .id(double.clone())
+                        .text("Double")
+                        .on_click(move || {
+                            log.event(&double, "click");
+                            files.update(&file.get().0, |file| file.1 *= 2);
+                        }),
+                )
+        });
+    let sort = button(ui, log, "sort", move || files.sort_by(|a, b| a.0.cmp(&b.0)));
+    let add = button(ui, log, "add", move || files.put(("d".to_owned(), 0)));
+    let remove = button(ui, log, "remove", move || {
+        files.remove("a");
+    });
+    let count = files.map(|files| format!("{} files", files.len()));
+    ui.window().child(
+        ui.column()
+            .child(list)
+            .child(ui.label().id("count").text(count))
+            .children([sort, add, remove])
+            .child(log.label()),
+    );
 }

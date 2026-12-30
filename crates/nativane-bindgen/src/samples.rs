@@ -15,15 +15,27 @@ use crate::{Default, Kind, Property, Spec, Type};
 /// The id of the window that holds every node which is not a window.
 pub const WINDOW: &str = "window";
 
-/// Properties whose value that differs from the default hides a node or keeps
-/// the user from it. Each is set on a node of its own.
-const BLOCKING: &[&str] = &["visible", "enabled"];
+/// The id of the window over which others are opened, so that they are not in front
+/// of the rest.
+pub const OWNER: &str = "owner";
 
-/// The event after which its node is gone. It is on a node of its own.
+/// Properties that are each set on a node of its own: those whose value that differs from
+/// the default hides a node or keeps the user from it, and one whose value is the same as
+/// that of another property of the kind, so that nobody would notice if a method set the other.
+const ALONE: &[&str] = &["visible", "enabled", "folder"];
+
+/// The event after which its node is gone.
 const CLOSED: &str = "closed";
 
-/// The kind whose nodes are not put into another one.
-const WINDOW_KIND: &str = "Window";
+/// Whether a node of the kind is gone after the event, which so is on one of its own: a
+/// Message has only such.
+fn ends(kind: &Kind, event: &SampleEvent) -> bool {
+    event.name == CLOSED || kind.owned && !kind.is_closable()
+}
+
+fn is_window(kind: &Kind) -> bool {
+    !kind.groups.iter().any(|group| group == "item")
+}
 
 /// A value that a program gives to a property, in the form that its language
 /// takes it.
@@ -39,6 +51,10 @@ pub enum Sample {
     Auto,
     /// Insets as four numbers: top, right, bottom, left.
     Insets([f64; 4]),
+    /// A list of texts.
+    Texts(Vec<String>),
+    /// Bytes, which are no picture.
+    Bytes(Vec<u8>),
     /// Insets given as one number, for all four sides.
     Uniform(f64),
     /// A value of an enum: its name in the spec, and that of the value.
@@ -52,11 +68,35 @@ pub struct SampleNode {
     pub id: String,
     /// The name of its kind, in PascalCase.
     pub kind: String,
+    /// Whether it is a window, and so not put into another node.
+    pub is_window: bool,
+    /// Whether it is opened over the window [`OWNER`], after everything else.
+    pub is_opened: bool,
     /// The calls of property methods, in their order, apart from that of `id`.
     /// A property may be set twice: the second value is the one that stays.
     pub sets: Vec<(String, Sample)>,
     /// The events that get a handler.
     pub events: Vec<SampleEvent>,
+    /// The nodes of the kinds that can only be in this one, such as the columns of a
+    /// Table, to be put into it in their order.
+    pub parts: Vec<SampleNode>,
+}
+
+/// The keys of the records of a Table or a List, which are also the texts of their rows.
+pub const RECORD_KEYS: [&str; 2] = ["a", "b"];
+
+impl SampleNode {
+    /// The number of columns of a Table that needs records: a program gives it those
+    /// of [`RECORD_KEYS`], each in a row that has its key in every column.
+    pub fn columns_of_records(&self) -> Option<usize> {
+        (self.kind == "Table" && !self.parts.is_empty()).then_some(self.parts.len())
+    }
+
+    /// Whether it is a List, which needs records: a program gives it those of
+    /// [`RECORD_KEYS`], each in a row that is a Label with its key.
+    pub fn has_rows_of_records(&self) -> bool {
+        self.kind == "List"
+    }
 }
 
 /// An event with a handler, which writes `<id>.<event>` to the log, or
@@ -70,17 +110,12 @@ pub struct SampleEvent {
     pub payload: Option<Type>,
 }
 
-impl SampleNode {
-    /// Whether it is a window, and so not put into another node.
-    pub fn is_window(&self) -> bool {
-        self.kind == WINDOW_KIND
-    }
-}
-
 /// The nodes of the interface, in the order in which they are made. The first
 /// is the window [`WINDOW`]. Its child is a column without an id, whose
 /// children are the other nodes that are no windows, in their order, and after
-/// them the log.
+/// them the log. Those that are opened over [`OWNER`] come last. The nodes of a kind
+/// that can only be in another one, such as TableColumn, are not in this list but
+/// among the [`parts`](SampleNode::parts) of the main node of that one.
 pub fn every(spec: &Spec) -> Vec<SampleNode> {
     let mut nodes = Vec::new();
     for kind in &spec.kinds {
@@ -89,30 +124,61 @@ pub fn every(spec: &Spec) -> Vec<SampleNode> {
     nodes.sort_by_key(|node| node.id != WINDOW);
     for kind in &spec.kinds {
         for property in properties(spec, kind) {
-            if BLOCKING.contains(&property.name.as_str()) {
+            if ALONE.contains(&property.name.as_str()) {
                 let id = format!("{}_{}", crate::rust::snake(&kind.name), property.name);
                 let set = (property.name.clone(), sample(spec, kind, property));
                 nodes.push(node(id, kind, vec![set], Vec::new()));
             }
         }
-        for event in events(kind).into_iter().filter(|e| e.name == CLOSED) {
+        for event in events(kind).into_iter().filter(|event| ends(kind, event)) {
             let id = format!("{}_{}", crate::rust::snake(&kind.name), event.name);
-            nodes.push(node(id, kind, Vec::new(), vec![event]));
+            // The button of a Message is there only with a text.
+            let button = properties(spec, kind).filter(|p| p.name == event.name);
+            let sets = button.map(|p| (p.name.clone(), sample(spec, kind, p)));
+            nodes.push(node(id, kind, sets.collect(), vec![event]));
         }
     }
     values_of_enums(spec, &mut nodes);
     other_forms(spec, &mut nodes);
+    put_parts_in(spec, &mut nodes);
+    if let Some(owner) = spec
+        .kinds
+        .iter()
+        .find(|kind| is_window(kind) && !kind.owned)
+    {
+        nodes.push(node(OWNER.into(), owner, Vec::new(), Vec::new()));
+    }
+    nodes.sort_by_key(|node| node.is_opened);
     nodes
 }
 
 /// The node of a kind that has all but the blocking properties, and the events.
 fn main_node(spec: &Spec, kind: &Kind) -> SampleNode {
     let sets = properties(spec, kind)
-        .filter(|p| p.name != "id" && !BLOCKING.contains(&p.name.as_str()))
+        .filter(|p| p.name != "id" && !ALONE.contains(&p.name.as_str()))
         .map(|p| (p.name.clone(), sample(spec, kind, p)))
         .collect();
-    let events = events(kind).into_iter().filter(|e| e.name != CLOSED);
+    let is_apart = |event: &SampleEvent| ends(kind, event);
+    let events = events(kind).into_iter().filter(|event| !is_apart(event));
     node(crate::rust::snake(&kind.name), kind, sets, events.collect())
+}
+
+/// Moves the nodes of each kind that can only be in certain others into the main node
+/// of the first of these. The last kinds go first, as they are in those before them.
+fn put_parts_in(spec: &Spec, nodes: &mut Vec<SampleNode>) {
+    for kind in spec.kinds.iter().rev() {
+        let Some(around) = kind.only_in.first() else {
+            continue;
+        };
+        let id = crate::rust::snake(around);
+        let (parts, mut others): (Vec<_>, Vec<_>) = std::mem::take(nodes)
+            .into_iter()
+            .partition(|node| node.kind == kind.name);
+        if let Some(around) = others.iter_mut().find(|node| node.id == id) {
+            around.parts.extend(parts);
+        }
+        *nodes = others;
+    }
 }
 
 /// A node for each value of each enum, of the first kind that has a property of
@@ -124,7 +190,7 @@ fn values_of_enums(spec: &Spec, nodes: &mut Vec<SampleNode>) {
             continue;
         };
         let values = spec.enums.iter().find(|e| e.name == *name);
-        let Some((kind, values)) = first_kind_with(spec, &property.name).zip(values) else {
+        let Some((kind, values)) = first_kind_with(spec, &property.key).zip(values) else {
             continue;
         };
         let value = |value: &str| {
@@ -145,10 +211,10 @@ fn values_of_enums(spec: &Spec, nodes: &mut Vec<SampleNode>) {
     }
 }
 
-/// The other ways to write a value: `auto` for a length, which is set after a
+/// A second page of Tabs, and the other ways to write a value: `auto` for a length, which is set after a
 /// number, and one number for insets.
 fn other_forms(spec: &Spec, nodes: &mut Vec<SampleNode>) {
-    let is_item = |kind: &&Kind| kind.name != WINDOW_KIND;
+    let is_item = |kind: &&Kind| !is_window(kind);
     let has = |kind: &&Kind, ty: &Type| properties(spec, kind).any(|p| p.ty == *ty);
     if let Some(kind) = spec
         .kinds
@@ -164,6 +230,12 @@ fn other_forms(spec: &Spec, nodes: &mut Vec<SampleNode>) {
             })
             .collect();
         nodes.push(node("length_auto".into(), kind, sets, Vec::new()));
+    }
+    // Another page of Tabs, for the user to choose.
+    if let Some(kind) = first_kind_with(spec, "key") {
+        let sets = vec![("key".into(), Sample::Text("other \u{e9}".into()))];
+        let id = format!("{}_other", crate::rust::snake(&kind.name));
+        nodes.push(node(id, kind, sets, Vec::new()));
     }
     if let Some(kind) = spec
         .kinds
@@ -185,18 +257,19 @@ fn node(
     sets: Vec<(String, Sample)>,
     events: Vec<SampleEvent>,
 ) -> SampleNode {
-    let kind = kind.name.clone();
     SampleNode {
         id,
-        kind,
+        kind: kind.name.clone(),
+        is_window: is_window(kind),
+        is_opened: kind.owned,
         sets,
         events,
+        parts: Vec::new(),
     }
 }
 
 fn properties<'a>(spec: &'a Spec, kind: &'a Kind) -> impl Iterator<Item = &'a Property> {
-    spec.kind_properties(kind)
-        .filter_map(|name| spec.properties.iter().find(|p| p.name == name))
+    spec.properties_of(kind)
 }
 
 fn first_kind_with<'a>(spec: &'a Spec, property: &str) -> Option<&'a Kind> {
@@ -214,7 +287,7 @@ fn events(kind: &Kind) -> Vec<SampleEvent> {
 
 /// A number of its own for each property, above any default and minimum.
 fn number(spec: &Spec, property: &Property) -> f64 {
-    let index = spec.properties.iter().position(|p| p.name == property.name);
+    let index = spec.properties.iter().position(|p| p.key == property.key);
     let index = u32::try_from(index.unwrap_or_default()).unwrap_or_default();
     let base = match property.ty {
         // Large enough to click on.
@@ -224,17 +297,38 @@ fn number(spec: &Spec, property: &Property) -> f64 {
     base + f64::from(index) + property.min.unwrap_or_default().max(0.0)
 }
 
+/// The literals of a list, with commas between them.
+pub(crate) fn list(texts: &[String], literal: fn(&str) -> String) -> String {
+    let texts: Vec<_> = texts.iter().map(|text| literal(text)).collect();
+    texts.join(", ")
+}
+
+fn text(name: &str, kind: &Kind) -> String {
+    format!("{name} of {} é🙂", kind.name)
+}
+
 /// The value that the method of a property gets, which is not the default.
 fn sample(spec: &Spec, kind: &Kind, property: &Property) -> Sample {
     match &property.ty {
         Type::Bool => Sample::Bool(property.default != Default::Bool(true)),
         Type::F64 | Type::Length => Sample::Number(number(spec, property)),
+        Type::String if property.is_shortcut => Sample::Text("Ctrl+Shift+S".into()),
         // With characters of two and four bytes.
-        Type::String => Sample::Text(format!("{} of {} é🙂", property.name, kind.name)),
+        Type::String => Sample::Text(text(&property.name, kind)),
         Type::Insets => {
             let first = number(spec, property);
             Sample::Insets([first, first + 1.0, first + 2.0, first + 3.0])
         }
+        // No other text is one.
+        Type::Strings if property.name == "extensions" => {
+            Sample::Texts(["txt", "md"].map(String::from).to_vec())
+        }
+        // The first is what a user can choose: the sample of `value`.
+        Type::Strings => {
+            let texts = ["value", property.name.as_str(), "last"];
+            Sample::Texts(texts.map(|name| text(name, kind)).to_vec())
+        }
+        Type::Bytes => Sample::Bytes(vec![137, 0, 255]),
         Type::Enum(name) => {
             let values = spec.enums.iter().find(|e| e.name == *name);
             let mut values = values.into_iter().flat_map(|e| &e.values);
@@ -260,8 +354,15 @@ mod tests {
     fn every_property_and_event_of_every_kind_is_used() {
         let spec = spec();
         let nodes = every(&spec);
+        let mut with_parts: Vec<&SampleNode> = nodes.iter().collect();
+        let mut next = 0;
+        while let Some(node) = with_parts.get(next).copied() {
+            with_parts.extend(&node.parts);
+            next += 1;
+        }
+        let all = || with_parts.iter().copied();
         for kind in &spec.kinds {
-            let of_kind = || nodes.iter().filter(|n| n.kind == kind.name);
+            let of_kind = || all().filter(|n| n.kind == kind.name);
             for property in properties(&spec, kind).filter(|p| p.name != "id") {
                 let is_set = of_kind().any(|n| n.sets.iter().any(|s| s.0 == property.name));
                 assert!(is_set, "{}.{}", kind.name, property.name);
@@ -272,8 +373,8 @@ mod tests {
             }
         }
         assert!(nodes.first().is_some_and(|n| n.id == WINDOW));
-        let ids: BTreeSet<_> = nodes.iter().map(|n| &n.id).collect();
-        assert_eq!(ids.len(), nodes.len(), "the ids are unique");
+        let ids: BTreeSet<_> = all().map(|n| &n.id).collect();
+        assert_eq!(ids.len(), all().count(), "the ids are unique");
     }
 
     #[test]
@@ -281,7 +382,7 @@ mod tests {
         let spec = spec();
         for kind in &spec.kinds {
             let samples: Vec<_> = properties(&spec, kind)
-                .filter(|p| !BLOCKING.contains(&p.name.as_str()))
+                .filter(|p| !ALONE.contains(&p.name.as_str()))
                 .map(|p| (p, sample(&spec, kind, p)))
                 .collect();
             for (index, (property, value)) in samples.iter().enumerate() {

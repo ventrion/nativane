@@ -14,13 +14,121 @@ _Avoid_: Element, component, view
 The type of a node (Button, Column, ...), defined in the API spec.
 _Avoid_: Class, control type
 
+**Dialog**:
+The widget kind of a small window over another one, with what the application puts into it, which the user cannot go behind until it is closed.
+_Avoid_: Modal, popup, sheet
+
+**Message**:
+The widget kind of a question to the user, or something to tell, in the platform's own form, with up to three buttons.
+_Avoid_: Alert, message box, alert dialog
+
+**ScrollView**:
+The widget kind that shows a part of its one child, and scrolls to the rest, in one direction.
+_Avoid_: Scroll area, scroller, viewport (which is the part that is seen)
+
+**Select**:
+The widget kind that shows one of several options and lets the user choose another from a list.
+_Avoid_: Combo box, drop-down, pop-up button, picker
+
+**RadioGroup**:
+The widget kind that shows all of its options one below the other, each with a radio button, of which the user chooses one.
+_Avoid_: Radio button (that of one option), radio list, choice group
+
+**Option**:
+One text of a Select or a RadioGroup to choose from. The chosen one is the `value`, by its text and not by its place.
+_Avoid_: Item, entry, index
+
+**Toggle**:
+The widget kind of a switch that is on or off, with its text before it.
+_Avoid_: Switch (a keyword of several host languages), toggle button
+
+**Grid**:
+The widget kind that places its children in rows and columns, which they fill row by row.
+_Avoid_: Form, table
+
+**Cell**:
+The place of a child in a Grid: a row, and one or more columns of it. Also where a Table shows one text.
+_Avoid_: Slot, area
+
+**Tabs**:
+The widget kind that shows one of several pages, with a row of tabs above it. Which one is its `value`.
+_Avoid_: Notebook, tab view, tab control, TabBar
+
+**Tab**:
+A page of Tabs: a node with one child, and the text by which the user chooses it. The page that is not shown is a hidden page.
+_Avoid_: Tab item, panel
+
+**Table**:
+The widget kind that shows the texts of many records as rows, which the user can select.
+_Avoid_: List view, grid, tree view
+
+**List**:
+The widget kind that shows records as rows of nodes, all equally high, which a function of the application builds. Only those in view and some around them exist.
+_Avoid_: List view, virtual list, repeater
+
+**TableColumn**:
+A column of a Table, with its header. It is a child of the Table and of nothing else.
+_Avoid_: Field, header
+
+**Separator**:
+The widget kind of a line across its container, between what comes before it and after it.
+_Avoid_: Divider, rule, spacer
+
+**Menu**:
+The widget kind of a list of commands that opens. Those of a Window are its menu bar.
+_Avoid_: Menu strip, submenu (it is a Menu in a Menu)
+
+**Context menu**:
+A Menu that belongs to a node and opens there, with the right button for example. It is no child of the node.
+_Avoid_: Popup menu, shortcut menu, right-click menu
+
+**MenuItem**:
+The widget kind of one command in a Menu.
+_Avoid_: Command, menu entry, action (which is something the inspection performs)
+
+**Shortcut**:
+The keys that choose a MenuItem while its Menu is closed, such as `Ctrl+S`.
+_Avoid_: Accelerator, key equivalent, hotkey
+
+**Role**:
+What a MenuItem is for, if it is one that every platform has, such as "Quit" or "Copy".
+_Avoid_: Standard item, stock item
+
+**TextArea**:
+The widget kind of a text field with several lines, which scrolls by itself. Its value has a line feed between two lines, on every platform.
+_Avoid_: Textarea, TextView, Editor, MultilineInput
+
+**Slider**:
+The widget kind of a handle on a line that the user moves to choose a number.
+_Avoid_: Scale, range, trackbar (the names of single platforms)
+
+**Image**:
+A control that shows the picture in a file, PNG or JPEG, which the application gives as bytes.
+_Avoid_: Picture alone for the control, icon
+
+**ProgressBar**:
+The widget kind of a bar that shows how far something is, or that something goes on.
+_Avoid_: Progress indicator, gauge
+
 **Property**:
 A typed, named value on a node, defined in the API spec. Its current value lives in the core.
 _Avoid_: Attribute, option
 
 **Root**:
-A node without a parent that a platform surface displays. A Window is a root.
+A node without a parent that a platform surface displays. A Window is a root, and so is a Dialog, a Message or a dialog for files that is open.
 _Avoid_: Top-level, frame (a frame is a rectangle)
+
+**Owner**:
+The root that a Dialog, a Message or a dialog for files was opened over: a Window or a Dialog. The user cannot operate it while that is shown.
+_Avoid_: parent, transient parent
+
+**Dialog for files**:
+The platform's own dialog in which the user chooses files: an OpenDialog or a SaveDialog.
+_Avoid_: file chooser, file picker, panel
+
+**Primary button**:
+The Button that Enter presses in its Window or Dialog unless the control with the focus takes the key.
+_Avoid_: default button
 
 **Id**:
 The application-chosen string that names a node for tests and agents. Not the handle.
@@ -68,6 +176,18 @@ _Avoid_: Data binding, two-way binding (see Binding, which is something else)
 A signal whose value the application sets. A derived signal is computed instead.
 _Avoid_: Store, variable
 
+**Records**:
+A list of the application whose items change in place and are found by their key. It is a signal; one of its items is a record.
+_Avoid_: Model, data source, collection, items
+
+**Key**:
+The text by which the application names a record, of which no two in a list have the same, or a page of Tabs, which without one is named by its text.
+_Avoid_: Index, id (which names a node), position
+
+**Row**:
+What a Table or a List shows of one record. That of a Table is no node; that of a List is the node that the application builds for it, with what is in it.
+_Avoid_: Item, line, entry
+
 **Sender**:
 What another thread gives values to the application through. The handler that gets them stays on the thread of the application.
 _Avoid_: Channel, proxy
@@ -83,6 +203,10 @@ _Avoid_: Bounds, geometry
 **Picture**:
 What the platform draws of a root at one time. A platform may lay out only with it, so after the turn that has made the change. A root is current when its last picture shows the last change, and outdated until then.
 _Avoid_: Frame, repaint
+
+**Out of view**:
+A node that is shown, but of which the user sees nothing without scrolling. It is not invisible: `visible` is about what the application wants.
+_Avoid_: Hidden, offscreen, clipped
 
 ### Interoperability
 
@@ -101,6 +225,10 @@ _Avoid_: Builder, widget object
 **Native host**:
 A node whose content is a platform widget supplied by the application.
 _Avoid_: Embed, foreign view
+
+**Clipboard**:
+Where the platform keeps what was copied, for all programs. On macOS it is called the pasteboard.
+_Avoid_: Pasteboard, selection
 
 **Capability**:
 A named feature a backend may or may not have, queried at run time.

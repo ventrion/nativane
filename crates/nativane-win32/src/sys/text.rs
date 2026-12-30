@@ -2,14 +2,15 @@
 
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, CreateFontIndirectW, DRAW_TEXT_FORMAT, DT_CALCRECT, DT_EXPANDTABS,
-    DT_NOPREFIX, DT_WORDBREAK, DeleteDC, DeleteObject, DrawTextW, GetCharWidth32W, GetDC,
-    GetTextMetricsW, HDC, HFONT, HGDIOBJ, LOGFONTW, ReleaseDC, SelectObject, TEXTMETRICW,
+    BACKGROUND_MODE, CreateCompatibleDC, CreateFontIndirectW, DRAW_TEXT_FORMAT, DT_CALCRECT,
+    DT_END_ELLIPSIS, DT_EXPANDTABS, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, DeleteDC,
+    DeleteObject, DrawTextW, GetCharWidth32W, GetDC, GetTextExtentPoint32W, GetTextMetricsW, HDC,
+    HFONT, HGDIOBJ, LOGFONTW, ReleaseDC, SelectObject, SetBkMode, TEXTMETRICW, TRANSPARENT,
 };
 use windows::Win32::UI::Controls::{BCM_GETIDEALSIZE, BCM_SETTEXTMARGIN};
-use windows::Win32::UI::HiDpi::SystemParametersInfoForDpi;
+use windows::Win32::UI::HiDpi::{GetSystemMetricsForDpi, SystemParametersInfoForDpi};
 use windows::Win32::UI::WindowsAndMessaging::{
-    NONCLIENTMETRICSW, SPI_GETNONCLIENTMETRICS, SendMessageW, WM_SETFONT,
+    NONCLIENTMETRICSW, SM_CYMENU, SPI_GETNONCLIENTMETRICS, SendMessageW, WM_SETFONT,
 };
 
 use super::Area;
@@ -20,6 +21,18 @@ pub(crate) struct FontKey(LOGFONTW);
 
 /// The font that the user has chosen for messages, at a scale.
 pub(crate) fn font_key(dpi: u32) -> FontKey {
+    FontKey(metrics(dpi).lfMessageFont)
+}
+
+/// The font that the user has chosen for menus, and the height of a line of a menu bar,
+/// both at 96 dpi.
+pub(crate) fn menu_font() -> (FontKey, i32) {
+    // SAFETY: takes numbers only.
+    let line = unsafe { GetSystemMetricsForDpi(SM_CYMENU, 96) };
+    (FontKey(metrics(96).lfMenuFont), line)
+}
+
+fn metrics(dpi: u32) -> NONCLIENTMETRICSW {
     let mut metrics = NONCLIENTMETRICSW {
         cbSize: size_of::<NONCLIENTMETRICSW>() as u32,
         ..Default::default()
@@ -36,7 +49,16 @@ pub(crate) fn font_key(dpi: u32) -> FontKey {
             dpi,
         )
     };
-    FontKey(metrics.lfMessageFont)
+    metrics
+}
+
+impl FontKey {
+    /// That of the main instruction of a task dialog, which is a third larger.
+    pub fn larger(&self) -> FontKey {
+        let mut font = self.0;
+        font.lfHeight = font.lfHeight * 4 / 3;
+        FontKey(font)
+    }
 }
 
 pub(crate) struct Font(HFONT);
@@ -82,12 +104,27 @@ impl Drop for Font {
 
 /// The height of a line.
 pub(crate) fn line_height(font: &Font) -> i32 {
-    font.with_context(|context| {
-        let mut metrics = TEXTMETRICW::default();
-        // SAFETY: `metrics` is there for the call to write into.
-        let _ = unsafe { GetTextMetricsW(context, &mut metrics) };
-        metrics.tmHeight
-    })
+    font.with_context(height)
+}
+
+/// The same of the font that a control has.
+pub(super) fn font_height(font: HFONT) -> i32 {
+    // SAFETY: the context is given back once, with the font that it had.
+    unsafe {
+        let context = GetDC(None);
+        let before = SelectObject(context, font.into());
+        let height = height(context);
+        SelectObject(context, before);
+        ReleaseDC(None, context);
+        height
+    }
+}
+
+fn height(context: HDC) -> i32 {
+    let mut metrics = TEXTMETRICW::default();
+    // SAFETY: `metrics` is there for the call to write into.
+    let _ = unsafe { GetTextMetricsW(context, &mut metrics) };
+    metrics.tmHeight
 }
 
 /// The width of the digit 0.
@@ -124,6 +161,31 @@ pub(crate) fn draw_text(context: HDC, font: &Font, text: &str, wraps: bool, area
     unsafe {
         let before = SelectObject(context, font.0.into());
         DrawTextW(context, &mut text, &mut place, format_of(wraps));
+        SelectObject(context, before);
+    }
+}
+
+/// Draws a text in one line in the middle of an area, with an ellipsis if it is too
+/// long, in the colours that the context has.
+pub(crate) fn draw_line(context: HDC, font: &Font, text: &str, area: Area) {
+    let mut text: Vec<u16> = text.encode_utf16().collect();
+    if text.is_empty() {
+        return;
+    }
+    let mut place = RECT {
+        left: area.x,
+        top: area.y,
+        right: area.x + area.width,
+        bottom: area.y + area.height,
+    };
+    let format = DT_NOPREFIX | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS;
+    // SAFETY: the text is as long as the slice says, and the format does not let
+    // the call change it. The context gets back what it had.
+    unsafe {
+        let before = SelectObject(context, font.0.into());
+        let mode = SetBkMode(context, TRANSPARENT);
+        DrawTextW(context, &mut text, &mut place, format);
+        SetBkMode(context, BACKGROUND_MODE(mode as u32));
         SelectObject(context, before);
     }
 }
@@ -165,6 +227,21 @@ pub(crate) fn text_size(font: &Font, text: &str, width: Option<i32>) -> (i32, i3
             };
         }
         (area.right, height)
+    })
+}
+
+/// The width of the widest of these texts, each in one line.
+pub(crate) fn widest<'a>(font: &Font, texts: impl Iterator<Item = &'a str>) -> i32 {
+    font.with_context(|context| {
+        let widths = texts.map(|text| {
+            let text: Vec<u16> = text.encode_utf16().collect();
+            let mut size = SIZE::default();
+            // SAFETY: the text is as long as the slice says, and `size` is there for
+            // the call to write into.
+            let _ = unsafe { GetTextExtentPoint32W(context, &text, &mut size) };
+            size.cx
+        });
+        widths.max().unwrap_or(0)
     })
 }
 

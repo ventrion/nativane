@@ -5,10 +5,13 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <memory>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <vector>
 
 #include "signal.hpp"
 
@@ -137,6 +140,19 @@ struct transfer<std::string> {
     }
 };
 
+/// A text in a list such as {"A4", "Letter"}: what stands for one text. A list of
+/// these, and not of `std::string_view`, lets the library refuse a null pointer,
+/// and makes two texts of two pointers in braces.
+struct listed_text {
+    template <class V>
+        requires transfer<std::string>::accepts<V>
+    listed_text(const V& value) : text(transfer<std::string>::from(value)) // NOLINT: stands for one
+    {
+    }
+
+    transfer<std::string>::raw text;
+};
+
 template <>
 struct transfer<length> {
     template <class V>
@@ -170,6 +186,88 @@ struct transfer<insets> {
     static nva_status pass(nva_value out, const insets& v)
     {
         return nva_value_set_insets(out, v.top, v.right, v.bottom, v.left);
+    }
+};
+
+/// What can be an element of a list of texts. A text that the range makes anew
+/// would be gone before it is read, so it is none.
+template <class R>
+concept text_element = transfer<std::string>::accepts<std::remove_cvref_t<R>>
+    && (std::is_lvalue_reference_v<R> || std::is_same_v<std::remove_cvref_t<R>, std::string_view>
+        || std::is_convertible_v<R, const char*>);
+
+template <class V>
+concept text_range
+    = std::ranges::forward_range<const V&> && text_element<std::ranges::range_reference_t<const V&>>;
+
+template <>
+struct transfer<std::vector<std::string>> {
+    template <class V>
+    static constexpr bool accepts = text_range<V>;
+    /// The library copies the texts too, but wants them one after the other.
+    struct raw {
+        std::vector<const char*> starts;
+        std::vector<std::size_t> sizes;
+    };
+    using set_fn = nva_status (*)(nva_node, const char* const*, const std::size_t*, std::size_t);
+
+    template <text_range V>
+    static raw from(const V& texts)
+    {
+        raw list;
+        for (auto&& each : texts)
+            add(list, transfer<std::string>::from(each));
+        return list;
+    }
+    static raw from(std::initializer_list<listed_text> texts)
+    {
+        raw list;
+        for (const listed_text& each : texts)
+            add(list, each.text);
+        return list;
+    }
+    static void add(raw& list, transfer<std::string>::raw text)
+    {
+        list.starts.push_back(text.start);
+        list.sizes.push_back(text.size);
+    }
+    static nva_status set(set_fn to, nva_node node, const raw& list)
+    {
+        return to(node, list.starts.data(), list.sizes.data(), list.starts.size());
+    }
+    static nva_status pass(nva_value out, const raw& list)
+    {
+        return nva_value_set_strings(out, list.starts.data(), list.sizes.data(), list.starts.size());
+    }
+};
+
+/// What holds bytes one after the other: a `std::vector` or an array of `std::byte`
+/// or `unsigned char`. Not `char`, or the name of a file would be taken for one.
+template <class V>
+concept byte_range = std::ranges::contiguous_range<const V&> && std::ranges::sized_range<const V&>
+    && (std::is_same_v<std::ranges::range_value_t<const V&>, std::byte>
+        || std::is_same_v<std::ranges::range_value_t<const V&>, unsigned char>);
+
+template <>
+struct transfer<std::span<const std::byte>> {
+    template <class V>
+    static constexpr bool accepts = byte_range<V>;
+    /// The library copies the bytes, so they are only looked at.
+    using raw = std::span<const std::byte>;
+    using set_fn = nva_status (*)(nva_node, const void*, std::size_t);
+
+    template <byte_range V>
+    static raw from(const V& value)
+    {
+        return std::as_bytes(std::span(std::ranges::data(value), std::ranges::size(value)));
+    }
+    static nva_status set(set_fn to, nva_node node, raw value)
+    {
+        return to(node, value.data(), value.size());
+    }
+    static nva_status pass(nva_value out, raw value)
+    {
+        return nva_value_set_bytes(out, value.data(), value.size());
     }
 };
 
@@ -230,6 +328,11 @@ inline void bound_value(void* user_data, nva_value out) noexcept
 /// | `double`      | any number                                                  |
 /// | `length`      | `length`, or any number, in logical pixels                  |
 /// | `insets`      | `insets`, or any number, for all four sides                 |
+/// | `std::vector<std::string>` | a list such as {"A4", "Letter"}, or a range of  |
+/// |               | texts that are there already, as in a `std::vector`, and    |
+/// |               | that can be read while it is `const`, unlike a `filter`     |
+/// | `std::span<const std::byte>` | what holds `std::byte` or `unsigned char` one |
+/// |               | after the other, as a `std::vector` or an array; copied     |
 /// | an enum       | its values                                                  |
 ///
 /// It is made where a method is called, and is not to be kept.
@@ -241,6 +344,13 @@ public:
     template <class V>
         requires detail::value_for<V, T>
     property(const V& value) : value_(transfer::from(value)) // NOLINT: stands for the property
+    {
+    }
+
+    /// The texts of a list such as {"A4", "Letter"}.
+    property(std::initializer_list<detail::listed_text> texts) // NOLINT: stands for the property
+        requires std::is_same_v<T, std::vector<std::string>>
+        : value_(transfer::from(texts))
     {
     }
 

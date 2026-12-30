@@ -9,8 +9,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use nativane_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, Capability, CaptureError,
-    Children, Event, EventKind, Image, InputEvent, InputSink, LayoutMode, MeasureRequest, NodeId,
-    Observed, Op, PropertyId, Rect, Size, TurnError, Value, WidgetKind,
+    Children, CopyRequest, Event, EventKind, Image, ImageFileError, InputEvent, InputSink, Insets,
+    LayoutMode, MeasureRequest, NodeId, Observed, Op, PasteRequest, PropertyId, Rect, Size,
+    TurnError, Value, WidgetKind,
 };
 
 /// An application on a recording backend.
@@ -37,6 +38,8 @@ pub struct Platform {
     pub during_call: RefCell<Option<Box<dyn FnOnce()>>>,
     pub is_backend_dropped: Cell<bool>,
     pub focus: Cell<Option<NodeId>>,
+    /// The nodes that were scrolled into view.
+    pub shown: RefCell<Vec<NodeId>>,
     /// What it says when it is asked whether it has drawn.
     pub is_current: Cell<bool>,
     /// The roots that somebody has asked it to draw.
@@ -47,11 +50,14 @@ pub struct Control {
     pub kind: WidgetKind,
     pub parent: Option<NodeId>,
     pub children: Vec<NodeId>,
+    pub context_menu: Option<NodeId>,
     pub properties: HashMap<PropertyId, Value>,
     /// Of a text control: the position of the caret in bytes.
     pub caret: usize,
     /// Of a text control: whether an input method is composing.
     pub composing: bool,
+    /// Of Tabs: the page that they show.
+    pub page: Option<NodeId>,
 }
 
 struct RecordingBackend(Rc<Platform>);
@@ -100,7 +106,19 @@ impl Harness {
             assert_eq!(app.kind(node), Ok(control.kind));
             assert_eq!(app.parent(node), Ok(control.parent));
             assert_eq!(app.children(node).as_ref(), Ok(&control.children));
+            if control.kind == WidgetKind::Tabs {
+                assert_eq!(app.shown_page(node), Ok(control.page));
+            }
+            assert_eq!(app.context_menu(node), Ok(control.context_menu));
             for (&property, value) in &control.properties {
+                // The backend is sent the page instead.
+                if control.kind == WidgetKind::Tabs && property == PropertyId::Value {
+                    continue;
+                }
+                // It holds keys, and the backend is sent the places of these.
+                if matches!(property, PropertyId::Selection | PropertyId::RowHeight) {
+                    continue;
+                }
                 assert_eq!(app.property(node, property).as_ref(), Ok(value));
             }
         }
@@ -165,6 +183,7 @@ impl Platform {
             during_call: RefCell::default(),
             is_backend_dropped: Cell::new(false),
             focus: Cell::new(None),
+            shown: RefCell::default(),
             is_current: Cell::new(true),
             wanted: RefCell::default(),
         }
@@ -195,6 +214,10 @@ impl Platform {
         self.controls.borrow().len()
     }
 
+    pub fn has(&self, node: NodeId) -> bool {
+        self.controls.borrow().contains_key(&node)
+    }
+
     pub fn control<T>(&self, node: NodeId, read: impl FnOnce(&mut Control) -> T) -> T {
         read(self.controls.borrow_mut().get_mut(&node).unwrap())
     }
@@ -209,6 +232,18 @@ impl Platform {
         self.control(node, |control| {
             self.write(node, control, property, value.into());
         });
+    }
+
+    /// The user chooses one of the pages of Tabs, if this is what the node is.
+    pub fn choose_page(&self, node: NodeId, choice: usize) {
+        let mut controls = self.controls.borrow_mut();
+        let tabs = controls.get_mut(&node);
+        if let Some(tabs) = tabs.filter(|tabs| tabs.kind == WidgetKind::Tabs)
+            && let Some(&page) = tabs.children.get(choice)
+        {
+            tabs.page = Some(page);
+            self.sink.push(InputEvent::ShowPage { node, page });
+        }
     }
 
     /// The property the user can edit in a control, if it exists.
@@ -249,15 +284,32 @@ impl Platform {
             known.then_some(()).ok_or(format!("{node:?} is unknown"))
         };
         match *op {
+            Op::SetRows { node, .. }
+            | Op::SetListRows { node, .. }
+            | Op::SetClickable { node, .. } => {
+                known(&controls, node)?;
+            }
+            Op::ShowPage { node, page } => {
+                known(&controls, node)?;
+                if let Some(control) = controls.get_mut(&node) {
+                    let is_there = page.is_none_or(|page| control.children.contains(&page));
+                    is_there
+                        .then_some(())
+                        .ok_or("it is no page of these Tabs")?;
+                    control.page = page;
+                }
+            }
             Op::Create { node, kind } => {
                 let properties = kind.properties().iter();
                 let control = Control {
                     kind,
                     parent: None,
                     children: Vec::new(),
+                    context_menu: None,
                     properties: properties.map(|p| (*p, p.default_value())).collect(),
                     caret: 0,
                     composing: false,
+                    page: None,
                 };
                 if controls.insert(node, control).is_some() {
                     return Err(format!("{node:?} is created twice"));
@@ -297,17 +349,39 @@ impl Platform {
                     }
                     above = controls[&node].parent;
                 }
-                let control = controls.get_mut(&parent).unwrap();
-                let max = match control.kind.children() {
-                    Children::None => 0,
-                    Children::One => 1,
-                    Children::Any => usize::MAX,
+                let is_item = |node: &NodeId| controls[node].kind.is_item();
+                let above = &controls[&parent];
+                let has_place = match above.kind.children() {
+                    // The rows, which only the core puts into it.
+                    Children::None => above.kind == WidgetKind::List,
+                    // Its Menus come besides.
+                    Children::One => !is_item(&child) || !above.children.iter().any(is_item),
+                    Children::Any => true,
                 };
-                if index > control.children.len() || control.children.len() >= max {
+                let control = controls.get_mut(&parent).unwrap();
+                if index > control.children.len() || !has_place {
                     return Err(format!("{parent:?} takes no child at {index}"));
                 }
                 control.children.insert(index, child);
                 controls.get_mut(&child).unwrap().parent = Some(parent);
+            }
+            Op::SetContextMenu { node, menu } => {
+                known(&controls, node)?;
+                let has_menu = controls[&node].context_menu.is_some();
+                if let Some(menu) = menu {
+                    known(&controls, menu)?;
+                    let is_placed = controls.values().any(|c| c.context_menu == Some(menu));
+                    if has_menu || is_placed || controls[&menu].parent.is_some() {
+                        return Err(format!("{menu:?} cannot become the menu of {node:?}"));
+                    }
+                } else if !has_menu {
+                    return Err(format!("{node:?} has no context menu"));
+                }
+                controls.get_mut(&node).unwrap().context_menu = menu;
+            }
+            Op::Open { node, owner } => {
+                known(&controls, node)?;
+                known(&controls, owner)?;
             }
             Op::Remove { parent, child } => {
                 known(&controls, parent)?;
@@ -321,6 +395,10 @@ impl Platform {
                 known(&controls, node)?;
                 if !controls[&node].children.is_empty() {
                     return Err(format!("{node:?} is destroyed before its children"));
+                }
+                let has_node = |c: &Control| c.context_menu == Some(node);
+                if controls[&node].context_menu.is_some() || controls.values().any(has_node) {
+                    return Err(format!("{node:?} is destroyed with a context menu"));
                 }
                 unlink(&mut controls, node);
                 controls.remove(&node);
@@ -346,7 +424,9 @@ impl Platform {
 
 /// The property the user can edit in a control of this kind.
 fn edited_property(kind: WidgetKind) -> Option<PropertyId> {
-    kind.events().iter().find_map(|event| event.property)
+    // The user chooses a page of Tabs, and the core finds its name.
+    let mut events = kind.events().iter().filter(|_| kind != WidgetKind::Tabs);
+    events.find_map(|event| event.property)
 }
 
 fn unlink(controls: &mut HashMap<NodeId, Control>, child: NodeId) {
@@ -392,13 +472,17 @@ impl Backend for RecordingBackend {
         Size::default()
     }
 
+    fn insets(&self, _: NodeId) -> Insets {
+        Insets::default()
+    }
+
     fn observe(&self, node: NodeId) -> Option<Observed> {
         let controls = self.0.controls.borrow();
         controls.contains_key(&node).then(|| Observed {
             frame: Rect::default(),
             window_frame: Rect::default(),
             content_size: Size::default(),
-            focused: false,
+            focused: self.0.focus.get() == Some(node),
         })
     }
 
@@ -408,9 +492,14 @@ impl Backend for RecordingBackend {
             Action::Click => self.0.click(node),
             Action::SetValue(value) => self.0.edit(node, value.clone()),
             Action::Focus => self.0.focus.set(Some(node)),
+            Action::ScrollTo => self.0.shown.borrow_mut().push(node),
             _ => return Err(ActionError::Unsupported),
         }
         Ok(())
+    }
+
+    fn decode_error(&self, _: NodeId) -> Option<ImageFileError> {
+        None
     }
 
     fn is_current(&self, _: NodeId) -> bool {
@@ -424,6 +513,11 @@ impl Backend for RecordingBackend {
     fn content_type(&self, _: NodeId) -> Option<String> {
         None
     }
+
+    fn copy_text(&mut self, _: CopyRequest) {}
+
+    /// Forgets to answer.
+    fn paste_text(&mut self, _: PasteRequest) {}
 
     fn capture(&mut self, _: NodeId) -> Result<Image, CaptureError> {
         Err(CaptureError::Unsupported)

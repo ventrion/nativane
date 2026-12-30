@@ -7,7 +7,15 @@
 extern void nativaneGoRelease(uintptr_t callback);
 extern void nativaneGoRun(uintptr_t callback);
 extern void nativaneGoBoolEvent(uintptr_t callback, nva_bool value);
+extern void nativaneGoF64Event(uintptr_t callback, double value);
 extern void nativaneGoStringEvent(uintptr_t callback, char *value, size_t size);
+extern void nativaneGoStringsEvent(uintptr_t callback, char **texts, size_t *lengths, size_t count);
+extern void nativaneGoCells(uintptr_t callback, size_t first, size_t count, size_t columns,
+        nva_value out);
+extern void nativaneGoRow(uintptr_t callback, size_t index, nva_signal record, nva_node parent);
+extern void nativaneGoKeys(uintptr_t callback, size_t first, size_t count, nva_value out);
+extern void nativaneGoFind(uintptr_t callback, char **keys, size_t *lengths, size_t count,
+        int64_t *places);
 extern void nativaneGoValue(uintptr_t callback, nva_value out);
 extern nva_bool nativaneGoRecompute(uintptr_t callback);
 extern void nativaneGoError(uintptr_t callback, nva_status status, char *message);
@@ -69,11 +77,64 @@ static void on_bool_event(void *callback, nva_node node, nva_bool value)
     --callbacks;
 }
 
+static void on_f64_event(void *callback, nva_node node, double value)
+{
+    (void)node;
+    ++callbacks;
+    nativaneGoF64Event((uintptr_t)callback, value);
+    --callbacks;
+}
+
 static void on_string_event(void *callback, nva_node node, const char *value, size_t size)
 {
     (void)node;
     ++callbacks;
     nativaneGoStringEvent((uintptr_t)callback, (char *)value, size);
+    --callbacks;
+}
+
+static void on_text(void *callback, const char *text, size_t size)
+{
+    ++callbacks;
+    nativaneGoStringEvent((uintptr_t)callback, (char *)text, size);
+    --callbacks;
+}
+
+static void on_strings_event(void *callback, nva_node node, const char *const *texts,
+        const size_t *lengths, size_t count)
+{
+    (void)node;
+    ++callbacks;
+    nativaneGoStringsEvent((uintptr_t)callback, (char **)texts, (size_t *)lengths, count);
+    --callbacks;
+}
+
+static void on_cells(void *callback, size_t first, size_t count, size_t columns, nva_value out)
+{
+    ++callbacks;
+    nativaneGoCells((uintptr_t)callback, first, count, columns, out);
+    --callbacks;
+}
+
+static void on_row(void *callback, size_t index, nva_signal record, nva_node parent)
+{
+    ++callbacks;
+    nativaneGoRow((uintptr_t)callback, index, record, parent);
+    --callbacks;
+}
+
+static void on_keys(void *callback, size_t first, size_t count, nva_value out)
+{
+    ++callbacks;
+    nativaneGoKeys((uintptr_t)callback, first, count, out);
+    --callbacks;
+}
+
+static void on_find(void *callback, const char *const *keys, const size_t *lengths, size_t count,
+        int64_t *places)
+{
+    ++callbacks;
+    nativaneGoFind((uintptr_t)callback, (char **)keys, (size_t *)lengths, count, places);
     --callbacks;
 }
 
@@ -153,6 +214,16 @@ nativane_go_result nativane_go_app_post(nva_app app, uintptr_t callback)
     return finish(nva_app_post(app, on_task, (void *)callback, release));
 }
 
+nativane_go_result nativane_go_app_copy_text(nva_app app, const char *text, size_t size)
+{
+    return finish(nva_app_copy_text(app, text, size));
+}
+
+nativane_go_result nativane_go_app_paste_text(nva_app app, uintptr_t callback)
+{
+    return finish(nva_app_paste_text(app, on_text, (void *)callback, release));
+}
+
 nativane_go_result nativane_go_app_check(nva_app app)
 {
     return finish(nva_app_has(app, NVA_CAPABILITY_NATIVE_HOST));
@@ -173,6 +244,16 @@ nativane_go_result nativane_go_node(nativane_go_node_fn function, nva_node node)
 nativane_go_result nativane_go_append(nva_node parent, nva_node child)
 {
     return finish(nva_node_append(parent, child));
+}
+
+nativane_go_result nativane_go_open(nva_node dialog, nva_node owner)
+{
+    return finish(nva_node_open(dialog, owner));
+}
+
+nativane_go_result nativane_go_set_context_menu(nva_node node, nva_node menu)
+{
+    return finish(nva_node_set_context_menu(node, menu));
 }
 
 nativane_go_result nativane_go_insert(nva_node parent, nva_node child, size_t index)
@@ -222,6 +303,35 @@ nativane_go_result nativane_go_set_string(nativane_go_string_fn function, nva_no
     return finish(function(node, value, size));
 }
 
+nativane_go_result nativane_go_set_bytes(nativane_go_bytes_fn function, nva_node node,
+        const void *data, size_t size)
+{
+    return finish(function(node, data, size));
+}
+
+/* Where each text begins; free() takes it. NULL if there is no memory, which the
+   library then refuses. */
+static const char **starts(const char *texts, const size_t *lengths, size_t count)
+{
+    const char **list = count == 0 ? NULL : calloc(count, sizeof *list);
+    if (list == NULL)
+        return NULL;
+    for (size_t index = 0; index < count; index++) {
+        list[index] = texts;
+        texts += lengths[index];
+    }
+    return list;
+}
+
+nativane_go_result nativane_go_set_strings(nativane_go_strings_fn function, nva_node node,
+        const char *texts, const size_t *lengths, size_t count)
+{
+    const char **list = starts(texts, lengths, count);
+    const nativane_go_result result = finish(function(node, list, lengths, count));
+    free(list);
+    return result;
+}
+
 nativane_go_result nativane_go_bind(nativane_go_bind_fn function, nva_node node, nva_signal signal,
         uintptr_t callback)
 {
@@ -240,10 +350,46 @@ nativane_go_result nativane_go_on_bool_event(nativane_go_bool_event_fn function,
     return finish(function(node, on_bool_event, (void *)callback, release));
 }
 
+nativane_go_result nativane_go_on_f64_event(nativane_go_f64_event_fn function, nva_node node,
+        uintptr_t callback)
+{
+    return finish(function(node, on_f64_event, (void *)callback, release));
+}
+
 nativane_go_result nativane_go_on_string_event(nativane_go_string_event_fn function, nva_node node,
         uintptr_t callback)
 {
     return finish(function(node, on_string_event, (void *)callback, release));
+}
+
+nativane_go_result nativane_go_on_strings_event(nativane_go_strings_event_fn function,
+        nva_node node, uintptr_t callback)
+{
+    return finish(function(node, on_strings_event, (void *)callback, release));
+}
+
+/* ---- Records -------------------------------------------------------------- */
+
+nativane_go_result nativane_go_set_records(nva_node table, size_t count, uintptr_t callback)
+{
+    return finish(nva_table_set_records(table, count, on_cells, on_keys, on_find, (void *)callback,
+            release));
+}
+
+nativane_go_result nativane_go_set_list_records(nva_node list, size_t count, uintptr_t callback)
+{
+    return finish(nva_list_set_records(list, count, on_row, on_keys, on_find, (void *)callback,
+            release));
+}
+
+nativane_go_result nativane_go_reset_records(nva_node table, size_t count)
+{
+    return finish(nva_node_reset_records(table, count));
+}
+
+nativane_go_result nativane_go_update_record(nva_node table, size_t index)
+{
+    return finish(nva_node_update_record(table, index));
 }
 
 /* ---- Signals -------------------------------------------------------------- */
@@ -299,4 +445,18 @@ nativane_go_result nativane_go_pass_enum(nva_value out, int32_t value)
 nativane_go_result nativane_go_pass_string(nva_value out, const char *value, size_t size)
 {
     return finish(nva_value_set_string(out, value, size));
+}
+
+nativane_go_result nativane_go_pass_bytes(nva_value out, const void *data, size_t size)
+{
+    return finish(nva_value_set_bytes(out, data, size));
+}
+
+nativane_go_result nativane_go_pass_strings(nva_value out, const char *texts, const size_t *lengths,
+        size_t count)
+{
+    const char **list = starts(texts, lengths, count);
+    const nativane_go_result result = finish(nva_value_set_strings(out, list, lengths, count));
+    free(list);
+    return result;
 }

@@ -30,12 +30,18 @@ typedef nva_status (*nativane_go_number_fn)(nva_node, double);
 typedef nva_status (*nativane_go_insets_fn)(nva_node, double, double, double, double);
 typedef nva_status (*nativane_go_enum_fn)(nva_node, int32_t);
 typedef nva_status (*nativane_go_string_fn)(nva_node, const char *, size_t);
+typedef nva_status (*nativane_go_bytes_fn)(nva_node, const void *, size_t);
+typedef nva_status (*nativane_go_strings_fn)(nva_node, const char *const *, const size_t *, size_t);
 typedef nva_status (*nativane_go_bind_fn)(nva_node, const nva_signal *, size_t, nva_value_fn,
         void *, nva_release_fn);
 typedef nva_status (*nativane_go_event_fn)(nva_node, nva_event_fn, void *, nva_release_fn);
 typedef nva_status (*nativane_go_bool_event_fn)(nva_node, nva_bool_event_fn, void *,
         nva_release_fn);
+typedef nva_status (*nativane_go_f64_event_fn)(nva_node, nva_f64_event_fn, void *,
+        nva_release_fn);
 typedef nva_status (*nativane_go_string_event_fn)(nva_node, nva_string_event_fn, void *,
+        nva_release_fn);
+typedef nva_status (*nativane_go_strings_event_fn)(nva_node, nva_strings_event_fn, void *,
         nva_release_fn);
 typedef nva_status (*nativane_go_pointer_fn)(nva_node, void *);
 /* nva_win32_control, which returns an HWND. */
@@ -48,12 +54,16 @@ nativane_go_result nativane_go_app_new(const char *id, size_t size);
 nativane_go_result nativane_go_app_on_error(nva_app app, uintptr_t callback);
 nativane_go_result nativane_go_app_run(nva_app app);
 nativane_go_result nativane_go_app_post(nva_app app, uintptr_t callback);
+nativane_go_result nativane_go_app_copy_text(nva_app app, const char *text, size_t size);
+nativane_go_result nativane_go_app_paste_text(nva_app app, uintptr_t callback);
 /* Whether the application can be used here and now. */
 nativane_go_result nativane_go_app_check(nva_app app);
 
 nativane_go_result nativane_go_make(nativane_go_make_fn function, nva_app app);
 nativane_go_result nativane_go_node(nativane_go_node_fn function, nva_node node);
 nativane_go_result nativane_go_append(nva_node parent, nva_node child);
+nativane_go_result nativane_go_open(nva_node dialog, nva_node owner);
+nativane_go_result nativane_go_set_context_menu(nva_node node, nva_node menu);
 nativane_go_result nativane_go_insert(nva_node parent, nva_node child, size_t index);
 /* `argument` is the address of something that is not of Go. */
 nativane_go_result nativane_go_pointer(nativane_go_pointer_fn function, nva_node node,
@@ -70,6 +80,12 @@ nativane_go_result nativane_go_set_insets(nativane_go_insets_fn function, nva_no
 nativane_go_result nativane_go_set_enum(nativane_go_enum_fn function, nva_node node, int32_t value);
 nativane_go_result nativane_go_set_string(nativane_go_string_fn function, nva_node node,
         const char *value, size_t size);
+/* The texts are one after the other at `texts`, as Go may hand over no pointers to
+   pointers of its own. */
+nativane_go_result nativane_go_set_bytes(nativane_go_bytes_fn function, nva_node node,
+        const void *data, size_t size);
+nativane_go_result nativane_go_set_strings(nativane_go_strings_fn function, nva_node node,
+        const char *texts, const size_t *lengths, size_t count);
 /* A signal that is 0 never changes. */
 nativane_go_result nativane_go_bind(nativane_go_bind_fn function, nva_node node, nva_signal signal,
         uintptr_t callback);
@@ -78,8 +94,17 @@ nativane_go_result nativane_go_on_event(nativane_go_event_fn function, nva_node 
         uintptr_t callback);
 nativane_go_result nativane_go_on_bool_event(nativane_go_bool_event_fn function, nva_node node,
         uintptr_t callback);
+nativane_go_result nativane_go_on_f64_event(nativane_go_f64_event_fn function, nva_node node,
+        uintptr_t callback);
 nativane_go_result nativane_go_on_string_event(nativane_go_string_event_fn function, nva_node node,
         uintptr_t callback);
+nativane_go_result nativane_go_on_strings_event(nativane_go_strings_event_fn function,
+        nva_node node, uintptr_t callback);
+
+nativane_go_result nativane_go_set_records(nva_node table, size_t count, uintptr_t callback);
+nativane_go_result nativane_go_set_list_records(nva_node list, size_t count, uintptr_t callback);
+nativane_go_result nativane_go_reset_records(nva_node table, size_t count);
+nativane_go_result nativane_go_update_record(nva_node table, size_t index);
 
 nativane_go_result nativane_go_source_changed(nva_signal source);
 nativane_go_result nativane_go_refresh(nva_signal signal);
@@ -94,6 +119,9 @@ nativane_go_result nativane_go_pass_insets(nva_value out, double top, double rig
         double left);
 nativane_go_result nativane_go_pass_enum(nva_value out, int32_t value);
 nativane_go_result nativane_go_pass_string(nva_value out, const char *value, size_t size);
+nativane_go_result nativane_go_pass_bytes(nva_value out, const void *data, size_t size);
+nativane_go_result nativane_go_pass_strings(nva_value out, const char *texts, const size_t *lengths,
+        size_t count);
 
 /* The application that runs on this thread, as a cgo.Handle, or 0. Setting it
    returns the one before. */

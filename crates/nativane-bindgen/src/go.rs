@@ -5,7 +5,6 @@
 use std::fmt::Write as _;
 
 use crate::c_abi::codes;
-use crate::cpp::is_item;
 use crate::rust::{pascal, snake};
 use crate::{Children, Default, Kind, KindEvent, Property, Spec, Type};
 
@@ -16,8 +15,9 @@ pub(crate) const HEADER: &str = "\
 // Change the spec or the generator and run `cargo xtask gen`.
 ";
 
-/// The event that comes of closing a node.
-const CLOSED: &str = "closed";
+/// The kind that shows records.
+const TABLE: &str = "Table";
+const LIST: &str = "List";
 
 /// Names in the package `nativane`, which has a type for each kind and enum
 /// besides.
@@ -26,22 +26,27 @@ const NAMES: &[&str] = &[
     "Auto",
     "BuildError",
     "Child",
+    "Owner",
     "Combine",
     "Error",
     "Insets",
     "Length",
     "Map",
+    "MapRecords",
     "NewApp",
+    "NewRecords",
     "NewState",
+    "Records",
     "Signal",
     "State",
+    "TableRecords",
     "UI",
     "UniformInsets",
 ];
 
 /// Methods of `UI` and of a typed handle that the binding for Rust does not
 /// have, whose names are taken already.
-const METHODS: &[&str] = &["Handle", "Post"];
+const METHODS: &[&str] = &["Handle", "Post", "ScrollTo"];
 
 /// Words that Go writes in capitals, as in `ID`.
 const INITIALISMS: &[&str] = &["id", "ui", "url"];
@@ -201,7 +206,12 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
         of_c: snake(&kind.name),
     };
     let ty = &methods.ty;
-    let shown = match is_item(kind) {
+    let shown = match kind.is_child() {
+        _ if kind.owned => &format!(
+            "It is not shown until its method Open. One that never is stays, with its handlers,\n\
+                 until it is {} or the application ends.",
+            kind.way_out()
+        ),
         true => {
             "It is not shown until it is the child of another node. One that never is stays,\n\
              with its handlers, until it is destroyed or the application ends."
@@ -219,9 +229,11 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
         "ui.make(C.nativane_go_make_fn(C.nva_{}_new), \"{ty}\")",
         methods.of_c
     );
-    let value = match is_item(kind) {
-        true => format!("{ty}{{item{{{made}}}}}"),
-        false => format!("{ty}{{{made}}}"),
+    // What the kind embeds: with something around it if it can be a child or an owner.
+    let (base, value) = match kind.is_child() {
+        true => ("item", format!("{ty}{{item{{{made}}}}}")),
+        false if kind.is_closable() => ("window", format!("{ty}{{window{{{made}}}}}")),
+        false => ("node", format!("{ty}{{{made}}}")),
     };
     let _ = writeln!(out, "func (ui UI) {ty}() {ty} {{\n\treturn {value}\n}}");
     comment(
@@ -233,12 +245,10 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
             lower_first(&kind.doc)
         ),
     );
-    let base = if is_item(kind) { "item" } else { "node" };
     let _ = writeln!(out, "type {ty} struct{{ {base} }}");
 
-    let properties = spec.kind_properties(kind);
     // `Spec::parse` only accepts names of properties that exist.
-    for property in properties.filter_map(|name| spec.properties.iter().find(|p| p.name == name)) {
+    for property in spec.properties_of(kind) {
         setters(out, &methods, property);
     }
     for event in &kind.events {
@@ -246,7 +256,7 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
         let doc = spec.events.iter().find(|e| e.name == event.name);
         handler(out, &methods, event, doc.map_or("", |e| e.doc.as_str()));
     }
-    children(out, &methods, kind.children);
+    children(out, &methods, kind.children, spec.has_guests(kind));
     if kind.focusable {
         methods.chained(
             out,
@@ -256,7 +266,51 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
             &methods.change("Focus", "focus"),
         );
     }
-    if kind.events.iter().any(|event| event.name == CLOSED) {
+    if kind.is_item() {
+        methods.chained(
+            out,
+            "ScrollIntoView scrolls every [ScrollView] that it is in, as far as needed to show it,\n\
+             when all changes made so far are shown. In each ScrollView the last call before that\n\
+             counts. Without effect if it is not shown by then.",
+            "ScrollIntoView()",
+            &methods.change("ScrollIntoView", "scroll_into_view"),
+        );
+    }
+    if spec.has_context_menu(kind) {
+        methods.chained(
+            out,
+            "ContextMenu opens this Menu when the user asks for one here, as with the right button.\n\
+             Where several nodes at one place have one, it is that of the innermost. A Menu that\n\
+             is in a Window or belongs to another node is an error.\n\n\
+             It goes with this node, and the one that this had so far is destroyed. A shortcut in\n\
+             it is shown and does nothing: give it to an item of the bar.",
+            "ContextMenu(menu Menu)",
+            &format!("n.contextMenu(\"{ty}\", \"ContextMenu\", menu.node)"),
+        );
+        methods.chained(
+            out,
+            "RemoveContextMenu destroys the Menu that ContextMenu has set.",
+            "RemoveContextMenu()",
+            &methods.change("RemoveContextMenu", "remove_context_menu"),
+        );
+    }
+    if kind.name == TABLE || kind.name == LIST {
+        let of = &kind.name;
+        methods.chained(
+            out,
+            &format!(
+                "ScrollTo scrolls to the record with this key, no further than needed to show its row,\n\
+                 when all changes made so far are shown. So it can be called right after the record was\n\
+                 put in. The last call before that counts. Without effect if there is no such record\n\
+                 then, or the {of} is not shown. [{of}Records] says which records it has."
+            ),
+            "ScrollTo(key string)",
+            &format!(
+                "n.setString(C.nativane_go_string_fn(C.nva_node_scroll_to), \"{of}\", \"ScrollTo\", key)"
+            ),
+        );
+    }
+    if kind.is_closable() {
         methods.plain(
             out,
             "Close",
@@ -267,7 +321,33 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
             ),
         );
     }
-    if is_item(kind) {
+    if kind.owned {
+        let end = match kind.is_closable() {
+            true => {
+                "It is open until it is closed, by Close or with owner. Opening it again is an error:\n\
+                 make a new one."
+            }
+            false => {
+                "The first answer destroys it, after its handler. With owner or by Destroy it goes\n\
+                 without one. Opening it again is an error: make a new one."
+            }
+        };
+        let doc = format!(
+            "Open shows it over owner, a [Window] or a [Dialog], and does not wait for it to be\n\
+             {}. While it is shown, the user cannot operate the windows that it is in front\n\
+             of, and everything else goes on.\n\n{end}",
+            kind.end()
+        );
+        out.push('\n');
+        for line in doc.lines() {
+            let _ = writeln!(out, "{}", format!("// {line}").trim_end());
+        }
+        let _ = writeln!(
+            out,
+            "func (n {ty}) Open(owner Owner) {{ n.open(\"{ty}\", \"Open\", owner) }}"
+        );
+    }
+    if kind.is_child() {
         methods.plain(
             out,
             "Detach",
@@ -278,6 +358,8 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
                  if it is not needed again."
             ),
         );
+    }
+    if kind.is_destroyed() {
         methods.plain(
             out,
             "Destroy",
@@ -298,6 +380,9 @@ pub(crate) fn default_value(property: &Property, link: fn(&str) -> String) -> St
         Default::Length(Some(value)) => value.to_string(),
         Default::Insets([t, r, b, l]) if [r, b, l] == [t, t, t] => format!("{t} on all sides"),
         Default::Insets([t, r, b, l]) => format!("Insets{{{t}, {r}, {b}, {l}}}"),
+        Default::Strings(texts) if texts.is_empty() => "none".into(),
+        Default::Strings(texts) => format!("{texts:?}"),
+        Default::Bytes => "none".into(),
         Default::Enum(value) => match &property.ty {
             Type::Enum(of) => link(&constant(of, value)),
             _ => value.clone(),
@@ -310,6 +395,7 @@ pub(crate) fn set_signature(property: &Property) -> String {
     let method = name(&property.name);
     match property.ty {
         Type::Insets => format!("{method}(all float64)"),
+        Type::Strings => format!("{method}(texts ...string)"),
         _ => format!("{method}(value {})", go_type(&property.ty)),
     }
 }
@@ -346,6 +432,8 @@ fn setters(out: &mut String, methods: &Methods, property: &Property) {
         Type::F64 => ("setNumber", "number", "value", "passF64"),
         Type::Length => ("setNumber", "number", "float64(value)", "passLength"),
         Type::Insets => ("setInsets", "insets", "UniformInsets(all)", "passInsets"),
+        Type::Strings => ("setStrings", "strings", "texts", "passStrings"),
+        Type::Bytes => ("setBytes", "bytes", "value", "passBytes"),
         Type::String => ("setString", "string", "value", "passString"),
         Type::Enum(_) => ("setEnum", "enum", "int32(value)", "passEnum"),
     };
@@ -412,6 +500,9 @@ fn handler(out: &mut String, methods: &Methods, event: &KindEvent, doc: &str) {
     let (helper, function) = match payload.map(|payload| &payload.ty) {
         None => ("onEvent", "event"),
         Some(Type::Bool) => ("onBoolEvent", "bool_event"),
+        Some(Type::F64) => ("onF64Event", "f64_event"),
+        Some(Type::Strings) => ("onStringsEvent", "strings_event"),
+        Some(Type::Bytes) => ("onBytesEvent", "bytes_event"),
         Some(_) => ("onStringEvent", "string_event"),
     };
     methods.chained(
@@ -437,10 +528,14 @@ fn parameter(of_spec: &str) -> String {
     lower_first(&pascal(of_spec))
 }
 
-fn children(out: &mut String, methods: &Methods, children: Children) {
+fn children(out: &mut String, methods: &Methods, children: Children, has_guests: bool) {
     let ty = &methods.ty;
     let doc = match children {
         Children::None => return,
+        Children::One if has_guests => {
+            "Child puts a node into it, or adds a [Menu] after the others. Besides Menus it takes\n\
+             only one, so take the present one out first with its method Destroy or Detach."
+        }
         Children::One => {
             "Child puts a node into it. It takes only one, so take the present one out first with\n\
              its method Destroy or Detach."
@@ -493,6 +588,8 @@ fn go_type(ty: &Type) -> String {
         Type::String => "string".into(),
         Type::Length => "Length".into(),
         Type::Insets => "Insets".into(),
+        Type::Strings => "[]string".into(),
+        Type::Bytes => "[]byte".into(),
         Type::Enum(of) => name(of),
     }
 }

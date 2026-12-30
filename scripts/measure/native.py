@@ -1,6 +1,7 @@
-"""Measures the example `counter` on Windows or macOS for docs/acceptance-m3.md: size of the build,
-startup time and memory, in Rust, C++, Python and Go, all release builds with inspection, against an
-empty window of the system (scripts/measure/baseline).
+"""Measures the example `counter` on Windows or macOS for docs/acceptance-m3.md and -m4.md: size of
+the build, startup time and memory, in Rust, C++, Python and Go, all release builds with inspection,
+against an empty window of the system (scripts/measure/baseline). Beside it the example `contacts`
+in Rust, as an application of some size.
 
     python scripts/measure/native.py [build|run]
 
@@ -69,10 +70,13 @@ def build():
             "inspect",
             "--example",
             "counter",
+            "--example",
+            "contacts",
         ],
         cwd=ROOT,
     )
-    shutil.copy(TARGET / f"release/examples/counter{EXE}", OUT / f"rust-counter{EXE}")
+    for example in ["counter", "contacts"]:
+        shutil.copy(TARGET / f"release/examples/{example}{EXE}", OUT / f"rust-{example}{EXE}")
 
     # The library of the C ABI, with its default features: the backend of the system and inspection.
     run(["cargo", "build", "--locked", "--release", "-p", "nativane-ffi"], cwd=ROOT)
@@ -285,7 +289,9 @@ def answered(system, directory, pid):
         if answer is None:
             return False
         [root] = json.loads(answer)["result"]["roots"]
-        frame = root["children"][0]["frame"]
+        # A menu has no size of its own.
+        content = next(node for node in root["children"] if node["kind"] != "Menu")
+        frame = content["frame"]
         assert "outdated" not in root and frame[2] > 0 and frame[3] > 0, root
         return True
     return False
@@ -397,6 +403,7 @@ def measure():
         ("C++", [str(OUT / f"cpp-counter{EXE}")], True, {}, f"cpp-counter{EXE}"),
         ("Python", [PYTHON, str(OUT / "python-counter.py")], True, python, "python-counter.py"),
         ("Go", [str(OUT / f"go-counter{EXE}")], True, {}, f"go-counter{EXE}"),
+        ("Rust, `contacts`", [str(OUT / f"rust-contacts{EXE}")], True, {}, f"rust-contacts{EXE}"),
     ]
     results = {name: [] for name, *_ in programs}
     before = system.load()

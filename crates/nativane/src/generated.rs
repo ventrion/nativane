@@ -3,15 +3,19 @@
 
 //! The widget kinds of the API spec as types.
 
-pub use nativane_core::{Align, AlignSelf, Justify};
+pub use nativane_core::{
+    Align, AlignSelf, ImageFit, Justify, MenuRole, ScrollAxis, SortOrder, TextAlign,
+};
 use nativane_core::{EventKind, NodeId, PropertyId, WidgetKind};
 
-use crate::node::{Child, Node};
+use crate::node::{Child, Node, Owner};
 use crate::property::{IntoProperty, enum_values};
 use crate::ui::Ui;
-use crate::{Insets, Length};
+use crate::{Bytes, Insets, Length};
 
-enum_values!(Align, AlignSelf, Justify);
+enum_values!(
+    Align, AlignSelf, Justify, ScrollAxis, TextAlign, SortOrder, MenuRole, ImageFit
+);
 
 /// One method for each widget kind.
 impl Ui {
@@ -21,6 +25,42 @@ impl Ui {
     #[track_caller]
     pub fn window(&self) -> Window {
         Window(self.create(WidgetKind::Window, "window"))
+    }
+
+    /// Makes a [`Dialog`]. A small window over another one, which the user cannot operate meanwhile.
+    ///
+    /// It is not shown until its method `open`. One that never is stays, with its
+    /// handlers, until it is closed or the application ends.
+    #[track_caller]
+    pub fn dialog(&self) -> Dialog {
+        Dialog(self.create(WidgetKind::Dialog, "dialog"))
+    }
+
+    /// Makes a [`Message`]. A question to the user, or something to tell, in the platform's own form, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
+    ///
+    /// It is not shown until its method `open`. One that never is stays, with its
+    /// handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn message(&self) -> Message {
+        Message(self.create(WidgetKind::Message, "message"))
+    }
+
+    /// Makes an [`OpenDialog`]. The platform's dialog in which the user chooses files or folders that there are, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
+    ///
+    /// It is not shown until its method `open`. One that never is stays, with its
+    /// handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn open_dialog(&self) -> OpenDialog {
+        OpenDialog(self.create(WidgetKind::OpenDialog, "open_dialog"))
+    }
+
+    /// Makes a [`SaveDialog`]. The platform's dialog in which the user says where a file goes and what it is called, over a window that cannot be operated meanwhile. It writes nothing. The first answer destroys it, after its handler.
+    ///
+    /// It is not shown until its method `open`. One that never is stays, with its
+    /// handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn save_dialog(&self) -> SaveDialog {
+        SaveDialog(self.create(WidgetKind::SaveDialog, "save_dialog"))
     }
 
     /// Makes a [`Column`]. Lays out its children from top to bottom.
@@ -39,6 +79,42 @@ impl Ui {
     #[track_caller]
     pub fn row(&self) -> Row {
         Row(self.create(WidgetKind::Row, "row"))
+    }
+
+    /// Makes a [`Grid`]. Lays out its children in rows and columns, which they fill row by row. A column that has a child with `grow` takes the rest of the width.
+    ///
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn grid(&self) -> Grid {
+        Grid(self.create(WidgetKind::Grid, "grid"))
+    }
+
+    /// Makes a [`ScrollView`]. Shows one child, which may be larger than the view, and lets the user scroll it.
+    ///
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn scroll_view(&self) -> ScrollView {
+        ScrollView(self.create(WidgetKind::ScrollView, "scroll_view"))
+    }
+
+    /// Makes a [`Tabs`]. Shows one of several pages, and a row of tabs with which the user chooses another. Without a `value` that names one, it is the first.
+    ///
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn tabs(&self) -> Tabs {
+        Tabs(self.create(WidgetKind::Tabs, "tabs"))
+    }
+
+    /// Makes a [`Tab`]. A page of Tabs, with the text of its tab.
+    ///
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn tab(&self) -> Tab {
+        Tab(self.create(WidgetKind::Tab, "tab"))
     }
 
     /// Makes a [`Label`]. A piece of read-only text.
@@ -68,6 +144,15 @@ impl Ui {
         TextInput(self.create(WidgetKind::TextInput, "text_input"))
     }
 
+    /// Makes a [`TextArea`]. A text field with several lines, which scrolls by itself.
+    ///
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn text_area(&self) -> TextArea {
+        TextArea(self.create(WidgetKind::TextArea, "text_area"))
+    }
+
     /// Makes a [`Checkbox`]. A box the user can check, with a label.
     ///
     /// It is not shown until it is the child of another node. One that never is stays,
@@ -75,6 +160,114 @@ impl Ui {
     #[track_caller]
     pub fn checkbox(&self) -> Checkbox {
         Checkbox(self.create(WidgetKind::Checkbox, "checkbox"))
+    }
+
+    /// Makes a [`Toggle`]. A switch that is on or off, with a label.
+    ///
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn toggle(&self) -> Toggle {
+        Toggle(self.create(WidgetKind::Toggle, "toggle"))
+    }
+
+    /// Makes a [`Slider`]. A handle on a line that the user moves to choose a number.
+    ///
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn slider(&self) -> Slider {
+        Slider(self.create(WidgetKind::Slider, "slider"))
+    }
+
+    /// Makes a [`ProgressBar`]. A bar that shows how far some work is.
+    ///
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn progress_bar(&self) -> ProgressBar {
+        ProgressBar(self.create(WidgetKind::ProgressBar, "progress_bar"))
+    }
+
+    /// Makes an [`Image`]. A picture. Without an `accessible_label` it is decoration, which screen readers pass over.
+    ///
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn image(&self) -> Image {
+        Image(self.create(WidgetKind::Image, "image"))
+    }
+
+    /// Makes a [`Select`]. Shows one of several options and lets the user choose another from a list.
+    ///
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn select(&self) -> Select {
+        Select(self.create(WidgetKind::Select, "select"))
+    }
+
+    /// Makes a [`RadioGroup`]. Shows several options one below the other, each with a radio button, of which the user chooses one.
+    ///
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn radio_group(&self) -> RadioGroup {
+        RadioGroup(self.create(WidgetKind::RadioGroup, "radio_group"))
+    }
+
+    /// Makes a [`Table`]. Shows the texts of many records as rows, which can be selected, below the headers of its columns.
+    ///
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn table(&self) -> Table {
+        Table(self.create(WidgetKind::Table, "table"))
+    }
+
+    /// Makes a [`TableColumn`]. A column of a Table, with its header.
+    ///
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn table_column(&self) -> TableColumn {
+        TableColumn(self.create(WidgetKind::TableColumn, "table_column"))
+    }
+
+    /// Makes a [`Separator`]. A line across its container, between what comes before and after it.
+    ///
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn separator(&self) -> Separator {
+        Separator(self.create(WidgetKind::Separator, "separator"))
+    }
+
+    /// Makes a [`Menu`]. A list of commands that opens: in the menu bar of a Window, or beside an item of another Menu. A Separator divides its items.
+    ///
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn menu(&self) -> Menu {
+        Menu(self.create(WidgetKind::Menu, "menu"))
+    }
+
+    /// Makes a [`MenuItem`]. A command in a Menu.
+    ///
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn menu_item(&self) -> MenuItem {
+        MenuItem(self.create(WidgetKind::MenuItem, "menu_item"))
+    }
+
+    /// Makes a [`List`]. Shows many records as rows of nodes, which a function of the application builds: only those in view and some around them. All rows are equally high.
+    ///
+    /// It is not shown until it is the child of another node. One that never is stays,
+    /// with its handlers, until it is destroyed or the application ends.
+    #[track_caller]
+    pub fn list(&self) -> List {
+        List(self.create(WidgetKind::List, "list"))
     }
 
     /// Makes a [`NativeHost`]. Hosts one platform widget supplied by the application.
@@ -140,7 +333,7 @@ impl Window {
         *self
     }
 
-    /// Title of the window.
+    /// Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words.
     ///
     /// Default: `""`.
     #[track_caller]
@@ -149,7 +342,7 @@ impl Window {
         *self
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -158,7 +351,7 @@ impl Window {
         *self
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -186,10 +379,10 @@ impl Window {
         *self
     }
 
-    /// Puts a node into it. It takes only one, so take the present one out first with
-    /// its `destroy` or `detach`.
+    /// Puts a node into it, or adds a [`Menu`] after the others. Besides Menus it takes
+    /// only one, so take the present one out first with its `destroy` or `detach`.
     #[track_caller]
-    pub fn child(&self, child: impl Child) -> Window {
+    pub fn child(&self, child: impl WindowChild) -> Window {
         self.0.insert("child", child.node(), None);
         *self
     }
@@ -199,6 +392,586 @@ impl Window {
     #[track_caller]
     pub fn close(&self) {
         self.0.close();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
+/// What can be in a [`Window`]: [`Menu`] or any [`Child`].
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot be in a `Window`",
+    label = "not a node that a `Window` takes"
+)]
+pub trait WindowChild {
+    #[doc(hidden)]
+    fn node(&self) -> &Node;
+}
+
+impl<T: Child> WindowChild for T {
+    fn node(&self) -> &Node {
+        Child::node(self)
+    }
+}
+
+impl WindowChild for Menu {
+    fn node(&self) -> &Node {
+        &self.0
+    }
+}
+
+impl Owner for Window {
+    fn window(&self) -> &Node {
+        &self.0
+    }
+}
+
+/// A small window over another one, which the user cannot operate meanwhile.
+///
+/// Made by [`Ui::dialog`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Dialog(Node);
+
+impl Dialog {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> Dialog {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> Dialog {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> Dialog {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> Dialog {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn title(&self, title: impl IntoProperty<String>) -> Dialog {
+        self.0.set(PropertyId::Title, title.into_property());
+        *self
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn width(&self, width: impl IntoProperty<Length>) -> Dialog {
+        self.0.set(PropertyId::Width, width.into_property());
+        *self
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn height(&self, height: impl IntoProperty<Length>) -> Dialog {
+        self.0.set(PropertyId::Height, height.into_property());
+        *self
+    }
+
+    /// The user asked to close the window; with a handler the window stays open.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_close_requested(&self, handler: impl FnMut() + 'static) -> Dialog {
+        self.0
+            .on(EventKind::CloseRequested, "on_close_requested", handler);
+        *self
+    }
+
+    /// The window was closed.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_closed(&self, handler: impl FnMut() + 'static) -> Dialog {
+        self.0.on(EventKind::Closed, "on_closed", handler);
+        *self
+    }
+
+    /// Puts a node into it. It takes only one, so take the present one out first with
+    /// its `destroy` or `detach`.
+    #[track_caller]
+    pub fn child(&self, child: impl Child) -> Dialog {
+        self.0.insert("child", child.node(), None);
+        *self
+    }
+
+    /// Closes it: runs the handler of `on_closed`, and then destroys it with all that is
+    /// in it. Closing it again does nothing until then, and is an error later.
+    #[track_caller]
+    pub fn close(&self) {
+        self.0.close();
+    }
+
+    /// Shows it over `owner`, a [`Window`] or a [`Dialog`], and does not wait for it to be
+    /// closed. While it is shown, the user cannot operate the windows that it is in
+    /// front of, and everything else goes on.
+    ///
+    /// It is open until it is closed, by [`close`](Self::close) or with `owner`. Opening
+    /// it again is an error: make a new one.
+    #[track_caller]
+    pub fn open(&self, owner: impl Owner) {
+        self.0.open(owner.window());
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
+impl Owner for Dialog {
+    fn window(&self) -> &Node {
+        &self.0
+    }
+}
+
+/// A question to the user, or something to tell, in the platform's own form, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
+///
+/// Made by [`Ui::message`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Message(Node);
+
+impl Message {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> Message {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> Message {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> Message {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> Message {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn title(&self, title: impl IntoProperty<String>) -> Message {
+        self.0.set(PropertyId::Title, title.into_property());
+        *self
+    }
+
+    /// Text the node shows.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn text(&self, text: impl IntoProperty<String>) -> Message {
+        self.0.set(PropertyId::Text, text.into_property());
+        *self
+    }
+
+    /// Text of the button that confirms, which is always there: an empty text is "OK".
+    ///
+    /// Default: `"OK"`.
+    #[track_caller]
+    pub fn confirm(&self, confirm: impl IntoProperty<String>) -> Message {
+        self.0.set(PropertyId::Confirm, confirm.into_property());
+        *self
+    }
+
+    /// Text of the button that says no, such as "Don't save"; empty means that there is none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn reject(&self, reject: impl IntoProperty<String>) -> Message {
+        self.0.set(PropertyId::Reject, reject.into_property());
+        *self
+    }
+
+    /// Text of the button that leaves everything as it is; empty means that there is none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn cancel(&self, cancel: impl IntoProperty<String>) -> Message {
+        self.0.set(PropertyId::Cancel, cancel.into_property());
+        *self
+    }
+
+    /// The user confirmed, with the button or with Enter, or chose files or a place for one.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_confirm(&self, handler: impl FnMut() + 'static) -> Message {
+        self.0.on(EventKind::Confirm, "on_confirm", handler);
+        *self
+    }
+
+    /// The user chose the button that says no.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_reject(&self, handler: impl FnMut() + 'static) -> Message {
+        self.0.on(EventKind::Reject, "on_reject", handler);
+        *self
+    }
+
+    /// The user cancelled, with the button or with Escape. Also a dialog for files that chose nothing which can be used.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_cancel(&self, handler: impl FnMut() + 'static) -> Message {
+        self.0.on(EventKind::Cancel, "on_cancel", handler);
+        *self
+    }
+
+    /// Shows it over `owner`, a [`Window`] or a [`Dialog`], and does not wait for it to be
+    /// answered. While it is shown, the user cannot operate the windows that it is in
+    /// front of, and everything else goes on.
+    ///
+    /// The first answer destroys it, after its handler. With `owner` or by
+    /// [`destroy`](Self::destroy) it goes without one. Opening it again is an error:
+    /// make a new one.
+    #[track_caller]
+    pub fn open(&self, owner: impl Owner) {
+        self.0.open(owner.window());
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
+/// The platform's dialog in which the user chooses files or folders that there are, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
+///
+/// Made by [`Ui::open_dialog`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OpenDialog(Node);
+
+impl OpenDialog {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> OpenDialog {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> OpenDialog {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> OpenDialog {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> OpenDialog {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn title(&self, title: impl IntoProperty<String>) -> OpenDialog {
+        self.0.set(PropertyId::Title, title.into_property());
+        *self
+    }
+
+    /// Which files are offered, by what comes after the last dot of their names, such as `txt`, without a dot. Without any, all.
+    ///
+    /// Default: none.
+    #[track_caller]
+    pub fn extensions(&self, extensions: impl IntoProperty<Vec<String>>) -> OpenDialog {
+        self.0
+            .set(PropertyId::Extensions, extensions.into_property());
+        *self
+    }
+
+    /// Whether several rows can be selected, or several files chosen. Without it, a Table shows the first of several in `selection`.
+    ///
+    /// Default: `false`.
+    #[track_caller]
+    pub fn multiple(&self, multiple: impl IntoProperty<bool>) -> OpenDialog {
+        self.0.set(PropertyId::Multiple, multiple.into_property());
+        *self
+    }
+
+    /// Whether the user chooses folders instead of files; `extensions` has no meaning then.
+    ///
+    /// Default: `false`.
+    #[track_caller]
+    pub fn folder(&self, folder: impl IntoProperty<bool>) -> OpenDialog {
+        self.0.set(PropertyId::Folder, folder.into_property());
+        *self
+    }
+
+    /// The user confirmed, with the button or with Enter, or chose files or a place for one.
+    ///
+    /// The handler gets `paths`: The full path of each file or folder that was chosen, at least one.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_confirm(&self, handler: impl FnMut(Vec<String>) + 'static) -> OpenDialog {
+        self.0.on_value(EventKind::Confirm, "on_confirm", handler);
+        *self
+    }
+
+    /// The user cancelled, with the button or with Escape. Also a dialog for files that chose nothing which can be used.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_cancel(&self, handler: impl FnMut() + 'static) -> OpenDialog {
+        self.0.on(EventKind::Cancel, "on_cancel", handler);
+        *self
+    }
+
+    /// Shows it over `owner`, a [`Window`] or a [`Dialog`], and does not wait for it to be
+    /// answered. While it is shown, the user cannot operate the windows that it is in
+    /// front of, and everything else goes on.
+    ///
+    /// The first answer destroys it, after its handler. With `owner` or by
+    /// [`destroy`](Self::destroy) it goes without one. Opening it again is an error:
+    /// make a new one.
+    #[track_caller]
+    pub fn open(&self, owner: impl Owner) {
+        self.0.open(owner.window());
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
+/// The platform's dialog in which the user says where a file goes and what it is called, over a window that cannot be operated meanwhile. It writes nothing. The first answer destroys it, after its handler.
+///
+/// Made by [`Ui::save_dialog`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SaveDialog(Node);
+
+impl SaveDialog {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> SaveDialog {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> SaveDialog {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> SaveDialog {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> SaveDialog {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn title(&self, title: impl IntoProperty<String>) -> SaveDialog {
+        self.0.set(PropertyId::Title, title.into_property());
+        *self
+    }
+
+    /// Which files are offered, by what comes after the last dot of their names, such as `txt`, without a dot. Without any, all.
+    ///
+    /// Default: none.
+    #[track_caller]
+    pub fn extensions(&self, extensions: impl IntoProperty<Vec<String>>) -> SaveDialog {
+        self.0
+            .set(PropertyId::Extensions, extensions.into_property());
+        *self
+    }
+
+    /// The name that the file has if the user gives no other: a name alone, without a folder.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn file_name(&self, file_name: impl IntoProperty<String>) -> SaveDialog {
+        self.0.set(PropertyId::FileName, file_name.into_property());
+        *self
+    }
+
+    /// The user confirmed, with the button or with Enter, or chose files or a place for one.
+    ///
+    /// The handler gets `path`: The full path of the file, which need not exist. The user has agreed to replace it if it does.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_confirm(&self, handler: impl FnMut(String) + 'static) -> SaveDialog {
+        self.0.on_value(EventKind::Confirm, "on_confirm", handler);
+        *self
+    }
+
+    /// The user cancelled, with the button or with Escape. Also a dialog for files that chose nothing which can be used.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_cancel(&self, handler: impl FnMut() + 'static) -> SaveDialog {
+        self.0.on(EventKind::Cancel, "on_cancel", handler);
+        *self
+    }
+
+    /// Shows it over `owner`, a [`Window`] or a [`Dialog`], and does not wait for it to be
+    /// answered. While it is shown, the user cannot operate the windows that it is in
+    /// front of, and everything else goes on.
+    ///
+    /// The first answer destroys it, after its handler. With `owner` or by
+    /// [`destroy`](Self::destroy) it goes without one. Opening it again is an error:
+    /// make a new one.
+    #[track_caller]
+    pub fn open(&self, owner: impl Owner) {
+        self.0.open(owner.window());
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
     }
 
     /// The node in the core, for tools and tests that work below this API. `None` if it
@@ -270,7 +1043,7 @@ impl Column {
         *self
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -279,7 +1052,7 @@ impl Column {
         *self
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -326,7 +1099,7 @@ impl Column {
         *self
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     #[track_caller]
@@ -354,6 +1127,16 @@ impl Column {
         *self
     }
 
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> Column {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
+        *self
+    }
+
     /// Space between adjacent children in logical pixels.
     ///
     /// Default: `0`. Smallest: `0`.
@@ -372,7 +1155,7 @@ impl Column {
         *self
     }
 
-    /// Placement of the children on the cross axis.
+    /// Placement of the children on the cross axis; in a Grid, of each child in its row.
     ///
     /// Default: [`Align::Start`].
     #[track_caller]
@@ -419,6 +1202,34 @@ impl Column {
     #[track_caller]
     pub fn clear(&self) -> Column {
         self.0.clear();
+        *self
+    }
+
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> Column {
+        self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> Column {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> Column {
+        self.0.remove_context_menu();
         *self
     }
 
@@ -510,7 +1321,7 @@ impl Row {
         *self
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -519,7 +1330,7 @@ impl Row {
         *self
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -566,7 +1377,7 @@ impl Row {
         *self
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     #[track_caller]
@@ -594,6 +1405,16 @@ impl Row {
         *self
     }
 
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> Row {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
+        *self
+    }
+
     /// Space between adjacent children in logical pixels.
     ///
     /// Default: `0`. Smallest: `0`.
@@ -612,7 +1433,7 @@ impl Row {
         *self
     }
 
-    /// Placement of the children on the cross axis.
+    /// Placement of the children on the cross axis; in a Grid, of each child in its row.
     ///
     /// Default: [`Align::Start`].
     #[track_caller]
@@ -662,6 +1483,34 @@ impl Row {
         *self
     }
 
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> Row {
+        self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> Row {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> Row {
+        self.0.remove_context_menu();
+        *self
+    }
+
     /// Takes it out of its parent. It keeps its state and can be a child again.
     ///
     /// Until then it is alive, with its handlers and what they hold: use
@@ -688,6 +1537,898 @@ impl Row {
 impl Child for Row {
     fn node(&self) -> &Node {
         &self.0
+    }
+}
+
+/// Lays out its children in rows and columns, which they fill row by row. A column that has a child with `grow` takes the rest of the width.
+///
+/// Made by [`Ui::grid`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Grid(Node);
+
+impl Grid {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> Grid {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> Grid {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> Grid {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> Grid {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> Grid {
+        self.0.set(PropertyId::Enabled, enabled.into_property());
+        *self
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn width(&self, width: impl IntoProperty<Length>) -> Grid {
+        self.0.set(PropertyId::Width, width.into_property());
+        *self
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn height(&self, height: impl IntoProperty<Length>) -> Grid {
+        self.0.set(PropertyId::Height, height.into_property());
+        *self
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_width(&self, min_width: impl IntoProperty<Length>) -> Grid {
+        self.0.set(PropertyId::MinWidth, min_width.into_property());
+        *self
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_height(&self, min_height: impl IntoProperty<Length>) -> Grid {
+        self.0
+            .set(PropertyId::MinHeight, min_height.into_property());
+        *self
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_width(&self, max_width: impl IntoProperty<Length>) -> Grid {
+        self.0.set(PropertyId::MaxWidth, max_width.into_property());
+        *self
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_height(&self, max_height: impl IntoProperty<Length>) -> Grid {
+        self.0
+            .set(PropertyId::MaxHeight, max_height.into_property());
+        *self
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    #[track_caller]
+    pub fn grow(&self, grow: impl IntoProperty<f64>) -> Grid {
+        self.0.set(PropertyId::Grow, grow.into_property());
+        *self
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    #[track_caller]
+    pub fn shrink(&self, shrink: impl IntoProperty<f64>) -> Grid {
+        self.0.set(PropertyId::Shrink, shrink.into_property());
+        *self
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: [`AlignSelf::Auto`].
+    #[track_caller]
+    pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> Grid {
+        self.0
+            .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> Grid {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
+        *self
+    }
+
+    /// How many columns the Grid has. The whole part counts, and no more than 1,000.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn columns(&self, columns: impl IntoProperty<f64>) -> Grid {
+        self.0.set(PropertyId::Columns, columns.into_property());
+        *self
+    }
+
+    /// Space between adjacent children in logical pixels.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    #[track_caller]
+    pub fn gap(&self, gap: impl IntoProperty<f64>) -> Grid {
+        self.0.set(PropertyId::Gap, gap.into_property());
+        *self
+    }
+
+    /// Space between the container's edges and its children.
+    ///
+    /// Default: `0` on all sides. Smallest: `0`.
+    #[track_caller]
+    pub fn padding(&self, padding: impl IntoProperty<Insets>) -> Grid {
+        self.0.set(PropertyId::Padding, padding.into_property());
+        *self
+    }
+
+    /// Placement of the children on the cross axis; in a Grid, of each child in its row.
+    ///
+    /// Default: [`Align::Start`].
+    #[track_caller]
+    pub fn align(&self, align: impl IntoProperty<Align>) -> Grid {
+        self.0.set(PropertyId::Align, align.into_property());
+        *self
+    }
+
+    /// Adds a node after its other children. One that is a child already, here or
+    /// elsewhere, is moved.
+    #[track_caller]
+    pub fn child(&self, child: impl Child) -> Grid {
+        self.0.insert("child", child.node(), None);
+        *self
+    }
+
+    /// Adds several nodes of the same kind, as [`child`](Self::child) does.
+    #[track_caller]
+    pub fn children<C: Child>(&self, children: impl IntoIterator<Item = C>) -> Grid {
+        for child in children {
+            self.0.insert("children", child.node(), None);
+        }
+        *self
+    }
+
+    /// The same as [`child`](Self::child), but the node is at `index` afterwards,
+    /// counted from 0.
+    #[track_caller]
+    pub fn insert(&self, index: usize, child: impl Child) -> Grid {
+        self.0.insert("insert", child.node(), Some(index));
+        *self
+    }
+
+    /// Destroys all its children.
+    #[track_caller]
+    pub fn clear(&self) -> Grid {
+        self.0.clear();
+        *self
+    }
+
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> Grid {
+        self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> Grid {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> Grid {
+        self.0.remove_context_menu();
+        *self
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
+    #[track_caller]
+    pub fn detach(&self) {
+        self.0.detach();
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
+impl Child for Grid {
+    fn node(&self) -> &Node {
+        &self.0
+    }
+}
+
+/// Shows one child, which may be larger than the view, and lets the user scroll it.
+///
+/// Made by [`Ui::scroll_view`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScrollView(Node);
+
+impl ScrollView {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> ScrollView {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> ScrollView {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> ScrollView {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> ScrollView {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> ScrollView {
+        self.0.set(PropertyId::Enabled, enabled.into_property());
+        *self
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn width(&self, width: impl IntoProperty<Length>) -> ScrollView {
+        self.0.set(PropertyId::Width, width.into_property());
+        *self
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn height(&self, height: impl IntoProperty<Length>) -> ScrollView {
+        self.0.set(PropertyId::Height, height.into_property());
+        *self
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_width(&self, min_width: impl IntoProperty<Length>) -> ScrollView {
+        self.0.set(PropertyId::MinWidth, min_width.into_property());
+        *self
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_height(&self, min_height: impl IntoProperty<Length>) -> ScrollView {
+        self.0
+            .set(PropertyId::MinHeight, min_height.into_property());
+        *self
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_width(&self, max_width: impl IntoProperty<Length>) -> ScrollView {
+        self.0.set(PropertyId::MaxWidth, max_width.into_property());
+        *self
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_height(&self, max_height: impl IntoProperty<Length>) -> ScrollView {
+        self.0
+            .set(PropertyId::MaxHeight, max_height.into_property());
+        *self
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    #[track_caller]
+    pub fn grow(&self, grow: impl IntoProperty<f64>) -> ScrollView {
+        self.0.set(PropertyId::Grow, grow.into_property());
+        *self
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    #[track_caller]
+    pub fn shrink(&self, shrink: impl IntoProperty<f64>) -> ScrollView {
+        self.0.set(PropertyId::Shrink, shrink.into_property());
+        *self
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: [`AlignSelf::Auto`].
+    #[track_caller]
+    pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> ScrollView {
+        self.0
+            .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> ScrollView {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
+        *self
+    }
+
+    /// Direction in which the content scrolls; in the other one it fills the view.
+    ///
+    /// Default: [`ScrollAxis::Vertical`].
+    #[track_caller]
+    pub fn axis(&self, axis: impl IntoProperty<ScrollAxis>) -> ScrollView {
+        self.0.set(PropertyId::Axis, axis.into_property());
+        *self
+    }
+
+    /// Puts a node into it. It takes only one, so take the present one out first with
+    /// its `destroy` or `detach`.
+    #[track_caller]
+    pub fn child(&self, child: impl Child) -> ScrollView {
+        self.0.insert("child", child.node(), None);
+        *self
+    }
+
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> ScrollView {
+        self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> ScrollView {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> ScrollView {
+        self.0.remove_context_menu();
+        *self
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
+    #[track_caller]
+    pub fn detach(&self) {
+        self.0.detach();
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
+impl Child for ScrollView {
+    fn node(&self) -> &Node {
+        &self.0
+    }
+}
+
+/// Shows one of several pages, and a row of tabs with which the user chooses another. Without a `value` that names one, it is the first.
+///
+/// Made by [`Ui::tabs`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tabs(Node);
+
+impl Tabs {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> Tabs {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> Tabs {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> Tabs {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> Tabs {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> Tabs {
+        self.0.set(PropertyId::Enabled, enabled.into_property());
+        *self
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn width(&self, width: impl IntoProperty<Length>) -> Tabs {
+        self.0.set(PropertyId::Width, width.into_property());
+        *self
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn height(&self, height: impl IntoProperty<Length>) -> Tabs {
+        self.0.set(PropertyId::Height, height.into_property());
+        *self
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_width(&self, min_width: impl IntoProperty<Length>) -> Tabs {
+        self.0.set(PropertyId::MinWidth, min_width.into_property());
+        *self
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_height(&self, min_height: impl IntoProperty<Length>) -> Tabs {
+        self.0
+            .set(PropertyId::MinHeight, min_height.into_property());
+        *self
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_width(&self, max_width: impl IntoProperty<Length>) -> Tabs {
+        self.0.set(PropertyId::MaxWidth, max_width.into_property());
+        *self
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_height(&self, max_height: impl IntoProperty<Length>) -> Tabs {
+        self.0
+            .set(PropertyId::MaxHeight, max_height.into_property());
+        *self
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    #[track_caller]
+    pub fn grow(&self, grow: impl IntoProperty<f64>) -> Tabs {
+        self.0.set(PropertyId::Grow, grow.into_property());
+        *self
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    #[track_caller]
+    pub fn shrink(&self, shrink: impl IntoProperty<f64>) -> Tabs {
+        self.0.set(PropertyId::Shrink, shrink.into_property());
+        *self
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: [`AlignSelf::Auto`].
+    #[track_caller]
+    pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> Tabs {
+        self.0
+            .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> Tabs {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
+        *self
+    }
+
+    /// What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn value(&self, value: impl IntoProperty<String>) -> Tabs {
+        self.0.set(PropertyId::Value, value.into_property());
+        *self
+    }
+
+    /// The user changed the node's value.
+    ///
+    /// The handler gets `value`: What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_change(&self, handler: impl FnMut(String) + 'static) -> Tabs {
+        self.0.on_value(EventKind::Change, "on_change", handler);
+        *self
+    }
+
+    /// Adds a [`Tab`] after the others. One that is in it already, or in another
+    /// one, is moved.
+    #[track_caller]
+    pub fn child(&self, child: Tab) -> Tabs {
+        self.0.insert("child", &child.0, None);
+        *self
+    }
+
+    /// Adds several, as [`child`](Self::child) does.
+    #[track_caller]
+    pub fn children(&self, children: impl IntoIterator<Item = Tab>) -> Tabs {
+        for child in children {
+            self.0.insert("children", &child.0, None);
+        }
+        *self
+    }
+
+    /// The same as [`child`](Self::child), but it is at `index` afterwards, counted
+    /// from 0.
+    #[track_caller]
+    pub fn insert(&self, index: usize, child: Tab) -> Tabs {
+        self.0.insert("insert", &child.0, Some(index));
+        *self
+    }
+
+    /// Destroys all its children.
+    #[track_caller]
+    pub fn clear(&self) -> Tabs {
+        self.0.clear();
+        *self
+    }
+
+    /// Gives it the keyboard focus, when all changes made so far are shown. The last
+    /// call before that counts. Without effect if it is not shown or not enabled by then.
+    #[track_caller]
+    pub fn focus(&self) -> Tabs {
+        self.0.focus();
+        *self
+    }
+
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> Tabs {
+        self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> Tabs {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> Tabs {
+        self.0.remove_context_menu();
+        *self
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
+    #[track_caller]
+    pub fn detach(&self) {
+        self.0.detach();
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
+impl Child for Tabs {
+    fn node(&self) -> &Node {
+        &self.0
+    }
+}
+
+/// A page of Tabs, with the text of its tab.
+///
+/// Made by [`Ui::tab`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tab(Node);
+
+impl Tab {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> Tab {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> Tab {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> Tab {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(&self, accessible_description: impl IntoProperty<String>) -> Tab {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> Tab {
+        self.0.set(PropertyId::Enabled, enabled.into_property());
+        *self
+    }
+
+    /// Text the node shows.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn text(&self, text: impl IntoProperty<String>) -> Tab {
+        self.0.set(PropertyId::Text, text.into_property());
+        *self
+    }
+
+    /// What the `value` of the Tabs calls this page; empty means its `text`. It is one line: the core removes line breaks (CR and LF).
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn key(&self, key: impl IntoProperty<String>) -> Tab {
+        self.0.set(PropertyId::Key, key.into_property());
+        *self
+    }
+
+    /// Puts a node into it. It takes only one, so take the present one out first with
+    /// its `destroy` or `detach`.
+    #[track_caller]
+    pub fn child(&self, child: impl Child) -> Tab {
+        self.0.insert("child", child.node(), None);
+        *self
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
+    #[track_caller]
+    pub fn detach(&self) {
+        self.0.detach();
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
     }
 }
 
@@ -753,7 +2494,7 @@ impl Label {
         *self
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -762,7 +2503,7 @@ impl Label {
         *self
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -809,7 +2550,7 @@ impl Label {
         *self
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     #[track_caller]
@@ -837,6 +2578,16 @@ impl Label {
         *self
     }
 
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> Label {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
+        *self
+    }
+
     /// Text the node shows.
     ///
     /// Default: `""`.
@@ -846,12 +2597,40 @@ impl Label {
         *self
     }
 
-    /// Whether the text breaks into several lines when it does not fit.
+    /// Whether the text breaks into several lines when it does not fit. A TextArea without it scrolls sideways.
     ///
     /// Default: `true`.
     #[track_caller]
     pub fn wrap(&self, wrap: impl IntoProperty<bool>) -> Label {
         self.0.set(PropertyId::Wrap, wrap.into_property());
+        *self
+    }
+
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> Label {
+        self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> Label {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> Label {
+        self.0.remove_context_menu();
         *self
     }
 
@@ -946,7 +2725,7 @@ impl Button {
         *self
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -955,7 +2734,7 @@ impl Button {
         *self
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -1002,7 +2781,7 @@ impl Button {
         *self
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     #[track_caller]
@@ -1030,6 +2809,16 @@ impl Button {
         *self
     }
 
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> Button {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
+        *self
+    }
+
     /// Text the node shows.
     ///
     /// Default: `""`.
@@ -1039,7 +2828,16 @@ impl Button {
         *self
     }
 
-    /// The user activated the button.
+    /// Whether Enter presses this button in its window, unless the control with the focus takes the key.
+    ///
+    /// Default: `false`.
+    #[track_caller]
+    pub fn primary(&self, primary: impl IntoProperty<bool>) -> Button {
+        self.0.set(PropertyId::Primary, primary.into_property());
+        *self
+    }
+
+    /// The user activated the button, the header of a column or the item of a menu.
     ///
     /// It replaces the handler set before.
     #[track_caller]
@@ -1053,6 +2851,34 @@ impl Button {
     #[track_caller]
     pub fn focus(&self) -> Button {
         self.0.focus();
+        *self
+    }
+
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> Button {
+        self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> Button {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> Button {
+        self.0.remove_context_menu();
         *self
     }
 
@@ -1147,7 +2973,7 @@ impl TextInput {
         *self
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -1156,7 +2982,7 @@ impl TextInput {
         *self
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -1203,7 +3029,7 @@ impl TextInput {
         *self
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     #[track_caller]
@@ -1231,7 +3057,17 @@ impl TextInput {
         *self
     }
 
-    /// Content of the text input. It is one line: the core removes line breaks (CR and LF).
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> TextInput {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
+        *self
+    }
+
+    /// What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
     ///
     /// Default: `""`.
     #[track_caller]
@@ -1252,7 +3088,7 @@ impl TextInput {
 
     /// The user changed the node's value.
     ///
-    /// The handler gets `value`: Content of the text input. It is one line: the core removes line breaks (CR and LF).
+    /// The handler gets `value`: What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
     ///
     /// It replaces the handler set before.
     #[track_caller]
@@ -1261,7 +3097,7 @@ impl TextInput {
         *self
     }
 
-    /// The user confirmed the text input.
+    /// The user confirmed the text input, or the selected rows.
     ///
     /// It replaces the handler set before.
     #[track_caller]
@@ -1275,6 +3111,34 @@ impl TextInput {
     #[track_caller]
     pub fn focus(&self) -> TextInput {
         self.0.focus();
+        *self
+    }
+
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> TextInput {
+        self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> TextInput {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> TextInput {
+        self.0.remove_context_menu();
         *self
     }
 
@@ -1302,6 +3166,256 @@ impl TextInput {
 }
 
 impl Child for TextInput {
+    fn node(&self) -> &Node {
+        &self.0
+    }
+}
+
+/// A text field with several lines, which scrolls by itself.
+///
+/// Made by [`Ui::text_area`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TextArea(Node);
+
+impl TextArea {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> TextArea {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> TextArea {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> TextArea {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> TextArea {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> TextArea {
+        self.0.set(PropertyId::Enabled, enabled.into_property());
+        *self
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn width(&self, width: impl IntoProperty<Length>) -> TextArea {
+        self.0.set(PropertyId::Width, width.into_property());
+        *self
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn height(&self, height: impl IntoProperty<Length>) -> TextArea {
+        self.0.set(PropertyId::Height, height.into_property());
+        *self
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_width(&self, min_width: impl IntoProperty<Length>) -> TextArea {
+        self.0.set(PropertyId::MinWidth, min_width.into_property());
+        *self
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_height(&self, min_height: impl IntoProperty<Length>) -> TextArea {
+        self.0
+            .set(PropertyId::MinHeight, min_height.into_property());
+        *self
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_width(&self, max_width: impl IntoProperty<Length>) -> TextArea {
+        self.0.set(PropertyId::MaxWidth, max_width.into_property());
+        *self
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_height(&self, max_height: impl IntoProperty<Length>) -> TextArea {
+        self.0
+            .set(PropertyId::MaxHeight, max_height.into_property());
+        *self
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    #[track_caller]
+    pub fn grow(&self, grow: impl IntoProperty<f64>) -> TextArea {
+        self.0.set(PropertyId::Grow, grow.into_property());
+        *self
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    #[track_caller]
+    pub fn shrink(&self, shrink: impl IntoProperty<f64>) -> TextArea {
+        self.0.set(PropertyId::Shrink, shrink.into_property());
+        *self
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: [`AlignSelf::Auto`].
+    #[track_caller]
+    pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> TextArea {
+        self.0
+            .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> TextArea {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
+        *self
+    }
+
+    /// What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn value(&self, value: impl IntoProperty<String>) -> TextArea {
+        self.0.set(PropertyId::Value, value.into_property());
+        *self
+    }
+
+    /// Whether the text breaks into several lines when it does not fit. A TextArea without it scrolls sideways.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn wrap(&self, wrap: impl IntoProperty<bool>) -> TextArea {
+        self.0.set(PropertyId::Wrap, wrap.into_property());
+        *self
+    }
+
+    /// The user changed the node's value.
+    ///
+    /// The handler gets `value`: What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_change(&self, handler: impl FnMut(String) + 'static) -> TextArea {
+        self.0.on_value(EventKind::Change, "on_change", handler);
+        *self
+    }
+
+    /// Gives it the keyboard focus, when all changes made so far are shown. The last
+    /// call before that counts. Without effect if it is not shown or not enabled by then.
+    #[track_caller]
+    pub fn focus(&self) -> TextArea {
+        self.0.focus();
+        *self
+    }
+
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> TextArea {
+        self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> TextArea {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> TextArea {
+        self.0.remove_context_menu();
+        *self
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
+    #[track_caller]
+    pub fn detach(&self) {
+        self.0.detach();
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
+impl Child for TextArea {
     fn node(&self) -> &Node {
         &self.0
     }
@@ -1369,7 +3483,7 @@ impl Checkbox {
         *self
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -1378,7 +3492,7 @@ impl Checkbox {
         *self
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -1425,7 +3539,7 @@ impl Checkbox {
         *self
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     #[track_caller]
@@ -1453,6 +3567,16 @@ impl Checkbox {
         *self
     }
 
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> Checkbox {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
+        *self
+    }
+
     /// Text the node shows.
     ///
     /// Default: `""`.
@@ -1462,7 +3586,7 @@ impl Checkbox {
         *self
     }
 
-    /// Whether the box is checked.
+    /// Whether the box, the switch or the item of a menu is checked.
     ///
     /// Default: `false`.
     #[track_caller]
@@ -1473,7 +3597,7 @@ impl Checkbox {
 
     /// The user changed the node's value.
     ///
-    /// The handler gets `checked`: Whether the box is checked.
+    /// The handler gets `checked`: Whether the box, the switch or the item of a menu is checked.
     ///
     /// It replaces the handler set before.
     #[track_caller]
@@ -1487,6 +3611,34 @@ impl Checkbox {
     #[track_caller]
     pub fn focus(&self) -> Checkbox {
         self.0.focus();
+        *self
+    }
+
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> Checkbox {
+        self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> Checkbox {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> Checkbox {
+        self.0.remove_context_menu();
         *self
     }
 
@@ -1514,6 +3666,2646 @@ impl Checkbox {
 }
 
 impl Child for Checkbox {
+    fn node(&self) -> &Node {
+        &self.0
+    }
+}
+
+/// A switch that is on or off, with a label.
+///
+/// Made by [`Ui::toggle`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Toggle(Node);
+
+impl Toggle {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> Toggle {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> Toggle {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> Toggle {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> Toggle {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> Toggle {
+        self.0.set(PropertyId::Enabled, enabled.into_property());
+        *self
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn width(&self, width: impl IntoProperty<Length>) -> Toggle {
+        self.0.set(PropertyId::Width, width.into_property());
+        *self
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn height(&self, height: impl IntoProperty<Length>) -> Toggle {
+        self.0.set(PropertyId::Height, height.into_property());
+        *self
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_width(&self, min_width: impl IntoProperty<Length>) -> Toggle {
+        self.0.set(PropertyId::MinWidth, min_width.into_property());
+        *self
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_height(&self, min_height: impl IntoProperty<Length>) -> Toggle {
+        self.0
+            .set(PropertyId::MinHeight, min_height.into_property());
+        *self
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_width(&self, max_width: impl IntoProperty<Length>) -> Toggle {
+        self.0.set(PropertyId::MaxWidth, max_width.into_property());
+        *self
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_height(&self, max_height: impl IntoProperty<Length>) -> Toggle {
+        self.0
+            .set(PropertyId::MaxHeight, max_height.into_property());
+        *self
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    #[track_caller]
+    pub fn grow(&self, grow: impl IntoProperty<f64>) -> Toggle {
+        self.0.set(PropertyId::Grow, grow.into_property());
+        *self
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    #[track_caller]
+    pub fn shrink(&self, shrink: impl IntoProperty<f64>) -> Toggle {
+        self.0.set(PropertyId::Shrink, shrink.into_property());
+        *self
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: [`AlignSelf::Auto`].
+    #[track_caller]
+    pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> Toggle {
+        self.0
+            .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> Toggle {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
+        *self
+    }
+
+    /// Text the node shows.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn text(&self, text: impl IntoProperty<String>) -> Toggle {
+        self.0.set(PropertyId::Text, text.into_property());
+        *self
+    }
+
+    /// Whether the box, the switch or the item of a menu is checked.
+    ///
+    /// Default: `false`.
+    #[track_caller]
+    pub fn checked(&self, checked: impl IntoProperty<bool>) -> Toggle {
+        self.0.set(PropertyId::Checked, checked.into_property());
+        *self
+    }
+
+    /// The user changed the node's value.
+    ///
+    /// The handler gets `checked`: Whether the box, the switch or the item of a menu is checked.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_change(&self, handler: impl FnMut(bool) + 'static) -> Toggle {
+        self.0.on_value(EventKind::Change, "on_change", handler);
+        *self
+    }
+
+    /// Gives it the keyboard focus, when all changes made so far are shown. The last
+    /// call before that counts. Without effect if it is not shown or not enabled by then.
+    #[track_caller]
+    pub fn focus(&self) -> Toggle {
+        self.0.focus();
+        *self
+    }
+
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> Toggle {
+        self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> Toggle {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> Toggle {
+        self.0.remove_context_menu();
+        *self
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
+    #[track_caller]
+    pub fn detach(&self) {
+        self.0.detach();
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
+impl Child for Toggle {
+    fn node(&self) -> &Node {
+        &self.0
+    }
+}
+
+/// A handle on a line that the user moves to choose a number.
+///
+/// Made by [`Ui::slider`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Slider(Node);
+
+impl Slider {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> Slider {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> Slider {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> Slider {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> Slider {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> Slider {
+        self.0.set(PropertyId::Enabled, enabled.into_property());
+        *self
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn width(&self, width: impl IntoProperty<Length>) -> Slider {
+        self.0.set(PropertyId::Width, width.into_property());
+        *self
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn height(&self, height: impl IntoProperty<Length>) -> Slider {
+        self.0.set(PropertyId::Height, height.into_property());
+        *self
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_width(&self, min_width: impl IntoProperty<Length>) -> Slider {
+        self.0.set(PropertyId::MinWidth, min_width.into_property());
+        *self
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_height(&self, min_height: impl IntoProperty<Length>) -> Slider {
+        self.0
+            .set(PropertyId::MinHeight, min_height.into_property());
+        *self
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_width(&self, max_width: impl IntoProperty<Length>) -> Slider {
+        self.0.set(PropertyId::MaxWidth, max_width.into_property());
+        *self
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_height(&self, max_height: impl IntoProperty<Length>) -> Slider {
+        self.0
+            .set(PropertyId::MaxHeight, max_height.into_property());
+        *self
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    #[track_caller]
+    pub fn grow(&self, grow: impl IntoProperty<f64>) -> Slider {
+        self.0.set(PropertyId::Grow, grow.into_property());
+        *self
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    #[track_caller]
+    pub fn shrink(&self, shrink: impl IntoProperty<f64>) -> Slider {
+        self.0.set(PropertyId::Shrink, shrink.into_property());
+        *self
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: [`AlignSelf::Auto`].
+    #[track_caller]
+    pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> Slider {
+        self.0
+            .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> Slider {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
+        *self
+    }
+
+    /// The number the control shows: where a Slider stands, or how far a ProgressBar is.
+    ///
+    /// Default: `0`.
+    #[track_caller]
+    pub fn value(&self, value: impl IntoProperty<f64>) -> Slider {
+        self.0.set(PropertyId::Number, value.into_property());
+        *self
+    }
+
+    /// The smallest number the user can choose.
+    ///
+    /// Default: `0`.
+    #[track_caller]
+    pub fn minimum(&self, minimum: impl IntoProperty<f64>) -> Slider {
+        self.0.set(PropertyId::Minimum, minimum.into_property());
+        *self
+    }
+
+    /// The largest number: the end of a Slider, or a full ProgressBar.
+    ///
+    /// Default: `100`.
+    #[track_caller]
+    pub fn maximum(&self, maximum: impl IntoProperty<f64>) -> Slider {
+        self.0.set(PropertyId::Maximum, maximum.into_property());
+        *self
+    }
+
+    /// How far apart the numbers are that the user can choose, counted from `minimum`; 0 for no steps.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    #[track_caller]
+    pub fn step(&self, step: impl IntoProperty<f64>) -> Slider {
+        self.0.set(PropertyId::Step, step.into_property());
+        *self
+    }
+
+    /// The user changed the node's value.
+    ///
+    /// The handler gets `value`: The number the control shows: where a Slider stands, or how far a ProgressBar is.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_change(&self, handler: impl FnMut(f64) + 'static) -> Slider {
+        self.0.on_value(EventKind::Change, "on_change", handler);
+        *self
+    }
+
+    /// Gives it the keyboard focus, when all changes made so far are shown. The last
+    /// call before that counts. Without effect if it is not shown or not enabled by then.
+    #[track_caller]
+    pub fn focus(&self) -> Slider {
+        self.0.focus();
+        *self
+    }
+
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> Slider {
+        self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> Slider {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> Slider {
+        self.0.remove_context_menu();
+        *self
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
+    #[track_caller]
+    pub fn detach(&self) {
+        self.0.detach();
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
+impl Child for Slider {
+    fn node(&self) -> &Node {
+        &self.0
+    }
+}
+
+/// A bar that shows how far some work is.
+///
+/// Made by [`Ui::progress_bar`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProgressBar(Node);
+
+impl ProgressBar {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> ProgressBar {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> ProgressBar {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> ProgressBar {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> ProgressBar {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> ProgressBar {
+        self.0.set(PropertyId::Enabled, enabled.into_property());
+        *self
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn width(&self, width: impl IntoProperty<Length>) -> ProgressBar {
+        self.0.set(PropertyId::Width, width.into_property());
+        *self
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn height(&self, height: impl IntoProperty<Length>) -> ProgressBar {
+        self.0.set(PropertyId::Height, height.into_property());
+        *self
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_width(&self, min_width: impl IntoProperty<Length>) -> ProgressBar {
+        self.0.set(PropertyId::MinWidth, min_width.into_property());
+        *self
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_height(&self, min_height: impl IntoProperty<Length>) -> ProgressBar {
+        self.0
+            .set(PropertyId::MinHeight, min_height.into_property());
+        *self
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_width(&self, max_width: impl IntoProperty<Length>) -> ProgressBar {
+        self.0.set(PropertyId::MaxWidth, max_width.into_property());
+        *self
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_height(&self, max_height: impl IntoProperty<Length>) -> ProgressBar {
+        self.0
+            .set(PropertyId::MaxHeight, max_height.into_property());
+        *self
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    #[track_caller]
+    pub fn grow(&self, grow: impl IntoProperty<f64>) -> ProgressBar {
+        self.0.set(PropertyId::Grow, grow.into_property());
+        *self
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    #[track_caller]
+    pub fn shrink(&self, shrink: impl IntoProperty<f64>) -> ProgressBar {
+        self.0.set(PropertyId::Shrink, shrink.into_property());
+        *self
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: [`AlignSelf::Auto`].
+    #[track_caller]
+    pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> ProgressBar {
+        self.0
+            .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> ProgressBar {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
+        *self
+    }
+
+    /// The number the control shows: where a Slider stands, or how far a ProgressBar is.
+    ///
+    /// Default: `0`.
+    #[track_caller]
+    pub fn value(&self, value: impl IntoProperty<f64>) -> ProgressBar {
+        self.0.set(PropertyId::Number, value.into_property());
+        *self
+    }
+
+    /// The largest number: the end of a Slider, or a full ProgressBar.
+    ///
+    /// Default: `100`.
+    #[track_caller]
+    pub fn maximum(&self, maximum: impl IntoProperty<f64>) -> ProgressBar {
+        self.0.set(PropertyId::Maximum, maximum.into_property());
+        *self
+    }
+
+    /// Whether the progress is unknown: the bar then moves by itself and shows no `value`.
+    ///
+    /// Default: `false`.
+    #[track_caller]
+    pub fn indeterminate(&self, indeterminate: impl IntoProperty<bool>) -> ProgressBar {
+        self.0
+            .set(PropertyId::Indeterminate, indeterminate.into_property());
+        *self
+    }
+
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> ProgressBar {
+        self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> ProgressBar {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> ProgressBar {
+        self.0.remove_context_menu();
+        *self
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
+    #[track_caller]
+    pub fn detach(&self) {
+        self.0.detach();
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
+impl Child for ProgressBar {
+    fn node(&self) -> &Node {
+        &self.0
+    }
+}
+
+/// A picture. Without an `accessible_label` it is decoration, which screen readers pass over.
+///
+/// Made by [`Ui::image`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Image(Node);
+
+impl Image {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> Image {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> Image {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> Image {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> Image {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> Image {
+        self.0.set(PropertyId::Enabled, enabled.into_property());
+        *self
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn width(&self, width: impl IntoProperty<Length>) -> Image {
+        self.0.set(PropertyId::Width, width.into_property());
+        *self
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn height(&self, height: impl IntoProperty<Length>) -> Image {
+        self.0.set(PropertyId::Height, height.into_property());
+        *self
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_width(&self, min_width: impl IntoProperty<Length>) -> Image {
+        self.0.set(PropertyId::MinWidth, min_width.into_property());
+        *self
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_height(&self, min_height: impl IntoProperty<Length>) -> Image {
+        self.0
+            .set(PropertyId::MinHeight, min_height.into_property());
+        *self
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_width(&self, max_width: impl IntoProperty<Length>) -> Image {
+        self.0.set(PropertyId::MaxWidth, max_width.into_property());
+        *self
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_height(&self, max_height: impl IntoProperty<Length>) -> Image {
+        self.0
+            .set(PropertyId::MaxHeight, max_height.into_property());
+        *self
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    #[track_caller]
+    pub fn grow(&self, grow: impl IntoProperty<f64>) -> Image {
+        self.0.set(PropertyId::Grow, grow.into_property());
+        *self
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    #[track_caller]
+    pub fn shrink(&self, shrink: impl IntoProperty<f64>) -> Image {
+        self.0.set(PropertyId::Shrink, shrink.into_property());
+        *self
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: [`AlignSelf::Auto`].
+    #[track_caller]
+    pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> Image {
+        self.0
+            .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> Image {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
+        *self
+    }
+
+    /// The file of the picture, PNG or JPEG. One pixel of it is one logical pixel, unless the Image has a `width`: then the height follows. By itself it gets no narrower than the picture: a large one that is to follow its window has a `width` of 0 and `grow` in a Row.
+    ///
+    /// Default: none.
+    #[track_caller]
+    pub fn data(&self, data: impl IntoProperty<Bytes>) -> Image {
+        self.0.set(PropertyId::Data, data.into_property());
+        *self
+    }
+
+    /// How the picture lies in a frame of other proportions.
+    ///
+    /// Default: [`ImageFit::Contain`].
+    #[track_caller]
+    pub fn fit(&self, fit: impl IntoProperty<ImageFit>) -> Image {
+        self.0.set(PropertyId::Fit, fit.into_property());
+        *self
+    }
+
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> Image {
+        self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> Image {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> Image {
+        self.0.remove_context_menu();
+        *self
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
+    #[track_caller]
+    pub fn detach(&self) {
+        self.0.detach();
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
+impl Child for Image {
+    fn node(&self) -> &Node {
+        &self.0
+    }
+}
+
+/// Shows one of several options and lets the user choose another from a list.
+///
+/// Made by [`Ui::select`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Select(Node);
+
+impl Select {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> Select {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> Select {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> Select {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> Select {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> Select {
+        self.0.set(PropertyId::Enabled, enabled.into_property());
+        *self
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn width(&self, width: impl IntoProperty<Length>) -> Select {
+        self.0.set(PropertyId::Width, width.into_property());
+        *self
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn height(&self, height: impl IntoProperty<Length>) -> Select {
+        self.0.set(PropertyId::Height, height.into_property());
+        *self
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_width(&self, min_width: impl IntoProperty<Length>) -> Select {
+        self.0.set(PropertyId::MinWidth, min_width.into_property());
+        *self
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_height(&self, min_height: impl IntoProperty<Length>) -> Select {
+        self.0
+            .set(PropertyId::MinHeight, min_height.into_property());
+        *self
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_width(&self, max_width: impl IntoProperty<Length>) -> Select {
+        self.0.set(PropertyId::MaxWidth, max_width.into_property());
+        *self
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_height(&self, max_height: impl IntoProperty<Length>) -> Select {
+        self.0
+            .set(PropertyId::MaxHeight, max_height.into_property());
+        *self
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    #[track_caller]
+    pub fn grow(&self, grow: impl IntoProperty<f64>) -> Select {
+        self.0.set(PropertyId::Grow, grow.into_property());
+        *self
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    #[track_caller]
+    pub fn shrink(&self, shrink: impl IntoProperty<f64>) -> Select {
+        self.0.set(PropertyId::Shrink, shrink.into_property());
+        *self
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: [`AlignSelf::Auto`].
+    #[track_caller]
+    pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> Select {
+        self.0
+            .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> Select {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
+        *self
+    }
+
+    /// Texts to choose from, all different and none empty. Each is one line: the core removes line breaks (CR and LF).
+    ///
+    /// Default: none.
+    #[track_caller]
+    pub fn options(&self, options: impl IntoProperty<Vec<String>>) -> Select {
+        self.0.set(PropertyId::Options, options.into_property());
+        *self
+    }
+
+    /// What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn value(&self, value: impl IntoProperty<String>) -> Select {
+        self.0.set(PropertyId::Value, value.into_property());
+        *self
+    }
+
+    /// The user changed the node's value.
+    ///
+    /// The handler gets `value`: What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_change(&self, handler: impl FnMut(String) + 'static) -> Select {
+        self.0.on_value(EventKind::Change, "on_change", handler);
+        *self
+    }
+
+    /// Gives it the keyboard focus, when all changes made so far are shown. The last
+    /// call before that counts. Without effect if it is not shown or not enabled by then.
+    #[track_caller]
+    pub fn focus(&self) -> Select {
+        self.0.focus();
+        *self
+    }
+
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> Select {
+        self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> Select {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> Select {
+        self.0.remove_context_menu();
+        *self
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
+    #[track_caller]
+    pub fn detach(&self) {
+        self.0.detach();
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
+impl Child for Select {
+    fn node(&self) -> &Node {
+        &self.0
+    }
+}
+
+/// Shows several options one below the other, each with a radio button, of which the user chooses one.
+///
+/// Made by [`Ui::radio_group`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RadioGroup(Node);
+
+impl RadioGroup {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> RadioGroup {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> RadioGroup {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> RadioGroup {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> RadioGroup {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> RadioGroup {
+        self.0.set(PropertyId::Enabled, enabled.into_property());
+        *self
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn width(&self, width: impl IntoProperty<Length>) -> RadioGroup {
+        self.0.set(PropertyId::Width, width.into_property());
+        *self
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn height(&self, height: impl IntoProperty<Length>) -> RadioGroup {
+        self.0.set(PropertyId::Height, height.into_property());
+        *self
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_width(&self, min_width: impl IntoProperty<Length>) -> RadioGroup {
+        self.0.set(PropertyId::MinWidth, min_width.into_property());
+        *self
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_height(&self, min_height: impl IntoProperty<Length>) -> RadioGroup {
+        self.0
+            .set(PropertyId::MinHeight, min_height.into_property());
+        *self
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_width(&self, max_width: impl IntoProperty<Length>) -> RadioGroup {
+        self.0.set(PropertyId::MaxWidth, max_width.into_property());
+        *self
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_height(&self, max_height: impl IntoProperty<Length>) -> RadioGroup {
+        self.0
+            .set(PropertyId::MaxHeight, max_height.into_property());
+        *self
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    #[track_caller]
+    pub fn grow(&self, grow: impl IntoProperty<f64>) -> RadioGroup {
+        self.0.set(PropertyId::Grow, grow.into_property());
+        *self
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    #[track_caller]
+    pub fn shrink(&self, shrink: impl IntoProperty<f64>) -> RadioGroup {
+        self.0.set(PropertyId::Shrink, shrink.into_property());
+        *self
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: [`AlignSelf::Auto`].
+    #[track_caller]
+    pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> RadioGroup {
+        self.0
+            .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> RadioGroup {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
+        *self
+    }
+
+    /// Texts to choose from, all different and none empty. Each is one line: the core removes line breaks (CR and LF).
+    ///
+    /// Default: none.
+    #[track_caller]
+    pub fn options(&self, options: impl IntoProperty<Vec<String>>) -> RadioGroup {
+        self.0.set(PropertyId::Options, options.into_property());
+        *self
+    }
+
+    /// What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn value(&self, value: impl IntoProperty<String>) -> RadioGroup {
+        self.0.set(PropertyId::Value, value.into_property());
+        *self
+    }
+
+    /// The user changed the node's value.
+    ///
+    /// The handler gets `value`: What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_change(&self, handler: impl FnMut(String) + 'static) -> RadioGroup {
+        self.0.on_value(EventKind::Change, "on_change", handler);
+        *self
+    }
+
+    /// Gives it the keyboard focus, when all changes made so far are shown. The last
+    /// call before that counts. Without effect if it is not shown or not enabled by then.
+    #[track_caller]
+    pub fn focus(&self) -> RadioGroup {
+        self.0.focus();
+        *self
+    }
+
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> RadioGroup {
+        self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> RadioGroup {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> RadioGroup {
+        self.0.remove_context_menu();
+        *self
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
+    #[track_caller]
+    pub fn detach(&self) {
+        self.0.detach();
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
+impl Child for RadioGroup {
+    fn node(&self) -> &Node {
+        &self.0
+    }
+}
+
+/// Shows the texts of many records as rows, which can be selected, below the headers of its columns.
+///
+/// Made by [`Ui::table`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Table(Node);
+
+impl Table {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> Table {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> Table {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> Table {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> Table {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> Table {
+        self.0.set(PropertyId::Enabled, enabled.into_property());
+        *self
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn width(&self, width: impl IntoProperty<Length>) -> Table {
+        self.0.set(PropertyId::Width, width.into_property());
+        *self
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn height(&self, height: impl IntoProperty<Length>) -> Table {
+        self.0.set(PropertyId::Height, height.into_property());
+        *self
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_width(&self, min_width: impl IntoProperty<Length>) -> Table {
+        self.0.set(PropertyId::MinWidth, min_width.into_property());
+        *self
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_height(&self, min_height: impl IntoProperty<Length>) -> Table {
+        self.0
+            .set(PropertyId::MinHeight, min_height.into_property());
+        *self
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_width(&self, max_width: impl IntoProperty<Length>) -> Table {
+        self.0.set(PropertyId::MaxWidth, max_width.into_property());
+        *self
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_height(&self, max_height: impl IntoProperty<Length>) -> Table {
+        self.0
+            .set(PropertyId::MaxHeight, max_height.into_property());
+        *self
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    #[track_caller]
+    pub fn grow(&self, grow: impl IntoProperty<f64>) -> Table {
+        self.0.set(PropertyId::Grow, grow.into_property());
+        *self
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    #[track_caller]
+    pub fn shrink(&self, shrink: impl IntoProperty<f64>) -> Table {
+        self.0.set(PropertyId::Shrink, shrink.into_property());
+        *self
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: [`AlignSelf::Auto`].
+    #[track_caller]
+    pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> Table {
+        self.0
+            .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> Table {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
+        *self
+    }
+
+    /// Keys of the selected records. A key that no record has is kept and shows nothing.
+    ///
+    /// Default: none.
+    #[track_caller]
+    pub fn selection(&self, selection: impl IntoProperty<Vec<String>>) -> Table {
+        self.0.set(PropertyId::Selection, selection.into_property());
+        *self
+    }
+
+    /// Whether several rows can be selected, or several files chosen. Without it, a Table shows the first of several in `selection`.
+    ///
+    /// Default: `false`.
+    #[track_caller]
+    pub fn multiple(&self, multiple: impl IntoProperty<bool>) -> Table {
+        self.0.set(PropertyId::Multiple, multiple.into_property());
+        *self
+    }
+
+    /// The user changed the node's value.
+    ///
+    /// The handler gets `selection`: Keys of the selected records. A key that no record has is kept and shows nothing.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_change(&self, handler: impl FnMut(Vec<String>) + 'static) -> Table {
+        self.0.on_value(EventKind::Change, "on_change", handler);
+        *self
+    }
+
+    /// The user confirmed the text input, or the selected rows.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_submit(&self, handler: impl FnMut() + 'static) -> Table {
+        self.0.on(EventKind::Submit, "on_submit", handler);
+        *self
+    }
+
+    /// Adds a [`TableColumn`] after the others. One that is in it already, or in another
+    /// one, is moved.
+    #[track_caller]
+    pub fn child(&self, child: TableColumn) -> Table {
+        self.0.insert("child", &child.0, None);
+        *self
+    }
+
+    /// Adds several, as [`child`](Self::child) does.
+    #[track_caller]
+    pub fn children(&self, children: impl IntoIterator<Item = TableColumn>) -> Table {
+        for child in children {
+            self.0.insert("children", &child.0, None);
+        }
+        *self
+    }
+
+    /// The same as [`child`](Self::child), but it is at `index` afterwards, counted
+    /// from 0.
+    #[track_caller]
+    pub fn insert(&self, index: usize, child: TableColumn) -> Table {
+        self.0.insert("insert", &child.0, Some(index));
+        *self
+    }
+
+    /// Destroys all its children.
+    #[track_caller]
+    pub fn clear(&self) -> Table {
+        self.0.clear();
+        *self
+    }
+
+    /// Gives it the keyboard focus, when all changes made so far are shown. The last
+    /// call before that counts. Without effect if it is not shown or not enabled by then.
+    #[track_caller]
+    pub fn focus(&self) -> Table {
+        self.0.focus();
+        *self
+    }
+
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> Table {
+        self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> Table {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> Table {
+        self.0.remove_context_menu();
+        *self
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
+    #[track_caller]
+    pub fn detach(&self) {
+        self.0.detach();
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
+impl Child for Table {
+    fn node(&self) -> &Node {
+        &self.0
+    }
+}
+
+/// A column of a Table, with its header.
+///
+/// Made by [`Ui::table_column`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TableColumn(Node);
+
+impl TableColumn {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> TableColumn {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> TableColumn {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> TableColumn {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> TableColumn {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Text the node shows.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn text(&self, text: impl IntoProperty<String>) -> TableColumn {
+        self.0.set(PropertyId::Text, text.into_property());
+        *self
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn width(&self, width: impl IntoProperty<Length>) -> TableColumn {
+        self.0.set(PropertyId::Width, width.into_property());
+        *self
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    #[track_caller]
+    pub fn grow(&self, grow: impl IntoProperty<f64>) -> TableColumn {
+        self.0.set(PropertyId::Grow, grow.into_property());
+        *self
+    }
+
+    /// Where the texts of the column and its header are.
+    ///
+    /// Default: [`TextAlign::Start`].
+    #[track_caller]
+    pub fn text_align(&self, text_align: impl IntoProperty<TextAlign>) -> TableColumn {
+        self.0
+            .set(PropertyId::TextAlign, text_align.into_property());
+        *self
+    }
+
+    /// The arrow in the header. The rows are as the records are: the application sorts these.
+    ///
+    /// Default: [`SortOrder::None`].
+    #[track_caller]
+    pub fn sort(&self, sort: impl IntoProperty<SortOrder>) -> TableColumn {
+        self.0.set(PropertyId::Sort, sort.into_property());
+        *self
+    }
+
+    /// The user activated the button, the header of a column or the item of a menu.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_click(&self, handler: impl FnMut() + 'static) -> TableColumn {
+        self.0.on(EventKind::Click, "on_click", handler);
+        *self
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
+    #[track_caller]
+    pub fn detach(&self) {
+        self.0.detach();
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
+/// A line across its container, between what comes before and after it.
+///
+/// Made by [`Ui::separator`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Separator(Node);
+
+impl Separator {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> Separator {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> Separator {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> Separator {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> Separator {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> Separator {
+        self.0.set(PropertyId::Enabled, enabled.into_property());
+        *self
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn width(&self, width: impl IntoProperty<Length>) -> Separator {
+        self.0.set(PropertyId::Width, width.into_property());
+        *self
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn height(&self, height: impl IntoProperty<Length>) -> Separator {
+        self.0.set(PropertyId::Height, height.into_property());
+        *self
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_width(&self, min_width: impl IntoProperty<Length>) -> Separator {
+        self.0.set(PropertyId::MinWidth, min_width.into_property());
+        *self
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_height(&self, min_height: impl IntoProperty<Length>) -> Separator {
+        self.0
+            .set(PropertyId::MinHeight, min_height.into_property());
+        *self
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_width(&self, max_width: impl IntoProperty<Length>) -> Separator {
+        self.0.set(PropertyId::MaxWidth, max_width.into_property());
+        *self
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_height(&self, max_height: impl IntoProperty<Length>) -> Separator {
+        self.0
+            .set(PropertyId::MaxHeight, max_height.into_property());
+        *self
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    #[track_caller]
+    pub fn grow(&self, grow: impl IntoProperty<f64>) -> Separator {
+        self.0.set(PropertyId::Grow, grow.into_property());
+        *self
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    #[track_caller]
+    pub fn shrink(&self, shrink: impl IntoProperty<f64>) -> Separator {
+        self.0.set(PropertyId::Shrink, shrink.into_property());
+        *self
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: [`AlignSelf::Auto`].
+    #[track_caller]
+    pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> Separator {
+        self.0
+            .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> Separator {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
+        *self
+    }
+
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> Separator {
+        self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> Separator {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> Separator {
+        self.0.remove_context_menu();
+        *self
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
+    #[track_caller]
+    pub fn detach(&self) {
+        self.0.detach();
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
+impl Child for Separator {
+    fn node(&self) -> &Node {
+        &self.0
+    }
+}
+
+/// A list of commands that opens: in the menu bar of a Window, or beside an item of another Menu. A Separator divides its items.
+///
+/// Made by [`Ui::menu`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Menu(Node);
+
+impl Menu {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> Menu {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> Menu {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> Menu {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> Menu {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> Menu {
+        self.0.set(PropertyId::Enabled, enabled.into_property());
+        *self
+    }
+
+    /// Text the node shows.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn text(&self, text: impl IntoProperty<String>) -> Menu {
+        self.0.set(PropertyId::Text, text.into_property());
+        *self
+    }
+
+    /// Adds a node after its other children. One that is a child already, here or
+    /// elsewhere, is moved.
+    #[track_caller]
+    pub fn child(&self, child: impl MenuChild) -> Menu {
+        self.0.insert("child", child.node(), None);
+        *self
+    }
+
+    /// Adds several nodes of the same kind, as [`child`](Self::child) does.
+    #[track_caller]
+    pub fn children<C: MenuChild>(&self, children: impl IntoIterator<Item = C>) -> Menu {
+        for child in children {
+            self.0.insert("children", child.node(), None);
+        }
+        *self
+    }
+
+    /// The same as [`child`](Self::child), but the node is at `index` afterwards,
+    /// counted from 0.
+    #[track_caller]
+    pub fn insert(&self, index: usize, child: impl MenuChild) -> Menu {
+        self.0.insert("insert", child.node(), Some(index));
+        *self
+    }
+
+    /// Destroys all its children.
+    #[track_caller]
+    pub fn clear(&self) -> Menu {
+        self.0.clear();
+        *self
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
+    #[track_caller]
+    pub fn detach(&self) {
+        self.0.detach();
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
+/// What can be in a [`Menu`]: [`MenuItem`] or [`Menu`] or [`Separator`].
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot be in a `Menu`",
+    label = "not a node that a `Menu` takes"
+)]
+pub trait MenuChild {
+    #[doc(hidden)]
+    fn node(&self) -> &Node;
+}
+
+impl MenuChild for MenuItem {
+    fn node(&self) -> &Node {
+        &self.0
+    }
+}
+
+impl MenuChild for Menu {
+    fn node(&self) -> &Node {
+        &self.0
+    }
+}
+
+impl MenuChild for Separator {
+    fn node(&self) -> &Node {
+        &self.0
+    }
+}
+
+/// A command in a Menu.
+///
+/// Made by [`Ui::menu_item`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MenuItem(Node);
+
+impl MenuItem {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> MenuItem {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> MenuItem {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> MenuItem {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> MenuItem {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> MenuItem {
+        self.0.set(PropertyId::Enabled, enabled.into_property());
+        *self
+    }
+
+    /// Text the node shows.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn text(&self, text: impl IntoProperty<String>) -> MenuItem {
+        self.0.set(PropertyId::Text, text.into_property());
+        *self
+    }
+
+    /// Whether the box, the switch or the item of a menu is checked.
+    ///
+    /// Default: `false`.
+    #[track_caller]
+    pub fn checked(&self, checked: impl IntoProperty<bool>) -> MenuItem {
+        self.0.set(PropertyId::Checked, checked.into_property());
+        *self
+    }
+
+    /// Keys that choose the item while its menu is closed, such as "Ctrl+S": Ctrl, Alt, Shift, then a letter, a digit, F1 to F12 or a named key such as Delete, Up or Plus. Ctrl is Command on macOS. Empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn shortcut(&self, shortcut: impl IntoProperty<String>) -> MenuItem {
+        self.0.set(PropertyId::Shortcut, shortcut.into_property());
+        *self
+    }
+
+    /// What the item is for, if every platform has such an item. It then has the text and the shortcut of the platform where the application sets none.
+    ///
+    /// Default: [`MenuRole::None`].
+    #[track_caller]
+    pub fn role(&self, role: impl IntoProperty<MenuRole>) -> MenuItem {
+        self.0.set(PropertyId::Role, role.into_property());
+        *self
+    }
+
+    /// The user activated the button, the header of a column or the item of a menu.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_click(&self, handler: impl FnMut() + 'static) -> MenuItem {
+        self.0.on(EventKind::Click, "on_click", handler);
+        *self
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
+    #[track_caller]
+    pub fn detach(&self) {
+        self.0.detach();
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
+/// Shows many records as rows of nodes, which a function of the application builds: only those in view and some around them. All rows are equally high.
+///
+/// Made by [`Ui::list`]. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct List(Node);
+
+impl List {
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn id(&self, id: impl IntoProperty<String>) -> List {
+        self.0.set(PropertyId::Id, id.into_property());
+        *self
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn visible(&self, visible: impl IntoProperty<bool>) -> List {
+        self.0.set(PropertyId::Visible, visible.into_property());
+        *self
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_label(&self, accessible_label: impl IntoProperty<String>) -> List {
+        self.0.set(
+            PropertyId::AccessibleLabel,
+            accessible_label.into_property(),
+        );
+        *self
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn accessible_description(
+        &self,
+        accessible_description: impl IntoProperty<String>,
+    ) -> List {
+        self.0.set(
+            PropertyId::AccessibleDescription,
+            accessible_description.into_property(),
+        );
+        *self
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    #[track_caller]
+    pub fn enabled(&self, enabled: impl IntoProperty<bool>) -> List {
+        self.0.set(PropertyId::Enabled, enabled.into_property());
+        *self
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn width(&self, width: impl IntoProperty<Length>) -> List {
+        self.0.set(PropertyId::Width, width.into_property());
+        *self
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn height(&self, height: impl IntoProperty<Length>) -> List {
+        self.0.set(PropertyId::Height, height.into_property());
+        *self
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_width(&self, min_width: impl IntoProperty<Length>) -> List {
+        self.0.set(PropertyId::MinWidth, min_width.into_property());
+        *self
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn min_height(&self, min_height: impl IntoProperty<Length>) -> List {
+        self.0
+            .set(PropertyId::MinHeight, min_height.into_property());
+        *self
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_width(&self, max_width: impl IntoProperty<Length>) -> List {
+        self.0.set(PropertyId::MaxWidth, max_width.into_property());
+        *self
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn max_height(&self, max_height: impl IntoProperty<Length>) -> List {
+        self.0
+            .set(PropertyId::MaxHeight, max_height.into_property());
+        *self
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    #[track_caller]
+    pub fn grow(&self, grow: impl IntoProperty<f64>) -> List {
+        self.0.set(PropertyId::Grow, grow.into_property());
+        *self
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    #[track_caller]
+    pub fn shrink(&self, shrink: impl IntoProperty<f64>) -> List {
+        self.0.set(PropertyId::Shrink, shrink.into_property());
+        *self
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: [`AlignSelf::Auto`].
+    #[track_caller]
+    pub fn align_self(&self, align_self: impl IntoProperty<AlignSelf>) -> List {
+        self.0
+            .set(PropertyId::AlignSelf, align_self.into_property());
+        *self
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> List {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
+        *self
+    }
+
+    /// Height of each row in logical pixels; `auto` is that of the first row that the List makes, at the width that it has then, and stays so. A row that needs more is cut off, and its own size has no effect.
+    ///
+    /// Default: [`Length::AUTO`].
+    #[track_caller]
+    pub fn row_height(&self, row_height: impl IntoProperty<Length>) -> List {
+        self.0
+            .set(PropertyId::RowHeight, row_height.into_property());
+        *self
+    }
+
+    /// Gives it the keyboard focus, when all changes made so far are shown. The last
+    /// call before that counts. Without effect if it is not shown or not enabled by then.
+    #[track_caller]
+    pub fn focus(&self) -> List {
+        self.0.focus();
+        *self
+    }
+
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> List {
+        self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> List {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> List {
+        self.0.remove_context_menu();
+        *self
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use
+    /// [`destroy`](Self::destroy) if it is not needed again.
+    #[track_caller]
+    pub fn detach(&self) {
+        self.0.detach();
+    }
+
+    /// Destroys it with all that is in it. Its handlers are dropped, and using it
+    /// again is an error.
+    #[track_caller]
+    pub fn destroy(&self) {
+        self.0.destroy();
+    }
+
+    /// The node in the core, for tools and tests that work below this API. `None` if it
+    /// could not be made, which is an error of its own.
+    pub fn node_id(&self) -> Option<NodeId> {
+        self.0.id()
+    }
+}
+
+impl Child for List {
     fn node(&self) -> &Node {
         &self.0
     }
@@ -1581,7 +6373,7 @@ impl NativeHost {
         *self
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -1590,7 +6382,7 @@ impl NativeHost {
         *self
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: [`Length::AUTO`].
     #[track_caller]
@@ -1637,7 +6429,7 @@ impl NativeHost {
         *self
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     #[track_caller]
@@ -1665,11 +6457,49 @@ impl NativeHost {
         *self
     }
 
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    #[track_caller]
+    pub fn column_span(&self, column_span: impl IntoProperty<f64>) -> NativeHost {
+        self.0
+            .set(PropertyId::ColumnSpan, column_span.into_property());
+        *self
+    }
+
     /// Gives it the keyboard focus, when all changes made so far are shown. The last
     /// call before that counts. Without effect if it is not shown or not enabled by then.
     #[track_caller]
     pub fn focus(&self) -> NativeHost {
         self.0.focus();
+        *self
+    }
+
+    /// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    #[track_caller]
+    pub fn scroll_into_view(&self) -> NativeHost {
+        self.0.scroll_into_view();
+        *self
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a Window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    #[track_caller]
+    pub fn context_menu(&self, menu: Menu) -> NativeHost {
+        self.0.context_menu(&menu.0);
+        *self
+    }
+
+    /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.
+    #[track_caller]
+    pub fn remove_context_menu(&self) -> NativeHost {
+        self.0.remove_context_menu();
         *self
     }
 

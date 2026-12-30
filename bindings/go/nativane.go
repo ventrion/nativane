@@ -23,7 +23,7 @@
 // # How it works
 //
 // The [UI] makes the nodes. It has a method for each kind. [NewState] makes the
-// values that change.
+// values that change, and [NewRecords] the many items that a [Table] or a [List] shows.
 //
 // A node is a handle with a method for each property. label.Text("a") sets the
 // text, whether the interface is being built or a handler runs an hour later. Each
@@ -49,7 +49,7 @@
 // the application goes on.
 //
 // So does a panic in a handler, in a posted function, and in a function given to
-// [Map] or [Combine]: it is recovered, and becomes an [Error] with its place and
+// [Map], [Combine] or [TableRecords]: it is recovered, and becomes an [Error] with its place and
 // its stack. A panic in the function that builds the interface is not recovered.
 // runtime.Goexit, which FailNow and Fatal of package testing call, cannot be stopped
 // in a handler and ends the application. On the goroutine of main, it ends the

@@ -42,7 +42,9 @@ static const struct code codes[] = {
 
 struct scene {
     nva_app app;
-    /* The Column is in the Window, and the others are in the Column. */
+    /* The Column and the Menu are in the Window, the MenuItem in the Menu, the
+       TableColumn in the Table, and the others are in the Column. Those that are shown by
+       opening them are not open, as nothing of the Window could be operated then. */
     nva_node nodes[KINDS];
 };
 
@@ -57,8 +59,19 @@ static inline struct scene scene_new(void)
     }
     CHECK(nva_node_append(scene.nodes[KIND_window], scene.nodes[KIND_column]) == NVA_OK);
     for (int kind = 0; kind < KINDS; kind++)
-        if (kind != KIND_window && kind != KIND_column)
+        if (kind != KIND_window && kind != KIND_dialog && kind != KIND_message
+            && kind != KIND_open_dialog && kind != KIND_save_dialog
+            && kind != KIND_column && kind != KIND_table_column && kind != KIND_menu
+            && kind != KIND_menu_item && kind != KIND_tab)
             CHECK(nva_node_append(scene.nodes[KIND_column], scene.nodes[kind]) == NVA_OK);
+    CHECK(nva_node_append(scene.nodes[KIND_table], scene.nodes[KIND_table_column]) == NVA_OK);
+    /* The first page is shown, and the second is there to be chosen. */
+    nva_node page = nva_tab_new(scene.app);
+    CHECK(nva_tab_set_key(page, "W\303\266rter", NVA_STRLEN) == NVA_OK);
+    CHECK(nva_node_append(scene.nodes[KIND_tabs], scene.nodes[KIND_tab]) == NVA_OK);
+    CHECK(nva_node_append(scene.nodes[KIND_tabs], page) == NVA_OK);
+    CHECK(nva_node_append(scene.nodes[KIND_window], scene.nodes[KIND_menu]) == NVA_OK);
+    CHECK(nva_node_append(scene.nodes[KIND_menu], scene.nodes[KIND_menu_item]) == NVA_OK);
     return scene;
 }
 

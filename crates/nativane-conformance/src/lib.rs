@@ -16,7 +16,7 @@ mod log;
 mod scenarios;
 mod widget;
 
-pub use coverage::{Coverage, differences, enum_values, no_effect};
+pub use coverage::{Coverage, differences, enum_values, is_unfinished, no_effect};
 pub use driver::{CallError, Driver, Layout, Transport};
 pub use log::Log;
 pub use scenarios::SCENARIOS;

@@ -4,7 +4,10 @@
 //! The scenario `every`: a node of each kind with each property and event, and
 //! one for each value of an enum.
 
-use nativane::{Align, AlignSelf, Insets, Justify, Length, Ui};
+use nativane::{
+    Align, AlignSelf, ImageFit, Insets, Justify, Length, MenuRole, ScrollAxis, SortOrder,
+    TextAlign, Ui,
+};
 use nativane_conformance::Log;
 
 pub(crate) fn every(ui: Ui) {
@@ -18,6 +21,47 @@ pub(crate) fn every(ui: Ui) {
         .width(105)
         .height(106)
         .on_close_requested(move || log.event("window", "close_requested"))
+        .child(
+            ui.menu()
+                .id("menu")
+                .accessible_label("accessible_label of Menu é🙂")
+                .accessible_description("accessible_description of Menu é🙂")
+                .text("text of Menu é🙂")
+                .child(
+                    ui.menu_item()
+                        .id("menu_item")
+                        .accessible_label("accessible_label of MenuItem é🙂")
+                        .accessible_description("accessible_description of MenuItem é🙂")
+                        .text("text of MenuItem é🙂")
+                        .checked(true)
+                        .shortcut("Ctrl+Shift+S")
+                        .role(MenuRole::About)
+                        .on_click(move || log.event("menu_item", "click")),
+                )
+                .child(ui.menu_item().id("menu_item_visible").visible(false))
+                .child(ui.menu_item().id("menu_item_enabled").enabled(false))
+                .child(
+                    ui.menu_item()
+                        .id("role_none")
+                        .role(MenuRole::About)
+                        .role(MenuRole::None),
+                )
+                .child(ui.menu_item().id("role_about").role(MenuRole::About))
+                .child(ui.menu_item().id("role_settings").role(MenuRole::Settings))
+                .child(ui.menu_item().id("role_quit").role(MenuRole::Quit))
+                .child(ui.menu_item().id("role_undo").role(MenuRole::Undo))
+                .child(ui.menu_item().id("role_redo").role(MenuRole::Redo))
+                .child(ui.menu_item().id("role_cut").role(MenuRole::Cut))
+                .child(ui.menu_item().id("role_copy").role(MenuRole::Copy))
+                .child(ui.menu_item().id("role_paste").role(MenuRole::Paste))
+                .child(
+                    ui.menu_item()
+                        .id("role_select_all")
+                        .role(MenuRole::SelectAll),
+                ),
+        )
+        .child(ui.menu().id("menu_visible").visible(false))
+        .child(ui.menu().id("menu_enabled").enabled(false))
         .child(all);
     all.child(
         ui.column()
@@ -33,6 +77,7 @@ pub(crate) fn every(ui: Ui) {
             .grow(13)
             .shrink(14)
             .align_self(AlignSelf::Start)
+            .column_span(23)
             .gap(17)
             .padding(Insets::new(18.0, 19.0, 20.0, 21.0))
             .align(Align::Center)
@@ -52,10 +97,77 @@ pub(crate) fn every(ui: Ui) {
             .grow(13)
             .shrink(14)
             .align_self(AlignSelf::Start)
+            .column_span(23)
             .gap(17)
             .padding(Insets::new(18.0, 19.0, 20.0, 21.0))
             .align(Align::Center)
             .justify(Justify::Center),
+    );
+    all.child(
+        ui.grid()
+            .id("grid")
+            .accessible_label("accessible_label of Grid é🙂")
+            .accessible_description("accessible_description of Grid é🙂")
+            .width(105)
+            .height(106)
+            .min_width(107)
+            .min_height(108)
+            .max_width(109)
+            .max_height(110)
+            .grow(13)
+            .shrink(14)
+            .align_self(AlignSelf::Start)
+            .column_span(23)
+            .columns(22)
+            .gap(17)
+            .padding(Insets::new(18.0, 19.0, 20.0, 21.0))
+            .align(Align::Center),
+    );
+    all.child(
+        ui.scroll_view()
+            .id("scroll_view")
+            .accessible_label("accessible_label of ScrollView é🙂")
+            .accessible_description("accessible_description of ScrollView é🙂")
+            .width(105)
+            .height(106)
+            .min_width(107)
+            .min_height(108)
+            .max_width(109)
+            .max_height(110)
+            .grow(13)
+            .shrink(14)
+            .align_self(AlignSelf::Start)
+            .column_span(23)
+            .axis(ScrollAxis::Horizontal),
+    );
+    all.child(
+        ui.tabs()
+            .id("tabs")
+            .accessible_label("accessible_label of Tabs é🙂")
+            .accessible_description("accessible_description of Tabs é🙂")
+            .width(105)
+            .height(106)
+            .min_width(107)
+            .min_height(108)
+            .max_width(109)
+            .max_height(110)
+            .grow(13)
+            .shrink(14)
+            .align_self(AlignSelf::Start)
+            .column_span(23)
+            .value("value of Tabs é🙂")
+            .on_change(move |value| log.event_with("tabs", "change", value))
+            .child(
+                ui.tab()
+                    .id("tab")
+                    .accessible_label("accessible_label of Tab é🙂")
+                    .accessible_description("accessible_description of Tab é🙂")
+                    .text("text of Tab é🙂")
+                    .key("key of Tab é🙂"),
+            )
+            .child(ui.tab().id("tab_visible").visible(false))
+            .child(ui.tab().id("tab_enabled").enabled(false))
+            .child(ui.tab().id("tab_other").key("other é")),
     );
     all.child(
         ui.label()
@@ -71,6 +183,7 @@ pub(crate) fn every(ui: Ui) {
             .grow(13)
             .shrink(14)
             .align_self(AlignSelf::Start)
+            .column_span(23)
             .text("text of Label é🙂")
             .wrap(false),
     );
@@ -88,7 +201,9 @@ pub(crate) fn every(ui: Ui) {
             .grow(13)
             .shrink(14)
             .align_self(AlignSelf::Start)
+            .column_span(23)
             .text("text of Button é🙂")
+            .primary(true)
             .on_click(move || log.event("button", "click")),
     );
     all.child(
@@ -105,10 +220,30 @@ pub(crate) fn every(ui: Ui) {
             .grow(13)
             .shrink(14)
             .align_self(AlignSelf::Start)
+            .column_span(23)
             .value("value of TextInput é🙂")
             .placeholder("placeholder of TextInput é🙂")
             .on_change(move |value| log.event_with("text_input", "change", value))
             .on_submit(move || log.event("text_input", "submit")),
+    );
+    all.child(
+        ui.text_area()
+            .id("text_area")
+            .accessible_label("accessible_label of TextArea é🙂")
+            .accessible_description("accessible_description of TextArea é🙂")
+            .width(105)
+            .height(106)
+            .min_width(107)
+            .min_height(108)
+            .max_width(109)
+            .max_height(110)
+            .grow(13)
+            .shrink(14)
+            .align_self(AlignSelf::Start)
+            .column_span(23)
+            .value("value of TextArea é🙂")
+            .wrap(false)
+            .on_change(move |value| log.event_with("text_area", "change", value)),
     );
     all.child(
         ui.checkbox()
@@ -124,9 +259,254 @@ pub(crate) fn every(ui: Ui) {
             .grow(13)
             .shrink(14)
             .align_self(AlignSelf::Start)
+            .column_span(23)
             .text("text of Checkbox é🙂")
             .checked(true)
             .on_change(move |value| log.event_with("checkbox", "change", value)),
+    );
+    all.child(
+        ui.toggle()
+            .id("toggle")
+            .accessible_label("accessible_label of Toggle é🙂")
+            .accessible_description("accessible_description of Toggle é🙂")
+            .width(105)
+            .height(106)
+            .min_width(107)
+            .min_height(108)
+            .max_width(109)
+            .max_height(110)
+            .grow(13)
+            .shrink(14)
+            .align_self(AlignSelf::Start)
+            .column_span(23)
+            .text("text of Toggle é🙂")
+            .checked(true)
+            .on_change(move |value| log.event_with("toggle", "change", value)),
+    );
+    all.child(
+        ui.slider()
+            .id("slider")
+            .accessible_label("accessible_label of Slider é🙂")
+            .accessible_description("accessible_description of Slider é🙂")
+            .width(105)
+            .height(106)
+            .min_width(107)
+            .min_height(108)
+            .max_width(109)
+            .max_height(110)
+            .grow(13)
+            .shrink(14)
+            .align_self(AlignSelf::Start)
+            .column_span(23)
+            .value(32)
+            .minimum(33)
+            .maximum(34)
+            .step(35)
+            .on_change(move |value| log.event_with("slider", "change", value)),
+    );
+    all.child(
+        ui.progress_bar()
+            .id("progress_bar")
+            .accessible_label("accessible_label of ProgressBar é🙂")
+            .accessible_description("accessible_description of ProgressBar é🙂")
+            .width(105)
+            .height(106)
+            .min_width(107)
+            .min_height(108)
+            .max_width(109)
+            .max_height(110)
+            .grow(13)
+            .shrink(14)
+            .align_self(AlignSelf::Start)
+            .column_span(23)
+            .value(32)
+            .maximum(34)
+            .indeterminate(true),
+    );
+    all.child(
+        ui.image()
+            .id("image")
+            .accessible_label("accessible_label of Image é🙂")
+            .accessible_description("accessible_description of Image é🙂")
+            .width(105)
+            .height(106)
+            .min_width(107)
+            .min_height(108)
+            .max_width(109)
+            .max_height(110)
+            .grow(13)
+            .shrink(14)
+            .align_self(AlignSelf::Start)
+            .column_span(23)
+            .data([137, 0, 255])
+            .fit(ImageFit::Cover),
+    );
+    all.child(
+        ui.select()
+            .id("select")
+            .accessible_label("accessible_label of Select é🙂")
+            .accessible_description("accessible_description of Select é🙂")
+            .width(105)
+            .height(106)
+            .min_width(107)
+            .min_height(108)
+            .max_width(109)
+            .max_height(110)
+            .grow(13)
+            .shrink(14)
+            .align_self(AlignSelf::Start)
+            .column_span(23)
+            .options([
+                "value of Select é🙂",
+                "options of Select é🙂",
+                "last of Select é🙂",
+            ])
+            .value("value of Select é🙂")
+            .on_change(move |value| log.event_with("select", "change", value)),
+    );
+    all.child(
+        ui.radio_group()
+            .id("radio_group")
+            .accessible_label("accessible_label of RadioGroup é🙂")
+            .accessible_description("accessible_description of RadioGroup é🙂")
+            .width(105)
+            .height(106)
+            .min_width(107)
+            .min_height(108)
+            .max_width(109)
+            .max_height(110)
+            .grow(13)
+            .shrink(14)
+            .align_self(AlignSelf::Start)
+            .column_span(23)
+            .options([
+                "value of RadioGroup é🙂",
+                "options of RadioGroup é🙂",
+                "last of RadioGroup é🙂",
+            ])
+            .value("value of RadioGroup é🙂")
+            .on_change(move |value| log.event_with("radio_group", "change", value)),
+    );
+    all.child(
+        ui.table()
+            .id("table")
+            .accessible_label("accessible_label of Table é🙂")
+            .accessible_description("accessible_description of Table é🙂")
+            .width(105)
+            .height(106)
+            .min_width(107)
+            .min_height(108)
+            .max_width(109)
+            .max_height(110)
+            .grow(13)
+            .shrink(14)
+            .align_self(AlignSelf::Start)
+            .column_span(23)
+            .selection([
+                "value of Table é🙂",
+                "selection of Table é🙂",
+                "last of Table é🙂",
+            ])
+            .multiple(true)
+            .on_change(move |keys| log.event_with("table", "change", keys.join(" ")))
+            .on_submit(move || log.event("table", "submit"))
+            .child(
+                ui.table_column()
+                    .id("table_column")
+                    .accessible_label("accessible_label of TableColumn é🙂")
+                    .accessible_description("accessible_description of TableColumn é🙂")
+                    .text("text of TableColumn é🙂")
+                    .width(105)
+                    .grow(13)
+                    .text_align(TextAlign::Center)
+                    .sort(SortOrder::Ascending)
+                    .on_click(move || log.event("table_column", "click")),
+            )
+            .child(ui.table_column().id("table_column_visible").visible(false))
+            .child(
+                ui.table_column()
+                    .id("text_align_start")
+                    .text_align(TextAlign::Center)
+                    .text_align(TextAlign::Start),
+            )
+            .child(
+                ui.table_column()
+                    .id("text_align_center")
+                    .text_align(TextAlign::Center),
+            )
+            .child(
+                ui.table_column()
+                    .id("text_align_end")
+                    .text_align(TextAlign::End),
+            )
+            .child(
+                ui.table_column()
+                    .id("sort_none")
+                    .sort(SortOrder::Ascending)
+                    .sort(SortOrder::None),
+            )
+            .child(
+                ui.table_column()
+                    .id("sort_ascending")
+                    .sort(SortOrder::Ascending),
+            )
+            .child(
+                ui.table_column()
+                    .id("sort_descending")
+                    .sort(SortOrder::Descending),
+            )
+            .records(
+                ui.records(["a", "b"].map(String::from), |key: &String| key.clone()),
+                |key: &String| {
+                    [
+                        key.clone(),
+                        key.clone(),
+                        key.clone(),
+                        key.clone(),
+                        key.clone(),
+                        key.clone(),
+                        key.clone(),
+                        key.clone(),
+                    ]
+                },
+            ),
+    );
+    all.child(
+        ui.separator()
+            .id("separator")
+            .accessible_label("accessible_label of Separator é🙂")
+            .accessible_description("accessible_description of Separator é🙂")
+            .width(105)
+            .height(106)
+            .min_width(107)
+            .min_height(108)
+            .max_width(109)
+            .max_height(110)
+            .grow(13)
+            .shrink(14)
+            .align_self(AlignSelf::Start)
+            .column_span(23),
+    );
+    all.child(
+        ui.list()
+            .id("list")
+            .accessible_label("accessible_label of List é🙂")
+            .accessible_description("accessible_description of List é🙂")
+            .width(105)
+            .height(106)
+            .min_width(107)
+            .min_height(108)
+            .max_width(109)
+            .max_height(110)
+            .grow(13)
+            .shrink(14)
+            .align_self(AlignSelf::Start)
+            .column_span(23)
+            .row_height(140)
+            .records(
+                ui.records(["a", "b"].map(String::from), |key: &String| key.clone()),
+                move |key| ui.label().text(key),
+            ),
     );
     all.child(
         ui.native_host()
@@ -141,7 +521,8 @@ pub(crate) fn every(ui: Ui) {
             .max_height(110)
             .grow(13)
             .shrink(14)
-            .align_self(AlignSelf::Start),
+            .align_self(AlignSelf::Start)
+            .column_span(23),
     );
     ui.window().id("window_visible").visible(false);
     ui.window()
@@ -151,14 +532,46 @@ pub(crate) fn every(ui: Ui) {
     all.child(ui.column().id("column_enabled").enabled(false));
     all.child(ui.row().id("row_visible").visible(false));
     all.child(ui.row().id("row_enabled").enabled(false));
+    all.child(ui.grid().id("grid_visible").visible(false));
+    all.child(ui.grid().id("grid_enabled").enabled(false));
+    all.child(ui.scroll_view().id("scroll_view_visible").visible(false));
+    all.child(ui.scroll_view().id("scroll_view_enabled").enabled(false));
+    all.child(ui.tabs().id("tabs_visible").visible(false));
+    all.child(ui.tabs().id("tabs_enabled").enabled(false));
     all.child(ui.label().id("label_visible").visible(false));
     all.child(ui.label().id("label_enabled").enabled(false));
     all.child(ui.button().id("button_visible").visible(false));
     all.child(ui.button().id("button_enabled").enabled(false));
     all.child(ui.text_input().id("text_input_visible").visible(false));
     all.child(ui.text_input().id("text_input_enabled").enabled(false));
+    all.child(ui.text_area().id("text_area_visible").visible(false));
+    all.child(ui.text_area().id("text_area_enabled").enabled(false));
     all.child(ui.checkbox().id("checkbox_visible").visible(false));
     all.child(ui.checkbox().id("checkbox_enabled").enabled(false));
+    all.child(ui.toggle().id("toggle_visible").visible(false));
+    all.child(ui.toggle().id("toggle_enabled").enabled(false));
+    all.child(ui.slider().id("slider_visible").visible(false));
+    all.child(ui.slider().id("slider_enabled").enabled(false));
+    all.child(ui.progress_bar().id("progress_bar_visible").visible(false));
+    all.child(ui.progress_bar().id("progress_bar_enabled").enabled(false));
+    all.child(ui.image().id("image_visible").visible(false));
+    all.child(ui.image().id("image_enabled").enabled(false));
+    all.child(ui.select().id("select_visible").visible(false));
+    all.child(ui.select().id("select_enabled").enabled(false));
+    all.child(ui.radio_group().id("radio_group_visible").visible(false));
+    all.child(ui.radio_group().id("radio_group_enabled").enabled(false));
+    all.child(ui.table().id("table_visible").visible(false));
+    all.child(ui.table().id("table_enabled").enabled(false));
+    all.child(ui.separator().id("separator_visible").visible(false));
+    all.child(ui.separator().id("separator_enabled").enabled(false));
+    all.child(ui.list().id("list_visible").visible(false).records(
+        ui.records(["a", "b"].map(String::from), |key: &String| key.clone()),
+        move |key| ui.label().text(key),
+    ));
+    all.child(ui.list().id("list_enabled").enabled(false).records(
+        ui.records(["a", "b"].map(String::from), |key: &String| key.clone()),
+        move |key| ui.label().text(key),
+    ));
     all.child(ui.native_host().id("native_host_visible").visible(false));
     all.child(ui.native_host().id("native_host_enabled").enabled(false));
     all.child(
@@ -206,6 +619,25 @@ pub(crate) fn every(ui: Ui) {
             .justify(Justify::SpaceBetween),
     );
     all.child(
+        ui.scroll_view()
+            .id("axis_vertical")
+            .axis(ScrollAxis::Horizontal)
+            .axis(ScrollAxis::Vertical),
+    );
+    all.child(
+        ui.scroll_view()
+            .id("axis_horizontal")
+            .axis(ScrollAxis::Horizontal),
+    );
+    all.child(
+        ui.image()
+            .id("fit_contain")
+            .fit(ImageFit::Cover)
+            .fit(ImageFit::Contain),
+    );
+    all.child(ui.image().id("fit_cover").fit(ImageFit::Cover));
+    all.child(ui.image().id("fit_fill").fit(ImageFit::Fill));
+    all.child(
         ui.column()
             .id("length_auto")
             .width(105)
@@ -222,5 +654,93 @@ pub(crate) fn every(ui: Ui) {
             .max_height(Length::AUTO),
     );
     all.child(ui.column().id("insets_uniform").padding(18));
+    let owner = ui.window().id("owner");
+    ui.dialog()
+        .id("dialog")
+        .accessible_label("accessible_label of Dialog é🙂")
+        .accessible_description("accessible_description of Dialog é🙂")
+        .title("title of Dialog é🙂")
+        .width(105)
+        .height(106)
+        .on_close_requested(move || log.event("dialog", "close_requested"))
+        .open(owner);
+    ui.message()
+        .id("message")
+        .accessible_label("accessible_label of Message é🙂")
+        .accessible_description("accessible_description of Message é🙂")
+        .title("title of Message é🙂")
+        .text("text of Message é🙂")
+        .confirm("confirm of Message é🙂")
+        .reject("reject of Message é🙂")
+        .cancel("cancel of Message é🙂")
+        .open(owner);
+    ui.open_dialog()
+        .id("open_dialog")
+        .accessible_label("accessible_label of OpenDialog é🙂")
+        .accessible_description("accessible_description of OpenDialog é🙂")
+        .title("title of OpenDialog é🙂")
+        .extensions(["txt", "md"])
+        .multiple(true)
+        .open(owner);
+    ui.save_dialog()
+        .id("save_dialog")
+        .accessible_label("accessible_label of SaveDialog é🙂")
+        .accessible_description("accessible_description of SaveDialog é🙂")
+        .title("title of SaveDialog é🙂")
+        .extensions(["txt", "md"])
+        .file_name("file_name of SaveDialog é🙂")
+        .open(owner);
+    ui.dialog().id("dialog_visible").visible(false).open(owner);
+    ui.dialog()
+        .id("dialog_closed")
+        .on_closed(move || log.event("dialog_closed", "closed"))
+        .open(owner);
+    ui.message()
+        .id("message_visible")
+        .visible(false)
+        .open(owner);
+    ui.message()
+        .id("message_confirm")
+        .confirm("confirm of Message é🙂")
+        .on_confirm(move || log.event("message_confirm", "confirm"))
+        .open(owner);
+    ui.message()
+        .id("message_reject")
+        .reject("reject of Message é🙂")
+        .on_reject(move || log.event("message_reject", "reject"))
+        .open(owner);
+    ui.message()
+        .id("message_cancel")
+        .cancel("cancel of Message é🙂")
+        .on_cancel(move || log.event("message_cancel", "cancel"))
+        .open(owner);
+    ui.open_dialog()
+        .id("open_dialog_visible")
+        .visible(false)
+        .open(owner);
+    ui.open_dialog()
+        .id("open_dialog_folder")
+        .folder(true)
+        .open(owner);
+    ui.open_dialog()
+        .id("open_dialog_confirm")
+        .on_confirm(move |keys| log.event_with("open_dialog_confirm", "confirm", keys.join(" ")))
+        .open(owner);
+    ui.open_dialog()
+        .id("open_dialog_cancel")
+        .on_cancel(move || log.event("open_dialog_cancel", "cancel"))
+        .open(owner);
+    ui.save_dialog()
+        .id("save_dialog_visible")
+        .visible(false)
+        .open(owner);
+    ui.save_dialog()
+        .id("save_dialog_confirm")
+        .on_confirm(move |value| log.event_with("save_dialog_confirm", "confirm", value))
+        .open(owner);
+    ui.save_dialog()
+        .id("save_dialog_cancel")
+        .on_cancel(move || log.event("save_dialog_cancel", "cancel"))
+        .open(owner);
     all.child(log.label());
 }

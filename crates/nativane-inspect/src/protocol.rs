@@ -124,6 +124,11 @@ fn optional_params(schema: &mut Schema) {
 pub struct NodeParams {
     /// The id or the path of a node.
     pub target: String,
+    /// For a Table or a List: tell of these rows, and not of those in view, without
+    /// scrolling. The first and the last one, counted from 0, such as `500-599`, or one alone;
+    /// at most 1000.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rows: Option<String>,
 }
 
 /// Parameters of `action`.
@@ -136,29 +141,28 @@ pub struct ActionParams {
     /// What to do.
     pub action: ActionKind,
     /// The new value for `set_value`, the size for `resize`: `400x300`,
-    /// `400x` (keeps the height) or `x300` (keeps the width). No other action
-    /// takes one.
+    /// `400x` (keeps the height) or `x300` (keeps the width). `scroll_to` may have
+    /// one for a Table or a List: the key of the record to scroll to. For a Message,
+    /// `click` needs the button: `confirm`, `reject` or `cancel`. No other action takes one.
+    /// For an OpenDialog, `set_value` takes the full path that the user is to have chosen, or
+    /// a list of them, and for a SaveDialog one path. Whether it exists is not checked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub value: Option<Scalar>,
+    pub value: Option<Argument>,
 }
 
 /// Says in the schema that `set_value` and `resize` need a `value` and that no
-/// other action takes one. A null value is none.
+/// other action but `scroll_to` and `click` takes one. A null value is none.
 fn value_for_set_value(schema: &mut Schema) {
-    let set_value = json!({
-        "properties": { "action": { "enum": ["set_value", "resize"] } },
-        "required": ["action"]
-    });
+    let of_actions = |names: &[&str]| json!({ "properties": { "action": { "enum": names } }, "required": ["action"] });
     let needed = json!({
         "properties": { "value": { "not": { "type": "null" } } },
         "required": ["value"]
     });
-    schema.insert("if".into(), set_value);
+    let none = json!({ "properties": { "value": { "type": "null" } } });
+    schema.insert("if".into(), of_actions(&["set_value", "resize"]));
     schema.insert("then".into(), needed);
-    schema.insert(
-        "else".into(),
-        json!({ "properties": { "value": { "type": "null" } } }),
-    );
+    let otherwise = json!({ "if": { "not": of_actions(&["scroll_to", "click"]) }, "then": none });
+    schema.insert("else".into(), otherwise);
 }
 
 /// Parameters of `screenshot`.
@@ -174,22 +178,45 @@ pub struct ScreenshotParams {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ActionKind {
-    /// Activate it, like a click with the pointer.
+    /// Activate it, like a click with the pointer. For a Message, press the button that
+    /// `value` names.
     Click,
     /// Replace the content of a control, as typing would.
     SetValue,
     /// Change a check mark to the other state.
     Toggle,
-    /// Confirm the input, like the Enter key.
+    /// Confirm the input or the selected rows, like the Enter key.
     Submit,
     /// Give it the keyboard focus.
     Focus,
+    /// Scroll the ScrollViews that it is in until it is in view, or a Table or a
+    /// List until the record with the key in `value` is.
+    ScrollTo,
     /// Ask to close a window, like its close button.
     Close,
     /// Change the size of the content area of a window, like dragging its
     /// border.
     Resize,
 }
+
+/// The most rows that `node` tells of at once.
+pub const MAX_ROWS: usize = 1000;
+
+/// The rows in the `rows` of `node`: `500-599`, both included, or `500`.
+pub fn parse_rows(value: &str) -> Option<std::ops::Range<usize>> {
+    let (first, last) = value.split_once('-').unwrap_or((value, value));
+    let number = |text: &str| {
+        let is_number = !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+        text.parse::<usize>().ok().filter(|_| is_number)
+    };
+    let (first, last) = (number(first)?, number(last)?);
+    let count = last.checked_sub(first)?.checked_add(1)?;
+    (count <= MAX_ROWS).then(|| first..first + count)
+}
+
+/// What rows have to look like, for those who have sent something else.
+pub const ROWS_FORMAT: &str = "\"rows\" must be the first and the last row, counted from 0, such as \
+                               \"500-599\", and at most 1000 of them";
 
 /// The width and height in the `value` of `resize`, in logical pixels:
 /// `400x300`, `400x` or `x300`, where `None` keeps what there is. Numbers are
@@ -218,13 +245,15 @@ pub const SIZE_FORMAT: &str = "\"resize\" needs a size as its \"value\": \"400x3
 /// A value to set.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
-pub enum Scalar {
+pub enum Argument {
     /// A truth value.
     Bool(bool),
     /// A number.
     Number(f64),
-    /// A text.
+    /// A text, for a Table the key of a record.
     String(String),
+    /// Keys of the records to select in a Table.
+    Strings(Vec<String>),
 }
 
 /// What the application answers.
@@ -300,13 +329,17 @@ pub struct ErrorData {
 pub enum Refusal {
     /// The node or an ancestor is invisible.
     Hidden,
+    /// A Dialog, a Message or a dialog for files is in front of the window of the node, and
+    /// has to be closed or answered first.
+    Covered,
     /// The node or an ancestor is disabled.
     Disabled,
     /// The control has no such operation, or the backend no such capability.
     Unsupported,
     /// The application did not settle, so that the control is not up to date.
     NotReady,
-    /// The platform failed.
+    /// The request asks for what cannot be done, such as a key that no record has, or the
+    /// platform failed. The message says which.
     Failed,
 }
 
@@ -341,22 +374,42 @@ pub struct Node {
     /// is none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
-    /// Whether the node and all its ancestors are visible.
+    /// For a root that was opened over another one, such as a Dialog or a Message, the path of
+    /// that one. Left out for any other node.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    /// Whether the node and all its ancestors are visible, and for a Dialog and what
+    /// is in it the windows that it is over.
     pub visible: bool,
     /// Whether the node and all its ancestors are enabled.
     pub enabled: bool,
     /// Whether it has the keyboard focus.
     pub focused: bool,
     /// Where the platform really shows the node, relative to its parent; null
-    /// if it does not show it.
+    /// if it does not show it. In a ScrollView it does not change by scrolling.
     pub frame: Option<Frame>,
-    /// The same relative to the content area of its window.
+    /// The same relative to the content area of its window, as it is scrolled
+    /// now. In a ScrollView it may lie outside of the window.
     pub window_frame: Option<Frame>,
+    /// True if the user has to scroll to see anything of the node, as all of it
+    /// is outside of the view of a ScrollView around it. Any action scrolls there
+    /// first. Left out if it is false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub out_of_view: bool,
     /// The node's own properties that differ from the default, and always the
     /// one that the user edits (`value`, `checked`).
     pub properties: BTreeMap<String, PropertyValue>,
+    /// The rows of a Table or a List: those in view, or those that `node` was asked for.
+    /// Those of a Table are no nodes, and those of a List are among `children`, with
+    /// some around them that are not in view. Left out for every other kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rows: Option<Rows>,
     /// What is wrong with the node.
     pub issues: Vec<Issue>,
+    /// The Menu that opens at the node when the user asks for it there, as with the right
+    /// button. It is none of the `children`. Left out if there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_menu: Option<Box<Node>>,
     /// The nodes in it, in order.
     pub children: Vec<Node>,
     /// True if the platform has not drawn the window of the node since the last
@@ -366,6 +419,34 @@ pub struct Node {
     /// `action`; left out if it is false.
     #[serde(default, skip_serializing_if = "is_false")]
     pub outdated: bool,
+}
+
+/// Rows of a Table or a List.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Rows {
+    /// How many there are.
+    pub count: usize,
+    /// The place of the first one in `shown`, counted from 0.
+    pub first: usize,
+    /// These rows.
+    pub shown: Vec<Row>,
+}
+
+/// A row of a Table or a List.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Row {
+    /// The key of the record, by which `selection` and actions name it.
+    pub key: String,
+    /// The texts, one for each TableColumn, also for those that are hidden. Empty if
+    /// they are missing, and for a List.
+    pub cells: Vec<String>,
+    /// The path of the node that is the row of a List. Left out if there is none, and for
+    /// a Table.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
+    /// Whether it is selected. Left out if it is not.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub selected: bool,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -454,7 +535,8 @@ fn serialize_number<S: Serializer>(number: &f64, serializer: S) -> Result<S::Ok,
 }
 
 /// The value of a property. An enum value is a string, insets are top, right,
-/// bottom and left.
+/// bottom and left, texts to choose from are a list, and of a file only the number
+/// of its `bytes` is told.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum PropertyValue {
@@ -466,6 +548,13 @@ pub enum PropertyValue {
     String(String),
     /// Distances from the four edges.
     Insets([Pixels; 4]),
+    /// A list of texts.
+    Strings(Vec<String>),
+    /// The content of a file, of which only the length is told.
+    Bytes {
+        /// How many bytes it has.
+        bytes: usize,
+    },
 }
 
 /// A defect that the inspection has found by itself.
@@ -517,6 +606,14 @@ pub enum Defect {
         /// All nodes with the id, also invisible ones.
         paths: Vec<String>,
     },
+    /// Several items in the Menus of a window that the user can operate have the same
+    /// shortcut. Reported once, at the first one.
+    DuplicateShortcut {
+        /// All these items.
+        paths: Vec<String>,
+    },
+    /// The `data` of an Image is no picture that the platform can show.
+    BrokenImage,
     /// A control has neither a text nor an accessible label.
     MissingAccessibleName,
     /// The platform shows the node elsewhere than the layout has put it.
@@ -679,8 +776,8 @@ impl Request {
     }
 }
 
-pub(crate) const VALUE_FOR_SET_VALUE: &str =
-    "\"set_value\" and \"resize\" need a \"value\", and no other action takes one";
+pub(crate) const VALUE_FOR_SET_VALUE: &str = "\"set_value\" and \"resize\" need a \"value\", \"scroll_to\" may have one for a Table or a List \
+     and \"click\" for a Message, and no other action takes one";
 
 fn parse_call(message: &[u8], id: &mut Option<Id>) -> Result<Call, Error> {
     let invalid = |message: &str| Error::new(codes::INVALID_REQUEST, message);
@@ -723,9 +820,11 @@ fn parse_call(message: &[u8], id: &mut Option<Id>) -> Result<Call, Error> {
         "tree" => Params::read("tree", &[], params).map(|_| Call::Tree),
         "issues" => Params::read("issues", &[], params).map(|_| Call::Issues),
         "node" => {
-            let mut params = Params::read("node", &["target"], params)?;
+            let mut params = Params::read("node", &["target", "rows"], params)?;
             let target = params.string("target")?;
-            Ok(Call::Node(NodeParams { target }))
+            let rows = params.optional("rows").map(|rows| string("rows", rows));
+            let rows = rows.transpose()?;
+            Ok(Call::Node(NodeParams { target, rows }))
         }
         "action" => action_params(params).map(Call::Action),
         "screenshot" => {
@@ -750,23 +849,29 @@ fn action_params(params: Json) -> Result<ActionParams, Error> {
     let action: ActionKind = serde_json::from_value(name.clone()).map_err(|_| {
         invalid_params(format!(
             "\"action\" must be \"click\", \"set_value\", \"toggle\", \"submit\", \"focus\", \
-             \"close\" or \"resize\", not {name}"
+             \"scroll_to\", \"close\" or \"resize\", not {name}"
         ))
     })?;
     let value = match params.optional("value") {
         None => None,
-        Some(Json::Bool(value)) => Some(Scalar::Bool(value)),
-        Some(Json::Number(value)) => value.as_f64().map(Scalar::Number),
-        Some(Json::String(value)) => Some(Scalar::String(value)),
+        Some(Json::Bool(value)) => Some(Argument::Bool(value)),
+        Some(Json::Number(value)) => value.as_f64().map(Argument::Number),
+        Some(Json::String(value)) => Some(Argument::String(value)),
+        Some(Json::Array(values)) if values.iter().all(Json::is_string) => {
+            let texts = values.iter().filter_map(Json::as_str).map(Into::into);
+            Some(Argument::Strings(texts.collect()))
+        }
         Some(other) => {
             return Err(invalid_params(format!(
-                "\"value\" must be a string, a number or a boolean (a TextInput takes a string), \
-                 not {}",
+                "\"value\" must be a string, a number, a boolean or a list of strings (a TextInput \
+                 takes a string), not {}",
                 json_type(&other)
             )));
         }
     };
-    if matches!(action, ActionKind::SetValue | ActionKind::Resize) != value.is_some() {
+    let is_needed = matches!(action, ActionKind::SetValue | ActionKind::Resize);
+    let is_allowed = is_needed || matches!(action, ActionKind::ScrollTo | ActionKind::Click);
+    if is_needed && value.is_none() || !is_allowed && value.is_some() {
         return Err(invalid_params(VALUE_FOR_SET_VALUE.into()));
     }
     Ok(ActionParams {

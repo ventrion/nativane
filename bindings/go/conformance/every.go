@@ -17,6 +17,47 @@ func every(ui nativane.UI) error {
 		Width(105).
 		Height(106).
 		OnCloseRequested(func() { log.event("window", "close_requested") }).
+		Child(ui.Menu().ID("menu").
+			AccessibleLabel("accessible_label of Menu é🙂").
+			AccessibleDescription("accessible_description of Menu é🙂").
+			Text("text of Menu é🙂").
+			Child(ui.MenuItem().ID("menu_item").
+				AccessibleLabel("accessible_label of MenuItem é🙂").
+				AccessibleDescription("accessible_description of MenuItem é🙂").
+				Text("text of MenuItem é🙂").
+				Checked(true).
+				Shortcut("Ctrl+Shift+S").
+				Role(nativane.MenuRoleAbout).
+				OnClick(func() { log.event("menu_item", "click") })).
+			Child(ui.MenuItem().ID("menu_item_visible").
+				Visible(false)).
+			Child(ui.MenuItem().ID("menu_item_enabled").
+				Enabled(false)).
+			Child(ui.MenuItem().ID("role_none").
+				Role(nativane.MenuRoleAbout).
+				Role(nativane.MenuRoleNone)).
+			Child(ui.MenuItem().ID("role_about").
+				Role(nativane.MenuRoleAbout)).
+			Child(ui.MenuItem().ID("role_settings").
+				Role(nativane.MenuRoleSettings)).
+			Child(ui.MenuItem().ID("role_quit").
+				Role(nativane.MenuRoleQuit)).
+			Child(ui.MenuItem().ID("role_undo").
+				Role(nativane.MenuRoleUndo)).
+			Child(ui.MenuItem().ID("role_redo").
+				Role(nativane.MenuRoleRedo)).
+			Child(ui.MenuItem().ID("role_cut").
+				Role(nativane.MenuRoleCut)).
+			Child(ui.MenuItem().ID("role_copy").
+				Role(nativane.MenuRoleCopy)).
+			Child(ui.MenuItem().ID("role_paste").
+				Role(nativane.MenuRolePaste)).
+			Child(ui.MenuItem().ID("role_select_all").
+				Role(nativane.MenuRoleSelectAll))).
+		Child(ui.Menu().ID("menu_visible").
+			Visible(false)).
+		Child(ui.Menu().ID("menu_enabled").
+			Enabled(false)).
 		Child(all)
 	all.Child(ui.Column().ID("column").
 		AccessibleLabel("accessible_label of Column é🙂").
@@ -30,6 +71,7 @@ func every(ui nativane.UI) error {
 		Grow(13).
 		Shrink(14).
 		AlignSelf(nativane.AlignSelfStart).
+		ColumnSpan(23).
 		Gap(17).
 		PaddingInsets(nativane.Insets{Top: 18, Right: 19, Bottom: 20, Left: 21}).
 		Align(nativane.AlignCenter).
@@ -46,10 +88,68 @@ func every(ui nativane.UI) error {
 		Grow(13).
 		Shrink(14).
 		AlignSelf(nativane.AlignSelfStart).
+		ColumnSpan(23).
 		Gap(17).
 		PaddingInsets(nativane.Insets{Top: 18, Right: 19, Bottom: 20, Left: 21}).
 		Align(nativane.AlignCenter).
 		Justify(nativane.JustifyCenter))
+	all.Child(ui.Grid().ID("grid").
+		AccessibleLabel("accessible_label of Grid é🙂").
+		AccessibleDescription("accessible_description of Grid é🙂").
+		Width(105).
+		Height(106).
+		MinWidth(107).
+		MinHeight(108).
+		MaxWidth(109).
+		MaxHeight(110).
+		Grow(13).
+		Shrink(14).
+		AlignSelf(nativane.AlignSelfStart).
+		ColumnSpan(23).
+		Columns(22).
+		Gap(17).
+		PaddingInsets(nativane.Insets{Top: 18, Right: 19, Bottom: 20, Left: 21}).
+		Align(nativane.AlignCenter))
+	all.Child(ui.ScrollView().ID("scroll_view").
+		AccessibleLabel("accessible_label of ScrollView é🙂").
+		AccessibleDescription("accessible_description of ScrollView é🙂").
+		Width(105).
+		Height(106).
+		MinWidth(107).
+		MinHeight(108).
+		MaxWidth(109).
+		MaxHeight(110).
+		Grow(13).
+		Shrink(14).
+		AlignSelf(nativane.AlignSelfStart).
+		ColumnSpan(23).
+		Axis(nativane.ScrollAxisHorizontal))
+	all.Child(ui.Tabs().ID("tabs").
+		AccessibleLabel("accessible_label of Tabs é🙂").
+		AccessibleDescription("accessible_description of Tabs é🙂").
+		Width(105).
+		Height(106).
+		MinWidth(107).
+		MinHeight(108).
+		MaxWidth(109).
+		MaxHeight(110).
+		Grow(13).
+		Shrink(14).
+		AlignSelf(nativane.AlignSelfStart).
+		ColumnSpan(23).
+		Value("value of Tabs é🙂").
+		OnChange(func(value string) { log.eventWith("tabs", "change", value) }).
+		Child(ui.Tab().ID("tab").
+			AccessibleLabel("accessible_label of Tab é🙂").
+			AccessibleDescription("accessible_description of Tab é🙂").
+			Text("text of Tab é🙂").
+			Key("key of Tab é🙂")).
+		Child(ui.Tab().ID("tab_visible").
+			Visible(false)).
+		Child(ui.Tab().ID("tab_enabled").
+			Enabled(false)).
+		Child(ui.Tab().ID("tab_other").
+			Key("other é")))
 	all.Child(ui.Label().ID("label").
 		AccessibleLabel("accessible_label of Label é🙂").
 		AccessibleDescription("accessible_description of Label é🙂").
@@ -62,6 +162,7 @@ func every(ui nativane.UI) error {
 		Grow(13).
 		Shrink(14).
 		AlignSelf(nativane.AlignSelfStart).
+		ColumnSpan(23).
 		Text("text of Label é🙂").
 		Wrap(false))
 	all.Child(ui.Button().ID("button").
@@ -76,7 +177,9 @@ func every(ui nativane.UI) error {
 		Grow(13).
 		Shrink(14).
 		AlignSelf(nativane.AlignSelfStart).
+		ColumnSpan(23).
 		Text("text of Button é🙂").
+		Primary(true).
 		OnClick(func() { log.event("button", "click") }))
 	all.Child(ui.TextInput().ID("text_input").
 		AccessibleLabel("accessible_label of TextInput é🙂").
@@ -90,10 +193,27 @@ func every(ui nativane.UI) error {
 		Grow(13).
 		Shrink(14).
 		AlignSelf(nativane.AlignSelfStart).
+		ColumnSpan(23).
 		Value("value of TextInput é🙂").
 		Placeholder("placeholder of TextInput é🙂").
 		OnChange(func(value string) { log.eventWith("text_input", "change", value) }).
 		OnSubmit(func() { log.event("text_input", "submit") }))
+	all.Child(ui.TextArea().ID("text_area").
+		AccessibleLabel("accessible_label of TextArea é🙂").
+		AccessibleDescription("accessible_description of TextArea é🙂").
+		Width(105).
+		Height(106).
+		MinWidth(107).
+		MinHeight(108).
+		MaxWidth(109).
+		MaxHeight(110).
+		Grow(13).
+		Shrink(14).
+		AlignSelf(nativane.AlignSelfStart).
+		ColumnSpan(23).
+		Value("value of TextArea é🙂").
+		Wrap(false).
+		OnChange(func(value string) { log.eventWith("text_area", "change", value) }))
 	all.Child(ui.Checkbox().ID("checkbox").
 		AccessibleLabel("accessible_label of Checkbox é🙂").
 		AccessibleDescription("accessible_description of Checkbox é🙂").
@@ -106,9 +226,186 @@ func every(ui nativane.UI) error {
 		Grow(13).
 		Shrink(14).
 		AlignSelf(nativane.AlignSelfStart).
+		ColumnSpan(23).
 		Text("text of Checkbox é🙂").
 		Checked(true).
 		OnChange(func(value bool) { log.eventWith("checkbox", "change", value) }))
+	all.Child(ui.Toggle().ID("toggle").
+		AccessibleLabel("accessible_label of Toggle é🙂").
+		AccessibleDescription("accessible_description of Toggle é🙂").
+		Width(105).
+		Height(106).
+		MinWidth(107).
+		MinHeight(108).
+		MaxWidth(109).
+		MaxHeight(110).
+		Grow(13).
+		Shrink(14).
+		AlignSelf(nativane.AlignSelfStart).
+		ColumnSpan(23).
+		Text("text of Toggle é🙂").
+		Checked(true).
+		OnChange(func(value bool) { log.eventWith("toggle", "change", value) }))
+	all.Child(ui.Slider().ID("slider").
+		AccessibleLabel("accessible_label of Slider é🙂").
+		AccessibleDescription("accessible_description of Slider é🙂").
+		Width(105).
+		Height(106).
+		MinWidth(107).
+		MinHeight(108).
+		MaxWidth(109).
+		MaxHeight(110).
+		Grow(13).
+		Shrink(14).
+		AlignSelf(nativane.AlignSelfStart).
+		ColumnSpan(23).
+		Value(32).
+		Minimum(33).
+		Maximum(34).
+		Step(35).
+		OnChange(func(value float64) { log.eventWith("slider", "change", value) }))
+	all.Child(ui.ProgressBar().ID("progress_bar").
+		AccessibleLabel("accessible_label of ProgressBar é🙂").
+		AccessibleDescription("accessible_description of ProgressBar é🙂").
+		Width(105).
+		Height(106).
+		MinWidth(107).
+		MinHeight(108).
+		MaxWidth(109).
+		MaxHeight(110).
+		Grow(13).
+		Shrink(14).
+		AlignSelf(nativane.AlignSelfStart).
+		ColumnSpan(23).
+		Value(32).
+		Maximum(34).
+		Indeterminate(true))
+	all.Child(ui.Image().ID("image").
+		AccessibleLabel("accessible_label of Image é🙂").
+		AccessibleDescription("accessible_description of Image é🙂").
+		Width(105).
+		Height(106).
+		MinWidth(107).
+		MinHeight(108).
+		MaxWidth(109).
+		MaxHeight(110).
+		Grow(13).
+		Shrink(14).
+		AlignSelf(nativane.AlignSelfStart).
+		ColumnSpan(23).
+		Data([]byte{137, 0, 255}).
+		Fit(nativane.ImageFitCover))
+	all.Child(ui.Select().ID("select").
+		AccessibleLabel("accessible_label of Select é🙂").
+		AccessibleDescription("accessible_description of Select é🙂").
+		Width(105).
+		Height(106).
+		MinWidth(107).
+		MinHeight(108).
+		MaxWidth(109).
+		MaxHeight(110).
+		Grow(13).
+		Shrink(14).
+		AlignSelf(nativane.AlignSelfStart).
+		ColumnSpan(23).
+		Options("value of Select é🙂", "options of Select é🙂", "last of Select é🙂").
+		Value("value of Select é🙂").
+		OnChange(func(value string) { log.eventWith("select", "change", value) }))
+	all.Child(ui.RadioGroup().ID("radio_group").
+		AccessibleLabel("accessible_label of RadioGroup é🙂").
+		AccessibleDescription("accessible_description of RadioGroup é🙂").
+		Width(105).
+		Height(106).
+		MinWidth(107).
+		MinHeight(108).
+		MaxWidth(109).
+		MaxHeight(110).
+		Grow(13).
+		Shrink(14).
+		AlignSelf(nativane.AlignSelfStart).
+		ColumnSpan(23).
+		Options("value of RadioGroup é🙂", "options of RadioGroup é🙂", "last of RadioGroup é🙂").
+		Value("value of RadioGroup é🙂").
+		OnChange(func(value string) { log.eventWith("radio_group", "change", value) }))
+	table17 := ui.Table().ID("table").
+		AccessibleLabel("accessible_label of Table é🙂").
+		AccessibleDescription("accessible_description of Table é🙂").
+		Width(105).
+		Height(106).
+		MinWidth(107).
+		MinHeight(108).
+		MaxWidth(109).
+		MaxHeight(110).
+		Grow(13).
+		Shrink(14).
+		AlignSelf(nativane.AlignSelfStart).
+		ColumnSpan(23).
+		Selection("value of Table é🙂", "selection of Table é🙂", "last of Table é🙂").
+		Multiple(true).
+		OnChange(func(value []string) { log.eventWith("table", "change", value) }).
+		OnSubmit(func() { log.event("table", "submit") }).
+		Child(ui.TableColumn().ID("table_column").
+			AccessibleLabel("accessible_label of TableColumn é🙂").
+			AccessibleDescription("accessible_description of TableColumn é🙂").
+			Text("text of TableColumn é🙂").
+			Width(105).
+			Grow(13).
+			TextAlign(nativane.TextAlignCenter).
+			Sort(nativane.SortOrderAscending).
+			OnClick(func() { log.event("table_column", "click") })).
+		Child(ui.TableColumn().ID("table_column_visible").
+			Visible(false)).
+		Child(ui.TableColumn().ID("text_align_start").
+			TextAlign(nativane.TextAlignCenter).
+			TextAlign(nativane.TextAlignStart)).
+		Child(ui.TableColumn().ID("text_align_center").
+			TextAlign(nativane.TextAlignCenter)).
+		Child(ui.TableColumn().ID("text_align_end").
+			TextAlign(nativane.TextAlignEnd)).
+		Child(ui.TableColumn().ID("sort_none").
+			Sort(nativane.SortOrderAscending).
+			Sort(nativane.SortOrderNone)).
+		Child(ui.TableColumn().ID("sort_ascending").
+			Sort(nativane.SortOrderAscending)).
+		Child(ui.TableColumn().ID("sort_descending").
+			Sort(nativane.SortOrderDescending))
+	records17 := nativane.NewRecords(ui, []string{"a", "b"}, func(key string) string { return key })
+	nativane.TableRecords(table17, records17, func(key string) []string {
+		return []string{key, key, key, key, key, key, key, key}
+	})
+	all.Child(table17)
+	all.Child(ui.Separator().ID("separator").
+		AccessibleLabel("accessible_label of Separator é🙂").
+		AccessibleDescription("accessible_description of Separator é🙂").
+		Width(105).
+		Height(106).
+		MinWidth(107).
+		MinHeight(108).
+		MaxWidth(109).
+		MaxHeight(110).
+		Grow(13).
+		Shrink(14).
+		AlignSelf(nativane.AlignSelfStart).
+		ColumnSpan(23))
+	list19 := ui.List().ID("list").
+		AccessibleLabel("accessible_label of List é🙂").
+		AccessibleDescription("accessible_description of List é🙂").
+		Width(105).
+		Height(106).
+		MinWidth(107).
+		MinHeight(108).
+		MaxWidth(109).
+		MaxHeight(110).
+		Grow(13).
+		Shrink(14).
+		AlignSelf(nativane.AlignSelfStart).
+		ColumnSpan(23).
+		RowHeight(140)
+	rows19 := nativane.NewRecords(ui, []string{"a", "b"}, func(key string) string { return key })
+	nativane.ListRecords(list19, rows19, func(key nativane.Signal[string]) nativane.Child {
+		return ui.Label().BindText(key)
+	})
+	all.Child(list19)
 	all.Child(ui.NativeHost().ID("native_host").
 		AccessibleLabel("accessible_label of NativeHost é🙂").
 		AccessibleDescription("accessible_description of NativeHost é🙂").
@@ -120,7 +417,8 @@ func every(ui nativane.UI) error {
 		MaxHeight(110).
 		Grow(13).
 		Shrink(14).
-		AlignSelf(nativane.AlignSelfStart))
+		AlignSelf(nativane.AlignSelfStart).
+		ColumnSpan(23))
 	ui.Window().ID("window_visible").
 		Visible(false)
 	ui.Window().ID("window_closed").
@@ -132,6 +430,18 @@ func every(ui nativane.UI) error {
 	all.Child(ui.Row().ID("row_visible").
 		Visible(false))
 	all.Child(ui.Row().ID("row_enabled").
+		Enabled(false))
+	all.Child(ui.Grid().ID("grid_visible").
+		Visible(false))
+	all.Child(ui.Grid().ID("grid_enabled").
+		Enabled(false))
+	all.Child(ui.ScrollView().ID("scroll_view_visible").
+		Visible(false))
+	all.Child(ui.ScrollView().ID("scroll_view_enabled").
+		Enabled(false))
+	all.Child(ui.Tabs().ID("tabs_visible").
+		Visible(false))
+	all.Child(ui.Tabs().ID("tabs_enabled").
 		Enabled(false))
 	all.Child(ui.Label().ID("label_visible").
 		Visible(false))
@@ -145,10 +455,60 @@ func every(ui nativane.UI) error {
 		Visible(false))
 	all.Child(ui.TextInput().ID("text_input_enabled").
 		Enabled(false))
+	all.Child(ui.TextArea().ID("text_area_visible").
+		Visible(false))
+	all.Child(ui.TextArea().ID("text_area_enabled").
+		Enabled(false))
 	all.Child(ui.Checkbox().ID("checkbox_visible").
 		Visible(false))
 	all.Child(ui.Checkbox().ID("checkbox_enabled").
 		Enabled(false))
+	all.Child(ui.Toggle().ID("toggle_visible").
+		Visible(false))
+	all.Child(ui.Toggle().ID("toggle_enabled").
+		Enabled(false))
+	all.Child(ui.Slider().ID("slider_visible").
+		Visible(false))
+	all.Child(ui.Slider().ID("slider_enabled").
+		Enabled(false))
+	all.Child(ui.ProgressBar().ID("progress_bar_visible").
+		Visible(false))
+	all.Child(ui.ProgressBar().ID("progress_bar_enabled").
+		Enabled(false))
+	all.Child(ui.Image().ID("image_visible").
+		Visible(false))
+	all.Child(ui.Image().ID("image_enabled").
+		Enabled(false))
+	all.Child(ui.Select().ID("select_visible").
+		Visible(false))
+	all.Child(ui.Select().ID("select_enabled").
+		Enabled(false))
+	all.Child(ui.RadioGroup().ID("radio_group_visible").
+		Visible(false))
+	all.Child(ui.RadioGroup().ID("radio_group_enabled").
+		Enabled(false))
+	all.Child(ui.Table().ID("table_visible").
+		Visible(false))
+	all.Child(ui.Table().ID("table_enabled").
+		Enabled(false))
+	all.Child(ui.Separator().ID("separator_visible").
+		Visible(false))
+	all.Child(ui.Separator().ID("separator_enabled").
+		Enabled(false))
+	list59 := ui.List().ID("list_visible").
+		Visible(false)
+	rows59 := nativane.NewRecords(ui, []string{"a", "b"}, func(key string) string { return key })
+	nativane.ListRecords(list59, rows59, func(key nativane.Signal[string]) nativane.Child {
+		return ui.Label().BindText(key)
+	})
+	all.Child(list59)
+	list60 := ui.List().ID("list_enabled").
+		Enabled(false)
+	rows60 := nativane.NewRecords(ui, []string{"a", "b"}, func(key string) string { return key })
+	nativane.ListRecords(list60, rows60, func(key nativane.Signal[string]) nativane.Child {
+		return ui.Label().BindText(key)
+	})
+	all.Child(list60)
 	all.Child(ui.NativeHost().ID("native_host_visible").
 		Visible(false))
 	all.Child(ui.NativeHost().ID("native_host_enabled").
@@ -182,6 +542,18 @@ func every(ui nativane.UI) error {
 		Justify(nativane.JustifyEnd))
 	all.Child(ui.Column().ID("justify_space_between").
 		Justify(nativane.JustifySpaceBetween))
+	all.Child(ui.ScrollView().ID("axis_vertical").
+		Axis(nativane.ScrollAxisHorizontal).
+		Axis(nativane.ScrollAxisVertical))
+	all.Child(ui.ScrollView().ID("axis_horizontal").
+		Axis(nativane.ScrollAxisHorizontal))
+	all.Child(ui.Image().ID("fit_contain").
+		Fit(nativane.ImageFitCover).
+		Fit(nativane.ImageFitContain))
+	all.Child(ui.Image().ID("fit_cover").
+		Fit(nativane.ImageFitCover))
+	all.Child(ui.Image().ID("fit_fill").
+		Fit(nativane.ImageFitFill))
 	all.Child(ui.Column().ID("length_auto").
 		Width(105).
 		Width(nativane.Auto).
@@ -197,6 +569,80 @@ func every(ui nativane.UI) error {
 		MaxHeight(nativane.Auto))
 	all.Child(ui.Column().ID("insets_uniform").
 		Padding(18))
+	owner := ui.Window().ID("owner")
+	ui.Dialog().ID("dialog").
+		AccessibleLabel("accessible_label of Dialog é🙂").
+		AccessibleDescription("accessible_description of Dialog é🙂").
+		Title("title of Dialog é🙂").
+		Width(105).
+		Height(106).
+		OnCloseRequested(func() { log.event("dialog", "close_requested") }).
+		Open(owner)
+	ui.Message().ID("message").
+		AccessibleLabel("accessible_label of Message é🙂").
+		AccessibleDescription("accessible_description of Message é🙂").
+		Title("title of Message é🙂").
+		Text("text of Message é🙂").
+		Confirm("confirm of Message é🙂").
+		Reject("reject of Message é🙂").
+		Cancel("cancel of Message é🙂").
+		Open(owner)
+	ui.OpenDialog().ID("open_dialog").
+		AccessibleLabel("accessible_label of OpenDialog é🙂").
+		AccessibleDescription("accessible_description of OpenDialog é🙂").
+		Title("title of OpenDialog é🙂").
+		Extensions("txt", "md").
+		Multiple(true).
+		Open(owner)
+	ui.SaveDialog().ID("save_dialog").
+		AccessibleLabel("accessible_label of SaveDialog é🙂").
+		AccessibleDescription("accessible_description of SaveDialog é🙂").
+		Title("title of SaveDialog é🙂").
+		Extensions("txt", "md").
+		FileName("file_name of SaveDialog é🙂").
+		Open(owner)
+	ui.Dialog().ID("dialog_visible").
+		Visible(false).
+		Open(owner)
+	ui.Dialog().ID("dialog_closed").
+		OnClosed(func() { log.event("dialog_closed", "closed") }).
+		Open(owner)
+	ui.Message().ID("message_visible").
+		Visible(false).
+		Open(owner)
+	ui.Message().ID("message_confirm").
+		Confirm("confirm of Message é🙂").
+		OnConfirm(func() { log.event("message_confirm", "confirm") }).
+		Open(owner)
+	ui.Message().ID("message_reject").
+		Reject("reject of Message é🙂").
+		OnReject(func() { log.event("message_reject", "reject") }).
+		Open(owner)
+	ui.Message().ID("message_cancel").
+		Cancel("cancel of Message é🙂").
+		OnCancel(func() { log.event("message_cancel", "cancel") }).
+		Open(owner)
+	ui.OpenDialog().ID("open_dialog_visible").
+		Visible(false).
+		Open(owner)
+	ui.OpenDialog().ID("open_dialog_folder").
+		Folder(true).
+		Open(owner)
+	ui.OpenDialog().ID("open_dialog_confirm").
+		OnConfirm(func(value []string) { log.eventWith("open_dialog_confirm", "confirm", value) }).
+		Open(owner)
+	ui.OpenDialog().ID("open_dialog_cancel").
+		OnCancel(func() { log.event("open_dialog_cancel", "cancel") }).
+		Open(owner)
+	ui.SaveDialog().ID("save_dialog_visible").
+		Visible(false).
+		Open(owner)
+	ui.SaveDialog().ID("save_dialog_confirm").
+		OnConfirm(func(value string) { log.eventWith("save_dialog_confirm", "confirm", value) }).
+		Open(owner)
+	ui.SaveDialog().ID("save_dialog_cancel").
+		OnCancel(func() { log.event("save_dialog_cancel", "cancel") }).
+		Open(owner)
 	all.Child(log.label())
 	return nil
 }

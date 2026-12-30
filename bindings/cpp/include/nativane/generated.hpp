@@ -6,6 +6,7 @@
 #ifndef NATIVANE_GENERATED_HPP
 #define NATIVANE_GENERATED_HPP
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
@@ -55,11 +56,75 @@ enum class justify : std::int32_t {
     space_between = NVA_JUSTIFY_SPACE_BETWEEN,
 };
 
+/// The direction in which the content of a ScrollView scrolls.
+enum class scroll_axis : std::int32_t {
+    /// Up and down.
+    vertical = NVA_SCROLL_AXIS_VERTICAL,
+    /// To the left and to the right.
+    horizontal = NVA_SCROLL_AXIS_HORIZONTAL,
+};
+
+/// Where the texts of a TableColumn are.
+enum class text_align : std::int32_t {
+    /// At the left.
+    start = NVA_TEXT_ALIGN_START,
+    /// In the middle.
+    center = NVA_TEXT_ALIGN_CENTER,
+    /// At the right, as numbers are.
+    end = NVA_TEXT_ALIGN_END,
+};
+
+/// What the arrow in the header of a TableColumn says about the order of the rows.
+enum class sort_order : std::int32_t {
+    /// No arrow: the rows are not sorted by this column.
+    none = NVA_SORT_ORDER_NONE,
+    /// The smallest first.
+    ascending = NVA_SORT_ORDER_ASCENDING,
+    /// The largest first.
+    descending = NVA_SORT_ORDER_DESCENDING,
+};
+
+/// What a MenuItem is for, if every platform has such an item.
+enum class menu_role : std::int32_t {
+    /// Something of the application.
+    none = NVA_MENU_ROLE_NONE,
+    /// Tells about the application, which shows that in its handler.
+    about = NVA_MENU_ROLE_ABOUT,
+    /// Opens the settings of the application, which does that in its handler.
+    settings = NVA_MENU_ROLE_SETTINGS,
+    /// Asks each Window to close.
+    quit = NVA_MENU_ROLE_QUIT,
+    /// Takes back the last edit in the control with the focus.
+    undo = NVA_MENU_ROLE_UNDO,
+    /// Repeats what was taken back.
+    redo = NVA_MENU_ROLE_REDO,
+    /// Moves what is selected to the clipboard.
+    cut = NVA_MENU_ROLE_CUT,
+    /// Copies what is selected to the clipboard.
+    copy = NVA_MENU_ROLE_COPY,
+    /// Puts in what the clipboard has.
+    paste = NVA_MENU_ROLE_PASTE,
+    /// Selects all in the control with the focus.
+    select_all = NVA_MENU_ROLE_SELECT_ALL,
+};
+
+/// How the picture of an Image lies in a frame of other proportions.
+enum class image_fit : std::int32_t {
+    /// All of it, as large as fits, in the middle.
+    contain = NVA_IMAGE_FIT_CONTAIN,
+    /// It fills the frame, and what sticks out of the middle is cut off.
+    cover = NVA_IMAGE_FIT_COVER,
+    /// Stretched to the frame, out of its proportions.
+    fill = NVA_IMAGE_FIT_FILL,
+};
+
+class menu;
+
 /// A top-level window of the application.
 ///
 /// Made by `ui::window`. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
-class window : public detail::node {
+class window : public nativane::owner {
 public:
     /// Application-chosen name of the node for tests and agents; empty means none.
     ///
@@ -105,7 +170,7 @@ public:
         return *this;
     }
 
-    /// Title of the window.
+    /// Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words.
     ///
     /// Default: `""`.
     nativane::window title(const property<std::string>& title,
@@ -116,7 +181,7 @@ public:
         return *this;
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: `length::auto_`.
     nativane::window width(const property<nativane::length>& width,
@@ -127,7 +192,7 @@ public:
         return *this;
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: `length::auto_`.
     nativane::window height(const property<nativane::length>& height,
@@ -164,8 +229,8 @@ public:
         return *this;
     }
 
-    /// Puts a node into it. It takes only one, so take the present one out first with
-    /// its `destroy` or `detach`.
+    /// Puts a node into it, or adds a `menu` after the others. Besides menus it takes
+    /// only one, so take the present one out first with its `destroy` or `detach`.
     nativane::window child(nativane::child child,
         std::source_location where = std::source_location::current()) const
     {
@@ -182,7 +247,596 @@ public:
 
 private:
     friend class ui;
-    explicit window(nva_node handle) noexcept : detail::node(handle) {}
+    explicit window(nva_node handle) noexcept : nativane::owner(handle) {}
+};
+
+/// A small window over another one, which the user cannot operate meanwhile.
+///
+/// Made by `ui::dialog`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class dialog : public nativane::owner {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::dialog id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_dialog_set_id, &nva_dialog_bind_id,
+            {"dialog", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::dialog visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_dialog_set_visible, &nva_dialog_bind_visible,
+            {"dialog", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::dialog accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_dialog_set_accessible_label, &nva_dialog_bind_accessible_label,
+            {"dialog", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::dialog accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_dialog_set_accessible_description, &nva_dialog_bind_accessible_description,
+            {"dialog", "accessible_description", where});
+        return *this;
+    }
+
+    /// Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words.
+    ///
+    /// Default: `""`.
+    nativane::dialog title(const property<std::string>& title,
+        std::source_location where = std::source_location::current()) const
+    {
+        title.apply(handle(), &nva_dialog_set_title, &nva_dialog_bind_title,
+            {"dialog", "title", where});
+        return *this;
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: `length::auto_`.
+    nativane::dialog width(const property<nativane::length>& width,
+        std::source_location where = std::source_location::current()) const
+    {
+        width.apply(handle(), &nva_dialog_set_width, &nva_dialog_bind_width,
+            {"dialog", "width", where});
+        return *this;
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: `length::auto_`.
+    nativane::dialog height(const property<nativane::length>& height,
+        std::source_location where = std::source_location::current()) const
+    {
+        height.apply(handle(), &nva_dialog_set_height, &nva_dialog_bind_height,
+            {"dialog", "height", where});
+        return *this;
+    }
+
+    /// The user asked to close the window; with a handler the window stays open.
+    ///
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F>
+    nativane::dialog on_close_requested(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_dialog_on_close_requested, &detail::run_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"dialog", "on_close_requested", where});
+        return *this;
+    }
+
+    /// The window was closed.
+    ///
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F>
+    nativane::dialog on_closed(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_dialog_on_closed, &detail::run_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"dialog", "on_closed", where});
+        return *this;
+    }
+
+    /// Puts a node into it. It takes only one, so take the present one out first with
+    /// its `destroy` or `detach`.
+    nativane::dialog child(nativane::child child,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::append(handle(), child, {"dialog", "child", where});
+        return *this;
+    }
+
+    /// Closes it: runs the handler of `on_closed`, and then destroys it with all that
+    /// is in it. Closing it again does nothing until then, and is an error later.
+    void close(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_close, {"dialog", "close", where});
+    }
+
+    /// Shows it over `below`, a `window` or a `dialog`, and does not wait for it to be
+    /// closed. While it is shown, the user cannot operate the windows that it is in
+    /// front of, and everything else goes on.
+    ///
+    /// It is open until it is closed, by `close` or with `below`. Opening it again is an
+    /// error: make a new one.
+    void open(const nativane::owner& below,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::open(handle(), below, {"dialog", "open", where});
+    }
+
+private:
+    friend class ui;
+    explicit dialog(nva_node handle) noexcept : nativane::owner(handle) {}
+};
+
+/// A question to the user, or something to tell, in the platform's own form, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
+///
+/// Made by `ui::message`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class message : public nativane::detail::node {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::message id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_message_set_id, &nva_message_bind_id,
+            {"message", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::message visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_message_set_visible, &nva_message_bind_visible,
+            {"message", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::message accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_message_set_accessible_label, &nva_message_bind_accessible_label,
+            {"message", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::message accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_message_set_accessible_description, &nva_message_bind_accessible_description,
+            {"message", "accessible_description", where});
+        return *this;
+    }
+
+    /// Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words.
+    ///
+    /// Default: `""`.
+    nativane::message title(const property<std::string>& title,
+        std::source_location where = std::source_location::current()) const
+    {
+        title.apply(handle(), &nva_message_set_title, &nva_message_bind_title,
+            {"message", "title", where});
+        return *this;
+    }
+
+    /// Text the node shows.
+    ///
+    /// Default: `""`.
+    nativane::message text(const property<std::string>& text,
+        std::source_location where = std::source_location::current()) const
+    {
+        text.apply(handle(), &nva_message_set_text, &nva_message_bind_text,
+            {"message", "text", where});
+        return *this;
+    }
+
+    /// Text of the button that confirms, which is always there: an empty text is "OK".
+    ///
+    /// Default: `"OK"`.
+    nativane::message confirm(const property<std::string>& confirm,
+        std::source_location where = std::source_location::current()) const
+    {
+        confirm.apply(handle(), &nva_message_set_confirm, &nva_message_bind_confirm,
+            {"message", "confirm", where});
+        return *this;
+    }
+
+    /// Text of the button that says no, such as "Don't save"; empty means that there is none.
+    ///
+    /// Default: `""`.
+    nativane::message reject(const property<std::string>& reject,
+        std::source_location where = std::source_location::current()) const
+    {
+        reject.apply(handle(), &nva_message_set_reject, &nva_message_bind_reject,
+            {"message", "reject", where});
+        return *this;
+    }
+
+    /// Text of the button that leaves everything as it is; empty means that there is none.
+    ///
+    /// Default: `""`.
+    nativane::message cancel(const property<std::string>& cancel,
+        std::source_location where = std::source_location::current()) const
+    {
+        cancel.apply(handle(), &nva_message_set_cancel, &nva_message_bind_cancel,
+            {"message", "cancel", where});
+        return *this;
+    }
+
+    /// The user confirmed, with the button or with Enter, or chose files or a place for one.
+    ///
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F>
+    nativane::message on_confirm(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_message_on_confirm, &detail::run_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"message", "on_confirm", where});
+        return *this;
+    }
+
+    /// The user chose the button that says no.
+    ///
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F>
+    nativane::message on_reject(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_message_on_reject, &detail::run_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"message", "on_reject", where});
+        return *this;
+    }
+
+    /// The user cancelled, with the button or with Escape. Also a dialog for files that chose nothing which can be used.
+    ///
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F>
+    nativane::message on_cancel(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_message_on_cancel, &detail::run_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"message", "on_cancel", where});
+        return *this;
+    }
+
+    /// Shows it over `below`, a `window` or a `dialog`, and does not wait for it to be
+    /// answered. While it is shown, the user cannot operate the windows that it is in
+    /// front of, and everything else goes on.
+    ///
+    /// The first answer destroys it, after its handler. With `below` or by `destroy` it
+    /// goes without one. Opening it again is an error: make a new one.
+    void open(const nativane::owner& below,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::open(handle(), below, {"message", "open", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"message", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit message(nva_node handle) noexcept : nativane::detail::node(handle) {}
+};
+
+/// The platform's dialog in which the user chooses files or folders that there are, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
+///
+/// Made by `ui::open_dialog`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class open_dialog : public nativane::detail::node {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::open_dialog id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_open_dialog_set_id, &nva_open_dialog_bind_id,
+            {"open_dialog", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::open_dialog visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_open_dialog_set_visible, &nva_open_dialog_bind_visible,
+            {"open_dialog", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::open_dialog accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_open_dialog_set_accessible_label, &nva_open_dialog_bind_accessible_label,
+            {"open_dialog", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::open_dialog accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_open_dialog_set_accessible_description, &nva_open_dialog_bind_accessible_description,
+            {"open_dialog", "accessible_description", where});
+        return *this;
+    }
+
+    /// Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words.
+    ///
+    /// Default: `""`.
+    nativane::open_dialog title(const property<std::string>& title,
+        std::source_location where = std::source_location::current()) const
+    {
+        title.apply(handle(), &nva_open_dialog_set_title, &nva_open_dialog_bind_title,
+            {"open_dialog", "title", where});
+        return *this;
+    }
+
+    /// Which files are offered, by what comes after the last dot of their names, such as `txt`, without a dot. Without any, all.
+    ///
+    /// Default: none.
+    nativane::open_dialog extensions(const property<std::vector<std::string>>& extensions,
+        std::source_location where = std::source_location::current()) const
+    {
+        extensions.apply(handle(), &nva_open_dialog_set_extensions, &nva_open_dialog_bind_extensions,
+            {"open_dialog", "extensions", where});
+        return *this;
+    }
+
+    /// Whether several rows can be selected, or several files chosen. Without it, a Table shows the first of several in `selection`.
+    ///
+    /// Default: `false`.
+    nativane::open_dialog multiple(const property<bool>& multiple,
+        std::source_location where = std::source_location::current()) const
+    {
+        multiple.apply(handle(), &nva_open_dialog_set_multiple, &nva_open_dialog_bind_multiple,
+            {"open_dialog", "multiple", where});
+        return *this;
+    }
+
+    /// Whether the user chooses folders instead of files; `extensions` has no meaning then.
+    ///
+    /// Default: `false`.
+    nativane::open_dialog folder(const property<bool>& folder,
+        std::source_location where = std::source_location::current()) const
+    {
+        folder.apply(handle(), &nva_open_dialog_set_folder, &nva_open_dialog_bind_folder,
+            {"open_dialog", "folder", where});
+        return *this;
+    }
+
+    /// The user confirmed, with the button or with Enter, or chose files or a place for one.
+    ///
+    /// The handler gets `paths`, a `std::vector<std::string>`: The full path of each file or folder that was chosen, at least one.
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F, std::vector<std::string>>
+    nativane::open_dialog on_confirm(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_open_dialog_on_confirm, &detail::run_strings_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"open_dialog", "on_confirm", where});
+        return *this;
+    }
+
+    /// The user cancelled, with the button or with Escape. Also a dialog for files that chose nothing which can be used.
+    ///
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F>
+    nativane::open_dialog on_cancel(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_open_dialog_on_cancel, &detail::run_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"open_dialog", "on_cancel", where});
+        return *this;
+    }
+
+    /// Shows it over `below`, a `window` or a `dialog`, and does not wait for it to be
+    /// answered. While it is shown, the user cannot operate the windows that it is in
+    /// front of, and everything else goes on.
+    ///
+    /// The first answer destroys it, after its handler. With `below` or by `destroy` it
+    /// goes without one. Opening it again is an error: make a new one.
+    void open(const nativane::owner& below,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::open(handle(), below, {"open_dialog", "open", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"open_dialog", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit open_dialog(nva_node handle) noexcept : nativane::detail::node(handle) {}
+};
+
+/// The platform's dialog in which the user says where a file goes and what it is called, over a window that cannot be operated meanwhile. It writes nothing. The first answer destroys it, after its handler.
+///
+/// Made by `ui::save_dialog`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class save_dialog : public nativane::detail::node {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::save_dialog id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_save_dialog_set_id, &nva_save_dialog_bind_id,
+            {"save_dialog", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::save_dialog visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_save_dialog_set_visible, &nva_save_dialog_bind_visible,
+            {"save_dialog", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::save_dialog accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_save_dialog_set_accessible_label, &nva_save_dialog_bind_accessible_label,
+            {"save_dialog", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::save_dialog accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_save_dialog_set_accessible_description, &nva_save_dialog_bind_accessible_description,
+            {"save_dialog", "accessible_description", where});
+        return *this;
+    }
+
+    /// Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words.
+    ///
+    /// Default: `""`.
+    nativane::save_dialog title(const property<std::string>& title,
+        std::source_location where = std::source_location::current()) const
+    {
+        title.apply(handle(), &nva_save_dialog_set_title, &nva_save_dialog_bind_title,
+            {"save_dialog", "title", where});
+        return *this;
+    }
+
+    /// Which files are offered, by what comes after the last dot of their names, such as `txt`, without a dot. Without any, all.
+    ///
+    /// Default: none.
+    nativane::save_dialog extensions(const property<std::vector<std::string>>& extensions,
+        std::source_location where = std::source_location::current()) const
+    {
+        extensions.apply(handle(), &nva_save_dialog_set_extensions, &nva_save_dialog_bind_extensions,
+            {"save_dialog", "extensions", where});
+        return *this;
+    }
+
+    /// The name that the file has if the user gives no other: a name alone, without a folder.
+    ///
+    /// Default: `""`.
+    nativane::save_dialog file_name(const property<std::string>& file_name,
+        std::source_location where = std::source_location::current()) const
+    {
+        file_name.apply(handle(), &nva_save_dialog_set_file_name, &nva_save_dialog_bind_file_name,
+            {"save_dialog", "file_name", where});
+        return *this;
+    }
+
+    /// The user confirmed, with the button or with Enter, or chose files or a place for one.
+    ///
+    /// The handler gets `path`, a `std::string`: The full path of the file, which need not exist. The user has agreed to replace it if it does.
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F, std::string>
+    nativane::save_dialog on_confirm(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_save_dialog_on_confirm, &detail::run_string_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"save_dialog", "on_confirm", where});
+        return *this;
+    }
+
+    /// The user cancelled, with the button or with Escape. Also a dialog for files that chose nothing which can be used.
+    ///
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F>
+    nativane::save_dialog on_cancel(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_save_dialog_on_cancel, &detail::run_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"save_dialog", "on_cancel", where});
+        return *this;
+    }
+
+    /// Shows it over `below`, a `window` or a `dialog`, and does not wait for it to be
+    /// answered. While it is shown, the user cannot operate the windows that it is in
+    /// front of, and everything else goes on.
+    ///
+    /// The first answer destroys it, after its handler. With `below` or by `destroy` it
+    /// goes without one. Opening it again is an error: make a new one.
+    void open(const nativane::owner& below,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::open(handle(), below, {"save_dialog", "open", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"save_dialog", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit save_dialog(nva_node handle) noexcept : nativane::detail::node(handle) {}
 };
 
 /// Lays out its children from top to bottom.
@@ -246,7 +900,7 @@ public:
         return *this;
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: `length::auto_`.
     nativane::column width(const property<nativane::length>& width,
@@ -257,7 +911,7 @@ public:
         return *this;
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: `length::auto_`.
     nativane::column height(const property<nativane::length>& height,
@@ -312,7 +966,7 @@ public:
         return *this;
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     nativane::column grow(const property<double>& grow,
@@ -345,6 +999,17 @@ public:
         return *this;
     }
 
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::column column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_column_set_column_span, &nva_column_bind_column_span,
+            {"column", "column_span", where});
+        return *this;
+    }
+
     /// Space between adjacent children in logical pixels.
     ///
     /// Default: `0`. Smallest: `0`.
@@ -367,7 +1032,7 @@ public:
         return *this;
     }
 
-    /// Placement of the children on the cross axis.
+    /// Placement of the children on the cross axis; in a Grid, of each child in its row.
     ///
     /// Default: `align::start`.
     nativane::column align(const property<nativane::align>& align,
@@ -429,6 +1094,36 @@ public:
     nativane::column clear(std::source_location where = std::source_location::current()) const
     {
         change(&nva_node_clear, {"column", "clear", where});
+        return *this;
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::column scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"column", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::column context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"column", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::column remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"column", "remove_context_menu", where});
         return *this;
     }
 
@@ -514,7 +1209,7 @@ public:
         return *this;
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: `length::auto_`.
     nativane::row width(const property<nativane::length>& width,
@@ -525,7 +1220,7 @@ public:
         return *this;
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: `length::auto_`.
     nativane::row height(const property<nativane::length>& height,
@@ -580,7 +1275,7 @@ public:
         return *this;
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     nativane::row grow(const property<double>& grow,
@@ -613,6 +1308,17 @@ public:
         return *this;
     }
 
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::row column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_row_set_column_span, &nva_row_bind_column_span,
+            {"row", "column_span", where});
+        return *this;
+    }
+
     /// Space between adjacent children in logical pixels.
     ///
     /// Default: `0`. Smallest: `0`.
@@ -635,7 +1341,7 @@ public:
         return *this;
     }
 
-    /// Placement of the children on the cross axis.
+    /// Placement of the children on the cross axis; in a Grid, of each child in its row.
     ///
     /// Default: `align::start`.
     nativane::row align(const property<nativane::align>& align,
@@ -700,6 +1406,36 @@ public:
         return *this;
     }
 
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::row scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"row", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::row context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"row", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::row remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"row", "remove_context_menu", where});
+        return *this;
+    }
+
     /// Takes it out of its parent. It keeps its state and can be a child again.
     ///
     /// Until then it is alive, with its handlers and what they hold: use `destroy` if
@@ -719,6 +1455,969 @@ public:
 private:
     friend class ui;
     explicit row(nva_node handle) noexcept : nativane::child(handle) {}
+};
+
+/// Lays out its children in rows and columns, which they fill row by row. A column that has a child with `grow` takes the rest of the width.
+///
+/// Made by `ui::grid`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class grid : public nativane::child {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::grid id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_grid_set_id, &nva_grid_bind_id,
+            {"grid", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::grid visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_grid_set_visible, &nva_grid_bind_visible,
+            {"grid", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::grid accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_grid_set_accessible_label, &nva_grid_bind_accessible_label,
+            {"grid", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::grid accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_grid_set_accessible_description, &nva_grid_bind_accessible_description,
+            {"grid", "accessible_description", where});
+        return *this;
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    nativane::grid enabled(const property<bool>& enabled,
+        std::source_location where = std::source_location::current()) const
+    {
+        enabled.apply(handle(), &nva_grid_set_enabled, &nva_grid_bind_enabled,
+            {"grid", "enabled", where});
+        return *this;
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: `length::auto_`.
+    nativane::grid width(const property<nativane::length>& width,
+        std::source_location where = std::source_location::current()) const
+    {
+        width.apply(handle(), &nva_grid_set_width, &nva_grid_bind_width,
+            {"grid", "width", where});
+        return *this;
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: `length::auto_`.
+    nativane::grid height(const property<nativane::length>& height,
+        std::source_location where = std::source_location::current()) const
+    {
+        height.apply(handle(), &nva_grid_set_height, &nva_grid_bind_height,
+            {"grid", "height", where});
+        return *this;
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::grid min_width(const property<nativane::length>& min_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_width.apply(handle(), &nva_grid_set_min_width, &nva_grid_bind_min_width,
+            {"grid", "min_width", where});
+        return *this;
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::grid min_height(const property<nativane::length>& min_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_height.apply(handle(), &nva_grid_set_min_height, &nva_grid_bind_min_height,
+            {"grid", "min_height", where});
+        return *this;
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::grid max_width(const property<nativane::length>& max_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_width.apply(handle(), &nva_grid_set_max_width, &nva_grid_bind_max_width,
+            {"grid", "max_width", where});
+        return *this;
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::grid max_height(const property<nativane::length>& max_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_height.apply(handle(), &nva_grid_set_max_height, &nva_grid_bind_max_height,
+            {"grid", "max_height", where});
+        return *this;
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    nativane::grid grow(const property<double>& grow,
+        std::source_location where = std::source_location::current()) const
+    {
+        grow.apply(handle(), &nva_grid_set_grow, &nva_grid_bind_grow,
+            {"grid", "grow", where});
+        return *this;
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    nativane::grid shrink(const property<double>& shrink,
+        std::source_location where = std::source_location::current()) const
+    {
+        shrink.apply(handle(), &nva_grid_set_shrink, &nva_grid_bind_shrink,
+            {"grid", "shrink", where});
+        return *this;
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: `align_self::auto_`.
+    nativane::grid align_self(const property<nativane::align_self>& align_self,
+        std::source_location where = std::source_location::current()) const
+    {
+        align_self.apply(handle(), &nva_grid_set_align_self, &nva_grid_bind_align_self,
+            {"grid", "align_self", where});
+        return *this;
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::grid column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_grid_set_column_span, &nva_grid_bind_column_span,
+            {"grid", "column_span", where});
+        return *this;
+    }
+
+    /// How many columns the Grid has. The whole part counts, and no more than 1,000.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::grid columns(const property<double>& columns,
+        std::source_location where = std::source_location::current()) const
+    {
+        columns.apply(handle(), &nva_grid_set_columns, &nva_grid_bind_columns,
+            {"grid", "columns", where});
+        return *this;
+    }
+
+    /// Space between adjacent children in logical pixels.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    nativane::grid gap(const property<double>& gap,
+        std::source_location where = std::source_location::current()) const
+    {
+        gap.apply(handle(), &nva_grid_set_gap, &nva_grid_bind_gap,
+            {"grid", "gap", where});
+        return *this;
+    }
+
+    /// Space between the container's edges and its children.
+    ///
+    /// Default: `0` on all sides. Smallest: `0`.
+    nativane::grid padding(const property<nativane::insets>& padding,
+        std::source_location where = std::source_location::current()) const
+    {
+        padding.apply(handle(), &nva_grid_set_padding, &nva_grid_bind_padding,
+            {"grid", "padding", where});
+        return *this;
+    }
+
+    /// Placement of the children on the cross axis; in a Grid, of each child in its row.
+    ///
+    /// Default: `align::start`.
+    nativane::grid align(const property<nativane::align>& align,
+        std::source_location where = std::source_location::current()) const
+    {
+        align.apply(handle(), &nva_grid_set_align, &nva_grid_bind_align,
+            {"grid", "align", where});
+        return *this;
+    }
+
+    /// Adds a node after its other children. One that is a child already, here or
+    /// elsewhere, is moved.
+    nativane::grid child(nativane::child child,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::append(handle(), child, {"grid", "child", where});
+        return *this;
+    }
+
+    /// Adds several nodes, as `child` does: `children({ok, cancel})`.
+    nativane::grid children(std::initializer_list<nativane::child> children,
+        std::source_location where = std::source_location::current()) const
+    {
+        for (const nativane::child& child : children)
+            detail::append(handle(), child, {"grid", "children", where});
+        return *this;
+    }
+
+    /// The same with a container of nodes, such as a `std::vector<nativane::label>`.
+    template <detail::children R>
+    nativane::grid children(const R& children,
+        std::source_location where = std::source_location::current()) const
+    {
+        for (const nativane::child& child : children)
+            detail::append(handle(), child, {"grid", "children", where});
+        return *this;
+    }
+
+    /// The same as `child`, but the node is at `index` afterwards, counted from 0.
+    nativane::grid insert(std::size_t index, nativane::child child,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::insert(handle(), index, child, {"grid", "insert", where});
+        return *this;
+    }
+
+    /// Destroys all its children.
+    nativane::grid clear(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_clear, {"grid", "clear", where});
+        return *this;
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::grid scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"grid", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::grid context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"grid", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::grid remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"grid", "remove_context_menu", where});
+        return *this;
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use `destroy` if
+    /// it is not needed again.
+    void detach(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_detach, {"grid", "detach", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"grid", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit grid(nva_node handle) noexcept : nativane::child(handle) {}
+};
+
+/// Shows one child, which may be larger than the view, and lets the user scroll it.
+///
+/// Made by `ui::scroll_view`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class scroll_view : public nativane::child {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::scroll_view id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_scroll_view_set_id, &nva_scroll_view_bind_id,
+            {"scroll_view", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::scroll_view visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_scroll_view_set_visible, &nva_scroll_view_bind_visible,
+            {"scroll_view", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::scroll_view accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_scroll_view_set_accessible_label, &nva_scroll_view_bind_accessible_label,
+            {"scroll_view", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::scroll_view accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_scroll_view_set_accessible_description, &nva_scroll_view_bind_accessible_description,
+            {"scroll_view", "accessible_description", where});
+        return *this;
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    nativane::scroll_view enabled(const property<bool>& enabled,
+        std::source_location where = std::source_location::current()) const
+    {
+        enabled.apply(handle(), &nva_scroll_view_set_enabled, &nva_scroll_view_bind_enabled,
+            {"scroll_view", "enabled", where});
+        return *this;
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: `length::auto_`.
+    nativane::scroll_view width(const property<nativane::length>& width,
+        std::source_location where = std::source_location::current()) const
+    {
+        width.apply(handle(), &nva_scroll_view_set_width, &nva_scroll_view_bind_width,
+            {"scroll_view", "width", where});
+        return *this;
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: `length::auto_`.
+    nativane::scroll_view height(const property<nativane::length>& height,
+        std::source_location where = std::source_location::current()) const
+    {
+        height.apply(handle(), &nva_scroll_view_set_height, &nva_scroll_view_bind_height,
+            {"scroll_view", "height", where});
+        return *this;
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::scroll_view min_width(const property<nativane::length>& min_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_width.apply(handle(), &nva_scroll_view_set_min_width, &nva_scroll_view_bind_min_width,
+            {"scroll_view", "min_width", where});
+        return *this;
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::scroll_view min_height(const property<nativane::length>& min_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_height.apply(handle(), &nva_scroll_view_set_min_height, &nva_scroll_view_bind_min_height,
+            {"scroll_view", "min_height", where});
+        return *this;
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::scroll_view max_width(const property<nativane::length>& max_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_width.apply(handle(), &nva_scroll_view_set_max_width, &nva_scroll_view_bind_max_width,
+            {"scroll_view", "max_width", where});
+        return *this;
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::scroll_view max_height(const property<nativane::length>& max_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_height.apply(handle(), &nva_scroll_view_set_max_height, &nva_scroll_view_bind_max_height,
+            {"scroll_view", "max_height", where});
+        return *this;
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    nativane::scroll_view grow(const property<double>& grow,
+        std::source_location where = std::source_location::current()) const
+    {
+        grow.apply(handle(), &nva_scroll_view_set_grow, &nva_scroll_view_bind_grow,
+            {"scroll_view", "grow", where});
+        return *this;
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    nativane::scroll_view shrink(const property<double>& shrink,
+        std::source_location where = std::source_location::current()) const
+    {
+        shrink.apply(handle(), &nva_scroll_view_set_shrink, &nva_scroll_view_bind_shrink,
+            {"scroll_view", "shrink", where});
+        return *this;
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: `align_self::auto_`.
+    nativane::scroll_view align_self(const property<nativane::align_self>& align_self,
+        std::source_location where = std::source_location::current()) const
+    {
+        align_self.apply(handle(), &nva_scroll_view_set_align_self, &nva_scroll_view_bind_align_self,
+            {"scroll_view", "align_self", where});
+        return *this;
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::scroll_view column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_scroll_view_set_column_span, &nva_scroll_view_bind_column_span,
+            {"scroll_view", "column_span", where});
+        return *this;
+    }
+
+    /// Direction in which the content scrolls; in the other one it fills the view.
+    ///
+    /// Default: `scroll_axis::vertical`.
+    nativane::scroll_view axis(const property<nativane::scroll_axis>& axis,
+        std::source_location where = std::source_location::current()) const
+    {
+        axis.apply(handle(), &nva_scroll_view_set_axis, &nva_scroll_view_bind_axis,
+            {"scroll_view", "axis", where});
+        return *this;
+    }
+
+    /// Puts a node into it. It takes only one, so take the present one out first with
+    /// its `destroy` or `detach`.
+    nativane::scroll_view child(nativane::child child,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::append(handle(), child, {"scroll_view", "child", where});
+        return *this;
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::scroll_view scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"scroll_view", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::scroll_view context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"scroll_view", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::scroll_view remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"scroll_view", "remove_context_menu", where});
+        return *this;
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use `destroy` if
+    /// it is not needed again.
+    void detach(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_detach, {"scroll_view", "detach", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"scroll_view", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit scroll_view(nva_node handle) noexcept : nativane::child(handle) {}
+};
+
+/// Shows one of several pages, and a row of tabs with which the user chooses another. Without a `value` that names one, it is the first.
+///
+/// Made by `ui::tabs`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class tabs : public nativane::child {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::tabs id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_tabs_set_id, &nva_tabs_bind_id,
+            {"tabs", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::tabs visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_tabs_set_visible, &nva_tabs_bind_visible,
+            {"tabs", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::tabs accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_tabs_set_accessible_label, &nva_tabs_bind_accessible_label,
+            {"tabs", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::tabs accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_tabs_set_accessible_description, &nva_tabs_bind_accessible_description,
+            {"tabs", "accessible_description", where});
+        return *this;
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    nativane::tabs enabled(const property<bool>& enabled,
+        std::source_location where = std::source_location::current()) const
+    {
+        enabled.apply(handle(), &nva_tabs_set_enabled, &nva_tabs_bind_enabled,
+            {"tabs", "enabled", where});
+        return *this;
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: `length::auto_`.
+    nativane::tabs width(const property<nativane::length>& width,
+        std::source_location where = std::source_location::current()) const
+    {
+        width.apply(handle(), &nva_tabs_set_width, &nva_tabs_bind_width,
+            {"tabs", "width", where});
+        return *this;
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: `length::auto_`.
+    nativane::tabs height(const property<nativane::length>& height,
+        std::source_location where = std::source_location::current()) const
+    {
+        height.apply(handle(), &nva_tabs_set_height, &nva_tabs_bind_height,
+            {"tabs", "height", where});
+        return *this;
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::tabs min_width(const property<nativane::length>& min_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_width.apply(handle(), &nva_tabs_set_min_width, &nva_tabs_bind_min_width,
+            {"tabs", "min_width", where});
+        return *this;
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::tabs min_height(const property<nativane::length>& min_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_height.apply(handle(), &nva_tabs_set_min_height, &nva_tabs_bind_min_height,
+            {"tabs", "min_height", where});
+        return *this;
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::tabs max_width(const property<nativane::length>& max_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_width.apply(handle(), &nva_tabs_set_max_width, &nva_tabs_bind_max_width,
+            {"tabs", "max_width", where});
+        return *this;
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::tabs max_height(const property<nativane::length>& max_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_height.apply(handle(), &nva_tabs_set_max_height, &nva_tabs_bind_max_height,
+            {"tabs", "max_height", where});
+        return *this;
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    nativane::tabs grow(const property<double>& grow,
+        std::source_location where = std::source_location::current()) const
+    {
+        grow.apply(handle(), &nva_tabs_set_grow, &nva_tabs_bind_grow,
+            {"tabs", "grow", where});
+        return *this;
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    nativane::tabs shrink(const property<double>& shrink,
+        std::source_location where = std::source_location::current()) const
+    {
+        shrink.apply(handle(), &nva_tabs_set_shrink, &nva_tabs_bind_shrink,
+            {"tabs", "shrink", where});
+        return *this;
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: `align_self::auto_`.
+    nativane::tabs align_self(const property<nativane::align_self>& align_self,
+        std::source_location where = std::source_location::current()) const
+    {
+        align_self.apply(handle(), &nva_tabs_set_align_self, &nva_tabs_bind_align_self,
+            {"tabs", "align_self", where});
+        return *this;
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::tabs column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_tabs_set_column_span, &nva_tabs_bind_column_span,
+            {"tabs", "column_span", where});
+        return *this;
+    }
+
+    /// What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+    ///
+    /// Default: `""`.
+    nativane::tabs value(const property<std::string>& value,
+        std::source_location where = std::source_location::current()) const
+    {
+        value.apply(handle(), &nva_tabs_set_value, &nva_tabs_bind_value,
+            {"tabs", "value", where});
+        return *this;
+    }
+
+    /// The user changed the node's value.
+    ///
+    /// The handler gets `value`, a `std::string`: What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F, std::string>
+    nativane::tabs on_change(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_tabs_on_change, &detail::run_string_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"tabs", "on_change", where});
+        return *this;
+    }
+
+    /// Adds a node after its other children. One that is a child already, here or
+    /// elsewhere, is moved.
+    nativane::tabs child(nativane::child child,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::append(handle(), child, {"tabs", "child", where});
+        return *this;
+    }
+
+    /// Adds several nodes, as `child` does: `children({ok, cancel})`.
+    nativane::tabs children(std::initializer_list<nativane::child> children,
+        std::source_location where = std::source_location::current()) const
+    {
+        for (const nativane::child& child : children)
+            detail::append(handle(), child, {"tabs", "children", where});
+        return *this;
+    }
+
+    /// The same with a container of nodes, such as a `std::vector<nativane::label>`.
+    template <detail::children R>
+    nativane::tabs children(const R& children,
+        std::source_location where = std::source_location::current()) const
+    {
+        for (const nativane::child& child : children)
+            detail::append(handle(), child, {"tabs", "children", where});
+        return *this;
+    }
+
+    /// The same as `child`, but the node is at `index` afterwards, counted from 0.
+    nativane::tabs insert(std::size_t index, nativane::child child,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::insert(handle(), index, child, {"tabs", "insert", where});
+        return *this;
+    }
+
+    /// Destroys all its children.
+    nativane::tabs clear(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_clear, {"tabs", "clear", where});
+        return *this;
+    }
+
+    /// Gives it the keyboard focus, when all changes made so far are shown. The last
+    /// call before that counts. Without effect if it is not shown or not enabled by
+    /// then.
+    nativane::tabs focus(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_focus, {"tabs", "focus", where});
+        return *this;
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::tabs scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"tabs", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::tabs context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"tabs", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::tabs remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"tabs", "remove_context_menu", where});
+        return *this;
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use `destroy` if
+    /// it is not needed again.
+    void detach(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_detach, {"tabs", "detach", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"tabs", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit tabs(nva_node handle) noexcept : nativane::child(handle) {}
+};
+
+/// A page of Tabs, with the text of its tab.
+///
+/// Made by `ui::tab`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class tab : public nativane::child {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::tab id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_tab_set_id, &nva_tab_bind_id,
+            {"tab", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::tab visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_tab_set_visible, &nva_tab_bind_visible,
+            {"tab", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::tab accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_tab_set_accessible_label, &nva_tab_bind_accessible_label,
+            {"tab", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::tab accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_tab_set_accessible_description, &nva_tab_bind_accessible_description,
+            {"tab", "accessible_description", where});
+        return *this;
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    nativane::tab enabled(const property<bool>& enabled,
+        std::source_location where = std::source_location::current()) const
+    {
+        enabled.apply(handle(), &nva_tab_set_enabled, &nva_tab_bind_enabled,
+            {"tab", "enabled", where});
+        return *this;
+    }
+
+    /// Text the node shows.
+    ///
+    /// Default: `""`.
+    nativane::tab text(const property<std::string>& text,
+        std::source_location where = std::source_location::current()) const
+    {
+        text.apply(handle(), &nva_tab_set_text, &nva_tab_bind_text,
+            {"tab", "text", where});
+        return *this;
+    }
+
+    /// What the `value` of the Tabs calls this page; empty means its `text`. It is one line: the core removes line breaks (CR and LF).
+    ///
+    /// Default: `""`.
+    nativane::tab key(const property<std::string>& key,
+        std::source_location where = std::source_location::current()) const
+    {
+        key.apply(handle(), &nva_tab_set_key, &nva_tab_bind_key,
+            {"tab", "key", where});
+        return *this;
+    }
+
+    /// Puts a node into it. It takes only one, so take the present one out first with
+    /// its `destroy` or `detach`.
+    nativane::tab child(nativane::child child,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::append(handle(), child, {"tab", "child", where});
+        return *this;
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use `destroy` if
+    /// it is not needed again.
+    void detach(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_detach, {"tab", "detach", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"tab", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit tab(nva_node handle) noexcept : nativane::child(handle) {}
 };
 
 /// A piece of read-only text.
@@ -782,7 +2481,7 @@ public:
         return *this;
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: `length::auto_`.
     nativane::label width(const property<nativane::length>& width,
@@ -793,7 +2492,7 @@ public:
         return *this;
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: `length::auto_`.
     nativane::label height(const property<nativane::length>& height,
@@ -848,7 +2547,7 @@ public:
         return *this;
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     nativane::label grow(const property<double>& grow,
@@ -881,6 +2580,17 @@ public:
         return *this;
     }
 
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::label column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_label_set_column_span, &nva_label_bind_column_span,
+            {"label", "column_span", where});
+        return *this;
+    }
+
     /// Text the node shows.
     ///
     /// Default: `""`.
@@ -892,7 +2602,7 @@ public:
         return *this;
     }
 
-    /// Whether the text breaks into several lines when it does not fit.
+    /// Whether the text breaks into several lines when it does not fit. A TextArea without it scrolls sideways.
     ///
     /// Default: `true`.
     nativane::label wrap(const property<bool>& wrap,
@@ -900,6 +2610,36 @@ public:
     {
         wrap.apply(handle(), &nva_label_set_wrap, &nva_label_bind_wrap,
             {"label", "wrap", where});
+        return *this;
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::label scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"label", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::label context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"label", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::label remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"label", "remove_context_menu", where});
         return *this;
     }
 
@@ -985,7 +2725,7 @@ public:
         return *this;
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: `length::auto_`.
     nativane::button width(const property<nativane::length>& width,
@@ -996,7 +2736,7 @@ public:
         return *this;
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: `length::auto_`.
     nativane::button height(const property<nativane::length>& height,
@@ -1051,7 +2791,7 @@ public:
         return *this;
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     nativane::button grow(const property<double>& grow,
@@ -1084,6 +2824,17 @@ public:
         return *this;
     }
 
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::button column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_button_set_column_span, &nva_button_bind_column_span,
+            {"button", "column_span", where});
+        return *this;
+    }
+
     /// Text the node shows.
     ///
     /// Default: `""`.
@@ -1095,7 +2846,18 @@ public:
         return *this;
     }
 
-    /// The user activated the button.
+    /// Whether Enter presses this button in its window, unless the control with the focus takes the key.
+    ///
+    /// Default: `false`.
+    nativane::button primary(const property<bool>& primary,
+        std::source_location where = std::source_location::current()) const
+    {
+        primary.apply(handle(), &nva_button_set_primary, &nva_button_bind_primary,
+            {"button", "primary", where});
+        return *this;
+    }
+
+    /// The user activated the button, the header of a column or the item of a menu.
     ///
     /// It replaces the handler set before.
     template <class F>
@@ -1114,6 +2876,36 @@ public:
     nativane::button focus(std::source_location where = std::source_location::current()) const
     {
         change(&nva_node_focus, {"button", "focus", where});
+        return *this;
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::button scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"button", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::button context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"button", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::button remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"button", "remove_context_menu", where});
         return *this;
     }
 
@@ -1199,7 +2991,7 @@ public:
         return *this;
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: `length::auto_`.
     nativane::text_input width(const property<nativane::length>& width,
@@ -1210,7 +3002,7 @@ public:
         return *this;
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: `length::auto_`.
     nativane::text_input height(const property<nativane::length>& height,
@@ -1265,7 +3057,7 @@ public:
         return *this;
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     nativane::text_input grow(const property<double>& grow,
@@ -1298,7 +3090,18 @@ public:
         return *this;
     }
 
-    /// Content of the text input. It is one line: the core removes line breaks (CR and LF).
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::text_input column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_text_input_set_column_span, &nva_text_input_bind_column_span,
+            {"text_input", "column_span", where});
+        return *this;
+    }
+
+    /// What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
     ///
     /// Default: `""`.
     nativane::text_input value(const property<std::string>& value,
@@ -1322,7 +3125,7 @@ public:
 
     /// The user changed the node's value.
     ///
-    /// The handler gets `value`, a `std::string`: Content of the text input. It is one line: the core removes line breaks (CR and LF).
+    /// The handler gets `value`, a `std::string`: What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
     /// It replaces the handler set before.
     template <class F>
         requires detail::handler_of<F, std::string>
@@ -1334,7 +3137,7 @@ public:
         return *this;
     }
 
-    /// The user confirmed the text input.
+    /// The user confirmed the text input, or the selected rows.
     ///
     /// It replaces the handler set before.
     template <class F>
@@ -1353,6 +3156,36 @@ public:
     nativane::text_input focus(std::source_location where = std::source_location::current()) const
     {
         change(&nva_node_focus, {"text_input", "focus", where});
+        return *this;
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::text_input scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"text_input", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::text_input context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"text_input", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::text_input remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"text_input", "remove_context_menu", where});
         return *this;
     }
 
@@ -1375,6 +3208,273 @@ public:
 private:
     friend class ui;
     explicit text_input(nva_node handle) noexcept : nativane::child(handle) {}
+};
+
+/// A text field with several lines, which scrolls by itself.
+///
+/// Made by `ui::text_area`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class text_area : public nativane::child {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::text_area id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_text_area_set_id, &nva_text_area_bind_id,
+            {"text_area", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::text_area visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_text_area_set_visible, &nva_text_area_bind_visible,
+            {"text_area", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::text_area accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_text_area_set_accessible_label, &nva_text_area_bind_accessible_label,
+            {"text_area", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::text_area accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_text_area_set_accessible_description, &nva_text_area_bind_accessible_description,
+            {"text_area", "accessible_description", where});
+        return *this;
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    nativane::text_area enabled(const property<bool>& enabled,
+        std::source_location where = std::source_location::current()) const
+    {
+        enabled.apply(handle(), &nva_text_area_set_enabled, &nva_text_area_bind_enabled,
+            {"text_area", "enabled", where});
+        return *this;
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: `length::auto_`.
+    nativane::text_area width(const property<nativane::length>& width,
+        std::source_location where = std::source_location::current()) const
+    {
+        width.apply(handle(), &nva_text_area_set_width, &nva_text_area_bind_width,
+            {"text_area", "width", where});
+        return *this;
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: `length::auto_`.
+    nativane::text_area height(const property<nativane::length>& height,
+        std::source_location where = std::source_location::current()) const
+    {
+        height.apply(handle(), &nva_text_area_set_height, &nva_text_area_bind_height,
+            {"text_area", "height", where});
+        return *this;
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::text_area min_width(const property<nativane::length>& min_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_width.apply(handle(), &nva_text_area_set_min_width, &nva_text_area_bind_min_width,
+            {"text_area", "min_width", where});
+        return *this;
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::text_area min_height(const property<nativane::length>& min_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_height.apply(handle(), &nva_text_area_set_min_height, &nva_text_area_bind_min_height,
+            {"text_area", "min_height", where});
+        return *this;
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::text_area max_width(const property<nativane::length>& max_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_width.apply(handle(), &nva_text_area_set_max_width, &nva_text_area_bind_max_width,
+            {"text_area", "max_width", where});
+        return *this;
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::text_area max_height(const property<nativane::length>& max_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_height.apply(handle(), &nva_text_area_set_max_height, &nva_text_area_bind_max_height,
+            {"text_area", "max_height", where});
+        return *this;
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    nativane::text_area grow(const property<double>& grow,
+        std::source_location where = std::source_location::current()) const
+    {
+        grow.apply(handle(), &nva_text_area_set_grow, &nva_text_area_bind_grow,
+            {"text_area", "grow", where});
+        return *this;
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    nativane::text_area shrink(const property<double>& shrink,
+        std::source_location where = std::source_location::current()) const
+    {
+        shrink.apply(handle(), &nva_text_area_set_shrink, &nva_text_area_bind_shrink,
+            {"text_area", "shrink", where});
+        return *this;
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: `align_self::auto_`.
+    nativane::text_area align_self(const property<nativane::align_self>& align_self,
+        std::source_location where = std::source_location::current()) const
+    {
+        align_self.apply(handle(), &nva_text_area_set_align_self, &nva_text_area_bind_align_self,
+            {"text_area", "align_self", where});
+        return *this;
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::text_area column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_text_area_set_column_span, &nva_text_area_bind_column_span,
+            {"text_area", "column_span", where});
+        return *this;
+    }
+
+    /// What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+    ///
+    /// Default: `""`.
+    nativane::text_area value(const property<std::string>& value,
+        std::source_location where = std::source_location::current()) const
+    {
+        value.apply(handle(), &nva_text_area_set_value, &nva_text_area_bind_value,
+            {"text_area", "value", where});
+        return *this;
+    }
+
+    /// Whether the text breaks into several lines when it does not fit. A TextArea without it scrolls sideways.
+    ///
+    /// Default: `true`.
+    nativane::text_area wrap(const property<bool>& wrap,
+        std::source_location where = std::source_location::current()) const
+    {
+        wrap.apply(handle(), &nva_text_area_set_wrap, &nva_text_area_bind_wrap,
+            {"text_area", "wrap", where});
+        return *this;
+    }
+
+    /// The user changed the node's value.
+    ///
+    /// The handler gets `value`, a `std::string`: What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F, std::string>
+    nativane::text_area on_change(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_text_area_on_change, &detail::run_string_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"text_area", "on_change", where});
+        return *this;
+    }
+
+    /// Gives it the keyboard focus, when all changes made so far are shown. The last
+    /// call before that counts. Without effect if it is not shown or not enabled by
+    /// then.
+    nativane::text_area focus(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_focus, {"text_area", "focus", where});
+        return *this;
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::text_area scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"text_area", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::text_area context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"text_area", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::text_area remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"text_area", "remove_context_menu", where});
+        return *this;
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use `destroy` if
+    /// it is not needed again.
+    void detach(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_detach, {"text_area", "detach", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"text_area", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit text_area(nva_node handle) noexcept : nativane::child(handle) {}
 };
 
 /// A box the user can check, with a label.
@@ -1438,7 +3538,7 @@ public:
         return *this;
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: `length::auto_`.
     nativane::checkbox width(const property<nativane::length>& width,
@@ -1449,7 +3549,7 @@ public:
         return *this;
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: `length::auto_`.
     nativane::checkbox height(const property<nativane::length>& height,
@@ -1504,7 +3604,7 @@ public:
         return *this;
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     nativane::checkbox grow(const property<double>& grow,
@@ -1537,6 +3637,17 @@ public:
         return *this;
     }
 
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::checkbox column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_checkbox_set_column_span, &nva_checkbox_bind_column_span,
+            {"checkbox", "column_span", where});
+        return *this;
+    }
+
     /// Text the node shows.
     ///
     /// Default: `""`.
@@ -1548,7 +3659,7 @@ public:
         return *this;
     }
 
-    /// Whether the box is checked.
+    /// Whether the box, the switch or the item of a menu is checked.
     ///
     /// Default: `false`.
     nativane::checkbox checked(const property<bool>& checked,
@@ -1561,7 +3672,7 @@ public:
 
     /// The user changed the node's value.
     ///
-    /// The handler gets `checked`, a `bool`: Whether the box is checked.
+    /// The handler gets `checked`, a `bool`: Whether the box, the switch or the item of a menu is checked.
     /// It replaces the handler set before.
     template <class F>
         requires detail::handler_of<F, bool>
@@ -1579,6 +3690,36 @@ public:
     nativane::checkbox focus(std::source_location where = std::source_location::current()) const
     {
         change(&nva_node_focus, {"checkbox", "focus", where});
+        return *this;
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::checkbox scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"checkbox", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::checkbox context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"checkbox", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::checkbox remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"checkbox", "remove_context_menu", where});
         return *this;
     }
 
@@ -1601,6 +3742,2877 @@ public:
 private:
     friend class ui;
     explicit checkbox(nva_node handle) noexcept : nativane::child(handle) {}
+};
+
+/// A switch that is on or off, with a label.
+///
+/// Made by `ui::toggle`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class toggle : public nativane::child {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::toggle id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_toggle_set_id, &nva_toggle_bind_id,
+            {"toggle", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::toggle visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_toggle_set_visible, &nva_toggle_bind_visible,
+            {"toggle", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::toggle accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_toggle_set_accessible_label, &nva_toggle_bind_accessible_label,
+            {"toggle", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::toggle accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_toggle_set_accessible_description, &nva_toggle_bind_accessible_description,
+            {"toggle", "accessible_description", where});
+        return *this;
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    nativane::toggle enabled(const property<bool>& enabled,
+        std::source_location where = std::source_location::current()) const
+    {
+        enabled.apply(handle(), &nva_toggle_set_enabled, &nva_toggle_bind_enabled,
+            {"toggle", "enabled", where});
+        return *this;
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: `length::auto_`.
+    nativane::toggle width(const property<nativane::length>& width,
+        std::source_location where = std::source_location::current()) const
+    {
+        width.apply(handle(), &nva_toggle_set_width, &nva_toggle_bind_width,
+            {"toggle", "width", where});
+        return *this;
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: `length::auto_`.
+    nativane::toggle height(const property<nativane::length>& height,
+        std::source_location where = std::source_location::current()) const
+    {
+        height.apply(handle(), &nva_toggle_set_height, &nva_toggle_bind_height,
+            {"toggle", "height", where});
+        return *this;
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::toggle min_width(const property<nativane::length>& min_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_width.apply(handle(), &nva_toggle_set_min_width, &nva_toggle_bind_min_width,
+            {"toggle", "min_width", where});
+        return *this;
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::toggle min_height(const property<nativane::length>& min_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_height.apply(handle(), &nva_toggle_set_min_height, &nva_toggle_bind_min_height,
+            {"toggle", "min_height", where});
+        return *this;
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::toggle max_width(const property<nativane::length>& max_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_width.apply(handle(), &nva_toggle_set_max_width, &nva_toggle_bind_max_width,
+            {"toggle", "max_width", where});
+        return *this;
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::toggle max_height(const property<nativane::length>& max_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_height.apply(handle(), &nva_toggle_set_max_height, &nva_toggle_bind_max_height,
+            {"toggle", "max_height", where});
+        return *this;
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    nativane::toggle grow(const property<double>& grow,
+        std::source_location where = std::source_location::current()) const
+    {
+        grow.apply(handle(), &nva_toggle_set_grow, &nva_toggle_bind_grow,
+            {"toggle", "grow", where});
+        return *this;
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    nativane::toggle shrink(const property<double>& shrink,
+        std::source_location where = std::source_location::current()) const
+    {
+        shrink.apply(handle(), &nva_toggle_set_shrink, &nva_toggle_bind_shrink,
+            {"toggle", "shrink", where});
+        return *this;
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: `align_self::auto_`.
+    nativane::toggle align_self(const property<nativane::align_self>& align_self,
+        std::source_location where = std::source_location::current()) const
+    {
+        align_self.apply(handle(), &nva_toggle_set_align_self, &nva_toggle_bind_align_self,
+            {"toggle", "align_self", where});
+        return *this;
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::toggle column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_toggle_set_column_span, &nva_toggle_bind_column_span,
+            {"toggle", "column_span", where});
+        return *this;
+    }
+
+    /// Text the node shows.
+    ///
+    /// Default: `""`.
+    nativane::toggle text(const property<std::string>& text,
+        std::source_location where = std::source_location::current()) const
+    {
+        text.apply(handle(), &nva_toggle_set_text, &nva_toggle_bind_text,
+            {"toggle", "text", where});
+        return *this;
+    }
+
+    /// Whether the box, the switch or the item of a menu is checked.
+    ///
+    /// Default: `false`.
+    nativane::toggle checked(const property<bool>& checked,
+        std::source_location where = std::source_location::current()) const
+    {
+        checked.apply(handle(), &nva_toggle_set_checked, &nva_toggle_bind_checked,
+            {"toggle", "checked", where});
+        return *this;
+    }
+
+    /// The user changed the node's value.
+    ///
+    /// The handler gets `checked`, a `bool`: Whether the box, the switch or the item of a menu is checked.
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F, bool>
+    nativane::toggle on_change(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_toggle_on_change, &detail::run_bool_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"toggle", "on_change", where});
+        return *this;
+    }
+
+    /// Gives it the keyboard focus, when all changes made so far are shown. The last
+    /// call before that counts. Without effect if it is not shown or not enabled by
+    /// then.
+    nativane::toggle focus(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_focus, {"toggle", "focus", where});
+        return *this;
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::toggle scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"toggle", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::toggle context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"toggle", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::toggle remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"toggle", "remove_context_menu", where});
+        return *this;
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use `destroy` if
+    /// it is not needed again.
+    void detach(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_detach, {"toggle", "detach", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"toggle", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit toggle(nva_node handle) noexcept : nativane::child(handle) {}
+};
+
+/// A handle on a line that the user moves to choose a number.
+///
+/// Made by `ui::slider`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class slider : public nativane::child {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::slider id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_slider_set_id, &nva_slider_bind_id,
+            {"slider", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::slider visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_slider_set_visible, &nva_slider_bind_visible,
+            {"slider", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::slider accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_slider_set_accessible_label, &nva_slider_bind_accessible_label,
+            {"slider", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::slider accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_slider_set_accessible_description, &nva_slider_bind_accessible_description,
+            {"slider", "accessible_description", where});
+        return *this;
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    nativane::slider enabled(const property<bool>& enabled,
+        std::source_location where = std::source_location::current()) const
+    {
+        enabled.apply(handle(), &nva_slider_set_enabled, &nva_slider_bind_enabled,
+            {"slider", "enabled", where});
+        return *this;
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: `length::auto_`.
+    nativane::slider width(const property<nativane::length>& width,
+        std::source_location where = std::source_location::current()) const
+    {
+        width.apply(handle(), &nva_slider_set_width, &nva_slider_bind_width,
+            {"slider", "width", where});
+        return *this;
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: `length::auto_`.
+    nativane::slider height(const property<nativane::length>& height,
+        std::source_location where = std::source_location::current()) const
+    {
+        height.apply(handle(), &nva_slider_set_height, &nva_slider_bind_height,
+            {"slider", "height", where});
+        return *this;
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::slider min_width(const property<nativane::length>& min_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_width.apply(handle(), &nva_slider_set_min_width, &nva_slider_bind_min_width,
+            {"slider", "min_width", where});
+        return *this;
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::slider min_height(const property<nativane::length>& min_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_height.apply(handle(), &nva_slider_set_min_height, &nva_slider_bind_min_height,
+            {"slider", "min_height", where});
+        return *this;
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::slider max_width(const property<nativane::length>& max_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_width.apply(handle(), &nva_slider_set_max_width, &nva_slider_bind_max_width,
+            {"slider", "max_width", where});
+        return *this;
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::slider max_height(const property<nativane::length>& max_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_height.apply(handle(), &nva_slider_set_max_height, &nva_slider_bind_max_height,
+            {"slider", "max_height", where});
+        return *this;
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    nativane::slider grow(const property<double>& grow,
+        std::source_location where = std::source_location::current()) const
+    {
+        grow.apply(handle(), &nva_slider_set_grow, &nva_slider_bind_grow,
+            {"slider", "grow", where});
+        return *this;
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    nativane::slider shrink(const property<double>& shrink,
+        std::source_location where = std::source_location::current()) const
+    {
+        shrink.apply(handle(), &nva_slider_set_shrink, &nva_slider_bind_shrink,
+            {"slider", "shrink", where});
+        return *this;
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: `align_self::auto_`.
+    nativane::slider align_self(const property<nativane::align_self>& align_self,
+        std::source_location where = std::source_location::current()) const
+    {
+        align_self.apply(handle(), &nva_slider_set_align_self, &nva_slider_bind_align_self,
+            {"slider", "align_self", where});
+        return *this;
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::slider column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_slider_set_column_span, &nva_slider_bind_column_span,
+            {"slider", "column_span", where});
+        return *this;
+    }
+
+    /// The number the control shows: where a Slider stands, or how far a ProgressBar is.
+    ///
+    /// Default: `0`.
+    nativane::slider value(const property<double>& value,
+        std::source_location where = std::source_location::current()) const
+    {
+        value.apply(handle(), &nva_slider_set_value, &nva_slider_bind_value,
+            {"slider", "value", where});
+        return *this;
+    }
+
+    /// The smallest number the user can choose.
+    ///
+    /// Default: `0`.
+    nativane::slider minimum(const property<double>& minimum,
+        std::source_location where = std::source_location::current()) const
+    {
+        minimum.apply(handle(), &nva_slider_set_minimum, &nva_slider_bind_minimum,
+            {"slider", "minimum", where});
+        return *this;
+    }
+
+    /// The largest number: the end of a Slider, or a full ProgressBar.
+    ///
+    /// Default: `100`.
+    nativane::slider maximum(const property<double>& maximum,
+        std::source_location where = std::source_location::current()) const
+    {
+        maximum.apply(handle(), &nva_slider_set_maximum, &nva_slider_bind_maximum,
+            {"slider", "maximum", where});
+        return *this;
+    }
+
+    /// How far apart the numbers are that the user can choose, counted from `minimum`; 0 for no steps.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    nativane::slider step(const property<double>& step,
+        std::source_location where = std::source_location::current()) const
+    {
+        step.apply(handle(), &nva_slider_set_step, &nva_slider_bind_step,
+            {"slider", "step", where});
+        return *this;
+    }
+
+    /// The user changed the node's value.
+    ///
+    /// The handler gets `value`, a `double`: The number the control shows: where a Slider stands, or how far a ProgressBar is.
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F, double>
+    nativane::slider on_change(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_slider_on_change, &detail::run_f64_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"slider", "on_change", where});
+        return *this;
+    }
+
+    /// Gives it the keyboard focus, when all changes made so far are shown. The last
+    /// call before that counts. Without effect if it is not shown or not enabled by
+    /// then.
+    nativane::slider focus(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_focus, {"slider", "focus", where});
+        return *this;
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::slider scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"slider", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::slider context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"slider", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::slider remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"slider", "remove_context_menu", where});
+        return *this;
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use `destroy` if
+    /// it is not needed again.
+    void detach(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_detach, {"slider", "detach", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"slider", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit slider(nva_node handle) noexcept : nativane::child(handle) {}
+};
+
+/// A bar that shows how far some work is.
+///
+/// Made by `ui::progress_bar`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class progress_bar : public nativane::child {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::progress_bar id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_progress_bar_set_id, &nva_progress_bar_bind_id,
+            {"progress_bar", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::progress_bar visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_progress_bar_set_visible, &nva_progress_bar_bind_visible,
+            {"progress_bar", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::progress_bar accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_progress_bar_set_accessible_label, &nva_progress_bar_bind_accessible_label,
+            {"progress_bar", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::progress_bar accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_progress_bar_set_accessible_description, &nva_progress_bar_bind_accessible_description,
+            {"progress_bar", "accessible_description", where});
+        return *this;
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    nativane::progress_bar enabled(const property<bool>& enabled,
+        std::source_location where = std::source_location::current()) const
+    {
+        enabled.apply(handle(), &nva_progress_bar_set_enabled, &nva_progress_bar_bind_enabled,
+            {"progress_bar", "enabled", where});
+        return *this;
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: `length::auto_`.
+    nativane::progress_bar width(const property<nativane::length>& width,
+        std::source_location where = std::source_location::current()) const
+    {
+        width.apply(handle(), &nva_progress_bar_set_width, &nva_progress_bar_bind_width,
+            {"progress_bar", "width", where});
+        return *this;
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: `length::auto_`.
+    nativane::progress_bar height(const property<nativane::length>& height,
+        std::source_location where = std::source_location::current()) const
+    {
+        height.apply(handle(), &nva_progress_bar_set_height, &nva_progress_bar_bind_height,
+            {"progress_bar", "height", where});
+        return *this;
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::progress_bar min_width(const property<nativane::length>& min_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_width.apply(handle(), &nva_progress_bar_set_min_width, &nva_progress_bar_bind_min_width,
+            {"progress_bar", "min_width", where});
+        return *this;
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::progress_bar min_height(const property<nativane::length>& min_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_height.apply(handle(), &nva_progress_bar_set_min_height, &nva_progress_bar_bind_min_height,
+            {"progress_bar", "min_height", where});
+        return *this;
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::progress_bar max_width(const property<nativane::length>& max_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_width.apply(handle(), &nva_progress_bar_set_max_width, &nva_progress_bar_bind_max_width,
+            {"progress_bar", "max_width", where});
+        return *this;
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::progress_bar max_height(const property<nativane::length>& max_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_height.apply(handle(), &nva_progress_bar_set_max_height, &nva_progress_bar_bind_max_height,
+            {"progress_bar", "max_height", where});
+        return *this;
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    nativane::progress_bar grow(const property<double>& grow,
+        std::source_location where = std::source_location::current()) const
+    {
+        grow.apply(handle(), &nva_progress_bar_set_grow, &nva_progress_bar_bind_grow,
+            {"progress_bar", "grow", where});
+        return *this;
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    nativane::progress_bar shrink(const property<double>& shrink,
+        std::source_location where = std::source_location::current()) const
+    {
+        shrink.apply(handle(), &nva_progress_bar_set_shrink, &nva_progress_bar_bind_shrink,
+            {"progress_bar", "shrink", where});
+        return *this;
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: `align_self::auto_`.
+    nativane::progress_bar align_self(const property<nativane::align_self>& align_self,
+        std::source_location where = std::source_location::current()) const
+    {
+        align_self.apply(handle(), &nva_progress_bar_set_align_self, &nva_progress_bar_bind_align_self,
+            {"progress_bar", "align_self", where});
+        return *this;
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::progress_bar column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_progress_bar_set_column_span, &nva_progress_bar_bind_column_span,
+            {"progress_bar", "column_span", where});
+        return *this;
+    }
+
+    /// The number the control shows: where a Slider stands, or how far a ProgressBar is.
+    ///
+    /// Default: `0`.
+    nativane::progress_bar value(const property<double>& value,
+        std::source_location where = std::source_location::current()) const
+    {
+        value.apply(handle(), &nva_progress_bar_set_value, &nva_progress_bar_bind_value,
+            {"progress_bar", "value", where});
+        return *this;
+    }
+
+    /// The largest number: the end of a Slider, or a full ProgressBar.
+    ///
+    /// Default: `100`.
+    nativane::progress_bar maximum(const property<double>& maximum,
+        std::source_location where = std::source_location::current()) const
+    {
+        maximum.apply(handle(), &nva_progress_bar_set_maximum, &nva_progress_bar_bind_maximum,
+            {"progress_bar", "maximum", where});
+        return *this;
+    }
+
+    /// Whether the progress is unknown: the bar then moves by itself and shows no `value`.
+    ///
+    /// Default: `false`.
+    nativane::progress_bar indeterminate(const property<bool>& indeterminate,
+        std::source_location where = std::source_location::current()) const
+    {
+        indeterminate.apply(handle(), &nva_progress_bar_set_indeterminate, &nva_progress_bar_bind_indeterminate,
+            {"progress_bar", "indeterminate", where});
+        return *this;
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::progress_bar scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"progress_bar", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::progress_bar context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"progress_bar", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::progress_bar remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"progress_bar", "remove_context_menu", where});
+        return *this;
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use `destroy` if
+    /// it is not needed again.
+    void detach(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_detach, {"progress_bar", "detach", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"progress_bar", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit progress_bar(nva_node handle) noexcept : nativane::child(handle) {}
+};
+
+/// A picture. Without an `accessible_label` it is decoration, which screen readers pass over.
+///
+/// Made by `ui::image`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class image : public nativane::child {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::image id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_image_set_id, &nva_image_bind_id,
+            {"image", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::image visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_image_set_visible, &nva_image_bind_visible,
+            {"image", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::image accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_image_set_accessible_label, &nva_image_bind_accessible_label,
+            {"image", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::image accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_image_set_accessible_description, &nva_image_bind_accessible_description,
+            {"image", "accessible_description", where});
+        return *this;
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    nativane::image enabled(const property<bool>& enabled,
+        std::source_location where = std::source_location::current()) const
+    {
+        enabled.apply(handle(), &nva_image_set_enabled, &nva_image_bind_enabled,
+            {"image", "enabled", where});
+        return *this;
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: `length::auto_`.
+    nativane::image width(const property<nativane::length>& width,
+        std::source_location where = std::source_location::current()) const
+    {
+        width.apply(handle(), &nva_image_set_width, &nva_image_bind_width,
+            {"image", "width", where});
+        return *this;
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: `length::auto_`.
+    nativane::image height(const property<nativane::length>& height,
+        std::source_location where = std::source_location::current()) const
+    {
+        height.apply(handle(), &nva_image_set_height, &nva_image_bind_height,
+            {"image", "height", where});
+        return *this;
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::image min_width(const property<nativane::length>& min_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_width.apply(handle(), &nva_image_set_min_width, &nva_image_bind_min_width,
+            {"image", "min_width", where});
+        return *this;
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::image min_height(const property<nativane::length>& min_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_height.apply(handle(), &nva_image_set_min_height, &nva_image_bind_min_height,
+            {"image", "min_height", where});
+        return *this;
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::image max_width(const property<nativane::length>& max_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_width.apply(handle(), &nva_image_set_max_width, &nva_image_bind_max_width,
+            {"image", "max_width", where});
+        return *this;
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::image max_height(const property<nativane::length>& max_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_height.apply(handle(), &nva_image_set_max_height, &nva_image_bind_max_height,
+            {"image", "max_height", where});
+        return *this;
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    nativane::image grow(const property<double>& grow,
+        std::source_location where = std::source_location::current()) const
+    {
+        grow.apply(handle(), &nva_image_set_grow, &nva_image_bind_grow,
+            {"image", "grow", where});
+        return *this;
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    nativane::image shrink(const property<double>& shrink,
+        std::source_location where = std::source_location::current()) const
+    {
+        shrink.apply(handle(), &nva_image_set_shrink, &nva_image_bind_shrink,
+            {"image", "shrink", where});
+        return *this;
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: `align_self::auto_`.
+    nativane::image align_self(const property<nativane::align_self>& align_self,
+        std::source_location where = std::source_location::current()) const
+    {
+        align_self.apply(handle(), &nva_image_set_align_self, &nva_image_bind_align_self,
+            {"image", "align_self", where});
+        return *this;
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::image column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_image_set_column_span, &nva_image_bind_column_span,
+            {"image", "column_span", where});
+        return *this;
+    }
+
+    /// The file of the picture, PNG or JPEG. One pixel of it is one logical pixel, unless the Image has a `width`: then the height follows. By itself it gets no narrower than the picture: a large one that is to follow its window has a `width` of 0 and `grow` in a Row.
+    ///
+    /// Default: none.
+    nativane::image data(const property<std::span<const std::byte>>& data,
+        std::source_location where = std::source_location::current()) const
+    {
+        data.apply(handle(), &nva_image_set_data, &nva_image_bind_data,
+            {"image", "data", where});
+        return *this;
+    }
+
+    /// How the picture lies in a frame of other proportions.
+    ///
+    /// Default: `image_fit::contain`.
+    nativane::image fit(const property<nativane::image_fit>& fit,
+        std::source_location where = std::source_location::current()) const
+    {
+        fit.apply(handle(), &nva_image_set_fit, &nva_image_bind_fit,
+            {"image", "fit", where});
+        return *this;
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::image scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"image", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::image context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"image", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::image remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"image", "remove_context_menu", where});
+        return *this;
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use `destroy` if
+    /// it is not needed again.
+    void detach(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_detach, {"image", "detach", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"image", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit image(nva_node handle) noexcept : nativane::child(handle) {}
+};
+
+/// Shows one of several options and lets the user choose another from a list.
+///
+/// Made by `ui::select`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class select : public nativane::child {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::select id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_select_set_id, &nva_select_bind_id,
+            {"select", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::select visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_select_set_visible, &nva_select_bind_visible,
+            {"select", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::select accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_select_set_accessible_label, &nva_select_bind_accessible_label,
+            {"select", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::select accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_select_set_accessible_description, &nva_select_bind_accessible_description,
+            {"select", "accessible_description", where});
+        return *this;
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    nativane::select enabled(const property<bool>& enabled,
+        std::source_location where = std::source_location::current()) const
+    {
+        enabled.apply(handle(), &nva_select_set_enabled, &nva_select_bind_enabled,
+            {"select", "enabled", where});
+        return *this;
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: `length::auto_`.
+    nativane::select width(const property<nativane::length>& width,
+        std::source_location where = std::source_location::current()) const
+    {
+        width.apply(handle(), &nva_select_set_width, &nva_select_bind_width,
+            {"select", "width", where});
+        return *this;
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: `length::auto_`.
+    nativane::select height(const property<nativane::length>& height,
+        std::source_location where = std::source_location::current()) const
+    {
+        height.apply(handle(), &nva_select_set_height, &nva_select_bind_height,
+            {"select", "height", where});
+        return *this;
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::select min_width(const property<nativane::length>& min_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_width.apply(handle(), &nva_select_set_min_width, &nva_select_bind_min_width,
+            {"select", "min_width", where});
+        return *this;
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::select min_height(const property<nativane::length>& min_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_height.apply(handle(), &nva_select_set_min_height, &nva_select_bind_min_height,
+            {"select", "min_height", where});
+        return *this;
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::select max_width(const property<nativane::length>& max_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_width.apply(handle(), &nva_select_set_max_width, &nva_select_bind_max_width,
+            {"select", "max_width", where});
+        return *this;
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::select max_height(const property<nativane::length>& max_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_height.apply(handle(), &nva_select_set_max_height, &nva_select_bind_max_height,
+            {"select", "max_height", where});
+        return *this;
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    nativane::select grow(const property<double>& grow,
+        std::source_location where = std::source_location::current()) const
+    {
+        grow.apply(handle(), &nva_select_set_grow, &nva_select_bind_grow,
+            {"select", "grow", where});
+        return *this;
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    nativane::select shrink(const property<double>& shrink,
+        std::source_location where = std::source_location::current()) const
+    {
+        shrink.apply(handle(), &nva_select_set_shrink, &nva_select_bind_shrink,
+            {"select", "shrink", where});
+        return *this;
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: `align_self::auto_`.
+    nativane::select align_self(const property<nativane::align_self>& align_self,
+        std::source_location where = std::source_location::current()) const
+    {
+        align_self.apply(handle(), &nva_select_set_align_self, &nva_select_bind_align_self,
+            {"select", "align_self", where});
+        return *this;
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::select column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_select_set_column_span, &nva_select_bind_column_span,
+            {"select", "column_span", where});
+        return *this;
+    }
+
+    /// Texts to choose from, all different and none empty. Each is one line: the core removes line breaks (CR and LF).
+    ///
+    /// Default: none.
+    nativane::select options(const property<std::vector<std::string>>& options,
+        std::source_location where = std::source_location::current()) const
+    {
+        options.apply(handle(), &nva_select_set_options, &nva_select_bind_options,
+            {"select", "options", where});
+        return *this;
+    }
+
+    /// What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+    ///
+    /// Default: `""`.
+    nativane::select value(const property<std::string>& value,
+        std::source_location where = std::source_location::current()) const
+    {
+        value.apply(handle(), &nva_select_set_value, &nva_select_bind_value,
+            {"select", "value", where});
+        return *this;
+    }
+
+    /// The user changed the node's value.
+    ///
+    /// The handler gets `value`, a `std::string`: What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F, std::string>
+    nativane::select on_change(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_select_on_change, &detail::run_string_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"select", "on_change", where});
+        return *this;
+    }
+
+    /// Gives it the keyboard focus, when all changes made so far are shown. The last
+    /// call before that counts. Without effect if it is not shown or not enabled by
+    /// then.
+    nativane::select focus(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_focus, {"select", "focus", where});
+        return *this;
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::select scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"select", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::select context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"select", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::select remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"select", "remove_context_menu", where});
+        return *this;
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use `destroy` if
+    /// it is not needed again.
+    void detach(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_detach, {"select", "detach", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"select", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit select(nva_node handle) noexcept : nativane::child(handle) {}
+};
+
+/// Shows several options one below the other, each with a radio button, of which the user chooses one.
+///
+/// Made by `ui::radio_group`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class radio_group : public nativane::child {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::radio_group id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_radio_group_set_id, &nva_radio_group_bind_id,
+            {"radio_group", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::radio_group visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_radio_group_set_visible, &nva_radio_group_bind_visible,
+            {"radio_group", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::radio_group accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_radio_group_set_accessible_label, &nva_radio_group_bind_accessible_label,
+            {"radio_group", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::radio_group accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_radio_group_set_accessible_description, &nva_radio_group_bind_accessible_description,
+            {"radio_group", "accessible_description", where});
+        return *this;
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    nativane::radio_group enabled(const property<bool>& enabled,
+        std::source_location where = std::source_location::current()) const
+    {
+        enabled.apply(handle(), &nva_radio_group_set_enabled, &nva_radio_group_bind_enabled,
+            {"radio_group", "enabled", where});
+        return *this;
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: `length::auto_`.
+    nativane::radio_group width(const property<nativane::length>& width,
+        std::source_location where = std::source_location::current()) const
+    {
+        width.apply(handle(), &nva_radio_group_set_width, &nva_radio_group_bind_width,
+            {"radio_group", "width", where});
+        return *this;
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: `length::auto_`.
+    nativane::radio_group height(const property<nativane::length>& height,
+        std::source_location where = std::source_location::current()) const
+    {
+        height.apply(handle(), &nva_radio_group_set_height, &nva_radio_group_bind_height,
+            {"radio_group", "height", where});
+        return *this;
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::radio_group min_width(const property<nativane::length>& min_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_width.apply(handle(), &nva_radio_group_set_min_width, &nva_radio_group_bind_min_width,
+            {"radio_group", "min_width", where});
+        return *this;
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::radio_group min_height(const property<nativane::length>& min_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_height.apply(handle(), &nva_radio_group_set_min_height, &nva_radio_group_bind_min_height,
+            {"radio_group", "min_height", where});
+        return *this;
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::radio_group max_width(const property<nativane::length>& max_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_width.apply(handle(), &nva_radio_group_set_max_width, &nva_radio_group_bind_max_width,
+            {"radio_group", "max_width", where});
+        return *this;
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::radio_group max_height(const property<nativane::length>& max_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_height.apply(handle(), &nva_radio_group_set_max_height, &nva_radio_group_bind_max_height,
+            {"radio_group", "max_height", where});
+        return *this;
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    nativane::radio_group grow(const property<double>& grow,
+        std::source_location where = std::source_location::current()) const
+    {
+        grow.apply(handle(), &nva_radio_group_set_grow, &nva_radio_group_bind_grow,
+            {"radio_group", "grow", where});
+        return *this;
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    nativane::radio_group shrink(const property<double>& shrink,
+        std::source_location where = std::source_location::current()) const
+    {
+        shrink.apply(handle(), &nva_radio_group_set_shrink, &nva_radio_group_bind_shrink,
+            {"radio_group", "shrink", where});
+        return *this;
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: `align_self::auto_`.
+    nativane::radio_group align_self(const property<nativane::align_self>& align_self,
+        std::source_location where = std::source_location::current()) const
+    {
+        align_self.apply(handle(), &nva_radio_group_set_align_self, &nva_radio_group_bind_align_self,
+            {"radio_group", "align_self", where});
+        return *this;
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::radio_group column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_radio_group_set_column_span, &nva_radio_group_bind_column_span,
+            {"radio_group", "column_span", where});
+        return *this;
+    }
+
+    /// Texts to choose from, all different and none empty. Each is one line: the core removes line breaks (CR and LF).
+    ///
+    /// Default: none.
+    nativane::radio_group options(const property<std::vector<std::string>>& options,
+        std::source_location where = std::source_location::current()) const
+    {
+        options.apply(handle(), &nva_radio_group_set_options, &nva_radio_group_bind_options,
+            {"radio_group", "options", where});
+        return *this;
+    }
+
+    /// What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+    ///
+    /// Default: `""`.
+    nativane::radio_group value(const property<std::string>& value,
+        std::source_location where = std::source_location::current()) const
+    {
+        value.apply(handle(), &nva_radio_group_set_value, &nva_radio_group_bind_value,
+            {"radio_group", "value", where});
+        return *this;
+    }
+
+    /// The user changed the node's value.
+    ///
+    /// The handler gets `value`, a `std::string`: What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F, std::string>
+    nativane::radio_group on_change(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_radio_group_on_change, &detail::run_string_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"radio_group", "on_change", where});
+        return *this;
+    }
+
+    /// Gives it the keyboard focus, when all changes made so far are shown. The last
+    /// call before that counts. Without effect if it is not shown or not enabled by
+    /// then.
+    nativane::radio_group focus(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_focus, {"radio_group", "focus", where});
+        return *this;
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::radio_group scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"radio_group", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::radio_group context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"radio_group", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::radio_group remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"radio_group", "remove_context_menu", where});
+        return *this;
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use `destroy` if
+    /// it is not needed again.
+    void detach(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_detach, {"radio_group", "detach", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"radio_group", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit radio_group(nva_node handle) noexcept : nativane::child(handle) {}
+};
+
+/// Shows the texts of many records as rows, which can be selected, below the headers of its columns.
+///
+/// Made by `ui::table`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class table : public nativane::child {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::table id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_table_set_id, &nva_table_bind_id,
+            {"table", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::table visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_table_set_visible, &nva_table_bind_visible,
+            {"table", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::table accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_table_set_accessible_label, &nva_table_bind_accessible_label,
+            {"table", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::table accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_table_set_accessible_description, &nva_table_bind_accessible_description,
+            {"table", "accessible_description", where});
+        return *this;
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    nativane::table enabled(const property<bool>& enabled,
+        std::source_location where = std::source_location::current()) const
+    {
+        enabled.apply(handle(), &nva_table_set_enabled, &nva_table_bind_enabled,
+            {"table", "enabled", where});
+        return *this;
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: `length::auto_`.
+    nativane::table width(const property<nativane::length>& width,
+        std::source_location where = std::source_location::current()) const
+    {
+        width.apply(handle(), &nva_table_set_width, &nva_table_bind_width,
+            {"table", "width", where});
+        return *this;
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: `length::auto_`.
+    nativane::table height(const property<nativane::length>& height,
+        std::source_location where = std::source_location::current()) const
+    {
+        height.apply(handle(), &nva_table_set_height, &nva_table_bind_height,
+            {"table", "height", where});
+        return *this;
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::table min_width(const property<nativane::length>& min_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_width.apply(handle(), &nva_table_set_min_width, &nva_table_bind_min_width,
+            {"table", "min_width", where});
+        return *this;
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::table min_height(const property<nativane::length>& min_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_height.apply(handle(), &nva_table_set_min_height, &nva_table_bind_min_height,
+            {"table", "min_height", where});
+        return *this;
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::table max_width(const property<nativane::length>& max_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_width.apply(handle(), &nva_table_set_max_width, &nva_table_bind_max_width,
+            {"table", "max_width", where});
+        return *this;
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::table max_height(const property<nativane::length>& max_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_height.apply(handle(), &nva_table_set_max_height, &nva_table_bind_max_height,
+            {"table", "max_height", where});
+        return *this;
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    nativane::table grow(const property<double>& grow,
+        std::source_location where = std::source_location::current()) const
+    {
+        grow.apply(handle(), &nva_table_set_grow, &nva_table_bind_grow,
+            {"table", "grow", where});
+        return *this;
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    nativane::table shrink(const property<double>& shrink,
+        std::source_location where = std::source_location::current()) const
+    {
+        shrink.apply(handle(), &nva_table_set_shrink, &nva_table_bind_shrink,
+            {"table", "shrink", where});
+        return *this;
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: `align_self::auto_`.
+    nativane::table align_self(const property<nativane::align_self>& align_self,
+        std::source_location where = std::source_location::current()) const
+    {
+        align_self.apply(handle(), &nva_table_set_align_self, &nva_table_bind_align_self,
+            {"table", "align_self", where});
+        return *this;
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::table column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_table_set_column_span, &nva_table_bind_column_span,
+            {"table", "column_span", where});
+        return *this;
+    }
+
+    /// Keys of the selected records. A key that no record has is kept and shows nothing.
+    ///
+    /// Default: none.
+    nativane::table selection(const property<std::vector<std::string>>& selection,
+        std::source_location where = std::source_location::current()) const
+    {
+        selection.apply(handle(), &nva_table_set_selection, &nva_table_bind_selection,
+            {"table", "selection", where});
+        return *this;
+    }
+
+    /// Whether several rows can be selected, or several files chosen. Without it, a Table shows the first of several in `selection`.
+    ///
+    /// Default: `false`.
+    nativane::table multiple(const property<bool>& multiple,
+        std::source_location where = std::source_location::current()) const
+    {
+        multiple.apply(handle(), &nva_table_set_multiple, &nva_table_bind_multiple,
+            {"table", "multiple", where});
+        return *this;
+    }
+
+    /// The user changed the node's value.
+    ///
+    /// The handler gets `selection`, a `std::vector<std::string>`: Keys of the selected records. A key that no record has is kept and shows nothing.
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F, std::vector<std::string>>
+    nativane::table on_change(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_table_on_change, &detail::run_strings_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"table", "on_change", where});
+        return *this;
+    }
+
+    /// The user confirmed the text input, or the selected rows.
+    ///
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F>
+    nativane::table on_submit(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_table_on_submit, &detail::run_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"table", "on_submit", where});
+        return *this;
+    }
+
+    /// Adds a node after its other children. One that is a child already, here or
+    /// elsewhere, is moved.
+    nativane::table child(nativane::child child,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::append(handle(), child, {"table", "child", where});
+        return *this;
+    }
+
+    /// Adds several nodes, as `child` does: `children({ok, cancel})`.
+    nativane::table children(std::initializer_list<nativane::child> children,
+        std::source_location where = std::source_location::current()) const
+    {
+        for (const nativane::child& child : children)
+            detail::append(handle(), child, {"table", "children", where});
+        return *this;
+    }
+
+    /// The same with a container of nodes, such as a `std::vector<nativane::label>`.
+    template <detail::children R>
+    nativane::table children(const R& children,
+        std::source_location where = std::source_location::current()) const
+    {
+        for (const nativane::child& child : children)
+            detail::append(handle(), child, {"table", "children", where});
+        return *this;
+    }
+
+    /// The same as `child`, but the node is at `index` afterwards, counted from 0.
+    nativane::table insert(std::size_t index, nativane::child child,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::insert(handle(), index, child, {"table", "insert", where});
+        return *this;
+    }
+
+    /// Destroys all its children.
+    nativane::table clear(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_clear, {"table", "clear", where});
+        return *this;
+    }
+
+    /// Gives it the keyboard focus, when all changes made so far are shown. The last
+    /// call before that counts. Without effect if it is not shown or not enabled by
+    /// then.
+    nativane::table focus(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_focus, {"table", "focus", where});
+        return *this;
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::table scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"table", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::table context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"table", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::table remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"table", "remove_context_menu", where});
+        return *this;
+    }
+
+    /// Shows these records, each as a row, in place of those that it has. `row` returns
+    /// the texts of one, one for each column, in a range such as a `std::vector` or a
+    /// `std::array`. Selection and position stay.
+    ///
+    ///     ui.table()
+    ///         .child(ui.table_column().text("Name").grow(1))
+    ///         .child(ui.table_column().text("Size").width(90))
+    ///         .records(files, [](const file& f) {
+    ///             return std::vector{f.name, std::to_string(f.size) + " kB"};
+    ///         });
+    ///
+    /// It runs for the rows in view and some around them, and again when a record has
+    /// changed. It only computes. If it uses anything else, such as a unit that the
+    /// user can choose, call `records` again when that changes.
+    ///
+    /// If it throws, or returns another number of texts, the handler for errors learns
+    /// of it, and the rows that were asked for together stay empty until something
+    /// changes.
+    template <class T, class F>
+        requires detail::row_of<F, T>
+    nativane::table records(const nativane::records<T>& records, F&& row,
+        std::source_location where = std::source_location::current()) const
+    {
+        records.show_in(handle(), std::forward<F>(row), {"table", "records", where});
+        return *this;
+    }
+
+    /// Scrolls to the record with this key, no further than needed to show its row, when
+    /// all changes made so far are shown. So it can be called right after the record was
+    /// put in. The last call before that counts. Without effect if there is no such
+    /// record then, or the table is not shown.
+    nativane::table scroll_to(const detail::listed_text& key,
+        std::source_location where = std::source_location::current()) const
+    {
+        if (handle() != 0)
+            detail::check(nva_node_scroll_to(handle(), key.text.start, key.text.size), {"table", "scroll_to", where});
+        return *this;
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use `destroy` if
+    /// it is not needed again.
+    void detach(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_detach, {"table", "detach", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"table", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit table(nva_node handle) noexcept : nativane::child(handle) {}
+};
+
+/// A column of a Table, with its header.
+///
+/// Made by `ui::table_column`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class table_column : public nativane::child {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::table_column id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_table_column_set_id, &nva_table_column_bind_id,
+            {"table_column", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::table_column visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_table_column_set_visible, &nva_table_column_bind_visible,
+            {"table_column", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::table_column accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_table_column_set_accessible_label, &nva_table_column_bind_accessible_label,
+            {"table_column", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::table_column accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_table_column_set_accessible_description, &nva_table_column_bind_accessible_description,
+            {"table_column", "accessible_description", where});
+        return *this;
+    }
+
+    /// Text the node shows.
+    ///
+    /// Default: `""`.
+    nativane::table_column text(const property<std::string>& text,
+        std::source_location where = std::source_location::current()) const
+    {
+        text.apply(handle(), &nva_table_column_set_text, &nva_table_column_bind_text,
+            {"table_column", "text", where});
+        return *this;
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: `length::auto_`.
+    nativane::table_column width(const property<nativane::length>& width,
+        std::source_location where = std::source_location::current()) const
+    {
+        width.apply(handle(), &nva_table_column_set_width, &nva_table_column_bind_width,
+            {"table_column", "width", where});
+        return *this;
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    nativane::table_column grow(const property<double>& grow,
+        std::source_location where = std::source_location::current()) const
+    {
+        grow.apply(handle(), &nva_table_column_set_grow, &nva_table_column_bind_grow,
+            {"table_column", "grow", where});
+        return *this;
+    }
+
+    /// Where the texts of the column and its header are.
+    ///
+    /// Default: `text_align::start`.
+    nativane::table_column text_align(const property<nativane::text_align>& text_align,
+        std::source_location where = std::source_location::current()) const
+    {
+        text_align.apply(handle(), &nva_table_column_set_text_align, &nva_table_column_bind_text_align,
+            {"table_column", "text_align", where});
+        return *this;
+    }
+
+    /// The arrow in the header. The rows are as the records are: the application sorts these.
+    ///
+    /// Default: `sort_order::none`.
+    nativane::table_column sort(const property<nativane::sort_order>& sort,
+        std::source_location where = std::source_location::current()) const
+    {
+        sort.apply(handle(), &nva_table_column_set_sort, &nva_table_column_bind_sort,
+            {"table_column", "sort", where});
+        return *this;
+    }
+
+    /// The user activated the button, the header of a column or the item of a menu.
+    ///
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F>
+    nativane::table_column on_click(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_table_column_on_click, &detail::run_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"table_column", "on_click", where});
+        return *this;
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use `destroy` if
+    /// it is not needed again.
+    void detach(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_detach, {"table_column", "detach", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"table_column", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit table_column(nva_node handle) noexcept : nativane::child(handle) {}
+};
+
+/// A line across its container, between what comes before and after it.
+///
+/// Made by `ui::separator`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class separator : public nativane::child {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::separator id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_separator_set_id, &nva_separator_bind_id,
+            {"separator", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::separator visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_separator_set_visible, &nva_separator_bind_visible,
+            {"separator", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::separator accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_separator_set_accessible_label, &nva_separator_bind_accessible_label,
+            {"separator", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::separator accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_separator_set_accessible_description, &nva_separator_bind_accessible_description,
+            {"separator", "accessible_description", where});
+        return *this;
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    nativane::separator enabled(const property<bool>& enabled,
+        std::source_location where = std::source_location::current()) const
+    {
+        enabled.apply(handle(), &nva_separator_set_enabled, &nva_separator_bind_enabled,
+            {"separator", "enabled", where});
+        return *this;
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: `length::auto_`.
+    nativane::separator width(const property<nativane::length>& width,
+        std::source_location where = std::source_location::current()) const
+    {
+        width.apply(handle(), &nva_separator_set_width, &nva_separator_bind_width,
+            {"separator", "width", where});
+        return *this;
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: `length::auto_`.
+    nativane::separator height(const property<nativane::length>& height,
+        std::source_location where = std::source_location::current()) const
+    {
+        height.apply(handle(), &nva_separator_set_height, &nva_separator_bind_height,
+            {"separator", "height", where});
+        return *this;
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::separator min_width(const property<nativane::length>& min_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_width.apply(handle(), &nva_separator_set_min_width, &nva_separator_bind_min_width,
+            {"separator", "min_width", where});
+        return *this;
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::separator min_height(const property<nativane::length>& min_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_height.apply(handle(), &nva_separator_set_min_height, &nva_separator_bind_min_height,
+            {"separator", "min_height", where});
+        return *this;
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::separator max_width(const property<nativane::length>& max_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_width.apply(handle(), &nva_separator_set_max_width, &nva_separator_bind_max_width,
+            {"separator", "max_width", where});
+        return *this;
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::separator max_height(const property<nativane::length>& max_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_height.apply(handle(), &nva_separator_set_max_height, &nva_separator_bind_max_height,
+            {"separator", "max_height", where});
+        return *this;
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    nativane::separator grow(const property<double>& grow,
+        std::source_location where = std::source_location::current()) const
+    {
+        grow.apply(handle(), &nva_separator_set_grow, &nva_separator_bind_grow,
+            {"separator", "grow", where});
+        return *this;
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    nativane::separator shrink(const property<double>& shrink,
+        std::source_location where = std::source_location::current()) const
+    {
+        shrink.apply(handle(), &nva_separator_set_shrink, &nva_separator_bind_shrink,
+            {"separator", "shrink", where});
+        return *this;
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: `align_self::auto_`.
+    nativane::separator align_self(const property<nativane::align_self>& align_self,
+        std::source_location where = std::source_location::current()) const
+    {
+        align_self.apply(handle(), &nva_separator_set_align_self, &nva_separator_bind_align_self,
+            {"separator", "align_self", where});
+        return *this;
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::separator column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_separator_set_column_span, &nva_separator_bind_column_span,
+            {"separator", "column_span", where});
+        return *this;
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::separator scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"separator", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::separator context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"separator", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::separator remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"separator", "remove_context_menu", where});
+        return *this;
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use `destroy` if
+    /// it is not needed again.
+    void detach(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_detach, {"separator", "detach", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"separator", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit separator(nva_node handle) noexcept : nativane::child(handle) {}
+};
+
+/// A list of commands that opens: in the menu bar of a Window, or beside an item of another Menu. A Separator divides its items.
+///
+/// Made by `ui::menu`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class menu : public nativane::child {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::menu id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_menu_set_id, &nva_menu_bind_id,
+            {"menu", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::menu visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_menu_set_visible, &nva_menu_bind_visible,
+            {"menu", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::menu accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_menu_set_accessible_label, &nva_menu_bind_accessible_label,
+            {"menu", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::menu accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_menu_set_accessible_description, &nva_menu_bind_accessible_description,
+            {"menu", "accessible_description", where});
+        return *this;
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    nativane::menu enabled(const property<bool>& enabled,
+        std::source_location where = std::source_location::current()) const
+    {
+        enabled.apply(handle(), &nva_menu_set_enabled, &nva_menu_bind_enabled,
+            {"menu", "enabled", where});
+        return *this;
+    }
+
+    /// Text the node shows.
+    ///
+    /// Default: `""`.
+    nativane::menu text(const property<std::string>& text,
+        std::source_location where = std::source_location::current()) const
+    {
+        text.apply(handle(), &nva_menu_set_text, &nva_menu_bind_text,
+            {"menu", "text", where});
+        return *this;
+    }
+
+    /// Adds a node after its other children. One that is a child already, here or
+    /// elsewhere, is moved.
+    nativane::menu child(nativane::child child,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::append(handle(), child, {"menu", "child", where});
+        return *this;
+    }
+
+    /// Adds several nodes, as `child` does: `children({ok, cancel})`.
+    nativane::menu children(std::initializer_list<nativane::child> children,
+        std::source_location where = std::source_location::current()) const
+    {
+        for (const nativane::child& child : children)
+            detail::append(handle(), child, {"menu", "children", where});
+        return *this;
+    }
+
+    /// The same with a container of nodes, such as a `std::vector<nativane::label>`.
+    template <detail::children R>
+    nativane::menu children(const R& children,
+        std::source_location where = std::source_location::current()) const
+    {
+        for (const nativane::child& child : children)
+            detail::append(handle(), child, {"menu", "children", where});
+        return *this;
+    }
+
+    /// The same as `child`, but the node is at `index` afterwards, counted from 0.
+    nativane::menu insert(std::size_t index, nativane::child child,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::insert(handle(), index, child, {"menu", "insert", where});
+        return *this;
+    }
+
+    /// Destroys all its children.
+    nativane::menu clear(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_clear, {"menu", "clear", where});
+        return *this;
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use `destroy` if
+    /// it is not needed again.
+    void detach(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_detach, {"menu", "detach", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"menu", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit menu(nva_node handle) noexcept : nativane::child(handle) {}
+};
+
+/// A command in a Menu.
+///
+/// Made by `ui::menu_item`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class menu_item : public nativane::child {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::menu_item id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_menu_item_set_id, &nva_menu_item_bind_id,
+            {"menu_item", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::menu_item visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_menu_item_set_visible, &nva_menu_item_bind_visible,
+            {"menu_item", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::menu_item accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_menu_item_set_accessible_label, &nva_menu_item_bind_accessible_label,
+            {"menu_item", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::menu_item accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_menu_item_set_accessible_description, &nva_menu_item_bind_accessible_description,
+            {"menu_item", "accessible_description", where});
+        return *this;
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    nativane::menu_item enabled(const property<bool>& enabled,
+        std::source_location where = std::source_location::current()) const
+    {
+        enabled.apply(handle(), &nva_menu_item_set_enabled, &nva_menu_item_bind_enabled,
+            {"menu_item", "enabled", where});
+        return *this;
+    }
+
+    /// Text the node shows.
+    ///
+    /// Default: `""`.
+    nativane::menu_item text(const property<std::string>& text,
+        std::source_location where = std::source_location::current()) const
+    {
+        text.apply(handle(), &nva_menu_item_set_text, &nva_menu_item_bind_text,
+            {"menu_item", "text", where});
+        return *this;
+    }
+
+    /// Whether the box, the switch or the item of a menu is checked.
+    ///
+    /// Default: `false`.
+    nativane::menu_item checked(const property<bool>& checked,
+        std::source_location where = std::source_location::current()) const
+    {
+        checked.apply(handle(), &nva_menu_item_set_checked, &nva_menu_item_bind_checked,
+            {"menu_item", "checked", where});
+        return *this;
+    }
+
+    /// Keys that choose the item while its menu is closed, such as "Ctrl+S": Ctrl, Alt, Shift, then a letter, a digit, F1 to F12 or a named key such as Delete, Up or Plus. Ctrl is Command on macOS. Empty means none.
+    ///
+    /// Default: `""`.
+    nativane::menu_item shortcut(const property<std::string>& shortcut,
+        std::source_location where = std::source_location::current()) const
+    {
+        shortcut.apply(handle(), &nva_menu_item_set_shortcut, &nva_menu_item_bind_shortcut,
+            {"menu_item", "shortcut", where});
+        return *this;
+    }
+
+    /// What the item is for, if every platform has such an item. It then has the text and the shortcut of the platform where the application sets none.
+    ///
+    /// Default: `menu_role::none`.
+    nativane::menu_item role(const property<nativane::menu_role>& role,
+        std::source_location where = std::source_location::current()) const
+    {
+        role.apply(handle(), &nva_menu_item_set_role, &nva_menu_item_bind_role,
+            {"menu_item", "role", where});
+        return *this;
+    }
+
+    /// The user activated the button, the header of a column or the item of a menu.
+    ///
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F>
+    nativane::menu_item on_click(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_menu_item_on_click, &detail::run_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"menu_item", "on_click", where});
+        return *this;
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use `destroy` if
+    /// it is not needed again.
+    void detach(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_detach, {"menu_item", "detach", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"menu_item", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit menu_item(nva_node handle) noexcept : nativane::child(handle) {}
+};
+
+/// Shows many records as rows of nodes, which a function of the application builds: only those in view and some around them. All rows are equally high.
+///
+/// Made by `ui::list`. This is a handle: copies refer to the same node, and every
+/// method changes it at once, while the interface is built and later.
+class list : public nativane::child {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    nativane::list id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_list_set_id, &nva_list_bind_id,
+            {"list", "id", where});
+        return *this;
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    nativane::list visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_list_set_visible, &nva_list_bind_visible,
+            {"list", "visible", where});
+        return *this;
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::list accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_list_set_accessible_label, &nva_list_bind_accessible_label,
+            {"list", "accessible_label", where});
+        return *this;
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    nativane::list accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_list_set_accessible_description, &nva_list_bind_accessible_description,
+            {"list", "accessible_description", where});
+        return *this;
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    nativane::list enabled(const property<bool>& enabled,
+        std::source_location where = std::source_location::current()) const
+    {
+        enabled.apply(handle(), &nva_list_set_enabled, &nva_list_bind_enabled,
+            {"list", "enabled", where});
+        return *this;
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: `length::auto_`.
+    nativane::list width(const property<nativane::length>& width,
+        std::source_location where = std::source_location::current()) const
+    {
+        width.apply(handle(), &nva_list_set_width, &nva_list_bind_width,
+            {"list", "width", where});
+        return *this;
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: `length::auto_`.
+    nativane::list height(const property<nativane::length>& height,
+        std::source_location where = std::source_location::current()) const
+    {
+        height.apply(handle(), &nva_list_set_height, &nva_list_bind_height,
+            {"list", "height", where});
+        return *this;
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::list min_width(const property<nativane::length>& min_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_width.apply(handle(), &nva_list_set_min_width, &nva_list_bind_min_width,
+            {"list", "min_width", where});
+        return *this;
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::list min_height(const property<nativane::length>& min_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_height.apply(handle(), &nva_list_set_min_height, &nva_list_bind_min_height,
+            {"list", "min_height", where});
+        return *this;
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::list max_width(const property<nativane::length>& max_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_width.apply(handle(), &nva_list_set_max_width, &nva_list_bind_max_width,
+            {"list", "max_width", where});
+        return *this;
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    nativane::list max_height(const property<nativane::length>& max_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_height.apply(handle(), &nva_list_set_max_height, &nva_list_bind_max_height,
+            {"list", "max_height", where});
+        return *this;
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    nativane::list grow(const property<double>& grow,
+        std::source_location where = std::source_location::current()) const
+    {
+        grow.apply(handle(), &nva_list_set_grow, &nva_list_bind_grow,
+            {"list", "grow", where});
+        return *this;
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    nativane::list shrink(const property<double>& shrink,
+        std::source_location where = std::source_location::current()) const
+    {
+        shrink.apply(handle(), &nva_list_set_shrink, &nva_list_bind_shrink,
+            {"list", "shrink", where});
+        return *this;
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: `align_self::auto_`.
+    nativane::list align_self(const property<nativane::align_self>& align_self,
+        std::source_location where = std::source_location::current()) const
+    {
+        align_self.apply(handle(), &nva_list_set_align_self, &nva_list_bind_align_self,
+            {"list", "align_self", where});
+        return *this;
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::list column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_list_set_column_span, &nva_list_bind_column_span,
+            {"list", "column_span", where});
+        return *this;
+    }
+
+    /// Height of each row in logical pixels; `auto` is that of the first row that the List makes, at the width that it has then, and stays so. A row that needs more is cut off, and its own size has no effect.
+    ///
+    /// Default: `length::auto_`.
+    nativane::list row_height(const property<nativane::length>& row_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        row_height.apply(handle(), &nva_list_set_row_height, &nva_list_bind_row_height,
+            {"list", "row_height", where});
+        return *this;
+    }
+
+    /// Gives it the keyboard focus, when all changes made so far are shown. The last
+    /// call before that counts. Without effect if it is not shown or not enabled by
+    /// then.
+    nativane::list focus(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_focus, {"list", "focus", where});
+        return *this;
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::list scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"list", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::list context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"list", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::list remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"list", "remove_context_menu", where});
+        return *this;
+    }
+
+    /// Shows these records, each as a row, in place of those that it has. `row` builds
+    /// the row of one: it gets a signal of the record, which changes with it, and returns
+    /// a node of any kind that can be in another one. The position stays.
+    ///
+    ///     ui.list().grow(1).records(tasks, [=](nativane::signal<task> item) {
+    ///         return ui.checkbox()
+    ///             .text(item.map([](const task& t) { return t.title; }))
+    ///             .checked(item.map([](const task& t) { return t.is_done; }))
+    ///             .on_change([=](bool on) {
+    ///                 tasks.update(item.get().key, [=](task& t) { t.is_done = on; });
+    ///             });
+    ///     });
+    ///
+    /// It runs for the rows in view and some around them. A row that is far from the
+    /// view is destroyed with all that belongs to it, and built again when it comes
+    /// back; only the one that has the focus stays. So what has to last, such as a text
+    /// that the user types, belongs into the record. All rows are equally high.
+    ///
+    /// `row` only builds: a change of a state or of records is an error in there, and so
+    /// is `ui::state`. If it throws, the handler for errors learns of it, and the row
+    /// stays empty.
+    template <class T, class F>
+        requires std::copy_constructible<T> && detail::builds_rows<F, T>
+    nativane::list records(const nativane::records<T>& records, F&& row,
+        std::source_location where = std::source_location::current()) const
+    {
+        records.build_in(handle(), std::forward<F>(row), {"list", "records", where});
+        return *this;
+    }
+
+    /// Scrolls to the record with this key, no further than needed to show its row, when
+    /// all changes made so far are shown. So it can be called right after the record was
+    /// put in. The last call before that counts. Without effect if there is no such
+    /// record then, or the list is not shown.
+    nativane::list scroll_to(const detail::listed_text& key,
+        std::source_location where = std::source_location::current()) const
+    {
+        if (handle() != 0)
+            detail::check(nva_node_scroll_to(handle(), key.text.start, key.text.size), {"list", "scroll_to", where});
+        return *this;
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use `destroy` if
+    /// it is not needed again.
+    void detach(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_detach, {"list", "detach", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {"list", "destroy", where});
+    }
+
+private:
+    friend class ui;
+    explicit list(nva_node handle) noexcept : nativane::child(handle) {}
 };
 
 /// Hosts one platform widget supplied by the application.
@@ -1664,7 +6676,7 @@ public:
         return *this;
     }
 
-    /// Width in logical pixels; for a Window, the initial content width.
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
     ///
     /// Default: `length::auto_`.
     nativane::native_host width(const property<nativane::length>& width,
@@ -1675,7 +6687,7 @@ public:
         return *this;
     }
 
-    /// Height in logical pixels; for a Window, the initial content height.
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
     ///
     /// Default: `length::auto_`.
     nativane::native_host height(const property<nativane::length>& height,
@@ -1730,7 +6742,7 @@ public:
         return *this;
     }
 
-    /// Share of the container's free space the node takes.
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
     ///
     /// Default: `0`. Smallest: `0`.
     nativane::native_host grow(const property<double>& grow,
@@ -1763,12 +6775,53 @@ public:
         return *this;
     }
 
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    nativane::native_host column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_native_host_set_column_span, &nva_native_host_bind_column_span,
+            {"native_host", "column_span", where});
+        return *this;
+    }
+
     /// Gives it the keyboard focus, when all changes made so far are shown. The last
     /// call before that counts. Without effect if it is not shown or not enabled by
     /// then.
     nativane::native_host focus(std::source_location where = std::source_location::current()) const
     {
         change(&nva_node_focus, {"native_host", "focus", where});
+        return *this;
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    nativane::native_host scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {"native_host", "scroll_into_view", where});
+        return *this;
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    nativane::native_host context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {"native_host", "context_menu", where});
+        return *this;
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    nativane::native_host remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {"native_host", "remove_context_menu", where});
         return *this;
     }
 
@@ -1824,7 +6877,7 @@ private:
 ///
 /// The function given to `app::run` gets it. It is a small value, so a handler
 /// that makes nodes later just captures it. Besides one method for each widget
-/// kind, it has `state`, `post` and `quit`.
+/// kind, it has `state`, `records`, `post` and `quit`.
 class ui : public detail::ui_base {
 public:
     /// Makes a `window`. A top-level window of the application.
@@ -1833,6 +6886,42 @@ public:
     nativane::window window(std::source_location where = std::source_location::current()) const
     {
         return nativane::window(make(&nva_window_new, {"ui", "window", where}));
+    }
+
+    /// Makes a `dialog`. A small window over another one, which the user cannot operate meanwhile.
+    ///
+    /// It is not shown until its method `open`. One that never is stays, with its
+    /// handlers, until it is closed or the application ends.
+    nativane::dialog dialog(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::dialog(make(&nva_dialog_new, {"ui", "dialog", where}));
+    }
+
+    /// Makes a `message`. A question to the user, or something to tell, in the platform's own form, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
+    ///
+    /// It is not shown until its method `open`. One that never is stays, with its
+    /// handlers, until it is destroyed or the application ends.
+    nativane::message message(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::message(make(&nva_message_new, {"ui", "message", where}));
+    }
+
+    /// Makes an `open_dialog`. The platform's dialog in which the user chooses files or folders that there are, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
+    ///
+    /// It is not shown until its method `open`. One that never is stays, with its
+    /// handlers, until it is destroyed or the application ends.
+    nativane::open_dialog open_dialog(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::open_dialog(make(&nva_open_dialog_new, {"ui", "open_dialog", where}));
+    }
+
+    /// Makes a `save_dialog`. The platform's dialog in which the user says where a file goes and what it is called, over a window that cannot be operated meanwhile. It writes nothing. The first answer destroys it, after its handler.
+    ///
+    /// It is not shown until its method `open`. One that never is stays, with its
+    /// handlers, until it is destroyed or the application ends.
+    nativane::save_dialog save_dialog(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::save_dialog(make(&nva_save_dialog_new, {"ui", "save_dialog", where}));
     }
 
     /// Makes a `column`. Lays out its children from top to bottom.
@@ -1851,6 +6940,42 @@ public:
     nativane::row row(std::source_location where = std::source_location::current()) const
     {
         return nativane::row(make(&nva_row_new, {"ui", "row", where}));
+    }
+
+    /// Makes a `grid`. Lays out its children in rows and columns, which they fill row by row. A column that has a child with `grow` takes the rest of the width.
+    ///
+    /// It is not shown until it is the child of another node. One that never is
+    /// stays, with its handlers, until it is destroyed or the application ends.
+    nativane::grid grid(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::grid(make(&nva_grid_new, {"ui", "grid", where}));
+    }
+
+    /// Makes a `scroll_view`. Shows one child, which may be larger than the view, and lets the user scroll it.
+    ///
+    /// It is not shown until it is the child of another node. One that never is
+    /// stays, with its handlers, until it is destroyed or the application ends.
+    nativane::scroll_view scroll_view(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::scroll_view(make(&nva_scroll_view_new, {"ui", "scroll_view", where}));
+    }
+
+    /// Makes a `tabs`. Shows one of several pages, and a row of tabs with which the user chooses another. Without a `value` that names one, it is the first.
+    ///
+    /// It is not shown until it is the child of another node. One that never is
+    /// stays, with its handlers, until it is destroyed or the application ends.
+    nativane::tabs tabs(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::tabs(make(&nva_tabs_new, {"ui", "tabs", where}));
+    }
+
+    /// Makes a `tab`. A page of Tabs, with the text of its tab.
+    ///
+    /// It is not shown until it is the child of another node. One that never is
+    /// stays, with its handlers, until it is destroyed or the application ends.
+    nativane::tab tab(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::tab(make(&nva_tab_new, {"ui", "tab", where}));
     }
 
     /// Makes a `label`. A piece of read-only text.
@@ -1880,6 +7005,15 @@ public:
         return nativane::text_input(make(&nva_text_input_new, {"ui", "text_input", where}));
     }
 
+    /// Makes a `text_area`. A text field with several lines, which scrolls by itself.
+    ///
+    /// It is not shown until it is the child of another node. One that never is
+    /// stays, with its handlers, until it is destroyed or the application ends.
+    nativane::text_area text_area(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::text_area(make(&nva_text_area_new, {"ui", "text_area", where}));
+    }
+
     /// Makes a `checkbox`. A box the user can check, with a label.
     ///
     /// It is not shown until it is the child of another node. One that never is
@@ -1887,6 +7021,114 @@ public:
     nativane::checkbox checkbox(std::source_location where = std::source_location::current()) const
     {
         return nativane::checkbox(make(&nva_checkbox_new, {"ui", "checkbox", where}));
+    }
+
+    /// Makes a `toggle`. A switch that is on or off, with a label.
+    ///
+    /// It is not shown until it is the child of another node. One that never is
+    /// stays, with its handlers, until it is destroyed or the application ends.
+    nativane::toggle toggle(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::toggle(make(&nva_toggle_new, {"ui", "toggle", where}));
+    }
+
+    /// Makes a `slider`. A handle on a line that the user moves to choose a number.
+    ///
+    /// It is not shown until it is the child of another node. One that never is
+    /// stays, with its handlers, until it is destroyed or the application ends.
+    nativane::slider slider(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::slider(make(&nva_slider_new, {"ui", "slider", where}));
+    }
+
+    /// Makes a `progress_bar`. A bar that shows how far some work is.
+    ///
+    /// It is not shown until it is the child of another node. One that never is
+    /// stays, with its handlers, until it is destroyed or the application ends.
+    nativane::progress_bar progress_bar(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::progress_bar(make(&nva_progress_bar_new, {"ui", "progress_bar", where}));
+    }
+
+    /// Makes an `image`. A picture. Without an `accessible_label` it is decoration, which screen readers pass over.
+    ///
+    /// It is not shown until it is the child of another node. One that never is
+    /// stays, with its handlers, until it is destroyed or the application ends.
+    nativane::image image(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::image(make(&nva_image_new, {"ui", "image", where}));
+    }
+
+    /// Makes a `select`. Shows one of several options and lets the user choose another from a list.
+    ///
+    /// It is not shown until it is the child of another node. One that never is
+    /// stays, with its handlers, until it is destroyed or the application ends.
+    nativane::select select(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::select(make(&nva_select_new, {"ui", "select", where}));
+    }
+
+    /// Makes a `radio_group`. Shows several options one below the other, each with a radio button, of which the user chooses one.
+    ///
+    /// It is not shown until it is the child of another node. One that never is
+    /// stays, with its handlers, until it is destroyed or the application ends.
+    nativane::radio_group radio_group(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::radio_group(make(&nva_radio_group_new, {"ui", "radio_group", where}));
+    }
+
+    /// Makes a `table`. Shows the texts of many records as rows, which can be selected, below the headers of its columns.
+    ///
+    /// It is not shown until it is the child of another node. One that never is
+    /// stays, with its handlers, until it is destroyed or the application ends.
+    nativane::table table(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::table(make(&nva_table_new, {"ui", "table", where}));
+    }
+
+    /// Makes a `table_column`. A column of a Table, with its header.
+    ///
+    /// It is not shown until it is the child of another node. One that never is
+    /// stays, with its handlers, until it is destroyed or the application ends.
+    nativane::table_column table_column(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::table_column(make(&nva_table_column_new, {"ui", "table_column", where}));
+    }
+
+    /// Makes a `separator`. A line across its container, between what comes before and after it.
+    ///
+    /// It is not shown until it is the child of another node. One that never is
+    /// stays, with its handlers, until it is destroyed or the application ends.
+    nativane::separator separator(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::separator(make(&nva_separator_new, {"ui", "separator", where}));
+    }
+
+    /// Makes a `menu`. A list of commands that opens: in the menu bar of a Window, or beside an item of another Menu. A Separator divides its items.
+    ///
+    /// It is not shown until it is the child of another node. One that never is
+    /// stays, with its handlers, until it is destroyed or the application ends.
+    nativane::menu menu(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::menu(make(&nva_menu_new, {"ui", "menu", where}));
+    }
+
+    /// Makes a `menu_item`. A command in a Menu.
+    ///
+    /// It is not shown until it is the child of another node. One that never is
+    /// stays, with its handlers, until it is destroyed or the application ends.
+    nativane::menu_item menu_item(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::menu_item(make(&nva_menu_item_new, {"ui", "menu_item", where}));
+    }
+
+    /// Makes a `list`. Shows many records as rows of nodes, which a function of the application builds: only those in view and some around them. All rows are equally high.
+    ///
+    /// It is not shown until it is the child of another node. One that never is
+    /// stays, with its handlers, until it is destroyed or the application ends.
+    nativane::list list(std::source_location where = std::source_location::current()) const
+    {
+        return nativane::list(make(&nva_list_new, {"ui", "list", where}));
     }
 
     /// Makes a `native_host`. Hosts one platform widget supplied by the application.

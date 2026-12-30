@@ -11,7 +11,7 @@ use nativane_core::{Action, CaptureError, EventKind, NodeId, PropertyId, WidgetK
 use crate::support::{Ui, gtk_test, px, text, wait_until};
 
 /// Whether GTK's accessibility API has `expected` for a property.
-fn has(
+pub(crate) fn has(
     widget: &impl IsA<gtk4::Widget>,
     property: gtk4::AccessibleProperty,
     expected: &CStr,
@@ -28,6 +28,73 @@ fn has(
             property.into_glib(),
             expected.as_ptr(),
         );
+        let is_equal = actual.is_null();
+        glib::ffi::g_free(actual.cast());
+        is_equal
+    }
+}
+
+/// Whether a widget has a relation such as `LabelledBy`.
+pub(crate) fn is_related(widget: &gtk4::Widget, relation: gtk4::AccessibleRelation) -> bool {
+    use glib::translate::{IntoGlib, ToGlibPtr};
+    let accessible: &gtk4::Accessible = widget.upcast_ref();
+    let accessible = accessible.to_glib_none();
+    let relation = relation.into_glib();
+    // SAFETY: the accessible is alive.
+    #[allow(unsafe_code)]
+    let has = unsafe { gtk4::ffi::gtk_test_accessible_has_relation(accessible.0, relation) };
+    has != glib::ffi::GFALSE
+}
+
+/// The number of a relation such as `PosInSet`, if the widget has it.
+pub(crate) fn relation(widget: &gtk4::Widget, relation: gtk4::AccessibleRelation) -> Option<i32> {
+    use glib::translate::{IntoGlib, ToGlibPtr};
+    if !is_related(widget, relation) {
+        return None;
+    }
+    let accessible: &gtk4::Accessible = widget.upcast_ref();
+    let accessible = accessible.to_glib_none();
+    let relation = relation.into_glib();
+    (0..=1_000).find(|&number: &i32| {
+        // SAFETY: the accessible is alive, such a relation takes one number
+        // as its value, and the answer is ours to free.
+        #[allow(unsafe_code)]
+        unsafe {
+            let actual =
+                gtk4::ffi::gtk_test_accessible_check_relation(accessible.0, relation, number);
+            let is_equal = actual.is_null();
+            glib::ffi::g_free(actual.cast());
+            is_equal
+        }
+    })
+}
+
+/// Whether assistive technology is told that the widget is not there.
+pub(crate) fn is_hidden(widget: &gtk4::Widget) -> bool {
+    has_state(widget, gtk4::AccessibleState::Hidden, glib::ffi::GTRUE)
+}
+
+/// Whether assistive technology is told that a state of the widget has this value.
+pub(crate) fn has_state(
+    widget: &gtk4::Widget,
+    state: gtk4::AccessibleState,
+    expected: std::ffi::c_int,
+) -> bool {
+    use glib::translate::{IntoGlib, ToGlibPtr};
+    let accessible: &gtk4::Accessible = widget.upcast_ref();
+    let accessible = accessible.to_glib_none();
+    let state = state.into_glib();
+    // SAFETY: the accessible is alive.
+    #[allow(unsafe_code)]
+    let has = unsafe { gtk4::ffi::gtk_test_accessible_has_state(accessible.0, state) };
+    if has == glib::ffi::GFALSE {
+        return false;
+    }
+    // SAFETY: the accessible is alive, this state takes one number, which a
+    // truth value and a tristate are, and the answer is ours to free.
+    #[allow(unsafe_code)]
+    unsafe {
+        let actual = gtk4::ffi::gtk_test_accessible_check_state(accessible.0, state, expected);
         let is_equal = actual.is_null();
         glib::ffi::g_free(actual.cast());
         is_equal

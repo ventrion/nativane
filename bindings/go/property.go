@@ -5,6 +5,8 @@ package nativane
 */
 import "C"
 
+import "unsafe"
+
 // A Length is a width or height in logical pixels, or [Auto]. A constant needs no
 // conversion:
 //
@@ -59,6 +61,17 @@ func passEnum[T enum](out C.nva_value, value T) C.nativane_go_result {
 
 func passString(out C.nva_value, value string) C.nativane_go_result {
 	return C.nativane_go_pass_string(out, stringData(value), C.size_t(len(value)))
+}
+
+func passBytes(out C.nva_value, value []byte) C.nativane_go_result {
+	return C.nativane_go_pass_bytes(out, unsafe.Pointer(unsafe.SliceData(value)),
+		C.size_t(len(value)))
+}
+
+func passStrings(out C.nva_value, texts []string) C.nativane_go_result {
+	data, lengths := listData(texts)
+	return C.nativane_go_pass_strings(out, stringData(data), unsafe.SliceData(lengths),
+		C.size_t(len(texts)))
 }
 
 // bind has a property follow a signal.

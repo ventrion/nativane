@@ -7,7 +7,7 @@
 //! generator of a binding reads the list for the declarations of its language.
 //! Section 8 of the architecture document is the contract.
 
-use crate::rust::snake;
+use crate::rust::{article, snake};
 use crate::{Default, Kind, KindEvent, Payload, Property, Spec, Type};
 
 /// The type of a parameter or a result.
@@ -37,6 +37,14 @@ pub enum CType {
     Size,
     /// `const char *`, always followed by its length
     Text,
+    /// `const char *const *`, always followed by their lengths and their number
+    Texts,
+    /// `const void *`, always followed by its size
+    Data,
+    /// `const size_t *`, for the lengths of texts
+    Lengths,
+    /// `int64_t *`, for the places of texts
+    Places,
     /// `const nva_signal *`, always followed by their number
     Signals,
     /// `GtkWidget *`, only in `nativane_gtk.h`
@@ -143,9 +151,17 @@ const TASK: &str = "nva_task_fn";
 const ERROR: &str = "nva_error_fn";
 const RECOMPUTE: &str = "nva_recompute_fn";
 const VALUE: &str = "nva_value_fn";
+const TEXT: &str = "nva_text_fn";
 const EVENT: &str = "nva_event_fn";
 const STRING_EVENT: &str = "nva_string_event_fn";
 const BOOL_EVENT: &str = "nva_bool_event_fn";
+const F64_EVENT: &str = "nva_f64_event_fn";
+const STRINGS_EVENT: &str = "nva_strings_event_fn";
+const CELLS: &str = "nva_cells_fn";
+const KEYS: &str = "nva_keys_fn";
+const FIND: &str = "nva_find_fn";
+/// Builds a row of a List.
+const LIST_ROW: &str = "nva_list_row_fn";
 
 /// The types of the callbacks.
 pub const FUNCTION_TYPES: &[FunctionType] = &[
@@ -173,7 +189,7 @@ pub const FUNCTION_TYPES: &[FunctionType] = &[
         name: RECOMPUTE,
         doc: "Computes the value of a derived signal from those of its signals, stores it in the \
               memory of the program, and returns whether it has changed: 0 if not. It may not \
-              call nva_source_changed.",
+              call nva_source_changed, and not use the clipboard.",
         parameters: &[],
         returns: Some(CType::Bool),
     },
@@ -182,6 +198,13 @@ pub const FUNCTION_TYPES: &[FunctionType] = &[
         doc: "Passes the value for a bound property to the nva_value_set_... of its type. The \
               last call counts; without one, the property stays as it is.",
         parameters: &[("out", CType::Value)],
+        returns: None,
+    },
+    FunctionType {
+        name: TEXT,
+        doc: "Gets the text that nva_app_paste_text has asked for. The text is there until the \
+              function returns, and a NUL that text_len does not count follows it.",
+        parameters: &[("text", CType::Text), ("text_len", CType::Size)],
         returns: None,
     },
     FunctionType {
@@ -205,6 +228,81 @@ pub const FUNCTION_TYPES: &[FunctionType] = &[
         name: BOOL_EVENT,
         doc: "Handles an event that carries a truth value, 0 or 1.",
         parameters: &[("node", CType::Node), ("value", CType::Bool)],
+        returns: None,
+    },
+    FunctionType {
+        name: F64_EVENT,
+        doc: "Handles an event that carries a number.",
+        parameters: &[("node", CType::Node), ("value", CType::F64)],
+        returns: None,
+    },
+    FunctionType {
+        name: STRINGS_EVENT,
+        doc: "Handles an event that carries a list of texts. The list is there until the handler \
+              returns, and a NUL that its length does not count follows each text.",
+        parameters: &[
+            ("node", CType::Node),
+            ("texts", CType::Texts),
+            ("lengths", CType::Lengths),
+            ("count", CType::Size),
+        ],
+        returns: None,
+    },
+    FunctionType {
+        name: CELLS,
+        doc: "Passes the texts of `count` records, from the one at `first` on, to one call of \
+              nva_value_set_strings: record by record, `columns` for each, which is the number of \
+              children of the Table. Without that call the rows stay empty.",
+        parameters: &[
+            ("first", CType::Size),
+            ("count", CType::Size),
+            ("columns", CType::Size),
+            ("out", CType::Value),
+        ],
+        returns: None,
+    },
+    FunctionType {
+        name: KEYS,
+        doc: "Passes the keys of `count` records, from the one at `first` on, to one call of \
+              nva_value_set_strings.",
+        parameters: &[
+            ("first", CType::Size),
+            ("count", CType::Size),
+            ("out", CType::Value),
+        ],
+        returns: None,
+    },
+    FunctionType {
+        name: FIND,
+        doc: "Writes to `places` where the record with each of these keys is, counted from 0. A \
+              place that is not written stays -1, for a key that no record has. The keys are \
+              there until the function returns, and a NUL that its length does not count follows \
+              each.",
+        parameters: &[
+            ("keys", CType::Texts),
+            ("lengths", CType::Lengths),
+            ("count", CType::Size),
+            ("places", CType::Places),
+        ],
+        returns: None,
+    },
+    FunctionType {
+        name: LIST_ROW,
+        doc: "Builds the row of the record at `index`, counted from 0, and puts it into `parent`, \
+              the List, with nva_node_append: one node, which may have others in it, but no List. \
+              Without one the row stays empty, and so it does if the function fails: then all \
+              that it has made is destroyed. `index` counts only until the function returns, as \
+              the row moves with its record. So remember the key, and read the record by that in \
+              the functions that are called later. `record` is a signal that changes with the \
+              record, as nva_node_update_record and nva_node_reset_records say: bind the \
+              properties of the row to it, or make derived signals of it, and release those as \
+              usual. It belongs to the library, which releases it with the row, so \
+              nva_signal_release and nva_source_changed refuse it.",
+        parameters: &[
+            ("index", CType::Size),
+            ("record", CType::Signal),
+            ("parent", CType::Node),
+        ],
         returns: None,
     },
 ];
@@ -271,7 +369,7 @@ const STATUSES: &[(&str, i32, &str)] = &[
         "ERROR_STATE",
         -12,
         "The call is not allowed at this moment, such as nva_app_run in a callback or \
-         nva_source_changed while a derived signal is computed.",
+         nva_source_changed or nva_app_copy_text while a derived signal is computed.",
     ),
     ("ERROR_LIMIT", -13, "There are too many of these."),
     (
@@ -631,6 +729,28 @@ fn by_hand() -> Vec<Section<'static>> {
                      thread, for example with sigwait, and calls this there.",
                 ),
                 function(
+                    "app_copy_text",
+                    Status,
+                    vec![app(), parameter("text", Text), parameter("text_len", Size)],
+                    "Puts a text on the clipboard, in place of what is there, when the callback \
+                     that is running has returned, or else in the next turn. Text fields copy by \
+                     themselves. Line breaks may be of any kind, and a NUL is left out. If the \
+                     platform refuses the text, as one does while another program keeps the \
+                     clipboard, the function of nva_app_on_error is told of a failed turn.",
+                ),
+                function(
+                    "app_paste_text",
+                    Status,
+                    with_callback("handler", TEXT),
+                    "Reads the text on the clipboard and gives it to `handler`, with \"\\n\" for each \
+                     line break. The handler runs once, in a later turn: a platform may answer \
+                     later, and ask the user first. It gets an empty text if there is none on the \
+                     clipboard, or if it is refused; if the platform says why, the function of \
+                     nva_app_on_error is told of a failed turn. It gets what an \
+                     nva_app_copy_text before this call has put there. If the application ends \
+                     before the answer, the handler is only released.",
+                ),
+                function(
                     "app_on_error",
                     Status,
                     with_callback("handler", ERROR),
@@ -660,7 +780,7 @@ fn by_hand() -> Vec<Section<'static>> {
                     Status,
                     vec![parameter("parent", Node), parameter("child", Node)],
                     "Puts a node into another one, after its other children. A child of another \
-                     node is moved. A Window takes one child, a Column or Row any number.",
+                     node is moved. A Window or Dialog takes one child, a Column or Row any number.",
                 ),
                 function(
                     "node_insert",
@@ -676,7 +796,7 @@ fn by_hand() -> Vec<Section<'static>> {
                     "node_detach",
                     Status,
                     vec![node()],
-                    "Takes a node out of its parent. It keeps its state and its handlers, and can \
+                    "Takes a node out of its parent, or a Menu from the node whose context menu it is. It keeps its state and its handlers, and can \
                      be put into a node again.",
                 ),
                 function(
@@ -700,11 +820,131 @@ fn by_hand() -> Vec<Section<'static>> {
                      enabled by then.",
                 ),
                 function(
+                    "node_scroll_into_view",
+                    Status,
+                    vec![node()],
+                    "Scrolls every ScrollView that a node is in, as far as needed to show the node, \
+                     when all changes made so far are shown. In each ScrollView the last call before \
+                     that counts. Without effect if the node is not shown by then. One with \
+                     a window of its own, which is never in one, is NVA_ERROR_TREE.",
+                ),
+                function(
+                    "node_set_context_menu",
+                    Status,
+                    vec![node(), parameter("menu", Node)],
+                    "Opens a Menu when the user asks for one at the node, as with the right button. \
+                     The Menu is no child of the node, but is destroyed with it. The one that the \
+                     node had so far is destroyed. A node with a window of its own, a TableColumn, \
+                     a Menu and a MenuItem have none, and nothing but a Menu can be one: \
+                     NVA_ERROR_KIND. NVA_ERROR_TREE if the Menu has a parent or belongs to \
+                     another node.",
+                ),
+                function(
+                    "node_remove_context_menu",
+                    Status,
+                    vec![node()],
+                    "Destroys the context menu of a node, if it has one.",
+                ),
+                function(
                     "node_close",
                     Status,
                     vec![node()],
-                    "Closes a Window: its handler for `closed` runs, and then it is destroyed with \
-                     all that is in it.",
+                    "Closes a Window or Dialog: its handler for `closed` runs, and then it is \
+                     destroyed with all that is in it. What is open over it goes before it: a Dialog \
+                     is closed, and a Message has no answer.",
+                ),
+                function(
+                    "node_open",
+                    Status,
+                    vec![node(), parameter("owner", Node)],
+                    "Shows a Dialog or Message over a Window or a Dialog, and does not wait for it to \
+                     be closed or answered. While it is shown, the user cannot operate the windows that it is in \
+                     front of, and everything else goes on. Opening one that is open already, or \
+                     over a Dialog that is not, is NVA_ERROR_TREE. A Message is destroyed by the \
+                     first answer, after its handler.",
+                ),
+            ],
+        },
+        Section {
+            title: "Records".to_owned(),
+            doc: "A Table and a List show records, which stay with the program. The library knows \
+                  how many there are, and asks for the texts of those that are in view and some \
+                  around them, or for their rows. Each record has a key: a text that no other one has, and that is not \
+                  empty. The user selects keys, so what is selected stays so when the order \
+                  changes. The library asks in a turn, never while the platform draws. These functions only compute: like the \
+                  function of a derived signal they may not call nva_source_changed or use the \
+                  clipboard, and not call nva_node_reset_records or nva_node_update_record."
+                .to_owned(),
+            functions: vec![
+                function(
+                    "table_set_records",
+                    Status,
+                    vec![
+                        parameter("table", Node),
+                        parameter("count", Size),
+                        parameter("cells", CType::Function(CELLS)),
+                        parameter("keys", CType::Function(KEYS)),
+                        parameter("find", CType::Function(FIND)),
+                        parameter("user_data", CType::UserData),
+                        parameter("release", CType::Function(RELEASE)),
+                    ],
+                    "Shows `count` records in a Table, at most 100000000, in place of those that it \
+                     has. Selection and position stay. The three functions share the user data. \
+                     `find` may be NULL: the library then asks for all keys whenever it looks for \
+                     one. If one of them fails, what it was asked for is missing until something \
+                     changes.",
+                ),
+                function(
+                    "list_set_records",
+                    Status,
+                    vec![
+                        parameter("list", Node),
+                        parameter("count", Size),
+                        parameter("row", CType::Function(LIST_ROW)),
+                        parameter("keys", CType::Function(KEYS)),
+                        parameter("find", CType::Function(FIND)),
+                        parameter("user_data", CType::UserData),
+                        parameter("release", CType::Function(RELEASE)),
+                    ],
+                    "Shows `count` records in a List, in place of those that it has, with a row for \
+                     each that `row` builds: for those in view and some around them. A row that is \
+                     far from the view is destroyed with all that belongs to it, and built again \
+                     when it comes back; only the one that has the focus stays. So what has to \
+                     last belongs into the record, and nva_source_new is refused in `row`. The \
+                     position stays. The three functions share the user data, and `find` may be \
+                     NULL, as for a Table. All rows together are at most 33554432 pixels high, so \
+                     more records are refused with NVA_ERROR_LIMIT. If the height of a row is \
+                     known only later, or nva_node_reset_records names more, the List shows as \
+                     many as it can, and the error handler is told.",
+                ),
+                function(
+                    "node_reset_records",
+                    Status,
+                    vec![node(), parameter("count", Size)],
+                    "Says that a Table or a List has other records, `count` of them now, or that their order \
+                     has changed. Change them first, and call this before the function returns to \
+                     the library: it goes on to ask by place. NVA_ERROR_STATE in a function that \
+                     only computes, so nothing may be changed there.",
+                ),
+                function(
+                    "node_update_record",
+                    Status,
+                    vec![node(), parameter("index", Size)],
+                    "Says that the record at this place has another content and the same key. Costs \
+                     next to nothing if it is not in view.",
+                ),
+                function(
+                    "node_scroll_to",
+                    Status,
+                    vec![
+                        node(),
+                        parameter("key", Text),
+                        parameter("key_len", Size),
+                    ],
+                    "Scrolls a Table or a List, as far as needed to show the record with this key, when all \
+                     changes made so far are shown. The last call before that counts. Without \
+                     effect if there is no such record then, or the node is not shown. A \
+                     platform that has not laid it out scrolls with its next picture.",
                 ),
             ],
         },
@@ -810,6 +1050,20 @@ fn by_hand() -> Vec<Section<'static>> {
                     "The value is a distance for each side.",
                 ),
                 set_value(
+                    "strings",
+                    vec![
+                        parameter("texts", CType::Texts),
+                        parameter("lengths", CType::Lengths),
+                        parameter("count", Size),
+                    ],
+                    "The value is a list of texts, which are copied.",
+                ),
+                set_value(
+                    "bytes",
+                    vec![parameter("data", CType::Data), parameter("size", Size)],
+                    "The value is the content of a file, which is copied.",
+                ),
+                set_value(
                     "enum",
                     vec![parameter("value", I32)],
                     "The value is one of the enum of the property, such as NVA_ALIGN_CENTER.",
@@ -823,14 +1077,17 @@ fn of_kind<'a>(spec: &'a Spec, kind: &'a Kind) -> Section<'a> {
     let prefix = format!("nva_{}", snake(&kind.name));
     let mut functions = vec![Function {
         name: format!("{prefix}_new"),
-        doc: format!("Makes a {}. Returns 0 if it fails.", kind.name),
+        doc: format!(
+            "Makes {} {}. Returns 0 if it fails.",
+            article(&kind.name),
+            kind.name
+        ),
         parameters: vec![parameter("app", CType::App)],
         returns: CType::Node,
         body: Body::Create(kind),
     }];
-    let properties = spec.kind_properties(kind);
     // `Spec::parse` only accepts names of properties and events that exist.
-    let properties = properties.filter_map(|name| spec.properties.iter().find(|p| p.name == name));
+    let properties = spec.properties_of(kind);
     functions.extend(properties.flat_map(|property| {
         let set = Function {
             name: format!("{prefix}_set_{}", property.name),
@@ -901,6 +1158,15 @@ fn value(ty: &Type) -> Vec<Parameter> {
         Type::Insets => ["top", "right", "bottom", "left"]
             .map(|side| parameter(side, CType::F64))
             .to_vec(),
+        Type::Strings => vec![
+            parameter("texts", CType::Texts),
+            parameter("lengths", CType::Lengths),
+            parameter("count", CType::Size),
+        ],
+        Type::Bytes => vec![
+            parameter("data", CType::Data),
+            parameter("size", CType::Size),
+        ],
         Type::Enum(name) => vec![parameter("value", CType::Code(snake(name)))],
     }
 }
@@ -913,6 +1179,8 @@ fn value_setter(ty: &Type) -> &'static str {
         Type::String => "nva_value_set_string",
         Type::Length => "nva_value_set_length",
         Type::Insets => "nva_value_set_insets",
+        Type::Strings => "nva_value_set_strings",
+        Type::Bytes => "nva_value_set_bytes",
         Type::Enum(_) => "nva_value_set_enum",
     }
 }
@@ -924,9 +1192,11 @@ fn handler(payload: Option<&Payload>) -> &'static str {
         None => EVENT,
         Some(Type::String) => STRING_EVENT,
         Some(Type::Bool) => BOOL_EVENT,
-        Some(Type::F64) => "nva_f64_event_fn",
+        Some(Type::F64) => F64_EVENT,
         Some(Type::Length) => "nva_length_event_fn",
         Some(Type::Insets) => "nva_insets_event_fn",
+        Some(Type::Strings) => STRINGS_EVENT,
+        Some(Type::Bytes) => "nva_bytes_event_fn",
         Some(Type::Enum(_)) => "nva_code_event_fn",
     }
 }
@@ -940,6 +1210,9 @@ fn property_doc(property: &Property) -> String {
         Default::Length(Some(value)) => value.to_string(),
         Default::Insets([t, r, b, l]) if [r, b, l] == [t, t, t] => format!("{t} on all sides"),
         Default::Insets([t, r, b, l]) => format!("{t}, {r}, {b}, {l}"),
+        Default::Strings(texts) if texts.is_empty() => "none".to_owned(),
+        Default::Strings(texts) => format!("{texts:?}"),
+        Default::Bytes => "none".to_owned(),
         Default::Enum(value) => match &property.ty {
             Type::Enum(name) => format!("NVA_{}_{value}", snake(name)).to_uppercase(),
             _ => value.clone(),

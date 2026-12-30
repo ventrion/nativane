@@ -588,6 +588,38 @@ test('an element that goes may change its host', async ({ page }) => {
   expect(result).toEqual(['my-element', expect.stringContaining('node'), 'unmounted', null]);
 });
 
+test('an element is free as soon as its host is destroyed', async ({ page }) => {
+  await start(page);
+  const result = await page.evaluate(async () => {
+    const element = make('<p>text</p>');
+    const other = app.create('NativeHost');
+    app.attach(other, element);
+    app.destroy(other);
+    // No turn has told of it yet.
+    app.attach(ids.host, element);
+    const type = app.content_type(ids.host);
+    await turns();
+    return [type, app.content_type(ids.host), element.isConnected];
+  });
+  expect(result).toEqual(['p', 'p', true]);
+});
+
+test('an element that goes may bring another free one to a host', async ({ page }) => {
+  await start(page);
+  const result = await page.evaluate(async () => {
+    const [first, last] = [make('<my-element></my-element>'), make('<p>text</p>')];
+    const [one, two] = [app.create('NativeHost'), app.create('NativeHost')];
+    app.attach(one, first);
+    app.attach(two, last);
+    first.gone = () => app.attach(ids.host, last);
+    app.destroy(one);
+    app.destroy(two);
+    await turns();
+    return [app.content_type(ids.host), last.isConnected, first.parentNode];
+  });
+  expect(result).toEqual(['p', true, null]);
+});
+
 // Code of the application runs in the middle of a change of the host: that of a
 // custom element, and that of an event which the browser sends at once. All of
 // it may change the host again.

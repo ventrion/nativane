@@ -76,10 +76,9 @@ fn keys_do_what_macos_has_them_do() {
     assert_eq!(focused(), [true, false, false, false]);
     ui.press(window, NONE, SPACE);
     ui.wait_for("a click with Space", || clicks.count() >= 1);
-    // Only a default button takes Return, and there is none.
+    // Return does the same, unlike elsewhere on macOS.
     ui.press(window, NONE, RETURN);
-    ui.press(window, NONE, SPACE);
-    ui.wait_for("one more with Space", || clicks.count() >= 2);
+    ui.wait_for("one more with Return", || clicks.count() >= 2);
     ui.settle();
     assert!(clicks.are(&[0, 0]));
 
@@ -210,7 +209,10 @@ fn what_sticks_out_of_its_container_can_be_clicked() {
 }
 
 /// Posts work, and returns whether it has run while AppKit followed the mouse.
-fn tracked_work(ui: &Ui, work: impl FnOnce(&nativane_core::Application) + Send + 'static) {
+pub(crate) fn tracked_work(
+    ui: &Ui,
+    work: impl FnOnce(&nativane_core::Application) + Send + 'static,
+) {
     let post = move |app: &nativane_core::Application| {
         assert!(is_tracking(), "the turn has waited for the user");
         work(app);
@@ -516,7 +518,7 @@ fn voice_over_has_the_names() {
 
 /// What a screen reader finds in an object, with what is in that: the name of a group or
 /// the title of a control.
-fn outline(object: &AnyObject) -> String {
+pub(crate) fn outline(object: &AnyObject) -> String {
     // SAFETY: every object of AppKit that is told of takes part in the accessibility.
     let (label, title, children) = unsafe {
         let label: Option<Retained<NSString>> = msg_send![object, accessibilityLabel];
@@ -544,7 +546,8 @@ fn a_column_or_row_with_a_name_is_a_group() {
     let ui = Ui::new();
     let [one, two, three, four] =
         ["one", "two", "three", "four"].map(|text| ui.text(WidgetKind::Button, text));
-    let [outer, plain, inner] = [(); 3].map(|()| ui.node(WidgetKind::Column, &[]));
+    let [outer, plain] = [(); 2].map(|()| ui.node(WidgetKind::Column, &[]));
+    let inner = ui.node(WidgetKind::Grid, &[]);
     for (parent, child) in [
         (outer, one),
         (outer, plain),

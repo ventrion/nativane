@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections import deque
+from collections.abc import Callable, Iterable
 from threading import RLock, get_ident
 from typing import Final, TypeVar, TypeVarTuple
 
 from ._abi import ERROR_ENDED, ERROR_THREAD, OK
-from ._callbacks import Queue, leave_queues_to_parent
+from ._callbacks import Queue, hold, leave_queues_to_parent, release, run_text
 from ._errors import (
     ENDED,
     FORKED,
+    ONLY_COMPUTES,
     WRONG_THREAD,
     Call,
     Error,
@@ -24,8 +26,9 @@ from ._errors import (
     without_our_frames,
 )
 from ._library import last_error, library
+from ._records import Records
 from ._signal import State
-from ._values import shown
+from ._values import Refused, kind_of, shown, utf8
 
 T = TypeVar("T")
 Ts = TypeVarTuple("Ts")
@@ -54,12 +57,15 @@ class UiBase:
         "_app",
         "_collected",
         "_ended",
+        "_held",
+        "_is_building_row",
         "_is_telling",
         "_lock",
         "_on_error",
         "_outcome",
         "_posted",
         "_recomputing",
+        "_row_error",
         "_thread",
     )
 
@@ -75,8 +81,14 @@ class UiBase:
         # those of other threads.
         self._collected: list[Error] | None = []
         self._lock = RLock()
-        # How many functions given to `map` or `combine` are running.
+        # How many functions are running that only compute, such as those given to
+        # `map`.
         self._recomputing = 0
+        # The errors that wait until the library computes nothing any more.
+        self._held: deque[Error] = deque()
+        self._is_building_row = False
+        # What was wrong with a row of a List, until the library asks for it.
+        self._row_error: Error | None = None
         # Why it cannot be used any more.
         self._ended: str | None = None
         # What `App.run` is to raise, such as the SystemExit of a handler.
@@ -110,6 +122,26 @@ class UiBase:
                 self._refused(Call("Ui", "state"))
         return State(self, signal, value)
 
+    def records(self, records: Iterable[T], key: Callable[[T], str]) -> Records[T]:
+        """Makes records, which a ``Table`` shows. ``key`` returns the key of one, a
+        ``str`` that no other one has and that stays the same::
+
+            files = ui.records(read_folder(), key=lambda file: file.path)
+        """
+        source = 0
+        if not self._is_out_of_reach("Ui", "records"):
+            if not callable(key):
+                message = f"takes a function, not {self._shown(key)}"
+                self._report(Call("Ui", "records").error(message))
+            else:
+                source = library.nva_source_new(self._app)
+                if not source:
+                    self._refused(Call("Ui", "records"))
+        made = Records(self, source, key)
+        if source:
+            made._begin(records)
+        return made
+
     def post(self, function: Callable[[*Ts], object], *arguments: *Ts) -> bool:
         """Runs a function on the thread of the application, with these arguments.
         This is the one method, besides ``quit``, that works on every thread::
@@ -137,7 +169,7 @@ class UiBase:
         """
         call = Call("Ui", "post")
         if not callable(function):
-            self._report(call.error(f"takes a function, not {shown(function)}"))
+            self._report(call.error(f"takes a function, not {self._shown(function)}"))
             return self._ended is None
         if self._ended is not None:
             return False
@@ -150,6 +182,65 @@ class UiBase:
             # of its work, and wait up to 0.1 s for the lock in each turn.
             time.sleep(0)
         return bool(status == OK)
+
+    def copy_text(self, text: str) -> None:
+        """Puts a text on the clipboard, in place of what is there, for a button such
+        as "Copy link". Text fields copy by themselves::
+
+            ui.button("Copy link").on_click(lambda: ui.copy_text(link))
+
+        It takes effect after the handler that is running, or when the application
+        starts. If the platform refuses the text, the error handler is told.
+        """
+        call = Call("Ui", "copy_text")
+        if self._cannot_use_clipboard(call):
+            return
+        # No message says anything of the text, which may be a password, and none is
+        # raised or reported while an exception that holds it is being handled.
+        try:
+            data = utf8(text)
+        except Refused:
+            data = None
+        if data is None:
+            wrong = (
+                "a str without halves of surrogate pairs"
+                if isinstance(text, str)
+                else f"a str, not {type(text).__name__}"
+            )
+            self._report(call.error(f"takes {wrong}"))
+            return
+        if library.nva_app_copy_text(self._app, data, len(data)) != OK:
+            self._refused(call)
+
+    def paste_text(self, function: Callable[[str], object]) -> None:
+        """Reads the text on the clipboard and calls a function with it. Each line
+        break in it is ``\\n``. Text fields paste by themselves::
+
+            ui.button("Paste").on_click(lambda: ui.paste_text(address.set))
+
+        The function runs once and later, never inside this call: many platforms
+        answer later, and may ask the user first. It gets an empty ``str`` if there is
+        no text, or if it is refused. If the application ends before the answer, it does
+        not run.
+        """
+        call = Call("Ui", "paste_text")
+        if self._cannot_use_clipboard(call):
+            return
+        if not callable(function):
+            self._report(call.error(f"takes a function, not {self._shown(function)}"))
+            return
+        entry = _Paste(self, call, function)
+        status = library.nva_app_paste_text(self._app, run_text, hold(entry), release)
+        if status != OK:
+            self._refused(call)
+
+    def _cannot_use_clipboard(self, call: Call) -> bool:
+        if self._is_out_of_reach(call.receiver, call.method):
+            return True
+        if self._recomputing:
+            # As in `State.set`.
+            self._report(call.error(ONLY_COMPUTES))
+        return self._recomputing > 0
 
     def quit(self) -> None:
         """Ends the application, for a "Quit" in a menu: closes all windows without
@@ -231,8 +322,16 @@ class UiBase:
             # Its traceback has this frame, which would keep both.
             del outcome
 
-    def _report(self, error: Error) -> None:
-        """The one place where the errors of all calls arrive."""
+    def _shown(self, value: object) -> str:
+        """A value that was refused, for the message. While the interface is built
+        it is the application's own, and helps. Later it may come from the user or
+        the clipboard, straight to a method that was given as a handler or through a
+        state, which cannot be told apart from what the application passes."""
+        return shown(value) if self._collected is not None else kind_of(value)
+
+    def _report(self, error: Error, *, is_computed: bool = False) -> None:
+        """The one place where the errors of all calls arrive. `is_computed` says
+        that it comes with something that the library computes."""
         if self._ended is not None:
             show(error)
             return
@@ -240,12 +339,31 @@ class UiBase:
             if self._collected is not None:
                 self._collected.append(error)
                 return
-        if self._is_other_thread or self._recomputing:
-            # The handler may use states, but not on that thread, nor while a
-            # signal is computed. The next turn is soon enough.
+        if self._is_other_thread:
+            # The handler may use states, but not on this thread.
             self._posted.post(_Report(self, error))
+        elif is_computed or self._recomputing or self._is_building_row:
+            self._hold(error)
         else:
+            self._tell_held()
             self._tell(error)
+
+    def _hold(self, error: Error) -> None:
+        """Keeps an error until the library computes nothing any more, as the
+        handler could not set a state until then, and what it made for a row would
+        go with that. It gets it in the next turn, or before the next error."""
+        # One that the handler makes itself would call it again and again.
+        if self._on_error is None or self._is_telling:
+            show(error)
+            return
+        self._held.append(error)
+        if len(self._held) == 1:
+            # If the application ends before, `_end` prints them.
+            self._posted.post(_Held(self))
+
+    def _tell_held(self) -> None:
+        while self._held and not self._is_telling:
+            self._tell(self._held.popleft())
 
     def _tell(self, error: Error) -> None:
         handler = self._on_error
@@ -286,6 +404,8 @@ class UiBase:
             library.nva_app_destroy(self._app)
         finally:
             self._posted.drop()
+            while self._held:
+                show(self._held.popleft())
 
     def _enter_recomputation(self) -> None:
         self._recomputing += 1
@@ -315,6 +435,34 @@ class Task:
             self._given.run(*self._arguments)
         except BaseException as error:
             self._ui._failed(self._given.call, error)
+
+
+class _Paste:
+    """A function that waits for the text on the clipboard."""
+
+    __slots__ = ("_given", "_ui")
+
+    def __init__(self, ui: UiBase, call: Call, function: Callable[..., object]) -> None:
+        self._ui = ui
+        self._given = Given(call, function)
+
+    def run(self, text: str) -> None:
+        try:
+            self._given.run(text)
+        except BaseException as error:
+            self._ui._failed(self._given.call, error)
+
+
+class _Held:
+    """Tells the errors that have waited for the library."""
+
+    __slots__ = ("_ui",)
+
+    def __init__(self, ui: UiBase) -> None:
+        self._ui = ui
+
+    def run(self) -> None:
+        self._ui._tell_held()
 
 
 class _Report:

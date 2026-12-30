@@ -4,6 +4,7 @@
 
 #include <nativane.hpp>
 
+#include <array>
 #include <cstddef>
 #include <functional>
 #include <memory>
@@ -35,13 +36,18 @@ enum class other { start = 101 };
 struct no_equality {
     int n;
 };
+struct file {
+    std::string name;
+    int size = 0;
+    no_equality unordered{0};
+};
 
 void test()
 {
     // Names.
     POSSIBLE(u.ui().label().text("a"));
     IMPOSSIBLE(u.ui().label().title("a"));
-    IMPOSSIBLE(u.ui().slider());
+    IMPOSSIBLE(u.ui().gauge());
 
     // Events, and what their handlers get and return.
     POSSIBLE(u.ui().button().on_click([] {}));
@@ -75,6 +81,20 @@ void test()
     IMPOSSIBLE(u.ui().label().close());
     POSSIBLE(u.ui().button().focus());
     IMPOSSIBLE(u.ui().label().focus());
+    POSSIBLE(u.ui().label().scroll_into_view());
+    IMPOSSIBLE(u.ui().window().scroll_into_view());
+    POSSIBLE(u.ui().label().context_menu(u.ui().menu()));
+    POSSIBLE(u.ui().label().remove_context_menu());
+    IMPOSSIBLE(u.ui().label().context_menu(u.ui().menu_item()));
+    IMPOSSIBLE(u.ui().window().context_menu(u.ui().menu()));
+    IMPOSSIBLE(u.ui().menu_item().context_menu(u.ui().menu()));
+    IMPOSSIBLE(u.ui().scroll_view().children({u.ui().label(), u.ui().button()}));
+
+    // Owners: a window and a dialog, but no message.
+    POSSIBLE(u.ui().dialog().open(u.ui().window()));
+    POSSIBLE(u.ui().message().open(u.ui().dialog()));
+    IMPOSSIBLE(u.ui().dialog().open(u.ui().message()));
+    IMPOSSIBLE(u.ui().message().open(u.ui().message()));
 
     // Text.
     POSSIBLE(u.ui().label().text("a"s));
@@ -118,6 +138,24 @@ void test()
     IMPOSSIBLE(u.ui().row().align(other::start));
     IMPOSSIBLE(u.ui().row().align(101));
     POSSIBLE(u.ui().row().align_self(nativane::align_self::auto_));
+
+    // Lists of texts.
+    POSSIBLE(u.ui().select().options({"A4", "Letter"}));
+    POSSIBLE(u.ui().select().options({"A4"}));
+    POSSIBLE(u.ui().select().options({}));
+    POSSIBLE(u.ui().select().options({std::string("A4"), static_cast<const char*>("Letter")}));
+    POSSIBLE(u.ui().select().options({std::vector<std::string>{"A4"}}));
+    POSSIBLE(u.ui().select().options(std::vector<std::string>{"A4"}));
+    POSSIBLE(u.ui().select().options(std::vector<const char*>{"A4"}));
+    POSSIBLE(u.ui().select().options(std::array<std::string_view, 1>{"A4"}));
+    POSSIBLE(u.ui().select().options(u.ui().state(std::vector<std::string>{"A4"})));
+    IMPOSSIBLE(u.ui().select().options("A4"));
+    IMPOSSIBLE(u.ui().select().options(std::string("A4")));
+    IMPOSSIBLE(u.ui().select().options(std::vector<int>{1}));
+    IMPOSSIBLE(u.ui().select().options({1, 2}));
+    IMPOSSIBLE(u.ui().select().options({nullptr}));
+    IMPOSSIBLE(u.ui().select().options(u.ui().state("A4")));
+    IMPOSSIBLE(u.ui().label().text({"A4", "Letter", "Legal"}));
 
     // Signals.
     POSSIBLE(u.ui().label().text(u.ui().state("a")));
@@ -167,11 +205,90 @@ void test()
     POSSIBLE(u.ui().state(std::make_unique<int>(1)).set(nullptr));
     IMPOSSIBLE(u.ui().state(std::make_unique<int>(1)).get());
 
+    // Records: a key that is a text, and a text for each column.
+    const auto same = [](int) { return "key"; };
+    const auto words = [](const auto& all) { return std::to_string(all.size()); };
+    POSSIBLE(u.ui().records({1, 2}, same));
+    POSSIBLE(u.ui().template records<int>({}, same));
+    POSSIBLE(u.ui().records(std::vector{1, 2}, same));
+    POSSIBLE(u.ui().records(std::array{1, 2}, same));
+    POSSIBLE(u.ui().records(std::vector<file>{}, &file::name));
+    IMPOSSIBLE(u.ui().records(std::vector<file>{}, &file::size));
+    IMPOSSIBLE(u.ui().records({1, 2}, [](int n) { return n; }));
+    IMPOSSIBLE(u.ui().records({1, 2}, [](std::string) { return "key"; }));
+    IMPOSSIBLE(u.ui().records(1, same));
+    IMPOSSIBLE(u.ui().records({true, false}, [](bool) { return "key"; }));
+    POSSIBLE(u.ui().records({1, 2}, same).get("1"));
+    POSSIBLE(u.ui().records({1, 2}, same).get("1"s));
+    POSSIBLE(u.ui().records({1, 2}, same).get("1"sv));
+    IMPOSSIBLE(u.ui().records({1, 2}, same).get(1));
+    IMPOSSIBLE(u.ui().records({1, 2}, same).get(nullptr));
+    POSSIBLE(u.ui().records({1, 2}, same).put(1));
+    IMPOSSIBLE(u.ui().records({1, 2}, same).put("1"));
+    POSSIBLE(u.ui().records({1, 2}, same).update("1", [](int& n) { ++n; }));
+    // These would change a copy.
+    IMPOSSIBLE(u.ui().records({1, 2}, same).update("1", [](int n) { ++n; (void)n; }));
+    IMPOSSIBLE(u.ui().records({1, 2}, same).update("1", [](int n) { return n + 1; }));
+    POSSIBLE(u.ui().records({file{}}, &file::name).sort_by(&file::size));
+    POSSIBLE(u.ui().records({file{}}, &file::name).sort_by([](const file& f) { return f.size; }));
+    POSSIBLE(u.ui().records({file{}}, &file::name).sort_by(
+        [](const file& a, const file& b) { return a.size < b.size; }));
+    IMPOSSIBLE(u.ui().records({file{}}, &file::name).sort_by(&file::unordered));
+    IMPOSSIBLE(u.ui().records({file{}}, &file::name).sort_by([] { return 1; }));
+    POSSIBLE(u.ui().label().text(u.ui().records({1, 2}, same).map(words)));
+    IMPOSSIBLE(u.ui().label().text(u.ui().records({1, 2}, same)));
+    IMPOSSIBLE(u.ui().records({1, 2}, same).map([](std::vector<int>& all) { return all.size(); }));
+    POSSIBLE(u.ui().table().records(
+        u.ui().records({1, 2}, same), [](int) { return std::vector{"a", "b"}; }));
+    POSSIBLE(u.ui().table().records(
+        u.ui().records({1, 2}, same), [](int) { return std::array{"a"s, "b"s}; }));
+    IMPOSSIBLE(u.ui().table().records(u.ui().records({1, 2}, same), [](int) { return "a"; }));
+    IMPOSSIBLE(u.ui().table().records(
+        u.ui().records({1, 2}, same), [](int n) { return std::vector{n}; }));
+    IMPOSSIBLE(u.ui().table().records(std::vector{1, 2}, [](int) { return std::vector{"a"}; }));
+    IMPOSSIBLE(u.ui().column().records(
+        u.ui().records({1, 2}, same), [](int) { return std::vector{"a"}; }));
+    POSSIBLE(u.ui().table().scroll_to("a"));
+    IMPOSSIBLE(u.ui().table().scroll_to(1));
+    // Without a copy there is neither `get` nor `update`.
+    const auto held = [](const std::unique_ptr<int>&) { return "key"; };
+    POSSIBLE(u.ui().template records<std::unique_ptr<int>>({}, held).put(nullptr));
+    IMPOSSIBLE(u.ui().template records<std::unique_ptr<int>>({}, held).get("a"));
+    IMPOSSIBLE(u.ui().template records<std::unique_ptr<int>>({}, held).update(
+        "a", [](std::unique_ptr<int>&) {}));
+
     // Work for the thread of the application.
     POSSIBLE(u.ui().post([] {}));
     IMPOSSIBLE(u.ui().post([] { return 1; }));
     IMPOSSIBLE(u.ui().post(1));
+    POSSIBLE(u.ui().copy_text("a"sv));
+    IMPOSSIBLE(u.ui().copy_text(1));
+    IMPOSSIBLE(u.ui().copy_text(nullptr));
+    POSSIBLE(u.ui().paste_text([](const std::string&) {}));
+    IMPOSSIBLE(u.ui().paste_text([] {}));
+    IMPOSSIBLE(u.ui().paste_text([](int) {}));
 
+    // A row of a list: a function of the signal of its record, which returns a node
+    // that can be in another one.
+    const auto records = [](auto ui) { return ui.records({1, 2}, [](int) { return "key"; }); };
+    POSSIBLE(u.ui().list().records(records(u.ui()),
+        [](nativane::signal<int>) -> nativane::label { throw 1; }));
+    POSSIBLE(u.ui().list().records(records(u.ui()),
+        [](const nativane::signal<int>&) -> nativane::child { throw 1; }));
+    POSSIBLE(u.ui().list().records(records(u.ui()), [](auto) -> nativane::row { throw 1; }));
+    // Not the record itself, nor the signal of another type of record.
+    IMPOSSIBLE(u.ui().list().records(records(u.ui()), [](int) -> nativane::label { throw 1; }));
+    IMPOSSIBLE(u.ui().list().records(records(u.ui()),
+        [](nativane::signal<std::string>) -> nativane::label { throw 1; }));
+    // A row is one node, and no window.
+    IMPOSSIBLE(u.ui().list().records(records(u.ui()), [](nativane::signal<int>) {}));
+    IMPOSSIBLE(u.ui().list().records(records(u.ui()), [](auto) -> nativane::window { throw 1; }));
+    IMPOSSIBLE(u.ui().list().records(records(u.ui()), [](auto) -> std::string { throw 1; }));
+    // The signal of a row has a copy of its record.
+    IMPOSSIBLE(u.ui().list().records(
+        u.ui().records(std::vector<std::unique_ptr<int>>{}, [](const auto&) { return "key"; }),
+        [](auto) -> nativane::label { throw 1; }));
+    IMPOSSIBLE(u.ui().table().records(records(u.ui()), [](auto) -> nativane::label { throw 1; }));
     // A widget of the platform needs the header for it. tests/gtk.cpp has it.
     POSSIBLE(u.ui().native_host().grow(1));
     IMPOSSIBLE(u.ui().native_host().content(nullptr));

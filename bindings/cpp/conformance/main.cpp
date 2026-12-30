@@ -170,8 +170,169 @@ void windows(nativane::ui ui)
                 .child(log.label()));
 }
 
+/// A Table of records, with the name as the key. A click on a header sorts, the
+/// buttons change the records, and a Label counts them.
+void records(nativane::ui ui)
+{
+    struct file {
+        std::string name;
+        int size;
+    };
+    event_log log(ui);
+    auto files = ui.records({file{"b", 2}, file{"a", 3}, file{"c", 1}}, &file::name);
+    auto chosen = ui.state(std::vector<std::string>{});
+    auto table = ui.table()
+                     .id("files")
+                     .accessible_label("Files")
+                     .multiple(true)
+                     .height(200)
+                     .width(300)
+                     .child(ui.table_column().id("name").text("Name").grow(1).on_click([=] {
+                         log.event("name", "click");
+                         files.sort_by(&file::name);
+                     }))
+                     .child(ui.table_column().id("size").text("Size").width(90).on_click([=] {
+                         log.event("size", "click");
+                         files.sort_by(&file::size);
+                     }))
+                     .records(files,
+                         [](const file& f) {
+                             return std::vector{f.name, std::to_string(f.size) + " kB"};
+                         })
+                     .selection(chosen)
+                     .on_change([=](const std::vector<std::string>& keys) {
+                         log.event("files", "change", keys);
+                         chosen.set(keys);
+                     })
+                     .on_submit([=] { log.event("files", "submit"); });
+    auto count = files.map(
+        [](const std::vector<file>& all) { return std::to_string(all.size()) + " files"; });
+    ui.window().child(
+        ui.column()
+            .child(table)
+            .child(ui.label().id("count").text(count))
+            .children({
+                button(ui, log, "change",
+                    [=] { files.update("b", [](file& f) { f.size = 5; }); }),
+                button(ui, log, "add", [=] { files.put({"d", 0}); }),
+                button(ui, log, "remove", [=] { files.remove("a"); }),
+            })
+            .child(log.label()));
+}
+
+/// A List of records, with the name as the key. The row of each has two Labels and a
+/// Button that doubles the size; further buttons change the records, and a Label counts
+/// them.
+void list(nativane::ui ui)
+{
+    struct file {
+        std::string name;
+        int size;
+    };
+    event_log log(ui);
+    auto files = ui.records({file{"b", 2}, file{"a", 3}, file{"c", 1}}, &file::name);
+    auto list = ui.list().id("files").accessible_label("Files").row_height(30).height(200)
+                    .width(300)
+                    .records(files, [=](nativane::signal<file> item) {
+                        const std::string name = item.get().name;
+                        const std::string twice = "double-" + name;
+                        return ui.row()
+                            .child(ui.label().id("name-" + name).text(
+                                item.map([](const file& f) { return f.name; })))
+                            .child(ui.label().id("size-" + name).text(item.map(
+                                [](const file& f) { return std::to_string(f.size) + " kB"; })))
+                            .child(ui.button().id(twice).text("Double").on_click([=] {
+                                log.event(twice, "click");
+                                files.update(item.get().name, [](file& f) { f.size *= 2; });
+                            }));
+                    });
+    auto count = files.map(
+        [](const std::vector<file>& all) { return std::to_string(all.size()) + " files"; });
+    ui.window().child(
+        ui.column()
+            .child(list)
+            .child(ui.label().id("count").text(count))
+            .children({
+                button(ui, log, "sort", [=] { files.sort_by(&file::name); }),
+                button(ui, log, "add", [=] { files.put({"d", 0}); }),
+                button(ui, log, "remove", [=] { files.remove("a"); }),
+            })
+            .child(log.label()));
+}
+
+/// A view with more in it than it shows.
+void scrolling(nativane::ui ui)
+{
+    event_log log(ui);
+    std::vector<nativane::label> lines;
+    for (int index = 0; index < 20; ++index)
+        lines.push_back(ui.label().id("line" + std::to_string(index)).height(50));
+    auto first = lines.front(), last = lines.back();
+    ui.window().id("main").child(
+        ui.column()
+            .children({
+                button(ui, log, "end", [=] { last.scroll_into_view(); }),
+                button(ui, log, "start", [=] { first.scroll_into_view(); }),
+            })
+            .child(ui.scroll_view().id("view").height(100).child(ui.column().children(lines)))
+            .child(log.label()));
+}
+
+/// A label with a context menu, which is replaced and taken away.
+void context_menu(nativane::ui ui)
+{
+    event_log log(ui);
+    auto menu = [=](const char* id) {
+        return ui.menu().child(
+            ui.menu_item().id(id).text(id).on_click([=] { log.event(id, "click"); }));
+    };
+    auto label = ui.label().id("label").text("Label").context_menu(menu("old"));
+    ui.window().id("main").child(
+        ui.column()
+            .child(label)
+            .children({
+                button(ui, log, "replace", [=] { label.context_menu(menu("new")); }),
+                button(ui, log, "remove", [=] { label.remove_context_menu(); }),
+            })
+            .child(log.label()));
+}
+
 /// Ends the application from inside, with a window whose handler would keep it. What
 /// is posted before that must not run.
+void clipboard(nativane::ui ui)
+{
+    event_log log(ui);
+    auto text = ui.state("");
+    auto is_both = ui.state(false);
+    auto found = ui.state("");
+    const auto paste = [=] {
+        ui.paste_text([=](const std::string& pasted) { found.set(found.get() + "[" + pasted + "]"); });
+    };
+    ui.window().id("main").title("Main").child(
+        ui.column()
+            .child(ui.text_area().id("text").accessible_label("Text").value(text).on_change(
+                [=](const std::string& value) {
+                    text.set(value);
+                    log.event("text", "change");
+                }))
+            .child(ui.checkbox().id("both").text("Both").checked(is_both).on_change(
+                [=](bool checked) {
+                    is_both.set(checked);
+                    log.event("both", "change");
+                }))
+            .children({
+                button(ui, log, "copy",
+                    [=] {
+                        ui.copy_text(text.get());
+                        if (is_both.get())
+                            paste();
+                    }),
+                button(ui, log, "paste", paste),
+            })
+            .child(ui.label().id("found").text(found))
+            .child(log.label()));
+}
+
 void quit(nativane::ui ui)
 {
     event_log log(ui);
@@ -451,6 +612,16 @@ int main(int count, char** arguments)
         return app.run(children);
     if (scenario == "windows")
         return app.run(windows);
+    if (scenario == "records")
+        return app.run(records);
+    if (scenario == "list")
+        return app.run(list);
+    if (scenario == "scrolling")
+        return app.run(scrolling);
+    if (scenario == "context_menu")
+        return app.run(context_menu);
+    if (scenario == "clipboard")
+        return app.run(clipboard);
     if (scenario == "quit")
         return app.run(quit);
     if (scenario == "errors")

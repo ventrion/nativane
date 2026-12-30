@@ -5,7 +5,7 @@ use nativane_core::PropertyId::{
     self, AlignSelf as Own, Gap, Grow, Height, MaxHeight, MaxWidth, MinHeight, MinWidth, Padding,
     Shrink, Visible, Width, Wrap,
 };
-use nativane_core::{Align, AlignSelf, Insets, Justify, Value, WidgetKind};
+use nativane_core::{Align, AlignSelf, Insets, Justify, UsageError, Value, WidgetKind};
 
 use crate::support::{Set, Ui, length, number, px, size, text};
 
@@ -219,7 +219,7 @@ fn the_natural_sizes_of_the_widgets() {
         ui.run();
         assert_eq!(ui.size(node), expected, "{kind:?} {set:?}");
     };
-    use WidgetKind::{Button, Checkbox, Label, NativeHost, TextInput};
+    use WidgetKind::{Button, Checkbox, Label, NativeHost, Separator, TextInput, Toggle};
     check(Label, &[], [0., 16.]);
     check(Label, &[text("ab\ncdef")], [32., 32.]);
     check(Button, &[text("OK")], [32., 24.]);
@@ -234,6 +234,38 @@ fn the_natural_sizes_of_the_widgets() {
     check(Checkbox, &[], [16., 16.]);
     check(Checkbox, &[text("ab")], [40., 16.]);
     check(NativeHost, &[], [0., 0.]);
+    check(Toggle, &[], [32., 16.]);
+    check(Toggle, &[text("ab")], [56., 16.]);
+    // A Separator is as thick as a line, and as long as its container is wide.
+    check(Separator, &[], [400., 1.]);
+}
+
+/// A Separator lies across its container: `align_self` `auto` stretches it,
+/// whatever the container's `align` says.
+#[test]
+fn a_separator_lies_across_its_container() {
+    let frame = |container, set: Set| {
+        let ui = Ui::new();
+        let window = ui.window(200., 100.);
+        let container = ui.add(window, container, &[align(Align::Center)]);
+        ui.add(container, WidgetKind::Label, &[text("abcd")]);
+        let separator = ui.add(container, WidgetKind::Separator, set);
+        ui.add(container, WidgetKind::Label, &[text("abcd")]);
+        ui.run();
+        ui.frame(separator)
+    };
+    use WidgetKind::{Column, Row};
+    assert_eq!(frame(Column, &[]), [0., 16., 200., 1.]);
+    assert_eq!(frame(Row, &[]), [32., 0., 1., 100.]);
+    // Set back to `auto`, it stretches again.
+    let back = [own(AlignSelf::Start), own(AlignSelf::Auto)];
+    assert_eq!(frame(Column, &back), [0., 16., 200., 1.]);
+    // Anything else is what it says, and leaves a dot as long as it is thick.
+    assert_eq!(frame(Column, &[own(AlignSelf::Start)]), [0., 16., 1., 1.]);
+    assert_eq!(frame(Row, &[own(AlignSelf::End)]), [32., 99., 1., 1.]);
+    // A length stays.
+    assert_eq!(frame(Column, &[length(Width, 40.)]), [0., 16., 40., 1.]);
+    assert_eq!(frame(Row, &[length(Height, 40.)]), [32., 0., 1., 40.]);
 }
 
 /// The child of a window fills it. `grow`, `shrink` and `align_self` have no
@@ -571,25 +603,61 @@ fn no_frame_is_infinite_or_not_a_number() {
 
 /// The largest tree the core allows, in the smallest stack it may meet: 1 MB,
 /// as in a browser. The number of questions grows with the tree, not with the
-/// combinations of its levels.
+/// combinations of its levels. A Grid takes more stack than the other
+/// containers, so it counts as several levels and fewer of them fit.
 #[test]
 fn the_deepest_tree_is_laid_out_quickly_and_in_a_small_stack() {
-    let deep = || {
-        let ui = Ui::new();
-        let mut parent = ui.app.create(WidgetKind::Window).unwrap();
-        let mut labels = 0;
-        for level in 2..nativane_core::MAX_DEPTH {
-            let kind = [WidgetKind::Row, WidgetKind::Column][level % 2];
-            parent = ui.add(parent, kind, &[padding(1., 1., 1., 1.)]);
-            ui.add(parent, WidgetKind::Label, &[text("aaa bbb")]);
-            labels += 1;
+    use WidgetKind::{Column, Grid, Row};
+    let trees = [([Row, Column], 127), ([Grid, Grid], 25), ([Grid, Row], 42)];
+    for (kinds, containers) in trees {
+        let deep = move || {
+            let ui = Ui::new();
+            let mut parent = ui.app.create(WidgetKind::Window).unwrap();
+            let (mut inside, mut labels) = (0, 0);
+            loop {
+                let node = ui.app.create(kinds[inside % 2]).unwrap();
+                ui.set(node, Padding, Insets::new(1., 1., 1., 1.).unwrap());
+                if let Err(error) = ui.app.append(parent, node) {
+                    assert!(matches!(error, UsageError::TooDeep), "{error}");
+                    break;
+                }
+                (parent, inside) = (node, inside + 1);
+                let label = ui.app.create(WidgetKind::Label).unwrap();
+                ui.set(label, PropertyId::Text, "aaa bbb");
+                labels += usize::from(ui.app.append(parent, label).is_ok());
+            }
+            ui.run();
+            assert_eq!(inside, containers, "{kinds:?}");
+            let questions = ui.tap.measured.take().len();
+            assert!(questions <= 20 * labels, "{kinds:?} {questions}");
+        };
+        let thread = std::thread::Builder::new().stack_size(1 << 20);
+        thread.spawn(deep).unwrap().join().unwrap();
+    }
+}
+
+/// A subtree counts with the levels of its Grids when it is put under others.
+#[test]
+fn a_subtree_with_grids_is_refused_where_its_levels_do_not_fit() {
+    let ui = Ui::new();
+    let chain = |kind: WidgetKind, length: usize| {
+        let top = ui.app.create(kind).unwrap();
+        let mut bottom = top;
+        for _ in 1..length {
+            bottom = ui.add(bottom, kind, &[]);
         }
-        ui.run();
-        let questions = ui.tap.measured.take().len();
-        assert!(questions <= 20 * labels, "{questions}");
+        (top, bottom)
     };
-    let thread = std::thread::Builder::new().stack_size(1 << 20);
-    thread.spawn(deep).unwrap().join().unwrap();
+    let (_, bottom) = chain(WidgetKind::Column, 118);
+    let (two_grids, _) = chain(WidgetKind::Grid, 2);
+    ui.app.append(bottom, two_grids).unwrap();
+    let (_, bottom) = chain(WidgetKind::Column, 119);
+    let (two_grids, _) = chain(WidgetKind::Grid, 2);
+    let error = ui.app.append(bottom, two_grids).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "a tree cannot have more than 128 levels, of which a Grid counts as 5"
+    );
 }
 
 /// CSS gives an item whose factor for the direction is zero the size its limits

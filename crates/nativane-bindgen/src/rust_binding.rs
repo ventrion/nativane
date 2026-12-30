@@ -4,14 +4,8 @@
 use std::fmt::Write as _;
 use std::io;
 
-use crate::rust::{HEADER, pascal, rustfmt, snake};
+use crate::rust::{HEADER, article, pascal, rustfmt, snake};
 use crate::{Children, Default, Kind, KindEvent, Property, Spec, Type};
-
-/// The group whose kinds take part in a container's layout, so that they can
-/// be children.
-const ITEM: &str = "item";
-/// The event that comes of closing a node.
-const CLOSED: &str = "closed";
 
 /// Types that the binding exports, or that the generated code uses.
 const TYPES: &[&str] = &[
@@ -19,6 +13,7 @@ const TYPES: &[&str] = &[
     "ApplicationGone",
     "BuildResult",
     "Child",
+    "Owner",
     "Clone",
     "Copy",
     "Error",
@@ -26,6 +21,7 @@ const TYPES: &[&str] = &[
     "FnMut",
     "Insets",
     "IntoIterator",
+    "Bytes",
     "IntoProperty",
     "IntoValue",
     "InvalidValue",
@@ -35,6 +31,7 @@ const TYPES: &[&str] = &[
     "None",
     "Option",
     "PropertyId",
+    "Records",
     "RunError",
     "Sender",
     "Signal",
@@ -52,10 +49,13 @@ const TYPES: &[&str] = &[
 const UI_METHODS: &[&str] = &[
     "application",
     "call",
+    "copy_text",
     "create",
     "finish",
     "new",
+    "paste_text",
     "quit",
+    "records",
     "report",
     "sender",
     "state",
@@ -69,12 +69,18 @@ const HANDLE_METHODS: &[&str] = &[
     "children",
     "clear",
     "close",
+    "context_menu",
     "destroy",
     "detach",
     "focus",
     "insert",
     "node_id",
-    // Of the extension traits for a NativeHost, written by hand.
+    "open",
+    "remove_context_menu",
+    "scroll_into_view",
+    // Written by hand: of a Table, and of the extension traits for a NativeHost.
+    "records",
+    "scroll_to",
     "content",
     "remove_content",
 ];
@@ -139,10 +145,10 @@ fn source(spec: &Spec) -> String {
         "{HEADER}\n//! The widget kinds of the API spec as types.\n\n\
          use nativane_core::{{EventKind, NodeId, PropertyId, WidgetKind}};\n\
          pub use nativane_core::{{{}}};\n\n\
-         use crate::node::{{Child, Node}};\n\
+         use crate::node::{{Child, Node, Owner}};\n\
          use crate::property::{{IntoProperty, enum_values}};\n\
          use crate::ui::Ui;\n\
-         use crate::{{Insets, Length}};\n\n\
+         use crate::{{Bytes, Insets, Length}};\n\n\
          enum_values!({});\n\n",
         enums.join(", "),
         enums.join(", "),
@@ -150,7 +156,12 @@ fn source(spec: &Spec) -> String {
     out.push_str("/// One method for each widget kind.\nimpl Ui {\n");
     for kind in &spec.kinds {
         let name = &kind.name;
-        let shown = match is_item(kind) {
+        let shown = match kind.is_child() {
+            _ if kind.owned => &format!(
+                "It is not shown until its method `open`. One that never is stays, with its\n\
+                     /// handlers, until it is {} or the application ends.",
+                kind.way_out()
+            ),
             true => {
                 "It is not shown until it is the child of another node. One that never is stays,\n\
                  /// with its handlers, until it is destroyed or the application ends."
@@ -159,10 +170,11 @@ fn source(spec: &Spec) -> String {
         };
         let _ = writeln!(
             out,
-            "/// Makes a [`{name}`]. {}\n///\n/// {shown}\n\
+            "/// Makes {} [`{name}`]. {}\n///\n/// {shown}\n\
              #[track_caller]\n\
              pub fn {method}(&self) -> {name} {{\n\
              {name}(self.create(WidgetKind::{name}, \"{method}\")) }}\n",
+            article(name),
             kind.doc,
             method = snake(name),
         );
@@ -172,10 +184,6 @@ fn source(spec: &Spec) -> String {
         widget(&mut out, spec, kind);
     }
     out
-}
-
-fn is_item(kind: &Kind) -> bool {
-    kind.groups.iter().any(|group| group == ITEM)
 }
 
 fn widget(out: &mut String, spec: &Spec, kind: &Kind) {
@@ -190,9 +198,8 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind) {
         kind.doc,
         snake(name)
     );
-    let properties = spec.kind_properties(kind);
     // `Spec::parse` only accepts names of properties that exist.
-    for property in properties.filter_map(|name| spec.properties.iter().find(|p| p.name == name)) {
+    for property in spec.properties_of(kind) {
         setter(out, name, property);
     }
     for event in &kind.events {
@@ -200,7 +207,7 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind) {
         let doc = spec.events.iter().find(|e| e.name == event.name);
         handler(out, name, event, doc.map_or("", |e| e.doc.as_str()));
     }
-    children(out, kind);
+    children(out, spec, kind);
     if kind.focusable {
         let _ = writeln!(
             out,
@@ -210,7 +217,7 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind) {
              pub fn focus(&self) -> {name} {{ self.0.focus(); *self }}\n"
         );
     }
-    if kind.events.iter().any(|event| event.name == CLOSED) {
+    if kind.is_closable() {
         out.push_str(
             "/// Closes it: runs the handler of `on_closed`, and then destroys it with all that is\n\
              /// in it. Closing it again does nothing until then, and is an error later.\n\
@@ -218,14 +225,66 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind) {
              pub fn close(&self) { self.0.close(); }\n\n",
         );
     }
-    if is_item(kind) {
+    if kind.owned {
+        let end = match kind.is_closable() {
+            true => {
+                "It is open until it is closed, by [`close`](Self::close) or with `owner`. Opening\n\
+                 /// it again is an error: make a new one."
+            }
+            false => {
+                "The first answer destroys it, after its handler. With `owner` or by\n\
+                 /// [`destroy`](Self::destroy) it goes without one. Opening it again is an error:\n\
+                 /// make a new one."
+            }
+        };
+        let _ = writeln!(
+            out,
+            "/// Shows it over `owner`, a [`Window`] or a [`Dialog`], and does not wait for it to be\n\
+             /// {}. While it is shown, the user cannot operate the windows that it is in\n\
+             /// front of, and everything else goes on.\n///\n\
+             /// {end}\n\
+             #[track_caller]\n\
+             pub fn open(&self, owner: impl Owner) {{ self.0.open(owner.window()); }}\n",
+            kind.end()
+        );
+    }
+    if kind.is_item() {
+        let _ = writeln!(
+            out,
+            "/// Scrolls every [`ScrollView`] that it is in, as far as needed to show it, when all\n\
+             /// changes made so far are shown. In each ScrollView the last call before that\n\
+             /// counts. Without effect if it is not shown by then.\n\
+             #[track_caller]\n\
+             pub fn scroll_into_view(&self) -> {name} {{ self.0.scroll_into_view(); *self }}\n"
+        );
+    }
+    if spec.has_context_menu(kind) {
+        let _ = writeln!(
+            out,
+            "/// Opens this Menu when the user asks for one here, as with the right button. Where\n\
+             /// several nodes at one place have one, it is that of the innermost. A Menu that is\n\
+             /// in a Window or belongs to another node is an error.\n///\n\
+             /// It goes with this node, and the one that this had so far is destroyed. A\n\
+             /// shortcut in it is shown and does nothing: give it to an item of the bar.\n\
+             #[track_caller]\n\
+             pub fn context_menu(&self, menu: Menu) -> {name} {{ self.0.context_menu(&menu.0); *self }}\n\n\
+             /// Destroys the Menu that [`context_menu`](Self::context_menu) has set.\n\
+             #[track_caller]\n\
+             pub fn remove_context_menu(&self) -> {name} {{ self.0.remove_context_menu(); *self }}\n"
+        );
+    }
+    if kind.is_child() {
         out.push_str(
             "/// Takes it out of its parent. It keeps its state and can be a child again.\n///\n\
              /// Until then it is alive, with its handlers and what they hold: use\n\
              /// [`destroy`](Self::destroy) if it is not needed again.\n\
              #[track_caller]\n\
-             pub fn detach(&self) { self.0.detach(); }\n\n\
-             /// Destroys it with all that is in it. Its handlers are dropped, and using it\n\
+             pub fn detach(&self) { self.0.detach(); }\n\n",
+        );
+    }
+    if kind.is_destroyed() {
+        out.push_str(
+            "/// Destroys it with all that is in it. Its handlers are dropped, and using it\n\
              /// again is an error.\n\
              #[track_caller]\n\
              pub fn destroy(&self) { self.0.destroy(); }\n\n",
@@ -237,10 +296,17 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind) {
          /// could not be made, which is an error of its own.\n\
          pub fn node_id(&self) -> Option<NodeId> {{ self.0.id() }}\n}}\n"
     );
-    if is_item(kind) {
+    if kind.is_item() {
         let _ = writeln!(
             out,
             "impl Child for {name} {{ fn node(&self) -> &Node {{ &self.0 }} }}\n"
+        );
+    }
+    child_trait(out, spec, kind);
+    if kind.is_closable() {
+        let _ = writeln!(
+            out,
+            "impl Owner for {name} {{ fn window(&self) -> &Node {{ &self.0 }} }}\n"
         );
     }
 }
@@ -255,6 +321,9 @@ pub(crate) fn default_text(property: &Property, link: fn(&str) -> String) -> Str
         Default::Length(Some(value)) => format!("`{value}`"),
         Default::Insets([t, r, b, l]) if [r, b, l] == [t, t, t] => format!("`{t}` on all sides"),
         Default::Insets([t, r, b, l]) => format!("`{t}`, `{r}`, `{b}`, `{l}`"),
+        Default::Strings(texts) if texts.is_empty() => "none".into(),
+        Default::Strings(texts) => format!("`{texts:?}`"),
+        Default::Bytes => "none".into(),
         Default::Enum(value) => link(&enum_value(rust_type(&property.ty), value)),
     }
 }
@@ -278,7 +347,7 @@ pub(crate) fn handler_parameter(event: &KindEvent) -> String {
 }
 
 fn setter(out: &mut String, kind: &str, property: &Property) {
-    let Property { name, doc, .. } = property;
+    let Property { key, name, doc, .. } = property;
     let default = default_text(property, |item| format!("[`{item}`]"));
     let min = property.min.map(|min| format!(" Smallest: `{min}`."));
     let _ = writeln!(
@@ -289,7 +358,7 @@ fn setter(out: &mut String, kind: &str, property: &Property) {
          self.0.set(PropertyId::{}, {name}.into_property()); *self }}\n",
         min.unwrap_or_default(),
         setter_parameter(property),
-        pascal(name),
+        pascal(key),
     );
 }
 
@@ -316,10 +385,24 @@ fn handler(out: &mut String, kind: &str, event: &KindEvent, doc: &str) {
     );
 }
 
-fn children(out: &mut String, kind: &Kind) {
+fn children(out: &mut String, spec: &Spec, kind: &Kind) {
     let name = &kind.name;
+    if let [of] = &kind.takes[..] {
+        return children_of(out, name, of);
+    }
+    // Some kinds can be here and not in every container.
+    let has_guests = spec.has_guests(kind);
+    let trait_name = if !kind.takes.is_empty() || has_guests {
+        format!("{name}Child")
+    } else {
+        "Child".to_owned()
+    };
     let doc = match kind.children {
         Children::None => return,
+        Children::One if has_guests => {
+            "Puts a node into it, or adds a [`Menu`] after the others. Besides Menus it takes\n\
+             /// only one, so take the present one out first with its `destroy` or `detach`."
+        }
         Children::One => {
             "Puts a node into it. It takes only one, so take the present one out first with\n\
              /// its `destroy` or `detach`."
@@ -333,7 +416,7 @@ fn children(out: &mut String, kind: &Kind) {
         out,
         "/// {doc}\n\
          #[track_caller]\n\
-         pub fn child(&self, child: impl Child) -> {name} {{\n\
+         pub fn child(&self, child: impl {trait_name}) -> {name} {{\n\
          self.0.insert(\"child\", child.node(), None); *self }}\n"
     );
     if kind.children != Children::Any {
@@ -343,14 +426,85 @@ fn children(out: &mut String, kind: &Kind) {
         out,
         "/// Adds several nodes of the same kind, as [`child`](Self::child) does.\n\
          #[track_caller]\n\
-         pub fn children<C: Child>(&self, children: impl IntoIterator<Item = C>) -> {name} {{\n\
+         pub fn children<C: {trait_name}>(&self, children: impl IntoIterator<Item = C>) -> {name} {{\n\
          for child in children {{ self.0.insert(\"children\", child.node(), None); }}\n\
          *self }}\n\n\
          /// The same as [`child`](Self::child), but the node is at `index` afterwards,\n\
          /// counted from 0.\n\
          #[track_caller]\n\
-         pub fn insert(&self, index: usize, child: impl Child) -> {name} {{\n\
+         pub fn insert(&self, index: usize, child: impl {trait_name}) -> {name} {{\n\
          self.0.insert(\"insert\", child.node(), Some(index)); *self }}\n\n\
+         /// Destroys all its children.\n\
+         #[track_caller]\n\
+         pub fn clear(&self) -> {name} {{ self.0.clear(); *self }}\n"
+    );
+}
+
+/// The trait of what can be in a kind that takes certain kinds only, or that takes some
+/// which no other container does.
+fn child_trait(out: &mut String, spec: &Spec, kind: &Kind) {
+    let name = &kind.name;
+    let guests = spec
+        .kinds
+        .iter()
+        .filter(|other| other.only_in.contains(name));
+    let (what, kinds): (_, Vec<&String>) = match &kind.takes[..] {
+        [_] => return,
+        [] => (
+            "any [`Child`]",
+            guests.map(|other| &other.name).collect::<Vec<_>>(),
+        ),
+        takes => ("", takes.iter().collect()),
+    };
+    if kinds.is_empty() {
+        return;
+    }
+    let links = kinds.iter().map(|kind| format!("[`{kind}`]"));
+    let all: Vec<String> = links
+        .chain((!what.is_empty()).then(|| what.to_owned()))
+        .collect();
+    let _ = writeln!(
+        out,
+        "/// What can be in a [`{name}`]: {}.\n\
+         #[diagnostic::on_unimplemented(\n\
+         message = \"`{{Self}}` cannot be in a `{name}`\",\n\
+         label = \"not a node that a `{name}` takes\")]\n\
+         pub trait {name}Child {{ #[doc(hidden)] fn node(&self) -> &Node; }}\n",
+        all.join(" or ")
+    );
+    if kind.takes.is_empty() {
+        let _ = writeln!(
+            out,
+            "impl<T: Child> {name}Child for T {{ fn node(&self) -> &Node {{ Child::node(self) }} }}\n"
+        );
+    }
+    for of in kinds {
+        let _ = writeln!(
+            out,
+            "impl {name}Child for {of} {{ fn node(&self) -> &Node {{ &self.0 }} }}\n"
+        );
+    }
+}
+
+/// The methods of a kind that takes only children of the kind `of`.
+fn children_of(out: &mut String, name: &str, of: &str) {
+    let _ = writeln!(
+        out,
+        "/// Adds a [`{of}`] after the others. One that is in it already, or in another\n\
+         /// one, is moved.\n\
+         #[track_caller]\n\
+         pub fn child(&self, child: {of}) -> {name} {{\n\
+         self.0.insert(\"child\", &child.0, None); *self }}\n\n\
+         /// Adds several, as [`child`](Self::child) does.\n\
+         #[track_caller]\n\
+         pub fn children(&self, children: impl IntoIterator<Item = {of}>) -> {name} {{\n\
+         for child in children {{ self.0.insert(\"children\", &child.0, None); }}\n\
+         *self }}\n\n\
+         /// The same as [`child`](Self::child), but it is at `index` afterwards, counted\n\
+         /// from 0.\n\
+         #[track_caller]\n\
+         pub fn insert(&self, index: usize, child: {of}) -> {name} {{\n\
+         self.0.insert(\"insert\", &child.0, Some(index)); *self }}\n\n\
          /// Destroys all its children.\n\
          #[track_caller]\n\
          pub fn clear(&self) -> {name} {{ self.0.clear(); *self }}\n"
@@ -365,6 +519,8 @@ fn rust_type(ty: &Type) -> &str {
         Type::String => "String",
         Type::Length => "Length",
         Type::Insets => "Insets",
+        Type::Strings => "Vec<String>",
+        Type::Bytes => "Bytes",
         Type::Enum(name) => name,
     }
 }

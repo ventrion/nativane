@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use std::io;
 
 use crate::rust::{HEADER, pascal, rustfmt, snake};
-use crate::samples::{Sample, SampleEvent, SampleNode, every};
+use crate::samples::{RECORD_KEYS, Sample, SampleEvent, SampleNode, every};
 use crate::{Spec, Type};
 
 /// Generates `every.rs` of the program, formatted by `rustfmt`.
@@ -34,7 +34,11 @@ fn source(spec: &Spec) -> String {
         let made = call_chain(node);
         if node.id == crate::samples::WINDOW {
             let _ = writeln!(out, "{made}.child(all);");
-        } else if node.is_window() {
+        } else if node.is_opened {
+            let _ = writeln!(out, "{made}.open(owner);");
+        } else if node.id == crate::samples::OWNER {
+            let _ = writeln!(out, "let owner = {made};");
+        } else if node.is_window {
             let _ = writeln!(out, "{made};");
         } else {
             let _ = writeln!(out, "all.child({made});");
@@ -53,6 +57,24 @@ fn call_chain(node: &SampleNode) -> String {
     for event in &node.events {
         out.push_str(&handler(&node.id, event));
     }
+    for part in &node.parts {
+        let _ = write!(out, ".child({})", call_chain(part));
+    }
+    if let Some(columns) = node.columns_of_records() {
+        let cells = vec!["key.clone()"; columns].join(", ");
+        let _ = write!(
+            out,
+            ".records(ui.records({RECORD_KEYS:?}.map(String::from), |key: &String| key.clone()), \
+             |key: &String| [{cells}])"
+        );
+    }
+    if node.has_rows_of_records() {
+        let _ = write!(
+            out,
+            ".records(ui.records({RECORD_KEYS:?}.map(String::from), |key: &String| key.clone()), \
+             move |key| ui.label().text(key))"
+        );
+    }
     out
 }
 
@@ -64,6 +86,9 @@ fn handler(id: &str, event: &SampleEvent) -> String {
             format!(".on_{name}(move |value| log.event_with({id:?}, {name:?}, value))")
         }
         // The compiler asks for a way to write it, when there is one.
+        Some(Type::Strings) => {
+            format!(".on_{name}(move |keys| log.event_with({id:?}, {name:?}, keys.join(\" \")))")
+        }
         Some(ty) => format!("compile_error!(\"no way to log a payload of {ty:?}\")"),
     }
 }
@@ -75,6 +100,8 @@ fn literal(value: &Sample) -> String {
         // A whole number as such, as an application would write it.
         Sample::Number(value) | Sample::Uniform(value) => value.to_string(),
         Sample::Text(value) => format!("{value:?}"),
+        Sample::Texts(texts) => format!("{texts:?}"),
+        Sample::Bytes(bytes) => format!("{bytes:?}"),
         Sample::Auto => "Length::AUTO".into(),
         Sample::Insets([t, r, b, l]) => format!("Insets::new({t:?}, {r:?}, {b:?}, {l:?})"),
         Sample::Enum(name, value) => format!("{name}::{}", pascal(value)),

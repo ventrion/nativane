@@ -7,8 +7,8 @@ use toml::Value;
 
 use crate::rust_binding::{self, NOT_USED};
 use crate::{
-    AbiVersion, Capability, Children, Default, Enum, EnumValue, Event, Group, Kind, KindEvent,
-    Payload, Property, Spec, SpecError, Type,
+    AbiVersion, BACKENDS, Capability, Children, Default, Enum, EnumValue, Event, Group, Kind,
+    KindEvent, Payload, Property, Spec, SpecError, Type,
 };
 use crate::{cpp, go, python};
 
@@ -18,26 +18,42 @@ use crate::{cpp, go, python};
 const RESERVED: &[&str] = &[
     "Action",
     "ActionError",
+    "Answer",
     "Application",
     "ApplicationGone",
+    "Around",
     "Backend",
     "BackendError",
     "BackendInfo",
     "Capability",
     "CaptureError",
     "Children",
+    "CopyRequest",
     "EffectId",
     "EnumId",
     "EnumValue",
     "Event",
     "EventKind",
     "EventSignature",
+    "Files",
     "From",
     "Image",
     "InputError",
     "InputEvent",
     "InputSink",
     "Insets",
+    "Strings",
+    "Bytes",
+    "ImageFile",
+    "ImageFileError",
+    "DecodedFile",
+    "FileShown",
+    "FilesShown",
+    "Pictures",
+    "ShownFile",
+    "Shortcut",
+    "InvalidShortcut",
+    "Key",
     "InvalidValue",
     "LayoutMode",
     "Length",
@@ -48,12 +64,21 @@ const RESERVED: &[&str] = &[
     "Observed",
     "Op",
     "Option",
+    "OutsideLimits",
+    "PasteRequest",
     "Poster",
+    "ListRows",
+    "RecordSource",
+    "Row",
+    "RowSource",
+    "TableRows",
     "PropertyId",
     "Rect",
+    "Scale",
     "Self",
     "SignalId",
     "Size",
+    "SliderMove",
     "Some",
     "String",
     "TurnError",
@@ -61,6 +86,7 @@ const RESERVED: &[&str] = &[
     "Value",
     "ValueType",
     "Vec",
+    "View",
     "WeakApplication",
     "WidgetKind",
 ];
@@ -76,11 +102,20 @@ fn check_name(entry: &str, expected: Option<&'static str>) -> Result<(), SpecErr
     }
 }
 
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawContextMenu {
+    #[serde(default)]
+    unfinished: Vec<String>,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawSpec {
     #[serde(default)]
     abi: AbiVersion,
+    #[serde(default)]
+    context_menu: RawContextMenu,
     #[serde(default, rename = "capability")]
     capabilities: Vec<RawCoded>,
     #[serde(default, rename = "enum")]
@@ -122,11 +157,14 @@ struct RawEnum {
 #[serde(deny_unknown_fields)]
 struct RawProperty {
     name: String,
+    spelled: Option<String>,
     doc: String,
     #[serde(rename = "type")]
     ty: String,
     default: Value,
     min: Option<Value>,
+    #[serde(default)]
+    distinct: bool,
     #[serde(default)]
     affects_size: bool,
 }
@@ -146,7 +184,15 @@ struct RawKind {
     doc: String,
     children: Children,
     #[serde(default)]
+    only_in: Vec<String>,
+    #[serde(default)]
+    takes: Vec<String>,
+    #[serde(default)]
     focusable: bool,
+    #[serde(default)]
+    owned: bool,
+    #[serde(default)]
+    unfinished: Vec<String>,
     #[serde(default)]
     groups: Vec<String>,
     #[serde(default)]
@@ -201,25 +247,36 @@ impl Spec {
             .into_iter()
             .map(|p| {
                 let entry = names.add(&p.name, &p.doc)?;
-                let expected = rust_binding::expected_property(&p.name);
-                let expected = expected.or_else(|| cpp::expected_property(&p.name));
-                let expected = expected.or_else(|| python::expected_property(&p.name));
-                let expected = expected.or_else(|| go::expected_property(&p.name));
+                let name = p.spelled.unwrap_or_else(|| p.name.clone());
+                if !Case::Snake.matches(&name) {
+                    return Err(SpecError::InvalidName {
+                        entry,
+                        expected: Case::Snake.description(),
+                    });
+                }
+                let expected = rust_binding::expected_property(&name);
+                let expected = expected.or_else(|| cpp::expected_property(&name));
+                let expected = expected.or_else(|| python::expected_property(&name));
+                let expected = expected.or_else(|| go::expected_property(&name));
                 check_name(&entry, expected)?;
                 let ty = value_type(&entry, &p.ty, &enums)?;
                 let default = default(&entry, &ty, &p.default, &enums)?;
                 let min = min(&entry, &ty, p.min.as_ref(), &default)?;
+                distinct(&entry, p.distinct, &default)?;
                 Ok(Property {
-                    name: p.name,
+                    key: p.name,
+                    name,
                     doc: p.doc,
                     ty,
                     default,
                     min,
+                    distinct: p.distinct,
+                    is_shortcut: p.ty == "shortcut",
                     affects_size: p.affects_size,
                 })
             })
             .collect::<Result<_, SpecError>>()?;
-        let property_names: HashSet<&str> = properties.iter().map(|p| p.name.as_str()).collect();
+        let property_names: HashSet<&str> = properties.iter().map(|p| p.key.as_str()).collect();
 
         let mut names = Names::new("group", Case::Snake);
         let groups: Vec<Group> = raw
@@ -250,17 +307,31 @@ impl Spec {
             .collect::<Result<_, SpecError>>()?;
 
         let mut names = Names::new("kind", Case::Pascal);
+        let kind_names: Vec<String> = raw.kinds.iter().map(|kind| kind.name.clone()).collect();
         let kinds = raw
             .kinds
             .into_iter()
             .map(|k| {
                 let entry = names.add(&k.name, &k.doc)?;
-                kind(&entry, k, &properties, &groups, &events, &enums)
+                kind(
+                    &entry,
+                    k,
+                    &properties,
+                    &groups,
+                    &events,
+                    &enums,
+                    &kind_names,
+                )
             })
             .collect::<Result<_, SpecError>>()?;
 
+        let backends = BACKENDS.iter().copied().collect();
+        let without_context_menus = raw.context_menu.unfinished;
+        references("context_menu", "backend", &without_context_menus, &backends)?;
+
         Ok(Spec {
             abi: raw.abi,
+            without_context_menus,
             capabilities,
             enums,
             properties,
@@ -324,6 +395,7 @@ fn kind(
     groups: &[Group],
     events: &[Event],
     enums: &[Enum],
+    kinds: &[String],
 ) -> Result<Kind, SpecError> {
     // Both become types of the binding.
     let of_enum = enums.iter().any(|e| e.name == raw.name);
@@ -336,8 +408,13 @@ fn kind(
     )?;
     let group_names = groups.iter().map(|g| g.name.as_str()).collect();
     references(entry, "group", &raw.groups, &group_names)?;
-    let property_names = properties.iter().map(|p| p.name.as_str()).collect();
+    let property_names = properties.iter().map(|p| p.key.as_str()).collect();
     references(entry, "property", &raw.properties, &property_names)?;
+    let backends = BACKENDS.iter().copied().collect();
+    references(entry, "backend", &raw.unfinished, &backends)?;
+    let kind_names = kinds.iter().map(String::as_str).collect();
+    references(entry, "kind", &raw.only_in, &kind_names)?;
+    references(entry, "kind", &raw.takes, &kind_names)?;
 
     let mut own = HashSet::new();
     let of_groups = raw
@@ -345,14 +422,18 @@ fn kind(
         .iter()
         .filter_map(|name| groups.iter().find(|g| g.name == *name))
         .flat_map(|g| &g.properties);
-    for property in of_groups.chain(&raw.properties) {
-        if !own.insert(property.as_str()) {
+    // What the API calls them: two of one kind must not be called alike.
+    let mut spellings = HashSet::new();
+    for key in of_groups.chain(&raw.properties) {
+        let property = properties.iter().find(|p| p.key == *key);
+        let name = property.map_or(key.as_str(), |p| p.name.as_str());
+        if !own.insert(key.as_str()) || !spellings.insert(name) {
             return Err(SpecError::Duplicate {
-                entry: format!("{entry}, property \"{property}\""),
+                entry: format!("{entry}, property \"{name}\""),
             });
         }
     }
-    let expected = cpp::expected_kind(&raw.name, own.iter().copied());
+    let expected = cpp::expected_kind(&raw.name, spellings.iter().copied());
     check_name(entry, expected.or_else(|| go::expected_kind(&raw.name)))?;
 
     let mut seen = HashSet::new();
@@ -398,7 +479,11 @@ fn kind(
         name: raw.name,
         doc: raw.doc,
         children: raw.children,
+        only_in: raw.only_in,
+        takes: raw.takes,
         focusable: raw.focusable,
+        owned: raw.owned,
+        unfinished: raw.unfinished,
         groups: raw.groups,
         properties: raw.properties,
         events: kind_events,
@@ -412,7 +497,7 @@ fn edited(
     of_kind: &HashSet<&str>,
     properties: &[Property],
 ) -> Result<Payload, SpecError> {
-    let Some(property) = properties.iter().find(|p| p.name == name) else {
+    let Some(property) = properties.iter().find(|p| p.key == name) else {
         return Err(SpecError::UnknownReference {
             entry,
             what: "property",
@@ -425,8 +510,8 @@ fn edited(
     Ok(Payload {
         doc: property.doc.clone(),
         ty: property.ty.clone(),
-        property: Some(name.clone()),
-        name,
+        name: property.name.clone(),
+        property: Some(name),
     })
 }
 
@@ -459,9 +544,12 @@ fn value_type(entry: &str, name: &str, enums: &[Enum]) -> Result<Type, SpecError
     Ok(match name {
         "bool" => Type::Bool,
         "f64" => Type::F64,
-        "string" => Type::String,
+        // The core checks the text, for whoever sets it.
+        "string" | "shortcut" => Type::String,
         "length" => Type::Length,
         "insets" => Type::Insets,
+        "strings" => Type::Strings,
+        "bytes" => Type::Bytes,
         _ if enums.iter().any(|e| e.name == name) => Type::Enum(name.to_owned()),
         _ => {
             return Err(SpecError::UnknownType {
@@ -505,6 +593,19 @@ fn default(entry: &str, ty: &Type, value: &Value, enums: &[Enum]) -> Result<Defa
             Default::Insets(
                 sides.ok_or_else(|| mismatch("a finite number or four finite numbers"))?,
             )
+        }
+        Type::Strings => {
+            let texts = value.as_array().and_then(|list| {
+                let texts = list.iter().map(|text| text.as_str().map(str::to_owned));
+                texts.collect::<Option<Vec<_>>>()
+            });
+            Default::Strings(texts.ok_or_else(|| mismatch("a list of strings"))?)
+        }
+        Type::Bytes => {
+            let is_none = value.as_array().is_some_and(Vec::is_empty);
+            is_none
+                .then_some(Default::Bytes)
+                .ok_or_else(|| mismatch("[], as only none can be the default"))?
         }
         Type::Enum(name) => {
             let value = value
@@ -553,6 +654,23 @@ fn min(
         });
     }
     Ok(Some(min))
+}
+
+/// Checks that only a list of texts is `distinct`, and that its default is.
+fn distinct(entry: &str, is_distinct: bool, default: &Default) -> Result<(), SpecError> {
+    let fits = match default {
+        _ if !is_distinct => true,
+        Default::Strings(texts) => {
+            let mut seen = HashSet::new();
+            texts
+                .iter()
+                .all(|text| !text.is_empty() && seen.insert(text))
+        }
+        _ => false,
+    };
+    let entry = entry.to_owned();
+    fits.then_some(())
+        .ok_or(SpecError::InvalidDistinct { entry })
 }
 
 /// A finite number, written as a TOML integer or float.

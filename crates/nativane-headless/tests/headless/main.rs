@@ -2,9 +2,22 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod clipboard;
+mod context_menus;
+mod dialogs;
+mod file_dialogs;
 mod frames;
+mod grid;
+mod menus;
+mod messages;
 mod native_host;
 mod properties;
+mod radio_group;
 mod refusals;
+mod scrolling;
+mod select;
 mod support;
+mod table;
+mod tabs;
+mod text_area;
 mod turns;

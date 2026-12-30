@@ -25,11 +25,30 @@ nativane_win32::run(|app| {
 | Kind | Control |
 |---|---|
 | Window | a window with a frame and a title bar |
-| Column, Row | none: the controls in it are in the window itself |
+| Dialog | the same without the buttons to minimize and maximize it, with the window of its owner as its owner |
+| Message | a window with an owner, built like a task dialog: two `STATIC`, and a `BUTTON` for each answer. A text that is higher than the screen is in an `EDIT` that scrolls it |
+| OpenDialog, SaveDialog | the common item dialogs, `IFileOpenDialog` and `IFileSaveDialog`, each on a thread of its own |
+| Column, Row, Grid | none: the controls in it are in the window itself, or in the ScrollView |
 | Label | `STATIC` |
 | Button | `BUTTON` |
 | TextInput | `EDIT` with one line |
+| TextArea | `EDIT` with several lines; another `wrap` makes a new one |
 | Checkbox | `BUTTON` with `BS_AUTOCHECKBOX` |
+| Toggle | the same, drawn here like the switch in the settings of Windows |
+| Select | `COMBOBOX` with `CBS_DROPDOWNLIST` |
+| RadioGroup | a window that UI Automation is told is a group, with a `BUTTON` with `BS_RADIOBUTTON` for each option |
+| Slider | a trackbar, `msctls_trackbar32` |
+| ProgressBar | `msctls_progress32`, a marquee when indeterminate |
+| Image | `STATIC`, in which the backend draws what the Windows Imaging Component has decoded and scaled |
+| Table | a list view in report mode, `SysListView32`, that knows only the number of its rows (`LVS_OWNERDATA`) |
+| TableColumn | none: its heading is an item in the header of the list view |
+| Tabs | a tab control, `SysTabControl32`, drawn here where it is dark |
+| Tab | a window around the page, which cuts it off. Only that of the page that is chosen is shown |
+| ScrollView | a window with the scroll bar of Windows, and what it scrolls in it |
+| List | the same, with a window around each row that there is, which cuts it off and says its place to screen readers |
+| Separator | `STATIC`, drawn here with the edge that Windows etches, or one dim line where it is dark |
+| Menu | a menu of Windows, `HMENU`: the first ones are in the bar of the window |
+| MenuItem | an entry in it; a Separator in a Menu is one too |
 | NativeHost | a window around the one given to [`attach`]; empty it has the size zero |
 
 The controls have the current look, version 6 of the Common Controls, without a
@@ -39,27 +58,76 @@ followed, also while the application runs. ADR 0017 has the reasons.
 Each window has the scale of its monitor. The edges of a frame are rounded to
 physical pixels, not its size, so neighbours neither overlap nor drift apart. No
 control is wider or higher than 16,384 physical pixels, and none is further than
-32,768 from the corner of its window. A control is cut off at its frame.
+32,768 from the corner of its window. A control is cut off at its frame. What is
+scrolled may be 16,777,216 logical pixels long; what is out of view has its control
+just outside of the view.
 
 Tab moves the focus in the order of the tree, and Enter presses the focused
-Button, as Space does, or submits the focused TextInput. The arrow keys move the
-focus too, except in a TextInput, as in the dialogs of Windows.
+Button, as Space does, or submits the focused TextInput, or starts a new line in a TextArea. In a Table the core says
+what Enter does. The arrow keys move
+the focus too, except in a TextInput, a TextArea, a Slider or a Table, as in the dialogs of
+Windows. Page Up
+and Down, Home and End scroll the ScrollView around a control that has no use for
+them. One in which nothing takes the focus takes it itself. The backend asks the
+control with the focus whether it wants Enter or Escape, as the dialogs of Windows
+do, and presses the primary Button or closes the Dialog itself. It disables the
+windows behind a Dialog, and enables the next one before the Dialog goes. Ctrl with
+Tab, Page Up or Page Down shows another page of the Tabs that the focus is in, as in
+the property sheets of Windows.
+
+The clipboard is used on a thread of its own as well, as only one program at a time can
+have it. While another one does, the thread tries again for a second. A text that was
+copied stays after the end of the application, which waits for that thread for two seconds
+at most.
+
+A dialog for files runs on a thread of its own, on which nothing of the application is
+called. Windows ties the input of a window to that of its owner, also across threads. One
+that is still closing when the application goes is waited for, for two seconds at most.
+
+Menus are as Windows has them: a bar without room breaks into lines, a Separator shows
+wherever it is, and a menu that is open changes at once, but closes when the menu of an
+entry in it goes away. The names of keys are those of the keyboard, such as "Strg". The
+role `quit` is "Exit", with Ctrl+Q. The documentation of Windows has nothing about dark
+menus, so where applications are dark the backend draws the entries. An item has its
+shortcut before a control in a NativeHost gets the key, but for those that the control
+keeps, as nobody can ask it. What an editing role can do there is only known of
+controls that answer the messages of a text field; for others it is enabled.
+
+A context menu opens for a right click, the menu key and Shift+F10, where Windows asks for
+one with `WM_CONTEXTMENU`. A text field and a widget in a NativeHost answer that first.
+
+The Windows Imaging Component does not look at the colour profile of a picture. The mouse
+goes through an Image to what is behind it, as through a Label.
 
 Windows strings cannot hold the character U+0000; it is shown as U+FFFD.
 
 A root that is no Window (`add_root`) is not shown: embedding it in a foreign
 window has no API yet. An `accessible_label` or `accessible_description` of a
-Column or Row reaches nobody, as it has no control.
+Column, Row or Grid reaches nobody, as it has no control.
 "#
 )]
 #![cfg(windows)]
 
 mod backend;
+mod clicks;
+mod context_menu;
 mod controls;
+mod dialog;
 mod event_loop;
+mod files;
 mod host;
+mod image;
+mod list;
+mod menu;
+mod message;
+mod radio;
+mod ranges;
 mod scale;
+mod scroll;
 mod sys;
+#[cfg(windows)]
+mod table;
+mod tabs;
 mod window;
 
 use ::windows::Win32::Foundation::HWND;

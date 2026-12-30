@@ -155,6 +155,38 @@ func TestZeroValuesAreErrors(t *testing.T) {
 		"State.Set State.Get State.Set UI.Post nativane.NewState nativane.Map")
 }
 
+func TestListsOfTexts(t *testing.T) {
+	told := run(t, func(ui nativane.UI) []func() {
+		selection := ui.Select()
+		window(ui, selection)
+		few := func(texts string) string { return "Strings(Strings([" + texts + "]))" }
+		return []func(){func() {
+			selection.Options("A4", "a\x00ä\"")
+			expect(t, selection, "options", few(`"A4", "a\0ä\""`))
+			selection.Options()
+			expect(t, selection, "options", few(""))
+			many := make([]string, 5000)
+			for index := range many {
+				many[index] = fmt.Sprint("Option ", index)
+			}
+			selection.Options(many...)
+			many[0] = "changed"
+			selection.Options(many[:2]...)
+			expect(t, selection, "options", few(`"changed", "Option 1"`))
+			selection.Options("A4", "A4")
+			selection.Options("A4", "")
+			selection.Options("A4", "\xc3")
+			expect(t, selection, "options", few(`"changed", "Option 1"`))
+			selection.BindOptions(nativane.NewState(ui, []string{"a", "b"}))
+			expect(t, selection, "options", few(`"a", "b"`))
+			selection.BindOptions(nativane.NewState(ui, []string(nil)))
+			expect(t, selection, "options", few(""))
+		}}
+	})
+	equal(t, len(told), 3)
+	contains(t, messages(told), "Select.Options: ", "number 1 is the same", "empty text", "UTF-8")
+}
+
 func TestValuesArriveAsTheyAre(t *testing.T) {
 	told := run(t, func(ui nativane.UI) []func() {
 		label, column, input := ui.Label(), ui.Column(), ui.TextInput()
@@ -243,6 +275,59 @@ Button.OnClick: panic: panic called with nil argument
 	if !errors.Is(told[3], fs.ErrNotExist) {
 		t.Error("the error of the panic is lost")
 	}
+}
+
+func TestClipboard(t *testing.T) {
+	var found []string
+	take := func(text string) { found = append(found, text) }
+	never := func(string) { t.Error("this must not run") }
+	place := 0
+	told := run(t, func(ui nativane.UI) []func() {
+		window(ui)
+		ui.CopyText("a\r\nb\u00fc")
+		ui.PasteText(take)
+		equal(t, len(found), 0)
+		answered := func(count int, last string) func() {
+			return func() {
+				if shownByNow(len(found) >= count) {
+					equal(t, len(found), count)
+					equal(t, found[len(found)-1], last)
+				}
+			}
+		}
+		return []func(){
+			answered(1, "a\nb\u00fc"),
+			func() { ui.CopyText("") },
+			func() { ui.PasteText(take) },
+			answered(2, ""),
+			func() { ui.CopyText("not \xff UTF-8") },
+			func() { place = line(); ui.PasteText(nil) },
+			func() { ui.PasteText(func(string) { panic("bad text") }) },
+			func() { ui.PasteText(take) },
+			answered(3, ""),
+			func() {
+				// Nothing that computes may use it, whether the library knows or not.
+				nativane.Map(nativane.NewState(ui, 1), func(n int) int {
+					ui.CopyText("computed")
+					return n
+				})
+				nativane.NewRecords(ui, []int{1}, func(n int) string {
+					ui.PasteText(never)
+					return fmt.Sprint(n)
+				})
+			},
+			// Comes too late.
+			func() { ui.Quit(); ui.PasteText(never) },
+		}
+	})
+	const refused = "nothing can be changed while a signal, a text of a row or an order is computed"
+	equal(t, messages(told), `UI.CopyText: the string is not UTF-8: invalid utf-8 sequence of 1 bytes from index 4
+UI.PasteText: the function is nil
+UI.PasteText: panic: bad text
+UI.CopyText: `+refused+`
+UI.PasteText: `+refused+`
+`)
+	equal(t, told[1].Line, place)
 }
 
 // Such a call has no line of its own, so the error has that of the handler.

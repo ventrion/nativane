@@ -6,15 +6,17 @@ use std::collections::BTreeMap;
 use std::fmt::Display;
 use std::time::{Duration, Instant};
 
-use nativane::untyped::{Capability, PropertyId, Value, ValueType, WidgetKind};
+use nativane::untyped::{
+    Capability, PropertyId, ScrollAxis, Value, ValueType, WITHOUT_CONTEXT_MENUS, WidgetKind,
+};
 use nativane_inspect::protocol::{
-    ActionKind, ActionParams, ActionResult, Call, Defect, Error, Frame, Issue, Issues, Node,
-    NodeParams, PropertyValue, Refusal, Scalar, Screenshot, ScreenshotParams, Tree, codes,
+    ActionKind, ActionParams, ActionResult, Argument, Call, Defect, Error, Frame, Issue, Issues,
+    Node, NodeParams, PropertyValue, Refusal, Row, Rows, Screenshot, ScreenshotParams, Tree, codes,
 };
 use serde_json::json;
 
 use crate::Log;
-use crate::coverage::{Coverage, action_name};
+use crate::coverage::{Coverage, action_name, is_unfinished};
 
 /// How many pixels a frame may be off.
 const TOLERANCE: f64 = 1.0;
@@ -48,6 +50,7 @@ pub enum CallError {
 pub struct Driver {
     transport: Box<dyn Transport>,
     patience: Duration,
+    backend: String,
     capabilities: Vec<String>,
     /// The kind of every id seen so far.
     kinds: BTreeMap<String, String>,
@@ -74,6 +77,7 @@ impl Driver {
         let mut driver = Driver {
             transport,
             patience,
+            backend: backend.into(),
             capabilities: Vec::new(),
             kinds: BTreeMap::new(),
             lines_read: 0,
@@ -102,6 +106,31 @@ impl Driver {
             .any(|name| name == capability.name())
     }
 
+    /// Whether the backend does not have the kind with this name yet.
+    pub fn lacks(&self, kind: &str) -> bool {
+        let kind = WidgetKind::ALL.iter().find(|one| one.name() == kind);
+        kind.is_some_and(|kind| is_unfinished(*kind, &self.backend))
+    }
+
+    /// The first kind in the interface that the backend does not have yet, or that it opens
+    /// no context menus, if there is one. Then the scenario is left out.
+    pub fn unfinished(&mut self) -> Option<&'static str> {
+        let tree = self.tree();
+        let mut waiting: Vec<&Node> = tree.roots.iter().collect();
+        while let Some(node) = waiting.pop() {
+            if self.lacks(&node.kind) {
+                let kind = WidgetKind::ALL.iter().find(|kind| kind.name() == node.kind);
+                return kind.map(|kind| kind.name());
+            }
+            let is_without = WITHOUT_CONTEXT_MENUS.contains(&self.backend.as_str());
+            if node.context_menu.is_some() && is_without {
+                return Some("context menu");
+            }
+            waiting.extend(&node.children);
+        }
+        None
+    }
+
     // ---------------------------------------------------------- actions -----
 
     /// Clicks on a node. `events` are the lines that this adds to the
@@ -109,6 +138,29 @@ impl Driver {
     #[track_caller]
     pub fn click(&mut self, target: &str, events: &[&str]) {
         self.act(target, ActionKind::Click, None, events);
+    }
+
+    /// Presses a button of a Message: `confirm`, `reject` or `cancel`.
+    #[track_caller]
+    pub fn answer(&mut self, target: &str, button: &str, events: &[&str]) {
+        let value = Argument::String(button.into());
+        self.act(target, ActionKind::Click, Some(value), events);
+    }
+
+    /// Expects that a Message has these buttons and no other.
+    #[track_caller]
+    pub fn expect_buttons(&mut self, target: &str, buttons: &[&str]) {
+        let call = action_call(target, ActionKind::Click, None);
+        let Err(error) = self.request(call) else {
+            self.fail(format!("{target} was answered without a button"));
+        };
+        let names: Vec<_> = buttons.iter().map(|name| format!("{name:?}")).collect();
+        if !error
+            .message
+            .ends_with(&format!("has {}", names.join(", ")))
+        {
+            self.fail(format!("expected {buttons:?} in {target}, got: {error}"));
+        }
     }
 
     /// Changes a check mark to the other state.
@@ -120,8 +172,82 @@ impl Driver {
     /// Replaces the content of a text input.
     #[track_caller]
     pub fn set_value(&mut self, target: &str, value: &str, events: &[&str]) {
-        let value = Scalar::String(value.into());
+        let value = Argument::String(value.into());
         self.act(target, ActionKind::SetValue, Some(value), events);
+    }
+
+    /// Selects the records with these keys in a Table, and no others.
+    #[track_caller]
+    pub fn select(&mut self, target: &str, keys: &[&str], events: &[&str]) {
+        let value = keys_argument(keys);
+        self.act(target, ActionKind::SetValue, Some(value), events);
+    }
+
+    /// Expects that a Table refuses to select these keys, and selects as before.
+    #[track_caller]
+    pub fn refuse_keys(&mut self, target: &str, keys: &[&str]) {
+        let call = action_call(target, ActionKind::SetValue, Some(keys_argument(keys)));
+        self.expect_failed(&format!("set_value {keys:?} on {target}"), call);
+    }
+
+    /// Scrolls a Table to the record with this key, and expects that its row is in
+    /// view then.
+    #[track_caller]
+    pub fn scroll_to_key(&mut self, target: &str, key: &str) {
+        let value = Argument::String(key.into());
+        self.act(target, ActionKind::ScrollTo, Some(value), &[]);
+        self.expect_key_in_view(target, key);
+    }
+
+    /// Expects that the row of the record with this key is in view in a Table.
+    #[track_caller]
+    pub fn expect_key_in_view(&mut self, target: &str, key: &str) {
+        let (_, view) = self.view(target);
+        let is_key = |line: &String| {
+            line.split('|')
+                .next()
+                .is_some_and(|k| k.trim_start_matches('*') == key)
+        };
+        if !view.iter().any(is_key) {
+            self.fail(format!("{key} in {target}: in view are {view:?}"));
+        }
+    }
+
+    /// Expects that a Table refuses to scroll to a key that no record has.
+    #[track_caller]
+    pub fn refuse_scroll_to_key(&mut self, target: &str, key: &str) {
+        let value = Some(Argument::String(key.into()));
+        let call = action_call(target, ActionKind::ScrollTo, value);
+        self.expect_failed(&format!("scroll_to {key:?} on {target}"), call);
+    }
+
+    /// Moves a slider to a number.
+    #[track_caller]
+    pub fn set_number(&mut self, target: &str, number: f64, events: &[&str]) {
+        let value = Argument::Number(number);
+        self.act(target, ActionKind::SetValue, Some(value), events);
+    }
+
+    /// Expects that a slider refuses to be moved to a number, and stays.
+    #[track_caller]
+    pub fn refuse_number(&mut self, target: &str, number: f64) {
+        let value = Some(Argument::Number(number));
+        let call = action_call(target, ActionKind::SetValue, value);
+        self.expect_failed(&format!("set_value {number} on {target}"), call);
+    }
+
+    /// Expects that the control cannot do what a request asks.
+    #[track_caller]
+    fn expect_failed(&mut self, what: &str, call: Call) {
+        let error = match self.request(call) {
+            Ok(_) => self.fail(format!("{what}: it was performed")),
+            Err(error) => error,
+        };
+        let reason = error.data.as_ref().and_then(|data| data.reason);
+        if reason != Some(Refusal::Failed) {
+            self.fail(format!("{what}: got {error}"));
+        }
+        self.expect_events(&[]);
     }
 
     /// Confirms the content of a text input.
@@ -137,6 +263,13 @@ impl Driver {
         self.expect_focused(target, true);
     }
 
+    /// Scrolls until a node is in view, and expects that it is.
+    #[track_caller]
+    pub fn scroll_to(&mut self, target: &str) {
+        self.act(target, ActionKind::ScrollTo, None, &[]);
+        self.expect_in_view(target, true);
+    }
+
     /// Asks a window to close, like its close button. Another window has to be
     /// left, or this one has to stay open; see [`close_last`](Self::close_last).
     #[track_caller]
@@ -148,7 +281,7 @@ impl Driver {
     /// `x300`. Which size it gets shows in its frame.
     #[track_caller]
     pub fn resize(&mut self, target: &str, size: &str) {
-        let value = Some(Scalar::String(size.into()));
+        let value = Some(Argument::String(size.into()));
         self.act(target, ActionKind::Resize, value, &[]);
     }
 
@@ -156,12 +289,12 @@ impl Driver {
     /// Nothing is left then that could tell of events.
     #[track_caller]
     pub fn close_last(&mut self, target: &str) {
-        self.act_to_end(target, ActionKind::Close);
+        self.act_to_end(target, ActionKind::Close, None);
     }
 
     #[track_caller]
-    fn act_to_end(&mut self, target: &str, action: ActionKind) {
-        let result = self.perform(target, action, None);
+    fn act_to_end(&mut self, target: &str, action: ActionKind, value: Option<Argument>) {
+        let result = self.perform(target, action, value);
         if let Some(node) = result.node {
             self.fail(format!("{} is still there after the end", node.path));
         }
@@ -175,7 +308,21 @@ impl Driver {
     /// the application ends with it.
     #[track_caller]
     pub fn click_to_end(&mut self, target: &str) {
-        self.act_to_end(target, ActionKind::Click);
+        self.act_to_end(target, ActionKind::Click, None);
+    }
+
+    /// Presses the button of a Message whose handler closes the last window.
+    #[track_caller]
+    pub fn answer_to_end(&mut self, target: &str, button: &str) {
+        let value = Argument::String(button.into());
+        self.act_to_end(target, ActionKind::Click, Some(value));
+    }
+
+    /// The same with a path for an OpenDialog or a SaveDialog.
+    #[track_caller]
+    pub fn set_value_to_end(&mut self, target: &str, value: &str) {
+        let value = Argument::String(value.into());
+        self.act_to_end(target, ActionKind::SetValue, Some(value));
     }
 
     /// Expects that an action is refused for this reason, and does nothing.
@@ -183,8 +330,13 @@ impl Driver {
     pub fn expect_refused(&mut self, target: &str, action: ActionKind, reason: Refusal) {
         let what = format!("{} on {target}", action_name(action));
         let value = match action {
-            ActionKind::SetValue => Some(Scalar::String("refused".into())),
-            ActionKind::Resize => Some(Scalar::String("400x300".into())),
+            // A number that no slider allows by default, so that one that is
+            // refused for no other reason is refused for its limits.
+            ActionKind::SetValue if self.node(target).kind == WidgetKind::Slider.name() => {
+                Some(Argument::Number(1000.0))
+            }
+            ActionKind::SetValue => Some(Argument::String("refused".into())),
+            ActionKind::Resize => Some(Argument::String("400x300".into())),
             _ => None,
         };
         let error = match self.request(action_call(target, action, value)) {
@@ -199,7 +351,7 @@ impl Driver {
     }
 
     #[track_caller]
-    fn act(&mut self, target: &str, action: ActionKind, value: Option<Scalar>, events: &[&str]) {
+    fn act(&mut self, target: &str, action: ActionKind, value: Option<Argument>, events: &[&str]) {
         self.perform(target, action, value);
         let caused = self.expect_events(events);
         for line in caused {
@@ -214,7 +366,12 @@ impl Driver {
 
     /// Performs an action, which must succeed.
     #[track_caller]
-    fn perform(&mut self, target: &str, action: ActionKind, value: Option<Scalar>) -> ActionResult {
+    fn perform(
+        &mut self,
+        target: &str,
+        action: ActionKind,
+        value: Option<Argument>,
+    ) -> ActionResult {
         let kind = self.node(target).kind;
         let result: ActionResult = self.call(action_call(target, action, value));
         if let Some(error) = &result.turn_error {
@@ -288,6 +445,28 @@ impl Driver {
         self.expect_equal(&format!("{target} has a frame"), &has_frame, &is_shown);
     }
 
+    /// Expects that a node is visible and has no frame: a Tab whose page is not shown.
+    #[track_caller]
+    pub fn expect_without_frame(&mut self, target: &str) {
+        let node = self.node(target);
+        self.expect_equal(&format!("visible of {target}"), &node.visible, &true);
+        self.expect_equal(&format!("frame of {target}"), &node.frame, &None);
+        self.expect_equal(
+            &format!("window_frame of {target}"),
+            &node.window_frame,
+            &None,
+        );
+    }
+
+    /// Expects that a node is shown, and that some of it is in view, or that the
+    /// user would have to scroll to it.
+    #[track_caller]
+    pub fn expect_in_view(&mut self, target: &str, is_in_view: bool) {
+        self.expect_shown(target, true);
+        let actual = !self.node(target).out_of_view;
+        self.expect_equal(&format!("{target} is in view"), &actual, &is_in_view);
+    }
+
     /// Expects that a node and everything it is in is enabled, or not.
     #[track_caller]
     pub fn expect_enabled(&mut self, target: &str, is_enabled: bool) {
@@ -354,6 +533,50 @@ impl Driver {
             properties,
         );
         self.record(&node);
+    }
+
+    // ------------------------------------------------------------- rows -----
+
+    /// The place of the first row in view of a Table, and the rows in view, each as
+    /// `key|text|text`, with a `*` before the key of a selected one. How many there
+    /// are depends on the platform.
+    #[track_caller]
+    pub fn view(&mut self, target: &str) -> (usize, Vec<String>) {
+        let rows = self.rows(target, None);
+        (rows.first, rows.shown.iter().map(row_line).collect())
+    }
+
+    /// Expects that the rows in view of a Table begin with these, the first of them
+    /// at the place `first`.
+    #[track_caller]
+    pub fn expect_view(&mut self, target: &str, first: usize, rows: &[&str]) {
+        let (place, mut view) = self.view(target);
+        view.truncate(rows.len());
+        let found = (place, view);
+        let expected = (first, rows.iter().map(ToString::to_string).collect());
+        self.expect_equal(&format!("the view of {target}"), &found, &expected);
+    }
+
+    /// Expects how many rows a Table has, and these at the places from `first` on,
+    /// whether they are in view or not.
+    #[track_caller]
+    pub fn expect_rows(&mut self, target: &str, count: usize, first: usize, rows: &[&str]) {
+        let last = first + rows.len().max(1) - 1;
+        let found = self.rows(target, Some(format!("{first}-{last}")));
+        let shown = found.shown.iter().take(rows.len()).map(row_line);
+        let found = (found.count, shown.collect::<Vec<_>>());
+        let expected = (count, rows.iter().map(ToString::to_string).collect());
+        let what = format!("the rows of {target} from {first}");
+        self.expect_equal(&what, &found, &expected);
+    }
+
+    #[track_caller]
+    fn rows(&mut self, target: &str, range: Option<String>) -> Rows {
+        let node = self.node_with_rows(target, range);
+        match node.rows {
+            Some(rows) => rows,
+            None => self.fail(format!("{target} has no rows")),
+        }
     }
 
     /// Expects the children of a node, by their ids, in this order.
@@ -436,6 +659,7 @@ impl Driver {
     pub fn expect_gone(&mut self, target: &str) {
         let node = NodeParams {
             target: target.into(),
+            rows: None,
         };
         match self.request(Call::Node(node)) {
             Err(error) if error.code == codes::TARGET_NOT_FOUND => {}
@@ -448,6 +672,32 @@ impl Driver {
     /// its size or larger. No pixel is compared.
     #[track_caller]
     pub fn expect_screenshot(&mut self, target: &str) {
+        self.expect_picture(target, target);
+    }
+
+    /// The same for a node of which the ScrollView `view` shows only a part.
+    #[track_caller]
+    pub fn expect_screenshot_in(&mut self, target: &str, view: &str) {
+        self.expect_picture(target, view);
+    }
+
+    /// Expects that there is no picture of a node that is out of view.
+    #[track_caller]
+    pub fn expect_no_screenshot(&mut self, target: &str) {
+        let params = ScreenshotParams {
+            target: Some(target.into()),
+        };
+        match self.request(Call::Screenshot(params)) {
+            Ok(_) => self.fail(format!("there is a picture of {target}")),
+            Err(error) => {
+                let reason = error.data.as_ref().and_then(|data| data.reason);
+                self.expect_equal("the reason", &reason, &Some(Refusal::Failed));
+            }
+        }
+    }
+
+    #[track_caller]
+    fn expect_picture(&mut self, target: &str, view: &str) {
         let params = ScreenshotParams {
             target: Some(target.into()),
         };
@@ -458,9 +708,11 @@ impl Driver {
             self.fail(format!("screenshot of {target}: not a PNG"));
         };
         self.expect_layout(|at| {
-            let scale = width / at.width(target);
+            // Of a node in a ScrollView, the part in view.
+            let shown = at.shown(target, view);
+            let scale = width / shown.width;
             at.at_least(&format!("scale of the picture of {target}"), scale, 1.0);
-            let expected = at.height(target) * scale;
+            let expected = shown.height * scale;
             at.equal(
                 &format!("height of the picture of {target}"),
                 height,
@@ -546,8 +798,15 @@ impl Driver {
     /// A node with its subtree.
     #[track_caller]
     fn node(&mut self, target: &str) -> Node {
+        self.node_with_rows(target, None)
+    }
+
+    /// The same, with these rows of a Table instead of those in view.
+    #[track_caller]
+    fn node_with_rows(&mut self, target: &str, rows: Option<String>) -> Node {
         let params = NodeParams {
             target: target.into(),
+            rows,
         };
         let node = self.look(Call::Node(params), |node: &Node| node.outdated);
         self.learn(&node);
@@ -646,12 +905,27 @@ fn issue_line(id: &str, path: &str, issue: &Issue) -> String {
     format!("{target}: {}", defect["type"].as_str().unwrap_or("?"))
 }
 
-fn action_call(target: &str, action: ActionKind, value: Option<Scalar>) -> Call {
+fn action_call(target: &str, action: ActionKind, value: Option<Argument>) -> Call {
     Call::Action(ActionParams {
         target: target.into(),
         action,
         value,
     })
+}
+
+fn keys_argument(keys: &[&str]) -> Argument {
+    Argument::Strings(keys.iter().map(ToString::to_string).collect())
+}
+
+/// `key|text|text`, with a `*` before the key of a selected row.
+fn row_line(row: &Row) -> String {
+    let mark = if row.selected { "*" } else { "" };
+    let mut line = format!("{mark}{}", row.key);
+    for cell in &row.cells {
+        line.push('|');
+        line.push_str(cell);
+    }
+    line
 }
 
 /// The text of the [`Log`] in a subtree.
@@ -680,13 +954,14 @@ impl Layout {
             differences: RefCell::default(),
         };
         for root in &tree.roots {
-            layout.add(root, Frame::default(), expected);
+            layout.add(root, Frame::default(), None, expected);
         }
         layout
     }
 
-    /// Adds a subtree. The two frames of each node have to agree.
-    fn add(&mut self, node: &Node, parent: Frame, expected: &[String]) {
+    /// Adds a subtree. The two frames of each node have to agree, except for how
+    /// far a ScrollView or a List around it is scrolled, on this axis: 0 for x and 1 for y.
+    fn add(&mut self, node: &Node, parent: Frame, scrolls: Option<usize>, expected: &[String]) {
         let (Some(frame), Some(in_window)) = (node.frame, node.window_frame) else {
             return;
         };
@@ -712,12 +987,22 @@ impl Layout {
             frame.height,
         ];
         let sides = ["x", "y", "width", "height"].into_iter().zip(summed);
-        for ((side, summed), actual) in sides.zip(numbers(in_window)) {
+        for (index, ((side, summed), actual)) in sides.zip(numbers(in_window)).enumerate() {
             let what = format!("{side} of {name} in the window, by the frames of its parents");
-            self.equal(&what, actual, summed);
+            if scrolls == Some(index) {
+                self.at_least(&what, summed, actual);
+            } else {
+                self.equal(&what, actual, summed);
+            }
         }
+        let views = [WidgetKind::ScrollView.name(), WidgetKind::List.name()];
+        let scrolls = views.contains(&&*node.kind).then(|| {
+            let axis = node.properties.get(PropertyId::Axis.name());
+            let sideways = PropertyValue::String(ScrollAxis::Horizontal.name().into());
+            usize::from(axis != Some(&sideways))
+        });
         for child in &node.children {
-            self.add(child, in_window, expected);
+            self.add(child, in_window, scrolls, expected);
         }
     }
 
@@ -740,6 +1025,18 @@ impl Layout {
                 height: f64::NAN,
             }
         })
+    }
+
+    /// The part of a node that lies in another one.
+    fn shown(&self, target: &str, view: &str) -> Frame {
+        let (node, view) = (self.frame(target), self.frame(view));
+        let (x, y) = (node.x.max(view.x), node.y.max(view.y));
+        Frame {
+            x,
+            y,
+            width: (node.x + node.width).min(view.x + view.width) - x,
+            height: (node.y + node.height).min(view.y + view.height) - y,
+        }
     }
 
     fn differ(&self, difference: String) {

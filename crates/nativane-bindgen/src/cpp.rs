@@ -5,7 +5,7 @@
 use std::fmt::Write as _;
 
 use crate::c_abi::codes;
-use crate::rust::snake;
+use crate::rust::{article, snake};
 use crate::{Children, Default, Kind, KindEvent, Payload, Property, Spec, Type};
 
 /// The first lines of every generated file.
@@ -14,13 +14,11 @@ pub(crate) const HEADER: &str = "\
 // Do not edit; change the spec or the generator and run `cargo xtask gen`.
 ";
 
-/// The group whose kinds take part in a container's layout, so that they can
-/// be children.
-const ITEM: &str = "item";
-/// The event that comes of closing a node.
-const CLOSED: &str = "closed";
 /// The kind whose content is a widget of the platform.
 const NATIVE_HOST: &str = "NativeHost";
+/// The kind that shows records.
+const TABLE: &str = "Table";
+const LIST: &str = "List";
 
 /// Names in the namespace `nativane`, which has a type for each kind and enum
 /// besides.
@@ -34,6 +32,7 @@ const NAMES: &[&str] = &[
     "length",
     "nativane",
     "property",
+    "records",
     "run_error",
     "signal",
     "state",
@@ -188,11 +187,14 @@ pub fn generate(spec: &Spec) -> String {
         "{HEADER}//\n// The widget kinds of the API spec as types. Part of nativane.hpp, which has\n\
          // the documentation.\n\
          #ifndef NATIVANE_GENERATED_HPP\n#define NATIVANE_GENERATED_HPP\n\n\
-         #include <cstddef>\n#include <cstdint>\n#include <initializer_list>\n\
+         #include <concepts>\n#include <cstddef>\n#include <cstdint>\n#include <initializer_list>\n\
          #include <source_location>\n#include <string>\n#include <utility>\n\n\
          #include \"node.hpp\"\n\nnamespace nativane {{\n\n"
     );
     enums(&mut out, spec);
+    if spec.kinds.iter().any(|kind| spec.has_context_menu(kind)) {
+        out.push_str("class menu;\n\n");
+    }
     for kind in &spec.kinds {
         class(&mut out, spec, kind);
     }
@@ -234,11 +236,16 @@ fn ui(out: &mut String, spec: &Spec) {
         "/// Makes the nodes and the states of an application.\n///\n\
          /// The function given to `app::run` gets it. It is a small value, so a handler\n\
          /// that makes nodes later just captures it. Besides one method for each widget\n\
-         /// kind, it has `state`, `post` and `quit`.\n\
+         /// kind, it has `state`, `records`, `post` and `quit`.\n\
          class ui : public detail::ui_base {\npublic:\n",
     );
     for kind in &spec.kinds {
-        let shown = match is_item(kind) {
+        let shown = match kind.is_child() {
+            _ if kind.owned => &format!(
+                "It is not shown until its method `open`. One that never is stays, with its\n    \
+                     /// handlers, until it is {} or the application ends.",
+                kind.way_out()
+            ),
             true => {
                 "It is not shown until it is the child of another node. One that never is\n    \
                  /// stays, with its handlers, until it is destroyed or the application ends."
@@ -248,9 +255,10 @@ fn ui(out: &mut String, spec: &Spec) {
         let name = name(&kind.name);
         let _ = writeln!(
             out,
-            "    /// Makes a `{name}`. {}\n    ///\n    /// {shown}\n    \
+            "    /// Makes {} `{name}`. {}\n    ///\n    /// {shown}\n    \
              nativane::{name} {name}({WHERE}) const\n    {{\n        \
              return nativane::{name}(make(&nva_{}_new, {{\"ui\", \"{name}\", where}}));\n    }}\n",
+            article(&kind.name),
             kind.doc,
             snake(&kind.name),
         );
@@ -259,10 +267,6 @@ fn ui(out: &mut String, spec: &Spec) {
         "private:\n    friend class app;\n    \
          explicit ui(nva_app handle) noexcept : detail::ui_base(handle) {}\n};\n\n",
     );
-}
-
-pub(crate) fn is_item(kind: &Kind) -> bool {
-    kind.groups.iter().any(|group| group == ITEM)
 }
 
 /// What the methods of one class have in common.
@@ -299,10 +303,13 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
         name: name(&kind.name),
         of_c: snake(&kind.name),
     };
-    let base = if is_item(kind) {
+    // Only a Window and a Dialog can be opened over, and only they close.
+    let base = if kind.is_child() {
         "nativane::child"
+    } else if kind.is_closable() {
+        "nativane::owner"
     } else {
-        "detail::node"
+        "nativane::detail::node"
     };
     let _ = writeln!(
         out,
@@ -312,9 +319,8 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
         kind.doc,
         name = class.name,
     );
-    let properties = spec.kind_properties(kind);
     // `Spec::parse` only accepts names of properties that exist.
-    for property in properties.filter_map(|name| spec.properties.iter().find(|p| p.name == name)) {
+    for property in spec.properties_of(kind) {
         setter(out, &class, property);
     }
     for event in &kind.events {
@@ -322,7 +328,7 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
         let doc = spec.events.iter().find(|e| e.name == event.name);
         handler(out, &class, event, doc.map_or("", |e| e.doc.as_str()));
     }
-    children(out, &class, kind.children);
+    children(out, &class, kind.children, spec.has_guests(kind));
     if kind.focusable {
         class.method(
             out,
@@ -337,10 +343,58 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
             ),
         );
     }
+    if kind.is_item() {
+        class.method(
+            out,
+            "Scrolls every ScrollView that it is in, as far as needed to show it, when all\n\
+             changes made so far are shown. In each ScrollView the last call before that\n\
+             counts. Without effect if it is not shown by then.",
+            "",
+            &format!("scroll_into_view({WHERE})"),
+            &format!(
+                "        change(&nva_node_scroll_into_view, {});\n",
+                class.call("scroll_into_view")
+            ),
+        );
+    }
+    if spec.has_context_menu(kind) {
+        class.method(
+            out,
+            "Opens this Menu when the user asks for one here, as with the right button. Where\n\
+             several nodes at one place have one, it is that of the innermost. A Menu that is\n\
+             in a window or belongs to another node is an error.\n\n\
+             It goes with this node, and the one that this had so far is destroyed. A\n\
+             shortcut in it is shown and does nothing: give it to an item of the bar.",
+            "    template <std::same_as<nativane::menu> M>\n",
+            &format!("context_menu(const M& menu,\n        {WHERE})"),
+            &format!(
+                "        detail::context_menu(handle(), menu, {});\n",
+                class.call("context_menu")
+            ),
+        );
+        class.method(
+            out,
+            "Destroys the Menu that `context_menu` has set.",
+            "",
+            &format!("remove_context_menu({WHERE})"),
+            &format!(
+                "        change(&nva_node_remove_context_menu, {});\n",
+                class.call("remove_context_menu")
+            ),
+        );
+    }
     if kind.name == NATIVE_HOST {
         content(out, &class);
     }
-    if kind.events.iter().any(|event| event.name == CLOSED) {
+    if kind.name == TABLE {
+        records(out, &class);
+        scroll_to(out, &class, "table");
+    }
+    if kind.name == LIST {
+        rows(out, &class);
+        scroll_to(out, &class, "list");
+    }
+    if kind.is_closable() {
         class.plain(
             out,
             "close",
@@ -348,7 +402,35 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
              is in it. Closing it again does nothing until then, and is an error later.",
         );
     }
-    if is_item(kind) {
+    if kind.owned {
+        let end = match kind.is_closable() {
+            true => {
+                "It is open until it is closed, by `close` or with `below`. Opening it again is an\n\
+                 error: make a new one."
+            }
+            false => {
+                "The first answer destroys it, after its handler. With `below` or by `destroy` it\n\
+                 goes without one. Opening it again is an error: make a new one."
+            }
+        };
+        let doc = format!(
+            "Shows it over `below`, a `window` or a `dialog`, and does not wait for it to be\n\
+             {}. While it is shown, the user cannot operate the windows that it is in\n\
+             front of, and everything else goes on.\n\n{end}",
+            kind.end()
+        );
+        for line in doc.lines() {
+            let line = format!("    /// {line}");
+            let _ = writeln!(out, "{}", line.trim_end());
+        }
+        let _ = writeln!(
+            out,
+            "    void open(const nativane::owner& below,\n        {WHERE}) const\n    {{\n        \
+             detail::open(handle(), below, {});\n    }}\n",
+            class.call("open")
+        );
+    }
+    if kind.is_child() {
         class.plain(
             out,
             "detach",
@@ -356,6 +438,8 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
              Until then it is alive, with its handlers and what they hold: use `destroy` if\n\
              it is not needed again.",
         );
+    }
+    if kind.is_destroyed() {
         class.plain(
             out,
             "destroy",
@@ -385,6 +469,84 @@ impl Class {
             self.call(method)
         );
     }
+}
+
+/// The methods of a Table for its records.
+fn records(out: &mut String, class: &Class) {
+    class.method(
+        out,
+        "Shows these records, each as a row, in place of those that it has. `row` returns\n\
+         the texts of one, one for each column, in a range such as a `std::vector` or a\n\
+         `std::array`. Selection and position stay.\n\n    \
+         ui.table()\n        \
+         .child(ui.table_column().text(\"Name\").grow(1))\n        \
+         .child(ui.table_column().text(\"Size\").width(90))\n        \
+         .records(files, [](const file& f) {\n            \
+         return std::vector{f.name, std::to_string(f.size) + \" kB\"};\n        \
+         });\n\n\
+         It runs for the rows in view and some around them, and again when a record has\n\
+         changed. It only computes. If it uses anything else, such as a unit that the\n\
+         user can choose, call `records` again when that changes.\n\n\
+         If it throws, or returns another number of texts, the handler for errors learns\n\
+         of it, and the rows that were asked for together stay empty until something\n\
+         changes.",
+        "    template <class T, class F>\n        requires detail::row_of<F, T>\n",
+        &format!("records(const nativane::records<T>& records, F&& row,\n        {WHERE})"),
+        &format!(
+            "        records.show_in(handle(), std::forward<F>(row), {});\n",
+            class.call("records")
+        ),
+    );
+}
+
+/// The method of a List for its records.
+fn rows(out: &mut String, class: &Class) {
+    class.method(
+        out,
+        "Shows these records, each as a row, in place of those that it has. `row` builds\n\
+         the row of one: it gets a signal of the record, which changes with it, and returns\n\
+         a node of any kind that can be in another one. The position stays.\n\n    \
+         ui.list().grow(1).records(tasks, [=](nativane::signal<task> item) {\n        \
+         return ui.checkbox()\n            \
+         .text(item.map([](const task& t) { return t.title; }))\n            \
+         .checked(item.map([](const task& t) { return t.is_done; }))\n            \
+         .on_change([=](bool on) {\n                \
+         tasks.update(item.get().key, [=](task& t) { t.is_done = on; });\n            \
+         });\n    });\n\n\
+         It runs for the rows in view and some around them. A row that is far from the\n\
+         view is destroyed with all that belongs to it, and built again when it comes\n\
+         back; only the one that has the focus stays. So what has to last, such as a text\n\
+         that the user types, belongs into the record. All rows are equally high.\n\n\
+         `row` only builds: a change of a state or of records is an error in there, and so\n\
+         is `ui::state`. If it throws, the handler for errors learns of it, and the row\n\
+         stays empty.",
+        "    template <class T, class F>\n        requires std::copy_constructible<T> && detail::builds_rows<F, T>\n",
+        &format!("records(const nativane::records<T>& records, F&& row,\n        {WHERE})"),
+        &format!(
+            "        records.build_in(handle(), std::forward<F>(row), {});\n",
+            class.call("records")
+        ),
+    );
+}
+
+/// `scroll_to`, of the kinds that show records.
+fn scroll_to(out: &mut String, class: &Class, what: &str) {
+    class.method(
+        out,
+        &format!(
+            "Scrolls to the record with this key, no further than needed to show its row, when\n\
+             all changes made so far are shown. So it can be called right after the record was\n\
+             put in. The last call before that counts. Without effect if there is no such\n\
+             record then, or the {what} is not shown."
+        ),
+        "",
+        &format!("scroll_to(const detail::listed_text& key,\n        {WHERE})"),
+        &format!(
+            "        if (handle() != 0)\n            \
+             detail::check(nva_node_scroll_to(handle(), key.text.start, key.text.size), {});\n",
+            class.call("scroll_to")
+        ),
+    );
 }
 
 /// The methods for a widget of the platform, whose type its header adds.
@@ -429,6 +591,9 @@ pub(crate) fn default_text(property: &Property) -> String {
         Default::Length(Some(value)) => format!("`{value}`"),
         Default::Insets([t, r, b, l]) if [r, b, l] == [t, t, t] => format!("`{t}` on all sides"),
         Default::Insets([t, r, b, l]) => format!("`{t}`, `{r}`, `{b}`, `{l}`"),
+        Default::Strings(texts) if texts.is_empty() => "none".into(),
+        Default::Strings(texts) => format!("`{texts:?}`"),
+        Default::Bytes => "none".into(),
         Default::Enum(value) => match &property.ty {
             Type::Enum(of) => format!("`{}::{}`", name(of), name(value)),
             _ => format!("`{value}`"),
@@ -489,6 +654,9 @@ fn handler(out: &mut String, class: &Class, event: &KindEvent, doc: &str) {
     let run = match event.payload.as_ref().map(|payload| &payload.ty) {
         None => "run_event",
         Some(Type::Bool) => "run_bool_event",
+        Some(Type::F64) => "run_f64_event",
+        Some(Type::Strings) => "run_strings_event",
+        Some(Type::Bytes) => "run_bytes_event",
         Some(_) => "run_string_event",
     };
     let method = format!("on_{}", event.name);
@@ -509,9 +677,13 @@ fn handler(out: &mut String, class: &Class, event: &KindEvent, doc: &str) {
     );
 }
 
-fn children(out: &mut String, class: &Class, children: Children) {
+fn children(out: &mut String, class: &Class, children: Children, has_guests: bool) {
     let doc = match children {
         Children::None => return,
+        Children::One if has_guests => {
+            "Puts a node into it, or adds a `menu` after the others. Besides menus it takes\n\
+             only one, so take the present one out first with its `destroy` or `detach`."
+        }
         Children::One => {
             "Puts a node into it. It takes only one, so take the present one out first with\n\
              its `destroy` or `detach`."
@@ -583,6 +755,8 @@ pub(crate) fn cpp_type(ty: &Type) -> String {
         Type::String => "std::string".into(),
         Type::Length => "nativane::length".into(),
         Type::Insets => "nativane::insets".into(),
+        Type::Strings => "std::vector<std::string>".into(),
+        Type::Bytes => "std::span<const std::byte>".into(),
         Type::Enum(of) => format!("nativane::{}", name(of)),
     }
 }

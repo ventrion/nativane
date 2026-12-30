@@ -1,7 +1,7 @@
 //! From a request to its response, inside the application.
 
 use std::error::Error as _;
-use std::ops::ControlFlow;
+use std::ops::{ControlFlow, Range};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Instant;
 
@@ -11,9 +11,9 @@ use nativane_core::{
 };
 
 use crate::protocol::{
-    ActionKind, ActionParams, ActionResult, Call, Error, ErrorData, MethodResult, Refusal, Request,
-    Response, SIZE_FORMAT, Scalar, Screenshot, ScreenshotParams, Tree, VALUE_FOR_SET_VALUE, codes,
-    parse_size,
+    ActionKind, ActionParams, ActionResult, Argument, Call, Error, ErrorData, MethodResult,
+    ROWS_FORMAT, Refusal, Request, Response, Rows, SIZE_FORMAT, Screenshot, ScreenshotParams, Tree,
+    VALUE_FOR_SET_VALUE, codes, parse_rows, parse_size,
 };
 use crate::snapshot::Snapshot;
 
@@ -196,7 +196,14 @@ impl Handling {
                 Stage::Pending(call) => match call {
                     Call::Tree => Question::Tree,
                     Call::Issues => Question::Issues,
-                    Call::Node(params) => Question::Node(params.target),
+                    Call::Node(params) => match params.rows.as_deref().map(parse_rows) {
+                        Some(None) => {
+                            let error = Error::new(codes::INVALID_PARAMS, ROWS_FORMAT);
+                            self.answer(Err(error));
+                            return own.with(Progress::Answered);
+                        }
+                        rows => Question::Node(params.target, rows.flatten()),
+                    },
                     Call::Screenshot(params) => Question::Screenshot(params),
                     Call::Action(params) => match act(app, params) {
                         Ok((node, action)) => {
@@ -349,6 +356,7 @@ impl Waiting {
     pub fn give_up(&self, app: &Application) {
         if let Some(mut pending) = self.take() {
             pending.snapshot = Snapshot::take(app);
+            pending.read_rows(app);
             pending.answer(app);
         }
     }
@@ -394,7 +402,8 @@ fn lock(slot: &Mutex<Option<Pending>>) -> MutexGuard<'_, Option<Pending>> {
 enum Question {
     Tree,
     Issues,
-    Node(String),
+    /// The node, and the rows of it to tell of instead of those in view.
+    Node(String, Option<Range<usize>>),
     Screenshot(ScreenshotParams),
     /// An action that has been carried out.
     Action {
@@ -408,6 +417,8 @@ struct Pending {
     question: Question,
     /// The application after the last turn.
     snapshot: Snapshot,
+    /// The rows that are asked for, from the same moment.
+    rows: Option<Rows>,
     postponements: u8,
     /// Whether it must not wait any longer.
     is_expired: bool,
@@ -418,14 +429,16 @@ struct Pending {
 impl Pending {
     /// Answers at once if the platform has drawn everything.
     fn start(app: &Application, question: Question, reply: Reply) -> Option<Waiting> {
-        let pending = Pending {
+        let mut pending = Pending {
             question,
             snapshot: Snapshot::take(app),
+            rows: None,
             postponements: 0,
             is_expired: false,
             poster: app.poster(),
             reply,
         };
+        pending.read_rows(app);
         for root in pending.roots(app) {
             // Fails only for a node that is gone, which nobody waits for.
             let _ = app.request_drawing(root);
@@ -454,10 +467,21 @@ impl Pending {
         Some(waiting)
     }
 
+    /// Asks the application for the rows that the question is about. To be called with
+    /// each snapshot, when the platform is not busy.
+    fn read_rows(&mut self, app: &Application) {
+        if let Question::Node(target, Some(rows)) = &self.question {
+            let node = self.snapshot.find(target).ok();
+            let node = node.map(|index| self.snapshot.entries[index].node);
+            self.rows = node.and_then(|node| self.snapshot.read_rows(app, node, rows.clone()));
+        }
+    }
+
     /// Returns whether it is time to answer.
     fn follow(&mut self, app: &Application, moment: Moment) -> bool {
         if moment == Moment::Turn {
             self.snapshot = Snapshot::take(app);
+            self.read_rows(app);
         }
         if self.is_expired {
             return true;
@@ -488,7 +512,7 @@ impl Pending {
                 let roots = snapshot.roots.iter();
                 return roots.map(|root| snapshot.entries[*root].node).collect();
             }
-            Question::Node(target) => snapshot.find(target).ok(),
+            Question::Node(target, _) => snapshot.find(target).ok(),
             Question::Screenshot(params) => to_capture(app, snapshot, params).ok(),
             Question::Action { node, .. } => snapshot.position(*node),
         };
@@ -506,17 +530,33 @@ impl Pending {
         let snapshot = &self.snapshot;
         let result = match self.question {
             // The last action may well be what has ended the application.
-            Question::Tree | Question::Issues | Question::Node(_) | Question::Screenshot(_)
+            Question::Tree | Question::Issues | Question::Node(..) | Question::Screenshot(_)
                 if app.is_finished() =>
             {
                 Err(ending())
             }
             Question::Tree => Ok(MethodResult::Tree(tree(app, snapshot))),
             Question::Issues => Ok(MethodResult::Issues(snapshot.report_issues())),
-            Question::Node(target) => {
-                let found = snapshot.find(&target);
-                found.map(|index| MethodResult::Node(Box::new(snapshot.report(index))))
-            }
+            Question::Node(target, wanted) => snapshot.find(&target).and_then(|index| {
+                let mut node = snapshot.report(index);
+                if wanted.is_some() {
+                    let kind = snapshot.entries[index].kind;
+                    let has_rows = matches!(kind, WidgetKind::Table | WidgetKind::List);
+                    let rows = self.rows.ok_or_else(|| match has_rows {
+                        true => refused(
+                            Refusal::Failed,
+                            format!("{target}: no rows can be read now"),
+                        ),
+                        false => {
+                            let kind = kind.with_article();
+                            let message = format!("{target}: {kind} has no rows");
+                            refused(Refusal::Unsupported, message)
+                        }
+                    });
+                    node.rows = Some(rows?);
+                }
+                Ok(MethodResult::Node(Box::new(node)))
+            }),
             Question::Screenshot(params) => {
                 screenshot(app, snapshot, &params).map(MethodResult::Screenshot)
             }
@@ -548,19 +588,27 @@ fn tree(app: &Application, snapshot: &Snapshot) -> Tree {
 /// Performs an action. Its effects follow with the next turn.
 fn act(app: &Application, params: ActionParams) -> Result<(NodeId, Action), Error> {
     let action = match (params.action, params.value) {
+        (ActionKind::Click, value @ Some(_)) => return answer(app, &params.target, value),
         (ActionKind::Click, None) => Action::Click,
         (ActionKind::SetValue, Some(value)) => Action::SetValue(match value {
-            Scalar::Bool(value) => Value::Bool(value),
-            Scalar::Number(value) => Value::F64(value),
-            Scalar::String(value) => Value::String(value),
+            Argument::Bool(value) => Value::Bool(value),
+            Argument::Number(value) => Value::F64(value),
+            Argument::String(value) => Value::String(value),
+            Argument::Strings(values) => Value::Strings(values.into()),
         }),
         (ActionKind::Toggle, None) => Action::Toggle,
         (ActionKind::Submit, None) => Action::Submit,
         (ActionKind::Focus, None) => Action::Focus,
+        (ActionKind::ScrollTo, None) => Action::ScrollTo,
+        (ActionKind::ScrollTo, Some(Argument::String(key))) => Action::ScrollToKey(key),
+        (ActionKind::ScrollTo, Some(_)) => {
+            let message = "the \"value\" of \"scroll_to\" is the key of a record, a string";
+            return Err(Error::new(codes::INVALID_PARAMS, message));
+        }
         (ActionKind::Close, None) => Action::Close,
         (ActionKind::Resize, Some(value)) => {
             let size = match &value {
-                Scalar::String(value) => parse_size(value),
+                Argument::String(value) => parse_size(value),
                 _ => None,
             };
             let Some((width, height)) = size else {
@@ -577,44 +625,130 @@ fn act(app: &Application, params: ActionParams) -> Result<(NodeId, Action), Erro
         let entry = &snapshot.entries[snapshot.find(&params.target)?];
         (entry.node, entry.kind)
     };
+    if kind == WidgetKind::Message && action == Action::Click {
+        return answer(app, &params.target, None);
+    }
     // The backend would only say that it has failed.
-    if let (WidgetKind::TextInput, Action::SetValue(value)) = (kind, &action) {
-        let sent = match value {
-            Value::String(_) => None,
-            Value::Bool(_) => Some("a boolean"),
-            _ => Some("a number"),
+    if let Action::SetValue(value) = &action {
+        let wanted = match kind {
+            WidgetKind::TextInput | WidgetKind::TextArea => Some("a string"),
+            WidgetKind::Slider => Some("a number"),
+            WidgetKind::Table if matches!(value, Value::String(_)) => None,
+            // One key is sent as a string, too.
+            WidgetKind::Table => Some("a list of strings"),
+            WidgetKind::OpenDialog if matches!(value, Value::String(_)) => None,
+            WidgetKind::OpenDialog => Some("a list of strings"),
+            WidgetKind::SaveDialog => Some("a string"),
+            _ => None,
         };
-        if let Some(sent) = sent {
+        let sent = match value {
+            Value::Bool(_) => "a boolean",
+            Value::String(_) => "a string",
+            Value::Strings(_) => "a list of strings",
+            _ => "a number",
+        };
+        if let Some(wanted) = wanted.filter(|wanted| *wanted != sent) {
             let message = format!(
-                "{}: \"value\" for a TextInput must be a string, not {sent}",
-                params.target
+                "{}: \"value\" for {} must be {wanted}, not {sent}",
+                params.target,
+                kind.with_article()
             );
             return Err(Error::new(codes::INVALID_PARAMS, message));
         }
     }
+    perform(app, &params.target, kind, node, action)
+}
+
+/// Presses the button of a Message that `value` names.
+fn answer(
+    app: &Application,
+    target: &str,
+    value: Option<Argument>,
+) -> Result<(NodeId, Action), Error> {
+    let (node, kind) = {
+        let snapshot = Snapshot::take(app);
+        let entry = &snapshot.entries[snapshot.find(target)?];
+        (entry.node, entry.kind)
+    };
+    if kind != WidgetKind::Message {
+        let kind = kind.with_article();
+        let message =
+            format!("{target}: \"click\" takes a \"value\" only for a Message, not for {kind}");
+        return Err(Error::new(codes::INVALID_PARAMS, message));
+    }
+    let there = app.answers(node).unwrap_or_default();
+    let asked = there
+        .iter()
+        .find(|answer| value == Some(Argument::String(answer.name().into())));
+    let Some(&answer) = asked else {
+        let names: Vec<_> = there.iter().map(|a| format!("{:?}", a.name())).collect();
+        let message = format!(
+            "{target}: \"click\" on a Message needs the button as its \"value\"; this one has {}",
+            names.join(", ")
+        );
+        return Err(Error::new(codes::INVALID_PARAMS, message));
+    };
+    perform(app, target, kind, node, Action::Answer(answer))
+}
+
+fn perform(
+    app: &Application,
+    target: &str,
+    kind: WidgetKind,
+    node: NodeId,
+    action: Action,
+) -> Result<(NodeId, Action), Error> {
     app.perform(node, &action).map_err(|error| {
         let reason = match error {
             ActionError::Hidden => Refusal::Hidden,
+            ActionError::Covered(_) => Refusal::Covered,
             ActionError::Disabled => Refusal::Disabled,
             ActionError::Unsupported => Refusal::Unsupported,
             ActionError::NotReady => Refusal::NotReady,
             ActionError::StaleNode(_) | ActionError::Failed(_) => Refusal::Failed,
         };
         let instead = match (kind, &action) {
-            (WidgetKind::Checkbox, Action::SetValue(_)) => Some("toggle"),
+            (WidgetKind::Checkbox | WidgetKind::Toggle, Action::SetValue(_)) => Some("toggle"),
             (WidgetKind::Button, Action::SetValue(_)) => Some("click"),
             _ => None,
         };
         let message = match instead {
             Some(instead) if reason == Refusal::Unsupported => format!(
                 "{}: a {} has no \"set_value\", use \"{instead}\"",
-                params.target,
+                target,
                 kind.name()
             ),
             _ if reason == Refusal::Unsupported && matches!(action, Action::Resize { .. }) => {
-                format!("{}: {}", params.target, no_resize(app, kind))
+                format!("{}: {}", target, no_resize(app, kind))
             }
-            _ => format!("{}: {error}", params.target),
+            _ if reason == Refusal::Unsupported && action == Action::ScrollTo => {
+                format!("{}: the node is in no ScrollView", target)
+            }
+            _ if reason == Refusal::Unsupported && matches!(action, Action::ScrollToKey(_)) => {
+                format!(
+                    "{}: {} has no records to scroll to",
+                    target,
+                    kind.with_article()
+                )
+            }
+            _ => match error {
+                ActionError::Covered(front) => {
+                    let snapshot = Snapshot::take(app);
+                    let front = snapshot.position(front).map(|front| {
+                        let kind = snapshot.entries[front].kind;
+                        let end = match kind {
+                            kind if kind.is_answered() => "answered",
+                            _ => "closed",
+                        };
+                        let (kind, path) = (kind.name(), snapshot.path(front));
+                        format!(
+                            "the {kind} {path:?} is in front of its window and has to be {end} first"
+                        )
+                    });
+                    format!("{target}: {}", front.unwrap_or_default())
+                }
+                _ => format!("{}: {error}", target),
+            },
         };
         refused(reason, message)
     })?;
@@ -625,13 +759,22 @@ fn act(app: &Application, params: ActionParams) -> Result<(NodeId, Action), Erro
 fn no_resize(app: &Application, kind: WidgetKind) -> String {
     let capabilities = &app.backend_info().capabilities;
     // A platform that shows one window inside something else decides its size.
-    if kind == WidgetKind::Window && !capabilities.contains(&Capability::MultipleWindows) {
+    let is_in_page = !capabilities.contains(&Capability::MultipleWindows);
+    if kind == WidgetKind::Dialog && is_in_page {
+        return "a Dialog in a page has no border to drag; its width and height decide its size, \
+                or its content"
+            .into();
+    }
+    if kind == WidgetKind::Window && is_in_page {
         let message = "the page decides the size of a Window; whoever controls the page should \
                        change the size of its viewport or of the element with the application \
                        instead, for example with Playwright's setViewportSize";
         return message.into();
     }
-    format!("only a Window can be resized, not a {}", kind.name())
+    format!(
+        "only a Window or Dialog can be resized, not {}",
+        kind.with_article()
+    )
 }
 
 /// The node of which `screenshot` wants a picture.

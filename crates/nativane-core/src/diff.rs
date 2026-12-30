@@ -3,8 +3,8 @@
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
-use crate::tree::Tree;
-use crate::{NodeId, Op, PropertyId};
+use crate::tree::{Destroyed, Tree};
+use crate::{NodeId, Op, PropertyId, WidgetKind};
 
 impl Tree {
     /// The ops that make the mirror equal to the tree, and from now on counts
@@ -17,9 +17,29 @@ impl Tree {
     /// first, so that it can be destroyed, and the links that remain are part
     /// of the new tree too. So no insertion can form a cycle on the way, or
     /// give a Window a second child.
+    ///
+    /// Of the rows of Lists that have gone, all controls leave their List with the next
+    /// batch, but only as many are destroyed as the turn has time for, or all once the
+    /// application has `finished`.
     pub fn take_ops(&mut self, held: &[(NodeId, PropertyId)], finished: bool) -> Vec<Op> {
+        while finished || self.leaving_budget > 0 {
+            let Some(row) = self.leaving.pop_front() else {
+                break;
+            };
+            self.leaving_budget = self.leaving_budget.saturating_sub(row.nodes.len());
+            self.destroyed.extend(row.nodes);
+        }
         let unsent = mem::take(&mut self.unsent);
-        let destroyed: Vec<_> = mem::take(&mut self.destroyed)
+        let destroyed = mem::take(&mut self.destroyed);
+        let mut ops = Vec::new();
+        // Before its Menu may go, or move.
+        ops.extend(destroyed.iter().filter_map(|node| {
+            node.context_menu.map(|_| Op::SetContextMenu {
+                node: node.node,
+                menu: None,
+            })
+        }));
+        let destroyed: Vec<_> = destroyed
             .into_iter()
             .map(|node| (node.node, node.children))
             .collect();
@@ -29,8 +49,9 @@ impl Tree {
             .collect();
         let is_destroyed = |node: &NodeId| destroyed_children.contains_key(node);
 
-        let mut ops = Vec::new();
         let mut inserts = Vec::new();
+        let mut menus = Vec::new();
+        let mut shown = Vec::new();
         for &parent in &unsent {
             let Some(node) = self.nodes.get(parent) else {
                 continue;
@@ -43,10 +64,22 @@ impl Tree {
             };
             let mut children = node.children.clone();
             children.retain(|child| !is_left_out(child));
+            let menu = self.context_menu(parent);
+            let menu = menu.filter(|menu| !is_left_out(menu));
             let is_partial = children.len() < node.children.len();
             let Some(node) = self.nodes.get_mut(parent) else {
                 continue;
             };
+            if node.sent.context_menu != menu {
+                if node.sent.context_menu.is_some() {
+                    let menu = None;
+                    ops.push(Op::SetContextMenu { node: parent, menu });
+                }
+                if menu.is_some() {
+                    menus.push(Op::SetContextMenu { node: parent, menu });
+                }
+                node.sent.context_menu = menu;
+            }
             let Some(old) = node.sent.children.take() else {
                 continue;
             };
@@ -75,11 +108,38 @@ impl Tree {
             }));
         }
 
+        for row in self.leaving.iter_mut().filter(|row| !row.is_apart) {
+            row.is_apart = true;
+            let own: HashSet<NodeId> = row.nodes.iter().map(|node| node.node).collect();
+            for Destroyed {
+                node,
+                children,
+                context_menu,
+            } in &mut row.nodes
+            {
+                if context_menu.take().is_some() {
+                    let menu = None;
+                    ops.push(Op::SetContextMenu { node: *node, menu });
+                }
+                let others = children.extract_if(.., |child| !own.contains(child));
+                // One that is destroyed now needs no op of its own for that.
+                let others = others.filter(|child| !is_destroyed(child));
+                ops.extend(others.map(|child| Op::Remove {
+                    parent: *node,
+                    child,
+                }));
+            }
+        }
+
         let nodes = destroyed.iter().map(|(node, _)| *node);
         let in_order = children_first(nodes, &destroyed_children);
         ops.extend(in_order.into_iter().map(|node| Op::Destroy { node }));
 
         for id in unsent {
+            let page = self.shown_page(id).filter(|page| {
+                let page = self.nodes.get(*page);
+                !finished || page.is_some_and(|page| page.sent.created)
+            });
             let Some(node) = self.nodes.get_mut(id) else {
                 continue;
             };
@@ -106,13 +166,55 @@ impl Tree {
                     });
                 }
             }
-            if !node.sent.properties.is_empty() {
+            let is_clickable = node.is_clickable();
+            if mem::replace(&mut node.sent.is_clickable, is_clickable) != is_clickable {
+                ops.push(Op::SetClickable {
+                    node: id,
+                    is_clickable,
+                });
+            }
+            if node.kind() == WidgetKind::Tabs && node.sent.page != page {
+                if held.contains(&(id, PropertyId::Value)) {
+                    node.sent.queued = true;
+                    self.unsent.push(id);
+                    continue;
+                }
+                node.sent.page = page;
+                shown.push(Op::ShowPage { node: id, page });
+            }
+            if let Some(rows) = &mut node.rows
+                && let Some(rows) = rows.take_change(held.contains(&(id, PropertyId::Selection)))
+            {
+                ops.push(Op::SetRows { node: id, rows });
+            }
+            // The application has given it other records, or another selection, while a
+            // Table was asked for its rows.
+            if let Some(mut list) = node.list.take() {
+                let rows = list.take_change(&node.children);
+                node.list = Some(list);
+                shown.extend(rows.map(|rows| Op::SetListRows { node: id, rows }));
+            }
+            let is_behind = node.rows.as_ref().is_some_and(|rows| rows.is_behind())
+                || node.list.as_ref().is_some_and(|list| list.is_behind());
+            if is_behind || !node.sent.properties.is_empty() {
                 node.sent.queued = true;
                 self.unsent.push(id);
             }
         }
 
         ops.extend(inserts);
+        ops.extend(menus);
+        // They are about the children that are there now.
+        ops.extend(shown);
+        for id in self.roots().to_vec() {
+            if let Some(node) = self.nodes.get_mut(id)
+                && node.sent.created
+                && let Some(owner) = node.owner()
+                && !mem::replace(&mut node.sent.opened, true)
+            {
+                ops.push(Op::Open { node: id, owner });
+            }
+        }
         ops
     }
 }

@@ -16,12 +16,16 @@ from nativane import App, Error, InterfaceError, Node, RunError, Signal, State, 
 WRONG: dict[str, Any] = {
     "None": None,
     "a number": 5,
-    "a text": "x",
+    # A shortcut takes this one, too.
+    "a text": "F5",
     "a function without parameters": lambda: "x",
 }
 
 # What a parameter takes among these, by a word in its annotation.
 RIGHT = {"str": "a text", "float": "a number"}
+
+# The methods that call the function which they are given at once.
+CALLS = {"map", "combine", "update", "sort", "Ui.records"}
 
 
 def errors_of(build: Callable[[Ui], object]) -> list[Exception]:
@@ -52,25 +56,33 @@ def receivers(ui: Ui) -> dict[str, Any]:
     for name in kinds:
         method = "".join(f"_{c.lower()}" if c.isupper() else c for c in name)[1:]
         made[name] = getattr(ui, method)()
-    return {**made, "Ui": ui, "State": ui.state("a"), "Signal": ui.state("a").map(str)}
+    state, records = ui.state("a"), ui.records(["x"], key=str)
+    others = {"State": state, "Signal": state.map(str), "Records": records}
+    return {**made, "Ui": ui, **others}
 
 
 def methods(of: type) -> list[tuple[str, dict[str, str]]]:
-    """The public methods that have parameters, with the annotations of these."""
+    """The public methods that have parameters, with the annotations of these. A name
+    ends with a `=` if it has to be given."""
     found = []
     for name, function in inspect.getmembers(of, inspect.isfunction):
         if name.startswith("_"):
             continue
         parameters = list(inspect.signature(function).parameters.values())[1:]
         if parameters:
-            found.append((name, {p.name: str(p.annotation) for p in parameters}))
+            names = [p.name + "=" * (p.kind is p.KEYWORD_ONLY) for p in parameters]
+            annotations = [str(p.annotation) for p in parameters]
+            found.append((name, dict(zip(names, annotations, strict=True))))
     return found
 
 
 def good(annotation: str, ui: Ui) -> Any:
     """An argument that no method refuses."""
-    if annotation == "int":
-        return 0
+    simple = {"int": 0, "str": "x", "bool": False, "Iterable[T]": ["x"]}
+    if annotation in simple:
+        return simple[annotation]
+    if annotation == "Records[T]":
+        return ui.records(["x"], key=str)
     if "Callable" in annotation:
         return lambda *values: "x"
     if "Signal" in annotation:
@@ -83,8 +95,8 @@ class Bad:
         raise ValueError
 
 
-# A method, which of its parameters gets what is wrong, and the annotations of all.
-Attempt = tuple[str, int, str, list[str]]
+# A method, which of its parameters gets what is wrong, and all with their annotations.
+Attempt = tuple[str, int, str, dict[str, str]]
 
 
 class EveryMethod(unittest.TestCase):
@@ -97,19 +109,20 @@ class EveryMethod(unittest.TestCase):
         for receiver, of in classes.items():
             attempts: list[Attempt] = []
             for method, parameters in methods(of):
-                annotations = list(parameters.values())
-                for at, annotation in enumerate(annotations):
+                for at, annotation in enumerate(parameters.values()):
                     # The others take any value.
                     if annotation not in ("T", "*Ts"):
-                        attempts += [(method, at, w, annotations) for w in WRONG]
+                        attempts += [(method, at, w, parameters) for w in WRONG]
             # One application for all of a class: each takes a while, on Python
             # without the GIL and a busy machine a good part of a second.
             made = self.make(receiver, attempts)
-            for (method, at, wrong, annotations), errors in zip(
+            for (method, at, wrong, parameters), errors in zip(
                 attempts, made, strict=True
             ):
+                annotation = list(parameters.values())[at]
                 with self.subTest(f"{receiver}.{method}({at}={wrong})"):
-                    if self.is_right(method, annotations[at], wrong):
+                    is_called = bool({method, f"{receiver}.{method}"} & CALLS)
+                    if self.is_right(is_called, annotation, wrong):
                         self.assertEqual(errors, [])
                         continue
                     self.assertEqual(len(errors), 1, errors)
@@ -119,12 +132,12 @@ class EveryMethod(unittest.TestCase):
                     # On Windows any number may be a window, which the library knows.
                     self.assertRegex(
                         errors[0].message,
-                        "takes|past the end|native_host|cannot be hosted",
+                        "takes|past the end|native_host|cannot be|there is no record",
                     )
                     seen.add(f"{receiver}.{method}")
         # It has found those written by hand and those that are generated.
-        for method in ("Column.children", "State.update", "Ui.post", "Button.text"):
-            self.assertIn(method, seen)
+        by_hand = {"Column.children", "State.update", "Ui.post", "Table.records"}
+        self.assertLessEqual({*by_hand, "Records.sort", "Button.text"}, seen)
 
     def make(self, receiver: str, attempts: list[Attempt]) -> list[list[Exception]]:
         """Makes these calls while one interface is built, each on an object of its
@@ -132,14 +145,17 @@ class EveryMethod(unittest.TestCase):
         made: list[list[Exception]] = []
 
         def build(ui: Ui) -> None:
-            for method, at, wrong, signature in attempts:
-                arguments = [good(annotation, ui) for annotation in signature]
-                arguments[at] = WRONG[wrong]
+            for method, at, wrong, parameters in attempts:
+                values = [good(annotation, ui) for annotation in parameters.values()]
+                values[at] = WRONG[wrong]
+                given = list(zip(parameters, values, strict=True))
+                arguments = [value for name, value in given if name[-1] != "="]
+                named = {name[:-1]: value for name, value in given if name[-1] == "="}
                 collected = ui._collected
                 assert collected is not None
                 before = len(collected)
                 with self.subTest(f"{receiver}.{method}({at}={wrong}) raises"):
-                    getattr(receivers(ui)[receiver], method)(*arguments)
+                    getattr(receivers(ui)[receiver], method)(*arguments, **named)
                 made.append(list(collected[before:]))
 
         # `run` raises what was collected, all of it.
@@ -147,10 +163,8 @@ class EveryMethod(unittest.TestCase):
         return made
 
     @staticmethod
-    def is_right(method: str, annotation: str, wrong: str) -> bool:
+    def is_right(is_called: bool, annotation: str, wrong: str) -> bool:
         if "Callable" in annotation:
-            # The others are called later, and `map` and `combine` at once.
-            is_called = method in ("map", "combine", "update")
             return wrong.startswith("a function") and not is_called
         words = annotation.replace("[", " ").split()
         return any(RIGHT.get(word) == wrong for word in words)

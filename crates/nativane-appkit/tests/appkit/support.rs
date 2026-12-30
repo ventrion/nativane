@@ -1,24 +1,32 @@
 //! An application in the test itself, and what a test asks AppKit.
 
 use std::cell::{Cell, RefCell};
+use std::ffi::c_void;
 use std::process::Command;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use block2::RcBlock;
 use nativane_appkit::objc2_app_kit::{
-    NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSView, NSWindow,
+    NSApplication, NSControl, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType,
+    NSPasteboard, NSView, NSWindow,
 };
 use nativane_appkit::{AppKit, run_until};
 use nativane_core::{
     Application, EventKind, NodeId, Observed, PropertyId, UsageError, Value, WidgetKind,
 };
+use objc2::encode::{Encoding, RefEncode};
 use objc2::rc::Retained;
-use objc2::runtime::AnyObject;
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
+use objc2::{
+    ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
+};
 use objc2_foundation::{
-    NSArray, NSDictionary, NSNumber, NSPoint, NSProcessInfo, NSRect, NSRunLoop,
-    NSRunLoopCommonModes, NSSize, NSString, NSTimer,
+    NSArgumentDomain, NSArray, NSDefaultRunLoopMode, NSDictionary, NSNumber, NSPoint,
+    NSProcessInfo, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSTimer,
+    NSUserDefaults,
 };
 
 pub type Test = (&'static str, fn());
@@ -60,6 +68,82 @@ pub fn platform() -> Retained<NSApplication> {
     NSApplication::sharedApplication(main_thread())
 }
 
+/// Has this process alone see a setting of the user for the bars of views that scroll.
+/// Else it is `Automatic` as a rule, and AppKit changes them once it has found a mouse, in
+/// the middle of a test.
+pub fn use_bars_that_take_no_room() {
+    let name = NSString::from_str("AppleShowScrollBars");
+    let value = NSString::from_str("WhenScrolling");
+    let value: &AnyObject = &value;
+    let settings = NSDictionary::from_slices(&[&*name], &[value]);
+    // SAFETY: a text, as the setting is one. It is for this process, and not kept.
+    unsafe {
+        NSUserDefaults::standardUserDefaults()
+            .setVolatileDomain_forName(&settings, NSArgumentDomain);
+    }
+}
+
+/// Whether a test holds the button of the mouse.
+static IS_HELD: AtomicBool = AtomicBool::new(false);
+
+/// Has this process alone find the button of the mouse down while a test holds it. Up to
+/// macOS 26 a slider asks for that, and ends a drag that nobody makes with a real mouse.
+pub fn use_the_button_of_the_tests() {
+    extern "C-unwind" fn pressed(_: *const AnyClass, _: Sel) -> usize {
+        usize::from(IS_HELD.load(Ordering::Relaxed))
+    }
+    let class = NSEvent::class().metaclass();
+    // SAFETY: the method has this signature, and this is for the process alone.
+    unsafe {
+        let new = pressed as extern "C-unwind" fn(*const AnyClass, Sel) -> usize;
+        let new =
+            std::mem::transmute::<extern "C-unwind" fn(*const AnyClass, Sel) -> usize, Imp>(new);
+        let class = std::ptr::from_ref(class).cast_mut();
+        objc2::ffi::class_replaceMethod(class, sel!(pressedMouseButtons), new, c"Q@:".as_ptr());
+    }
+}
+
+static QUESTIONS: AtomicUsize = AtomicUsize::new(0);
+
+/// The name of that, as each thread has to find the same. `None` where macOS has no
+/// clipboard for the process, as for one that was started over the network.
+pub fn clipboard_of_the_tests() -> Option<&'static str> {
+    static NAME: OnceLock<Option<String>> = OnceLock::new();
+    let name = NAME.get_or_init(|| {
+        // SAFETY: gives a new one, or nothing where the process has no way to the server.
+        let board: Option<Retained<NSPasteboard>> =
+            unsafe { msg_send![NSPasteboard::class(), pasteboardWithUniqueName] };
+        board.map(|board| board.name().to_string())
+    });
+    name.as_deref()
+}
+
+/// Has this process alone find a clipboard of its own instead of that of the user.
+pub fn use_a_clipboard_of_its_own() {
+    extern "C-unwind" fn general(_: *const AnyClass, _: Sel) -> *mut NSPasteboard {
+        QUESTIONS.fetch_add(1, Ordering::Relaxed);
+        let name = clipboard_of_the_tests();
+        let board = name.map(|name| NSPasteboard::pasteboardWithName(&NSString::from_str(name)));
+        board.map_or(std::ptr::null_mut(), Retained::autorelease_return)
+    }
+    let class = NSPasteboard::class().metaclass();
+    // SAFETY: the method has this signature, and this is for the process alone.
+    unsafe {
+        let new = general as extern "C-unwind" fn(*const AnyClass, Sel) -> *mut NSPasteboard;
+        let new = std::mem::transmute::<
+            extern "C-unwind" fn(*const AnyClass, Sel) -> *mut NSPasteboard,
+            Imp,
+        >(new);
+        let class = std::ptr::from_ref(class).cast_mut();
+        objc2::ffi::class_replaceMethod(class, sel!(generalPasteboard), new, c"@@:".as_ptr());
+    }
+}
+
+/// How often AppKit or a test has asked for the clipboard since this was called last.
+pub fn questions_to_the_clipboard() -> usize {
+    QUESTIONS.swap(0, Ordering::Relaxed)
+}
+
 /// The variable that has this program run one of the functions for a process of its
 /// own instead of the tests.
 pub const CHILD: &str = "NATIVANE_APPKIT_CHILD";
@@ -72,6 +156,9 @@ pub fn in_its_own_process(name: &str, in_background: bool) {
     let program = std::env::current_exe().unwrap();
     let output = Command::new(program)
         .env(CHILD, name)
+        // On macOS 26 `malloc` keeps hundreds of megabytes that are free again until another
+        // process needs them, and nobody can tell those from what is still in use.
+        .env("MallocLargeCache", "0")
         .env("NATIVANE_BACKGROUND", if in_background { "1" } else { "0" })
         .output()
         .unwrap();
@@ -103,22 +190,41 @@ unsafe extern "C" {
     ) -> *mut NSArray<NSDictionary<NSString, AnyObject>>;
 }
 
-/// Whether the window server has the window with this number on the screen.
-#[track_caller]
-pub fn is_on_screen(number: isize) -> bool {
+/// The windows on the screen as the window server has them, the front one first: the
+/// number of each, its level, and whether it is one of this process.
+fn on_screen() -> Vec<(isize, isize, bool)> {
     /// `kCGWindowListOptionOnScreenOnly`.
     const ON_SCREEN_ONLY: u32 = 1;
     // SAFETY: a new `CFArray` of `CFDictionary` with strings as keys, which are the
     // same as `NSArray` and `NSDictionary`, and which the caller releases.
     let list = unsafe { Retained::from_raw(CGWindowListCopyWindowInfo(ON_SCREEN_ONLY, 0)) };
     let list = list.expect("the list of the window server");
-    let key = NSString::from_str("kCGWindowNumber");
-    (0..list.count()).any(|index| {
+    let windows = (0..list.count()).map(|index| {
         let window = list.objectAtIndex(index);
-        let found = window.objectForKey(&key);
-        let found = found.and_then(|found| found.downcast::<NSNumber>().ok());
-        found.is_some_and(|found| found.integerValue() == number)
-    })
+        let number = |key: &str| {
+            let found = window.objectForKey(&NSString::from_str(key));
+            let found = found.and_then(|found| found.downcast::<NSNumber>().ok());
+            found.map_or(0, |found| found.integerValue())
+        };
+        let is_own = number("kCGWindowOwnerPID") == std::process::id() as isize;
+        (number("kCGWindowNumber"), number("kCGWindowLayer"), is_own)
+    });
+    windows.collect()
+}
+
+/// Whether the window server has the window with this number on the screen.
+pub fn is_on_screen(number: isize) -> bool {
+    on_screen().iter().any(|(found, ..)| *found == number)
+}
+
+/// How many windows of other applications are behind the window with this number, of
+/// those that are where the windows of applications usually are.
+pub fn others_behind(number: isize) -> usize {
+    let all = on_screen().into_iter();
+    let behind = all.skip_while(|(found, ..)| *found != number);
+    behind
+        .filter(|(_, level, is_own)| *level == 0 && !is_own)
+        .count()
 }
 
 /// Calls a function again and again, whatever loop is under way.
@@ -220,6 +326,29 @@ impl Ui {
                     .iter()
                     .all(|root| self.app.is_current(*root) == Ok(true))
         });
+        // Up to macOS 15 AppKit does not lay out a window behind others by itself.
+        for root in self.app.roots() {
+            if let Some(window) = self.appkit.window(root) {
+                window.layoutIfNeeded();
+            }
+        }
+    }
+
+    /// Runs the loop until it has taken the events of the mouse that were posted. With a
+    /// panel, which another process draws, that may take it many rounds.
+    #[track_caller]
+    pub fn wait_for_the_mouse(&self) {
+        let buttons = NSEventMask::LeftMouseDown
+            | NSEventMask::LeftMouseUp
+            | NSEventMask::RightMouseDown
+            | NSEventMask::RightMouseUp;
+        self.wait_for("the events of the mouse are taken", || {
+            // SAFETY: the mode is a constant of AppKit.
+            let mode = unsafe { NSDefaultRunLoopMode };
+            let waiting = platform()
+                .nextEventMatchingMask_untilDate_inMode_dequeue(buttons, None, mode, false);
+            waiting.is_none()
+        });
     }
 
     /// Has the loop go round, also if nothing is left to do.
@@ -277,6 +406,10 @@ impl Ui {
         self.events.take()
     }
 
+    pub fn has_event(&self, kind: EventKind) -> bool {
+        self.events.borrow().iter().any(|seen| seen.1 == kind)
+    }
+
     /// Runs the loop until there are so many events, and takes them.
     #[track_caller]
     pub fn events(&self, count: usize) -> Vec<Seen> {
@@ -316,6 +449,16 @@ impl Ui {
         post_mouse(number, kind, place);
     }
 
+    /// Sends the events of so many clicks in a row, with these keys held.
+    pub fn click(&self, window: NodeId, place: NSPoint, held: NSEventModifierFlags, times: isize) {
+        let number = self.native(window).windowNumber();
+        for count in 1..=times {
+            for kind in [NSEventType::LeftMouseDown, NSEventType::LeftMouseUp] {
+                post_click(number, kind, place, held, count);
+            }
+        }
+    }
+
     /// Moves the mouse to a place with its button held, until it is moved elsewhere or
     /// let go. AppKit follows one move with the next, so there have to be more, as with
     /// a hand.
@@ -352,9 +495,22 @@ impl Ui {
     /// the window in front, so these go to the window directly.
     pub fn press(&self, window: NodeId, held: NSEventModifierFlags, key: Key) {
         let native = self.native(window);
-        for event in key_events(native.windowNumber(), held, key) {
+        for event in key_events(native.windowNumber(), held, key, false) {
             native.sendEvent(&event);
         }
+    }
+
+    /// The same for a key that is held down and repeats, so many times.
+    pub fn hold(&self, window: NodeId, key: Key, times: usize) {
+        let native = self.native(window);
+        let none = NSEventModifierFlags::empty();
+        let [down, _] = key_events(native.windowNumber(), none, key, true);
+        (0..times).for_each(|_| native.sendEvent(&down));
+    }
+
+    /// Whether the user has the setting "Keyboard navigation".
+    pub fn has_keyboard_navigation(&self) -> bool {
+        platform().isFullKeyboardAccessEnabled()
     }
 
     /// The pixels of a node, as rows of red, green and blue.
@@ -384,28 +540,77 @@ impl Drop for Ui {
 }
 
 fn post_mouse(window: isize, kind: NSEventType, place: NSPoint) {
+    post_click(window, kind, place, NSEventModifierFlags::empty(), 1);
+}
+
+fn post_click(
+    window: isize,
+    kind: NSEventType,
+    place: NSPoint,
+    held: NSEventModifierFlags,
+    count: isize,
+) {
+    match kind {
+        NSEventType::LeftMouseDown => IS_HELD.store(true, Ordering::Relaxed),
+        NSEventType::LeftMouseUp => IS_HELD.store(false, Ordering::Relaxed),
+        _ => {}
+    }
+    let event = click_event(window, kind, place, held, count);
+    platform().postEvent_atStart(&event, false);
+}
+
+/// Makes the button of the mouse being let go, over no window, the event that AppKit
+/// is at, as it is after a click or while a menu does what was chosen.
+pub fn release_the_button() {
+    post_mouse(0, NSEventType::LeftMouseUp, NSPoint::ZERO);
+    // SAFETY: the mode is a constant of AppKit.
+    let mode = unsafe { NSDefaultRunLoopMode };
+    let event = platform().nextEventMatchingMask_untilDate_inMode_dequeue(
+        NSEventMask::LeftMouseUp,
+        None,
+        mode,
+        true,
+    );
+    assert!(event.is_some(), "the event that was posted");
+    let kind = platform().currentEvent().map(|event| event.r#type());
+    assert_eq!(kind, Some(NSEventType::LeftMouseUp));
+}
+
+/// An event of the button of the mouse, the `count`th in a row.
+pub fn click_event(
+    window: isize,
+    kind: NSEventType,
+    place: NSPoint,
+    held: NSEventModifierFlags,
+    count: isize,
+) -> Retained<NSEvent> {
     let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
         kind,
         place,
-        NSEventModifierFlags::empty(),
+        held,
         NSProcessInfo::processInfo().systemUptime(),
         window,
         None,
         0,
-        1,
+        count,
         1.0,
     );
-    platform().postEvent_atStart(&event.unwrap(), false);
+    event.unwrap()
 }
 
 /// Presses and releases a key, for the menu.
 pub fn press_in_menu(held: NSEventModifierFlags, key: Key) {
-    for event in key_events(0, held, key) {
+    for event in key_events(0, held, key, false) {
         platform().postEvent_atStart(&event, false);
     }
 }
 
-fn key_events(window: isize, held: NSEventModifierFlags, key: Key) -> [Retained<NSEvent>; 2] {
+pub fn key_events(
+    window: isize,
+    held: NSEventModifierFlags,
+    key: Key,
+    is_repeat: bool,
+) -> [Retained<NSEvent>; 2] {
     let characters = NSString::from_str(key.0);
     [NSEventType::KeyDown, NSEventType::KeyUp].map(|kind| {
         let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
@@ -417,11 +622,167 @@ fn key_events(window: isize, held: NSEventModifierFlags, key: Key) -> [Retained<
             None,
             &characters,
             &characters,
-            false,
+            is_repeat && kind == NSEventType::KeyDown,
             key.1,
         );
         event.unwrap()
     })
+}
+
+/// Whether windows say that they are in front.
+static IS_IN_FRONT: AtomicBool = AtomicBool::new(false);
+/// What macOS has for that.
+static IS_KEY: OnceLock<Imp> = OnceLock::new();
+
+/// Has the windows of the backend say that they get the keys, for as long as this is
+/// there. A table takes no click in a window behind those of others, where the tests have
+/// them.
+pub struct Front(());
+
+impl Front {
+    pub fn new(ui: &Ui, window: NodeId) -> Front {
+        extern "C-unwind" fn is_key(window: *mut AnyObject, name: Sel) -> Bool {
+            if IS_IN_FRONT.load(Ordering::Relaxed) {
+                return Bool::YES;
+            }
+            // SAFETY: the method that was there before, with what this was called with.
+            unsafe {
+                let own: extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool =
+                    std::mem::transmute(*IS_KEY.get().unwrap());
+                own(window, name)
+            }
+        }
+        IS_KEY.get_or_init(|| {
+            let native = ui.native(window);
+            let name = sel!(isKeyWindow);
+            let own = NSWindow::class()
+                .instance_method(name)
+                .unwrap()
+                .implementation();
+            // SAFETY: the method has this signature, and the class is one of this process.
+            unsafe {
+                // Its own, and not the one that AppKit gives it as long as it observes it.
+                let class: *const AnyClass = msg_send![&*native, class];
+                let class = class.cast_mut();
+                let new = is_key as extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool;
+                let new = std::mem::transmute::<
+                    extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool,
+                    Imp,
+                >(new);
+                objc2::ffi::class_replaceMethod(class, name, new, c"B@:".as_ptr());
+            }
+            own
+        });
+        IS_IN_FRONT.store(true, Ordering::Relaxed);
+        Front(())
+    }
+}
+
+impl Drop for Front {
+    fn drop(&mut self) {
+        IS_IN_FRONT.store(false, Ordering::Relaxed);
+    }
+}
+
+/// Whether the buttons say that Tab leads to them.
+static HAS_NAVIGATION: AtomicBool = AtomicBool::new(false);
+/// How many times a Space has gone down on a button.
+static SPACES: AtomicUsize = AtomicUsize::new(0);
+/// The classes of buttons whose methods are replaced, each with what macOS has for whether
+/// Tab leads to one, and for a key that goes down on it.
+static BUTTONS: Mutex<Vec<(&'static AnyClass, Imp, Imp)>> = Mutex::new(Vec::new());
+
+/// What the class of this button had before, for those two.
+fn own_of(view: *mut AnyObject) -> (Imp, Imp) {
+    // SAFETY: the methods are those of classes of buttons.
+    let class = unsafe { &*view }.class();
+    let classes = std::iter::successors(Some(class), |class| class.superclass());
+    let replaced = BUTTONS.lock().unwrap();
+    let mut found = classes.filter_map(|class| {
+        let mut all = replaced.iter();
+        all.find(|(other, ..)| std::ptr::eq(*other, class))
+    });
+    let (_, key_view, key_down) = found.next().expect("a class that is replaced");
+    (*key_view, *key_down)
+}
+
+/// Has the buttons of the backend behave as with the setting "Keyboard navigation", as far
+/// as Tab goes, and counts the Spaces that reach one, for as long as this is there. Whether
+/// macOS then presses it is for macOS to say: on a locked screen it does not.
+pub struct Buttons(());
+
+impl Buttons {
+    pub fn new(button: &NSControl) -> Buttons {
+        extern "C-unwind" fn can_become_key_view(view: *mut AnyObject, name: Sel) -> Bool {
+            if HAS_NAVIGATION.load(Ordering::Relaxed) {
+                // SAFETY: the method is that of a class of buttons.
+                let button = unsafe { &*view.cast::<NSControl>() };
+                let is_there = !button.isHiddenOrHasHiddenAncestor() && button.isEnabled();
+                return Bool::new(is_there && button.acceptsFirstResponder());
+            }
+            // SAFETY: the method that was there before, with what this was called with.
+            unsafe {
+                let own: extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool =
+                    std::mem::transmute(own_of(view).0);
+                own(view, name)
+            }
+        }
+        extern "C-unwind" fn key_down(view: *mut AnyObject, name: Sel, event: *mut NSEvent) {
+            // SAFETY: the method is that of a class of buttons, and gets an event.
+            let is_space = unsafe { &*event }.keyCode() == SPACE.1;
+            if is_space {
+                SPACES.fetch_add(1, Ordering::Relaxed);
+            }
+            // SAFETY: the method that was there before, with what this was called with.
+            unsafe {
+                let own: extern "C-unwind" fn(*mut AnyObject, Sel, *mut NSEvent) =
+                    std::mem::transmute(own_of(view).1);
+                own(view, name, event);
+            }
+        }
+        let class = button.class();
+        let [key_view, own] = [sel!(canBecomeKeyView), sel!(keyDown:)].map(|name| {
+            let method = class.instance_method(name).unwrap();
+            method.implementation()
+        });
+        let new = can_become_key_view as extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool;
+        // SAFETY: a method is such a pointer.
+        let new = unsafe {
+            std::mem::transmute::<extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool, Imp>(new)
+        };
+        // One may have them already from the class that it is made from.
+        if key_view as usize != new as usize {
+            BUTTONS.lock().unwrap().push((class, key_view, own));
+            // SAFETY: the methods have these signatures, and the class is one of this
+            // process.
+            unsafe {
+                let class = std::ptr::from_ref(class).cast_mut();
+                let name = sel!(canBecomeKeyView);
+                objc2::ffi::class_replaceMethod(class, name, new, c"B@:".as_ptr());
+                let new = key_down as extern "C-unwind" fn(*mut AnyObject, Sel, *mut NSEvent);
+                let new = std::mem::transmute::<
+                    extern "C-unwind" fn(*mut AnyObject, Sel, *mut NSEvent),
+                    Imp,
+                >(new);
+                let name = sel!(keyDown:);
+                objc2::ffi::class_replaceMethod(class, name, new, c"v@:@".as_ptr());
+            }
+        }
+        HAS_NAVIGATION.store(true, Ordering::Relaxed);
+        SPACES.store(0, Ordering::Relaxed);
+        Buttons(())
+    }
+
+    /// How many Spaces have reached a button since the last call.
+    pub fn take_spaces(&self) -> usize {
+        SPACES.swap(0, Ordering::Relaxed)
+    }
+}
+
+impl Drop for Buttons {
+    fn drop(&mut self) {
+        HAS_NAVIGATION.store(false, Ordering::Relaxed);
+    }
 }
 
 define_class!(
@@ -466,6 +827,7 @@ pub const TAB: Key = Key("\t", 48);
 pub const BACK_TAB: Key = Key("\u{19}", 48);
 pub const SPACE: Key = Key(" ", 49);
 pub const RETURN: Key = Key("\r", 36);
+pub const ESCAPE: Key = Key("\u{1b}", 53);
 
 pub fn handled(result: Result<(), UsageError>) {
     result.unwrap();
@@ -482,4 +844,65 @@ pub fn counter() -> (Rc<Cell<u32>>, impl Fn() + 'static) {
 pub fn is_ink(pixel: [u8; 3], background: [u8; 3]) -> bool {
     let mut pairs = pixel.into_iter().zip(background);
     pairs.any(|(a, b)| a.abs_diff(b) > 24)
+}
+
+/// An event of the Core Graphics framework.
+#[repr(C)]
+struct CGEvent([u8; 0]);
+
+// SAFETY: the name is that which the framework has for the structure.
+unsafe impl RefEncode for CGEvent {
+    const ENCODING_REF: Encoding = Encoding::Pointer(&Encoding::Struct("__CGEvent", &[]));
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGEventCreateScrollWheelEvent2(
+        source: *const c_void,
+        unit: u32,
+        wheels: u32,
+        first: i32,
+        second: i32,
+        third: i32,
+    ) -> *mut CGEvent;
+    fn CGEventSetIntegerValueField(event: *mut CGEvent, field: u32, value: i64);
+    fn CFRelease(object: *const c_void);
+}
+
+/// One turn of the wheel, in pixels as a trackpad has them (unit 0) or in lines
+/// (unit 1), towards the user with a negative `amount`. It is sent to nobody.
+pub fn wheel(unit: u32, amount: i32) -> Retained<NSEvent> {
+    tilted_wheel(unit, amount, 0)
+}
+
+/// The same with one that also goes to the side, to the right with a negative `aside`.
+pub fn tilted_wheel(unit: u32, amount: i32, aside: i32) -> Retained<NSEvent> {
+    scroll_event(unit, amount, aside, None)
+}
+
+/// Where a movement of the fingers on a trackpad stands.
+pub const MAY_BEGIN: i64 = 128;
+pub const BEGAN: i64 = 1;
+pub const CHANGED: i64 = 2;
+pub const ENDED: i64 = 4;
+
+/// One event of such a movement, in pixels, as [`tilted_wheel`] has them.
+pub fn swipe(phase: i64, amount: i32, aside: i32) -> Retained<NSEvent> {
+    scroll_event(0, amount, aside, Some(phase))
+}
+
+fn scroll_event(unit: u32, amount: i32, aside: i32, phase: Option<i64>) -> Retained<NSEvent> {
+    // `kCGScrollWheelEventScrollPhase`.
+    const PHASE: u32 = 99;
+    // SAFETY: makes an event, for two wheels, which is released once.
+    unsafe {
+        let made = CGEventCreateScrollWheelEvent2(std::ptr::null(), unit, 2, amount, aside, 0);
+        if let Some(phase) = phase {
+            CGEventSetIntegerValueField(made, PHASE, phase);
+        }
+        let event: Option<Retained<NSEvent>> =
+            msg_send![NSEvent::class(), eventWithCGEvent: made.cast_const()];
+        CFRelease(made.cast());
+        event.unwrap()
+    }
 }

@@ -45,6 +45,10 @@ impl Node {
         self.id
     }
 
+    pub(crate) fn ui(&self) -> Ui {
+        self.ui
+    }
+
     /// Does something with the node, and reports the error.
     #[track_caller]
     pub(crate) fn change(
@@ -154,8 +158,45 @@ impl Node {
     }
 
     #[track_caller]
+    pub(crate) fn scroll_into_view(&self) {
+        self.change("scroll_into_view", |app, id, _| app.scroll_into_view(id));
+    }
+
+    #[track_caller]
     pub(crate) fn close(&self) {
         self.change("close", |app, id, _| app.close(id));
+    }
+
+    #[track_caller]
+    pub(crate) fn open(&self, owner: &Node) {
+        let of_this = owner.ui == self.ui;
+        // One that could not be made was reported.
+        let Some(owner) = owner.id else {
+            return;
+        };
+        self.change("open", |app, id, _| match of_this {
+            true => app.open(id, owner),
+            false => Err(UsageError::OtherApplication),
+        });
+    }
+
+    #[track_caller]
+    pub(crate) fn context_menu(&self, menu: &Node) {
+        let of_this = menu.ui == self.ui;
+        // One that could not be made was reported.
+        let Some(menu) = menu.id else {
+            return;
+        };
+        self.change("context_menu", |app, id, _| match of_this {
+            true => app.set_context_menu(id, Some(menu)),
+            false => Err(UsageError::OtherApplication),
+        });
+    }
+
+    #[track_caller]
+    pub(crate) fn remove_context_menu(&self) {
+        let remove = |app: &Application, id, _| app.set_context_menu(id, None);
+        self.change("remove_context_menu", remove);
     }
 
     #[track_caller]
@@ -169,8 +210,8 @@ impl Node {
     }
 }
 
-/// A node that can be in another one: every kind but a
-/// [`Window`](crate::Window).
+/// A node that can be in another one: every kind but [`Window`](crate::Window),
+/// [`Dialog`](crate::Dialog) and [`Message`](crate::Message).
 ///
 /// A function that makes a part of an interface returns `impl Child`, or the
 /// kind itself if its caller goes on with it.
@@ -183,6 +224,17 @@ impl Node {
 pub trait Child {
     #[doc(hidden)]
     fn node(&self) -> &Node;
+}
+
+/// What a [`Dialog`](crate::Dialog) or a [`Message`](crate::Message) can be opened
+/// over: a [`Window`](crate::Window) or a Dialog.
+#[diagnostic::on_unimplemented(
+    message = "nothing can be opened over `{Self}`",
+    label = "this is not a Window or Dialog"
+)]
+pub trait Owner {
+    #[doc(hidden)]
+    fn window(&self) -> &Node;
 }
 
 impl<C: Child> Child for &C {

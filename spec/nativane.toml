@@ -1,14 +1,26 @@
 # The API spec of Nativane: the one definition of widget kinds, properties, events,
 # enums and capabilities. `cargo xtask gen` turns it into code.
 #
-# Types: bool, f64, string, length, insets, or the name of an enum below.
-# Defaults: a length is "auto" or a number >= 0; insets are one number for all
+# Types: bool, f64, string, strings (a list of texts), bytes, length, insets, shortcut (a
+# string that the core checks), or the name of an enum below.
+# Defaults: bytes are always [], none; a length is "auto" or a number >= 0; insets are one number for all
 # four sides, or [top, right, bottom, left]; an enum default is a value name.
 # f64 and insets properties may set `min`; all numbers are finite anyway.
+# `distinct = true` marks strings that must all be different, and none empty.
+# `name` tells the properties apart. `spelled`, if given, is what the API calls
+# the property instead, so that two kinds can have a `value` of two types.
 # `affects_size = true` marks a property whose value changes the natural size of
-# a leaf, so that the layout measures it again.
+# a leaf, or what a container keeps for itself at its edges, so that the layout
+# asks for it again.
 # An event that reports a user edit names the property it updates.
 # `focusable = true` marks a kind whose control can take the keyboard focus.
+# `owned = true` marks a kind that is shown in a window of its own over another
+# one, its owner: not before `open(window)`.
+# `only_in = ["Table"]` marks a kind that can only be in one of these kinds, and
+# `takes = ["TableColumn"]` one that has no other children than these.
+# `unfinished = ["win32"]` names the backends that do not have a kind yet. They
+# show an empty place for it, and the suites leave it out there. Only while a
+# milestone is built: `cargo xtask finished` fails as long as there is one.
 #
 # `code` is the number of a capability or an enum value in the C ABI, unique
 # among all of them, so that a value of another enum is noticed. A code that was
@@ -18,7 +30,11 @@
 # which part.
 [abi]
 major = 0
-minor = 5
+minor = 6
+
+# Which backends do not open context menus yet. It goes like `unfinished` at a kind.
+[context_menu]
+unfinished = []
 
 [[capability]]
 name = "multiple_windows"
@@ -34,6 +50,16 @@ doc = "The backend can capture the UI as an image."
 name = "native_host"
 code = 3
 doc = "The backend can place a platform widget in a NativeHost."
+
+[[capability]]
+name = "menus"
+code = 4
+doc = "The backend shows the Menus of a Window, and their shortcuts work."
+
+[[capability]]
+name = "file_dialogs"
+code = 5
+doc = "The backend shows an OpenDialog and a SaveDialog. Without it, each counts as cancelled when it is opened."
 
 [[enum]]
 name = "Align"
@@ -64,6 +90,57 @@ values = [
   { name = "center", code = 302, doc = "Packed in the middle of the main axis." },
   { name = "end", code = 303, doc = "Packed at the end of the main axis." },
   { name = "space_between", code = 304, doc = "The free space is spread evenly between the children." },
+]
+
+[[enum]]
+name = "ScrollAxis"
+doc = "The direction in which the content of a ScrollView scrolls."
+values = [
+  { name = "vertical", code = 401, doc = "Up and down." },
+  { name = "horizontal", code = 402, doc = "To the left and to the right." },
+]
+
+[[enum]]
+name = "TextAlign"
+doc = "Where the texts of a TableColumn are."
+values = [
+  { name = "start", code = 501, doc = "At the left." },
+  { name = "center", code = 502, doc = "In the middle." },
+  { name = "end", code = 503, doc = "At the right, as numbers are." },
+]
+
+[[enum]]
+name = "SortOrder"
+doc = "What the arrow in the header of a TableColumn says about the order of the rows."
+values = [
+  { name = "none", code = 601, doc = "No arrow: the rows are not sorted by this column." },
+  { name = "ascending", code = 602, doc = "The smallest first." },
+  { name = "descending", code = 603, doc = "The largest first." },
+]
+
+[[enum]]
+name = "MenuRole"
+doc = "What a MenuItem is for, if every platform has such an item."
+values = [
+  { name = "none", code = 701, doc = "Something of the application." },
+  { name = "about", code = 702, doc = "Tells about the application, which shows that in its handler." },
+  { name = "settings", code = 703, doc = "Opens the settings of the application, which does that in its handler." },
+  { name = "quit", code = 704, doc = "Asks each Window to close." },
+  { name = "undo", code = 705, doc = "Takes back the last edit in the control with the focus." },
+  { name = "redo", code = 706, doc = "Repeats what was taken back." },
+  { name = "cut", code = 707, doc = "Moves what is selected to the clipboard." },
+  { name = "copy", code = 708, doc = "Copies what is selected to the clipboard." },
+  { name = "paste", code = 709, doc = "Puts in what the clipboard has." },
+  { name = "select_all", code = 710, doc = "Selects all in the control with the focus." },
+]
+
+[[enum]]
+name = "ImageFit"
+doc = "How the picture of an Image lies in a frame of other proportions."
+values = [
+  { name = "contain", code = 801, doc = "All of it, as large as fits, in the middle." },
+  { name = "cover", code = 802, doc = "It fills the frame, and what sticks out of the middle is cut off." },
+  { name = "fill", code = 803, doc = "Stretched to the frame, out of its proportions." },
 ]
 
 [[property]]
@@ -100,13 +177,13 @@ doc = "Whether the user can operate the node."
 name = "width"
 type = "length"
 default = "auto"
-doc = "Width in logical pixels; for a Window, the initial content width."
+doc = "Width in logical pixels; for a Window or Dialog, the initial content width."
 
 [[property]]
 name = "height"
 type = "length"
 default = "auto"
-doc = "Height in logical pixels; for a Window, the initial content height."
+doc = "Height in logical pixels; for a Window or Dialog, the initial content height."
 
 [[property]]
 name = "min_width"
@@ -137,7 +214,7 @@ name = "grow"
 type = "f64"
 default = 0
 min = 0
-doc = "Share of the container's free space the node takes."
+doc = "Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width."
 
 [[property]]
 name = "shrink"
@@ -156,7 +233,7 @@ doc = "Placement on the cross axis, overriding the container's `align`."
 name = "title"
 type = "string"
 default = ""
-doc = "Title of the window."
+doc = "Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words."
 
 [[property]]
 name = "gap"
@@ -176,13 +253,34 @@ doc = "Space between the container's edges and its children."
 name = "align"
 type = "Align"
 default = "start"
-doc = "Placement of the children on the cross axis."
+doc = "Placement of the children on the cross axis; in a Grid, of each child in its row."
 
 [[property]]
 name = "justify"
 type = "Justify"
 default = "start"
 doc = "Distribution of the children on the main axis."
+
+[[property]]
+name = "columns"
+type = "f64"
+default = 1
+min = 1
+doc = "How many columns the Grid has. The whole part counts, and no more than 1,000."
+
+[[property]]
+name = "column_span"
+type = "f64"
+default = 1
+min = 1
+doc = "How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them."
+
+[[property]]
+name = "axis"
+type = "ScrollAxis"
+default = "vertical"
+affects_size = true
+doc = "Direction in which the content scrolls; in the other one it fills the view."
 
 [[property]]
 name = "text"
@@ -192,17 +290,29 @@ affects_size = true
 doc = "Text the node shows."
 
 [[property]]
+name = "key"
+type = "string"
+default = ""
+doc = "What the `value` of the Tabs calls this page; empty means its `text`. It is one line: the core removes line breaks (CR and LF)."
+
+[[property]]
 name = "wrap"
 type = "bool"
 default = true
 affects_size = true
-doc = "Whether the text breaks into several lines when it does not fit."
+doc = "Whether the text breaks into several lines when it does not fit. A TextArea without it scrolls sideways."
+
+[[property]]
+name = "primary"
+type = "bool"
+default = false
+doc = "Whether Enter presses this button in its window, unless the control with the focus takes the key."
 
 [[property]]
 name = "value"
 type = "string"
 default = ""
-doc = "Content of the text input. It is one line: the core removes line breaks (CR and LF)."
+doc = "What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF)."
 
 [[property]]
 name = "placeholder"
@@ -211,10 +321,141 @@ default = ""
 doc = "Hint shown while the text input is empty. The core removes line breaks (CR and LF)."
 
 [[property]]
+name = "options"
+type = "strings"
+default = []
+distinct = true
+affects_size = true
+doc = "Texts to choose from, all different and none empty. Each is one line: the core removes line breaks (CR and LF)."
+
+[[property]]
 name = "checked"
 type = "bool"
 default = false
-doc = "Whether the box is checked."
+doc = "Whether the box, the switch or the item of a menu is checked."
+
+[[property]]
+name = "number"
+spelled = "value"
+type = "f64"
+default = 0
+doc = "The number the control shows: where a Slider stands, or how far a ProgressBar is."
+
+[[property]]
+name = "minimum"
+type = "f64"
+default = 0
+doc = "The smallest number the user can choose."
+
+[[property]]
+name = "maximum"
+type = "f64"
+default = 100
+doc = "The largest number: the end of a Slider, or a full ProgressBar."
+
+[[property]]
+name = "step"
+type = "f64"
+default = 1
+min = 0
+doc = "How far apart the numbers are that the user can choose, counted from `minimum`; 0 for no steps."
+
+[[property]]
+name = "selection"
+type = "strings"
+default = []
+doc = "Keys of the selected records. A key that no record has is kept and shows nothing."
+
+[[property]]
+name = "multiple"
+type = "bool"
+default = false
+doc = "Whether several rows can be selected, or several files chosen. Without it, a Table shows the first of several in `selection`."
+
+[[property]]
+name = "extensions"
+type = "strings"
+default = []
+doc = "Which files are offered, by what comes after the last dot of their names, such as `txt`, without a dot. Without any, all."
+
+[[property]]
+name = "folder"
+type = "bool"
+default = false
+doc = "Whether the user chooses folders instead of files; `extensions` has no meaning then."
+
+[[property]]
+name = "file_name"
+type = "string"
+default = ""
+doc = "The name that the file has if the user gives no other: a name alone, without a folder."
+
+[[property]]
+name = "text_align"
+type = "TextAlign"
+default = "start"
+doc = "Where the texts of the column and its header are."
+
+[[property]]
+name = "row_height"
+type = "length"
+default = "auto"
+doc = "Height of each row in logical pixels; `auto` is that of the first row that the List makes, at the width that it has then, and stays so. A row that needs more is cut off, and its own size has no effect."
+
+[[property]]
+name = "sort"
+type = "SortOrder"
+default = "none"
+doc = "The arrow in the header. The rows are as the records are: the application sorts these."
+
+[[property]]
+name = "shortcut"
+type = "shortcut"
+default = ""
+doc = "Keys that choose the item while its menu is closed, such as \"Ctrl+S\": Ctrl, Alt, Shift, then a letter, a digit, F1 to F12 or a named key such as Delete, Up or Plus. Ctrl is Command on macOS. Empty means none."
+
+[[property]]
+name = "role"
+type = "MenuRole"
+default = "none"
+doc = "What the item is for, if every platform has such an item. It then has the text and the shortcut of the platform where the application sets none."
+
+[[property]]
+name = "indeterminate"
+type = "bool"
+default = false
+doc = "Whether the progress is unknown: the bar then moves by itself and shows no `value`."
+
+[[property]]
+name = "data"
+type = "bytes"
+default = []
+affects_size = true
+doc = "The file of the picture, PNG or JPEG. One pixel of it is one logical pixel, unless the Image has a `width`: then the height follows. By itself it gets no narrower than the picture: a large one that is to follow its window has a `width` of 0 and `grow` in a Row."
+
+[[property]]
+name = "fit"
+type = "ImageFit"
+default = "contain"
+doc = "How the picture lies in a frame of other proportions."
+
+[[property]]
+name = "confirm"
+type = "string"
+default = "OK"
+doc = "Text of the button that confirms, which is always there: an empty text is \"OK\"."
+
+[[property]]
+name = "reject"
+type = "string"
+default = ""
+doc = "Text of the button that says no, such as \"Don't save\"; empty means that there is none."
+
+[[property]]
+name = "cancel"
+type = "string"
+default = ""
+doc = "Text of the button that leaves everything as it is; empty means that there is none."
 
 [[group]]
 name = "common"
@@ -228,7 +469,7 @@ properties = [
 
 [[group]]
 name = "control"
-doc = "Properties of every widget kind except Window."
+doc = "Properties of every widget kind except those with a window of their own."
 properties = [
   "enabled",
 ]
@@ -246,6 +487,7 @@ properties = [
   "grow",
   "shrink",
   "align_self",
+  "column_span",
 ]
 
 [[event]]
@@ -258,7 +500,7 @@ doc = "The window was closed."
 
 [[event]]
 name = "click"
-doc = "The user activated the button."
+doc = "The user activated the button, the header of a column or the item of a menu."
 
 [[event]]
 name = "change"
@@ -266,7 +508,19 @@ doc = "The user changed the node's value."
 
 [[event]]
 name = "submit"
-doc = "The user confirmed the text input."
+doc = "The user confirmed the text input, or the selected rows."
+
+[[event]]
+name = "confirm"
+doc = "The user confirmed, with the button or with Enter, or chose files or a place for one."
+
+[[event]]
+name = "reject"
+doc = "The user chose the button that says no."
+
+[[event]]
+name = "cancel"
+doc = "The user cancelled, with the button or with Escape. Also a dialog for files that chose nothing which can be used."
 
 [[kind]]
 name = "Window"
@@ -277,6 +531,55 @@ properties = ["title", "width", "height"]
 events = [
   { name = "close_requested" },
   { name = "closed" },
+]
+
+[[kind]]
+name = "Dialog"
+doc = "A small window over another one, which the user cannot operate meanwhile."
+children = "one"
+owned = true
+groups = ["common"]
+properties = ["title", "width", "height"]
+events = [
+  { name = "close_requested" },
+  { name = "closed" },
+]
+
+[[kind]]
+name = "Message"
+doc = "A question to the user, or something to tell, in the platform's own form, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler."
+children = "none"
+owned = true
+groups = ["common"]
+properties = ["title", "text", "confirm", "reject", "cancel"]
+events = [
+  { name = "confirm" },
+  { name = "reject" },
+  { name = "cancel" },
+]
+
+[[kind]]
+name = "OpenDialog"
+doc = "The platform's dialog in which the user chooses files or folders that there are, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler."
+children = "none"
+owned = true
+groups = ["common"]
+properties = ["title", "extensions", "multiple", "folder"]
+events = [
+  { name = "confirm", payload = { name = "paths", type = "strings", doc = "The full path of each file or folder that was chosen, at least one." } },
+  { name = "cancel" },
+]
+
+[[kind]]
+name = "SaveDialog"
+doc = "The platform's dialog in which the user says where a file goes and what it is called, over a window that cannot be operated meanwhile. It writes nothing. The first answer destroys it, after its handler."
+children = "none"
+owned = true
+groups = ["common"]
+properties = ["title", "extensions", "file_name"]
+events = [
+  { name = "confirm", payload = { name = "path", type = "string", doc = "The full path of the file, which need not exist. The user has agreed to replace it if it does." } },
+  { name = "cancel" },
 ]
 
 [[kind]]
@@ -294,6 +597,40 @@ groups = ["common", "control", "item"]
 properties = ["gap", "padding", "align", "justify"]
 
 [[kind]]
+name = "Grid"
+doc = "Lays out its children in rows and columns, which they fill row by row. A column that has a child with `grow` takes the rest of the width."
+children = "any"
+groups = ["common", "control", "item"]
+properties = ["columns", "gap", "padding", "align"]
+
+[[kind]]
+name = "ScrollView"
+doc = "Shows one child, which may be larger than the view, and lets the user scroll it."
+children = "one"
+groups = ["common", "control", "item"]
+properties = ["axis"]
+
+[[kind]]
+name = "Tabs"
+doc = "Shows one of several pages, and a row of tabs with which the user chooses another. Without a `value` that names one, it is the first."
+children = "any"
+takes = ["Tab"]
+focusable = true
+groups = ["common", "control", "item"]
+properties = ["value"]
+events = [
+  { name = "change", property = "value" },
+]
+
+[[kind]]
+name = "Tab"
+doc = "A page of Tabs, with the text of its tab."
+children = "one"
+only_in = ["Tabs"]
+groups = ["common", "control"]
+properties = ["text", "key"]
+
+[[kind]]
 name = "Label"
 doc = "A piece of read-only text."
 children = "none"
@@ -306,7 +643,7 @@ doc = "A push button."
 children = "none"
 focusable = true
 groups = ["common", "control", "item"]
-properties = ["text"]
+properties = ["text", "primary"]
 events = [
   { name = "click" },
 ]
@@ -324,6 +661,17 @@ events = [
 ]
 
 [[kind]]
+name = "TextArea"
+doc = "A text field with several lines, which scrolls by itself."
+children = "none"
+focusable = true
+groups = ["common", "control", "item"]
+properties = ["value", "wrap"]
+events = [
+  { name = "change", property = "value" },
+]
+
+[[kind]]
 name = "Checkbox"
 doc = "A box the user can check, with a label."
 children = "none"
@@ -333,6 +681,122 @@ properties = ["text", "checked"]
 events = [
   { name = "change", property = "checked" },
 ]
+
+[[kind]]
+name = "Toggle"
+doc = "A switch that is on or off, with a label."
+children = "none"
+focusable = true
+groups = ["common", "control", "item"]
+properties = ["text", "checked"]
+events = [
+  { name = "change", property = "checked" },
+]
+
+[[kind]]
+name = "Slider"
+doc = "A handle on a line that the user moves to choose a number."
+children = "none"
+focusable = true
+groups = ["common", "control", "item"]
+properties = ["number", "minimum", "maximum", "step"]
+events = [
+  { name = "change", property = "number" },
+]
+
+[[kind]]
+name = "ProgressBar"
+doc = "A bar that shows how far some work is."
+children = "none"
+groups = ["common", "control", "item"]
+properties = ["number", "maximum", "indeterminate"]
+
+[[kind]]
+name = "Image"
+doc = "A picture. Without an `accessible_label` it is decoration, which screen readers pass over."
+children = "none"
+groups = ["common", "control", "item"]
+properties = ["data", "fit"]
+
+[[kind]]
+name = "Select"
+doc = "Shows one of several options and lets the user choose another from a list."
+children = "none"
+focusable = true
+groups = ["common", "control", "item"]
+properties = ["options", "value"]
+events = [
+  { name = "change", property = "value" },
+]
+
+[[kind]]
+name = "RadioGroup"
+doc = "Shows several options one below the other, each with a radio button, of which the user chooses one."
+children = "none"
+focusable = true
+groups = ["common", "control", "item"]
+properties = ["options", "value"]
+events = [
+  { name = "change", property = "value" },
+]
+
+[[kind]]
+name = "Table"
+doc = "Shows the texts of many records as rows, which can be selected, below the headers of its columns."
+children = "any"
+takes = ["TableColumn"]
+focusable = true
+groups = ["common", "control", "item"]
+properties = ["selection", "multiple"]
+events = [
+  { name = "change", property = "selection" },
+  { name = "submit" },
+]
+
+[[kind]]
+name = "TableColumn"
+doc = "A column of a Table, with its header."
+children = "none"
+only_in = ["Table"]
+groups = ["common"]
+properties = ["text", "width", "grow", "text_align", "sort"]
+events = [
+  { name = "click" },
+]
+
+[[kind]]
+name = "Separator"
+doc = "A line across its container, between what comes before and after it."
+children = "none"
+groups = ["common", "control", "item"]
+
+[[kind]]
+name = "Menu"
+doc = "A list of commands that opens: in the menu bar of a Window, or beside an item of another Menu. A Separator divides its items."
+children = "any"
+only_in = ["Window", "Menu"]
+takes = ["MenuItem", "Menu", "Separator"]
+groups = ["common", "control"]
+properties = ["text"]
+
+[[kind]]
+name = "MenuItem"
+doc = "A command in a Menu."
+children = "none"
+only_in = ["Menu"]
+groups = ["common", "control"]
+properties = ["text", "checked", "shortcut", "role"]
+events = [
+  { name = "click" },
+]
+
+[[kind]]
+name = "List"
+doc = "Shows many records as rows of nodes, which a function of the application builds: only those in view and some around them. All rows are equally high."
+children = "none"
+focusable = true
+groups = ["common", "control", "item"]
+properties = ["row_height"]
 
 [[kind]]
 name = "NativeHost"

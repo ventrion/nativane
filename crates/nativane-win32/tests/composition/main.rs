@@ -9,17 +9,14 @@
 #![cfg(windows)]
 #![allow(clippy::expect_used, clippy::unwrap_used, unsafe_code)]
 
-#[allow(dead_code)]
-#[path = "../win32/support.rs"]
-mod support;
-#[allow(dead_code)]
-#[path = "../win32/user.rs"]
-mod user;
+#[path = "../common/mod.rs"]
+mod common;
+use common::{support, user};
 
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
-use nativane_core::{Action, EventKind, NodeId, PropertyId, Value, WidgetKind};
+use nativane_core::{Action, Align, EventKind, NodeId, PropertyId, Value, WidgetKind};
 use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use nativane_win32::windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use nativane_win32::windows::Win32::UI::Input::Ime::{
@@ -27,7 +24,8 @@ use nativane_win32::windows::Win32::UI::Input::Ime::{
     ImmGetOpenStatus, ImmReleaseContext, ImmSetConversionStatus, ImmSetOpenStatus,
 };
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyboardLayout, VIRTUAL_KEY, VK_G, VK_I, VK_K, VK_N, VK_R, VK_S, VK_SPACE,
+    GetKeyboardLayout, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_G, VK_I, VK_K, VK_N, VK_R, VK_RETURN,
+    VK_S, VK_SPACE,
 };
 use nativane_win32::windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use nativane_win32::windows::Win32::UI::TextServices::{
@@ -37,7 +35,8 @@ use nativane_win32::windows::Win32::UI::TextServices::{
 };
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 
-use support::{Ui, content, handled, selection};
+use common::list::scene;
+use support::{Ui, content, handled, select, selection};
 use user::{bring_to_front, press};
 
 const PINYIN: u16 = 0x804;
@@ -288,8 +287,12 @@ impl Drop for Typist<'_> {
 }
 
 fn form(ui: &Ui, value: &str) -> (NodeId, NodeId, NodeId) {
+    form_with(ui, WidgetKind::TextInput, value)
+}
+
+fn form_with(ui: &Ui, kind: WidgetKind, value: &str) -> (NodeId, NodeId, NodeId) {
     let label = ui.text(WidgetKind::Label, "above");
-    let input = ui.node(WidgetKind::TextInput, &[(PropertyId::Value, value.into())]);
+    let input = ui.node(kind, &[(PropertyId::Value, value.into())]);
     let (window, _) = ui.window(&[label, input]);
     ui.settle();
     bring_to_front(ui, window);
@@ -410,4 +413,254 @@ fn a_syllable_in_a_text_that_is_rewritten_is_not_doubled() {
     typist.press(VK_K, "the second", is("Xㅎㅏ"));
     assert_eq!(ui.value(input, PropertyId::Value), "Xㅎㅏ".into());
     assert_eq!(selection(typist.control()), (3, 3));
+}
+
+#[test]
+fn an_input_method_writes_into_a_text_with_several_lines() {
+    let ui = Ui::new();
+    let (_, label, area) = form_with(&ui, WidgetKind::TextArea, "x\n");
+    let control = ui.handle(area);
+    select(control, 3, 3);
+    ui.listen(area, EventKind::Change);
+    if let Some(typist) = Typist::new(&ui, area, PINYIN) {
+        typist.press(VK_N, "the composition", || !typist.composed().is_empty());
+        ui.set(label, PropertyId::Text, "another");
+        ui.length(area, PropertyId::Height, 150.0);
+        ui.set(area, PropertyId::Value, "x\r\n");
+        ui.settle();
+        assert!(!typist.composed().is_empty(), "{:#?}", LOG.take());
+        // The input method takes Enter, and the letters are in the text.
+        typist.press(VK_RETURN, "the letters", || typist.composed().is_empty());
+        assert_eq!(ui.events(1), [change(area, "x\nn")]);
+        assert_eq!(content(control), "x\r\nn");
+    }
+    ui.set(area, PropertyId::Value, "x\n");
+    rewrite(&ui, area, str::to_uppercase);
+    ui.settle();
+    select(control, 3, 3);
+    let Some(typist) = Typist::new(&ui, area, KOREAN) else {
+        return;
+    };
+    let is = |text: &'static str| move || content(control) == text;
+    typist.press(VK_G, "the first letter", is("X\r\nㅎ"));
+    typist.press(VK_K, "the second", is("X\r\nㅎㅏ"));
+    assert_eq!(ui.value(area, PropertyId::Value), "X\nㅎㅏ".into());
+    assert_eq!(selection(control), (5, 5));
+    // Another `wrap` is another control, which has the letter that was composed.
+    typist.press(VK_G, "a third", is("X\r\nㅎㅏㅎ"));
+    ui.set(area, PropertyId::Wrap, false);
+    ui.settle();
+    assert_eq!(content(ui.handle(area)), "X\r\nㅎㅏㅎ");
+    assert_eq!(ui.value(area, PropertyId::Value), "X\nㅎㅏㅎ".into());
+}
+
+/// The letter that is composed goes out of the text before the new one comes in, and the
+/// caret is as far from the start as it was with it.
+#[test]
+fn a_syllable_within_lines_that_are_rewritten_keeps_its_place() {
+    let ui = Ui::new();
+    let (.., area) = form_with(&ui, WidgetKind::TextArea, "ab\ncd");
+    let control = ui.handle(area);
+    rewrite(&ui, area, str::to_uppercase);
+    let Some(typist) = Typist::new(&ui, area, KOREAN) else {
+        return;
+    };
+    let is = |text: &'static str| move || content(control) == text;
+    // Within a line, and at the end of one that is not the last.
+    for (place, first, second) in [
+        (1, "AㅎB\r\nCD", "AㅎㅏB\r\nCD"),
+        (2, "ABㅎ\r\nCD", "ABㅎㅏ\r\nCD"),
+    ] {
+        ui.set(area, PropertyId::Value, "ab\ncd");
+        ui.settle();
+        select(control, place, place);
+        typist.press(VK_G, "the first letter", is(first));
+        let (next, last) = (place + 1, place + 2);
+        assert_eq!(selection(control), (next, next), "{:#?}", LOG.take());
+        typist.press(VK_K, "the second", is(second));
+        assert_eq!(selection(control), (last, last), "{:#?}", LOG.take());
+        let held = second.replace("\r\n", "\n");
+        assert_eq!(ui.value(area, PropertyId::Value), held.into());
+    }
+}
+
+/// Another `wrap` is another control, which has what was composed beside the text of the
+/// one before.
+#[test]
+fn another_wrap_ends_a_composition_beside_the_text() {
+    let ui = Ui::new();
+    let (.., area) = form_with(&ui, WidgetKind::TextArea, "ab\nc");
+    ui.listen(area, EventKind::Change);
+    let Some(typist) = Typist::new(&ui, area, PINYIN) else {
+        return;
+    };
+    select(typist.control(), 1, 1);
+    typist.press(VK_N, "the composition", || !typist.composed().is_empty());
+    ui.set(area, PropertyId::Wrap, false);
+    ui.settle();
+    let Some(Value::String(told)) = ui.events(1).pop().and_then(|(.., value)| value) else {
+        panic!("no text: {:#?}", LOG.take());
+    };
+    let composed = told
+        .strip_prefix('a')
+        .and_then(|rest| rest.strip_suffix("b\nc"));
+    assert_eq!(
+        composed.map(|text| text.chars().count()),
+        Some(1),
+        "{told:?}"
+    );
+    assert_eq!(content(typist.control()).replace("\r\n", "\n"), told);
+    assert_eq!(ui.value(area, PropertyId::Value), told.as_str().into());
+    assert_eq!(selection(typist.control()), (2, 2));
+    assert!(ui.is_focused(area));
+    ui.settle();
+    assert_eq!(ui.take_events(), []);
+}
+
+/// While an input method composes, Enter and Escape are its own, not those of the
+/// Dialog around the text.
+#[test]
+fn a_composition_keeps_enter_and_escape_in_a_dialog() {
+    let ui = Ui::new();
+    let (window, _) = ui.window(&[]);
+    let input = ui.node(WidgetKind::TextInput, &[]);
+    let ok = ui.text(WidgetKind::Button, "ok");
+    ui.set(ok, PropertyId::Primary, true);
+    let dialog = ui.app.create(WidgetKind::Dialog).unwrap();
+    let column = ui.app.create(WidgetKind::Column).unwrap();
+    ui.app.append(column, input).unwrap();
+    ui.app.append(column, ok).unwrap();
+    ui.app.append(dialog, column).unwrap();
+    ui.app.open(dialog, window).unwrap();
+    ui.listen(input, EventKind::Submit);
+    ui.listen(ok, EventKind::Click);
+    ui.listen(dialog, EventKind::Closed);
+    ui.settle();
+    bring_to_front(&ui, dialog);
+    handled(ui.app.focus(input));
+    ui.settle();
+    let Some(typist) = Typist::new(&ui, input, PINYIN) else {
+        return;
+    };
+    typist.press(VK_N, "the composition", || !typist.composed().is_empty());
+    typist.press(VK_ESCAPE, "it is given up", || typist.composed().is_empty());
+    assert_eq!(ui.take_events(), []);
+    typist.press(VK_N, "a second one", || !typist.composed().is_empty());
+    // It takes the letters as they are.
+    typist.press(VK_RETURN, "the letters", || typist.composed().is_empty());
+    assert_eq!(content(typist.control()), "n");
+    assert_eq!(ui.take_events(), []);
+    // Without it they are the Dialog's.
+    press(&[], VK_RETURN);
+    assert_eq!(ui.events(1), [(input, EventKind::Submit, None)]);
+    press(&[], VK_ESCAPE);
+    assert_eq!(ui.events(1), [(dialog, EventKind::Closed, None)]);
+}
+
+/// The keys that are pressed while an input method composes are its own.
+#[test]
+fn a_composition_keeps_its_keys_from_a_menu() {
+    let ui = Ui::new();
+    let (window, _, input) = form(&ui, "");
+    let menu = ui.text(WidgetKind::Menu, "File");
+    let item = |keys: &str| {
+        let item = ui.text(WidgetKind::MenuItem, keys);
+        ui.set(item, PropertyId::Shortcut, keys);
+        ui.listen(item, EventKind::Click);
+        ui.app.append(menu, item).unwrap();
+        item
+    };
+    let save = item("Ctrl+S");
+    ui.app.append(window, menu).unwrap();
+    ui.settle();
+    let Some(typist) = Typist::new(&ui, input, PINYIN) else {
+        return;
+    };
+    typist.press(VK_N, "the composition", || !typist.composed().is_empty());
+    press(&[VK_CONTROL], VK_S);
+    typist.press(VK_I, "the second letter", || typist.composed().len() > 1);
+    typist.press(VK_SPACE, "the word", || {
+        !content(typist.control()).is_empty()
+    });
+    assert_eq!(ui.take_events(), []);
+    // Without a composition they are the application's.
+    press(&[VK_CONTROL], VK_S);
+    assert_eq!(ui.events(1), [(save, EventKind::Click, None)]);
+}
+
+/// A field stays where Windows shows what is composed as its ScrollView moves it, and
+/// gets the word that was begun when it leaves the view.
+#[test]
+fn a_composition_goes_on_while_scrolling_and_ends_in_another_view() {
+    let ui = Ui::new();
+    let input = ui.node(WidgetKind::TextInput, &[(PropertyId::Value, "x".into())]);
+    let below = ui.app.create(WidgetKind::Row).unwrap();
+    ui.length(below, PropertyId::Height, 500.0);
+    let content = ui.app.create(WidgetKind::Column).unwrap();
+    handled(ui.app.append(content, input));
+    handled(ui.app.append(content, below));
+    let view = ui.app.create(WidgetKind::ScrollView).unwrap();
+    ui.length(view, PropertyId::Height, 100.0);
+    handled(ui.app.append(view, content));
+    let (window, column) = ui.window(&[view]);
+    ui.settle();
+    bring_to_front(&ui, window);
+    handled(ui.app.focus(input));
+    ui.settle();
+    let Some(typist) = Typist::new(&ui, input, PINYIN) else {
+        return;
+    };
+    typist.press(VK_N, "the composition", || !typist.composed().is_empty());
+    let line_down = wm::SB_LINEDOWN.0 as usize;
+    support::send(ui.handle(view), wm::WM_VSCROLL, line_down, 0);
+    ui.settle();
+    assert!(ui.observe(input).window_frame.y < 0.0);
+    typist.press(VK_I, "the second letter", || typist.composed().len() > 1);
+    assert_eq!(content_of(&typist), "x");
+    handled(ui.app.insert(column, input, 0));
+    ui.settle();
+    typist.wait("the end", || typist.composed().is_empty());
+    ui.settle();
+    assert!(ui.is_focused(input));
+    let written = content_of(&typist);
+    assert_eq!(ui.value(input, PropertyId::Value), written.into());
+}
+
+#[test]
+fn a_composition_in_a_row_moves_with_it_and_ends_with_it() {
+    let ui = Ui::new();
+    let scene = scene(&ui, 1_000, 40.0, WidgetKind::TextInput, Align::Center);
+    bring_to_front(&ui, scene.window);
+    let field = scene.row(3).other;
+    handled(ui.app.focus(field));
+    ui.settle();
+    let Some(typist) = Typist::new(&ui, field, PINYIN) else {
+        return;
+    };
+    ui.listen(field, EventKind::Change);
+    typist.press(VK_N, "the composition", || !typist.composed().is_empty());
+    // The row moves up by one, and then far out of view.
+    scene.records.first.set(1);
+    ui.app.reset_records(scene.list, 999).unwrap();
+    ui.settle();
+    scene.scroll_to(&ui, 700);
+    typist.press(VK_I, "the second letter", || typist.composed().len() > 1);
+    let composed = typist.composed().replace(['\'', ' '], "");
+    assert_eq!(composed, "ni", "{:#?}", LOG.take());
+    assert_eq!(ui.take_events(), []);
+    // Its record goes, and nothing comes of what was composed or is typed next.
+    let control = typist.control();
+    scene.records.first.set(500);
+    ui.app.reset_records(scene.list, 500).unwrap();
+    ui.settle();
+    assert!(ui.app.kind(field).is_err());
+    // SAFETY: takes a handle, valid or not.
+    assert!(!unsafe { wm::IsWindow(Some(control)) }.as_bool());
+    press(&[], VK_SPACE);
+    ui.settle();
+    assert_eq!(ui.take_events(), []);
+}
+
+fn content_of(typist: &Typist) -> String {
+    content(typist.control())
 }

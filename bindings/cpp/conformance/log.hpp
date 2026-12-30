@@ -5,7 +5,9 @@
 
 #include <nativane.hpp>
 
+#include <sstream>
 #include <string>
+#include <vector>
 
 class event_log {
 public:
@@ -28,9 +30,26 @@ public:
         write(id + "." + event + ": " + value);
     }
 
+    void event(const std::string& id, const std::string& event, double value) const
+    {
+        // As the other languages write it: a whole number without a point.
+        std::ostringstream number;
+        number << value;
+        write(id + "." + event + ": " + number.str());
+    }
+
     void event(const std::string& id, const std::string& event, bool value) const
     {
         write(id + "." + event + ": " + (value ? "true" : "false"));
+    }
+
+    void event(const std::string& id, const std::string& event,
+        const std::vector<std::string>& value) const
+    {
+        std::string all;
+        for (const std::string& one : value)
+            all += (all.empty() ? "" : " ") + one;
+        write(id + "." + event + ": " + all);
     }
 
     /// Without it, a text in quotes would become a bool.

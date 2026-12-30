@@ -5,13 +5,15 @@
 #![allow(missing_docs)]
 
 use std::cell::RefCell;
+use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use nativane_core::{
-    Action, Align, AlignSelf, Application, EnumValue, EventKind, Insets, Justify, Length, NodeId,
-    PropertyId, Value, ValueType, WidgetKind,
+    Action, Align, AlignSelf, Answer, Application, EnumValue, EventKind, ImageFit, Insets, Justify,
+    Length, NodeId, PropertyId, RecordSource, RowSource, ScrollAxis, SignalId, SortOrder,
+    TextAlign, UsageError, Value, ValueType, WidgetKind,
 };
 use nativane_web::Mounted;
 use wasm_bindgen::prelude::*;
@@ -50,7 +52,7 @@ impl Fixture {
     }
 
     pub fn set(&self, node: f64, property: &str, value: JsValue) -> Result<(), JsError> {
-        let property = property_named(property)?;
+        let property = property_named(property, &value)?;
         let value = convert(property, &value).ok_or_else(|| JsError::new("a bad value"))?;
         Ok(self.app()?.set(id(node)?, property, value)?)
     }
@@ -71,6 +73,10 @@ impl Fixture {
         Ok(self.app()?.destroy(id(node)?)?)
     }
 
+    pub fn open(&self, node: f64, owner: f64) -> Result<(), JsError> {
+        Ok(self.app()?.open(id(node)?, id(owner)?)?)
+    }
+
     pub fn close(&self, node: f64) -> Result<(), JsError> {
         Ok(self.app()?.close(id(node)?)?)
     }
@@ -87,6 +93,13 @@ impl Fixture {
             let value = match &event.value {
                 Some(Value::String(text)) => format!(" {text}"),
                 Some(Value::Bool(on)) => format!(" {on}"),
+                Some(Value::F64(number)) => format!(" {number}"),
+                // Of a long selection the ends, and how long it is.
+                Some(Value::Strings(keys)) if keys.len() > 5 => {
+                    let last = keys.last().map_or("", |key| key);
+                    format!(" {}..{last} ({})", keys[0], keys.len())
+                }
+                Some(Value::Strings(keys)) => format!(" {}", keys.join(",")),
                 _ => String::new(),
             };
             let line = format!("{name} {}{value}", number(event.node));
@@ -112,8 +125,20 @@ impl Fixture {
                     _ => Ok(()),
                 },
                 Some("write-back") => match event.value.clone() {
+                    Some(value @ Value::F64(_)) => {
+                        handled.set(event.node, PropertyId::Number, value)
+                    }
+                    Some(value @ Value::Strings(_)) => {
+                        handled.set(event.node, PropertyId::Selection, value)
+                    }
                     Some(value) => handled.set(event.node, PropertyId::Value, value),
                     None => Ok(()),
+                },
+                Some("at-most-50") => match event.value {
+                    Some(Value::F64(value)) => {
+                        handled.set(event.node, PropertyId::Number, value.min(50.0))
+                    }
+                    _ => Ok(()),
                 },
                 Some("destroy") => handled.destroy(event.node),
                 Some("unmount") => {
@@ -139,9 +164,32 @@ impl Fixture {
         Ok(())
     }
 
+    pub fn copy_text(&self, text: &str) -> Result<(), JsError> {
+        Ok(self.app()?.copy_text(text)?)
+    }
+
+    /// Writes the text to the log as JSON, so that nothing in it is lost.
+    pub fn paste_text(&self) -> Result<(), JsError> {
+        let log = Rc::clone(&self.log);
+        let paste = move |text: String| {
+            let text = js_sys::JSON::stringify(&text.into());
+            let text = text.map(String::from).unwrap_or_default();
+            log.borrow_mut().push(format!("pasted {text}"));
+        };
+        Ok(self.app()?.paste_text(paste)?)
+    }
+
     /// Puts an element into a NativeHost.
     pub fn focus(&self, node: f64) -> Result<(), JsError> {
         Ok(self.app()?.focus(id(node)?)?)
+    }
+
+    pub fn scroll_into_view(&self, node: f64) -> Result<(), JsError> {
+        Ok(self.app()?.scroll_into_view(id(node)?)?)
+    }
+
+    pub fn is_out_of_view(&self, node: f64) -> Result<bool, JsError> {
+        Ok(self.app()?.is_out_of_view(id(node)?)?)
     }
 
     pub fn attach(&self, node: f64, element: &Element) -> Result<(), JsError> {
@@ -176,14 +224,73 @@ impl Fixture {
         }))
     }
 
+    /// Gives a Table records. The record n has the key `kn`, and the texts that `cells`
+    /// returns for n. It is at the place n; with `order` the record at a place is the one
+    /// that `order` returns for it, so that records can move as they do when sorted.
+    pub fn records(
+        &self,
+        table: f64,
+        count: usize,
+        cells: js_sys::Function,
+        order: Option<js_sys::Function>,
+    ) -> Result<(), JsError> {
+        let records = Numbered { cells, order };
+        Ok(self.app()?.set_records(id(table)?, count, records)?)
+    }
+
+    /// Gives a List records, with keys and places as `records` has them. `build` is called
+    /// with n and the List, and puts the row of the record n into that.
+    pub fn list_records(
+        &self,
+        list: f64,
+        count: usize,
+        build: js_sys::Function,
+        order: Option<js_sys::Function>,
+    ) -> Result<(), JsError> {
+        let rows = Rows {
+            build,
+            records: Numbered {
+                cells: js_sys::Function::default(),
+                order,
+            },
+            log: Rc::clone(&self.log),
+        };
+        Ok(self.app()?.set_list_records(id(list)?, count, rows)?)
+    }
+
+    pub fn reset_records(&self, table: f64, count: usize) -> Result<(), JsError> {
+        Ok(self.app()?.reset_records(id(table)?, count)?)
+    }
+
+    pub fn update_record(&self, table: f64, index: usize) -> Result<(), JsError> {
+        Ok(self.app()?.update_record(id(table)?, index)?)
+    }
+
     /// `"ok"` or the error.
-    pub fn perform(&self, node: f64, action: &str, value: Option<String>) -> String {
+    pub fn perform(&self, node: f64, action: &str, value: JsValue) -> String {
         let action = match action {
             "click" => Action::Click,
             "toggle" => Action::Toggle,
-            "set_value" => Action::SetValue(value.unwrap_or_default().into()),
+            "set_value" => Action::SetValue(match value.as_f64() {
+                Some(number) => Value::F64(number),
+                None => value.as_string().unwrap_or_default().into(),
+            }),
+            "answer" => {
+                let name = value.as_string().unwrap_or_default();
+                let answer = Answer::ALL.into_iter().find(|a| a.name() == name);
+                let Some(answer) = answer else {
+                    return "no such answer".to_owned();
+                };
+                Action::Answer(answer)
+            }
+            "select" => Action::SetValue(match convert(PropertyId::Selection, &value) {
+                Some(keys) => keys,
+                None => return "no list".to_owned(),
+            }),
             "submit" => Action::Submit,
+            "scroll_to_key" => Action::ScrollToKey(value.as_string().unwrap_or_default()),
             "focus" => Action::Focus,
+            "scroll_to" => Action::ScrollTo,
             "close" => Action::Close,
             _ => return "no such action".to_owned(),
         };
@@ -207,6 +314,31 @@ impl Fixture {
         }
         let count = Arc::clone(&self.posted);
         let _ = self.app()?.poster().post(move |app| again(app, count));
+        Ok(())
+    }
+
+    /// Posts 150 callbacks, each with a batch of its own that has to wait until an
+    /// effect has created another one.
+    pub fn post_batches(&self, parent: f64) -> Result<(), JsError> {
+        let parent = id(parent)?;
+        for _ in 0..150 {
+            let count = Arc::clone(&self.posted);
+            let fill = move |app: &Application| {
+                for _ in 0..50 {
+                    let _ = app
+                        .create(WidgetKind::Label)
+                        .and_then(|label| app.append(parent, label));
+                }
+                let _ = app.create_effect(parent, &[], move |app| {
+                    let count = Arc::clone(&count);
+                    let count = move |_: &Application| {
+                        count.fetch_add(1, Ordering::SeqCst);
+                    };
+                    let _ = app.create_effect(parent, &[], count);
+                });
+            };
+            let _ = self.app()?.poster().post(fill);
+        }
         Ok(())
     }
 
@@ -236,6 +368,82 @@ impl Fixture {
     }
 }
 
+/// Records that JavaScript makes the texts of.
+struct Numbered {
+    cells: js_sys::Function,
+    order: Option<js_sys::Function>,
+}
+
+impl Numbered {
+    /// Which record is at this place.
+    fn record(&self, place: usize) -> usize {
+        let order = self.order.as_ref();
+        let record =
+            order.and_then(|order| order.call1(&JsValue::NULL, &(place as f64).into()).ok());
+        record
+            .and_then(|record| record.as_f64())
+            .map_or(place, |record| record as usize)
+    }
+}
+
+impl RecordSource for Numbered {
+    fn cells(&mut self, _: &Application, rows: Range<usize>, columns: usize) -> Vec<String> {
+        let texts = rows.flat_map(|row| {
+            let record = self.record(row) as f64;
+            let texts = self.cells.call1(&JsValue::NULL, &record.into());
+            let texts = js_sys::Array::from(&texts.unwrap_or_default());
+            (0..columns).map(move |column| texts.get(column as u32).as_string().unwrap_or_default())
+        });
+        texts.collect()
+    }
+
+    fn keys(&mut self, _: &Application, rows: Range<usize>) -> Vec<String> {
+        rows.map(|row| format!("k{}", self.record(row))).collect()
+    }
+
+    fn find(&mut self, _: &Application, keys: &[String]) -> Option<Vec<Option<usize>>> {
+        // In another order the core has to search itself.
+        if self.order.is_some() {
+            return None;
+        }
+        let place = |key: &String| key.strip_prefix('k')?.parse().ok();
+        Some(keys.iter().map(place).collect())
+    }
+}
+
+/// The rows of a List, which JavaScript builds.
+struct Rows {
+    build: js_sys::Function,
+    records: Numbered,
+    log: Log,
+}
+
+impl RowSource for Rows {
+    fn build(&mut self, _: &Application, list: NodeId, place: usize, _: SignalId) -> bool {
+        let record = self.records.record(place) as f64;
+        let list = number(list);
+        let built = self
+            .build
+            .call2(&JsValue::NULL, &record.into(), &list.into());
+        if let Err(error) = &built {
+            self.log.borrow_mut().push(format!("row failed {error:?}"));
+        }
+        built.is_ok()
+    }
+
+    fn keys(&mut self, app: &Application, rows: Range<usize>) -> Vec<String> {
+        self.records.keys(app, rows)
+    }
+
+    fn find(&mut self, app: &Application, keys: &[String]) -> Option<Vec<Option<usize>>> {
+        self.records.find(app, keys)
+    }
+
+    fn refused(&mut self, _: &Application, error: UsageError) {
+        self.log.borrow_mut().push(format!("refused {error}"));
+    }
+}
+
 impl Fixture {
     fn app(&self) -> Result<Application, JsError> {
         let app = self.mounted.application();
@@ -251,8 +459,15 @@ fn id(number: f64) -> Result<NodeId, JsError> {
     NodeId::from_u64(number as u64).ok_or_else(|| JsError::new("no node"))
 }
 
-fn property_named(name: &str) -> Result<PropertyId, JsError> {
-    let property = PropertyId::ALL.iter().find(|p| p.name() == name);
+/// The property of that name. Two have the name "value", a text and a number,
+/// which `value` tells apart.
+fn property_named(name: &str, value: &JsValue) -> Result<PropertyId, JsError> {
+    let mut named = PropertyId::ALL.iter().filter(|p| p.name() == name);
+    let first = named.next();
+    let is_number = value.as_f64().is_some();
+    let property = named
+        .find(|p| (p.value_type() == ValueType::F64) == is_number)
+        .or(first);
     property
         .copied()
         .ok_or_else(|| JsError::new("no such property"))
@@ -267,6 +482,12 @@ fn convert(property: PropertyId, value: &JsValue) -> Option<Value> {
             Some(pixels) => Value::Length(Length::px(pixels).ok()?),
             None => Value::Length(Length::AUTO),
         },
+        ValueType::Bytes => Value::Bytes(js_sys::Uint8Array::new(value).to_vec().into()),
+        ValueType::Strings => {
+            let texts = js_sys::Array::from(value);
+            let texts = texts.iter().map(|text| text.as_string());
+            Value::Strings(texts.collect::<Option<Vec<_>>>()?.into())
+        }
         ValueType::Insets => {
             let sides = js_sys::Array::from(value);
             let side = |index| sides.get(index).as_f64();
@@ -282,10 +503,21 @@ fn convert(property: PropertyId, value: &JsValue) -> Option<Value> {
             (PropertyId::AlignSelf, "center") => EnumValue::AlignSelf(AlignSelf::Center),
             (PropertyId::AlignSelf, "end") => EnumValue::AlignSelf(AlignSelf::End),
             (PropertyId::AlignSelf, "stretch") => EnumValue::AlignSelf(AlignSelf::Stretch),
+            (PropertyId::Fit, "contain") => EnumValue::ImageFit(ImageFit::Contain),
+            (PropertyId::Fit, "cover") => EnumValue::ImageFit(ImageFit::Cover),
+            (PropertyId::Fit, "fill") => EnumValue::ImageFit(ImageFit::Fill),
+            (PropertyId::Axis, "vertical") => EnumValue::ScrollAxis(ScrollAxis::Vertical),
+            (PropertyId::Axis, "horizontal") => EnumValue::ScrollAxis(ScrollAxis::Horizontal),
             (PropertyId::Justify, "start") => EnumValue::Justify(Justify::Start),
             (PropertyId::Justify, "center") => EnumValue::Justify(Justify::Center),
             (PropertyId::Justify, "end") => EnumValue::Justify(Justify::End),
             (PropertyId::Justify, "space_between") => EnumValue::Justify(Justify::SpaceBetween),
+            (PropertyId::TextAlign, "start") => EnumValue::TextAlign(TextAlign::Start),
+            (PropertyId::TextAlign, "center") => EnumValue::TextAlign(TextAlign::Center),
+            (PropertyId::TextAlign, "end") => EnumValue::TextAlign(TextAlign::End),
+            (PropertyId::Sort, "none") => EnumValue::SortOrder(SortOrder::None),
+            (PropertyId::Sort, "ascending") => EnumValue::SortOrder(SortOrder::Ascending),
+            (PropertyId::Sort, "descending") => EnumValue::SortOrder(SortOrder::Descending),
             _ => return None,
         }),
     })

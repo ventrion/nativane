@@ -2,7 +2,7 @@
 
 The API of Nativane for applications in C++20, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
 
-Contents: [Build with it](#build-with-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+Contents: [Build with it](#build-with-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Build with it
 
@@ -34,7 +34,7 @@ On Linux, pkg-config finds an installed library as `nativane`, and `nativane-gtk
 
 On Windows, a program has the library next to it or in a directory of `PATH`. Text is UTF-8 there too: the target `nativane::nativane` compiles with `/utf-8`. `add_executable(notes WIN32 main.cpp)` with `target_link_options(notes PRIVATE /ENTRY:mainCRTStartup)` makes a program without a console, where printed errors are lost.
 
-On macOS, CMake gives the program an rpath to the library, so it runs from `build`. For others, put `libnativane_ffi.dylib` next to the program, set `INSTALL_RPATH` to `@executable_path` for the target and use `cmake --install`. `run` has to be called on the first thread of the process, as from `main`; on another it is an error. Command and Q asks every window to close, as the user does with its button. A program that is no application bundle has a place in the Dock and a menu bar too, with the name of its file; `NATIVANE_BACKGROUND=1` keeps its windows behind those of others, for tests.
+On macOS, CMake gives the program an rpath to the library, so it runs from `build`. For others, put `libnativane_ffi.dylib` next to the program, set `INSTALL_RPATH` to `@executable_path` for the target and use `cmake --install`. `run` has to be called on the first thread of the process, as from `main`; on another it is an error. Command and Q asks every window to close, as the user does with its button. A program that is no application bundle has a place in the Dock and a menu bar too, with the name of its file; `NATIVANE_BACKGROUND=1` keeps its windows behind those of others and gives the application a clipboard of its own, so that it neither reads nor changes that of the user, for tests.
 
 ## A whole application
 
@@ -45,9 +45,9 @@ A list of tasks: Enter or the button adds one, a check box ticks it off, a butto
 ## How it works
 
 - `nativane::app(id)` takes an id with at least two parts, such as `org.example.Notes`. `run` calls the function that builds the interface, shows it, and returns the exit status for `main` when the last window has closed.
-- `ui` makes everything: a method for each kind of node, `state`, `post` and `quit`.
+- `ui` makes everything: a method for each kind of node, `state`, `records` for a table, `post` and `quit`.
 - A property takes a value, or a state or signal that it follows: that is `const property<T> &` in the signatures.
-- A node is a handle with a method for each property and event. Each returns the handle, so calls can be chained, and the same call changes the node later: `label.text("Done")`.
+- A node is a handle with a method for each property and event. Each returns the handle, so calls can be chained, and the same call changes the node later: `label.text("Done")`. A handle has no default constructor: one that comes later goes into a `std::optional`, and a `std::map` of handles takes them with `insert_or_assign` and gives them with `at`, not with `[]`.
 - `ui`, nodes, signals and states are small handles that are copied. **Capture them by value, `[=]`, never `[&]`**: a handler runs when the function that built the interface has long returned.
 - A window takes one child, usually a column. A node is shown only once it is in a window.
 - A function that makes a part of an interface returns the type of the node, or `nativane::child`.
@@ -58,17 +58,63 @@ A list of tasks: Enter or the button adds one, a check box ticks it off, a butto
 
 ## States and signals
 
-`ui.state(value)` makes a `nativane::state<T>`, which `set` and `update` change and `get` reads. The function of `update` gets a copy of the value by reference and returns nothing. `map` and `combine` derive a `nativane::signal<T>`, which is read only. A `state` is a `signal` too, and every signal has `get`. A property that is given a state or a signal follows it; a property that is given a value stops following.
+`ui.state(value)` makes a `nativane::state<T>`, which `set` and `update` change and `get` reads. The function of `update` gets a copy of the value by reference and returns nothing. `map` and `combine` derive a `nativane::signal<T>`, which is read only. A derived signal is computed again only when one of its inputs changes: what else its function reads, such as another state with `get`, is not followed, so name it as an input. A `state` is a `signal` too, and every signal has `get`. A property that is given a state or a signal follows it; a property that is given a value stops following. `get` returns a copy: keep it in a variable before you take iterators of it.
 
-State goes one way. A text input or check box that follows a state needs `on_change` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
+State goes one way. A control that the user changes, such as a text input, check box, select or slider, and that follows a state needs `on_change` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
 
 {{snippet bindings/cpp/tests/reference.cpp states}}
 
 ## Rows that come and go
 
-A list is a column that gets a row for each entry, made in a handler and removed with `destroy`. Keep the data of all rows in one state, with an id for each, as `tasks_by_number` above; what removes a row changes the state and destroys the row.
+A few entries are a column that gets a row for each, made in a handler and removed with `destroy`; for many there are [records](#many-records). Keep the data of all rows in one state, with an id for each, as `tasks_by_number` above; what removes a row changes the state and destroys the row.
 
 {{snippet bindings/cpp/tests/reference.cpp children}}
+
+## Many records
+
+A [table](#table) shows texts of 100,000 items as easily as of ten: it asks only for those in view. The items are `nativane::records<T>`, made by `ui.records(items, key)`; `items` is any range, and `key` returns a text that belongs to one item alone, such as a path, or points to the `std::string` member that has it. Everything about one of them uses this key, never a position. A change copies only the item that it is about, so do not keep such a list in a state.
+
+The function of `records(files, ...)` returns the texts of one record, one for each column, in a `std::vector` or `std::array`. It only computes: it changes nothing. If it uses something else, such as a unit that the user chooses, call `records` again when that changes; selection and position stay.
+
+{{snippet bindings/cpp/tests/reference.cpp records}}
+
+| Method | What it does |
+|---|---|
+| `get(key)` | A copy of the record, in a `std::optional`. |
+| `put(record)` | Replaces the one with the same key, or adds it at the end. |
+| `insert(index, record)` | Adds it at this place. |
+| `update(key, [](T& record) { ... })` | Changes one in place, and returns whether there was one. The key stays the same. |
+| `remove(key)` | Takes it out, and returns whether there was one. |
+| `sort_by(by)` | Sorts them by a member, `&file::name`, by what a function of one record returns, or with a function of two that says whether the first comes before the second. Records that come later are not sorted in. |
+| `set(records)` | Replaces all, by those of any range. |
+| `all()` | A copy of all of them, a `std::vector<T>` in their order, as to save them. |
+| `map([](const std::vector<T>& records) { ... })` | A signal of all of them, for example for their number. |
+
+`records<T>` is a small handle like a state, to be captured by value. The records live as long as a copy, a signal or a table needs them, so a table goes on to show them without one. A type that can only be moved works too, without `get` and `update`, which copy.
+
+Two records with the same key, or an empty key, are an error, which changes nothing, and so is an `update` of a record that was replaced while its function ran. `get`, `update` and `remove` of a key that is gone do nothing. If the function for the texts throws, or returns another number of them, the rows stay empty and the handler of `app::on_error` learns of it. `insert` and `remove` move every record after theirs, so take many out with one `set` of those that stay.
+
+The selection of a table is a list of keys, also without `multiple`, so it survives sorting. `on_change` gets all that are selected, and `on_submit` runs for Enter and a double click. A `selection` that follows a state needs that handler to set it. The key of a removed record stays in it until the user selects again: `get` tells whether it is still there.
+
+The table does not sort: the application does, in `on_click` of the [table_column](#tablecolumn), and `sort` of the column shows the arrow. `table.scroll_to(key)` brings a row into view.
+
+A [List](#list) shows the same records as rows of nodes: the function of `list.records(tasks, ...)` builds the row of one record and returns its node, which may have others in it. It gets a `nativane::signal<T>` of the record, which changes with it. It runs once each time a row is built, for those in view and some around them, and again for one that comes back after scrolling. It changes nothing: `ui.state` and changes of records are errors there. What it makes, such as handlers and signals with all that they capture, goes with the row. If it fails, the row stays empty and the error goes where those of handlers go.
+
+{{snippet bindings/cpp/tests/reference.cpp list-records}}
+
+## Menus and shortcuts
+
+The [Menus](#menu) of a Window are its menu bar; on macOS they are in the bar of the screen while the window is in front. A Window takes any number of them besides its one child. A [MenuItem](#menuitem) with a `role` such as "quit" or "copy" has the text and the shortcut of the platform, and does its work without a handler; only the roles "about" and "settings" need one. The guidelines of GNOME want no menu bar but a button in the title bar; Nativane shows a bar there too for now.
+
+`context_menu` gives any node that is in a container a Menu of its own, which opens with the right button; the [Table](#table) has an example. It is no child of the node, goes with it, and needs no `text`. Its items are those of the bar, but a shortcut there is only shown.
+
+A shortcut is a text such as `"Ctrl+Shift+S"`: `Ctrl` (Command on macOS), `Alt` and `Shift`, then a letter, a digit, `Plus`, `Minus`, `F1` to `F12`, `Delete`, `Enter`, an arrow (`Up`, `Down`, `Left`, `Right`), `Home`, `End`, `PageUp` or `PageDown`. A letter, a digit, `Plus` and `Minus` need `Ctrl`. Those of text fields, such as `Ctrl+C`, and `Ctrl+Q` belong to the roles and are an error here. The control with the focus comes first, so `Delete` deletes a character while the user types in a TextInput. On the web there are no menus and no shortcuts, and the same program runs without them.
+
+## The clipboard
+
+`ui.copy_text("…")` puts a text on the clipboard, for a button "Copy link", and `ui.paste_text(function)` reads the one that is there. Text fields copy and paste by themselves. The function runs once and never inside the call: many platforms answer later, and some ask the user before a program may read. It gets an empty text if there is none or the platform refuses. The handler of `app::on_error` is told why, if the platform says it. Each line break is `\n`. On Linux a text that was copied is gone when the application ends, unless the desktop has a clipboard manager, as the large ones do.
+
+{{snippet bindings/cpp/tests/reference.cpp clipboard}}
 
 ## Other threads
 
@@ -88,11 +134,11 @@ The application ends when its last window closes. `ui.quit()` closes all windows
 
 {{snippet bindings/cpp/tests/reference.cpp quit}}
 
-`window.close()` closes one window. To ask before a window closes, give it `on_close_requested`, as in the example of [window](#window).
+`window.close()` closes one window, without asking. To ask before the user closes a window, give it `on_close_requested`, as in the example of [window](#window). A MenuItem with the role "quit" asks each window in the same way.
 
 ## Widgets of the platform
 
-What no kind of node offers, such as a slider or a drawing, is a widget of the platform in a `native_host`.
+What no kind of node offers, such as a drawing or a video, is a widget of the platform in a `native_host`.
 
 On Linux it is one of GTK. Include `<nativane/gtk.hpp>`, find the component with `find_package(nativane REQUIRED COMPONENTS gtk)` and link `nativane::gtk`. `content` takes a `GtkWidget *`; with gtkmm, pass `widget.gobj()`. The example is under [NativeHost](#nativehost).
 

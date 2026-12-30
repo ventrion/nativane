@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use nativane_inspect::client::{self, Client};
 use nativane_inspect::protocol::{
-    ActionKind, ActionParams, ActionResult, Call, Defect, FoundIssue, Issues, Node, NodeParams,
-    PropertyValue, Scalar,
+    ActionKind, ActionParams, ActionResult, Argument, Call, Defect, FoundIssue, Issues, Node,
+    NodeParams, PropertyValue,
 };
 
 /// The variable that says where the directory of the sockets is.
@@ -71,7 +71,7 @@ impl Example {
         }
     }
 
-    fn act(&mut self, target: &str, action: ActionKind, value: Option<Scalar>) -> Option<Node> {
+    fn act(&mut self, target: &str, action: ActionKind, value: Option<Argument>) -> Option<Node> {
         let target = target.into();
         let action = Call::Action(ActionParams {
             target,
@@ -86,6 +86,7 @@ impl Example {
     fn node(&mut self, target: &str) -> Node {
         let target = NodeParams {
             target: target.into(),
+            rows: None,
         };
         self.client
             .call(Call::Node(target))
@@ -110,6 +111,34 @@ impl Example {
             Some(PropertyValue::String(text)) => text.clone(),
             _ => String::new(),
         }
+    }
+
+    /// What the user has entered or chosen in a control.
+    fn value(&mut self, target: &str) -> String {
+        match self.node(target).properties.get("value") {
+            Some(PropertyValue::String(value)) => value.clone(),
+            _ => String::new(),
+        }
+    }
+
+    fn title(&mut self) -> String {
+        match self.node("main").properties.get("title") {
+            Some(PropertyValue::String(title)) => title.clone(),
+            _ => String::new(),
+        }
+    }
+
+    /// The keys of the rows that a Table or a List shows.
+    fn keys(&mut self, target: &str) -> Vec<String> {
+        let rows = first_drawn(|| self.node(target), |node| !node.outdated).rows;
+        rows.unwrap().shown.into_iter().map(|row| row.key).collect()
+    }
+
+    /// The texts of one column of the rows that a Table shows.
+    fn column(&mut self, target: &str, column: usize) -> Vec<String> {
+        let rows = first_drawn(|| self.node(target), |node| !node.outdated).rows;
+        let shown = rows.unwrap().shown.into_iter();
+        shown.map(|row| row.cells[column].clone()).collect()
     }
 
     /// The width and height of a node.
@@ -155,7 +184,7 @@ fn the_form_greets_whoever_accepts_the_terms() {
     let place = tempfile::tempdir().unwrap();
     let mut form = Example::start("form", place.path());
     assert!(form.node("name").focused);
-    let name = Scalar::String(" Ada ".into());
+    let name = Argument::String(" Ada ".into());
     form.act("name", ActionKind::SetValue, Some(name));
     // Enter does nothing yet, and the button cannot be clicked.
     form.act("name", ActionKind::Submit, None);
@@ -165,7 +194,7 @@ fn the_form_greets_whoever_accepts_the_terms() {
     form.act("terms", ActionKind::Toggle, None);
     form.act("submit", ActionKind::Click, None);
     assert_eq!(form.text("result"), "Welcome, Ada!");
-    let name = Scalar::String("Grace".into());
+    let name = Argument::String("Grace".into());
     form.act("name", ActionKind::SetValue, Some(name));
     form.act("name", ActionKind::Submit, None);
     assert_eq!(form.text("result"), "Welcome, Grace!");
@@ -183,7 +212,7 @@ fn the_tasks_are_added_ticked_off_and_removed() {
     tasks.act("new", ActionKind::Submit, None);
     assert_eq!(tasks.text("count"), "0 open");
 
-    let title = |text: &str| Some(Scalar::String(text.into()));
+    let title = |text: &str| Some(Argument::String(text.into()));
     tasks.act("new", ActionKind::SetValue, title(" Buy milk "));
     tasks.act("new", ActionKind::Submit, None);
     assert_eq!(tasks.text("done-1"), "Buy milk");
@@ -227,6 +256,7 @@ fn the_sign_up_has_its_two_defects() {
             let kind = match found.issue.defect {
                 Defect::TextClipped { .. } => "text_clipped",
                 Defect::DuplicateId { .. } => "duplicate_id",
+                Defect::DuplicateShortcut { .. } => "duplicate_shortcut",
                 _ => "another",
             };
             (found.id, kind)
@@ -294,6 +324,117 @@ fn the_dots_are_drawn_in_a_host_that_follows_the_layout() {
     dots.act("clear", ActionKind::Click, None);
     assert_eq!(dots.text("count"), "Dots: 0");
     dots.close();
+}
+
+/// The example of the controls of the fourth milestone, only in Rust.
+#[test]
+fn the_contacts_are_edited_saved_and_opened_again() {
+    let place = tempfile::tempdir().unwrap();
+    let mut book = Example::start("contacts", place.path());
+    let text = |value: &str| Some(Argument::String(value.into()));
+    let select = |key: &str| Some(Argument::Strings(vec![key.into()]));
+    assert_eq!(book.text("count"), "3 people");
+    assert_eq!(book.issues(), []);
+    // Without a chosen person there is nothing to edit.
+    assert!(!book.node("name").enabled && !book.node("delete").enabled);
+
+    book.act("by-city", ActionKind::Click, None);
+    assert_eq!(book.column("people", 1), ["Berlin", "London", "New York"]);
+    let ada = book.keys("people")[1].clone();
+    book.act("people", ActionKind::SetValue, select(&ada));
+    assert_eq!(book.value("name"), "Ada Lovelace");
+    assert_eq!(book.value("country"), "United Kingdom");
+    let label = book
+        .node("picture")
+        .properties
+        .get("accessible_label")
+        .cloned();
+    assert_eq!(
+        label,
+        Some(PropertyValue::String("Picture of Ada Lovelace".into()))
+    );
+    // Not where the clipboard may be somebody's own. What is in it shows the
+    // test of the browser.
+    if cfg!(target_os = "linux") || std::env::var_os("CI").is_some() {
+        book.act("copy", ActionKind::Click, None);
+    }
+
+    book.act("city", ActionKind::SetValue, text("Paris"));
+    book.act("country", ActionKind::SetValue, text("Germany"));
+    book.act("reach-by", ActionKind::SetValue, text("Post"));
+    book.act("favorite", ActionKind::Toggle, None);
+    assert_eq!(book.column("people", 0)[1], "★ Ada Lovelace");
+    assert_eq!(book.column("people", 1)[1], "Paris");
+    assert_eq!(book.title(), "Address book (changed)");
+
+    // A row for each number, with its own input and button.
+    book.act("pages", ActionKind::SetValue, text("Phones"));
+    book.act("add-number", ActionKind::Click, None);
+    book.act("add-number", ActionKind::Click, None);
+    let numbers = book.keys("phones");
+    let [first, second] = &numbers[..] else {
+        panic!("{numbers:?}");
+    };
+    let number = format!("number-{first}");
+    book.act(&number, ActionKind::SetValue, text("+44 20 7946 0321"));
+    book.act(&format!("remove-{second}"), ActionKind::Click, None);
+    assert_eq!(book.keys("phones"), std::slice::from_ref(first));
+    assert_eq!(book.value(&number), "+44 20 7946 0321");
+
+    let notes = "Met in London.\nWrote the first program.";
+    book.act("pages", ActionKind::SetValue, text("Notes"));
+    book.act("notes", ActionKind::SetValue, text(notes));
+
+    let file = place.path().join("friends.book");
+    book.act("save", ActionKind::Click, None);
+    book.act(
+        "save-dialog",
+        ActionKind::SetValue,
+        text(file.to_str().unwrap()),
+    );
+    assert_eq!(book.title(), "friends.book");
+
+    // New in the menu, and Delete there and in the context menu of the table.
+    for delete in ["menu-delete", "context-delete"] {
+        book.act("menu-new", ActionKind::Click, None);
+        assert!(book.node("name").focused);
+        book.act("name", ActionKind::SetValue, text("Alan Turing"));
+        assert_eq!(book.text("count"), "4 people");
+        book.act(delete, ActionKind::Click, None);
+        assert_eq!(book.text("count"), "3 people");
+    }
+
+    // It asks before it loses the changes, and stays if that is cancelled.
+    book.act("main", ActionKind::Close, None);
+    book.act("unsaved", ActionKind::Click, text("cancel"));
+    book.act("open", ActionKind::Click, None);
+    book.act("unsaved", ActionKind::Click, text("reject"));
+    book.act(
+        "open-dialog",
+        ActionKind::SetValue,
+        text(file.to_str().unwrap()),
+    );
+    assert_eq!(book.title(), "friends.book");
+    assert_eq!(book.column("people", 0).len(), 3);
+    assert!(!book.node("name").enabled);
+    let ada = book.keys("people")[1].clone();
+    book.act("people", ActionKind::SetValue, select(&ada));
+    assert_eq!(book.value("name"), "Ada Lovelace");
+    assert_eq!(book.value("city"), "Paris");
+    assert_eq!(book.value("reach-by"), "Post");
+    assert_eq!(book.value("notes"), notes);
+    let numbers = book.keys("phones");
+    let [number] = &numbers[..] else {
+        panic!("{numbers:?}");
+    };
+    assert_eq!(book.value(&format!("number-{number}")), "+44 20 7946 0321");
+
+    // With a file, "Save" on closing writes it and the application ends.
+    book.act("city", ActionKind::SetValue, text("Turin"));
+    book.act("main", ActionKind::Close, None);
+    book.act("unsaved", ActionKind::Click, text("confirm"));
+    assert!(book.process.wait().unwrap().success());
+    assert!(std::fs::read_to_string(file).unwrap().contains("Turin"));
 }
 
 /// What the skill for coding agents shows of the command `nativane` is what it

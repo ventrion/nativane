@@ -6,7 +6,7 @@
 use std::fmt::Write as _;
 use std::io;
 
-use crate::c_abi::{self, Body, CType, Constant, Function};
+use crate::c_abi::{self, Body, CType, Constant, Function, Parameter};
 use crate::rust::{HEADER, pascal, rustfmt};
 use crate::{Payload, Spec, Type};
 
@@ -100,12 +100,12 @@ fn function(out: &mut String, function: &Function) {
             "node::{}(WidgetKind::{}, PropertyId::{}, {passed})",
             setter(&property.ty),
             kind.name,
-            pascal(&property.name),
+            pascal(&property.key),
         ),
         Body::Bind(kind, property) => format!(
             "node::bind(WidgetKind::{}, PropertyId::{}, {passed})",
             kind.name,
-            pascal(&property.name),
+            pascal(&property.key),
         ),
         Body::Gtk => format!(
             "crate::gtk::{}({passed})",
@@ -162,6 +162,25 @@ fn arguments(function: &Function, handle: &str) -> (String, String, bool) {
                      let {name} = unsafe {{ crate::text::Text::new({name}, {name}_len) }};"
                 );
             }
+            // Together with their lengths and their number.
+            CType::Texts => {
+                parameters.next();
+                parameters.next();
+                let _ = writeln!(
+                    prepared,
+                    "// SAFETY: the caller passes a list of texts as section 8 defines it.\n\
+                     let {name} = unsafe {{ crate::text::Texts::new({name}, lengths, count) }};"
+                );
+            }
+            // Together with their number.
+            CType::Data => {
+                parameters.next();
+                let _ = writeln!(
+                    prepared,
+                    "// SAFETY: the caller passes bytes as section 8 defines them.\n\
+                     let {name} = unsafe {{ crate::text::Data::new({name}, size) }};"
+                );
+            }
             // Together with their number.
             CType::Signals => {
                 parameters.next();
@@ -187,16 +206,36 @@ fn arguments(function: &Function, handle: &str) -> (String, String, bool) {
             }
             // Together with its user data and release function. Before anything
             // else, so that a call that is refused releases it.
+            // Those of records share theirs, so they are one callback.
             CType::Function(_) => {
+                let mut all = vec![name];
+                let is_function = |p: &&Parameter| matches!(p.ty, CType::Function(_));
+                while let Some(other) = parameters.next_if(is_function) {
+                    all.push(other.name);
+                }
                 parameters.next();
                 parameters.next();
+                let (name, functions) = match &all[..] {
+                    [_] => (name, name.to_owned()),
+                    all => {
+                        let functions = all.join(", ");
+                        let group = match all {
+                            ["row", ..] => "RowFns",
+                            _ => "RecordFns",
+                        };
+                        let functions = format!("Some(callback::{group} {{ {functions} }})");
+                        ("records", functions)
+                    }
+                };
                 let _ = writeln!(
                     prepared,
                     "// SAFETY: the caller passes a callback as section 8 defines it.\n\
-                     let {name} = unsafe {{ Callback::new({name}, user_data, release, \
+                     let {name} = unsafe {{ Callback::new({functions}, user_data, release, \
                      Origin {{ function: c\"{}\", handle: {handle} }}) }};",
                     function.name
                 );
+                passed.push(name);
+                continue;
             }
             _ => {}
         }
@@ -214,6 +253,8 @@ fn setter(ty: &Type) -> &'static str {
         Type::String => "set_string",
         Type::Length => "set_length",
         Type::Insets => "set_insets",
+        Type::Strings => "set_strings",
+        Type::Bytes => "set_bytes",
         Type::Enum(_) => "set_enum",
     }
 }
@@ -227,6 +268,8 @@ fn handler(payload: Option<&Payload>) -> &'static str {
         Some(Type::String) => "on_string",
         Some(Type::Length) => "on_length",
         Some(Type::Insets) => "on_insets",
+        Some(Type::Strings) => "on_strings",
+        Some(Type::Bytes) => "on_bytes",
         Some(Type::Enum(_)) => "on_enum",
     }
 }
@@ -240,6 +283,10 @@ fn rust_type(ty: &CType) -> String {
         CType::Size => "usize",
         CType::Text => "*const c_char",
         CType::Signals => "*const u64",
+        CType::Texts => "*const *const c_char",
+        CType::Data => "*const c_void",
+        CType::Lengths => "*const usize",
+        CType::Places => "*mut i64",
         CType::GtkWidget => "*mut crate::gtk::GtkWidget",
         CType::Window => "crate::win32::Window",
         CType::NsView => "*mut c_void",

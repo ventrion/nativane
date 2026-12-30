@@ -4,7 +4,7 @@ The contract is in sections 3, 5 and 7 of the architecture document. What is sai
 
 ## The controls of a window
 
-**All controls are children of the window itself. A Column or Row has no window of its own.** The core computes every frame anyway, so a container has nothing to do but to add its place, and to pass on whether it is visible and enabled.
+**All controls are children of the window itself, but for those in a ScrollView (below). A Column or Row has no window of its own.** The core computes every frame anyway, so a container has nothing to do but to add its place, and to pass on whether it is visible and enabled.
 
 - **Clipping:** Windows cuts a child window off at its parent, always. With a window for each container, `overflow: visible` of section 5 would not hold.
 - **Where they are made:** in the window that is never shown, from where they move into theirs. An `EDIT` tells the window that it was made in what the user does, not the one that it is in, so one that was made in a Window would be silent once it had left it and that Window was closed.
@@ -29,6 +29,34 @@ The contract is in sections 3, 5 and 7 of the architecture document. What is sai
 **The natural size of a Button** has 8 logical pixels beside the text, with `BCM_SETTEXTMARGIN`, and is at least 75 by 23, as the guidelines for dialogs say. The ideal size of Windows alone leaves 4 pixels, and a button with a short text looks like a label with a border.
 
 **Enter and the focus:** the Button with the focus is the default button, as in a dialog, so its border shows the focus also while Windows hides the dotted line, before the first key. Tab and the arrow keys are left to `IsDialogMessage`.
+
+Enter and Escape are not: `IsDialogMessage` would press the default button of Windows and knows nothing of `submit`. The backend looks at them first and asks the control with the focus whether it wants the key (`WM_GETDLGCODE`), as `IsDialogMessage` does. So an open list, a text field with more lines in a NativeHost and an input method keep it. A primary Button always has the mark of a default button (`BS_DEFPUSHBUTTON`). `IsDialogMessage` takes that from every button that Tab does not lead to, so a Button accepts the mark from the backend alone. Where it is dark, that mark has no colour, and the backend draws the Button. A Button ignores Space that repeats: held while a Dialog comes up, it would press the Button there when it is let go.
+
+**The second click of a double click** that would press a Button, or answer a Message, in another window than the first is not handed on. Windows calls a click a double click only where both are in one window, so the backend follows them in its own loop. In a loop of Windows itself, as of a message box of the application, they are not followed.
+
+**A Dialog** is a window with an owner ([ADR 0024](0024-windows-with-an-owner.md)), with the frame of a dialog and a border to resize it with, over the middle of its owner. `DialogBox` runs a loop of its own and `CreateDialog` wants a template, so the backend does what they do:
+
+- It disables all windows behind the front one with `EnableWindow`. A click on one leads to the Dialog, which Windows does itself.
+- Before a Dialog goes, the next window is enabled and gets the keyboard. Windows gives that to no disabled window, but to one of another application.
+- It disables no window that is disabled already, and so does not enable it either: a message box of the application over the same window has done that. The box enables the window again when it ends, also if a Dialog has come up over it meanwhile. So each time a window behind a Dialog gets the keyboard, it is disabled and the one in front gets it, from a message that is posted, not from within the change of the active window.
+- One that is shown again behind another gets no keyboard, and is put directly behind that one.
+- While the owner is minimized, Windows hides the Dialog itself, and shows it again with the owner. One that `visible` has hidden meanwhile is kept from that. One that is opened then comes up alone, as a message box does. When that goes, the keyboard goes to the minimized Window and not to a Dialog that is hidden with it, where Enter would press a button that nobody sees.
+
+**A Message** is a window of our own on the code of the Dialog, built like a task dialog: the question in the larger font and the blue of a main instruction, the text, and a strip with the buttons, the confirming one first and Cancel last. The title bar has the title of the owner, and UI Automation gets the question as the name and the text as the description. One that grows is moved back onto the screen, and else stays where the user has put it. Only the text scrolls: a title that would be higher than half of the room on the screen is cut off, and so is a word in it that is wider than the screen.
+
+`TaskDialogIndirect` was tried first, on Windows Server 2025:
+
+- **A key that is held down answers it.** Enter, pressed in the window before the dialog was there and only repeated since, pressed the default button, and Space, let go in the dialog, did so too. This is what the contract forbids first of all. A callback can refuse an answer, but is not told where it comes from.
+- **Buttons change only with a new page** (`TDM_NAVIGATE_PAGE`). That makes all controls anew, so a counting "Delete (5)" would take the focus back to the default button each time.
+- **The call returns only when the dialog is closed.** With two over different windows, the call for the first one returned only after the second had been answered, too.
+- **It is light also where applications are dark,** and an `&` in a button is a shortcut unless it is doubled.
+- Escape does nothing without a button with the number `IDCANCEL` or the flag for it, and `EndDialog` closes it cleanly from outside. That would have fitted.
+
+With our own window all rules of the Dialog hold without another line, and dark mode and a contrast theme come with it. What it costs is a layout of a few texts and buttons, and that a new look of task dialogs would not reach it.
+
+- **Its size** follows from what is in it, and the user cannot change it. Texts break at 400 logical pixels, or at 800 if they would be higher than the screen. A text that has no room then is in an `EDIT` that only scrolls, which Tab reaches, and buttons that are too wide for a row are below each other. So the buttons are always on the screen.
+- **While it is open** a change is shown at once. The window grows to the right and down, and stays on the screen.
+- **The button of the frame** is grey where Escape does nothing.
 
 **Fast clicks:** a Button reports the focus only with `BS_NOTIFY`, and with that style it takes the second of two fast clicks for a double click, after which no click follows. The backend hands it on as a single one (`SetWindowSubclass`).
 
@@ -66,6 +94,62 @@ The contract is in sections 3, 5 and 7 of the architecture document. What is sai
 
 **The action `toggle`** sets the mark and has the control send `BN_CLICKED`, for the same reason as with a Button.
 
+## Slider and ProgressBar
+
+**A Slider is a trackbar** (`msctls_trackbar32`), which knows whole positions. The backend counts steps with them, or parts of the range, and keeps the number itself.
+
+**It answers UI Automation itself.** Windows would tell a tool the positions: 3 of 0 to 10 for 0.3 of 0 to 1. Dynamic Annotation can replace the value that is read out, but not the numbers of the pattern `RangeValue`. So the control has a provider of its own (`WM_GETOBJECT`, `IRawElementProviderSimple`), with the number, the limits and the steps. A provider replaces all that Windows says of a control by itself, except what it knows of any window, so this one also has the name, the description and the kind. `SetValue` goes the way of the keys, with a `change`. The calls may come on any thread. The provider therefore knows only what the backend has put there, and sends the control a message for the rest. Containers that are to be seen by tools will need providers as well; they belong in `sys/automation.rs`.
+
+**The wheel** goes on to the window around, as `DefWindowProc` hands it on. The trackbar would move.
+
+**In dark mode and in a contrast theme** the trackbar asks for each of its parts (`NM_CUSTOMDRAW`). The dark theme has a white channel and a light thumb for a disabled one, so the backend fills both in the colours of the switch of a Toggle. In a contrast theme they are those of the system. The thumb that can be moved keeps its look in dark mode.
+
+**The dark look of a progress bar** is one for a light window. So it gets none, and the colours of the backend, which only a bar without a look takes. That one gives itself a white edge (`WS_EX_STATICEDGE`), which the backend takes away while it is dark. In a contrast theme it has the edge, or an empty bar could not be seen.
+
+**`GetWindowSubclass` is missing** by name in the version of `comctl32.dll` with which a program without a manifest starts, although its three neighbours are there. A program that names it does not start.
+
+## Tabs
+
+**Tabs are a tab control (`SysTabControl32`) and a window for each page beside it.** The control knows no pages: it draws the frame around the place of one, and tells which tab was chosen. The window of a page is a view that does not scroll. It cuts off what sticks out, is what UI Automation knows as the page, with its name, and shows or hides all that is on it at once.
+
+- **The control has a hole where the page is** (`SetWindowRgn`). It is before its pages in the order of Tab, so it lies over them, and would draw and take the clicks there. To put the pages into the control instead has them drawn over it, but the dialogs of Windows go either into a control with Tab or stop at it, not both.
+- **The colour of a page** is not that of a window where Windows has a theme for tabs. The backend asks the theme by having it draw a page, and uses the answer for all that is on one: Labels, the background of the buttons, ScrollViews, the rows of a List. In a contrast theme and in dark mode both are the same.
+- **Dark mode:** the tab control has no dark look, so the backend draws all of it, with the two buttons that scroll the tabs (`msctls_updown32`).
+- **A tab that is disabled** Windows does not know either. The backend writes its text over the one that Windows has drawn, takes no click there, and passes over it with the keys, which it handles itself.
+- **Ctrl with Tab, Page Up and Page Down** show another page from inside one, as in the property sheets of Windows, unless the control with the focus asks for all keys. In a Table Ctrl with Page Up and Page Down is its own.
+- **A tool that uses UI Automation** chooses a tab with a message to the control, which tells of it as if the user had. If the tab is disabled, the backend chooses the old one again.
+- **The space around the texts** does not follow the scale by itself (`TCM_SETPADDING`).
+- **The size of the row** and the edges around the page are what the control answers to `TCM_ADJUSTRECT`. How wide all tabs are follows from their places.
+- **The control scrolls to a tab only when it is chosen anew,** so after a change of the tabs or of its width the backend chooses none and then the same one again, if that is not in view.
+
+## ScrollView
+
+**A window of the backend with a scroll bar of Windows** (`WS_VSCROLL` or `WS_HSCROLL`) and with the style `WS_EX_CONTROLPARENT`, so that Tab goes into it. What it scrolls is in it, side by side as in a window, because Windows cuts that off at its edge. It has the procedure of a Window, so what its controls ask and tell, such as their colours and clicks, is answered there in the same way. Text fields, trackbars and check boxes tell the hidden window that they were made in, wherever they are.
+
+- **What is out of view is put just outside of it,** on the side where it is. Windows limits places to 16 bits, and the content may be far longer. Tab goes by the order of siblings and not by places, so it finds them. A step of the wheel moves only what is in view before or after it: with 1,000 check boxes that took 3 ms on GitHub's machine, and 5 ms with the drawing, in a build without optimization. The inspection computes where such a control really is. UI Automation has the place outside of the view, and does not say that the control is off the screen.
+- **All controls move in one step** (`DeferWindowPos`), and Windows copies what it has drawn of them. `ScrollWindowEx` would move every control, also those far away.
+- **Another parent:** Windows hides a control while it gets one (`SetParent`), and gives the focus to the old parent. So the backend gives it back, once the control is in its place. The caret, the selection and Undo are in the control and stay. What an input method composes ends, as with any loss of the focus. A drag ends, as the backend takes the mouse from the control first.
+- **The bar** is there also if there is nothing to scroll (`SIF_DISABLENOSCROLL`). Its dark look is that of the theme `DarkMode_Explorer`. While the user drags it, Windows runs a loop of its own, in which turns come with the timer. A view that is hidden, moved or destroyed meanwhile ends that. If the content gets longer during a drag, the way of the thumb is still that of the beginning, so the new end is reached with the next one.
+- **The wheel** moves by the lines that the user has set, a line being one of text, and never by more than a page. Parts of a step, as touchpads send them, add up. Shift and the wheel, and a wheel that tilts, scroll horizontally. A view that has no further to go leaves the wheel to the window around, as `DefWindowProc` does it.
+- **The open list of a Select** closes without a choice when its view scrolls, moves or is hidden. It is a window above all others, and Windows would leave it where it was.
+- **Keys:** the loop of the backend looks for them, as it does for Tab. A program with a loop of its own has neither. Page Up and Down, Home and End scroll the vertical ScrollView around a control that has no use for them, from a TextInput and the row of tabs only those for a page, and a view that has no further to go leaves the key to the one around it. The arrows scroll from a view that has the focus, as elsewhere they move it. When a key has moved the focus, the view scrolls to it; a click does not scroll.
+- **A view that takes the focus itself** loses `WS_EX_CONTROLPARENT` and gets `WS_TABSTOP`. This is decided when Tab is pressed, as widgets of the application change when they like. The dotted line of the focus lies along its edge, below the controls there. A disabled view takes it too, as it still scrolls.
+
+## List
+
+**The same window with a bar, and in it a window around each row that there is.** That one cuts the row off, which Windows does for a child window by itself, and tells screen readers its place. With it a row moves in one piece.
+
+- **Only the rows in view are shown.** The margin that the core keeps is hidden, so Tab and UI Automation pass over it without more work, and Windows draws nothing of it. A row with the focus stays shown, just outside of the view if it is far away, as Windows takes the focus from what is hidden. Once the focus has left it, it is hidden.
+- **A step of the wheel** is one call of `ScrollWindowEx`, and the rows that come into view are shown after it. `DeferWindowPos`, as in a ScrollView, had all controls in view draw themselves again: 9 ms for the moves and 21 for the drawing with 40 rows on GitHub's machine, in place of 2 and 2.
+- **A row that leaves the List** is hidden where it is, with all its controls, and destroyed when the core says so. An open list in it closes, and a drag ends. One that was detached lives on, and goes on to wherever it is put, also turns later. If its List is destroyed meanwhile, the window around it waits in the hidden window of the backend, as Windows would destroy it with the List.
+- **Its controls are made in the window around the row,** and not in the hidden window of the backend as all others. That saves a `SetParent` for each, half as much as making it. But a control can be taken out of its row and outlive it, and what it tells the window that it was made in has to arrive. So when a row goes while such a control lives, the window around the row moves into the hidden window, answers as before, and is destroyed with the last of these controls.
+- **What Windows says of the size of a short text** is remembered for each scale, as the rows have the same buttons and the core asks for each size up to three times. This took a quarter of the time of a row. A long text is asked for each time: one that wraps would add a copy of itself for each width that its window has while it is resized.
+- **Tab:** the dialogs of Windows stop at a window or go into it, by its styles, and a List needs both. So before each press of Tab the backend chooses: going forwards they stop at the List, going backwards from behind they go into it. From the List to its first control and back, and around in a window with nothing else in it, the backend moves the focus itself, as the dialogs do it: a TextInput selects its text, and the focus is shown.
+- **The line of the focus** is a window with a hole that lies over the rows, since these cover all of the List. It is there while the List itself has the focus and Windows shows it. The mouse goes through it.
+- **For UI Automation** Dynamic Annotation says that the window is a list and what is around a row an item of it, with its place and the number of all, as for the buttons of a RadioGroup. A row is told when it is shown.
+- **How many windows:** a process may have 10,000 by default. A row with three controls takes four, and with 40 rows in view and the margin of the core there are at most 200 rows, so 800 windows, and for a moment as many more that wait to be destroyed.
+- **A disabled List** still scrolls with the wheel and the bar, as a ScrollView does, but takes no focus.
+
 ## Windows of the application
 
 **The application gives an `HWND`,** as this is what every library for Windows has to offer, from a control of Windows to a browser view. The contract is in section 6 of the architecture document.
@@ -82,6 +166,10 @@ The contract is in sections 3, 5 and 7 of the architecture document. What is sai
 ## The loop
 
 **A turn runs when nothing else waits.** Windows gives a thread its messages in an order: those that were posted, then input, then drawing, then timers. A turn as a posted message would go before the user, and one that always asks for the next would let nothing else happen. So the message only wakes the loop. It handles what waits, for 16 ms at most, and then runs the turn.
+
+**A Menu is a menu of Windows, and the backend draws its entries where it is dark.** Windows has no documented colours for that: the messages with which it draws a dark bar itself are not described anywhere. Entries that the owner draws are, and so is a background for menus. A light bar below a dark title would be the first thing that everybody sees. The texts stay in the menu, so screen readers and the first letters find them. In the light look and in a contrast theme Windows draws all of it. The keys of shortcuts are looked up by the loop and not with `TranslateAccelerator`, which knows neither the control with the focus nor what a key types. While a menu is open, a message filter (`WH_MSGFILTER`) does the same, and keeps the repetitions of a held key from choosing again. Of a key that is used with Alt, or of F10, Windows is told without saying which: it would open the menu as the key is let go, and close the window for F4.
+
+**The content keeps its size beside the bar**, so the backend sizes the window when a bar comes, goes or changes, and when the user chooses another font for menus. Windows itself makes a window higher then by what one line grows, but not for more lines, nor what a maximized window goes back to; the backend does the latter by one line. A window that is maximized or minimized is not sized, and at another scale it goes where Windows says. What it goes back to is set with `SetWindowPlacement`, with `SW_HIDE` or `SW_SHOWNA`: the state that `GetWindowPlacement` answers would show a hidden window.
 
 **In a loop of Windows itself** (a border is dragged, a menu or a message box is open) the message arrives in a window that is never shown. This starts a timer, and the turn comes with that, after everything else. Our loop takes the message before it runs the turn, and such a loop can begin in between, as with a click on the title bar while turns follow each other. So the timer is started when the message is taken, too, and stopped by the turn. That covers every loop, also one of which Windows tells nobody. The shortest is about 10 to 16 ms, so turns are slower there. The layout does not wait for them: Windows tells the size of the window in this loop, and the core computes the frames at once.
 
@@ -107,6 +195,7 @@ The runner of GitHub has those of Windows, although none is switched on. The tes
 
 ## What was not tried
 
+- Scrolling with a finger or a touchpad: only the messages that a touchpad sends.
 - The input method for Japanese and others than these two, and the window with the words to choose from: where it opens was not looked at.
 - A screen reader (only what UI Automation tells of the controls), touch, and several monitors with different scales. The scale of a monitor was changed while an application was running.
 - The setting "Text size" of the accessibility settings. The value in the registry alone does not change the font that Windows gives for messages, and what else its settings do was not seen.

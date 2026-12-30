@@ -6,6 +6,7 @@
 #include <nativane.hpp>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -14,6 +15,7 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <ranges>
 #include <string>
 #include <thread>
 #include <vector>
@@ -24,123 +26,9 @@
 #endif
 #include <unistd.h>
 
-extern "C" {
-// Does what a user does, such as "click". See crates/nativane-ffi/tests/c/support.h.
-nva_status nva_test_perform(nva_node node, const char* action);
-const char* nva_test_property(nva_node node, const char* name);
-}
+#include "support.hpp"
 
 namespace {
-
-#define CHECK(condition)                                                              \
-    do {                                                                              \
-        if (!(condition)) {                                                           \
-            std::fprintf(stderr, "%s:%d: not true: %s\n", __FILE__, __LINE__, #condition); \
-            std::exit(1);                                                             \
-        }                                                                             \
-    } while (false)
-
-#define CHECK_EQUAL(found, expected) check_equal(found, expected, __LINE__)
-
-void check_equal(const std::string& found, const std::string& expected, int line)
-{
-    if (found == expected)
-        return;
-    std::fprintf(stderr, "%s:%d:\nfound:    %s\nexpected: %s\n", __FILE__, line, found.c_str(),
-        expected.c_str());
-    std::exit(1);
-}
-
-std::string text_of(nativane::label label)
-{
-    const std::string shown = nva_test_property(label.handle(), "text");
-    // String("...")
-    return shown.substr(8, shown.size() - 10);
-}
-
-void click(nativane::button button)
-{
-    if (nva_test_perform(button.handle(), "click") != NVA_OK) {
-        std::fprintf(stderr, "no click: %s\n", nva_last_error_message());
-        std::exit(1);
-    }
-}
-
-using steps = std::vector<std::function<void()>>;
-
-/// Runs one step in each turn, so that the effect of one is there for the next,
-/// and then ends the application, also after one that throws.
-void run_from(nativane::ui ui, std::shared_ptr<steps> all, std::size_t next)
-{
-    ui.post([=] {
-        if (next == all->size())
-            return ui.quit();
-        // Afterwards, as the user can do nothing while work is waiting.
-        const std::shared_ptr<void> then(nullptr, [=](void*) { run_from(ui, all, next + 1); });
-        (*all)[next]();
-    });
-}
-
-void run_steps(nativane::ui ui, steps all)
-{
-    // The user can act only on what the first turn has shown.
-    all.insert(all.begin(), [] {});
-    run_from(ui, std::make_shared<steps>(std::move(all)), 0);
-}
-
-/// "column.gap: ..." and so on, without the places.
-using messages = std::shared_ptr<std::vector<std::string>>;
-
-/// Runs an interface. All later errors go to the list that is returned.
-template <class F>
-messages run(F build)
-{
-    auto told = std::make_shared<std::vector<std::string>>();
-    nativane::app app("org.example.Test");
-    app.on_error([=](const nativane::error& error) {
-        told->push_back(std::string(error.type()) + "." + error.method() + ": " + error.message());
-    });
-    CHECK(app.run(build) == 0);
-    return told;
-}
-
-/// What `work` writes to stderr.
-template <class F>
-std::string printed(F work)
-{
-    std::fflush(stderr);
-    std::FILE* const file = std::tmpfile();
-    CHECK(file != nullptr);
-    const int before = dup(STDERR_FILENO);
-    dup2(fileno(file), STDERR_FILENO);
-    work();
-    std::fflush(stderr);
-    dup2(before, STDERR_FILENO);
-    close(before);
-    std::rewind(file);
-    std::string all;
-    for (int c = std::fgetc(file); c != EOF; c = std::fgetc(file))
-        all += static_cast<char>(c);
-    std::fclose(file);
-    return all;
-}
-
-/// Counts the copies of what a function has captured. On the heap, so that a use
-/// after the release is found.
-struct token {
-    explicit token(std::shared_ptr<int> count) : live(std::move(count)), own(new int(1)) { ++*live; }
-    token(const token& other) : live(other.live), own(new int(1)) { ++*live; }
-    token(token&& other) noexcept : live(std::move(other.live)), own(std::move(other.own)) {}
-    ~token()
-    {
-        if (live)
-            --*live;
-    }
-    void use() const { CHECK(*own == 1); }
-
-    std::shared_ptr<int> live;
-    std::unique_ptr<int> own;
-};
 
 void handlers_are_released_once_and_never_while_they_run()
 {
@@ -347,6 +235,62 @@ void run_tells_of_all_errors()
     CHECK(error.why() == nativane::run_error::reason::no_window);
     CHECK(nativane::app("wrong").run([](nativane::ui) { CHECK(false); }, error) == 1);
     CHECK(error.why() == nativane::run_error::reason::start);
+}
+
+void a_text_goes_over_the_clipboard()
+{
+    std::vector<std::string> found;
+    auto live = std::make_shared<int>(0);
+    auto told = run([&, live](nativane::ui ui) {
+        const std::string text = "a\r\nb\xc3\xbc";
+        ui.copy_text(text);
+        ui.paste_text([&, held = token(live)](std::string pasted) {
+            held.use();
+            found.push_back(std::move(pasted));
+        });
+        CHECK(found.empty() && *live == 1);
+        auto label = ui.label();
+        ui.window().child(label);
+        const char* const nothing = nullptr;
+        run_steps(ui,
+            {
+                [&] {
+                    if (!shown_by_now(!found.empty()))
+                        return;
+                    CHECK(found.size() == 1 && *live == 0);
+                    CHECK_EQUAL(found[0], "a\nb\xc3\xbc");
+                },
+                [=] { ui.copy_text(nothing); },
+                [=] { ui.paste_text([=](auto) { label.text("pasted"); }); },
+                [=] { CHECK_SHOWN(nva_test_property(label.handle(), "text"), "String(\"pasted\")"); },
+                [=] {
+                    // Nothing that computes may use it, whether the library knows or not.
+                    auto one = ui.state(1).map([=](int n) {
+                        ui.copy_text("computed");
+                        return n;
+                    });
+                    auto all = ui.records<int>({1}, [=](int n) {
+                        ui.paste_text([held = token(live)](auto) { CHECK(false); });
+                        return std::to_string(n);
+                    });
+                    CHECK(*live == 0);
+                },
+                // Comes too late.
+                [=] {
+                    ui.quit();
+                    ui.paste_text([held = token(live)](auto) { CHECK(false); });
+                },
+            });
+    });
+    CHECK(*live == 0);
+    const std::string refused
+        = "nothing can be changed while a signal, a text of a row or an order is computed";
+    const std::vector<std::string> expected{
+        "ui.copy_text: the string is NULL",
+        "ui.copy_text: " + refused,
+        "ui.paste_text: " + refused,
+    };
+    CHECK(*told == expected);
 }
 
 void after_the_end_nothing_works_and_nothing_breaks()
@@ -620,6 +564,53 @@ void run_is_refused_in_a_callback()
         == 0);
 }
 
+void lists_of_texts_arrive()
+{
+    const char* const none = nullptr;
+    const auto told = run([=](nativane::ui ui) {
+        auto select = ui.select();
+        ui.window().child(select);
+        const auto shows = [=](const std::string& texts) {
+            const std::string shown = nva_test_property(select.handle(), "options");
+            CHECK_EQUAL(shown, "Strings(Strings([" + texts + "]))");
+        };
+        const std::string made = "Letter";
+        select.options({"A4", made, std::string("a\0b", 3)});
+        shows(R"("A4", "Letter", "a\0b")");
+        // Two pointers in braces are two texts, not where one begins and ends.
+        const char* const first = "one";
+        const char* const second = "two";
+        select.options({{first, second}});
+        shows(R"("one", "two")");
+        select.options({});
+        shows("");
+        select.options(std::vector<const char*>{"one"});
+        shows(R"("one")");
+        select.options(std::array<std::string_view, 2>{"two", std::string_view("three").substr(1)});
+        shows(R"("two", "hree")");
+        std::vector<std::string> many;
+        for (int i = 0; i < 5000; ++i)
+            many.push_back("Option " + std::to_string(i));
+        select.options(many | std::views::drop(4999));
+        shows(R"("Option 4999")");
+        auto kept = ui.state(std::vector<std::string>{"a", "b"});
+        select.options(kept);
+        shows(R"("a", "b")");
+        // An error while the interface is built would keep it from running.
+        ui.post([=] {
+            select.options({"A4", "A4"});
+            select.options(std::vector<const char*>{"A4", none});
+            select.options({"A4", none});
+            shows(R"("a", "b")");
+            ui.quit();
+        });
+    });
+    CHECK(told->size() == 3);
+    const std::string null = "select.options: text number 1, counted from 0: the string is NULL";
+    CHECK_EQUAL(told->at(1), null);
+    CHECK_EQUAL(told->at(2), null);
+}
+
 /// A null pointer where text is to be is an error, as it is for `label.text`.
 void text_must_be_there()
 {
@@ -745,6 +736,7 @@ void exceptions_reach_the_error_handler()
 {
     auto live = std::make_shared<int>(0);
     auto told = run([=](nativane::ui ui) {
+        auto is_pasted = std::make_shared<bool>(false);
         auto label = ui.label().text("before");
         auto throws = ui.button().on_click([=, held = token(live)] {
             label.text("changed");
@@ -786,6 +778,13 @@ void exceptions_reach_the_error_handler()
                               ui.post([] { throw std::runtime_error("from post"); });
                           },
                           [=] {
+                              ui.paste_text([=](const std::string&) {
+                                  *is_pasted = true;
+                                  throw std::runtime_error("from paste_text");
+                              });
+                          },
+                          [=] { (void)shown_by_now(*is_pasted); },
+                          [=] {
                               auto breaks = value.get().breaks;
                               *breaks = true;
                               // Out of `update`, and so out of the function around.
@@ -809,6 +808,7 @@ void exceptions_reach_the_error_handler()
         "signal.map: from map",
         "label.text: no text",
         "ui.post: from post",
+        "ui.paste_text: from paste_text",
         "ui.post: no copy",
         "signal.map: first",
     };
@@ -885,13 +885,6 @@ void the_error_handler_may_fail_itself()
 
 } // namespace
 
-#define RUN(test)                     \
-    do {                              \
-        std::puts("  " #test);        \
-        std::fflush(stdout);          \
-        test();                       \
-    } while (false)
-
 int main(int count, char** arguments)
 {
 #if defined(_WIN32) && !defined(__cpp_exceptions)
@@ -907,9 +900,11 @@ int main(int count, char** arguments)
     RUN(values_arrive_as_they_are);
     RUN(run_tells_of_all_errors);
     RUN(after_the_end_nothing_works_and_nothing_breaks);
+    RUN(a_text_goes_over_the_clipboard);
     RUN(other_threads_post);
     RUN(signals_of_another_thread_are_not_read);
     RUN(run_is_refused_in_a_callback);
+    RUN(lists_of_texts_arrive);
     RUN(text_must_be_there);
 #ifndef __cpp_exceptions
     RUN(get_on_another_thread_ends_the_program);

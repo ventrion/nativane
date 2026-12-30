@@ -7,7 +7,7 @@ pub(crate) mod every;
 use std::process::ExitStatus;
 
 use nativane::Length;
-use nativane::untyped::{Align, Capability, Insets, PropertyId, WidgetKind};
+use nativane::untyped::{Align, Capability, Insets, PropertyId, Strings, WidgetKind};
 use nativane_conformance::Driver;
 
 /// One interface and what is expected of it.
@@ -55,6 +55,11 @@ pub(crate) const SCENARIOS: &[Scenario] = &[
     },
     scenario("signals", signals),
     scenario("children", children),
+    scenario("records", records),
+    scenario("list", list),
+    scenario("scrolling", scrolling),
+    scenario("context_menu", context_menu),
+    scenario("clipboard", clipboard),
     Scenario {
         needs: &[Capability::MultipleWindows],
         ..scenario("windows", windows)
@@ -77,6 +82,21 @@ pub(crate) const SCENARIOS: &[Scenario] = &[
     scenario("post", post),
     scenario("flood", flood),
 ];
+
+fn clipboard(ui: &mut Driver) {
+    ui.set_value("text", "a\nb\u{1F600}", &["text.change"]);
+    ui.click("copy", &["copy.click"]);
+    text(ui, "found", "");
+    ui.click("paste", &["paste.click"]);
+    ui.wait_for_text("found", "[a\nb\u{1F600}]");
+    ui.toggle("both", &["both.change"]);
+    ui.set_value("text", "", &["text.change"]);
+    ui.click("copy", &["copy.click"]);
+    ui.wait_for_text("found", "[a\nb\u{1F600}][]");
+    ui.set_value("text", "last", &["text.change"]);
+    ui.click("copy", &["copy.click"]);
+    ui.wait_for_text("found", "[a\nb\u{1F600}][][last]");
+}
 
 fn text(ui: &mut Driver, target: &str, text: &str) {
     ui.expect(target, PropertyId::Text, text);
@@ -151,6 +171,53 @@ fn children(ui: &mut Driver) {
     ui.expect_gone("own");
 }
 
+fn records(ui: &mut Driver) {
+    let [a, b, c] = ["a|a|3 kB", "b|b|2 kB", "c|c|1 kB"];
+    ui.expect_rows("files", 3, 0, &[b, a, c]);
+    text(ui, "count", "3 files");
+    ui.click("name", &["name.click"]);
+    ui.expect_rows("files", 3, 0, &[a, b, c]);
+    ui.click("size", &["size.click"]);
+    ui.expect_rows("files", 3, 0, &[c, b, a]);
+    // In the order of the rows, however they are named.
+    ui.select("files", &["a", "b"], &["files.change: b a"]);
+    let chosen = Strings::from(vec!["b".to_owned(), "a".to_owned()]);
+    ui.expect("files", PropertyId::Selection, chosen);
+    ui.submit("files", &["files.submit"]);
+    // One record changes, and the selection stays with it.
+    ui.click("change", &["change.click"]);
+    ui.expect_rows("files", 3, 0, &[c, "*b|b|5 kB", "*a|a|3 kB"]);
+    ui.click("add", &["add.click"]);
+    ui.expect_rows("files", 4, 0, &[c, "*b|b|5 kB", "*a|a|3 kB", "d|d|0 kB"]);
+    text(ui, "count", "4 files");
+    ui.click("remove", &["remove.click"]);
+    ui.expect_rows("files", 3, 0, &[c, "*b|b|5 kB", "d|d|0 kB"]);
+    text(ui, "count", "3 files");
+}
+
+fn list(ui: &mut Driver) {
+    ui.expect_rows("files", 3, 0, &["b", "a", "c"]);
+    text(ui, "name-b", "b");
+    text(ui, "size-b", "2 kB");
+    text(ui, "count", "3 files");
+    // The row follows its record, and its handler knows which it is.
+    ui.click("double-b", &["double-b.click"]);
+    text(ui, "size-b", "4 kB");
+    ui.click("sort", &["sort.click"]);
+    ui.expect_rows("files", 3, 0, &["a", "b", "c"]);
+    text(ui, "size-b", "4 kB");
+    ui.click("add", &["add.click"]);
+    ui.expect_rows("files", 4, 0, &["a", "b", "c", "d"]);
+    text(ui, "size-d", "0 kB");
+    text(ui, "count", "4 files");
+    ui.click("remove", &["remove.click"]);
+    ui.expect_rows("files", 3, 0, &["b", "c", "d"]);
+    ui.expect_gone("name-a");
+    text(ui, "count", "3 files");
+    ui.click("double-c", &["double-c.click"]);
+    text(ui, "size-c", "2 kB");
+}
+
 fn quit(ui: &mut Driver) {
     ui.expect("main", PropertyId::Title, "Main");
     ui.expect_gone("second");
@@ -162,6 +229,26 @@ fn quit(ui: &mut Driver) {
     // handler has posted before does not run, as it would end the program with a
     // failure.
     ui.click_to_end("quit");
+}
+
+fn scrolling(ui: &mut Driver) {
+    ui.expect_in_view("line0", true);
+    ui.expect_in_view("line19", false);
+    ui.click("end", &["end.click"]);
+    ui.expect_in_view("line0", false);
+    ui.expect_in_view("line19", true);
+    ui.click("start", &["start.click"]);
+    ui.expect_in_view("line0", true);
+    ui.expect_in_view("line19", false);
+}
+
+fn context_menu(ui: &mut Driver) {
+    ui.click("old", &["old.click"]);
+    ui.click("replace", &["replace.click"]);
+    ui.expect_gone("old");
+    ui.click("new", &["new.click"]);
+    ui.click("remove", &["remove.click"]);
+    ui.expect_gone("new");
 }
 
 fn windows(ui: &mut Driver) {

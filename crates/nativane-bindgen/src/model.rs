@@ -5,6 +5,8 @@
 pub struct Spec {
     /// The version of the C ABI.
     pub abi: AbiVersion,
+    /// The backends that open no context menus yet, each one of [`BACKENDS`].
+    pub without_context_menus: Vec<String>,
     /// Features a backend may or may not have.
     pub capabilities: Vec<Capability>,
     /// The enums properties and payloads may use.
@@ -20,7 +22,30 @@ pub struct Spec {
 }
 
 impl Spec {
-    /// The names of all properties of `kind`: those of its groups, then its own.
+    /// The property of the entry `key`.
+    pub fn property(&self, key: &str) -> Option<&Property> {
+        self.properties.iter().find(|property| property.key == key)
+    }
+
+    /// Whether some kinds can be in `kind` and not in every container, as a Menu in a
+    /// Window.
+    pub(crate) fn has_guests(&self, kind: &Kind) -> bool {
+        let mut kinds = self.kinds.iter();
+        kinds.any(|other| other.only_in.contains(&kind.name))
+    }
+
+    /// Whether a Menu can open at nodes of this kind.
+    pub(crate) fn has_context_menu(&self, kind: &Kind) -> bool {
+        kind.is_item() && self.kinds.iter().any(|kind| kind.name == MENU)
+    }
+
+    /// All properties of `kind`: those of its groups, then its own.
+    pub fn properties_of<'a>(&'a self, kind: &'a Kind) -> impl Iterator<Item = &'a Property> {
+        self.kind_properties(kind)
+            .filter_map(|key| self.property(key))
+    }
+
+    /// The keys of all properties of `kind`: those of its groups, then its own.
     pub fn kind_properties<'a>(&'a self, kind: &'a Kind) -> impl Iterator<Item = &'a str> {
         kind.groups
             .iter()
@@ -89,6 +114,10 @@ pub enum Type {
     Length,
     /// `insets`: four numbers.
     Insets,
+    /// `strings`: a list of texts, each UTF-8.
+    Strings,
+    /// `bytes`: the content of a file.
+    Bytes,
     /// The enum of this name.
     Enum(String),
 }
@@ -106,6 +135,10 @@ pub enum Default {
     Length(Option<f64>),
     /// Default of `insets`: top, right, bottom, left, all finite.
     Insets([f64; 4]),
+    /// Default of `strings`.
+    Strings(Vec<String>),
+    /// Default of `bytes`, which is always none.
+    Bytes,
     /// Name of the default value of the property's enum.
     Enum(String),
 }
@@ -113,7 +146,11 @@ pub enum Default {
 /// A typed, named value on a node.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Property {
-    /// Name in snake_case.
+    /// The `name` of the entry, in snake_case. Groups, kinds and events refer
+    /// to it, and it tells the properties apart.
+    pub key: String,
+    /// What the API calls the property, in snake_case: `spelled` of the entry,
+    /// or else its `name`. Two kinds may call different properties alike.
     pub name: String,
     /// One line of documentation.
     pub doc: String,
@@ -123,6 +160,10 @@ pub struct Property {
     pub default: Default,
     /// The smallest allowed number, for `f64` and `insets`.
     pub min: Option<f64>,
+    /// Whether the texts of `strings` must all be different, and none empty.
+    pub distinct: bool,
+    /// Whether the text is a shortcut, which the core checks.
+    pub is_shortcut: bool,
     /// Whether the value changes the natural size of a leaf.
     pub affects_size: bool,
 }
@@ -147,6 +188,9 @@ pub struct Event {
     pub doc: String,
 }
 
+/// The names of the backends, as each says its own.
+pub const BACKENDS: &[&str] = &["headless", "gtk4", "web", "win32", "appkit"];
+
 /// How many children a widget kind takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -168,8 +212,18 @@ pub struct Kind {
     pub doc: String,
     /// How many children it takes.
     pub children: Children,
+    /// The only kinds that it can be in. Empty for one that every container takes, and
+    /// for a Window.
+    pub only_in: Vec<String>,
+    /// The only kinds that it takes as children. Empty if there is no such limit.
+    pub takes: Vec<String>,
     /// Whether its control can take the keyboard focus.
     pub focusable: bool,
+    /// Whether it is shown over another window, by opening it.
+    pub owned: bool,
+    /// The backends that do not have it yet, each one of [`BACKENDS`]. Empty for
+    /// every kind once a milestone is done.
+    pub unfinished: Vec<String>,
     /// Names of the property groups it has.
     pub groups: Vec<String>,
     /// Names of its properties outside those groups.
@@ -177,6 +231,54 @@ pub struct Kind {
     /// The events it emits.
     pub events: Vec<KindEvent>,
 }
+
+impl Kind {
+    /// Whether it takes part in the layout of a container.
+    pub(crate) fn is_item(&self) -> bool {
+        self.groups.iter().any(|group| group == ITEM)
+    }
+
+    /// Whether it can be in another node.
+    pub(crate) fn is_child(&self) -> bool {
+        self.is_item() || !self.only_in.is_empty()
+    }
+
+    /// Whether an application can close it, and may open others over it.
+    pub(crate) fn is_closable(&self) -> bool {
+        self.events.iter().any(|event| event.name == CLOSED)
+    }
+
+    /// Whether it is taken away by destroying it: it can be in another node, or it is
+    /// a question over a window, which the user closes with an answer.
+    pub(crate) fn is_destroyed(&self) -> bool {
+        self.is_child() || (self.owned && !self.is_closable())
+    }
+
+    /// What ends it, as a participle: only one that is opened is ever answered.
+    pub(crate) fn end(&self) -> &'static str {
+        match self.is_closable() {
+            true => "closed",
+            false => "answered",
+        }
+    }
+
+    /// The same for one that was never opened.
+    pub(crate) fn way_out(&self) -> &'static str {
+        match self.is_closable() {
+            true => "closed",
+            false => "destroyed",
+        }
+    }
+}
+
+/// The event of the kinds that an application can close.
+const CLOSED: &str = "closed";
+
+/// The group of the kinds that every container takes.
+const ITEM: &str = "item";
+
+/// The kind that a context menu is.
+const MENU: &str = "Menu";
 
 /// An event as one widget kind emits it.
 #[derive(Clone, Debug, PartialEq)]
@@ -196,7 +298,7 @@ pub struct Payload {
     pub doc: String,
     /// The type of the value.
     pub ty: Type,
-    /// The property this value is the new content of, if the event reports a
-    /// user edit. Name, doc and type are then those of the property.
+    /// The key of the property this value is the new content of, if the event
+    /// reports a user edit. Name, doc and type are then those of the property.
     pub property: Option<String>,
 }

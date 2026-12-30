@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 
 use crate::c_abi::{self, Body, CType, Function};
-use crate::rust::snake;
+use crate::rust::{article, snake};
 use crate::rust_binding::NOT_USED;
 use crate::{Children, Default, Enum, Kind, KindEvent, Property, Spec, Type};
 
@@ -17,10 +17,9 @@ pub(crate) const HEADER: &str = "\
 /// The width of a line, as formatters of Python have it.
 const WIDTH: usize = 88;
 
-/// The group whose kinds can be the child of a node.
-const ITEM: &str = "item";
-/// The event that comes of closing a node.
-const CLOSED: &str = "closed";
+/// The kinds that show records: each as texts, or each as a row of nodes.
+const TABLE: &str = "Table";
+const LIST: &str = "List";
 
 /// Classes that the package exports, or that the generated code uses.
 const TYPES: &[&str] = &[
@@ -28,16 +27,24 @@ const TYPES: &[&str] = &[
     "Callable",
     "Child",
     "Closable",
+    "Destroyable",
     "Error",
     "False",
     "Focusable",
+    "HasContextMenu",
+    "Openable",
     "HostContent",
     "Insets",
+    "Texts",
+    "Data",
     "InterfaceError",
     "Length",
     "Node",
     "None",
+    "Records",
     "RunError",
+    "ShowsRecords",
+    "ShowsRows",
     "Signal",
     "State",
     "TakesChild",
@@ -48,7 +55,15 @@ const TYPES: &[&str] = &[
 ];
 
 /// Attributes of `Ui`, which has one for each kind besides.
-const UI_METHODS: &[&str] = &["application", "post", "quit", "state"];
+const UI_METHODS: &[&str] = &[
+    "application",
+    "copy_text",
+    "paste_text",
+    "post",
+    "quit",
+    "records",
+    "state",
+];
 
 /// Attributes of a typed handle, which has one for each property besides, and
 /// one that begins with `on_` for each event.
@@ -58,12 +73,18 @@ const HANDLE_METHODS: &[&str] = &[
     "clear",
     "close",
     "content",
+    "context_menu",
     "destroy",
     "detach",
     "focus",
     "insert",
     "node_id",
+    "open",
+    "records",
     "remove_content",
+    "remove_context_menu",
+    "scroll_into_view",
+    "scroll_to",
 ];
 
 /// The keywords in lower case. Those that are one only in some places can be the
@@ -171,6 +192,10 @@ fn signature_type(ty: &CType) -> &'static str {
         CType::Size => "Size",
         CType::Text => "Text",
         CType::Signals => "Signals",
+        CType::Texts => "TextList",
+        CType::Data => "Data",
+        CType::Lengths => "Lengths",
+        CType::Places => "Places",
         CType::GtkWidget => "GtkWidget",
         CType::Window => "Window",
         CType::NsView => "NSView",
@@ -195,11 +220,12 @@ pub fn generate_widgets(spec: &Spec) -> String {
          from ._callbacks import {}\n\
          from ._host import HostContent\n\
          from ._library import library\n\
-         from ._node import (\n    Child,\n    Closable,\n    Focusable,\n    TakesChild,\n    \
+         from ._node import (\n    Child,\n    Closable,\n    Destroyable,\n    Focusable,\n    HasContextMenu,\n    Openable,\n    TakesChild,\n    \
          TakesChildren,\n    create,\n    set_handler,\n    set_property,\n)\n\
+         from ._records import ShowsRecords, ShowsRows\n\
          from ._signal import Signal\n\
          from ._ui import UiBase\n\
-         from ._values import BOOL, F64, INSETS, LENGTH, STRING, Insets, Length, enum_type\n\n\
+         from ._values import BOOL, BYTES, F64, INSETS, LENGTH, STRING, STRINGS, Data, Insets, Length, Texts, enum_type\n\n\
          __all__ = [\n",
         handlers.join(", "),
     );
@@ -255,10 +281,6 @@ fn converter(name: &str) -> String {
     format!("_{}", snake(name).to_uppercase())
 }
 
-fn is_item(kind: &Kind) -> bool {
-    kind.groups.iter().any(|group| group == ITEM)
-}
-
 fn widget(out: &mut String, spec: &Spec, kind: &Kind, functions: &[&Function<'_>]) {
     let name = &kind.name;
     let mut bases = Vec::new();
@@ -271,14 +293,28 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind, functions: &[&Function<'_>
     if c_abi::gtk_section().title == *name {
         bases.push("HostContent");
     }
+    if kind.name == TABLE {
+        bases.push("ShowsRecords");
+    }
+    if kind.name == LIST {
+        bases.push("ShowsRows");
+    }
     if kind.focusable {
         bases.push("Focusable");
     }
-    if kind.events.iter().any(|event| event.name == CLOSED) {
+    if kind.owned {
+        bases.push("Openable");
+    }
+    if kind.is_closable() {
         bases.push("Closable");
     }
-    if is_item(kind) {
+    if spec.has_context_menu(kind) {
+        bases.push("HasContextMenu");
+    }
+    if kind.is_child() {
         bases.push("Child");
+    } else if kind.is_destroyed() {
+        bases.push("Destroyable");
     }
     if bases.is_empty() {
         bases.push("Node");
@@ -292,9 +328,8 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind, functions: &[&Function<'_>
     docstring(out, 4, &[&rst(&kind.doc), &made]);
     out.push_str("\n    __module__ = \"nativane\"\n    __slots__ = ()\n");
 
-    let properties = spec.kind_properties(kind);
     // `Spec::parse` only accepts names of properties and events that exist.
-    for property in properties.filter_map(|name| spec.properties.iter().find(|p| p.name == name)) {
+    for property in spec.properties_of(kind) {
         setter(out, kind, property);
     }
     for event in &kind.events {
@@ -316,6 +351,11 @@ pub(crate) fn default_value(property: &Property) -> String {
         Default::Length(None) => "Length.AUTO".to_owned(),
         Default::Insets([t, r, b, l]) if [r, b, l] == [t, t, t] => t.to_string(),
         Default::Insets([t, r, b, l]) => format!("Insets({t}, {r}, {b}, {l})"),
+        Default::Strings(texts) => {
+            let texts: Vec<_> = texts.iter().map(|text| string(text)).collect();
+            format!("[{}]", texts.join(", "))
+        }
+        Default::Bytes => "b\"\"".to_owned(),
         Default::Enum(value) => match &property.ty {
             Type::Enum(name) => enum_value(name, value),
             _ => value.clone(),
@@ -337,7 +377,11 @@ pub(crate) fn setter_parameter(property: &Property) -> String {
 /// The parameter of the method that sets the handler of an event.
 pub(crate) fn handler_parameter(event: &KindEvent) -> String {
     let payload = event.payload.as_ref();
-    let argument = payload.map_or(String::new(), |payload| python_type(&payload.ty));
+    let argument = payload.map_or(String::new(), |payload| match payload.ty {
+        // A property takes any sequence, but this is a list.
+        Type::Strings => "list[str]".to_owned(),
+        _ => python_type(&payload.ty),
+    });
     format!("handler: Callable[[{argument}], object]")
 }
 
@@ -360,6 +404,8 @@ fn setter(out: &mut String, kind: &Kind, property: &Property) {
         Type::String => "STRING".to_owned(),
         Type::Length => "LENGTH".to_owned(),
         Type::Insets => "INSETS".to_owned(),
+        Type::Strings => "STRINGS".to_owned(),
+        Type::Bytes => "BYTES".to_owned(),
         Type::Enum(name) => converter(name),
     };
     let prefix = format!("library.nva_{}", snake(&kind.name));
@@ -437,7 +483,12 @@ fn ui(out: &mut String, spec: &Spec) {
     for kind in &spec.kinds {
         let name = &kind.name;
         let method = method(name);
-        let shown = match is_item(kind) {
+        let shown = match kind.is_child() {
+            _ if kind.owned => &format!(
+                "It is not shown until its method ``open``. One that never is stays, with \
+                     its handlers, until it is {} or the application ends.",
+                kind.way_out()
+            ),
             true => {
                 "It is not shown until it is the child of another node. One that never is \
                  stays, with its handlers, until it is destroyed or the application ends."
@@ -448,7 +499,10 @@ fn ui(out: &mut String, spec: &Spec) {
         docstring(
             out,
             8,
-            &[&format!("Makes a ``{name}``. {}", rst(&kind.doc)), shown],
+            &[
+                &format!("Makes {} ``{name}``. {}", article(name), rst(&kind.doc)),
+                shown,
+            ],
         );
         let _ = writeln!(
             out,
@@ -466,6 +520,8 @@ fn python_type(ty: &Type) -> String {
         Type::String => "str",
         Type::Length => "float | Length",
         Type::Insets => "float | Insets",
+        Type::Strings => "Texts",
+        Type::Bytes => "Data",
         Type::Enum(name) => name,
     }
     .to_owned()

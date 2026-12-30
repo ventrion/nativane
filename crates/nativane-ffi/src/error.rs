@@ -63,22 +63,44 @@ impl From<UsageError> for Failure {
             }
             UsageError::NoSuchProperty { .. }
             | UsageError::NoSuchEvent { .. }
+            | UsageError::NotOpened(_)
+            | UsageError::InvalidOwner(_)
             | UsageError::NotFocusable(_)
+            | UsageError::NoContextMenu(_)
+            | UsageError::NotAMenu(_)
             | UsageError::NotAHost(_)
-            | UsageError::NotASource(_) => status::KIND,
-            UsageError::InvalidValue(_) | UsageError::InvalidContent(_) => status::VALUE,
+            | UsageError::TakesNoRecords(_)
+            | UsageError::NotASource(_)
+            | UsageError::SignalOfRow(_) => status::KIND,
+            UsageError::InvalidValue(_)
+            | UsageError::InvalidContent(_)
+            | UsageError::NoSuchRecord { .. }
+            // Of the binding for Rust, which has the records.
+            | UsageError::EqualKeys(_)
+            | UsageError::EmptyKey
+            | UsageError::ReplacedWhileUpdated(_)
+            | UsageError::ChangedKey { .. } => status::VALUE,
             UsageError::InvalidParent { .. }
             | UsageError::SecondChild(_)
             | UsageError::Cycle
             | UsageError::TooDeep
             | UsageError::IndexOutOfRange { .. }
             | UsageError::HasParent
-            | UsageError::AlwaysRoot(_) => status::TREE,
+            | UsageError::MenuInUse
+            | UsageError::AlwaysRoot(_)
+            | UsageError::NeverRoot(_)
+            | UsageError::NeedsOwner(_)
+            | UsageError::OwnerNotOpen(_)
+            | UsageError::AlreadyOpen(_)
+            | UsageError::Closing(_)
+            | UsageError::ListInRow => status::TREE,
             UsageError::MissingCapability(_) => status::CAPABILITY,
-            UsageError::TooManyNodes | UsageError::TooManySignals | UsageError::TooManyEffects => {
-                status::LIMIT
-            }
-            UsageError::Recomputing => status::STATE,
+            UsageError::TooManyNodes
+            | UsageError::TooManySignals
+            | UsageError::TooManyEffects
+            | UsageError::TooManyRecords(_)
+            | UsageError::TooManyRows { .. } => status::LIMIT,
+            UsageError::Recomputing | UsageError::SourceInRow => status::STATE,
             UsageError::OtherApplication => status::OTHER_APPLICATION,
             UsageError::ApplicationGone => status::ENDED,
         };
@@ -91,6 +113,9 @@ impl From<UsageError> for Failure {
             }
             UsageError::NotASource(_) => {
                 "the signal is computed from others, so the program cannot change it".to_owned()
+            }
+            UsageError::SignalOfRow(_) => {
+                "the signal belongs to a row of a List, which changes and releases it".to_owned()
             }
             error => error.to_string(),
         };

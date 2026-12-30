@@ -156,6 +156,11 @@ fn every_type_of_issue() {
     let flat = ui.add(column, WidgetKind::Label, "twin", "Name");
     let wide = ui.add(column, WidgetKind::Label, "", "Hello");
     ui.add(column, WidgetKind::TextInput, "nameless", "");
+    let menu = ui.add(window, WidgetKind::Menu, "", "File");
+    for name in ["Save", "Send"] {
+        let item = ui.add(menu, WidgetKind::MenuItem, "", name);
+        ui.set(item, PropertyId::Shortcut, "Ctrl+S");
+    }
     ui.headless.run().unwrap();
     show(&ui, clipped, [0.0, 0.0, 20.0, 24.0], [56.0, 24.0]);
     show(&ui, flat, [0.0, 24.0, 40.0, 0.0], [32.0, 16.0]);
@@ -166,6 +171,7 @@ fn every_type_of_issue() {
         "overflow",
         "zero_size",
         "duplicate_id",
+        "duplicate_shortcut",
         "missing_accessible_name",
         "frame_mismatch",
     ] {
@@ -198,6 +204,8 @@ fn the_schema_accepts_what_the_application_accepts() {
     case("node", None, false);
     case("node", Some(json!({})), false);
     case("node", Some(json!({ "target": "a" })), true);
+    case("node", Some(json!({ "target": "a", "rows": "0-9" })), true);
+    case("node", Some(json!({ "target": "a", "rows": 9 })), false);
     case("node", Some(json!({ "target": null })), false);
     case("node", Some(json!({ "target": "a", "x": 1 })), false);
     case("node", Some(json!(["a"])), false);
@@ -209,12 +217,18 @@ fn the_schema_accepts_what_the_application_accepts() {
         Some(params)
     };
     case("action", None, false);
-    for name in ["click", "toggle", "submit", "focus", "close"] {
+    for name in ["toggle", "submit", "focus", "close"] {
         case("action", action(name.into(), None), true);
         case("action", action(name.into(), Some(Json::Null)), true);
         case("action", action(name.into(), Some(json!("x"))), false);
     }
-    for value in [json!("x"), json!(1.5), json!(true)] {
+    for value in [
+        json!("x"),
+        json!(1.5),
+        json!(true),
+        json!(["x", "y"]),
+        json!([]),
+    ] {
         case("action", action("set_value".into(), Some(value)), true);
     }
     for value in [None, Some(Json::Null), Some(json!([1])), Some(json!({}))] {
@@ -225,6 +239,11 @@ fn the_schema_accepts_what_the_application_accepts() {
         action("resize".into(), Some(json!("400x300"))),
         true,
     );
+    for name in ["scroll_to", "click"] {
+        for value in [None, Some(Json::Null), Some(json!("key"))] {
+            case("action", action(name.into(), value), true);
+        }
+    }
     for value in [None, Some(Json::Null)] {
         case("action", action("resize".into(), value), false);
     }
@@ -277,7 +296,7 @@ fn a_message_says_what_to_send() {
         (
             "node",
             r#"{"id":"a"}"#,
-            r#""node" has no parameter "id"; it takes "target""#,
+            r#""node" has no parameter "id"; it takes "target", "rows""#,
         ),
         (
             "node",
@@ -302,7 +321,7 @@ fn a_message_says_what_to_send() {
         (
             "action",
             r#"{"target":"a","action":"fly"}"#,
-            r#""action" must be "click", "set_value", "toggle", "submit", "focus", "close" or "resize", not "fly""#,
+            r#""action" must be "click", "set_value", "toggle", "submit", "focus", "scroll_to", "close" or "resize", not "fly""#,
         ),
         (
             "action",
@@ -312,7 +331,7 @@ fn a_message_says_what_to_send() {
         (
             "action",
             r#"{"target":"a","action":"set_value","value":[1]}"#,
-            r#""value" must be a string, a number or a boolean (a TextInput takes a string), not an array"#,
+            r#""value" must be a string, a number, a boolean or a list of strings (a TextInput takes a string), not an array"#,
         ),
     ] {
         let request = request(method, params);

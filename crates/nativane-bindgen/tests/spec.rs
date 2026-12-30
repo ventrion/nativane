@@ -145,6 +145,9 @@ fn defaults_are_checked_against_the_type() {
         ("length", "\"wide\""),
         ("insets", "[1, 2, 3]"),
         ("insets", "[1, 2, 3, inf]"),
+        // Only none can be a default.
+        ("bytes", "[1]"),
+        ("bytes", "\"\""),
         ("Align", "0"),
     ] {
         let error = default_of(ty, default).unwrap_err();
@@ -174,7 +177,7 @@ fn the_spec_holds_the_first_widget_set() {
     let common = "id visible accessible_label accessible_description";
     let widget = format!(
         "{common} enabled width height min_width min_height max_width max_height \
-         grow shrink align_self"
+         grow shrink align_self column_span"
     );
     let expected = [
         (
@@ -183,12 +186,73 @@ fn the_spec_holds_the_first_widget_set() {
             "title width height",
             "close_requested closed",
         ),
+        (
+            "Dialog",
+            common,
+            "title width height",
+            "close_requested closed",
+        ),
+        (
+            "Message",
+            common,
+            "title text confirm reject cancel",
+            "confirm reject cancel",
+        ),
+        (
+            "OpenDialog",
+            common,
+            "title extensions multiple folder",
+            "confirm cancel",
+        ),
+        (
+            "SaveDialog",
+            common,
+            "title extensions file_name",
+            "confirm cancel",
+        ),
         ("Column", &widget, "gap padding align justify", ""),
         ("Row", &widget, "gap padding align justify", ""),
+        ("Grid", &widget, "columns gap padding align", ""),
+        ("ScrollView", &widget, "axis", ""),
+        ("Tabs", &widget, "value", "change"),
+        (
+            "Tab",
+            "id visible accessible_label accessible_description enabled",
+            "text key",
+            "",
+        ),
         ("Label", &widget, "text wrap", ""),
-        ("Button", &widget, "text", "click"),
+        ("Button", &widget, "text primary", "click"),
         ("TextInput", &widget, "value placeholder", "change submit"),
+        ("TextArea", &widget, "value wrap", "change"),
         ("Checkbox", &widget, "text checked", "change"),
+        ("Toggle", &widget, "text checked", "change"),
+        ("Slider", &widget, "number minimum maximum step", "change"),
+        ("ProgressBar", &widget, "number maximum indeterminate", ""),
+        ("Image", &widget, "data fit", ""),
+        ("Select", &widget, "options value", "change"),
+        ("RadioGroup", &widget, "options value", "change"),
+        ("Table", &widget, "selection multiple", "change submit"),
+        (
+            "TableColumn",
+            "id visible accessible_label accessible_description",
+            "text width grow text_align sort",
+            "click",
+        ),
+        ("Separator", &widget, "", ""),
+        (
+            "Menu",
+            "id visible accessible_label accessible_description enabled",
+            "text",
+            "",
+        ),
+        (
+            "MenuItem",
+            "id visible accessible_label accessible_description enabled",
+            "text checked shortcut role",
+            "click",
+        ),
+        ("List", &widget, "row_height", ""),
         ("NativeHost", &widget, "", ""),
     ];
     assert_eq!(spec.kinds.len(), expected.len());
@@ -237,17 +301,50 @@ fn the_spec_holds_the_first_widget_set() {
             ("padding", Default::Insets([0.0; 4]), Some(0.0)),
             value("align", "start"),
             value("justify", "start"),
+            ("columns", Default::F64(1.0), Some(1.0)),
+            ("column_span", Default::F64(1.0), Some(1.0)),
+            value("axis", "vertical"),
             text("text"),
+            text("key"),
             yes("wrap"),
+            ("primary", Default::Bool(false), None),
             text("value"),
             text("placeholder"),
+            ("options", Default::Strings(Vec::new()), None),
             ("checked", Default::Bool(false), None),
+            // Spelled `value`; its entry is `number`.
+            ("value", Default::F64(0.0), None),
+            ("minimum", Default::F64(0.0), None),
+            ("maximum", Default::F64(100.0), None),
+            ("step", Default::F64(1.0), Some(0.0)),
+            ("selection", Default::Strings(Vec::new()), None),
+            ("multiple", Default::Bool(false), None),
+            ("extensions", Default::Strings(Vec::new()), None),
+            ("folder", Default::Bool(false), None),
+            text("file_name"),
+            value("text_align", "start"),
+            ("row_height", Default::Length(None), None),
+            value("sort", "none"),
+            text("shortcut"),
+            value("role", "none"),
+            ("indeterminate", Default::Bool(false), None),
+            ("data", Default::Bytes, None),
+            value("fit", "contain"),
+            ("confirm", Default::String("OK".into()), None),
+            text("reject"),
+            text("cancel"),
         ]
     );
     let capabilities: Vec<_> = spec.capabilities.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(
         capabilities,
-        ["multiple_windows", "screenshot", "native_host"]
+        [
+            "multiple_windows",
+            "screenshot",
+            "native_host",
+            "menus",
+            "file_dialogs"
+        ]
     );
 }
 
@@ -358,11 +455,57 @@ fn affects_size_is_a_bool() {
 }
 
 #[test]
+fn only_a_list_of_strings_can_be_distinct() {
+    let list = |default: &str| {
+        let text = format!("type = \"strings\"\ndefault = {default}\ndistinct = true");
+        SMALL.replacen("type = \"f64\"\ndefault = 0", &text, 1)
+    };
+    let spec = Spec::parse(&list("[\"A4\", \"Letter\"]")).unwrap();
+    let texts = ["A4", "Letter"].map(str::to_owned).to_vec();
+    assert_eq!(spec.properties[0].default, Default::Strings(texts));
+    assert!(spec.properties[0].distinct && !spec.properties[1].distinct);
+
+    let refused = [
+        list("[\"A4\", \"A4\"]"),
+        list("[\"\"]"),
+        SMALL.replacen("default = 0", "default = 0\ndistinct = true", 1),
+    ];
+    for text in refused {
+        let error = Spec::parse(&text).unwrap_err().to_string();
+        assert!(error.contains("only strings can be distinct"), "{error}");
+    }
+    let error = Spec::parse(&list("\"A4\"")).unwrap_err().to_string();
+    assert!(error.contains("a list of strings"), "{error}");
+}
+
+#[test]
 fn the_properties_that_change_a_leafs_size_are_marked() {
     let spec = Spec::parse(include_str!("../../../spec/nativane.toml")).unwrap();
     let marked = spec.properties.iter().filter(|p| p.affects_size);
     let marked: Vec<_> = marked.map(|p| p.name.as_str()).collect();
-    assert_eq!(marked, ["text", "wrap"]);
+    assert_eq!(marked, ["axis", "text", "wrap", "options", "data"]);
+}
+
+#[test]
+fn a_kind_names_the_backends_that_do_not_have_it_yet() {
+    let with = |backend: &str| {
+        let kind = "name = \"Button\"\n";
+        SMALL.replacen(kind, &format!("{kind}unfinished = [\"{backend}\"]\n"), 1)
+    };
+    let spec = Spec::parse(&with("win32")).unwrap();
+    assert_eq!(spec.kinds[0].unfinished, ["win32"]);
+    assert!(Spec::parse(SMALL).unwrap().kinds[0].unfinished.is_empty());
+    assert_eq!(
+        Spec::parse(&with("windows")).unwrap_err().to_string(),
+        "kind \"Button\": unknown backend \"windows\""
+    );
+    let menus = |backend: &str| format!("[context_menu]\nunfinished = [\"{backend}\"]\n{SMALL}");
+    let spec = Spec::parse(&menus("win32")).unwrap();
+    assert_eq!(spec.without_context_menus, ["win32"]);
+    assert_eq!(
+        Spec::parse(&menus("windows")).unwrap_err().to_string(),
+        "context_menu: unknown backend \"windows\""
+    );
 }
 
 #[test]
@@ -548,7 +691,7 @@ fn a_property_may_not_take_the_name_of_a_fixed_method() {
         .replace("name = \"click\"", "name = \"closed\"");
     let source = rust_binding::generate(&Spec::parse(&full).unwrap()).unwrap();
     let mut fixed = methods(&source, "Button");
-    assert_eq!(fixed.len(), 12, "{fixed:?}");
+    assert_eq!(fixed.len(), 13, "{fixed:?}");
     fixed.retain(|name| name != "gap" && name != "padding");
     let others = ["clone", "eq", "on_submit", "content", "remove_content"];
     fixed.extend(others.map(String::from));
@@ -621,7 +764,15 @@ fn a_name_that_the_binding_for_cpp_has_itself_is_refused() {
     for expected in ["app", "child", "error", "length", "property", "signal"] {
         assert!(types.contains(&expected), "{expected} is not in {types:?}");
     }
-    let methods = ["state", "post", "quit", "handle", "make"];
+    let methods = [
+        "state",
+        "post",
+        "copy_text",
+        "paste_text",
+        "quit",
+        "handle",
+        "make",
+    ];
     for name in types.into_iter().chain(methods) {
         let words = name.split('_');
         let kind: String = words.map(|w| w[..1].to_uppercase() + &w[1..]).collect();
@@ -703,7 +854,8 @@ fn a_name_that_the_binding_for_python_has_itself_is_refused() {
     assert!(methods.contains(&("UiBase", "post")) && methods.contains(&("Node", "node_id")));
     for (class, name) in methods {
         if class == "UiBase" {
-            let kind = name[..1].to_uppercase() + &name[1..];
+            let words = name.split('_');
+            let kind: String = words.map(|w| w[..1].to_uppercase() + &w[1..]).collect();
             let error = error("name = \"Button\"", &format!("name = \"{kind}\""));
             assert!(error.contains("the name must be one"), "{error}");
         } else if of_nodes.contains(&class) {
@@ -775,7 +927,23 @@ fn the_kinds_that_can_take_the_focus_are_marked() {
     let spec = Spec::parse(NATIVANE).unwrap();
     let marked = spec.kinds.iter().filter(|kind| kind.focusable);
     let marked: Vec<_> = marked.map(|kind| kind.name.as_str()).collect();
-    assert_eq!(marked, ["Button", "TextInput", "Checkbox", "NativeHost"]);
+    assert_eq!(
+        marked,
+        [
+            "Tabs",
+            "Button",
+            "TextInput",
+            "TextArea",
+            "Checkbox",
+            "Toggle",
+            "Slider",
+            "Select",
+            "RadioGroup",
+            "Table",
+            "List",
+            "NativeHost"
+        ]
+    );
 }
 
 /// The compiler checks the rest, and the tests of `nativane` what it does.
@@ -801,7 +969,7 @@ fn the_binding_has_only_the_methods_that_fit_a_kind() {
     let item = item.replacen("groups = [\"box\"]", "groups = [\"item\"]", 1);
     assert_eq!(
         methods(&item, "Button"),
-        "gap padding on_click detach destroy node_id"
+        "gap padding on_click scroll_into_view detach destroy node_id"
     );
     assert_eq!(
         methods(NATIVANE, "Window"),
@@ -809,7 +977,87 @@ fn the_binding_has_only_the_methods_that_fit_a_kind() {
          on_close_requested on_closed child close node_id"
     );
     assert_eq!(
-        methods(NATIVANE, "Ui"),
-        "window column row label button text_input checkbox native_host"
+        methods(NATIVANE, "Dialog"),
+        "id visible accessible_label accessible_description title width height \
+         on_close_requested on_closed child close open node_id"
     );
+    // Nobody closes it but the user, with an answer, so it can be taken back.
+    assert_eq!(
+        methods(NATIVANE, "Message"),
+        "id visible accessible_label accessible_description title text confirm reject cancel \
+         on_confirm on_reject on_cancel open destroy node_id"
+    );
+    assert_eq!(
+        methods(NATIVANE, "SaveDialog"),
+        "id visible accessible_label accessible_description title extensions file_name \
+         on_confirm on_cancel open destroy node_id"
+    );
+    assert_eq!(
+        methods(NATIVANE, "Ui"),
+        "window dialog message open_dialog save_dialog column row grid scroll_view tabs tab label \
+         button text_input text_area checkbox toggle slider progress_bar image select radio_group table table_column separator menu menu_item \
+         list native_host"
+    );
+    // It is not in the group `item`, but can be in a Table.
+    assert_eq!(
+        methods(NATIVANE, "TableColumn"),
+        "id visible accessible_label accessible_description text width grow text_align sort \
+         on_click detach destroy node_id"
+    );
+}
+
+#[test]
+fn a_property_may_be_spelled_differently_in_the_api() {
+    let spelled = "name = \"gap\"\nspelled = \"value\"";
+    let spec = Spec::parse(&SMALL.replacen("name = \"gap\"", spelled, 1)).unwrap();
+    let gap = spec.property("gap").expect("the entry keeps its name");
+    assert_eq!((gap.key.as_str(), gap.name.as_str()), ("gap", "value"));
+    let padding = spec.property("padding").unwrap();
+    assert_eq!(
+        (padding.key.as_str(), padding.name.as_str()),
+        ("padding", "padding")
+    );
+
+    let core = rust_core::generate(&spec).unwrap();
+    assert!(core.contains("PropertyId::Gap => \"value\""), "{core}");
+    let binding = rust_binding::generate(&spec).unwrap();
+    assert!(binding.contains("fn value("), "{binding}");
+    assert!(!binding.contains("fn gap("), "{binding}");
+    assert!(
+        binding.contains("PropertyId::Gap, value.into_property()"),
+        "{binding}"
+    );
+}
+
+#[test]
+fn an_edit_event_carries_a_spelled_property_under_its_spelling() {
+    let spec = SMALL
+        .replacen("name = \"gap\"", "name = \"gap\"\nspelled = \"value\"", 1)
+        .replacen(
+            "name = \"click\" }",
+            "name = \"click\", property = \"gap\" }",
+            1,
+        );
+    let spec = Spec::parse(&spec).unwrap();
+    let payload = spec.kinds[0].events[0].payload.clone().unwrap();
+    assert_eq!(payload.name, "value");
+    assert_eq!(payload.property.as_deref(), Some("gap"));
+}
+
+#[test]
+fn a_kind_has_each_spelling_once() {
+    let message = error("name = \"gap\"", "name = \"gap\"\nspelled = \"padding\"");
+    assert_eq!(
+        message,
+        "kind \"Button\", property \"padding\": duplicate name"
+    );
+}
+
+#[test]
+fn a_spelling_is_checked_like_a_name() {
+    for spelled in ["Value", "type", "on_value"] {
+        let to = format!("name = \"gap\"\nspelled = \"{spelled}\"");
+        let message = error("name = \"gap\"", &to);
+        assert!(message.contains("property \"gap\""), "{spelled}: {message}");
+    }
 }

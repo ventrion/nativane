@@ -36,6 +36,10 @@ impl Requests {
         sys::wake();
     }
 
+    pub fn is_asked(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+
     fn take(&self) -> bool {
         self.0.swap(false, Ordering::SeqCst)
     }
@@ -60,17 +64,23 @@ impl Shared {
         autoreleasepool(|_| {
             self.release_the_dead();
             self.look_at_contents();
+            self.take_pictures();
             self.flush();
             if self.requests.take() {
-                match self.sink.run_turn() {
-                    // A handler runs a loop of its own. The core asks again
-                    // afterwards.
-                    Ok(()) | Err(TurnError::Reentrant) => {}
-                    Err(error) => self.report(error),
+                let result = self.sink.run_turn();
+                // A handler runs a loop of its own. The core asks again afterwards.
+                let is_refused = matches!(result, Err(TurnError::Reentrant));
+                if let Err(error) = result
+                    && !is_refused
+                {
+                    self.report(error);
                 }
                 // What was destroyed before its first turn the core has not mentioned.
                 self.release_destroyed();
                 self.keep_minimum_sizes();
+                if !is_refused {
+                    self.open_asked_menu();
+                }
             }
             self.tell_drawn();
         });
@@ -81,6 +91,7 @@ impl Shared {
 pub(crate) fn run(main: MainThreadMarker, app: &Application, is_over: impl FnMut() -> bool) {
     let is_over = RefCell::new(is_over);
     let is_done = Cell::new(false);
+    let has_ended_it = Cell::new(false);
     let look = || {
         // Not from within itself, as with a loop in a handler.
         if let Ok(mut is_over) = is_over.try_borrow_mut() {
@@ -95,18 +106,25 @@ pub(crate) fn run(main: MainThreadMarker, app: &Application, is_over: impl FnMut
             app.quit();
         }
         if look() {
+            has_ended_it.set(true);
             end_loop(&platform);
         }
     };
+    // A window that was destroyed before this call, outside of any loop, is still to
+    // be closed: by a turn, which the loop runs.
+    let mut is_owed = app.is_finished() && app.is_turn_requested();
     let panic = autoreleasepool(|_| {
         let panic = Observer::during(main, LAST, &stop, || {
-            while !look() {
+            while std::mem::take(&mut is_owed) || !look() {
+                has_ended_it.set(false);
                 platform.run();
                 if let Some(panic) = sys::take_panic() {
                     return Some(panic);
                 }
-                // Somebody else has stopped it, a library for example.
-                if !look() {
+                // Somebody else has stopped it, a library for example. Not if the
+                // loop did that itself, and what is asked holds no more: AppKit runs
+                // the loop while a sheet slides, in the middle of what is under way.
+                if !has_ended_it.get() && !look() {
                     app.quit();
                 }
             }

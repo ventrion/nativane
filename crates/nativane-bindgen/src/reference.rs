@@ -53,10 +53,9 @@ const NOTE: &str = "<!-- Generated from the API of Nativane. Do not edit. -->";
 
 /// The kind that takes a widget of the platform.
 const NATIVE_HOST: &str = "NativeHost";
-/// The group whose kinds can be children, and can be taken out again.
-const ITEM: &str = "item";
-/// The event that comes of closing a node.
-const CLOSED: &str = "closed";
+/// The kind that shows records.
+const TABLE: &str = "Table";
+const LIST: &str = "List";
 
 /// Why the skill cannot be generated.
 #[derive(Debug, Error)]
@@ -252,7 +251,7 @@ impl Page<'_> {
         // `Spec::parse` only accepts names of properties that exist.
         let properties: Vec<_> = names
             .iter()
-            .filter_map(|name| self.spec.properties.iter().find(|p| p.name == *name))
+            .filter_map(|key| self.spec.property(key))
             .collect();
         if properties.is_empty() {
             return;
@@ -345,6 +344,9 @@ impl Page<'_> {
                 .filter(|kind| methods_of(kind).contains(method))
                 .map(|kind| kind.name.as_str())
                 .collect();
+            if kinds.is_empty() {
+                continue;
+            }
             let all_but_window = kinds.len() + 1 == self.spec.kinds.len();
             let kinds = match all_but_window {
                 true => "every kind except Window".to_owned(),
@@ -472,7 +474,7 @@ const METHODS: &[(&str, &str)] = &[
     (
         "child",
         "Adds a node after the other children. One that is a child already, here or elsewhere, \
-         is moved. A Window takes one only.",
+         is moved. A Window, a Dialog and a ScrollView take one only.",
     ),
     ("children", "Adds several nodes, as `child` does."),
     (
@@ -488,9 +490,55 @@ const METHODS: &[(&str, &str)] = &[
          if it is not shown or not enabled by then.",
     ),
     (
+        "scroll_into_view",
+        "Scrolls every ScrollView that it is in, as far as needed to show it, when all changes \
+         made so far are shown. It may be called at any time, like `focus` and together with it: \
+         the focus is given first. In each ScrollView the last call before the next picture \
+         counts.",
+    ),
+    (
+        "context_menu",
+        "Opens this Menu when the user asks for one here: with the right button, with Ctrl and a \
+         click on macOS, or with the key for it on Windows and Linux. Of several nodes at one \
+         place the innermost one with a menu counts. The Menu is no child, but goes with the \
+         node, and with another one in its place. A right click in a Table selects the row \
+         first, so the handler of an item finds it in the selection.",
+    ),
+    (
+        "remove_context_menu",
+        "Destroys the Menu that `context_menu` has set.",
+    ),
+    (
+        "open",
+        "Shows it over a Window or a Dialog, its owner, and returns at once. While it is \
+         shown, the user cannot operate the windows that it is in front of; handlers, posted \
+         work and other windows go on. It is open until it is closed or, for a Message, \
+         answered, and goes with its owner. Opening it again is an error: make a new one.",
+    ),
+    (
+        "records",
+        "Shows these records, each as a row, in place of those that it has. The function returns \
+         the texts of one, in the order of the columns. It is called again when the record has \
+         changed. Selection and position stay.",
+    ),
+    // `records` of a List, whose function builds a row of nodes.
+    (
+        "rows",
+        "Shows these records, each as a row of nodes, in place of those that it has. The \
+         function builds the row of one from the signal of its record and returns its node. It \
+         runs for the rows in view and some around them, and what it makes goes with the row.",
+    ),
+    (
+        "scroll_to",
+        "Scrolls to the record with this key, as far as needed to show its row, when all changes \
+         made so far are shown. Without effect if there is no such record then.",
+    ),
+    (
         "close",
         "Closes the window: runs the handler of `closed`, and then destroys it with all that \
-         is in it. It does not ask `close_requested`.",
+         is in it. The Dialogs over it are closed before it, and a Message over it \
+         goes without an answer. It does not ask \
+         `close_requested`.",
     ),
     (
         "detach",
@@ -513,8 +561,7 @@ const METHODS: &[(&str, &str)] = &[
 
 /// The names in [`METHODS`] that a kind has.
 fn methods_of(kind: &Kind) -> Vec<&'static str> {
-    let is_item = kind.groups.iter().any(|group| group == ITEM);
-    let is_closable = kind.events.iter().any(|event| event.name == CLOSED);
+    let is_closable = kind.is_closable();
     let is_host = kind.name == NATIVE_HOST;
     METHODS
         .iter()
@@ -523,8 +570,14 @@ fn methods_of(kind: &Kind) -> Vec<&'static str> {
             "child" => kind.children != Children::None,
             "children" | "insert" | "clear" => kind.children == Children::Any,
             "focus" => kind.focusable,
+            "open" => kind.owned,
             "close" => is_closable,
-            "detach" | "destroy" => is_item,
+            "scroll_into_view" | "context_menu" | "remove_context_menu" => kind.is_item(),
+            "records" => kind.name == TABLE,
+            "rows" => kind.name == LIST,
+            "scroll_to" => kind.name == TABLE || kind.name == LIST,
+            "detach" => kind.is_child(),
+            "destroy" => kind.is_destroyed(),
             _ => is_host,
         })
         .collect()
@@ -587,6 +640,13 @@ impl Spelling for Rust {
             "insert" => "insert(index, node)",
             "clear" => "clear()",
             "focus" => "focus()",
+            "scroll_into_view" => "scroll_into_view()",
+            "context_menu" => "context_menu(menu)",
+            "remove_context_menu" => "remove_context_menu()",
+            "open" => "open(window)",
+            "records" => "records(records, |record| texts)",
+            "rows" => "records(records, |record| node)",
+            "scroll_to" => "scroll_to(key)",
             "close" => "close()",
             "detach" => "detach()",
             "destroy" => "destroy()",
@@ -637,6 +697,13 @@ impl Spelling for Cpp {
             "insert" => "insert(index, node)",
             "clear" => "clear()",
             "focus" => "focus()",
+            "scroll_into_view" => "scroll_into_view()",
+            "context_menu" => "context_menu(menu)",
+            "remove_context_menu" => "remove_context_menu()",
+            "open" => "open(window)",
+            "records" => "records(records, function)",
+            "rows" => "records(records, function)",
+            "scroll_to" => "scroll_to(key)",
             "close" => "close()",
             "detach" => "detach()",
             "destroy" => "destroy()",
@@ -681,6 +748,13 @@ impl Spelling for Python {
             "insert" => "insert(index, node)",
             "clear" => "clear()",
             "focus" => "focus()",
+            "scroll_into_view" => "scroll_into_view()",
+            "context_menu" => "context_menu(menu)",
+            "remove_context_menu" => "remove_context_menu()",
+            "open" => "open(window)",
+            "records" => "records(records, function)",
+            "rows" => "records(records, function)",
+            "scroll_to" => "scroll_to(key)",
             "close" => "close()",
             "detach" => "detach()",
             "destroy" => "destroy()",
@@ -731,6 +805,13 @@ impl Spelling for Go {
             "insert" => "Insert(index, node)",
             "clear" => "Clear()",
             "focus" => "Focus()",
+            "scroll_into_view" => "ScrollIntoView()",
+            "context_menu" => "ContextMenu(menu)",
+            "remove_context_menu" => "RemoveContextMenu()",
+            "open" => "Open(window)",
+            "records" => "nativane.TableRecords(table, records, function)",
+            "rows" => "nativane.ListRecords(list, records, function)",
+            "scroll_to" => "ScrollTo(key)",
             "close" => "Close()",
             "detach" => "Detach()",
             "destroy" => "Destroy()",

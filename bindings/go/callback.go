@@ -22,7 +22,12 @@ func textOf(start *C.char, size C.size_t) string {
 }
 
 //export nativaneGoRelease
-func nativaneGoRelease(handle C.uintptr_t) { cgo.Handle(handle).Delete() }
+func nativaneGoRelease(handle C.uintptr_t) {
+	if rows, isRows := cgo.Handle(handle).Value().(rowSource); isRows {
+		rows.released()
+	}
+	cgo.Handle(handle).Delete()
+}
 
 //export nativaneGoRun
 func nativaneGoRun(handle C.uintptr_t) {
@@ -36,10 +41,57 @@ func nativaneGoBoolEvent(handle C.uintptr_t, value C.nva_bool) {
 	c.guard(func() { c.run.(func(bool))(value != 0) })
 }
 
+//export nativaneGoF64Event
+func nativaneGoF64Event(handle C.uintptr_t, value C.double) {
+	c := callbackOf(handle)
+	c.guard(func() { c.run.(func(float64))(float64(value)) })
+}
+
 //export nativaneGoStringEvent
 func nativaneGoStringEvent(handle C.uintptr_t, value *C.char, size C.size_t) {
 	c := callbackOf(handle)
 	c.guard(func() { c.run.(func(string))(textOf(value, size)) })
+}
+
+//export nativaneGoStringsEvent
+func nativaneGoStringsEvent(handle C.uintptr_t, starts **C.char, lengths *C.size_t,
+	count C.size_t,
+) {
+	c := callbackOf(handle)
+	texts := make([]string, count)
+	for i, start := range unsafe.Slice(starts, count) {
+		texts[i] = textOf(start, unsafe.Slice(lengths, count)[i])
+	}
+	c.guard(func() { c.run.(func([]string))(texts) })
+}
+
+//export nativaneGoCells
+func nativaneGoCells(handle C.uintptr_t, first, count, columns C.size_t, out C.nva_value) {
+	cgo.Handle(handle).Value().(tableSource).cells(int(first), int(count), int(columns), out)
+}
+
+//export nativaneGoRow
+func nativaneGoRow(handle C.uintptr_t, place C.size_t, record C.nva_signal, list C.nva_node) {
+	cgo.Handle(handle).Value().(listSource).row(int(place), record, list)
+}
+
+//export nativaneGoKeys
+func nativaneGoKeys(handle C.uintptr_t, first, count C.size_t, out C.nva_value) {
+	cgo.Handle(handle).Value().(rowSource).keys(int(first), int(count), out)
+}
+
+//export nativaneGoFind
+func nativaneGoFind(handle C.uintptr_t, starts **C.char, lengths *C.size_t, count C.size_t,
+	places *C.int64_t,
+) {
+	rows := cgo.Handle(handle).Value().(rowSource)
+	for i, start := range unsafe.Slice(starts, count) {
+		// The key is only looked at, so it is no copy.
+		key := unsafe.String((*byte)(unsafe.Pointer(start)), unsafe.Slice(lengths, count)[i])
+		if place, isThere := rows.find(key); isThere {
+			unsafe.Slice(places, count)[i] = C.int64_t(place)
+		}
+	}
 }
 
 //export nativaneGoValue
@@ -55,10 +107,12 @@ func nativaneGoValue(handle C.uintptr_t, out C.nva_value) {
 //export nativaneGoRecompute
 func nativaneGoRecompute(handle C.uintptr_t) (hasChanged C.nva_bool) {
 	c := callbackOf(handle)
-	c.guard(func() {
-		if c.run.(func() bool)() {
-			hasChanged = 1
-		}
+	c.app.whileComputed(func() {
+		c.guard(func() {
+			if c.run.(func() bool)() {
+				hasChanged = 1
+			}
+		})
 	})
 	return hasChanged
 }
@@ -68,10 +122,16 @@ func nativaneGoError(handle C.uintptr_t, status C.nva_status, message *C.char) {
 	app := cgo.Handle(handle).Value().(*application)
 	app.isToldByLibrary = true
 	defer func() { app.isToldByLibrary = false }()
+	// That of a turn, which belongs to no call, unless a callback has failed.
+	err := &Error{Message: C.GoString(message)}
+	// A List with too many rows for their height is told of while its rows are computed.
+	isComputed := status == C.NVA_ERROR_LIMIT
 	if status == C.NVA_ERROR_CALLBACK && app.failed != nil {
-		app.report(app.failed)
+		err, isComputed = app.failed, app.isFailedComputed
+	}
+	if isComputed {
+		app.whileComputed(func() { app.report(err) })
 		return
 	}
-	// That of a turn, which belongs to no call.
-	app.report(&Error{Message: C.GoString(message)})
+	app.report(err)
 }

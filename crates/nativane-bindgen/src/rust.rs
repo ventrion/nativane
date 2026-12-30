@@ -49,6 +49,14 @@ pub(crate) fn pascal(name: &str) -> String {
         .collect()
 }
 
+/// The indefinite article of a name: "an" for `OpenDialog`.
+pub(crate) fn article(name: &str) -> &'static str {
+    match name.starts_with(['A', 'E', 'I', 'O', 'U']) {
+        true => "an",
+        false => "a",
+    }
+}
+
 /// `TextInput` becomes `text_input`.
 pub(crate) fn snake(name: &str) -> String {
     let mut out = String::new();

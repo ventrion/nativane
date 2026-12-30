@@ -30,7 +30,15 @@ name = "interface"
 required-features = ["headless"]
 
 [[test]]
+name = "handler"
+required-features = ["headless"]
+
+[[test]]
 name = "sender"
+required-features = ["headless"]
+
+[[test]]
+name = "records"
 required-features = ["headless"]
 
 [[test]]
@@ -51,7 +59,32 @@ required-features = ["headless"]
 name = "examples"
 required-features = ["inspect"]
 
+[[example]]
+name = "measure-records"
+path = "../../scripts/measure/records.rs"
+required-features = ["headless"]
+
+[[example]]
+name = "measure-list"
+path = "../../scripts/measure/list.rs"
+
+[[example]]
+name = "measure-text"
+path = "../../scripts/measure/text.rs"
+
+[[example]]
+name = "measure-table"
+path = "../../scripts/measure/table.rs"
+required-features = ["gtk"]
+
+[[example]]
+name = "measure-table-web"
+path = "../../scripts/measure/table_web.rs"
+required-features = ["web"]
+
 [dependencies]
+# The keys of records in their order.
+indexmap.workspace = true
 nativane-core.workspace = true
 nativane-headless = { path = "../nativane-headless", optional = true }
 nativane-inspect = { path = "../nativane-inspect", optional = true }
@@ -76,6 +109,8 @@ wasm-bindgen = { version = "0.2.131", optional = true }
 # Not for wasm32, where only the examples are built.
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 proptest.workspace = true
+# Can do the layout itself, like a platform.
+nativane-headless = { path = "../nativane-headless", features = ["fault"] }
 
 # The example `dots` has a custom element, which is a class in JavaScript.
 # `progress` does its work in a future, with a timer of the page.
@@ -87,3 +122,7 @@ wasm-bindgen-futures = "0.4"
 [target.'cfg(any(unix, windows))'.dev-dependencies]
 nativane-inspect = { path = "../nativane-inspect" }
 tempfile.workspace = true
+
+# `measure-table` types and scrolls like a user, as the tests of `nativane-gtk` do.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+x11rb = { version = "0.13", features = ["xtest"] }

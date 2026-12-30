@@ -1,23 +1,38 @@
 //! What a screen reader is told of a control beyond its text.
 
-use windows::Win32::Foundation::HWND;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
     CoUninitialize,
 };
+use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::UI::Accessibility::NotifyWinEvent;
 use windows::Win32::UI::Accessibility::{
     CAccPropServices, FullDescription_Property_GUID, IAccPropServices, PROPID_ACC_DESCRIPTION,
-    PROPID_ACC_NAME,
+    PROPID_ACC_NAME, PROPID_ACC_ROLE, PROPID_ACC_VALUE, PositionInSet_Property_GUID,
+    ROLE_SYSTEM_BORDER, ROLE_SYSTEM_GRAPHIC, ROLE_SYSTEM_GROUPING, ROLE_SYSTEM_LIST,
+    ROLE_SYSTEM_LISTITEM, ROLE_SYSTEM_PROPERTYPAGE, SizeOfSet_Property_GUID,
 };
-use windows::Win32::UI::WindowsAndMessaging::{CHILDID_SELF, OBJID_CLIENT, OBJID_WINDOW};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CHILDID_SELF, EVENT_OBJECT_VALUECHANGE, OBJID_CLIENT, OBJID_WINDOW,
+};
 use windows::core::{GUID, PCWSTR};
 
-use super::wide;
+use super::automation::{self, Image, Numbers, Slider};
+use super::{MenuHandle, wide};
 
 /// Windows names a control by its text. This gives it another name, or a
 /// description, with Dynamic Annotation, which UI Automation reads too.
 pub(crate) struct Names {
     services: Option<IAccPropServices>,
+    /// The Sliders by their handles, for UI Automation.
+    sliders: RefCell<HashMap<isize, Slider>>,
+    /// The Images, in the same way.
+    images: RefCell<HashMap<isize, Image>>,
     /// The last, as it ends what the services need.
     _com: Com,
 }
@@ -46,6 +61,8 @@ impl Names {
             unsafe { CoCreateInstance(&CAccPropServices, None, CLSCTX_INPROC_SERVER) }.ok();
         Names {
             services,
+            sliders: RefCell::default(),
+            images: RefCell::default(),
             _com: com,
         }
     }
@@ -55,9 +72,207 @@ impl Names {
         self.set_one(window, &[PROPID_ACC_NAME], name);
         let description_properties = [PROPID_ACC_DESCRIPTION, FullDescription_Property_GUID];
         self.set_one(window, &description_properties, description);
+        if let Some(slider) = self.sliders.borrow().get(&(window.0 as isize)) {
+            slider.set_texts(name, description);
+        }
+        if let Some(image) = self.images.borrow().get(&(window.0 as isize)) {
+            image.set_texts(name, description);
+        }
+    }
+
+    /// Sets the numbers of a Slider, of which a trackbar only knows its
+    /// positions, and says that they have changed.
+    pub fn set_numbers(&self, window: HWND, numbers: Numbers) {
+        let tell = {
+            let mut sliders = self.sliders.borrow_mut();
+            match sliders.entry(window.0 as isize) {
+                Entry::Occupied(slider) if slider.get().numbers() == numbers => return,
+                Entry::Occupied(slider) => Some(slider.get().set(numbers)),
+                Entry::Vacant(place) => {
+                    place.insert(Slider::new(window, numbers));
+                    None
+                }
+            }
+        };
+        if let Some(tell) = tell {
+            tell();
+        }
+        // For the tools that do not use UI Automation.
+        self.set_one(window, &[PROPID_ACC_VALUE], &numbers.value.to_string());
+        // SAFETY: takes a handle, valid or not, and numbers.
+        unsafe {
+            NotifyWinEvent(
+                EVENT_OBJECT_VALUECHANGE,
+                window,
+                OBJID_CLIENT.0,
+                CHILDID_SELF as i32,
+            );
+        }
+    }
+
+    /// The value that a tool wants a Slider to have, once.
+    pub fn take_wanted(&self, window: HWND) -> Option<f64> {
+        let sliders = self.sliders.borrow();
+        sliders.get(&(window.0 as isize))?.take_wanted()
+    }
+
+    /// Answers UI Automation for a control. `None` leaves that to Windows.
+    pub fn answer(&self, window: HWND, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
+        let number = window.0 as isize;
+        let image = self.images.borrow().get(&number).map(Image::provider);
+        let provider = match image {
+            Some(provider) => provider,
+            None => self.sliders.borrow().get(&number)?.provider(),
+        };
+        Some(automation::answer(&provider, window, wparam, lparam))
+    }
+
+    /// Says that a window is a picture, which has no name yet.
+    pub fn set_picture(&self, window: HWND) {
+        let mut images = self.images.borrow_mut();
+        images.insert(window.0 as isize, Image::new(window));
+        // For the tools that do not use UI Automation.
+        self.set_number(window, PROPID_ACC_ROLE, ROLE_SYSTEM_GRAPHIC as i32);
+    }
+
+    /// Says that a window is a group, of which Windows cannot know.
+    pub fn set_group(&self, window: HWND) {
+        // The number of the role is small.
+        self.set_number(window, PROPID_ACC_ROLE, ROLE_SYSTEM_GROUPING as i32);
+    }
+
+    /// Says that a window is a list, and an item in one, the one at this place of so many.
+    pub fn set_list(&self, window: HWND) {
+        self.set_number(window, PROPID_ACC_ROLE, ROLE_SYSTEM_LIST as i32);
+    }
+
+    pub fn set_item(&self, window: HWND, place: usize, count: usize) {
+        self.set_number(window, PROPID_ACC_ROLE, ROLE_SYSTEM_LISTITEM as i32);
+        self.set_place(window, place, count);
+    }
+
+    /// Says that a window is only a line around another one.
+    pub fn set_border(&self, window: HWND) {
+        self.set_number(window, PROPID_ACC_ROLE, ROLE_SYSTEM_BORDER as i32);
+    }
+
+    /// Sets which one of how many a button of a group is, counted from 1.
+    pub fn set_place(&self, button: HWND, place: usize, count: usize) {
+        let number = |number: usize| i32::try_from(number).unwrap_or(i32::MAX);
+        self.set_number(button, PositionInSet_Property_GUID, number(place));
+        self.set_number(button, SizeOfSet_Property_GUID, number(count));
+    }
+
+    /// Takes back what [`Names::set_group`], [`Names::set_place`] and those for a List have
+    /// said.
+    pub fn forget_in_group(&self, window: HWND) {
+        let Some(services) = &self.services else {
+            return;
+        };
+        let all = [
+            PROPID_ACC_ROLE,
+            PositionInSet_Property_GUID,
+            SizeOfSet_Property_GUID,
+        ];
+        let object = OBJID_CLIENT.0 as u32;
+        // SAFETY: Windows refuses a handle that is none.
+        let _ = unsafe { services.ClearHwndProps(window, object, CHILDID_SELF, &all) };
+    }
+
+    fn set_number(&self, window: HWND, property: GUID, number: i32) {
+        self.set_number_of(window, CHILDID_SELF, property, number);
+    }
+
+    fn set_number_of(&self, window: HWND, child: u32, property: GUID, number: i32) {
+        let Some(services) = &self.services else {
+            return;
+        };
+        let (object, value) = (OBJID_CLIENT.0 as u32, VARIANT::from(number));
+        // SAFETY: the value lives until the call returns. Windows refuses a handle
+        // that is none.
+        let _ = unsafe { services.SetHwndProp(window, object, child, property, &value) };
+    }
+
+    /// Takes everything back, which Windows wants before a control goes.
+    pub fn forget(&self, window: HWND) {
+        self.set(window, "", "");
+        let slider = self.sliders.borrow_mut().remove(&(window.0 as isize));
+        if slider.is_some() {
+            self.set_one(window, &[PROPID_ACC_VALUE], "");
+        }
+        if self
+            .images
+            .borrow_mut()
+            .remove(&(window.0 as isize))
+            .is_some()
+        {
+            self.forget_in_group(window);
+        }
+    }
+
+    /// The same for the heading at this place in the header of a Table.
+    pub fn set_heading(&self, header: HWND, place: usize, name: &str, description: &str) {
+        // Windows counts what is in a control from 1.
+        let child = place as u32 + 1;
+        self.set_child(header, child, &[PROPID_ACC_NAME], name);
+        let properties = [PROPID_ACC_DESCRIPTION, FullDescription_Property_GUID];
+        self.set_child(header, child, &properties, description);
+    }
+
+    /// The same for a tab, and which one of how many it is.
+    pub fn set_tab(&self, tabs: HWND, place: usize, name: &str, description: &str, count: usize) {
+        self.set_heading(tabs, place, name, description);
+        let child = place as u32 + 1;
+        let number = |number: usize| i32::try_from(number).unwrap_or(i32::MAX);
+        self.set_number_of(tabs, child, PositionInSet_Property_GUID, number(place + 1));
+        self.set_number_of(tabs, child, SizeOfSet_Property_GUID, number(count));
+    }
+
+    /// Takes back what [`Names::set_tab`] has said of the tab at this place.
+    pub fn forget_tab(&self, tabs: HWND, place: usize) {
+        self.set_heading(tabs, place, "", "");
+        if let Some(services) = &self.services {
+            let all = [PositionInSet_Property_GUID, SizeOfSet_Property_GUID];
+            let object = OBJID_CLIENT.0 as u32;
+            // SAFETY: Windows refuses a handle that is none.
+            let _ = unsafe { services.ClearHwndProps(tabs, object, place as u32 + 1, &all) };
+        }
+    }
+
+    /// Says that a window is the page of a tab.
+    pub fn set_page(&self, window: HWND) {
+        self.set_number(window, PROPID_ACC_ROLE, ROLE_SYSTEM_PROPERTYPAGE as i32);
+    }
+
+    /// The same for the entry at this place in a menu.
+    pub fn set_entry(&self, menu: MenuHandle, place: usize, name: &str, description: &str) {
+        let Some(services) = &self.services else {
+            return;
+        };
+        let child = place as u32 + 1;
+        for (property, text) in [
+            (PROPID_ACC_NAME, name),
+            (PROPID_ACC_DESCRIPTION, description),
+            (FullDescription_Property_GUID, description),
+        ] {
+            let wide = wide(text);
+            // SAFETY: the text ends with a zero and lives until the call returns.
+            // Windows refuses a handle that is none.
+            let _ = unsafe {
+                if text.is_empty() {
+                    services.ClearHmenuProps(menu, child, &[property])
+                } else {
+                    services.SetHmenuPropStr(menu, child, property, PCWSTR(wide.as_ptr()))
+                }
+            };
+        }
     }
 
     fn set_one(&self, window: HWND, properties: &[GUID], text: &str) {
+        self.set_child(window, CHILDID_SELF, properties, text);
+    }
+
+    fn set_child(&self, window: HWND, child: u32, properties: &[GUID], text: &str) {
         let Some(services) = &self.services else {
             return;
         };
@@ -72,17 +287,11 @@ impl Names {
                     Some(text) => {
                         for property in properties {
                             let text = PCWSTR(text.as_ptr());
-                            let _ = services.SetHwndPropStr(
-                                window,
-                                object,
-                                CHILDID_SELF,
-                                *property,
-                                text,
-                            );
+                            let _ = services.SetHwndPropStr(window, object, child, *property, text);
                         }
                     }
                     None => {
-                        let _ = services.ClearHwndProps(window, object, CHILDID_SELF, properties);
+                        let _ = services.ClearHwndProps(window, object, child, properties);
                     }
                 }
             }

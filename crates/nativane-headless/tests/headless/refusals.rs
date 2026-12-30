@@ -30,6 +30,11 @@ fn insert(parent: u32, child: u32, index: usize) -> Op {
     }
 }
 
+fn open(dialog: u32, owner: u32) -> Op {
+    let (node, owner) = (node(dialog), node(owner));
+    Op::Open { node, owner }
+}
+
 fn remove(parent: u32, child: u32) -> Op {
     let (parent, child) = (node(parent), node(child));
     Op::Remove { parent, child }
@@ -107,7 +112,9 @@ fn an_op_that_breaks_the_rules_is_refused() {
         (insert(COLUMN, LABEL, 0), "has a parent"),
         (insert(LABEL, OTHER, 0), "no more children"),
         (insert(WINDOW, OTHER, 0), "no more children"),
-        (insert(INNER, WINDOW, 0), "a Window has no parent"),
+        (insert(INNER, WINDOW, 0), "a window has no parent"),
+        (open(LABEL, WINDOW), "not of a kind that is opened"),
+        (open(UNKNOWN, WINDOW), "no control"),
         (remove(COLUMN, OTHER), "not the child's parent"),
         (remove(WINDOW, LABEL), "not the child's parent"),
         (remove(UNKNOWN, LABEL), "no control"),

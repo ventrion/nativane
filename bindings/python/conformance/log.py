@@ -19,9 +19,16 @@ class Log:
     def event(self, id: str, event: str) -> None:
         self._write(f"{id}.{event}")
 
-    def event_with(self, id: str, event: str, value: str | bool) -> None:
-        if isinstance(value, bool):
+    def event_with(
+        self, id: str, event: str, value: str | bool | float | list[str]
+    ) -> None:
+        if isinstance(value, list):
+            value = " ".join(value)
+        elif isinstance(value, bool):
             value = "true" if value else "false"
+        elif isinstance(value, float):
+            # As the other languages write it: a whole number without a point.
+            value = int(value) if value.is_integer() else value
         self._write(f"{id}.{event}: {value}")
 
     def _write(self, line: str) -> None:

@@ -1,29 +1,45 @@
 //! A user at the keyboard and the pointer: real X events through XTEST.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use gtk4::glib::translate::IntoGlib as _;
 use gtk4::prelude::*;
 use gtk4::{gdk, glib};
 use x11rb::connection::Connection;
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
     AtomEnum, CONFIGURE_NOTIFY_EVENT, ChangeWindowAttributesAux, ClientMessageEvent,
-    ConfigureNotifyEvent, ConnectionExt as _, EventMask, InputFocus, MapState, PropMode, Window,
+    ConfigureNotifyEvent, ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, EventMask,
+    InputFocus, MapState, PropMode, StackMode, Window, WindowClass,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
-use crate::support::wait_until;
+use crate::support::{key_presses, wait_until};
 
 pub const TAB: u32 = 0xff09;
 pub const RETURN: u32 = 0xff0d;
+pub const ESCAPE: u32 = 0xff1b;
+pub const SPACE: u32 = 0x20;
+pub const DOWN: u32 = 0xff54;
+pub const RIGHT: u32 = 0xff53;
+pub const ALT: u32 = 0xffe9;
+pub const F7: u32 = 0xffc4;
+pub const F10: u32 = 0xffc7;
+pub const DELETE: u32 = 0xffff;
 pub const BACKSPACE: u32 = 0xff08;
 pub const LEFT: u32 = 0xff51;
+pub const PAGE_DOWN: u32 = 0xff56;
+pub const PAGE_UP: u32 = 0xff55;
+pub const HOME: u32 = 0xff50;
+pub const END: u32 = 0xff57;
+pub const UP: u32 = 0xff52;
 pub const DEAD_ACUTE: u32 = 0xfe51;
-const SHIFT: u32 = 0xffe1;
+pub const SHIFT: u32 = 0xffe1;
+pub const CONTROL: u32 = 0xffe3;
 
 const KEY_PRESS: u8 = 2;
 const KEY_RELEASE: u8 = 3;
@@ -67,15 +83,58 @@ impl Drop for Refusing {
 pub struct User {
     x: RustConnection,
     root: Window,
+    /// The codes of the keys given to [`User::hold`] and not to [`User::release`].
+    held: RefCell<Vec<u8>>,
+}
+
+impl Drop for User {
+    /// Lets go of what is still held, as after a test that has failed: the X server keeps
+    /// a key down, and repeats it into the tests that follow, which then fail as well.
+    ///
+    /// Then waits until the server has read all that the user has done. It drops what it
+    /// has not read yet from a client that hangs up, and a user is often gone right after
+    /// a click or a key, which was then lost, more often on a busy machine.
+    fn drop(&mut self) {
+        // Nothing here may panic, as a test that does so already is what this is for.
+        let _ = self.x.sync();
+        let held = self.held.take();
+        if held.is_empty() {
+            return;
+        }
+        let keymap = self.x.query_keymap().ok().and_then(|c| c.reply().ok());
+        let Some(keymap) = keymap else {
+            return;
+        };
+        for code in held {
+            // Another one may have let go of it.
+            if keymap.keys[usize::from(code / 8)] & (1 << (code % 8)) != 0 {
+                let release = self.x.xtest_fake_input(
+                    KEY_RELEASE,
+                    code,
+                    x11rb::CURRENT_TIME,
+                    self.root,
+                    0,
+                    0,
+                    0,
+                );
+                let _ = release.map(|cookie| cookie.check());
+            }
+        }
+    }
 }
 
 impl User {
+    fn on(x: RustConnection, root: Window) -> User {
+        let held = RefCell::default();
+        User { x, root, held }
+    }
+
     /// Sits down in front of a window: points at it and gives it the input
     /// focus, which no window manager does here.
     pub fn at(window: &gtk4::Window) -> User {
         let (x, screen) = x11rb::connect(None).unwrap();
         let root = x.setup().roots[screen].root;
-        let user = User { x, root };
+        let user = User::on(x, root);
         let target = user.find(window);
         user.send(MOTION, 0, 1, 1);
         user.x
@@ -92,7 +151,7 @@ impl User {
     pub fn minimize(window: &gtk4::Window) -> impl FnOnce() + use<> {
         let (x, screen) = x11rb::connect(None).unwrap();
         let root = x.setup().roots[screen].root;
-        let user = User { x, root };
+        let user = User::on(x, root);
         let target = user.find(window);
         user.x.unmap_window(target).unwrap().check().unwrap();
         let toplevel = window.surface().and_downcast::<gdk::Toplevel>().unwrap();
@@ -109,7 +168,7 @@ impl User {
     pub fn maximize(window: &gtk4::Window) {
         let (x, screen) = x11rb::connect(None).unwrap();
         let root = x.setup().roots[screen].root;
-        let user = User { x, root };
+        let user = User::on(x, root);
         let target = user.find(window);
         let atom = |name: &[u8]| {
             user.x
@@ -239,6 +298,12 @@ impl User {
             .unwrap()
             .check()
             .unwrap();
+        // Else GTK may look the key up in what it knew before.
+        let display = gdk::Display::default().unwrap();
+        wait_until("GTK to know the key", || {
+            let keys = display.map_keycode(code.into()).unwrap_or_default();
+            keys.iter().any(|(_, key)| key.into_glib() == symbol)
+        });
         (code, false)
     }
 
@@ -255,11 +320,48 @@ impl User {
         }
     }
 
+    /// Presses a key in a dialog for files until it has had its effect: GTK reads the
+    /// folder after it has shown the dialog, and does nothing with the key before.
+    ///
+    /// Not again before the loop is through with all that the last one has caused. A turn
+    /// comes after all input, so it would never run if there were another key each time
+    /// that the loop looks, and no answer would arrive.
+    #[track_caller]
+    pub fn press_until(&self, dialog: &gtk4::Window, key: u32, mut is_done: impl FnMut() -> bool) {
+        let seen = key_presses(dialog);
+        let mut pressed = 0;
+        wait_until("an answer", || {
+            if is_done() {
+                return true;
+            }
+            let is_through = || !glib::MainContext::default().pending();
+            if dialog.is_mapped() && seen.get() >= pressed && is_through() {
+                self.press(key);
+                pressed += 1;
+            }
+            false
+        });
+    }
+
+    /// Does something while a key is held.
+    pub fn while_held<T>(&self, symbol: u32, during: impl FnOnce() -> T) -> T {
+        self.hold(symbol);
+        let result = during();
+        self.release(symbol);
+        result
+    }
+
     pub fn shift_press(&self, symbol: u32) {
-        let shift = self.key(SHIFT).0;
-        self.send(KEY_PRESS, shift, 0, 0);
-        self.press(symbol);
-        self.send(KEY_RELEASE, shift, 0, 0);
+        self.while_held(SHIFT, || self.press(symbol));
+    }
+
+    /// Presses a key while others are held, such as Ctrl and Shift: the key that types
+    /// `symbol` without them, whatever it types with them.
+    pub fn chord(&self, held: &[u32], symbol: u32) {
+        held.iter().for_each(|key| self.hold(*key));
+        self.hold(symbol);
+        self.release(symbol);
+        held.iter().rev().for_each(|key| self.release(*key));
     }
 
     /// Types ASCII text.
@@ -272,16 +374,173 @@ impl User {
     /// Moves the pointer to the middle of a widget.
     pub fn point(&self, window: &gtk4::Window, widget: &impl IsA<gtk4::Widget>) {
         let bounds = widget.compute_bounds(window).unwrap();
+        let middle = (bounds.width() / 2.0, bounds.height() / 2.0);
+        self.point_at(window, widget, middle);
+    }
+
+    /// Moves the pointer to a place in a widget, from its top left corner.
+    fn point_at(&self, window: &gtk4::Window, widget: &impl IsA<gtk4::Widget>, (x, y): (f32, f32)) {
+        let bounds = widget.compute_bounds(window).unwrap();
         let (dx, dy) = window.surface_transform();
-        let x = f64::from(bounds.x() + bounds.width() / 2.0) + dx;
-        let y = f64::from(bounds.y() + bounds.height() / 2.0) + dy;
-        self.send(MOTION, 0, x as i16, y as i16);
+        let [left, top] = self.origin(window);
+        let x = f64::from(bounds.x() + x) + dx;
+        let y = f64::from(bounds.y() + y) + dy;
+        self.send(MOTION, 0, x as i16 + left, y as i16 + top);
+    }
+
+    /// Moves the pointer by a pixel and back, so that what has come under it
+    /// hears of it.
+    pub fn nudge(&self) {
+        // With the detail 1, a motion is relative.
+        self.send(MOTION, 1, 1, 0);
+        self.send(MOTION, 1, -1, 0);
+    }
+
+    /// Clicks where the pointer is, as the second click of a double click.
+    pub fn click_again(&self) {
+        self.send(BUTTON_PRESS, 1, 0, 0);
+        self.send(BUTTON_RELEASE, 1, 0, 0);
     }
 
     /// Clicks in the middle of a widget.
     pub fn click(&self, window: &gtk4::Window, widget: &impl IsA<gtk4::Widget>) {
         self.point(window, widget);
-        self.send(BUTTON_PRESS, 1, 0, 0);
+        self.click_again();
+    }
+
+    /// Clicks with the right button in the middle of a widget.
+    pub fn right_click(&self, window: &gtk4::Window, widget: &impl IsA<gtk4::Widget>) {
+        self.point(window, widget);
+        self.right_click_here();
+    }
+
+    /// The same at a place in the widget, from its top left corner.
+    pub fn right_click_at(
+        &self,
+        window: &gtk4::Window,
+        widget: &impl IsA<gtk4::Widget>,
+        place: (f32, f32),
+    ) {
+        self.point_at(window, widget, place);
+        self.right_click_here();
+    }
+
+    fn right_click_here(&self) {
+        self.send(BUTTON_PRESS, 3, 0, 0);
+        self.send(BUTTON_RELEASE, 3, 0, 0);
+    }
+
+    /// Where on the screen a window is.
+    fn origin(&self, window: &gtk4::Window) -> [i16; 2] {
+        let target = self.find(window);
+        let geometry = self.x.get_geometry(target).unwrap().reply().unwrap();
+        [geometry.x, geometry.y]
+    }
+
+    /// Moves a window beside the others, which no window manager does here.
+    pub fn move_to(&self, window: &gtk4::Window, x: i32, y: i32) {
+        let target = self.find(window);
+        let place = ConfigureWindowAux::new().x(x).y(y);
+        let moved = self.x.configure_window(target, &place).unwrap();
+        moved.check().unwrap();
+    }
+
+    /// Puts a window above all others, which gets the pointer then.
+    pub fn raise(&self, window: &gtk4::Window) {
+        let above = ConfigureWindowAux::new().stack_mode(StackMode::ABOVE);
+        let raised = self.x.configure_window(self.find(window), &above).unwrap();
+        raised.check().unwrap();
+    }
+
+    /// Whether the first window lies above the second on the screen.
+    pub fn is_above(&self, upper: &gtk4::Window, lower: &gtk4::Window) -> bool {
+        let (upper, lower) = (self.find(upper), self.find(lower));
+        let tree = self.x.query_tree(self.root).unwrap().reply().unwrap();
+        // From the bottom to the top.
+        let place = |window| tree.children.iter().position(|child| *child == window);
+        place(upper) > place(lower)
+    }
+
+    /// Takes the keyboard to another program, as one does that a key starts.
+    /// [`User::at`] brings it back.
+    pub fn go_elsewhere(&self) {
+        let other = self.x.generate_id().unwrap();
+        let attributes = CreateWindowAux::new().override_redirect(1);
+        self.x
+            .create_window(
+                x11rb::COPY_DEPTH_FROM_PARENT,
+                other,
+                self.root,
+                0,
+                0,
+                10,
+                10,
+                0,
+                WindowClass::INPUT_OUTPUT,
+                x11rb::COPY_FROM_PARENT,
+                &attributes,
+            )
+            .unwrap();
+        self.x.map_window(other).unwrap();
+        self.x
+            .set_input_focus(InputFocus::PARENT, other, x11rb::CURRENT_TIME)
+            .unwrap()
+            .check()
+            .unwrap();
+    }
+
+    /// Presses a key and does not let go. Again, it repeats.
+    pub fn hold(&self, symbol: u32) {
+        let code = self.key(symbol).0;
+        self.held.borrow_mut().push(code);
+        self.send(KEY_PRESS, code, 0, 0);
+    }
+
+    pub fn release(&self, symbol: u32) {
+        let code = self.key(symbol).0;
+        let is_down = || {
+            let keys = self.x.query_keymap().unwrap().reply().unwrap().keys;
+            keys[usize::from(code / 8)] & (1 << (code % 8)) != 0
+        };
+        self.send(KEY_RELEASE, code, 0, 0);
+        // One that was pressed again while it was down may stay so, also for the tests of
+        // the next program, for which it then never goes down.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while is_down() {
+            assert!(Instant::now() < deadline, "the key stays down");
+            self.send(KEY_RELEASE, code, 0, 0);
+        }
+        self.held.borrow_mut().retain(|held| *held != code);
+    }
+
+    /// Turns the wheel down by one step, where the pointer is.
+    pub fn turn_wheel(&self) {
+        self.send(BUTTON_PRESS, 5, 0, 0);
+        self.send(BUTTON_RELEASE, 5, 0, 0);
+    }
+
+    /// Presses the button at one place of a widget, moves through the others
+    /// and lets go. A place is how far across the widget it is, from 0 to 1,
+    /// in the middle of its height.
+    pub fn drag(
+        &self,
+        window: &gtk4::Window,
+        widget: &impl IsA<gtk4::Widget>,
+        places: &[f32],
+        // GTK keeps only the last of the moves that wait.
+        mut wait: impl FnMut(usize),
+    ) {
+        let bounds = widget.compute_bounds(window).unwrap();
+        let (dx, dy) = window.surface_transform();
+        let y = (f64::from(bounds.y() + bounds.height() / 2.0) + dy) as i16;
+        for (index, place) in places.iter().enumerate() {
+            let x = (f64::from(bounds.x() + bounds.width() * place) + dx) as i16;
+            self.send(MOTION, 0, x, y);
+            if index == 0 {
+                self.send(BUTTON_PRESS, 1, 0, 0);
+            }
+            wait(index);
+        }
         self.send(BUTTON_RELEASE, 1, 0, 0);
     }
 
@@ -307,4 +566,20 @@ impl User {
             .unwrap();
         self.x.flush().unwrap();
     }
+}
+
+/// The tests often have a user do one thing, who is gone right after it.
+#[test]
+fn what_a_user_does_arrives_also_when_they_are_gone_at_once() {
+    crate::support::gtk_test(|| {
+        let window = gtk4::Window::builder().title("keys").build();
+        window.present();
+        wait_until("the window", || window.is_mapped());
+        let seen = key_presses(&window);
+        for pressed in 1..=200 {
+            User::at(&window).press(SPACE);
+            wait_until("the key", || seen.get() == pressed);
+        }
+        window.destroy();
+    });
 }

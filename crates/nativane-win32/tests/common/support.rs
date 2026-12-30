@@ -9,17 +9,12 @@ use nativane_core::{
     Application, EventKind, NodeId, Observed, PropertyId, UsageError, Value, WidgetKind,
 };
 use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
-use nativane_win32::windows::Win32::System::Registry::{
-    HKEY_CURRENT_USER, REG_DWORD, RRF_RT_REG_DWORD, RegDeleteKeyValueW, RegGetValueW,
-    RegSetKeyValueW,
-};
 use nativane_win32::windows::Win32::UI::Controls::{EM_GETSEL, EM_REPLACESEL, EM_SETSEL};
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
-use nativane_win32::windows::core::{PCWSTR, w};
 use nativane_win32::{Win32, run_until};
 
 /// How long anything may take, on a busy machine.
-const PATIENCE: Duration = Duration::from_secs(20);
+pub const PATIENCE: Duration = Duration::from_secs(20);
 
 /// One test after the other, as the focus and the keyboard are there only once.
 static SERIAL: Mutex<()> = Mutex::new(());
@@ -27,13 +22,21 @@ static SERIAL: Mutex<()> = Mutex::new(());
 /// An event that a test listens to, and what it carries.
 pub type Seen = (NodeId, EventKind, Option<Value>);
 
+/// A setting of the session that is taken back when this is dropped.
+pub type Chosen = Box<dyn std::any::Any>;
+
 pub struct Ui {
     pub app: Application,
     pub win32: Win32,
     events: Rc<RefCell<Vec<Seen>>>,
     /// Wakes the loop for the conditions that a test waits for.
     timer: usize,
-    _dark: Option<Dark>,
+    /// What a test has chosen of the settings of the session, taken back with the
+    /// Ui. Only the program `win32_settings` chooses any. The contrast theme goes
+    /// first, as taking it back restores the choice of dark applications that was
+    /// there when it was chosen.
+    pub contrast: RefCell<Option<Chosen>>,
+    pub dark: Option<Chosen>,
     _serial: MutexGuard<'static, ()>,
 }
 
@@ -41,78 +44,17 @@ pub fn alone() -> MutexGuard<'static, ()> {
     SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Has the user choose dark applications, while it lives.
-struct Dark {
-    before: Option<u32>,
-}
-
-const PERSONALIZE: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-const LIGHT: PCWSTR = w!("AppsUseLightTheme");
-
-impl Dark {
-    fn new() -> Dark {
-        let (mut value, mut size) = (0_u32, size_of::<u32>() as u32);
-        // SAFETY: the names are static, and the number and its size are there for
-        // the call to write into.
-        let found = unsafe {
-            RegGetValueW(
-                HKEY_CURRENT_USER,
-                PERSONALIZE,
-                LIGHT,
-                RRF_RT_REG_DWORD,
-                None,
-                Some((&raw mut value).cast()),
-                Some(&mut size),
-            )
-        };
-        write_light(0);
-        Dark {
-            before: found.is_ok().then_some(value),
-        }
-    }
-}
-
-impl Drop for Dark {
-    fn drop(&mut self) {
-        match self.before {
-            Some(value) => write_light(value),
-            // SAFETY: the names are static.
-            None => {
-                let _ = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, PERSONALIZE, LIGHT) };
-            }
-        }
-    }
-}
-
-fn write_light(value: u32) {
-    let size = size_of::<u32>() as u32;
-    let data = Some((&raw const value).cast());
-    // SAFETY: the names are static, and the number lives until the call returns.
-    let written = unsafe {
-        RegSetKeyValueW(
-            HKEY_CURRENT_USER,
-            PERSONALIZE,
-            LIGHT,
-            REG_DWORD.0,
-            data,
-            size,
-        )
-    };
-    written.ok().unwrap();
-}
-
 impl Ui {
     pub fn new() -> Ui {
-        Ui::start(alone(), None)
+        Ui::start(alone(), None, None)
     }
 
-    /// One whose windows are dark.
-    pub fn dark() -> Ui {
-        let serial = alone();
-        Ui::start(serial, Some(Dark::new()))
-    }
-
-    fn start(serial: MutexGuard<'static, ()>, dark: Option<Dark>) -> Ui {
+    /// One with these settings, which are chosen already, so no other test runs.
+    pub fn start(
+        serial: MutexGuard<'static, ()>,
+        dark: Option<Chosen>,
+        contrast: Option<Chosen>,
+    ) -> Ui {
         let (app, win32) = nativane_win32::application().unwrap();
         // SAFETY: the timer belongs to this thread.
         let timer = unsafe { wm::SetTimer(None, 0, 15, None) };
@@ -121,7 +63,8 @@ impl Ui {
             win32,
             events: Rc::default(),
             timer,
-            _dark: dark,
+            dark,
+            contrast: RefCell::new(contrast),
             _serial: serial,
         }
     }
@@ -188,10 +131,19 @@ impl Ui {
     pub fn wait_for(&self, what: &str, mut is_done: impl FnMut() -> bool) {
         let deadline = Instant::now() + PATIENCE;
         let mut is_late = false;
+        // The loop may ask again after the answer was yes, and `is_done` may have
+        // taken something then, such as from a channel.
+        let mut has_been = false;
+        // Else the loop, which waits for a message, would never see that it is late.
+        // SAFETY: a timer of the thread, without a function.
+        let timer = unsafe { wm::SetTimer(None, 0, 100, None) };
         let result = run_until(&self.app, &self.win32, || {
             is_late = Instant::now() > deadline;
-            is_late || is_done()
+            has_been = has_been || is_late || is_done();
+            has_been
         });
+        // SAFETY: takes the number of the timer above.
+        let _ = unsafe { wm::KillTimer(None, timer) };
         result.unwrap();
         assert!(!is_late, "never: {what}, {}", desktop());
     }

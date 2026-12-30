@@ -96,6 +96,37 @@ fn a_changed_text_is_measured_and_nothing_else() {
     assert_eq!(ui.tap.measured.take(), []);
 }
 
+/// Also those of other threads. Before, 500 of them were 500 layouts.
+#[test]
+fn a_text_that_posted_callbacks_change_is_measured_once_for_a_turn() {
+    const CALLBACKS: usize = 500;
+    let (ui, _, _, button) = form();
+    ui.tap.measured.take();
+    ui.set(button, Text, "longer");
+    ui.app.run_turn().unwrap();
+    let for_a_change = ui.tap.measured.take().len();
+    for number in 0..CALLBACKS {
+        let change = move |app: &Application| {
+            app.set(button, Text, format!("longer {number}")).unwrap();
+        };
+        ui.app.poster().post(change).unwrap();
+    }
+    let mut turns = 0;
+    while ui.app.is_turn_requested() {
+        ui.app.run_turn().unwrap();
+        turns += 1;
+    }
+    let measured = ui.tap.measured.take().len();
+    assert!(
+        measured <= turns * for_a_change,
+        "{measured} in {turns} turns"
+    );
+    let last = ui.app.property(button, Text).unwrap();
+    assert_eq!(last, format!("longer {}", CALLBACKS - 1).into());
+    let width = 8. * format!("longer {}", CALLBACKS - 1).len() as f64;
+    assert!(ui.size(button)[0] >= width);
+}
+
 #[test]
 fn what_an_invisible_subtree_changed_is_laid_out_when_it_shows() {
     let (ui, _, column, button) = form();

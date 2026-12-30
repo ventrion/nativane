@@ -6,7 +6,8 @@ use gtk4::{TextDirection, pango};
 use nativane_core::{NodeId, PropertyId, WidgetKind};
 
 use crate::support::{Ui, gtk_test, px, text, wait_until};
-use crate::x11::{LEFT, User};
+use crate::table::Names;
+use crate::x11::{LEFT, RIGHT, User};
 
 /// GTK's direction of a right-to-left locale, for as long as this lives.
 struct RightToLeft(TextDirection);
@@ -25,10 +26,29 @@ impl Drop for RightToLeft {
     }
 }
 
+/// Scroll bars that stay, for as long as this lives. GTK's indicators fade out once a
+/// view has been scrolled, so that a picture depends on when it is taken.
+struct SteadyBars(gtk4::Settings, bool);
+
+impl SteadyBars {
+    fn new() -> SteadyBars {
+        let settings = gtk4::Settings::default().unwrap();
+        let before = settings.is_gtk_overlay_scrolling();
+        settings.set_gtk_overlay_scrolling(false);
+        SteadyBars(settings, before)
+    }
+}
+
+impl Drop for SteadyBars {
+    fn drop(&mut self) {
+        self.0.set_gtk_overlay_scrolling(self.1);
+    }
+}
+
 /// A window with every kind that GTK could mirror. The texts are set once the
 /// controls are there, which makes GTK build new widgets inside them.
 fn form(ui: &Ui) -> (NodeId, Vec<NodeId>) {
-    let window = ui.window(320.0, 260.0);
+    let window = ui.window(320.0, 600.0);
     ui.set(window, PropertyId::Title, text("Form"));
     let column = ui.add(window, WidgetKind::Column, &[]);
     let wide = (PropertyId::Width, px(300.0));
@@ -54,8 +74,34 @@ fn form(ui: &Ui) -> (NodeId, Vec<NodeId>) {
     ui.set(check, PropertyId::Text, "Keep it.");
     ui.set(input, PropertyId::Value, "typed.");
     ui.set(empty, PropertyId::Placeholder, "Search...");
+    // More rows and columns than there is room for, so that it shows its bars.
+    let size = [
+        (PropertyId::Width, px(300.0)),
+        (PropertyId::Height, px(150.0)),
+    ];
+    let table = ui.add(column, WidgetKind::Table, &size);
+    for (name, width) in [("Name (1)", 200.0), ("Size.", 160.0)] {
+        let set = [
+            (PropertyId::Text, text(name)),
+            (PropertyId::Width, px(width)),
+        ];
+        ui.add(table, WidgetKind::TableColumn, &set);
+    }
+    let names = Names::default();
+    names
+        .all
+        .replace((0..50).map(|n| format!("Row {n}.")).collect());
+    ui.app.set_records(table, 50, names).unwrap();
+    // More tabs than there is room for, so that it shows its buttons.
+    let tabs = ui.add(column, WidgetKind::Tabs, &[(PropertyId::Width, px(200.0))]);
+    for name in ["First (1)", "Second.", "Third", "Fourth"] {
+        let tab = ui.add(tabs, WidgetKind::Tab, &[(PropertyId::Text, text(name))]);
+        ui.add(tab, WidgetKind::Label, &[(PropertyId::Text, text(name))]);
+    }
+    ui.set(tabs, PropertyId::Value, "Second.");
+    ui.app.scroll_to_record(table, "Row 30.").unwrap();
     ui.settle();
-    (window, vec![label, first, check, input, empty])
+    (window, vec![label, first, check, input, empty, tabs])
 }
 
 /// What the window shows, without a caret or a focus ring.
@@ -82,6 +128,7 @@ fn line_starts(label: &gtk4::Label) -> Vec<i32> {
 #[test]
 fn a_right_to_left_locale_mirrors_nothing() {
     gtk_test(|| {
+        let _bars = SteadyBars::new();
         let expected = {
             let ui = Ui::new();
             let (window, _) = form(&ui);
@@ -106,6 +153,16 @@ fn a_right_to_left_locale_mirrors_nothing() {
         user.type_text("x");
         wait_until("the letter", || {
             ui.value(nodes[3], PropertyId::Value) == text("typedx.")
+        });
+        ui.app.focus(nodes[5]).unwrap();
+        ui.settle();
+        user.press(LEFT);
+        wait_until("the first page", || {
+            ui.value(nodes[5], PropertyId::Value) == text("First (1)")
+        });
+        user.press(RIGHT);
+        wait_until("the second page", || {
+            ui.value(nodes[5], PropertyId::Value) == text("Second.")
         });
     });
 }

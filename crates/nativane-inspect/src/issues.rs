@@ -4,10 +4,12 @@
 //! A node that is not shown reports nothing, and a defect is reported once, at
 //! the node where it can be corrected.
 
-use nativane_core::{PropertyId, Rect, WidgetKind};
+use std::collections::BTreeMap;
+
+use nativane_core::{ImageFileError, PropertyId, Rect, WidgetKind};
 
 use crate::protocol::{Defect, Issue, Pixels, Side};
-use crate::snapshot::{Entry, Snapshot, frame};
+use crate::snapshot::{Entry, InContextMenu, Snapshot, frame};
 
 /// How many pixels a frame may be off.
 const TOLERANCE: f64 = 1.0;
@@ -19,13 +21,19 @@ pub(crate) fn find(snapshot: &mut Snapshot) {
     let mut found: Vec<(usize, Issue)> = Vec::new();
     for (index, entry) in snapshot.entries.iter().enumerate() {
         if entry.observed.is_some() {
-            let own = [size(entry), name(entry), mismatch(entry)];
+            let own = [size(entry), picture(entry), name(entry), mismatch(entry)];
             found.extend(own.into_iter().flatten().map(|issue| (index, issue)));
             overflows(snapshot, index, &mut found);
+        } else if has_no_frame(entry) {
+            found.extend(name(entry).map(|issue| (index, issue)));
         }
     }
+    shortcuts(snapshot, &mut found);
     for (id, nodes) in snapshot.duplicates() {
-        let is_shown = |index: &&usize| snapshot.entries[**index].observed.is_some();
+        let is_shown = |index: &&usize| {
+            let entry = &snapshot.entries[**index];
+            entry.observed.is_some() || has_no_frame(entry)
+        };
         if let Some(&first) = nodes.iter().find(is_shown) {
             let paths: Vec<_> = nodes.iter().map(|index| snapshot.path(*index)).collect();
             let message = format!(
@@ -41,14 +49,75 @@ pub(crate) fn find(snapshot: &mut Snapshot) {
     }
 }
 
+/// Whether a node without a frame can be seen all the same: what is of a menu is outside the
+/// content, and of a Tab whose page is not shown there is the tab.
+fn has_no_frame(entry: &Entry) -> bool {
+    entry.visible && (is_of_menu(entry.kind) || entry.kind == WidgetKind::Tab)
+}
+
+/// Several items of a window that can be operated and have the same shortcut: the first
+/// alone is chosen with it.
+fn shortcuts(snapshot: &Snapshot, found: &mut Vec<(usize, Issue)>) {
+    let mut items: BTreeMap<(usize, &str), Vec<usize>> = BTreeMap::new();
+    for (index, entry) in snapshot.entries.iter().enumerate() {
+        // The shortcuts in a context menu are only shown.
+        let is_item = entry.kind == WidgetKind::MenuItem
+            && entry.visible
+            && entry.enabled
+            && entry.place_in_context_menu.is_none();
+        let shortcut = entry.text(PropertyId::Shortcut);
+        if is_item && !shortcut.is_empty() {
+            let same = items.entry((snapshot.root(index), shortcut)).or_default();
+            same.push(index);
+        }
+    }
+    for ((_, shortcut), items) in items {
+        let [first, _, ..] = items[..] else {
+            continue;
+        };
+        let paths: Vec<_> = items.iter().map(|index| snapshot.path(*index)).collect();
+        let message = format!(
+            "{} items have the shortcut {shortcut}, which chooses only the first: give each its \
+             own ({}).",
+            paths.len(),
+            paths.join(", ")
+        );
+        let defect = Defect::DuplicateShortcut { paths };
+        found.push((first, issue(defect, message)));
+    }
+}
+
+fn is_of_menu(kind: WidgetKind) -> bool {
+    matches!(kind, WidgetKind::Menu | WidgetKind::MenuItem)
+}
+
 fn issue(defect: Defect, message: String) -> Issue {
     Issue { defect, message }
 }
 
 fn is_control(kind: WidgetKind) -> bool {
+    has_words(kind)
+        || matches!(
+            kind,
+            // It scrolls the words that do not fit.
+            WidgetKind::TextArea
+                | WidgetKind::Slider
+                | WidgetKind::ProgressBar
+                | WidgetKind::Table
+                | WidgetKind::List
+        )
+}
+
+/// Whether a control shows words, which can be cut off.
+fn has_words(kind: WidgetKind) -> bool {
     matches!(
         kind,
-        WidgetKind::Button | WidgetKind::TextInput | WidgetKind::Checkbox
+        WidgetKind::Button
+            | WidgetKind::TextInput
+            | WidgetKind::Checkbox
+            | WidgetKind::Toggle
+            | WidgetKind::Select
+            | WidgetKind::RadioGroup
     )
 }
 
@@ -65,9 +134,27 @@ fn is_zero_size(entry: &Entry) -> bool {
         WidgetKind::Label => !entry.text(PropertyId::Text).trim().is_empty(),
         // Also an empty one, where the application meant something to be.
         WidgetKind::NativeHost => true,
+        // It has given way so far that nothing of its content can be seen.
+        WidgetKind::ScrollView => !entry.children.is_empty(),
+        // Without options it is of no size on purpose.
+        WidgetKind::RadioGroup => entry.has_options(),
+        WidgetKind::Image => entry.image_error.is_none() && entry.has_file(),
         kind => is_control(kind),
     };
     has_content && !has_area(observed.frame)
+}
+
+/// `broken_image`.
+fn picture(entry: &Entry) -> Option<Issue> {
+    entry.observed?;
+    let error = entry.image_error?;
+    let advice = match error {
+        // The file is fine then.
+        ImageFileError::Memory => "give a smaller picture, or show fewer large ones at once",
+        _ => "give it the bytes of a PNG or JPEG file as `data`, or no `data`",
+    };
+    let message = format!("The Image shows nothing, as {error}: {advice}.");
+    Some(issue(Defect::BrokenImage, message))
 }
 
 /// `zero_size`, or else `text_clipped`: a node without area clips everything.
@@ -94,7 +181,7 @@ fn size(entry: &Entry) -> Option<Issue> {
     // Only these have a text that can be clipped.
     let has_text = match entry.kind {
         WidgetKind::Label => !entry.text(PropertyId::Text).trim().is_empty(),
-        kind => is_control(kind),
+        kind => has_words(kind),
     };
     if !has_text {
         return None;
@@ -106,7 +193,14 @@ fn size(entry: &Entry) -> Option<Issue> {
     }
     let (required_width, required_height) = (Pixels(required.width), Pixels(required.height));
     let kind = entry.kind.name();
+    // Its words are the options, and there is no other text to shorten.
+    let is_group = entry.kind == WidgetKind::RadioGroup;
     let message = match (too_narrow, too_low) {
+        _ if is_group => format!(
+            "The options need {required_width} x {required_height} but the {kind} is {width} x \
+             {height}: make it at least {required_width} wide and {required_height} high, or give \
+             it fewer or shorter options."
+        ),
         (true, true) => format!(
             "The text needs {required_width} x {required_height} but the {kind} is {width} x \
              {height}: make it at least {required_width} wide and {required_height} high, or \
@@ -134,11 +228,24 @@ fn size(entry: &Entry) -> Option<Issue> {
 
 fn name(entry: &Entry) -> Option<Issue> {
     let is_blank = |property| entry.text(property).trim().is_empty();
-    let is_nameless = is_control(entry.kind)
+    let has_role = entry.properties.contains_key("role");
+    // Nothing shows the text of the Menu itself, which opens at another node.
+    let is_shown = entry.place_in_context_menu != Some(InContextMenu::Itself);
+    let is_nameless = is_shown
+        && (is_control(entry.kind)
+            || entry.kind == WidgetKind::Tab
+            || is_of_menu(entry.kind) && !has_role)
         && is_blank(PropertyId::Text)
         && is_blank(PropertyId::AccessibleLabel);
     let advice = match entry.kind {
         WidgetKind::TextInput => "set accessible_label, as a placeholder is not a name",
+        WidgetKind::Select => "set accessible_label, as the chosen option is not a name",
+        WidgetKind::RadioGroup => "set accessible_label, as its options are not its name",
+        WidgetKind::TextArea
+        | WidgetKind::Slider
+        | WidgetKind::ProgressBar
+        | WidgetKind::Table
+        | WidgetKind::List => "set accessible_label",
         _ => "set text or accessible_label",
     };
     is_nameless.then(|| {
@@ -178,6 +285,22 @@ fn mismatch(entry: &Entry) -> Option<Issue> {
     })
 }
 
+/// Whether the user can scroll to what sticks out of a node at this side.
+fn can_scroll(entry: &Entry, side: Side) -> bool {
+    // Its columns.
+    if entry.kind == WidgetKind::Table {
+        return true;
+    }
+    if entry.kind == WidgetKind::List {
+        return matches!(side, Side::Top | Side::Bottom);
+    }
+    if entry.kind != WidgetKind::ScrollView {
+        return false;
+    }
+    let is_horizontal = entry.text(PropertyId::Axis) == "horizontal";
+    matches!(side, Side::Left | Side::Right) == is_horizontal
+}
+
 /// How far children stick out of a node, once for each side.
 fn overflows(snapshot: &Snapshot, parent: usize, found: &mut Vec<(usize, Issue)>) {
     let entry = &snapshot.entries[parent];
@@ -192,6 +315,9 @@ fn overflows(snapshot: &Snapshot, parent: usize, found: &mut Vec<(usize, Issue)>
         .filter_map(|child| Some((*child, snapshot.entries[*child].observed?.frame)))
         .collect();
     for side in [Side::Left, Side::Top, Side::Right, Side::Bottom] {
+        if can_scroll(entry, side) {
+            continue;
+        }
         let distance = |child: Rect| match side {
             Side::Left => -child.x,
             Side::Top => -child.y,

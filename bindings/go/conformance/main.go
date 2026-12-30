@@ -4,6 +4,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -35,6 +36,16 @@ func run(scenario string) error {
 		return app.Run(children)
 	case "windows":
 		return app.Run(windows)
+	case "records":
+		return app.Run(records)
+	case "list":
+		return app.Run(list)
+	case "scrolling":
+		return app.Run(scrolling)
+	case "context_menu":
+		return app.Run(contextMenu)
+	case "clipboard":
+		return app.Run(clipboard)
 	case "quit":
 		return app.Run(quit)
 	case "errors":
@@ -183,8 +194,166 @@ func windows(ui nativane.UI) error {
 	return nil
 }
 
+// records has a Table of records, with the name as the key. A click on a header
+// sorts, the buttons change the records, and a Label counts them.
+func records(ui nativane.UI) error {
+	type file struct {
+		name string
+		size int
+	}
+	log := newEventLog(ui)
+	files := nativane.NewRecords(ui, []file{{"b", 2}, {"a", 3}, {"c", 1}},
+		func(f file) string { return f.name })
+	chosen := nativane.NewState(ui, []string{})
+	table := ui.Table().ID("files").AccessibleLabel("Files").Multiple(true).Height(200).Width(300)
+	table.Children(
+		ui.TableColumn().ID("name").Text("Name").Grow(1).OnClick(func() {
+			log.event("name", "click")
+			files.SortFunc(func(a, b file) int { return strings.Compare(a.name, b.name) })
+		}),
+		ui.TableColumn().ID("size").Text("Size").Width(90).OnClick(func() {
+			log.event("size", "click")
+			files.SortFunc(func(a, b file) int { return cmp.Compare(a.size, b.size) })
+		}),
+	)
+	nativane.TableRecords(table, files, func(f file) []string {
+		return []string{f.name, fmt.Sprint(f.size, " kB")}
+	})
+	table.BindSelection(chosen).OnChange(func(keys []string) {
+		log.eventWith("files", "change", keys)
+		chosen.Set(keys)
+	}).OnSubmit(func() { log.event("files", "submit") })
+	count := nativane.MapRecords(files, func(files []file) string {
+		return fmt.Sprint(len(files), " files")
+	})
+	ui.Window().Child(ui.Column().Children(
+		table,
+		ui.Label().ID("count").BindText(count),
+		button(ui, log, "change", func() { files.Update("b", func(f *file) { f.size = 5 }) }),
+		button(ui, log, "add", func() { files.Put(file{"d", 0}) }),
+		button(ui, log, "remove", func() { files.Remove("a") }),
+		log.label(),
+	))
+	return nil
+}
+
+// list has a List of records, with the name as the key. The row of each has two Labels and
+// a Button that doubles the size; further buttons change the records, and a Label counts
+// them.
+func list(ui nativane.UI) error {
+	type file struct {
+		name string
+		size int
+	}
+	log := newEventLog(ui)
+	files := nativane.NewRecords(ui, []file{{"b", 2}, {"a", 3}, {"c", 1}},
+		func(f file) string { return f.name })
+	list := ui.List().ID("files").AccessibleLabel("Files").RowHeight(30).Height(200).Width(300)
+	nativane.ListRecords(list, files, func(item nativane.Signal[file]) nativane.Child {
+		name := item.Get().name
+		double := "double-" + name
+		return ui.Row().Children(
+			ui.Label().ID("name-"+name).BindText(nativane.Map(item, func(f file) string {
+				return f.name
+			})),
+			ui.Label().ID("size-"+name).BindText(nativane.Map(item, func(f file) string {
+				return fmt.Sprint(f.size, " kB")
+			})),
+			ui.Button().ID(double).Text("Double").OnClick(func() {
+				log.event(double, "click")
+				files.Update(item.Get().name, func(f *file) { f.size *= 2 })
+			}),
+		)
+	})
+	count := nativane.MapRecords(files, func(files []file) string {
+		return fmt.Sprint(len(files), " files")
+	})
+	ui.Window().Child(ui.Column().Children(
+		list,
+		ui.Label().ID("count").BindText(count),
+		button(ui, log, "sort", func() {
+			files.SortFunc(func(a, b file) int { return strings.Compare(a.name, b.name) })
+		}),
+		button(ui, log, "add", func() { files.Put(file{"d", 0}) }),
+		button(ui, log, "remove", func() { files.Remove("a") }),
+		log.label(),
+	))
+	return nil
+}
+
+// scrolling has a view with more in it than it shows.
+func scrolling(ui nativane.UI) error {
+	log := newEventLog(ui)
+	lines := ui.Column()
+	label := func(index int) nativane.Label {
+		line := ui.Label().ID(fmt.Sprint("line", index)).Height(50)
+		lines.Child(line)
+		return line
+	}
+	first := label(0)
+	for index := 1; index < 19; index++ {
+		label(index)
+	}
+	last := label(19)
+	ui.Window().ID("main").Child(ui.Column().Children(
+		button(ui, log, "end", func() { last.ScrollIntoView() }),
+		button(ui, log, "start", func() { first.ScrollIntoView() }),
+		ui.ScrollView().ID("view").Height(100).Child(lines),
+		log.label(),
+	))
+	return nil
+}
+
+// contextMenu has a label with a context menu, which is replaced and taken away.
+func contextMenu(ui nativane.UI) error {
+	log := newEventLog(ui)
+	menu := func(id string) nativane.Menu {
+		item := ui.MenuItem().ID(id).Text(id)
+		return ui.Menu().Child(item.OnClick(func() { log.event(id, "click") }))
+	}
+	label := ui.Label().ID("label").Text("Label").ContextMenu(menu("old"))
+	ui.Window().ID("main").Child(ui.Column().Children(
+		label,
+		button(ui, log, "replace", func() { label.ContextMenu(menu("new")) }),
+		button(ui, log, "remove", func() { label.RemoveContextMenu() }),
+		log.label(),
+	))
+	return nil
+}
+
 // quit ends the application from inside, with a window whose handler would keep it.
 // What is posted before that must not run.
+func clipboard(ui nativane.UI) error {
+	log := newEventLog(ui)
+	text := nativane.NewState(ui, "")
+	isBoth := nativane.NewState(ui, false)
+	found := nativane.NewState(ui, "")
+	paste := func() {
+		ui.PasteText(func(text string) { found.Set(found.Get() + "[" + text + "]") })
+	}
+	ui.Window().ID("main").Title("Main").Child(ui.Column().Children(
+		ui.TextArea().ID("text").AccessibleLabel("Text").BindValue(text).
+			OnChange(func(value string) {
+				text.Set(value)
+				log.event("text", "change")
+			}),
+		ui.Checkbox().ID("both").Text("Both").BindChecked(isBoth).OnChange(func(checked bool) {
+			isBoth.Set(checked)
+			log.event("both", "change")
+		}),
+		button(ui, log, "copy", func() {
+			ui.CopyText(text.Get())
+			if isBoth.Get() {
+				paste()
+			}
+		}),
+		button(ui, log, "paste", paste),
+		ui.Label().ID("found").BindText(found),
+		log.label(),
+	))
+	return nil
+}
+
 func quit(ui nativane.UI) error {
 	log := newEventLog(ui)
 	ui.Window().ID("main").Title("Main").Child(ui.Column().Children(

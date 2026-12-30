@@ -9,12 +9,20 @@ mod application;
 mod arena;
 mod backend;
 mod bind;
+mod clipboard;
 mod diff;
 mod error;
 mod event;
 mod generated;
+pub mod grid;
+mod image_file;
 mod layout;
+mod list;
 mod post;
+mod rows;
+mod scale;
+mod scroll;
+mod shortcut;
 mod signals;
 mod tree;
 mod turn;
@@ -22,14 +30,25 @@ mod value;
 
 pub use application::{Application, Moment, is_application_id};
 pub use backend::{
-    Action, ActionError, Backend, BackendError, BackendInfo, CaptureError, Image, LayoutMode,
-    MeasureRequest, Observed, Op,
+    Action, ActionError, Answer, Backend, BackendError, BackendInfo, CaptureError, Image,
+    LayoutMode, MeasureRequest, Observed, Op,
 };
+pub use clipboard::{CopyRequest, PasteRequest};
 pub use error::{ApplicationGone, InputError, TurnError, UsageError};
-pub use event::{Event, InputEvent, InputSink};
+pub use event::{Event, Files, InputEvent, InputSink};
 pub use generated::*;
+pub use image_file::{
+    DecodedFile, FileShown, FilesShown, ImageFile, ImageFileError, Pictures, ShownFile,
+};
 pub use layout::MAX_LENGTH;
+pub use list::{ListRows, RowSource};
 pub use post::{POST_BUDGET, Poster};
+pub use rows::{COLUMN_WIDTH, MAX_RECORDS, RecordSource, Row, TableRows, column_widths};
+pub use scale::{OutsideLimits, Scale, SliderMove, progress_shown};
+pub use scroll::{Around, View, cut_to_row, positions_to_show};
+pub use shortcut::{InvalidShortcut, Key, Shortcut};
 pub use signals::{EffectId, SignalId, WeakApplication};
-pub use tree::MAX_DEPTH;
-pub use value::{Insets, InvalidValue, Length, NodeId, Rect, Size, Value, ValueType};
+pub use tree::{GRID_DEPTH, MAX_DEPTH};
+pub use value::{
+    Bytes, Insets, InvalidValue, Length, NodeId, Rect, Size, Strings, Value, ValueType,
+};

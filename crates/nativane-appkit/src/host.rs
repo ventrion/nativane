@@ -13,7 +13,7 @@ use nativane_core::{
     ActionError, Application, Capability, MeasureRequest, NodeId, Size, UsageError,
 };
 use objc2::rc::{Retained, Weak};
-use objc2_app_kit::{NSClipView, NSScrollView, NSView};
+use objc2_app_kit::{NSClipView, NSScrollView, NSTextField, NSView};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
 use crate::backend::{NAME, Shared, all_backends, retain};
@@ -144,7 +144,9 @@ impl Shared {
         let content = self.contents.borrow_mut().remove(&node);
         if let Some(content) = content {
             restore_order(content.order);
-            self.dead.borrow_mut().push(content.view.into_super());
+            self.dead
+                .borrow_mut()
+                .push(content.view.into_super().into_super());
         }
         self.content_changed(node);
         None
@@ -214,7 +216,7 @@ impl Shared {
         restore_order(order);
         self.placing(|| view.removeFromSuperview());
         // AppKit may be in the middle of one of its methods.
-        self.dead.borrow_mut().push(view.into_super());
+        self.dead.borrow_mut().push(view.into_super().into_super());
     }
 
     fn placing(&self, work: impl FnOnce()) {
@@ -314,6 +316,13 @@ impl Shared {
         is_given.then_some(()).ok_or_else(|| failed(reason))
     }
 
+    /// Whether something in the content of a NativeHost takes the focus.
+    pub fn stops_in(&self, content: &NSView) -> bool {
+        with_all_inside(content)
+            .iter()
+            .any(|view| sys::takes_focus(view))
+    }
+
     /// The views that Tab goes through in a NativeHost, in their order. The links
     /// between them become those of the backend until the content goes.
     pub fn order_in(&self, node: NodeId) -> Vec<Retained<NSView>> {
@@ -385,12 +394,15 @@ fn restore_order(links: Vec<Link>) {
     }
 }
 
-/// A view and all in it, each before what is in it.
+/// A view and all in it, each before what is in it. What AppKit has in a text field, as while
+/// the user edits it, comes and goes and is no place for Tab.
 fn with_all_inside(view: &NSView) -> Vec<Retained<NSView>> {
     let mut all = Vec::new();
     let mut waiting = vec![retain(view)];
     while let Some(view) = waiting.pop() {
-        waiting.extend(view.subviews().to_vec().into_iter().rev());
+        if view.downcast_ref::<NSTextField>().is_none() {
+            waiting.extend(view.subviews().to_vec().into_iter().rev());
+        }
         all.push(view);
     }
     all

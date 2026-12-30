@@ -3,12 +3,14 @@
 use nativane_core::{Event, EventKind, Insets, Length, NodeId, PropertyId, Value, WidgetKind};
 
 use crate::application::{self, App};
-use crate::callback::{BoolEventFn, Callback, EventFn, StringEventFn, ValueFn};
+use crate::callback::{
+    BoolEventFn, Callback, EventFn, F64EventFn, StringEventFn, StringsEventFn, ValueFn,
+};
 use crate::error::{Failure, Outcome};
 use crate::generated::{enum_value, status};
 use crate::handle;
 use crate::signal::Signals;
-use crate::text::Text;
+use crate::text::{Data, Pointers, Text, Texts};
 use crate::value;
 
 /// `NVA_AUTO`
@@ -32,7 +34,11 @@ pub(crate) fn with_kind(
     with_node(handle, |app, node| {
         let found = app.core.kind(node)?;
         if found != kind {
-            let message = format!("the node is a {}, not a {}", found.name(), kind.name());
+            let message = format!(
+                "the node is {}, not {}",
+                found.with_article(),
+                kind.with_article()
+            );
             return Err(Failure::new(status::KIND, message));
         }
         call(app, node)
@@ -80,6 +86,24 @@ pub(crate) fn set_string(
     value: Text,
 ) -> Outcome<()> {
     set(kind, property, node, || Ok(value.read()?.into()))
+}
+
+pub(crate) fn set_strings(
+    kind: WidgetKind,
+    property: PropertyId,
+    node: u64,
+    texts: Texts,
+) -> Outcome<()> {
+    set(kind, property, node, || Ok(texts.read()?.into()))
+}
+
+pub(crate) fn set_bytes(
+    kind: WidgetKind,
+    property: PropertyId,
+    node: u64,
+    data: Data,
+) -> Outcome<()> {
+    set(kind, property, node, || Ok(data.read()?.into()))
 }
 
 pub(crate) fn set_length(
@@ -195,6 +219,24 @@ pub(crate) fn on_string(
     })
 }
 
+pub(crate) fn on_strings(
+    kind: WidgetKind,
+    event: EventKind,
+    node: u64,
+    handler: Callback<StringsEventFn>,
+) -> Outcome<()> {
+    handle(kind, event, node, handler, move |function, data, event| {
+        // Always there, as above.
+        if let Some(Value::Strings(texts)) = &event.value {
+            let texts = Pointers::new(texts);
+            let (starts, lengths) = (texts.starts.as_ptr(), texts.lengths.as_ptr());
+            // SAFETY: a handler of this type takes these arguments, and the
+            // list lives until it has returned.
+            unsafe { function(data, node, starts, lengths, texts.starts.len()) };
+        }
+    })
+}
+
 pub(crate) fn on_bool(
     kind: WidgetKind,
     event: EventKind,
@@ -206,6 +248,21 @@ pub(crate) fn on_bool(
         if let Some(Value::Bool(value)) = event.value {
             // SAFETY: a handler of this type takes these arguments.
             unsafe { function(data, node, value.into()) };
+        }
+    })
+}
+
+pub(crate) fn on_f64(
+    kind: WidgetKind,
+    event: EventKind,
+    node: u64,
+    handler: Callback<F64EventFn>,
+) -> Outcome<()> {
+    handle(kind, event, node, handler, move |function, data, event| {
+        // Always there, as above.
+        if let Some(Value::F64(value)) = event.value {
+            // SAFETY: a handler of this type takes these arguments.
+            unsafe { function(data, node, value) };
         }
     })
 }

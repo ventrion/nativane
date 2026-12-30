@@ -74,6 +74,8 @@ struct Signal {
     dependents: BTreeMap<u64, Dependent>,
     /// The handle was given back; the signal stays for its dependents.
     released: bool,
+    /// The source of a row of a List, which only the core changes and releases.
+    is_of_row: bool,
 }
 
 struct Derived {
@@ -90,6 +92,8 @@ struct Effect {
     /// `None` until it has run.
     seen: Option<Vec<u64>>,
     run: Run,
+    /// It was about a row that is gone, so it never runs again.
+    has_ended: bool,
 }
 
 /// A stale signal or a pending effect makes all that depends on it stale or
@@ -151,6 +155,22 @@ impl Graph {
         versions.collect()
     }
 
+    /// The source of a row of a List.
+    pub fn add_row(&mut self) -> Result<SignalId, UsageError> {
+        let id = self.add_signal(None)?;
+        if let Some(signal) = self.signals.get_mut(id.0) {
+            signal.is_of_row = true;
+        }
+        Ok(id)
+    }
+
+    fn check_own(&self, id: SignalId) -> Result<(), UsageError> {
+        match self.live(id)?.is_of_row {
+            true => Err(UsageError::SignalOfRow(id)),
+            false => Ok(()),
+        }
+    }
+
     fn add_signal(&mut self, derived: Option<Derived>) -> Result<SignalId, UsageError> {
         self.created += 1;
         let order = self.created;
@@ -161,6 +181,7 @@ impl Graph {
             derived,
             dependents: BTreeMap::new(),
             released: false,
+            is_of_row: false,
         };
         let id = self.signals.insert(signal).map(SignalId);
         let id = id.ok_or(UsageError::TooManySignals)?;
@@ -199,6 +220,7 @@ impl Graph {
             deps: deps.to_vec(),
             seen,
             run: Rc::clone(run),
+            has_ended: false,
         };
         let id = self.effects.insert(effect).map(EffectId);
         let id = id.ok_or(UsageError::TooManyEffects)?;
@@ -211,7 +233,8 @@ impl Graph {
 
     /// Runs an effect in the next settle step though no signal has changed.
     pub fn repeat_effect(&mut self, id: EffectId) {
-        if let Some(effect) = self.effects.get_mut(id.0) {
+        let effect = self.effects.get_mut(id.0);
+        if let Some(effect) = effect.filter(|effect| !effect.has_ended) {
             effect.seen = None;
             self.pending.insert(effect.order, id);
         }
@@ -300,6 +323,45 @@ impl Graph {
         Ok(garbage)
     }
 
+    /// Ends the source of a row of a List. What was computed from it keeps its last value
+    /// and follows nothing any more, also not the other signals that it depends on: its
+    /// record may be gone. What depends on that in turn still follows the others.
+    fn end_row(&mut self, id: SignalId) -> Garbage {
+        let mut garbage = Garbage::default();
+        let Some(source) = self.signals.get_mut(id.0) else {
+            return garbage;
+        };
+        source.released = true;
+        let mut unused = vec![id];
+        let dependents: Vec<(u64, Dependent)> = source
+            .dependents
+            .iter()
+            .map(|(order, dependent)| (*order, *dependent))
+            .collect();
+        for (order, dependent) in dependents {
+            let deps = match dependent {
+                Dependent::Signal(id) => {
+                    self.stale.remove(&order);
+                    let signal = self.signals.get_mut(id.0);
+                    let derived = signal.and_then(|signal| signal.derived.as_mut());
+                    derived.map(|derived| std::mem::take(&mut derived.deps))
+                }
+                Dependent::Effect(id) => {
+                    self.pending.remove(&order);
+                    self.effects.get_mut(id.0).map(|effect| {
+                        effect.has_ended = true;
+                        std::mem::take(&mut effect.deps)
+                    })
+                }
+            };
+            let deps = deps.unwrap_or_default();
+            self.disconnect(&deps, order);
+            unused.extend(deps);
+        }
+        self.free_unused(unused, &mut garbage);
+        garbage
+    }
+
     /// Returns the node the effect belonged to.
     fn remove_effect(&mut self, id: EffectId, garbage: &mut Garbage) -> Option<NodeId> {
         let effect = self.effects.remove(id.0)?;
@@ -324,6 +386,9 @@ impl Application {
     /// Creates a source: a signal whose value the host language changes, and
     /// reports with [`source_changed`](Self::source_changed).
     pub fn create_source(&self) -> Result<SignalId, UsageError> {
+        if self.inner.tree.borrow().building.is_some() {
+            return Err(UsageError::SourceInRow);
+        }
         self.inner.signals.borrow_mut().add_signal(None)
     }
 
@@ -421,8 +486,15 @@ impl Application {
     /// application code runs inside this call. It reports nothing if the new
     /// value equals the old one.
     ///
-    /// Fails with [`UsageError::Recomputing`] inside a recomputation.
+    /// Fails with [`UsageError::Recomputing`] inside a recomputation, and for the signal
+    /// of a row of a List, which changes with the record.
     pub fn source_changed(&self, source: SignalId) -> Result<(), UsageError> {
+        self.inner.signals.borrow().check_own(source)?;
+        self.change_source(source)
+    }
+
+    /// The same for the source of a row as well.
+    pub(crate) fn change_source(&self, source: SignalId) -> Result<(), UsageError> {
         if self.inner.recomputing.get() > 0 {
             return Err(UsageError::Recomputing);
         }
@@ -449,9 +521,17 @@ impl Application {
 
     /// Gives up a signal's handle. The signal itself lives as long as a
     /// derived signal or an effect depends on it; then its callback is dropped.
+    ///
+    /// Fails for the signal of a row of a List, which ends with the row.
     pub fn release_signal(&self, signal: SignalId) -> Result<(), UsageError> {
+        self.inner.signals.borrow().check_own(signal)?;
         let _garbage = self.inner.signals.borrow_mut().release_signal(signal)?;
         Ok(())
+    }
+
+    /// Ends the source of a row, with the row. Nothing computes from it again.
+    pub(crate) fn end_row(&self, record: SignalId) {
+        let _garbage = self.inner.signals.borrow_mut().end_row(record);
     }
 
     /// Removes an effect and drops its callback, after it has returned if it

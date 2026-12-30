@@ -8,19 +8,22 @@ use std::rc::Rc;
 use nativane_core::{Application, NodeId, UsageError, is_application_id};
 
 use crate::application::{self, App};
-use crate::callback::{self, Callback, ErrorFn, TaskFn};
+use crate::callback::{self, Callback, ErrorFn, TaskFn, TextFn};
 use crate::error::{self, Failure, Outcome};
 use crate::generated::{self, ABI_VERSION, status};
 use crate::handle;
 use crate::node::with_node;
+pub(crate) use crate::records::{
+    list_set_records, node_reset_records, node_scroll_to, node_update_record, table_set_records,
+};
 pub(crate) use crate::signal::{
     derived_new, effect_new, effect_release, signal_refresh, signal_release, source_changed,
     source_new,
 };
 use crate::text::Text;
 pub(crate) use crate::value::{
-    value_set_bool, value_set_enum, value_set_f64, value_set_insets, value_set_length,
-    value_set_string,
+    value_set_bool, value_set_bytes, value_set_enum, value_set_f64, value_set_insets,
+    value_set_length, value_set_string, value_set_strings,
 };
 
 pub(crate) fn last_error() -> i32 {
@@ -123,6 +126,24 @@ pub(crate) fn app_quit(app: u64) -> Outcome<()> {
     asked.map_err(|_| application::ended())
 }
 
+pub(crate) fn app_copy_text(app: u64, text: Text) -> Outcome<()> {
+    let app = application::of_handle(app)?;
+    Ok(app.core.copy_text(text.read()?)?)
+}
+
+pub(crate) fn app_paste_text(app: u64, handler: Callback<TextFn>) -> Outcome<()> {
+    let app = application::of_handle(app)?;
+    handler.check("handler")?;
+    let paste = move |mut text: String| {
+        let length = text.len();
+        text.push('\0');
+        // SAFETY: a function for a text takes these arguments, and the text lives until it
+        // has returned.
+        handler.call(|run, data| unsafe { run(data, text.as_ptr().cast(), length) });
+    };
+    Ok(app.core.paste_text(paste)?)
+}
+
 pub(crate) fn app_on_error(app: u64, handler: Callback<ErrorFn>) -> Outcome<()> {
     application::of_handle(app)?.on_error(handler);
     Ok(())
@@ -146,6 +167,22 @@ pub(crate) fn node_append(parent: u64, child: u64) -> Outcome<()> {
 pub(crate) fn node_insert(parent: u64, child: u64, index: usize) -> Outcome<()> {
     with_child(parent, child, |app, parent, child| {
         app.insert(parent, child, index)
+    })
+}
+
+pub(crate) fn node_open(node: u64, owner: u64) -> Outcome<()> {
+    with_child(node, owner, Application::open)
+}
+
+pub(crate) fn node_set_context_menu(node: u64, menu: u64) -> Outcome<()> {
+    with_child(node, menu, |app, node, menu| {
+        app.set_context_menu(node, Some(menu))
+    })
+}
+
+pub(crate) fn node_remove_context_menu(node: u64) -> Outcome<()> {
+    with_node(node, |app, node| {
+        Ok(app.core.set_context_menu(node, None)?)
     })
 }
 
@@ -175,6 +212,10 @@ pub(crate) fn node_clear(node: u64) -> Outcome<()> {
 
 pub(crate) fn node_focus(node: u64) -> Outcome<()> {
     with_node(node, |app, node| Ok(app.core.focus(node)?))
+}
+
+pub(crate) fn node_scroll_into_view(node: u64) -> Outcome<()> {
+    with_node(node, |app, node| Ok(app.core.scroll_into_view(node)?))
 }
 
 pub(crate) fn node_close(node: u64) -> Outcome<()> {

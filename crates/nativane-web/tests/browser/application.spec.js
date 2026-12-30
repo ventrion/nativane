@@ -28,6 +28,7 @@ test('every kind has its accessible name and description', async ({ page }) => {
   });
   await mount(page, ['Window', { ...named('window'), title: 'Title' }, ['Column', named('column'),
     ['Row', named('row')],
+    ['Grid', named('grid')],
     ['Label', { ...named('label'), text: 'text' }],
     ['Button', { ...named('button'), text: 'text' }],
     ['TextInput', named('input')],
@@ -37,7 +38,7 @@ test('every kind has its accessible name and description', async ({ page }) => {
     ['Checkbox', { text: 'Plain' }],
   ]]);
   for (const [role, name] of [
-    ['region', 'window'], ['group', 'column'], ['group', 'row'], ['group', 'label'],
+    ['region', 'window'], ['group', 'column'], ['group', 'row'], ['group', 'grid'], ['group', 'label'],
     ['button', 'button'], ['textbox', 'input'], ['checkbox', 'checkbox'], ['group', 'host'],
   ]) {
     const element = page.getByRole(role, { name: `${name} label`, exact: true });
@@ -62,12 +63,13 @@ test('destroyed nodes and unmounted applications leave no listener', async ({ pa
     ['Button'],
   ]]);
   const listeners = () => page.evaluate(() => listenersOfNativane());
-  // click; input, keydown, blur and two of a composition; change; the other click.
-  expect(await listeners()).toBe(8);
+  // click and keydown; input, keydown, blur and two of a composition; change;
+  // the two of the other button.
+  expect(await listeners()).toBe(10);
   await call(page, 'detach', '@row');
-  expect(await listeners()).toBe(8);
+  expect(await listeners()).toBe(10);
   await call(page, 'destroy', '@row');
-  expect(await listeners()).toBe(1);
+  expect(await listeners()).toBe(2);
   await call(page, 'unmount');
   expect(await listeners()).toBe(0);
   expect(await call(page, 'finished')).toBe(true);
@@ -121,6 +123,15 @@ test('a callback that posts itself leaves the page responsive', async ({ page })
   });
   expect(during).toBeLessThan(200);
   await expect.poll(() => page.evaluate(() => app.posted())).toBe(200);
+});
+
+// A page has no clock that ends the turn before.
+test('no number of batches of posted callbacks is too much for a turn', async ({ page }) => {
+  await load(page);
+  await mount(page, ['Window', {}, ['Column', { name: 'column', visible: false }]]);
+  await call(page, 'post_batches', '@column');
+  expect(await page.evaluate(() => app.posted())).toBe(150);
+  expect(await log(page)).toEqual([]);
 });
 
 test('errors of a turn reach the console and the callback', async ({ page }) => {

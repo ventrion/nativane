@@ -3,13 +3,32 @@
 #![cfg(windows)]
 #![allow(clippy::expect_used, clippy::unwrap_used, unsafe_code)]
 
+#[path = "../common/mod.rs"]
+mod common;
+use common::{support, user};
+
 mod checkbox;
+mod clipboard;
+mod context_menu;
+mod dialog;
+mod files;
+mod image;
 mod input;
 mod layout;
 mod lifecycle;
+mod list;
+mod list_times;
 mod looks;
+mod menu;
+mod message;
 mod native_host;
+mod radio_group;
 mod resize;
-mod support;
+mod scrolling;
+mod select;
+mod slider;
+mod table;
+mod tabs;
+mod text_area;
 mod text_input;
-mod user;
+mod toggle;

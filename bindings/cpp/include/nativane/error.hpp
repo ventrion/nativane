@@ -155,6 +155,7 @@ struct error_handler_of final : error_handler {
 };
 
 class reporter;
+struct computing;
 
 /// What the library and the binding tell each other on one thread.
 struct thread_state {
@@ -170,6 +171,13 @@ struct thread_state {
     reporter* reporters = nullptr;
     /// How many callbacks of the binding are running, one inside the other.
     int callbacks = 0;
+    /// How many callbacks are running with which the library computes something.
+    int computed = 0;
+    /// Whether the function that has failed last was one of those. The library then
+    /// tells of it while it still computes.
+    bool has_failed_computed = false;
+    /// Those of the binding that only compute and are running, the innermost first.
+    computing* computations = nullptr;
 };
 
 inline constinit thread_local thread_state this_thread{};
@@ -180,6 +188,15 @@ struct in_callback {
     in_callback(const in_callback&) = delete;
     in_callback& operator=(const in_callback&) = delete;
     ~in_callback() { --this_thread.callbacks; }
+};
+
+/// Lives as long as a callback runs with which the library computes something: a
+/// row, texts or keys of records, or a signal. Errors wait until it has done so.
+struct in_computation {
+    in_computation() noexcept { ++this_thread.computed; }
+    in_computation(const in_computation&) = delete;
+    in_computation& operator=(const in_computation&) = delete;
+    ~in_computation() { --this_thread.computed; }
 };
 
 /// Where all errors of one application arrive. The library owns it, so it lives
@@ -195,7 +212,8 @@ public:
     ~reporter();
 
     /// Collects the error, tells the handler of the application, or prints it.
-    void report(const call& from, std::string message)
+    /// `is_computed` says that it comes with something that the library computes.
+    void report(const call& from, std::string message, bool is_computed = false)
     {
         error what(from, std::move(message));
         if (is_building_) {
@@ -207,6 +225,19 @@ public:
             print(what.what());
             return;
         }
+        // While something is computed, the handler could not set a state, and what it
+        // made for a row would go with that.
+        if (is_computed || this_thread.computed > 0 || this_thread.computations != nullptr) {
+            hold(std::move(what));
+            return;
+        }
+        tell_held();
+        tell(what);
+    }
+
+private:
+    void tell(const error& what)
+    {
         is_handling_ = true;
         NATIVANE_TRY
         {
@@ -218,6 +249,30 @@ public:
         }
         is_handling_ = false;
     }
+
+    /// Keeps an error until nothing is computed any more. The handler gets it in the
+    /// next turn, or before the next error.
+    void hold(error what)
+    {
+        held_.push_back(std::move(what));
+        // If the application ends before, the destructor prints them.
+        if (held_.size() == 1)
+            nva_app_post(app_, &run_held, this, nullptr);
+    }
+
+    static void run_held(void* user_data) noexcept;
+
+    void tell_held()
+    {
+        // One that the handler makes itself does not call it again.
+        while (!held_.empty() && !is_handling_) {
+            const error what = std::move(held_.front());
+            held_.erase(held_.begin());
+            tell(what);
+        }
+    }
+
+public:
 
     /// The interface is built: returns the errors. Later ones go to the handler.
     std::vector<error> finish()
@@ -240,12 +295,23 @@ private:
     std::shared_ptr<error_handler> handler_;
     reporter* next_;
     std::vector<error> collected_;
+    std::vector<error> held_;
     bool is_building_ = true;
     bool is_handling_ = false;
 };
 
+inline void reporter::run_held(void* user_data) noexcept
+{
+    // A function of the application is called.
+    const in_callback running;
+    static_cast<reporter*>(user_data)->tell_held();
+}
+
 inline reporter::~reporter()
 {
+    // The handler would have got these in a turn that has not come.
+    for (const error& what : held_)
+        print(what.what());
     if (this_thread.told == this)
         this_thread.told = nullptr;
     for (reporter** link = &this_thread.reporters; *link != nullptr; link = &(*link)->next_) {
@@ -265,6 +331,35 @@ inline void complain(nva_app app, const call& from, const char* message)
         print(error(from, message).what());
 }
 
+/// Lives as long as functions of an application run that only compute and of which the
+/// library does not know that: those that make a key or an order of records.
+struct computing {
+    explicit computing(nva_app in) noexcept
+        : app(in), outer(std::exchange(this_thread.computations, this))
+    {
+    }
+    computing(const computing&) = delete;
+    computing& operator=(const computing&) = delete;
+    ~computing() { this_thread.computations = outer; }
+
+    /// Whether a change is not possible for that reason, which is reported then, in the
+    /// words of the library.
+    static bool refuses(nva_app app, const call& from)
+    {
+        const computing* one = this_thread.computations;
+        while (one != nullptr && one->app != app)
+            one = one->outer;
+        if (one == nullptr)
+            return false;
+        complain(app, from,
+            "nothing can be changed while a signal, a text of a row or an order is computed");
+        return true;
+    }
+
+    const nva_app app;
+    computing* const outer;
+};
+
 /// The handler for errors that the library gets.
 inline void on_error(void* user_data, nva_status status, nva_bool is_returned) noexcept
 {
@@ -278,7 +373,12 @@ inline void on_error(void* user_data, nva_status status, nva_bool is_returned) n
     // A function of the application has failed, or a turn.
     const in_callback running;
     const bool was_telling = std::exchange(this_thread.is_telling, true);
-    to->report(status == NVA_ERROR_CALLBACK ? this_thread.failed : call{}, nva_last_error_message());
+    const bool has_failed = status == NVA_ERROR_CALLBACK;
+    // A list with too many rows for their height is told of while its rows are
+    // computed.
+    const bool is_computed
+        = has_failed ? this_thread.has_failed_computed : status == NVA_ERROR_LIMIT;
+    to->report(has_failed ? this_thread.failed : call{}, nva_last_error_message(), is_computed);
     this_thread.is_telling = was_telling;
 }
 
@@ -308,6 +408,7 @@ inline bool check(nva_status status, const call& from)
 inline void fail(const call& from, std::string_view message) noexcept
 {
     this_thread.failed = from;
+    this_thread.has_failed_computed = this_thread.computed > 0;
     nva_callback_fail(message.data(), message.size());
 }
 

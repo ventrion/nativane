@@ -161,8 +161,13 @@ impl Shared {
         }
     }
 
-    /// Whether GTK's widgets do not follow the content of a NativeHost yet.
+    /// Whether GTK's widgets do not follow the content of a NativeHost yet, or an
+    /// Image still waits for its picture.
     fn has_unsettled(&self, window: NodeId) -> bool {
+        let decoding = self.decoding.borrow();
+        if decoding.iter().any(|node| self.top(*node) == Some(window)) {
+            return true;
+        }
         let unsettled = self.unsettled.borrow();
         let mut hosts = unsettled.iter().map(|(node, _)| *node);
         hosts.any(|node| self.top(node) == Some(window))
@@ -245,11 +250,8 @@ impl Shared {
     /// What GTK has drawn of the content area of a window, unless something has
     /// changed since, and its size. `None` if the window is not on the screen.
     fn drawn_content(&self, window: NodeId) -> Option<(Option<gsk::RenderNode>, (i32, i32))> {
-        let (widget, content) = {
-            let nodes = self.nodes.borrow();
-            let entry = nodes.get(&window)?;
-            (entry.widget.clone(), entry.host.clone()?)
-        };
+        let widget = self.widget(window)?;
+        let content = self.content_area(window)?;
         // Without a surface on the screen, GTK has skipped the layout.
         let surface = widget.native()?.surface()?;
         if !surface.is_mapped() {

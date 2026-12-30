@@ -10,9 +10,9 @@ use std::time::{Duration, Instant};
 use gtk4::glib;
 use gtk4::prelude::*;
 use nativane_core::{
-    Action, ActionError, Application, Backend, BackendError, BackendInfo, CaptureError, Event,
-    EventKind, Image, Length, MeasureRequest, NodeId, Observed, Op, PropertyId, Rect, Size, Value,
-    WidgetKind,
+    Action, ActionError, Application, Backend, BackendError, BackendInfo, CaptureError,
+    CopyRequest, Event, EventKind, Image, ImageFileError, Insets, Length, MeasureRequest, NodeId,
+    Observed, Op, PasteRequest, PropertyId, Rect, Size, Value, WidgetKind,
 };
 use nativane_gtk::{Gtk, GtkBackend};
 
@@ -74,6 +74,21 @@ pub fn wait_until(what: &str, mut condition: impl FnMut() -> bool) {
     tick.remove();
 }
 
+/// Counts the keys that go down in a window or a popover, repeats as well. While a menu
+/// is open, GTK gives them to its popover, and not to the window.
+pub fn key_presses(window: &impl IsA<gtk4::Widget>) -> Rc<Cell<usize>> {
+    let count = Rc::new(Cell::new(0));
+    let keys = gtk4::EventControllerKey::new();
+    keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    let counted = Rc::clone(&count);
+    keys.connect_key_pressed(move |_, _, _, _| {
+        counted.set(counted.get() + 1);
+        glib::Propagation::Proceed
+    });
+    window.add_controller(keys);
+    count
+}
+
 /// What a test watches and tampers with.
 #[derive(Default)]
 pub struct Tap {
@@ -131,8 +146,28 @@ impl Backend for Tapped {
         self.backend.measure(node, request)
     }
 
+    fn insets(&self, node: NodeId) -> Insets {
+        self.backend.insets(node)
+    }
+
     fn observe(&self, node: NodeId) -> Option<Observed> {
-        self.backend.observe(node)
+        let observed = self.backend.observe(node);
+        // The core asks the shorter question for what is in a row of a List.
+        let focused = observed.as_ref().is_some_and(|observed| observed.focused);
+        assert_eq!(
+            self.backend.has_focus(node),
+            focused,
+            "has_focus of {node:?}"
+        );
+        observed
+    }
+
+    fn has_focus(&self, node: NodeId) -> bool {
+        self.backend.has_focus(node)
+    }
+
+    fn decode_error(&self, node: NodeId) -> Option<ImageFileError> {
+        self.backend.decode_error(node)
     }
 
     fn is_current(&self, root: NodeId) -> bool {
@@ -149,6 +184,14 @@ impl Backend for Tapped {
 
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError> {
         self.backend.perform(node, action)
+    }
+
+    fn copy_text(&mut self, request: CopyRequest) {
+        self.backend.copy_text(request);
+    }
+
+    fn paste_text(&mut self, request: PasteRequest) {
+        self.backend.paste_text(request);
     }
 
     fn capture(&mut self, node: NodeId) -> Result<Image, CaptureError> {
@@ -235,7 +278,12 @@ impl Ui {
     }
 
     pub fn content(&self, window: NodeId) -> gtk4::Widget {
-        self.gtk_window(window).child().unwrap()
+        let child = self.gtk_window(window).child().unwrap();
+        // Below the menu bar of a Window.
+        match child.downcast_ref::<gtk4::Box>() {
+            Some(place) => place.last_child().unwrap(),
+            None => child,
+        }
     }
 
     /// Runs turns, and GTK until it has laid out and drawn every window.
@@ -244,10 +292,11 @@ impl Ui {
         for _ in 0..3 {
             drain();
             for root in self.app.roots() {
-                let window: gtk4::Window = self.widget(root);
-                if !window.is_mapped() {
+                // A dialog for files has a window that is GTK's own business.
+                let window = self.gtk.widget(root).unwrap().downcast::<gtk4::Window>();
+                let Some(window) = window.ok().filter(|window| window.is_mapped()) else {
                     continue;
-                }
+                };
                 let clock = window.frame_clock().unwrap();
                 let painted = Rc::new(Cell::new(false));
                 let paint = Rc::clone(&painted);
@@ -292,6 +341,12 @@ impl Ui {
             let kind = self.app.kind(node).unwrap();
             assert!(is_near, "{kind:?} is at {real:?}, not at {core:?}");
         }
+    }
+
+    /// The node begins this far below the top of the window.
+    #[track_caller]
+    pub fn assert_shown(&self, window: NodeId, node: NodeId, top: f64) {
+        assert_eq!(self.place(window, node)[1], top);
     }
 
     pub fn content_size(&self, window: NodeId) -> [i32; 2] {

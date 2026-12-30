@@ -2,7 +2,7 @@
 
 The API of Nativane for applications in Python, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
 
-Contents: [Install it](#install-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+Contents: [Install it](#install-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Install it
 
@@ -26,7 +26,7 @@ Then start the application, here with the inspection switched on, which the libr
 
 A wheel that brings the library along is built with `NATIVANE_LIBRARY=$PWD/target/release/libnativane_ffi.so uv build --wheel bindings/python` in the checkout, after `cargo build --release -p nativane-ffi`. On macOS the file is `libnativane_ffi.dylib`, on Windows `nativane_ffi.dll`. There, `pythonw` runs an application without a console, where printed errors are lost.
 
-On macOS any Python 3.11 or later will do, that of Homebrew, python.org or uv, but not the older `/usr/bin/python3`. `App.run` has to be called on the main thread; on another it raises a `RunError`. In the Dock and the menu bar the application has the name of the interpreter. Command and Q asks every window to close, as the user does with its button. `NATIVANE_BACKGROUND=1` keeps its windows behind those of others, for tests.
+On macOS any Python 3.11 or later will do, that of Homebrew, python.org or uv, but not the older `/usr/bin/python3`. `App.run` has to be called on the main thread; on another it raises a `RunError`. In the Dock and the menu bar the application has the name of the interpreter. Command and Q asks every window to close, as the user does with its button. `NATIVANE_BACKGROUND=1` keeps its windows behind those of others and gives the application a clipboard of its own, so that it neither reads nor changes that of the user, for tests.
 
 ## A whole application
 
@@ -37,7 +37,7 @@ A list of tasks: Enter or the button adds one, a check box ticks it off, a butto
 ## How it works
 
 - `App(id)` takes an id with at least two parts, such as `org.example.Notes`. `run` calls the function that builds the interface with a `Ui`, shows it, and returns when the last window has closed.
-- `ui` makes everything: a method for each kind of node, `state`, `post` and `quit`.
+- `ui` makes everything: a method for each kind of node, `state`, `records` for a table, `post` and `quit`.
 - A node is a handle with a method for each property and event. Each returns the node, so calls can be chained, and the same call changes the node later: `label.text("Done")`.
 - A window takes one child, usually a column. A node is shown only once it is in a window.
 - A number is a length in logical pixels, and equal insets on all sides. `Insets(top, right, bottom, left)` sets each side, and `Length.AUTO` is no fixed size.
@@ -48,17 +48,63 @@ A list of tasks: Enter or the button adds one, a check box ticks it off, a butto
 
 ## States and signals
 
-`ui.state(value)` makes a `State`, which `set` and `update` change and `get` reads. The function of `update` returns the new value. `map` and `combine` derive a `Signal`, which is read only. A `State` is a `Signal` too, and every signal has `get`. A signal cannot be used as a condition: call `get`. A property that is given a state or a signal follows it; a property that is given a value stops following.
+`ui.state(value)` makes a `State`, which `set` and `update` change and `get` reads. The function of `update` returns the new value. `map` and `combine` derive a `Signal`, which is read only. A derived signal is computed again only when one of its inputs changes: what else its function reads, such as another state with `get`, is not followed, so name it as an input. A `State` is a `Signal` too, and every signal has `get`. A signal cannot be used as a condition: call `get`. A property that is given a state or a signal follows it; a property that is given a value stops following.
 
-State goes one way. A text input or check box that follows a state needs `on_change` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
+State goes one way. A control that the user changes, such as a text input, check box, select or slider, and that follows a state needs `on_change` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
 
 {{snippet bindings/python/tests/test_reference.py states}}
 
 ## Rows that come and go
 
-A list is a column that gets a row for each entry, made in a handler and removed with `destroy`. Keep the data of all rows in one state, with an id for each, as `Tasks` above; what removes a row changes the state and destroys the row.
+A few entries are a column that gets a row for each, made in a handler and removed with `destroy`; for many there are [records](#many-records). Keep the data of all rows in one state, with an id for each, as `Tasks` above; what removes a row changes the state and destroys the row.
 
 {{snippet bindings/python/tests/test_reference.py children}}
+
+## Many records
+
+A [Table](#table) shows texts of 100,000 items as easily as of ten: it asks only for those in view. The items are `Records`, made by `ui.records(items, key)`; `key` returns a `str` that belongs to one item alone, such as a path. Everything about one of them uses this key, never a position. A change looks only at the item that it is about, so do not keep such a list in a state.
+
+The function of `records(files, ...)` returns the texts of one record, in a list with one for each column. It only computes: it changes nothing. If it uses something else, such as a unit that the user chooses, call `records` again when that changes; selection and position stay.
+
+{{snippet bindings/python/tests/test_reference.py records}}
+
+| Method | What it does |
+|---|---|
+| `get(key)` | The record, or `None`. |
+| `put(record)` | Replaces the one with the same key, or adds it at the end. |
+| `insert(index, record)` | Adds it at this place. |
+| `update(key, function)` | Replaces one by what the function makes of it, and returns whether there was one. The key stays the same. |
+| `remove(key)` | Takes it out, and returns whether there was one. |
+| `sort(key=function, reverse=False)` | Sorts them by what the function returns for each. Records that come later are not sorted in. |
+| `set(records)` | Replaces all. |
+| `all()` | A new list of all of them, in their order, as to save them. |
+| `map(function)` | A signal of all of them, in a sequence that is read only, for example for their number. |
+
+A record is the object itself, not a copy: one that is changed in place has to go through `put` or `update`, or no Table learns of it. A frozen dataclass and `dataclasses.replace` avoid that.
+
+Two records with the same key, or an empty key, are an error, which changes nothing, and so is an `update` of a record that was replaced while its function ran. `get`, `update` and `remove` of a key that is gone do nothing. If the function for the texts raises, or returns another number of them, the rows stay empty and the handler of `App.on_error` learns of it. `insert` and `remove` move every record after theirs, so take many out with one `set` of those that stay.
+
+The selection of a Table is a list of keys, also without `multiple`, so it survives sorting. `on_change` gets all that are selected, and `on_submit` runs for Enter and a double click. A `selection` that follows a state needs that handler to set it. The key of a removed record stays in it until the user selects again: `get` tells whether it is still there.
+
+The Table does not sort: the application does, in `on_click` of the [TableColumn](#tablecolumn), and `sort` of the column shows the arrow. `table.scroll_to(key)` brings a row into view.
+
+A [List](#list) shows the same records as rows of nodes: the function of `list.records(tasks, row)` builds the row of one record and returns its node, which may have others in it. It gets a `Signal[T]` of the record, which changes with it. It runs once each time a row is built, for those in view and some around them, and again for one that comes back after scrolling. It changes nothing: `ui.state` and changes of records are errors there. What it makes, such as handlers and signals with all that they capture, goes with the row. If it fails, the row stays empty and the error goes where those of handlers go.
+
+{{snippet bindings/python/tests/test_reference.py list-records}}
+
+## Menus and shortcuts
+
+The [Menus](#menu) of a Window are its menu bar; on macOS they are in the bar of the screen while the window is in front. A Window takes any number of them besides its one child. A [MenuItem](#menuitem) with a `role` such as "quit" or "copy" has the text and the shortcut of the platform, and does its work without a handler; only the roles "about" and "settings" need one. The guidelines of GNOME want no menu bar but a button in the title bar; Nativane shows a bar there too for now.
+
+`context_menu` gives any node that is in a container a Menu of its own, which opens with the right button; the [Table](#table) has an example. It is no child of the node, goes with it, and needs no `text`. Its items are those of the bar, but a shortcut there is only shown.
+
+A shortcut is a text such as `"Ctrl+Shift+S"`: `Ctrl` (Command on macOS), `Alt` and `Shift`, then a letter, a digit, `Plus`, `Minus`, `F1` to `F12`, `Delete`, `Enter`, an arrow (`Up`, `Down`, `Left`, `Right`), `Home`, `End`, `PageUp` or `PageDown`. A letter, a digit, `Plus` and `Minus` need `Ctrl`. Those of text fields, such as `Ctrl+C`, and `Ctrl+Q` belong to the roles and are an error here. The control with the focus comes first, so `Delete` deletes a character while the user types in a TextInput. On the web there are no menus and no shortcuts, and the same program runs without them.
+
+## The clipboard
+
+`ui.copy_text("…")` puts a text on the clipboard, for a button "Copy link", and `ui.paste_text(function)` reads the one that is there. Text fields copy and paste by themselves. The function runs once and never inside the call: many platforms answer later, and some ask the user before a program may read. It gets an empty text if there is none or the platform refuses. The handler of `App.on_error` is told why, if the platform says it. Each line break is `\n`. On Linux a text that was copied is gone when the application ends, unless the desktop has a clipboard manager, as the large ones do.
+
+{{snippet bindings/python/tests/test_reference.py clipboard}}
 
 ## Other threads
 
@@ -78,11 +124,11 @@ The application ends when its last window closes. `ui.quit()` closes all windows
 
 {{snippet bindings/python/tests/test_reference.py quit}}
 
-`window.close()` closes one window. To ask before a window closes, give it `on_close_requested`, as in the example of [Window](#window).
+`window.close()` closes one window, without asking. To ask before the user closes a window, give it `on_close_requested`, as in the example of [Window](#window). A MenuItem with the role "quit" asks each window in the same way.
 
 ## Widgets of the platform
 
-What no kind of node offers, such as a slider or a drawing, is a widget of the platform in a `NativeHost`.
+What no kind of node offers, such as a drawing or a video, is a widget of the platform in a `NativeHost`.
 
 On Linux it is one of GTK, made with PyGObject. Import `Gtk` from `nativane.gtk`, which asks for the right version. The example is under [NativeHost](#nativehost).
 

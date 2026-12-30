@@ -18,8 +18,8 @@
 
     App("org.example.Counter").run(build)
 
-``App`` starts an application, ``Ui`` makes its nodes and states, and each widget
-kind is a class whose methods build and change a node.
+``App`` starts an application, ``Ui`` makes its nodes, states and records, and each
+widget kind is a class whose methods build and change a node.
 
 Handlers. ``on_click`` and the others take a function. One that needs statements is
 written before the node, or right at it, since the methods return the node::
@@ -35,12 +35,12 @@ a function of its own, or use ``functools.partial(remove, item)``.
 Errors. A wrong call of a method of nodes and signals raises nothing, also if an
 argument has the wrong type. ``App.run`` raises all wrong calls of the interface at
 once, and later ones go to the handler of ``App.on_error``, as do the exceptions of
-handlers. What does raise: a function given to ``map``, ``combine`` or ``update``,
-when that call runs it; ``Signal.get`` if there is no value; and a signal that is
-used as a condition.
+handlers. What does raise: a function given to ``map``, ``combine`` or ``update``, or
+for the keys or the order of ``Records``, when that call runs it; ``Signal.get`` if
+there is no value; and a signal that is used as a condition.
 
-Threads. Nodes and states belong to the thread that calls ``App.run``. Any other
-thread hands its results over with ``Ui.post``, and ends when that returns
+Threads. Nodes, states and records belong to the thread that calls ``App.run``. Any
+other thread hands its results over with ``Ui.post``, and ends when that returns
 ``False``. A process that was forked has no application.
 """
 
@@ -48,20 +48,24 @@ from . import _widgets
 from ._app import App
 from ._errors import Error, InterfaceError, RunError
 from ._node import Child, Node
+from ._records import Records
 from ._signal import Signal, State
-from ._values import Insets, Length
+from ._values import Data, Insets, Length, Texts
 from ._widgets import *  # noqa: F403
 
 __all__ = [
     "App",
     "Child",
+    "Data",
     "Error",
     "Insets",
     "InterfaceError",
     "Length",
     "Node",
+    "Records",
     "RunError",
     "Signal",
     "State",
+    "Texts",
 ]
 __all__ += _widgets.__all__

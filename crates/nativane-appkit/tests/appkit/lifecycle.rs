@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use nativane_appkit::objc2_app_kit::{
-    NSApplicationActivationPolicy, NSEventMask, NSEventModifierFlags, NSEventType, NSView,
+    NSApplicationActivationPolicy, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSView,
     NSWindowOcclusionState,
 };
 use nativane_core::{Action, Application, EventKind, NodeId, PropertyId, WidgetKind};
@@ -29,14 +29,17 @@ crate::tests![
     quit_in_the_menu_asks_every_window,
     a_window_is_shown_and_hidden,
     a_dropped_application_leaves_nothing,
+    a_window_destroyed_outside_the_loop_is_closed_by_run,
     a_flood_of_posted_work_holds_up_neither_input_nor_drawing,
     a_request_of_another_thread_wakes_the_loop,
     who_stops_the_loop_closes_the_windows,
+    what_holds_only_for_a_moment_does_not_end_the_application,
     a_panic_in_a_handler_leaves_run,
     a_foreign_loop_runs_the_turns,
     a_loop_that_polls_runs_the_turns,
     a_loop_that_polls_for_events_runs_the_turns,
     quit_without_a_window_ends_run_and_not_the_process,
+    quit_with_a_dialog_that_nobody_has_opened_ends_run,
     an_application_of_a_user_comes_to_the_front,
     the_edit_menu_has_the_keys_for_the_clipboard,
     a_closed_window_is_off_the_screen_when_run_returns,
@@ -46,6 +49,7 @@ crate::tests![
 /// The functions that need a process of their own.
 pub const CHILDREN: &[crate::support::Test] = &[
     ("quit_without_a_window", quit_without_a_window),
+    ("quit_with_an_unopened_dialog", quit_with_an_unopened_dialog),
     ("come_to_the_front", come_to_the_front),
     ("use_the_edit_menu", crate::text_input::use_the_edit_menu),
 ];
@@ -292,6 +296,22 @@ fn a_request_of_another_thread_wakes_the_loop() {
     other.join().unwrap();
 }
 
+/// Posts an event that means nothing to anybody.
+fn post_nothing() {
+    let event = NSEvent::otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2(
+        NSEventType::ApplicationDefined,
+        NSPoint::ZERO,
+        NSEventModifierFlags::empty(),
+        0.0,
+        0,
+        None,
+        0,
+        0,
+        0,
+    );
+    platform().postEvent_atStart(&event.unwrap(), false);
+}
+
 /// `stop` by a library ends the application, with its handlers.
 fn who_stops_the_loop_closes_the_windows() {
     let ui = Ui::new();
@@ -305,12 +325,29 @@ fn who_stops_the_loop_closes_the_windows() {
     ui.settle();
     let timer = repeat(|| {
         platform().stop(None);
-        // AppKit looks after the next event.
-        press_in_menu(NSEventModifierFlags::empty(), Key("", 105));
+        // AppKit looks after the next event. Not a key: for one, it goes through the
+        // menus, which asks another process, again and again.
+        post_nothing();
     });
     nativane_appkit::run_application(&ui.app, &ui.appkit).unwrap();
     timer.invalidate();
     assert_eq!(closed.get(), 1);
+}
+
+/// The loop has ended itself then, not somebody else.
+fn what_holds_only_for_a_moment_does_not_end_the_application() {
+    let ui = Ui::new();
+    ui.window(&[]);
+    ui.settle();
+    // It holds when the loop asks, and not any more once that has returned: a sheet
+    // that moves into its place has it go round in the middle of what is under way.
+    let mut asked = 0;
+    let run = nativane_appkit::run_until(&ui.app, &ui.appkit, || {
+        asked += 1;
+        asked == 2 || asked > 50
+    });
+    run.unwrap();
+    assert!(!ui.app.is_finished());
 }
 
 fn a_panic_in_a_handler_leaves_run() {
@@ -412,6 +449,23 @@ fn quit_without_a_window() {
 }
 
 /// Without `NATIVANE_BACKGROUND`, as a user starts it from a terminal.
+/// It does not keep the application running, so nobody is there to ask.
+fn quit_with_a_dialog_that_nobody_has_opened_ends_run() {
+    in_its_own_process("quit_with_an_unopened_dialog", true);
+}
+
+fn quit_with_an_unopened_dialog() {
+    let ui = Ui::new();
+    let dialog = ui.node(WidgetKind::Dialog, &[]);
+    ui.listen(dialog, EventKind::Closed);
+    // Now it has a window of macOS.
+    ui.settle();
+    press_in_menu(NSEventModifierFlags::Command, Key("q", 12));
+    ui.wait_for("the application is over", || false);
+    assert!(ui.app.is_finished());
+    assert_eq!(ui.take_events(), []);
+}
+
 fn an_application_of_a_user_comes_to_the_front() {
     in_its_own_process("come_to_the_front", false);
 }
@@ -451,6 +505,20 @@ fn a_closed_window_is_off_the_screen_when_run_returns() {
     ui.app.close(window).unwrap();
     nativane_appkit::run_application(&ui.app, &ui.appkit).unwrap();
     wait_without_a_loop("the window is gone", || !is_on_screen(number));
+}
+
+/// The last Window is gone when `destroy` returns, so `run` has nothing to wait for. Its
+/// window of macOS is closed by the next turn, which `run` has to run all the same.
+fn a_window_destroyed_outside_the_loop_is_closed_by_run() {
+    let ui = Ui::new();
+    let (window, _) = ui.window(&[]);
+    ui.length(window, PropertyId::Height, 100.0);
+    ui.settle();
+    let native = ui.native(window);
+    assert!(native.isVisible());
+    handled(ui.app.destroy(window));
+    nativane_appkit::run_application(&ui.app, &ui.appkit).unwrap();
+    assert!(!native.isVisible());
 }
 
 /// Turns may follow each other for long without an event, after which AppKit empties

@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 
 use crate::Spec;
 use crate::python::{HEADER, method, string};
-use crate::samples::{Sample, SampleEvent, SampleNode, WINDOW, every};
+use crate::samples::{OWNER, RECORD_KEYS, Sample, SampleEvent, SampleNode, WINDOW, every};
 
 /// Generates `every.py` of the program.
 pub fn generate(spec: &Spec) -> String {
@@ -24,7 +24,8 @@ pub fn generate(spec: &Spec) -> String {
     );
     for node in &every(spec) {
         let is_first = node.id == WINDOW;
-        let open = match node.is_window() {
+        let open = match node.is_window {
+            true if node.id == OWNER => "owner = (",
             true => "(",
             false => "everything.child(",
         };
@@ -34,6 +35,9 @@ pub fn generate(spec: &Spec) -> String {
         }
         if is_first {
             out.push_str("        .child(everything)\n");
+        }
+        if node.is_opened {
+            out.push_str("        .open(owner)\n");
         }
         out.push_str("    )\n");
     }
@@ -48,6 +52,28 @@ fn methods(node: &SampleNode) -> Vec<String> {
     calls
         .extend(sets.map(|(property, value)| format!(".{}({})", method(property), literal(value))));
     calls.extend(node.events.iter().map(|event| handler(&node.id, event)));
+    for part in &node.parts {
+        let lines: Vec<_> = methods(part)
+            .iter()
+            .map(|call| format!("\n            {call}"))
+            .collect();
+        let (kind, lines) = (method(&part.kind), lines.concat());
+        calls.push(format!(
+            ".child(\n            ui.{kind}(){lines}\n        )"
+        ));
+    }
+    if let Some(columns) = node.columns_of_records() {
+        let keys = crate::samples::list(&RECORD_KEYS.map(String::from), string);
+        calls.push(format!(
+            ".records(\n            ui.records([{keys}], str), lambda key: [key] * {columns}\n        )"
+        ));
+    }
+    if node.has_rows_of_records() {
+        let keys = crate::samples::list(&RECORD_KEYS.map(String::from), string);
+        calls.push(format!(
+            ".records(\n            ui.records([{keys}], str), lambda key: ui.label().text(key)\n        )"
+        ));
+    }
     calls
 }
 
@@ -72,6 +98,8 @@ fn literal(value: &Sample) -> String {
         // A whole number as such, as an application would write it.
         Sample::Number(value) | Sample::Uniform(value) => value.to_string(),
         Sample::Text(value) => string(value),
+        Sample::Texts(texts) => format!("[{}]", crate::samples::list(texts, string)),
+        Sample::Bytes(bytes) => format!("bytes({bytes:?})"),
         Sample::Auto => "Length.AUTO".into(),
         Sample::Insets([t, r, b, l]) => format!("Insets({t}, {r}, {b}, {l})"),
         Sample::Enum(name, value) => format!("{name}.{}", value.to_uppercase()),

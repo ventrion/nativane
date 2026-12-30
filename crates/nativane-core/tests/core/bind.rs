@@ -8,7 +8,7 @@ use nativane_core::{
     WidgetKind,
 };
 
-use crate::recording::Harness;
+use crate::recording::{Harness, Platform};
 
 /// A source with a text, as a host language keeps it.
 #[derive(Clone)]
@@ -400,6 +400,97 @@ fn an_edit_that_the_change_of_focus_causes_is_handled_in_the_turn() {
     assert_eq!(*events.borrow(), [Some("committed".into())]);
 }
 
+/// What the change of focus causes comes before the scrolling, which shows the
+/// node where it is then, and does not get lost.
+#[test]
+fn a_node_is_scrolled_into_view_when_the_focus_has_settled() {
+    let harness = Harness::new();
+    let app = &harness.app;
+    let window = harness.create(WidgetKind::Window);
+    let column = harness.child(window, WidgetKind::Column);
+    let [input, other] = [(); 2].map(|()| harness.child(column, WidgetKind::TextInput));
+    let view = harness.child(column, WidgetKind::ScrollView);
+    let label = harness.child(view, WidgetKind::Label);
+    harness.turn();
+    let platform = &harness.platform;
+    let ask = |during_focus: Box<dyn FnOnce()>| {
+        *platform.during_call.borrow_mut() = Some(during_focus);
+        app.focus(input).unwrap();
+        app.scroll_into_view(label).unwrap();
+        app.run_turn().unwrap();
+    };
+
+    // A handler of the platform for the focus changes something at once.
+    let text = Text::new(app, "");
+    text.bind(app, label, PropertyId::Text);
+    harness.turn();
+    let changed = text.clone();
+    let in_handler = app.clone();
+    ask(Box::new(move || changed.set(&in_handler, "focused")));
+    assert_eq!(platform.shown.take(), [label]);
+    assert_eq!(harness.value(label, PropertyId::Text), "focused".into());
+
+    // The control that loses the focus reports an edit.
+    let seen = Rc::new(Cell::new(false));
+    let (watched, is_first) = (Rc::clone(platform), Rc::clone(&seen));
+    harness.on(other, EventKind::Change, move |_| {
+        is_first.set(watched.shown.borrow().is_empty());
+    });
+    let edited = Rc::clone(platform);
+    ask(Box::new(move || {
+        let value = "committed".into();
+        edited.sink.push(InputEvent::Edit { node: other, value });
+    }));
+    assert!(seen.get());
+    assert_eq!(platform.shown.take(), [label]);
+
+    // A handler that passes the focus on.
+    let in_handler = app.clone();
+    ask(Box::new(move || in_handler.focus(other).unwrap()));
+    assert_eq!(platform.focus.take(), Some(other));
+    assert_eq!(platform.shown.take(), [label]);
+
+    // One that asks for another node while it is scrolled to the first one.
+    let another = harness.child(column, WidgetKind::ScrollView);
+    let next = harness.child(another, WidgetKind::Label);
+    app.run_turn().unwrap();
+    let in_handler = app.clone();
+    *platform.during_call.borrow_mut() = Some(Box::new(move || {
+        in_handler.scroll_into_view(next).unwrap();
+    }));
+    app.scroll_into_view(label).unwrap();
+    app.run_turn().unwrap();
+    assert_eq!(platform.shown.take(), [label, next]);
+}
+
+/// Handlers of the platform that pass the focus back and forth end the turn as
+/// other endless work does.
+#[test]
+fn a_focus_that_is_passed_back_and_forth_does_not_settle() {
+    fn pass_on(platform: &Rc<Platform>, app: &Application, to: NodeId, next: NodeId) {
+        let (again, in_handler) = (Rc::clone(platform), app.clone());
+        *platform.during_call.borrow_mut() = Some(Box::new(move || {
+            in_handler.focus(to).unwrap();
+            pass_on(&again, &in_handler, next, to);
+        }));
+    }
+    let harness = Harness::new();
+    let app = &harness.app;
+    let window = harness.create(WidgetKind::Window);
+    let column = harness.child(window, WidgetKind::Column);
+    let [first, second] = [(); 2].map(|()| harness.child(column, WidgetKind::TextInput));
+    harness.turn();
+    pass_on(&harness.platform, app, second, first);
+    app.focus(first).unwrap();
+    harness.platform.take_turn_requests();
+    assert_eq!(app.run_turn(), Err(TurnError::Unsettled));
+    assert_eq!(harness.platform.take_turn_requests(), 0);
+    // The next turn goes on with it.
+    harness.platform.during_call.take();
+    app.run_turn().unwrap();
+    assert!(harness.platform.focus.take().is_some());
+}
+
 /// A turn that fails before its end leaves the focus to the next one.
 #[test]
 fn a_failed_turn_does_not_lose_the_focus() {
@@ -458,4 +549,50 @@ fn a_bound_text_input_settles_without_the_line_breaks_of_its_source() {
     harness.turn();
     both("cd");
     assert_eq!(*text.value.borrow(), "c\nd");
+}
+
+/// A TextArea has several lines, and `\n` alone between them. The control may show the
+/// user's line breaks written in another way, as after a paste: it gets those of the
+/// core. The source keeps its own, and the two agree all the same.
+#[test]
+fn a_bound_text_area_settles_with_line_feeds_alone() {
+    let harness = Harness::new();
+    let (_, column) = harness.window();
+    let area = harness.child(column, WidgetKind::TextArea);
+    let app = &harness.app;
+    let text = Text::new(app, "a\r\nb");
+    text.bind(app, area, PropertyId::Value);
+    let value = Rc::clone(&text.value);
+    let source = text.source;
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let log = Rc::clone(&seen);
+    let weak = app.downgrade();
+    let take_over = move |event: &nativane_core::Event| {
+        if let Some(Value::String(new)) = &event.value {
+            log.borrow_mut().push(new.clone());
+            value.borrow_mut().clone_from(new);
+            weak.upgrade().unwrap().source_changed(source).unwrap();
+        }
+    };
+    app.set_handler(area, EventKind::Change, take_over).unwrap();
+    let both = |expected: &str| {
+        harness.turn();
+        assert_eq!(harness.value(area, PropertyId::Value), expected.into());
+        let shown = harness.platform.control(area, |control| {
+            control.properties.get(&PropertyId::Value).cloned()
+        });
+        assert_eq!(shown, Some(expected.into()));
+        assert!(!app.is_turn_requested());
+    };
+    both("a\nb");
+
+    harness.platform.edit(area, "a\r\nb\rc\r\n");
+    both("a\nb\nc\n");
+    assert_eq!(seen.take(), ["a\nb\nc\n"]);
+    assert_eq!(*text.value.borrow(), "a\nb\nc\n");
+
+    // The same lines, written in another way: no change, and the control gets the LF.
+    harness.platform.edit(area, "a\r\nb\nc\n");
+    both("a\nb\nc\n");
+    assert_eq!(seen.take(), Vec::<String>::new());
 }

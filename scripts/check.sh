@@ -178,6 +178,22 @@ steps_core() {
     step cli-client cargo check --locked -p nativane-cli
     step cli-without-mcp cargo check --locked -p nativane-cli --no-default-features
     step generated cargo --locked xtask gen --check
+    # Only the branch of a milestone may have a kind that a platform lacks.
+    # Elsewhere the gate says so, as nobody else would before the merge.
+    if is_for_main; then
+        step finished cargo --locked xtask finished
+    else
+        cargo --quiet --locked xtask finished 2>&1 | sed 's/^/[core] unfinished: /' || true
+    fi
+}
+
+# Whether this is `main`, or is to be merged into it.
+is_for_main() {
+    local name
+    for name in "${GITHUB_BASE_REF:-}" "${GITHUB_REF_NAME:-}" "$(git branch --show-current)"; do
+        [[ $name != main ]] || return 0
+    done
+    return 1
 }
 
 # The GTK container of this checkout. Sets the caller's $image, and $home and
@@ -218,6 +234,8 @@ steps_gtk() {
     # Root in a rootless container is the calling user, so files created in
     # the checkout belong to that user. label=disable instead of relabelling
     # the checkout for SELinux.
+    # Without -noreset the X server starts over whenever its last client leaves,
+    # and refuses the program that connects meanwhile: "Failed to initialize GTK".
     echo container > "$logs/$part/current"
     local status=0
     podman run --rm --init \
@@ -234,7 +252,7 @@ steps_gtk() {
         --workdir /work \
         "$image" \
         dbus-run-session -- \
-        xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24" \
+        xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24 -noreset" \
         /work/scripts/check.sh __steps gtk-inside \
         2> >(tee "$logs/$part/container.log" >&2) || status=$?
     exit "$status"
@@ -505,7 +523,8 @@ steps_macos() {
         --all-targets -- -D warnings
 
     # A window that never closes ends here, long before the part's limit.
-    local appkit=(timeout --kill-after=10 300
+    # On GitHub's Macs the tests alone take four minutes.
+    local appkit=(timeout --kill-after=10 480
         cargo test --locked --no-fail-fast -p nativane-appkit)
     # Whether Tab goes to all controls or only to those with a text is a setting of the
     # user, whose Mac keeps it. Only in CI the tests run with both.
@@ -557,6 +576,34 @@ steps_macos() {
 
 # ---------------------------------------------------------------- parts -----
 
+# What a log says of a failure, in up to 200 lines. A message stands where its
+# test fails, or far above the names at the end, so the lines of what passed and
+# of what was built are left out. If that is still too much, it starts a little
+# before the first sign of a failure and ends with the last lines. Without
+# colours, which cargo has in CI. For the Bash and the tools of macOS too.
+failure_lines() {
+    sed "s/$(printf '\033')\[[0-9;]*m//g" "$1" 2> /dev/null |
+        grep -Ev -e '^test .* \.\.\. (ok|ignored.*)$' \
+            -e '^ *(Compiling|Checking|Documenting|Downloading|Downloaded|Locking|Adding|Fresh) ' \
+            -e '^\[[0-9]+/[0-9]+\] ' |
+        awk '
+            { line[NR] = $0 }
+            !first && /panicked at|^---- |^error|FAILED|^ +[0-9]+\) / { first = NR }
+            END {
+                if (NR <= 200) { from = 1; to = NR }
+                else {
+                    from = first > 5 ? first - 5 : 1
+                    if (!first || from > NR - 199) from = NR - 199
+                    to = from + 199 < NR ? from + 178 : NR
+                }
+                for (i = from; i <= to; i++) print line[i]
+                if (to < NR) {
+                    print "[...]"
+                    for (i = NR - 19; i <= NR; i++) print line[i]
+                }
+            }'
+}
+
 report_failure() {
     local part=$1 status=$2 start=$3 name log reason
     name=$(cat "$logs/$part/current" 2> /dev/null || echo start)
@@ -568,8 +615,8 @@ report_failure() {
     elif ((status == 124)); then
         reason="timed out"
     fi
-    echo "---- $part failed at step '$name' ($reason); last 40 lines:"
-    tail -n 40 "$log" 2> /dev/null || true
+    echo "---- $part failed at step '$name' ($reason); up to 200 lines about it:"
+    failure_lines "$log" || true
     echo "---- full log: $log"
 }
 

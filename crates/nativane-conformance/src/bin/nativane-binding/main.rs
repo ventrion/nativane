@@ -16,7 +16,7 @@
 //! | Scenario | Interface |
 //! |---|---|
 //! | `every` | generated from the spec by the generator of the binding, `every.rs` |
-//! | `signals`, `children`, `windows`, `quit` | in `scenarios.rs` |
+//! | `signals`, `children`, `records`, `list`, `windows`, `scrolling`, `context_menu`, `clipboard`, `quit` | in `scenarios.rs` |
 //! | `errors`, `no_window`, `later_errors`, `failing_handler` | in `errors.rs` |
 //! | `content`, `post`, `flood` | in `platform.rs` |
 //!
@@ -70,7 +70,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })?,
         "signals" => app.run(scenarios::signals)?,
         "children" => app.run(scenarios::children)?,
+        "records" => app.run(scenarios::records)?,
+        "list" => app.run(scenarios::list)?,
         "windows" => app.run(scenarios::windows)?,
+        "scrolling" => app.run(scenarios::scrolling)?,
+        "context_menu" => app.run(scenarios::context_menu)?,
+        "clipboard" => app.run(scenarios::clipboard)?,
         "quit" => app.run(scenarios::quit)?,
         "errors" => app.run(errors::errors)?,
         "no_window" => app.run(errors::no_window)?,

@@ -8,8 +8,8 @@ use nativane_core::{
     WidgetKind,
 };
 use nativane_inspect::protocol::{
-    ActionKind, ActionParams, ActionResult, Call, Error, Id, MethodResult, Outcome, PropertyValue,
-    Refusal, Request, Scalar, Version, codes,
+    ActionKind, ActionParams, ActionResult, Argument, Call, Error, Id, MethodResult, Outcome,
+    PropertyValue, Refusal, Request, Version, codes,
 };
 
 use crate::support::{Answer, Ui, request};
@@ -41,14 +41,27 @@ pub fn controls() -> Ui {
     ui
 }
 
+/// The same with a Toggle "switch" and a Separator "line".
+fn controls_and_switch() -> Ui {
+    let ui = controls();
+    let column = ui.app.children(ui.app.roots()[0]).unwrap()[0];
+    ui.add(column, WidgetKind::Toggle, "switch", "Switch");
+    ui.add(column, WidgetKind::Separator, "line", "");
+    ui
+}
+
 #[test]
 fn an_action_answers_with_the_settled_node() {
-    let ui = controls();
+    let ui = controls_and_switch();
     let result = act(&ui, "input", r#"set_value="Ada""#).unwrap();
     let value = PropertyValue::String("Ada".into());
     assert_eq!(result.node.unwrap().properties["value"], value);
-    let node = act(&ui, "check", "toggle").unwrap().node.unwrap();
-    assert_eq!(node.properties["checked"], PropertyValue::Bool(true));
+    for target in ["check", "switch"] {
+        let node = act(&ui, target, "toggle").unwrap().node.unwrap();
+        assert_eq!(node.properties["checked"], PropertyValue::Bool(true));
+        let node = act(&ui, target, "click").unwrap().node.unwrap();
+        assert_eq!(node.properties["checked"], PropertyValue::Bool(false));
+    }
     let node = act(&ui, "input", "focus").unwrap().node.unwrap();
     assert!(node.focused);
     assert!(act(&ui, "input", "submit").unwrap().turn_error.is_none());
@@ -87,7 +100,7 @@ fn changes_that_wait_come_first_and_later_turns_are_waited_for() {
 
 #[test]
 fn an_impossible_action_says_why() {
-    let ui = controls();
+    let ui = controls_and_switch();
     let column = ui.app.children(ui.app.roots()[0]).unwrap()[0];
     let reason = |target, action| {
         let error = act(&ui, target, action).unwrap_err();
@@ -96,6 +109,8 @@ fn an_impossible_action_says_why() {
         error.data.unwrap().reason.unwrap()
     };
     assert_eq!(reason("button", "toggle"), Refusal::Unsupported);
+    assert_eq!(reason("line", "click"), Refusal::Unsupported);
+    assert_eq!(reason("line", "focus"), Refusal::Unsupported);
     ui.set(column, PropertyId::Enabled, false);
     assert_eq!(reason("button", "click"), Refusal::Disabled);
     ui.set(column, PropertyId::Visible, false);
@@ -104,7 +119,7 @@ fn an_impossible_action_says_why() {
     // Such a message does not parse, but a request can be built by hand.
     for (action, value) in [
         (ActionKind::SetValue, None),
-        (ActionKind::Click, Some(Scalar::Number(1.0))),
+        (ActionKind::Click, Some(Argument::Number(1.0))),
     ] {
         let params = ActionParams {
             target: "button".into(),
@@ -123,6 +138,24 @@ fn an_impossible_action_says_why() {
     }
 }
 
+/// The line breaks of a TextArea come as they are written, and are shown as the core
+/// has them.
+#[test]
+fn a_text_area_takes_several_lines() {
+    let ui = Ui::new();
+    let (_, column) = ui.window("main");
+    let area = ui.add(column, WidgetKind::TextArea, "area", "");
+    ui.headless.run().unwrap();
+    act(&ui, "area", r#"set_value="one\r\ntwo\n""#).unwrap();
+    let value = ui.app.property(area, PropertyId::Value).unwrap();
+    assert_eq!(value, "one\ntwo\n".into());
+    let error = act(&ui, "area", "set_value=1.5").unwrap_err();
+    let message = "area: \"value\" for a TextArea must be a string, not a number";
+    assert_eq!(error.message, message);
+    let error = act(&ui, "area", "submit").unwrap_err();
+    assert_eq!(error.data.unwrap().reason, Some(Refusal::Unsupported));
+}
+
 #[test]
 fn a_value_of_the_wrong_type_says_what_to_send() {
     let ui = controls();
@@ -136,10 +169,37 @@ fn a_value_of_the_wrong_type_says_what_to_send() {
 }
 
 #[test]
-fn set_value_on_a_control_without_a_value_says_what_to_use() {
+fn a_slider_is_set_to_a_number_and_a_progress_bar_to_nothing() {
     let ui = controls();
+    let column = ui.app.children(ui.app.roots()[0]).unwrap()[0];
+    ui.add(column, WidgetKind::Slider, "volume", "");
+    ui.add(column, WidgetKind::ProgressBar, "upload", "");
+
+    let node = act(&ui, "volume", "set_value=30.4").unwrap().node.unwrap();
+    assert_eq!(node.properties["value"], PropertyValue::Number(30.0));
+    let error = act(&ui, "volume", r#"set_value="30""#).unwrap_err();
+    assert_eq!(error.code, codes::INVALID_PARAMS);
+    let message = "volume: \"value\" for a Slider must be a number, not a string";
+    assert_eq!(error.message, message);
+    let error = act(&ui, "volume", "set_value=101").unwrap_err();
+    assert_eq!(error.data.unwrap().reason, Some(Refusal::Failed));
+    assert_eq!(error.message, "volume: 101 is outside the limits, 0 to 100");
+    let node = act(&ui, "volume", "focus").unwrap().node.unwrap();
+    assert!(node.focused);
+    assert_eq!(node.properties["value"], PropertyValue::Number(30.0));
+
+    for action in ["set_value=1", "focus"] {
+        let error = act(&ui, "upload", action).unwrap_err();
+        assert_eq!(error.data.unwrap().reason, Some(Refusal::Unsupported));
+    }
+}
+
+#[test]
+fn set_value_on_a_control_without_a_value_says_what_to_use() {
+    let ui = controls_and_switch();
     for (target, kind, instead) in [
         ("check", "Checkbox", "toggle"),
+        ("switch", "Toggle", "toggle"),
         ("button", "Button", "click"),
     ] {
         let error = act(&ui, target, r#"set_value="x""#).unwrap_err();
@@ -360,7 +420,7 @@ fn only_a_window_can_be_resized() {
         let error = act(&ui, target, r#"resize="100x100""#).unwrap_err();
         assert_eq!(error.code, codes::REFUSED);
         assert_eq!(error.data.unwrap().reason, Some(Refusal::Unsupported));
-        let message = format!("{target}: only a Window can be resized, not a {kind}");
+        let message = format!("{target}: only a Window or Dialog can be resized, not a {kind}");
         assert_eq!(error.message, message);
     }
 }
@@ -428,7 +488,8 @@ fn a_size_that_is_none_says_how_to_write_one() {
     assert_eq!(error.code, codes::INVALID_PARAMS);
     assert_eq!(
         error.message,
-        "\"set_value\" and \"resize\" need a \"value\", and no other action takes one"
+        "\"set_value\" and \"resize\" need a \"value\", \"scroll_to\" may have one for a Table \
+         or a List and \"click\" for a Message, and no other action takes one"
     );
 }
 
@@ -453,4 +514,135 @@ fn a_size_that_is_no_number_of_pixels_changes_nothing() {
         ui.headless.run().unwrap();
         assert_eq!(ui.headless.control(window).unwrap().frame, before);
     }
+}
+
+/// The window of [`controls`] with a Dialog "rename" over it.
+fn with_dialog(ui: &Ui) -> nativane_core::NodeId {
+    let window = ui.app.roots()[0];
+    let dialog = ui.app.create(WidgetKind::Dialog).unwrap();
+    ui.set(dialog, PropertyId::Id, "rename");
+    ui.add(dialog, WidgetKind::TextInput, "name", "");
+    ui.app.open(dialog, window).unwrap();
+    dialog
+}
+
+#[test]
+fn an_action_behind_a_dialog_is_refused_with_its_name() {
+    let ui = controls();
+    let dialog = with_dialog(&ui);
+    let clicks = Rc::new(Cell::new(0));
+    let count = Rc::clone(&clicks);
+    let button = ui
+        .app
+        .children(ui.app.children(ui.app.roots()[0]).unwrap()[0])
+        .unwrap()[0];
+    let clicked = move |_: &_| count.set(count.get() + 1);
+    ui.app
+        .set_handler(button, EventKind::Click, clicked)
+        .unwrap();
+    for (target, action) in [("button", "click"), ("input", "focus"), ("main", "close")] {
+        let error = act(&ui, target, action).unwrap_err();
+        assert_eq!(error.code, codes::REFUSED);
+        assert_eq!(error.data.unwrap().reason, Some(Refusal::Covered));
+        let front = r#"the Dialog "rename" is in front of its window"#;
+        let message = format!("{target}: {front} and has to be closed first");
+        assert_eq!(error.message, message);
+    }
+    assert_eq!(clicks.get(), 0);
+    let value = act(&ui, "name", r#"set_value="Ada""#)
+        .unwrap()
+        .node
+        .unwrap();
+    assert_eq!(
+        value.properties["value"],
+        PropertyValue::String("Ada".into())
+    );
+    let resized = act(&ui, "rename", r#"resize="300x""#)
+        .unwrap()
+        .node
+        .unwrap();
+    assert_eq!(resized.owner, Some("main".into()));
+    let frame = serde_json::to_value(resized.frame).unwrap();
+    assert_eq!(frame[2], 300.0);
+    assert!(act(&ui, "rename", "close").unwrap().node.is_none());
+    assert!(ui.app.kind(dialog).is_err());
+    act(&ui, "button", "click").unwrap();
+    assert_eq!(clicks.get(), 1);
+}
+
+#[test]
+fn a_message_is_answered_by_the_name_of_a_button() {
+    let ui = controls();
+    let window = ui.app.roots()[0];
+    let message = ui.app.create(WidgetKind::Message).unwrap();
+    ui.set(message, PropertyId::Id, "ask");
+    ui.set(message, PropertyId::Cancel, "Keep it");
+    let answers = Rc::new(Cell::new(0));
+    let count = Rc::clone(&answers);
+    let answered = move |_: &_| count.set(count.get() + 1);
+    ui.app
+        .set_handler(message, EventKind::Cancel, answered)
+        .unwrap();
+    ui.app.open(message, window).unwrap();
+
+    let error = act(&ui, "button", "click").unwrap_err();
+    let front = r#"the Message "ask" is in front of its window and has to be answered first"#;
+    assert_eq!(error.message, format!("button: {front}"));
+    for action in ["click", r#"click="reject""#, r#"click="Keep it""#] {
+        let error = act(&ui, "ask", action).unwrap_err();
+        assert_eq!(error.code, codes::INVALID_PARAMS);
+        let needs = r#""click" on a Message needs the button as its "value""#;
+        let there = r#"this one has "confirm", "cancel""#;
+        assert_eq!(error.message, format!("ask: {needs}; {there}"));
+    }
+    let error = act(&ui, "ask", "close").unwrap_err();
+    assert_eq!(error.data.unwrap().reason, Some(Refusal::Unsupported));
+
+    let MethodResult::Tree(tree) = ui.call("tree", "{}").unwrap() else {
+        panic!("no tree");
+    };
+    assert_eq!(tree.roots[1].owner, Some("main".into()));
+    assert!(tree.roots[1].frame.is_some());
+
+    let done = act(&ui, "ask", r#"click="cancel""#).unwrap();
+    assert!(done.node.is_none());
+    assert_eq!(answers.get(), 1);
+    assert!(ui.app.kind(message).is_err());
+    let error = act(&ui, "button", r#"click="confirm""#).unwrap_err();
+    assert_eq!(error.code, codes::INVALID_PARAMS);
+    act(&ui, "button", "click").unwrap();
+}
+
+#[test]
+fn a_dialog_is_a_root_with_an_owner_and_hidden_with_it() {
+    let ui = controls();
+    with_dialog(&ui);
+    let tree = |ui: &Ui| match ui.call("tree", "{}").unwrap() {
+        MethodResult::Tree(tree) => tree,
+        other => panic!("{other:?}"),
+    };
+    let roots = tree(&ui).roots;
+    let shown: Vec<_> = roots
+        .iter()
+        .map(|root| (&*root.path, &root.owner))
+        .collect();
+    assert_eq!(shown, [("main", &None), ("rename", &Some("main".into()))]);
+    ui.set(ui.app.roots()[0], PropertyId::Visible, false);
+    let roots = tree(&ui).roots;
+    assert!(!roots[1].visible && !roots[1].children[0].visible);
+    assert_eq!(roots[1].frame, None);
+}
+
+#[test]
+fn a_dialog_in_a_page_has_the_size_that_the_application_says() {
+    let ui = Ui::in_a_page();
+    ui.window("main");
+    with_dialog(&ui);
+    let error = act(&ui, "rename", r#"resize="300x""#).unwrap_err();
+    assert_eq!(error.data.unwrap().reason, Some(Refusal::Unsupported));
+    assert!(
+        error.message.contains("width and height"),
+        "{}",
+        error.message
+    );
 }

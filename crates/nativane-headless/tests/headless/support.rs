@@ -6,8 +6,9 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use nativane_core::{
-    Action, ActionError, Application, Backend, BackendError, BackendInfo, CaptureError, Image,
-    MeasureRequest, NodeId, Observed, Op, PropertyId, Rect, Size, Value, WidgetKind,
+    Action, ActionError, Application, Backend, BackendError, BackendInfo, CaptureError,
+    CopyRequest, Image, ImageFileError, InputSink, Insets, MeasureRequest, NodeId, Observed, Op,
+    PasteRequest, PropertyId, Rect, Size, Value, WidgetKind,
 };
 use nativane_headless::{Headless, HeadlessBackend};
 
@@ -116,8 +117,16 @@ impl Backend for Tapped {
         }
     }
 
+    fn insets(&self, node: NodeId) -> Insets {
+        self.backend.insets(node)
+    }
+
     fn observe(&self, node: NodeId) -> Option<Observed> {
         self.backend.observe(node)
+    }
+
+    fn decode_error(&self, node: NodeId) -> Option<ImageFileError> {
+        self.backend.decode_error(node)
     }
 
     fn is_current(&self, root: NodeId) -> bool {
@@ -136,6 +145,14 @@ impl Backend for Tapped {
         self.backend.perform(node, action)
     }
 
+    fn copy_text(&mut self, request: CopyRequest) {
+        self.backend.copy_text(request);
+    }
+
+    fn paste_text(&mut self, request: PasteRequest) {
+        self.backend.paste_text(request);
+    }
+
     fn capture(&mut self, node: NodeId) -> Result<Image, CaptureError> {
         self.backend.capture(node)
     }
@@ -145,6 +162,8 @@ pub struct Ui {
     pub app: Application,
     pub headless: Headless,
     pub tap: Rc<Tap>,
+    /// For input that the headless platform would not cause.
+    pub sink: InputSink,
 }
 
 pub type Set<'a> = &'a [(PropertyId, Value)];
@@ -154,8 +173,8 @@ impl Ui {
         let tap = Rc::new(Tap::default());
         let mut handle = None;
         let app = Application::new(|sink| {
-            let (backend, headless) = HeadlessBackend::new(sink);
-            handle = Some(headless.clone());
+            let (backend, headless) = HeadlessBackend::new(sink.clone());
+            handle = Some((headless.clone(), sink));
             Ok(Tapped {
                 backend,
                 tap: Rc::clone(&tap),
@@ -164,10 +183,12 @@ impl Ui {
                 headless,
             })
         });
+        let (headless, sink) = handle.unwrap();
         Ui {
             app: app.unwrap(),
-            headless: handle.unwrap(),
+            headless,
             tap,
+            sink,
         }
     }
 

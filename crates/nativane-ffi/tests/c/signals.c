@@ -262,11 +262,12 @@ static void passes_wrong_ones(struct callback *callback, nva_value out)
     CHECK_REFUSED(nva_value_set_length(out, 1), NVA_ERROR_KIND);
     CHECK_REFUSED(nva_value_set_insets(out, 1, 1, 1, 1), NVA_ERROR_KIND);
     CHECK_REFUSED(nva_value_set_enum(out, NVA_ALIGN_CENTER), NVA_ERROR_KIND);
+    CHECK_REFUSED(nva_value_set_strings(out, NULL, NULL, 0), NVA_ERROR_KIND);
     CHECK_REFUSED(nva_value_set_string(out, "\377", 1), NVA_ERROR_VALUE);
     /* The one before it has returned. */
     CHECK(last_out != out);
     CHECK_REFUSED(nva_value_set_string(last_out, "", 0), NVA_ERROR_HANDLE);
-    CHECK_TOLD(6, NVA_ERROR_HANDLE, "nva_value_set_string");
+    CHECK_TOLD(7, NVA_ERROR_HANDLE, "nva_value_set_string");
 }
 
 static void passes_and_fails(struct callback *callback, nva_value out)
@@ -344,7 +345,7 @@ static void then_works_again(void)
     check_text("outer");
     CHECK_TOLD(1, NVA_ERROR_CALLBACK, "nva_label_bind_text");
     CHECK_TEXT(at.message, "no value");
-    CHECK(at.returned == 7);
+    CHECK(at.returned == 8);
     at.a.when_called = passes_two;
     change();
 }
@@ -373,6 +374,51 @@ static void the_last_value_counts(void)
     RUN_STEPS(at.app, nothing, then_nothing, then_wrong_ones, then_binds, then_fails,
               then_works_again, then_is_set, then_stays);
     CHECK(at.a.calls == 6 && at.b.releases == 1);
+}
+
+/* ---- A list that is refused ---- */
+
+static nva_node select_of_the_list;
+
+static void passes_options(struct callback *callback, nva_value out)
+{
+    static const char *const different[] = {"A4", "Letter"};
+    static const char *const equal[] = {"Legal", "Legal"};
+    if (callback->calls == 1)
+        CHECK(nva_value_set_strings(out, different, NULL, 2) == NVA_OK);
+    else
+        CHECK_REFUSED(nva_value_set_strings(out, equal, NULL, 2), NVA_ERROR_VALUE);
+}
+
+static void check_options(void)
+{
+    CHECK_TEXT(nva_test_property(select_of_the_list, "options"),
+               "Strings(Strings([\"A4\", \"Letter\"]))");
+}
+
+static void then_passes_equal_ones(void)
+{
+    check_options();
+    change();
+}
+
+static void then_keeps_the_old_list(void)
+{
+    CHECK_TOLD(1, NVA_ERROR_VALUE, "nva_value_set_strings");
+    CHECK(at.a.calls == 2);
+    check_options();
+    quit();
+}
+
+static void equal_texts_of_a_signal_leave_the_list_as_it_is(void)
+{
+    start();
+    select_of_the_list = nva_select_new(at.app);
+    CHECK(nva_node_append(at.column, select_of_the_list) == NVA_OK);
+    at.a.when_called = passes_options;
+    CHECK(nva_select_bind_options(select_of_the_list, &at.source, 1, on_value, &at.a, release)
+          == NVA_OK);
+    RUN_STEPS(at.app, nothing, then_passes_equal_ones, then_keeps_the_old_list);
 }
 
 /* ---- What a callback may call ---- */
@@ -850,6 +896,7 @@ int main(void)
     each_value_is_computed_once_and_in_order();
     the_last_value_counts();
     an_inner_callback_may_set_the_outer_value();
+    equal_texts_of_a_signal_leave_the_list_as_it_is();
     a_callback_may_call_what_the_contract_says();
     every_callback_can_say_that_it_has_failed();
     a_failure_prevents_the_start();

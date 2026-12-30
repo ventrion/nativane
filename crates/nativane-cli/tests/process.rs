@@ -251,7 +251,7 @@ fn resize_prints_the_window_at_its_new_size() {
 
     let refused = place.run(&["resize", "name", "600x400"]);
     assert_eq!(code(&refused), 3, "{}", err(&refused));
-    let why = "name: only a Window can be resized, not a TextInput";
+    let why = "name: only a Window or Dialog can be resized, not a TextInput";
     assert!(err(&refused).contains(why), "{}", err(&refused));
 }
 
@@ -283,6 +283,29 @@ fn a_refusal_says_why_and_what_to_do() {
         }
     }
     assert!(!place.path().join("unused.png").exists());
+}
+
+/// `failed` is also what a request gets that asks for what there is not, so the advice
+/// must not put it down to the platform.
+#[test]
+fn a_key_that_no_record_has_is_not_the_platforms_failure() {
+    let place = Place::new();
+    let _app = FakeApp::start(&place, |_| {
+        Err(json!({
+            "code": -32003,
+            "message": r#"files: no record has the key "gone""#,
+            "data": { "reason": "failed" },
+        }))
+    });
+    let output = place.run(&["set-value", "files", "gone"]);
+    assert_eq!(code(&output), 3);
+    let printed = err(&output);
+    assert!(
+        printed.contains(r#"files: no record has the key "gone""#),
+        "{printed}"
+    );
+    assert!(printed.contains("`nativane tree`"), "{printed}");
+    assert!(!printed.contains("platform"), "{printed}");
 }
 
 #[test]
@@ -785,6 +808,226 @@ fn a_picture_does_not_replace_what_appeared_in_the_meantime() {
     assert!(!place.path().join("nowhere.png").exists());
     // The directory of the socket, the file and the link: nothing is left over.
     assert_eq!(std::fs::read_dir(place.path()).unwrap().count(), 3);
+}
+
+#[test]
+fn a_slider_takes_a_number() {
+    let place = Place::new();
+    let slider = || {
+        let mut node = button("s", "r/slider[0]");
+        node["kind"] = json!("Slider");
+        node["properties"] = json!({ "value": 30 });
+        node
+    };
+    let _app = FakeApp::start(&place, move |request| match request["method"].as_str() {
+        Some("node") => Ok(slider()),
+        Some("action") => {
+            assert_eq!(request["params"]["action"], "set_value");
+            assert_eq!(request["params"]["value"].as_f64(), Some(-2.5));
+            Ok(json!({ "node": slider() }))
+        }
+        _ => Ok(json!({ "backend": "fake", "roots": [slider()] })),
+    });
+    let output = place.run(&["set-value", "s", "-2.5"]);
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    for wrong in ["loud", "inf"] {
+        let output = place.run(&["set-value", "s", wrong]);
+        assert_eq!(code(&output), 2);
+        assert!(
+            err(&output).contains("a Slider takes a number"),
+            "{}",
+            err(&output)
+        );
+    }
+}
+
+#[test]
+fn a_menu_is_one_line_until_it_is_asked_for() {
+    let place = Place::new();
+    let node = |id: &str, path: &str, kind: &str, properties: Value, children: Value| {
+        let mut node = button(id, path);
+        node["kind"] = json!(kind);
+        node["properties"] = properties;
+        node["children"] = children;
+        node
+    };
+    let of_file = |index: usize, kind: &str, properties: Value| {
+        let path = format!("main/menu[0]/{}[{index}]", kind.to_lowercase());
+        node("", &path, kind, properties, json!([]))
+    };
+    let mut save = of_file(
+        0,
+        "MenuItem",
+        json!({ "text": "Save", "shortcut": "Ctrl+S" }),
+    );
+    save["enabled"] = json!(false);
+    let items = json!([
+        save,
+        of_file(1, "Separator", json!({})),
+        of_file(2, "MenuItem", json!({ "role": "quit" })),
+    ]);
+    let file = node("", "main/menu[0]", "Menu", json!({ "text": "File" }), items);
+    let wrap = json!([of_file(
+        0,
+        "MenuItem",
+        json!({ "text": "Wrap", "checked": true })
+    )]);
+    let view = node("", "main/menu[1]", "Menu", json!({ "text": "View" }), wrap);
+    let mut window = node("main", "main", "Window", json!({}), json!([file, view]));
+    window["frame"] = json!([0, 0, 100, 50]);
+    let _app = FakeApp::start(&place, move |request| match request["method"].as_str() {
+        Some("node") => Ok(file.clone()),
+        _ => Ok(json!({ "backend": "fake", "roots": [window] })),
+    });
+    assert_eq!(
+        out(&place.run(&["tree"])),
+        concat!(
+            "main  Window  0,0 100x50\n",
+            "  'main/menu[0]'  Menu  \"File\"  (2 items)\n",
+            "  'main/menu[1]'  Menu  \"View\"  (1 item)\n",
+        )
+    );
+    // Nothing in a menu has a frame, so the lines do not say `not-shown`.
+    assert_eq!(
+        out(&place.run(&["node", "main/menu[0]"])),
+        concat!(
+            "'main/menu[0]'  Menu  \"File\"\n",
+            "  'main/menu[0]/menuitem[0]'  MenuItem  \"Save\"  shortcut=\"Ctrl+S\"  disabled\n",
+            "  'main/menu[0]/separator[1]'  Separator\n",
+            "  'main/menu[0]/menuitem[2]'  MenuItem  role=\"quit\"\n",
+        )
+    );
+}
+
+#[test]
+fn a_context_menu_is_a_line_below_its_node() {
+    let place = Place::new();
+    let mut delete = button("", "main/button[0]/menu[0]/menu_item[0]");
+    delete["kind"] = json!("MenuItem");
+    let mut menu = button("", "main/button[0]/menu[0]");
+    menu["kind"] = json!("Menu");
+    menu["properties"] = json!({});
+    menu["children"] = json!([delete]);
+    let mut node = button("go", "main/button[0]");
+    node["context_menu"] = menu;
+    let _app = FakeApp::start(&place, move |_| {
+        Ok(json!({ "backend": "fake", "roots": [node] }))
+    });
+    let tree = out(&place.run(&["tree"]));
+    let second = tree.lines().nth(1);
+    let line = "  'main/button[0]/menu[0]'  Menu  (context menu, 1 item)";
+    assert_eq!(second, Some(line), "{tree}");
+}
+
+#[test]
+fn a_table_is_shown_with_its_rows_and_takes_keys() {
+    let place = Place::new();
+    let table = |first: usize| {
+        let mut node = button("files", "r/table[0]");
+        node["kind"] = json!("Table");
+        node["properties"] = json!({ "selection": ["src/a", "b"] });
+        node["rows"] = json!({ "count": 100000, "first": first, "shown": [
+            { "key": "src/a", "cells": ["a", "4 \u{200b}kB"], "selected": true },
+            { "key": "c", "cells": [] },
+        ] });
+        node
+    };
+    let _app = FakeApp::start(&place, move |request| {
+        let params = &request["params"];
+        match (request["method"].as_str(), params["action"].as_str()) {
+            (Some("node"), _) if params["rows"] == "500-501" => Ok(table(500)),
+            (_, Some("set_value")) => {
+                let keys = &params["value"];
+                let taken = [json!(["b"]), json!(["b", "c"]), json!(["-a", "-b"])];
+                assert!(taken.contains(keys), "{keys}");
+                Ok(json!({ "node": table(0) }))
+            }
+            (_, Some("scroll_to")) => {
+                assert!(params["value"] == "-c" || params.get("value").is_none());
+                Ok(json!({ "node": table(0) }))
+            }
+            (Some("node"), _) => Ok(table(0)),
+            _ => Ok(json!({ "backend": "fake", "roots": [table(0)] })),
+        }
+    });
+    let output = place.run(&["tree"]);
+    let tree = out(&output);
+    let lines: Vec<_> = tree.lines().collect();
+    assert!(lines[0].contains(r#"selection=["src/a","b"]  100000 rows, 0-1 shown"#));
+    assert_eq!(lines[1], r#"  row "src/a": "a", "4 \u{200b}kB"  selected"#);
+    assert_eq!(lines[2], r#"  row "c""#);
+    let output = place.run(&["node", "files", "--rows", "500-501"]);
+    assert!(out(&output).contains("500-501 shown"), "{}", out(&output));
+    assert_eq!(code(&place.run(&["node", "files", "--rows", "5-4"])), 2);
+    let help = out(&place.run(&["set-value", "--help"]));
+    assert!(help.contains("set-value files -- -a -b"), "{help}");
+    for arguments in [
+        &["set-value", "files", "b"][..],
+        &["set-value", "files", "b", "c", "--json"],
+        &["scroll-to", "files", "--json"],
+        &["scroll-to", "files", "--", "-c"],
+        // Keys that look like options go behind `--`, as the help says.
+        &["set-value", "files", "--", "-a", "-b"],
+    ] {
+        let output = place.run(arguments);
+        assert_eq!(code(&output), 0, "{arguments:?}: {}", err(&output));
+    }
+}
+
+/// Its rows are nodes, so each says on its own line which record it shows.
+#[test]
+fn the_rows_of_a_list_are_shown_as_nodes_with_their_keys() {
+    let place = Place::new();
+    let mut list = button("tasks", "r/list[0]");
+    list["kind"] = json!("List");
+    list["children"] = json!([
+        button("", "r/list[0]/button[0]"),
+        button("", "r/list[0]/button[1]")
+    ]);
+    list["rows"] = json!({ "count": 100000, "first": 7, "shown": [
+        { "key": "a b", "cells": [], "node": "r/list[0]/button[0]" },
+        { "key": "c", "cells": [] },
+    ] });
+    let _app = FakeApp::start(&place, move |_| {
+        Ok(json!({ "backend": "fake", "roots": [list] }))
+    });
+    let output = place.run(&["tree"]);
+    let tree = out(&output);
+    let lines: Vec<_> = tree.lines().collect();
+    assert!(lines[0].contains("100000 rows, 7-8 shown"), "{tree}");
+    // Not built, so there is no node.
+    assert_eq!(lines[1], r#"  row "c""#);
+    assert!(lines[2].ends_with(r#"  row="a b""#), "{tree}");
+    assert!(!lines[3].contains("row="), "{tree}");
+}
+
+#[test]
+fn a_toggle_takes_a_truth_value() {
+    let place = Place::new();
+    let toggle = |checked: bool| {
+        let mut node = button("t", "r/toggle[0]");
+        node["kind"] = json!("Toggle");
+        node["properties"] = json!({ "checked": checked });
+        node
+    };
+    let _app = FakeApp::start(&place, move |request| match request["method"].as_str() {
+        Some("node") => Ok(toggle(false)),
+        Some("action") => {
+            assert_eq!(request["params"]["action"], "toggle");
+            Ok(json!({ "node": toggle(true) }))
+        }
+        _ => Ok(json!({ "backend": "fake", "roots": [toggle(false)] })),
+    });
+    let output = place.run(&["set-value", "t", "true"]);
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert!(out(&output).contains("checked"), "{}", out(&output));
+    let wrong = place.run(&["set-value", "t", "yes"]);
+    assert_eq!(code(&wrong), 2);
+    assert!(
+        err(&wrong).contains("a Toggle takes `true`"),
+        "{}",
+        err(&wrong)
+    );
 }
 
 #[test]

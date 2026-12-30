@@ -1,27 +1,97 @@
 //! The GTK control of each kind: how it is made, how its properties are
 //! written, what it reports and what it measures.
 
-use std::rc::Weak;
+use std::rc::{Rc, Weak};
 
 use gtk4::prelude::*;
-use gtk4::{accessible, glib, pango};
-use nativane_core::{MeasureRequest, NodeId, PropertyId, Size, Value, WidgetKind};
+use gtk4::{Adjustment, accessible, gdk, glib, pango};
+use nativane_core::{
+    EnumValue, Insets, MeasureRequest, NodeId, PropertyId, ScrollAxis, Size, Value, WidgetKind,
+};
 
 use crate::backend::{MAX_SIZE, Shared, Signal};
+use crate::click;
 use crate::container::{Container, Role};
 use crate::host::Host;
+use crate::image::{self, ImageView};
+use crate::list;
+use crate::message::{self, Message};
+use crate::progress::Progress;
+use crate::radio::RadioGroup;
+use crate::select::Select;
+use crate::separator::Separator;
+use crate::slider::Slider;
+use crate::table::{Column, Heard, Table};
+use crate::tabs::Tabs;
+use crate::text_area::TextArea;
+use crate::toggle::Toggle;
+
+/// The natural width of a Slider and of a ProgressBar, in logical pixels, as
+/// on every platform. GTK's own are narrow or follow the theme.
+const BAR_WIDTH: i32 = 160;
+
+/// Hears of the keys of the window of `node` before what they are on their way to, see
+/// [`crate::dialog`]. For the window, and for what gets its keys from GTK without them
+/// passing the window, as the popover of a menu does.
+pub(crate) fn keys_first(
+    shared: impl Fn() -> Option<Rc<Shared>> + Clone + 'static,
+    node: NodeId,
+) -> gtk4::EventControllerKey {
+    let before = gtk4::EventControllerKey::new();
+    before.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    let pressed = shared.clone();
+    before.connect_key_pressed(move |keys, key, code, modifiers| {
+        // Shift and the like do not repeat, nor stop another key from it.
+        let event = keys.current_event();
+        let event = event.and_then(|event| event.downcast::<gdk::KeyEvent>().ok());
+        if event.as_ref().is_some_and(|event| event.is_modifier()) {
+            return glib::Propagation::Proceed;
+        }
+        let window = keys.widget().and_then(|widget| widget.root());
+        match (pressed(), window.and_downcast::<gtk4::Window>(), event) {
+            (Some(shared), Some(window), Some(event)) => {
+                shared.key_pressed(node, &window, &event, key, code, modifiers)
+            }
+            _ => glib::Propagation::Proceed,
+        }
+    });
+    before.connect_key_released(move |_, _, code, _| {
+        if let Some(shared) = shared() {
+            shared.key_released(code);
+        }
+    });
+    before
+}
+
+/// Enter before the controls, and Escape after them, see [`crate::dialog`].
+fn listen_to_keys(shared: &Weak<Shared>, node: NodeId, kind: WidgetKind, window: &gtk4::Window) {
+    let weak = shared.clone();
+    window.add_controller(keys_first(move || weak.upgrade(), node));
+    // Escape never closes a Window.
+    if kind.is_owned() {
+        let after = gtk4::EventControllerKey::new();
+        let shared = shared.clone();
+        after.connect_key_pressed(move |_, key, _, modifiers| match shared.upgrade() {
+            Some(shared) => shared.key_left_over(node, key, modifiers),
+            None => glib::Propagation::Proceed,
+        });
+        window.add_controller(after);
+    }
+}
 
 /// The control of a node, and the container for its children if it takes any.
 pub(crate) fn create(
     shared: Weak<Shared>,
     node: NodeId,
     kind: WidgetKind,
-) -> (gtk4::Widget, Option<Container>) {
+) -> (gtk4::Widget, Option<Container>, Option<Message>) {
+    let mut message = None;
     let container = |is_content| {
         Container::new(Role {
             shared: shared.clone(),
             node,
             is_content,
+            is_scrolled: kind == WidgetKind::ScrollView,
         })
     };
     let report = |signal: Signal| {
@@ -33,16 +103,50 @@ pub(crate) fn create(
         }
     };
     let (widget, children): (gtk4::Widget, _) = match kind {
-        WidgetKind::Window => {
-            let window = gtk4::Window::new();
+        WidgetKind::Message => {
+            let made = message::create(&shared, node);
+            let window = made.window().clone();
+            listen_to_keys(&shared, node, kind, &window);
+            click::watch(&shared, node, &window);
+            let close = report(Signal::Close);
+            window.connect_close_request(move |_| {
+                close();
+                glib::Propagation::Stop
+            });
+            message = Some(made);
+            (window.upcast(), None)
+        }
+        WidgetKind::Window | WidgetKind::Dialog => {
+            let window = if kind == WidgetKind::Dialog {
+                let builder = gtk4::Window::builder();
+                builder
+                    .accessible_role(gtk4::AccessibleRole::Dialog)
+                    .build()
+            } else {
+                gtk4::Window::new()
+            };
             window.set_title(Some(""));
+            if kind == WidgetKind::Window {
+                // Of it and its Dialogs alone, so that other Windows go on.
+                gtk4::WindowGroup::new().add_window(&window);
+            }
+            listen_to_keys(&shared, node, kind, &window);
+            click::watch(&shared, node, &window);
             let content = container(true);
             keep_left_to_right(content.upcast_ref());
             // The theme paints the background of a window behind it; with the
             // class, a picture of the content area has it too.
             content.add_css_class("background");
             content.add_css_class("nativane");
-            window.set_child(Some(&content));
+            if kind == WidgetKind::Window {
+                // Its menu bar comes above the content, see `crate::menu`.
+                let place = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+                content.set_vexpand(true);
+                place.append(&content);
+                window.set_child(Some(&place));
+            } else {
+                window.set_child(Some(&content));
+            }
             let close = report(Signal::Close);
             window.connect_close_request(move |_| {
                 close();
@@ -56,10 +160,60 @@ pub(crate) fn create(
             });
             (window.upcast(), Some(content))
         }
-        WidgetKind::Column | WidgetKind::Row => {
+        WidgetKind::List => (list::create(shared.clone(), node).upcast(), None),
+        WidgetKind::Tabs => (Tabs::new(report(Signal::Change)).upcast(), None),
+        WidgetKind::Tab => {
+            let widget = container(false);
+            // What sticks out of a page is cut off.
+            widget.set_overflow(gtk4::Overflow::Hidden);
+            (widget.clone().upcast(), Some(widget))
+        }
+        WidgetKind::Column | WidgetKind::Row | WidgetKind::Grid => {
             let widget = container(false);
             (widget.clone().upcast(), Some(widget))
         }
+        WidgetKind::Select => {
+            let select = Select::new();
+            select.connect_choice(report(Signal::Change));
+            (select.upcast(), None)
+        }
+        WidgetKind::RadioGroup => (RadioGroup::new(report(Signal::Change)).upcast(), None),
+        WidgetKind::ScrollView => {
+            let content = container(false);
+            let viewport = gtk4::Viewport::new(None::<&Adjustment>, None::<&Adjustment>);
+            // GTK would go by where the widgets have been, and take its time. The
+            // backend does it by the frames, see `Shared::show_focus`.
+            viewport.set_scroll_to_focus(false);
+            viewport.set_child(Some(&content));
+            let view = gtk4::ScrolledWindow::new();
+            view.set_child(Some(&viewport));
+            set_axis(&view, ScrollAxis::Vertical);
+            for adjustment in [view.hadjustment(), view.vadjustment()] {
+                let shared = shared.clone();
+                adjustment.connect_value_changed(move |_| {
+                    if let Some(shared) = shared.upgrade() {
+                        shared.outdate(node);
+                    }
+                });
+            }
+            (view.upcast(), Some(content))
+        }
+        WidgetKind::Table => {
+            let shared = shared.clone();
+            let table = Table::new(move |heard| {
+                let Some(shared) = shared.upgrade() else {
+                    return;
+                };
+                match heard {
+                    Heard::Choice => shared.signal(node, Signal::Change),
+                    Heard::Submit => shared.signal(node, Signal::Submit),
+                    Heard::Scroll => shared.outdate(node),
+                    Heard::View(rows) => shared.sink.rows_in_view(node, rows),
+                }
+            });
+            (table.upcast(), None)
+        }
+        WidgetKind::TableColumn => (Column::new(report(Signal::Click)).upcast(), None),
         WidgetKind::NativeHost => (Host::new(shared.clone(), node).upcast(), None),
         WidgetKind::Label => {
             let label = gtk4::Label::new(None);
@@ -74,7 +228,12 @@ pub(crate) fn create(
         WidgetKind::Button => {
             let button = gtk4::Button::with_label("");
             let click = report(Signal::Click);
-            button.connect_clicked(move |_| click());
+            let shared = shared.clone();
+            button.connect_clicked(move |_| {
+                if !shared.upgrade().is_some_and(|s| s.clicks.take_astray()) {
+                    click();
+                }
+            });
             (button.upcast(), None)
         }
         WidgetKind::TextInput => {
@@ -85,25 +244,122 @@ pub(crate) fn create(
             entry.connect_activate(move |_| submit());
             (entry.upcast(), None)
         }
+        WidgetKind::TextArea => {
+            let changing = shared.clone();
+            let changed = move || {
+                if let Some(shared) = changing.upgrade() {
+                    shared.signal_step(node);
+                }
+            };
+            let shared = shared.clone();
+            let scrolled = move || {
+                if let Some(shared) = shared.upgrade() {
+                    shared.outdate(node);
+                }
+            };
+            (TextArea::new(changed, scrolled).upcast(), None)
+        }
         WidgetKind::Checkbox => {
             let check = gtk4::CheckButton::new();
             let change = report(Signal::Change);
             check.connect_toggled(move |_| change());
             (check.upcast(), None)
         }
+        WidgetKind::Toggle => {
+            let toggle = Toggle::new();
+            let change = report(Signal::Change);
+            toggle.switch().connect_active_notify(move |_| change());
+            (toggle.upcast(), None)
+        }
+        WidgetKind::Slider => {
+            let change = report(Signal::Change);
+            (Slider::new(change).upcast(), None)
+        }
+        WidgetKind::ProgressBar => (Progress::new().upcast(), None),
+        WidgetKind::Image => (ImageView::new().upcast(), None),
+        // Its direction follows that of its container, see `lie_across`.
+        WidgetKind::Separator => (Separator::new().upcast(), None),
+        // In no window: GTK makes what is shown of them, see `crate::menu`.
+        // Of an OpenDialog and a SaveDialog GTK has no widget: see `files`.
+        WidgetKind::Menu
+        | WidgetKind::MenuItem
+        | WidgetKind::OpenDialog
+        | WidgetKind::SaveDialog => (
+            gtk4::Box::new(gtk4::Orientation::Vertical, 0).upcast(),
+            None,
+        ),
     };
     widget.add_css_class("nativane");
     // Not the window: its title bar is the platform's and follows the locale.
-    if kind != WidgetKind::Window {
+    // Of a Message, its content, which `message` has seen to.
+    if !kind.has_own_window() {
         keep_left_to_right(&widget);
     }
-    (widget, children)
+    (widget, children, message)
+}
+
+/// Turns a Separator across the container of this kind that it is put into:
+/// upright in a Row and flat elsewhere.
+pub(crate) fn lie_across(widget: &gtk4::Widget, container: WidgetKind) {
+    if let Some(separator) = widget.downcast_ref::<Separator>() {
+        separator.lie_across(container == WidgetKind::Row);
+    }
+}
+
+/// The direction in which a ScrollView scrolls. In the other one GTK gives the
+/// content the size of the view.
+fn set_axis(view: &gtk4::ScrolledWindow, axis: ScrollAxis) {
+    let (never, bar) = (gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
+    let ((horizontal, vertical), other) = match axis {
+        ScrollAxis::Vertical => ((never, bar), view.hadjustment()),
+        ScrollAxis::Horizontal => ((bar, never), view.vadjustment()),
+    };
+    view.set_policy(horizontal, vertical);
+    other.set_value(0.0);
+}
+
+/// How far a ScrollView is scrolled on its axis.
+pub(crate) fn adjustment(view: &gtk4::ScrolledWindow, axis: ScrollAxis) -> Adjustment {
+    match axis {
+        ScrollAxis::Vertical => view.vadjustment(),
+        ScrollAxis::Horizontal => view.hadjustment(),
+    }
+}
+
+/// The room that the scroll bar takes: none if it lies over the content, as it
+/// does unless the user wants it otherwise.
+pub(crate) fn insets(view: &gtk4::ScrolledWindow, axis: ScrollAxis) -> Insets {
+    thread_local! {
+        /// Its bars take room whatever the setting is. Those of a view that has
+        /// just followed the setting grow to that size with an animation.
+        static MODEL: gtk4::ScrolledWindow = {
+            let view = gtk4::ScrolledWindow::new();
+            view.set_overlay_scrolling(false);
+            view
+        };
+    }
+    if view.settings().is_gtk_overlay_scrolling() {
+        return Insets::default();
+    }
+    let insets = MODEL.with(|view| match axis {
+        ScrollAxis::Vertical => {
+            let bar = view.vscrollbar();
+            let width = bar.measure(gtk4::Orientation::Horizontal, -1).1;
+            Insets::new(0.0, width.into(), 0.0, 0.0)
+        }
+        ScrollAxis::Horizontal => {
+            let bar = view.hscrollbar();
+            let height = bar.measure(gtk4::Orientation::Vertical, -1).1;
+            Insets::new(0.0, 0.0, height.into(), 0.0)
+        }
+    });
+    insets.unwrap_or_default()
 }
 
 /// GTK mirrors a widget by its own direction, which is that of the locale
 /// unless it is set, and which children do not inherit. This has to be called
 /// again when a control has built new widgets inside itself.
-fn keep_left_to_right(widget: &gtk4::Widget) {
+pub(crate) fn keep_left_to_right(widget: &gtk4::Widget) {
     widget.set_direction(gtk4::TextDirection::Ltr);
     let children = std::iter::successors(widget.first_child(), WidgetExt::next_sibling);
     children.for_each(|child| keep_left_to_right(&child));
@@ -117,7 +373,7 @@ fn is_right_to_left(text: &str) -> bool {
 /// finds to be left to right in every paragraph, as the direction of CSS is.
 /// Right-to-left words are still shaped and ordered as such. A left-to-right
 /// mark, which takes no space, does that.
-fn left_to_right(text: String) -> String {
+pub(crate) fn left_to_right(text: String) -> String {
     let paragraphs = text.split_inclusive(['\n', '\r', '\u{2029}']);
     if !paragraphs.clone().any(is_right_to_left) {
         return text;
@@ -134,9 +390,14 @@ fn left_to_right(text: String) -> String {
 }
 
 /// A text as GTK can hold it: without U+0000.
+pub(crate) fn without_nul(text: &str) -> String {
+    text.replace('\0', "\u{fffd}")
+}
+
+/// The text of a value as GTK can hold it.
 pub(crate) fn text(value: &Value) -> String {
     match value {
-        Value::String(text) => text.replace('\0', "\u{fffd}"),
+        Value::String(text) => without_nul(text),
         _ => String::new(),
     }
 }
@@ -145,6 +406,16 @@ pub(crate) fn text(value: &Value) -> String {
 pub(crate) fn content(widget: &gtk4::Widget) -> Option<Value> {
     if let Some(entry) = widget.downcast_ref::<gtk4::Entry>() {
         Some(Value::String(entry.text().into()))
+    } else if let Some(area) = widget.downcast_ref::<TextArea>() {
+        Some(Value::String(area.text()))
+    } else if let Some(toggle) = widget.downcast_ref::<Toggle>() {
+        Some(Value::Bool(toggle.switch().is_active()))
+    } else if let Some(select) = widget.downcast_ref::<Select>() {
+        Some(Value::String(select.value()))
+    } else if let Some(group) = widget.downcast_ref::<RadioGroup>() {
+        Some(Value::String(group.value()))
+    } else if let Some(slider) = widget.downcast_ref::<Slider>() {
+        Some(Value::F64(slider.value()))
     } else {
         let check = widget.downcast_ref::<gtk4::CheckButton>()?;
         Some(Value::Bool(check.is_active()))
@@ -159,36 +430,68 @@ pub(crate) fn caret_after(
     property: PropertyId,
     value: &Value,
 ) -> Option<i32> {
-    let entry = widget.downcast_ref::<gtk4::Entry>()?;
-    let old = entry.text();
-    if property != PropertyId::Value || old == text(value).as_str() {
+    if property != PropertyId::Value {
         return None;
     }
+    let area = widget.downcast_ref::<TextArea>();
     // GTK counts in characters, and takes -1 as the end. A position past the
     // end it limits to the end.
-    let caret = entry.position();
+    let (old, caret) = match (widget.downcast_ref::<gtk4::Entry>(), area) {
+        (Some(entry), _) => (entry.text().into(), entry.position()),
+        (None, Some(area)) => (area.text(), area.caret()),
+        (None, None) => return None,
+    };
+    if old == text(value) {
+        return None;
+    }
     let is_at_end = usize::try_from(caret).is_ok_and(|caret| caret == old.chars().count());
-    // The core has removed the line breaks the user put in, so those before
-    // the caret are not among the characters it stays behind.
+    if is_at_end {
+        return Some(-1);
+    }
+    // The core has removed the line breaks the user put in, or made one character of
+    // CR LF, so what is gone before the caret is not among the characters it stays
+    // behind.
     let before = old.chars().take(usize::try_from(caret).unwrap_or(0));
-    let breaks = before.map(|c| i32::from(matches!(c, '\r' | '\n')));
-    Some(if is_at_end {
-        -1
-    } else {
-        caret - breaks.sum::<i32>()
-    })
+    let mut last = '\0';
+    let gone = before.filter(|&c| {
+        let is_pair = (std::mem::replace(&mut last, c), c) == ('\r', '\n');
+        if area.is_some() {
+            is_pair
+        } else {
+            matches!(c, '\r' | '\n')
+        }
+    });
+    Some(caret - i32::try_from(gone.count()).unwrap_or(0))
+}
+
+/// Before `value` replaces the content of a TextArea.
+pub(crate) fn end_composition(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
+    if let Some(area) = widget.downcast_ref::<TextArea>()
+        && property == PropertyId::Value
+        && area.is_composing()
+        && area.text() != text(value)
+    {
+        area.end_composition();
+    }
 }
 
 /// Puts the caret of a text control at a position, without a selection.
 pub(crate) fn move_caret(widget: &gtk4::Widget, position: i32) {
     if let Some(entry) = widget.downcast_ref::<gtk4::Entry>() {
         entry.set_position(position);
+    } else if let Some(area) = widget.downcast_ref::<TextArea>() {
+        area.put_caret(position);
     }
 }
 
 /// Writes a property into its control. The layout properties are the core's
 /// business and have no effect here.
 pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
+    // It is not on the screen itself.
+    if let Some(column) = widget.downcast_ref::<Column>() {
+        column.set(property, value);
+        return;
+    }
     let is_on = *value == Value::Bool(true);
     match property {
         PropertyId::Visible => {
@@ -219,13 +522,25 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
             } else if let Some(check) = widget.downcast_ref::<gtk4::CheckButton>() {
                 // No label at all, so that no room is left beside the box.
                 check.set_label((!text.is_empty()).then_some(text.as_str()));
+            } else if let Some(toggle) = widget.downcast_ref::<Toggle>() {
+                toggle.label().set_text(&text);
+                toggle.label().set_visible(!text.is_empty());
             }
             keep_left_to_right(widget);
             name_by_text(widget, &plain);
         }
+        PropertyId::Axis => {
+            if let Some(view) = widget.downcast_ref::<gtk4::ScrolledWindow>()
+                && let Value::Enum(EnumValue::ScrollAxis(axis)) = value
+            {
+                set_axis(view, *axis);
+            }
+        }
         PropertyId::Wrap => {
             if let Some(label) = widget.downcast_ref::<gtk4::Label>() {
                 label.set_wrap(is_on);
+            } else if let Some(area) = widget.downcast_ref::<TextArea>() {
+                area.set_wrap(is_on);
             }
         }
         PropertyId::Value => {
@@ -235,8 +550,34 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
                 if entry.text() != text.as_str() {
                     entry.set_text(&text);
                 }
+            } else if let Some(area) = widget.downcast_ref::<TextArea>() {
+                let (old, new) = (area.text(), text(value));
+                if old != new {
+                    area.write(&old, &new);
+                }
+            } else if let Some(select) = widget.downcast_ref::<Select>()
+                && let Value::String(value) = value
+            {
+                select.set_value(value);
+            } else if let Some(group) = widget.downcast_ref::<RadioGroup>()
+                && let Value::String(value) = value
+            {
+                group.set_value(value);
             }
         }
+        PropertyId::Options => {
+            if let Some(select) = widget.downcast_ref::<Select>()
+                && let Value::Strings(options) = value
+            {
+                select.set_options(options);
+            } else if let Some(group) = widget.downcast_ref::<RadioGroup>()
+                && let Value::Strings(options) = value
+            {
+                group.set_options(options);
+            }
+        }
+        PropertyId::Primary if is_on => widget.add_css_class("suggested-action"),
+        PropertyId::Primary => widget.remove_css_class("suggested-action"),
         PropertyId::Placeholder => {
             if let Some(entry) = widget.downcast_ref::<gtk4::Entry>() {
                 let plain = self::text(value);
@@ -251,9 +592,34 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
                 }
             }
         }
+        PropertyId::Number
+        | PropertyId::Minimum
+        | PropertyId::Maximum
+        | PropertyId::Step
+        | PropertyId::Indeterminate => {
+            if let (Some(slider), &Value::F64(number)) = (widget.downcast_ref::<Slider>(), value) {
+                slider.set_number(property, number);
+            } else if let Some(progress) = widget.downcast_ref::<Progress>() {
+                progress.set_property_of_node(property, value);
+            }
+        }
+        PropertyId::Fit => {
+            if let (Some(view), &Value::Enum(EnumValue::ImageFit(fit))) =
+                (widget.downcast_ref::<ImageView>(), value)
+            {
+                view.set_fit(fit);
+            }
+        }
+        PropertyId::Multiple => {
+            if let Some(table) = widget.downcast_ref::<Table>() {
+                table.set_multiple(is_on);
+            }
+        }
         PropertyId::Checked => {
             if let Some(check) = widget.downcast_ref::<gtk4::CheckButton>() {
                 check.set_active(is_on);
+            } else if let Some(toggle) = widget.downcast_ref::<Toggle>() {
+                toggle.switch().set_active(is_on);
             }
         }
         _ => {}
@@ -264,7 +630,7 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
 /// [`left_to_right`] in it. Names it by the text of the application: the
 /// widget, if GTK has named it itself, and the label inside it. A label of the
 /// application is written afterwards, by [`describe`].
-fn name_by_text(widget: &gtk4::Widget, text: &str) {
+pub(crate) fn name_by_text(widget: &gtk4::Widget, text: &str) {
     let name = [accessible::Property::Label(text)];
     let is_check = widget.is::<gtk4::CheckButton>() && !text.is_empty();
     if widget.is::<gtk4::Label>() || is_check {
@@ -295,6 +661,49 @@ pub(crate) fn take_focus_from(widget: &gtk4::Widget) {
 /// leaves what GTK derives from the control itself, but for the label of a
 /// control that has a `text`, which is named by it.
 pub(crate) fn describe(widget: &gtk4::Widget, label: &str, description: &str, text: Option<&str>) {
+    if let Some(toggle) = widget.downcast_ref::<Toggle>() {
+        describe_toggle(toggle, label, description, text);
+        return;
+    }
+    if let Some(separator) = widget.downcast_ref::<Separator>() {
+        describe_one(separator.line().upcast_ref(), label, description);
+        return;
+    }
+    // The keyboard focus of a Select is on the button inside it.
+    if let Some(select) = widget.downcast_ref::<Select>() {
+        describe_one(select.drop_down().upcast_ref(), label, description);
+        if let Some(button) = select.button() {
+            describe_one(&button, label, description);
+        }
+        return;
+    }
+    if let Some(table) = widget.downcast_ref::<Table>() {
+        describe_one(table.view().upcast_ref(), label, description);
+        return;
+    }
+    if let Some(tabs) = widget.downcast_ref::<Tabs>() {
+        tabs.describe(label, description);
+        return;
+    }
+    if let Some(area) = widget.downcast_ref::<TextArea>() {
+        describe_one(area.view().upcast_ref(), label, description);
+        return;
+    }
+    if let Some(rows) = list::rows_of(widget) {
+        describe_one(rows.upcast_ref(), label, description);
+        return;
+    }
+    // Names its header itself.
+    if widget.is::<Column>() {
+        return;
+    }
+    if let Some(progress) = widget.downcast_ref::<Progress>() {
+        describe_one(progress.bar().upcast_ref(), label, description);
+        return;
+    }
+    if let Some(view) = widget.downcast_ref::<ImageView>() {
+        view.set_named(!label.is_empty());
+    }
     describe_one(widget, label, description);
     // The keyboard focus of an Entry is on the GtkText inside it.
     if let Some(entry) = widget.downcast_ref::<gtk4::Entry>()
@@ -323,7 +732,23 @@ pub(crate) fn describe(widget: &gtk4::Widget, label: &str, description: &str, te
     }
 }
 
-fn describe_one(widget: &gtk4::Widget, label: &str, description: &str) {
+/// What assistive technology is told of a Toggle is told of its switch, which
+/// its text names unless the application has a label of its own for it.
+fn describe_toggle(toggle: &Toggle, label: &str, description: &str, text: Option<&str>) {
+    let switch = toggle.switch();
+    describe_one(switch.upcast_ref(), label, description);
+    if label.is_empty() {
+        let shown: &gtk4::Accessible = toggle.label().upcast_ref();
+        switch.update_relation(&[accessible::Relation::LabelledBy(&[shown])]);
+    } else {
+        switch.reset_relation(gtk4::AccessibleRelation::LabelledBy);
+    }
+    if let Some(text) = text {
+        name_by_text(toggle.upcast_ref(), text);
+    }
+}
+
+pub(crate) fn describe_one(widget: &gtk4::Widget, label: &str, description: &str) {
     if label.is_empty() {
         widget.reset_property(gtk4::AccessibleProperty::Label);
     } else {
@@ -380,7 +805,41 @@ fn overflowing_height(label: &gtk4::Label, width: i32, min: i32) -> i32 {
 
 /// The answer to the core's question about a leaf.
 pub(crate) fn measure(widget: &gtk4::Widget, request: MeasureRequest) -> Size {
+    if let Some(table) = widget.downcast_ref::<Table>() {
+        let (width, height) = table.natural_size();
+        // It scrolls sideways, so the layout may make it narrower.
+        let is_least = request == MeasureRequest::MinContent;
+        return Size {
+            width: if is_least { 0 } else { width }.into(),
+            height: height.into(),
+        };
+    }
+    if let Some(view) = widget.downcast_ref::<ImageView>() {
+        return image::measure(view, request);
+    }
+    if let Some(tabs) = widget.downcast_ref::<Tabs>() {
+        // Only the row of tabs, the core knows the pages.
+        return Size {
+            width: tabs.row_width().into(),
+            height: 0.0,
+        };
+    }
+    if let Some(area) = widget.downcast_ref::<TextArea>() {
+        let (width, height) = area.natural_size();
+        return Size {
+            width: width.into(),
+            height: height.into(),
+        };
+    }
+    let is_bar = widget.is::<Slider>() || widget.is::<Progress>();
     let (width, height) = match request {
+        MeasureRequest::MinContent | MeasureRequest::MaxContent if is_bar => (BAR_WIDTH, 0),
+        // The text of a Toggle can be cut off, but the layout is not to make a
+        // Toggle narrower than it is for that. So can the chosen option of a
+        // Select, which is as wide as its longest one.
+        MeasureRequest::MinContent if widget.is::<Toggle>() || widget.is::<Select>() => {
+            (widths(widget).1, 0)
+        }
         MeasureRequest::MinContent => (widths(widget).0, 0),
         MeasureRequest::MaxContent => (widths(widget).1, 0),
         MeasureRequest::Width(width) => (0, height_at(widget, width)),

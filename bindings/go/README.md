@@ -83,7 +83,7 @@ It needs the command line tools of Xcode (`xcode-select --install`), and the com
 - **Tests** run on goroutines of their own. One that runs an application needs a `TestMain` that runs the tests in a goroutine and does on its own what they send it, as in [appkit_test.go](appkit/appkit_test.go).
 - **The linker warns** of a duplicate `-rpath` and library, which it ignores.
 - **A program for others** has the library next to it, with `-Wl,-rpath,@executable_path`, or in it: if the directory of `-L` has `libnativane_ffi.a` alone, `CGO_LDFLAGS` also needs `-framework AppKit -framework Foundation -framework CoreFoundation -lobjc -liconv`.
-- **In the Dock and the menu bar** it has the name of its file. Command and Q asks every window to close, as the user does with its button. `NATIVANE_BACKGROUND=1` keeps the windows behind those of others, for tests.
+- **In the Dock and the menu bar** it has the name of its file. Command and Q asks every window to close, as the user does with its button. `NATIVANE_BACKGROUND=1` keeps the windows behind those of others and gives the application a clipboard of its own, so that it neither reads nor changes that of the user, for tests.
 
 The package [appkit](appkit/appkit.go) shows views of AppKit in a native host, given by the address of the `NSView`. cgo compiles Objective-C itself, with `#cgo CFLAGS: -x objective-c`; [reference.go](internal/appkittest/reference.go) is an example.
 

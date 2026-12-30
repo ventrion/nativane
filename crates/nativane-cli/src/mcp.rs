@@ -162,8 +162,9 @@ struct Application {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct OfNode {
+struct OfRows {
     target: String,
+    rows: Option<String>,
     #[serde(default, deserialize_with = "whole")]
     pid: Option<u32>,
 }
@@ -229,9 +230,15 @@ impl Asked {
             "apps" => read::<NoArguments>(arguments).map(|_| Asked::Applications),
             "tree" => read::<Application>(arguments).map(|a| run(a.pid, Command::Tree)),
             "issues" => read::<Application>(arguments).map(|a| run(a.pid, Command::Issues)),
-            "node" => {
-                read::<OfNode>(arguments).map(|a| run(a.pid, Command::Node { target: a.target }))
-            }
+            "node" => read::<OfRows>(arguments).map(|a| {
+                run(
+                    a.pid,
+                    Command::Node {
+                        target: a.target,
+                        rows: a.rows,
+                    },
+                )
+            }),
             "screenshot" => read::<OfScreenshot>(arguments).map(|a| {
                 let command = Command::Screenshot {
                     target: a.target,
@@ -249,25 +256,46 @@ impl Asked {
 
 /// The subcommand that does an action.
 fn action(target: String, action: ActionKind, value: Option<Value>) -> Result<Command, String> {
+    let mut keys: Option<Vec<String>> = None;
     let value = match value {
         None => None,
+        Some(Value::Array(texts)) if texts.iter().all(Value::is_string) => {
+            let texts = texts.iter().filter_map(Value::as_str).map(Into::into);
+            keys = Some(texts.collect());
+            None
+        }
         Some(Value::String(value)) => Some(value),
         // A model may well send a check mark as what it is.
         Some(value @ (Value::Bool(_) | Value::Number(_))) => Some(value.to_string()),
-        Some(_) => return Err("`value` is a string".into()),
+        Some(_) => return Err("`value` is a string or a list of strings".into()),
     };
-    if !matches!(action, ActionKind::SetValue | ActionKind::Resize) && value.is_some() {
-        return Err("`value` is for set_value and resize only".into());
+    if keys.is_some() && action != ActionKind::SetValue {
+        return Err("a list as `value` is for set_value only".into());
+    }
+    let takes_one = matches!(
+        action,
+        ActionKind::SetValue | ActionKind::Resize | ActionKind::ScrollTo | ActionKind::Click
+    );
+    if !takes_one && value.is_some() {
+        return Err("`value` is for click, set_value, scroll_to and resize only".into());
     }
     Ok(match action {
-        ActionKind::Click => Command::Click { target },
+        ActionKind::Click => Command::Click {
+            target,
+            button: value,
+        },
         ActionKind::SetValue => Command::SetValue {
             target,
-            value: value.ok_or("set_value needs `value`")?,
+            value: match &mut keys {
+                Some(keys) => (!keys.is_empty()).then(|| keys.remove(0)),
+                None => Some(value.ok_or("set_value needs `value`")?),
+            },
+            more: keys.unwrap_or_default(),
         },
         ActionKind::Toggle => Command::Toggle { target },
         ActionKind::Submit => Command::Submit { target },
         ActionKind::Focus => Command::Focus { target },
+        ActionKind::ScrollTo => Command::ScrollTo { target, key: value },
         ActionKind::Close => Command::Close { target },
         ActionKind::Resize => Command::Resize {
             target,
@@ -339,7 +367,14 @@ fn tools() -> Vec<Tool> {
         read(
             "node",
             "One node and its subtree, with all properties.",
-            json!({ "target": target, "pid": pid }),
+            json!({
+                "target": target,
+                "rows": {
+                    "type": "string",
+                    "description": "of a Table or List these rows, not those in view: \"500-599\""
+                },
+                "pid": pid
+            }),
             &["target"],
         ),
         read(
@@ -362,12 +397,13 @@ fn tools() -> Vec<Tool> {
                 "target": target,
                 "action": {
                     "type": "string",
-                    "enum": ["click", "set_value", "toggle", "submit", "focus", "close", "resize"],
-                    "description": "submit is Enter in an input; close and resize are for a window"
+                    "enum": ["click", "set_value", "toggle", "submit", "focus", "scroll_to", "close", "resize"],
+                    "description": "submit is Enter in an input or a Table; close and resize are for a window"
                 },
                 "value": {
-                    "type": "string",
-                    "description": "set_value: \"true\" or \"false\" for a Checkbox. resize: \"400x300\", \"400x\" or \"x300\""
+                    "type": ["string", "array"],
+                    "items": { "type": "string" },
+                    "description": "set_value: one of the options for a Select or RadioGroup, \"true\" or \"false\" for a Checkbox or Toggle, a number for a Slider, a list of row keys for a Table, the full path or a list of them for an OpenDialog, one for a SaveDialog. scroll_to: a row key, for a Table or List only. click: confirm, reject or cancel, for a Message only. resize: \"400x300\", \"400x\" or \"x300\""
                 },
                 "pid": pid
             }),

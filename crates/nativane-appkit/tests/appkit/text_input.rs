@@ -32,6 +32,7 @@ crate::tests![
     a_composition_ends_when_the_user_does_something_else,
     undo_takes_back_what_the_user_did_alone,
     a_text_written_into_a_field_without_the_focus_cannot_be_taken_back,
+    a_text_an_agent_writes_without_the_focus_is_taken_back_as_a_whole,
     notifications_of_other_threads_are_none_of_the_backend,
     pasted_line_breaks_become_spaces,
     a_text_from_assistive_software_is_reported,
@@ -66,7 +67,7 @@ fn focused(value: &str) -> (Ui, NodeId, NodeId) {
     (ui, window, input)
 }
 
-fn change(node: NodeId, value: &str) -> Seen {
+pub fn change(node: NodeId, value: &str) -> Seen {
     (node, EventKind::Change, Some(value.into()))
 }
 
@@ -76,13 +77,13 @@ fn field(ui: &Ui, input: NodeId) -> Retained<NSTextField> {
 
 /// The editor of a text input that has the focus.
 #[track_caller]
-fn editor(ui: &Ui, input: NodeId) -> Retained<NSTextView> {
+pub fn editor(ui: &Ui, input: NodeId) -> Retained<NSTextView> {
     let editor = field(ui, input).currentEditor().expect("the focus");
     editor.downcast().unwrap()
 }
 
 /// What the control shows, with what is composed.
-fn shown(ui: &Ui, input: NodeId) -> String {
+pub fn shown(ui: &Ui, input: NodeId) -> String {
     match field(ui, input).currentEditor() {
         Some(editor) => editor.string().to_string(),
         None => field(ui, input).stringValue().to_string(),
@@ -90,12 +91,12 @@ fn shown(ui: &Ui, input: NodeId) -> String {
 }
 
 /// Counted in UTF-16 units.
-fn selection(ui: &Ui, input: NodeId) -> Range<usize> {
+pub fn selection(ui: &Ui, input: NodeId) -> Range<usize> {
     let range = NSTextInputClient::selectedRange(&*editor(ui, input));
     range.location..range.location + range.length
 }
 
-fn select(ui: &Ui, input: NodeId, range: Range<usize>) {
+pub fn select(ui: &Ui, input: NodeId, range: Range<usize>) {
     editor(ui, input).setSelectedRange(NSRange::new(range.start, range.len()));
 }
 
@@ -105,7 +106,7 @@ const WHERE_IT_IS: NSRange = NSRange {
 };
 
 /// Does what an input method does with each key: shows what it has so far.
-fn compose(ui: &Ui, input: NodeId, text: &str) {
+pub fn compose(ui: &Ui, input: NodeId, text: &str) {
     let caret = NSRange::new(text.encode_utf16().count(), 0);
     let text = NSString::from_str(text);
     let editor = editor(ui, input);
@@ -121,7 +122,7 @@ fn compose(ui: &Ui, input: NodeId, text: &str) {
 }
 
 /// Does what an input method does when a word is chosen, and a key without one.
-fn insert(ui: &Ui, input: NodeId, text: &str) {
+pub fn insert(ui: &Ui, input: NodeId, text: &str) {
     let editor = editor(ui, input);
     // SAFETY: the text is a string.
     unsafe {
@@ -131,7 +132,7 @@ fn insert(ui: &Ui, input: NodeId, text: &str) {
 }
 
 /// What is composed, as a part of what is shown.
-fn composed(ui: &Ui, input: NodeId) -> Option<Range<usize>> {
+pub fn composed(ui: &Ui, input: NodeId) -> Option<Range<usize>> {
     let editor = editor(ui, input);
     let range = NSTextInputClient::markedRange(&*editor);
     NSTextInputClient::hasMarkedText(&*editor)
@@ -140,7 +141,7 @@ fn composed(ui: &Ui, input: NodeId) -> Option<Range<usize>> {
 
 /// Has the application give an input what this makes of each text of the user. Counts
 /// how often.
-fn rewrite(ui: &Ui, input: NodeId, how: fn(&str) -> String) -> Rc<Cell<usize>> {
+pub fn rewrite(ui: &Ui, input: NodeId, how: fn(&str) -> String) -> Rc<Cell<usize>> {
     let handled = Rc::new(Cell::new(0));
     let count = Rc::clone(&handled);
     let app = ui.app.downgrade();
@@ -159,9 +160,16 @@ fn rewrite(ui: &Ui, input: NodeId, how: fn(&str) -> String) -> Rc<Cell<usize>> {
 }
 
 /// Takes back what the user did last, as Command and Z do.
-fn undo(ui: &Ui, input: NodeId) {
+pub fn undo(ui: &Ui, input: NodeId) {
     // SAFETY: the action takes the sender.
     let is_done = unsafe { editor(ui, input).tryToPerform_with(sel!(undo:), None) };
+    assert!(is_done);
+}
+
+/// Does again what was taken back.
+fn redo(ui: &Ui, input: NodeId) {
+    // SAFETY: the action takes the sender.
+    let is_done = unsafe { editor(ui, input).tryToPerform_with(sel!(redo:), None) };
     assert!(is_done);
 }
 
@@ -485,6 +493,43 @@ fn a_text_written_into_a_field_without_the_focus_cannot_be_taken_back() {
     assert_eq!(ui.take_events(), []);
 }
 
+/// What an agent does is an edit of the user, also where the field has no editor.
+fn a_text_an_agent_writes_without_the_focus_is_taken_back_as_a_whole() {
+    let (ui, window, input) = focused("ab");
+    select(&ui, input, 2..2);
+    insert(&ui, input, "cd");
+    assert_eq!(ui.events(1), [change(input, "abcd")]);
+    ui.native(window).makeFirstResponder(None);
+    ui.settle();
+    for text in ["by an agent", "and again"] {
+        ui.app
+            .perform(input, &Action::SetValue(text.into()))
+            .unwrap();
+        assert_eq!(ui.events(1), [change(input, text)]);
+    }
+    handled(ui.app.focus(input));
+    ui.settle();
+    // One step for each, then those of what was typed before.
+    for text in ["by an agent", "abcd", "ab"] {
+        undo(&ui, input);
+        assert_eq!(ui.events(1), [change(input, text)]);
+        assert_eq!(shown(&ui, input), text);
+    }
+    for text in ["abcd", "by an agent", "and again"] {
+        redo(&ui, input);
+        assert_eq!(ui.events(1), [change(input, text)]);
+        assert_eq!(shown(&ui, input), text);
+    }
+    // What is typed after that is a step of its own.
+    select(&ui, input, 9..9);
+    insert(&ui, input, "!");
+    assert_eq!(ui.events(1), [change(input, "and again!")]);
+    for text in ["and again", "by an agent"] {
+        undo(&ui, input);
+        assert_eq!(ui.events(1), [change(input, text)]);
+    }
+}
+
 fn notifications_of_other_threads_are_none_of_the_backend() {
     let (ui, _, input) = focused("abcd");
     select(&ui, input, 1..3);
@@ -597,7 +642,9 @@ fn a_text_from_assistive_software_is_reported() {
 fn another_program_can_write_a_text() {
     let ui = Ui::new();
     let [held, other] = [input(&ui, ""), input(&ui, "")];
-    ui.window(&[held, other]);
+    let (window, _) = ui.window(&[held, other]);
+    // Another program may still see the window of an earlier test.
+    ui.set(window, PropertyId::Title, "From outside");
     for node in [held, other] {
         ui.listen(node, EventKind::Change);
     }
@@ -606,15 +653,19 @@ fn another_program_can_write_a_text() {
     for (index, node) in [held, other].into_iter().enumerate() {
         let script = format!(
             "tell application \"System Events\" to tell (first process whose unix id is {}) \
-             to set value of text field {} of window 1 to \"from outside\"",
+             to set value of text field {} of window \"From outside\" to \"from outside\"",
             std::process::id(),
             index + 1
         );
         let mut script = std::process::Command::new("osascript")
             .args(["-e", &script])
+            .stderr(std::process::Stdio::piped())
             .spawn()
             .unwrap();
         ui.wait_for("the script", || script.try_wait().unwrap().is_some());
+        let output = script.wait_with_output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{errors}");
         assert_eq!(ui.events(1), [change(node, "from outside")]);
     }
 }

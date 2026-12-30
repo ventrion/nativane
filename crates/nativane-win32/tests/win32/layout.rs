@@ -1,11 +1,10 @@
 //! Sizes of texts and places of controls.
 
+pub use crate::common::layout::rescale;
 use nativane_core::{Align, NodeId, PropertyId, WidgetKind};
 
-use crate::support::{Ui, client, handled, outer, send};
-use nativane_win32::windows::Win32::UI::WindowsAndMessaging::{
-    GW_CHILD, GW_HWNDNEXT, GetWindow, WM_DPICHANGED,
-};
+use crate::support::{Ui, client, handled, outer};
+use nativane_win32::windows::Win32::UI::WindowsAndMessaging::{GW_CHILD, GW_HWNDNEXT, GetWindow};
 
 /// The texts have everything that a `STATIC` could draw in another way than it is
 /// measured.
@@ -96,29 +95,6 @@ fn the_width_and_height_of_a_window_are_its_content_area() {
     ui.length(window, PropertyId::Width, 500.0);
     ui.settle();
     assert_eq!(client(handle), (500, 240));
-}
-
-/// Windows shows the window on a monitor with another scale: this is what it sends.
-fn rescale(ui: &Ui, window: NodeId, dpi: u32) {
-    let handle = ui.handle(window);
-    let mut place = outer(handle);
-    // The window still has the frame of its true scale.
-    let around = (
-        place.right - place.left - client(handle).0,
-        place.bottom - place.top - client(handle).1,
-    );
-    let mut size = nativane_win32::windows::Win32::Foundation::SIZE::default();
-    let wanted = send(handle, 740, dpi as usize, &raw mut size as isize);
-    assert_eq!(wanted, 1, "it says how large it wants to be");
-    let pixels = |length: f64| (length * f64::from(dpi) / 96.0).round() as i32;
-    let content = ui.observe(window).frame;
-    place.right = place.left + pixels(content.width) + around.0;
-    place.bottom = place.top + pixels(content.height) + around.1;
-    // The frame has another scale too, so this is only about the same.
-    assert!((place.right - place.left - size.cx).abs() < 20, "{size:?}");
-    assert!((place.bottom - place.top - size.cy).abs() < 60, "{size:?}");
-    let both = (dpi | dpi << 16) as usize;
-    send(handle, WM_DPICHANGED, both, &raw const place as isize);
 }
 
 #[test]

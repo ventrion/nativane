@@ -22,7 +22,7 @@ use nativane_core::{Application, TurnError};
 use windows::Win32::Foundation::HWND;
 
 use crate::backend::{Shared, all_backends};
-use crate::sys;
+use crate::{clicks, sys};
 
 /// Wakes the loop for a turn.
 pub(crate) const TURN: u32 = 0;
@@ -30,6 +30,11 @@ pub(crate) const TURN: u32 = 0;
 pub(crate) const FLUSH: u32 = 1;
 /// Somebody waits for a window to be drawn.
 pub(crate) const LOOK: u32 = 2;
+/// A window has got the keyboard, and may be behind a Dialog.
+pub(crate) const COVER: u32 = 3;
+
+/// Another thread has decoded a picture.
+pub(crate) const PICTURE: u32 = 4;
 
 /// How long messages may hold up a turn, if there is no end of them: a control
 /// that draws itself whenever it has done so, for example. Input alone comes no
@@ -62,6 +67,18 @@ impl Requests {
         }
     }
 
+    /// Has the hub told something by another thread, unless the backend is gone.
+    pub fn tell(&self, message: u32) {
+        let is_told = || {
+            let hub = self.hub.lock().unwrap_or_else(PoisonError::into_inner);
+            hub.is_none_or(|hub| sys::post(HWND(hub as *mut _), message))
+        };
+        // While the queue is full, the thread of the backend is busy with it.
+        while !is_told() {
+            std::thread::sleep(PATIENCE);
+        }
+    }
+
     fn is_requested(&self) -> bool {
         self.is_requested.load(Ordering::SeqCst)
     }
@@ -79,15 +96,27 @@ impl Shared {
         }
         sys::stop_timer(self.hub);
         self.flush();
-        match self.sink.run_turn() {
-            // A handler runs a loop of its own. The core asks again afterwards.
-            Ok(()) | Err(TurnError::Reentrant) => {}
-            Err(error) => self.report(error),
+        let result = self.sink.run_turn();
+        // A handler runs a loop of its own. The core asks again afterwards.
+        let is_refused = matches!(result, Err(TurnError::Reentrant));
+        if let Err(error) = result
+            && !is_refused
+        {
+            self.report(error);
         }
         // What was destroyed before its first turn the core has not mentioned.
         self.release_destroyed();
         self.keep_minimum_sizes();
+        if !is_refused {
+            // Returns once that is closed.
+            self.open_asked_menu();
+        }
         true
+    }
+
+    /// Whether something that the user has done waits for a turn.
+    pub fn is_input_waiting(&self) -> bool {
+        self.requests.is_requested() || !self.held.borrow().is_empty()
     }
 }
 
@@ -144,10 +173,15 @@ fn handle(message: &sys::Taken) {
         }
         return;
     }
-    if is_key_handled(message, &backends) {
-        return;
+    let focus = message.key_target().map(|_| sys::focus());
+    let is_astray = clicks::is_astray(message, &backends);
+    if !is_astray && !is_key_handled(message, &backends) {
+        message.dispatch();
     }
-    message.dispatch();
+    if focus.is_some_and(|focus| focus != sys::focus()) {
+        // With Tab, in most cases.
+        backends.iter().for_each(|shared| shared.show_focus());
+    }
     backends.iter().for_each(|shared| shared.tell_drawn());
 }
 
@@ -160,15 +194,22 @@ fn is_key_handled(message: &sys::Taken, backends: &[std::rc::Rc<Shared>]) -> boo
     let Some(shared) = backends.iter().find(|shared| shared.has_window(window)) else {
         return false;
     };
-    // In a dialog Enter presses the button that has the focus. This window is
-    // none, for which Windows would do something else.
-    if let Some(is_first) = message.is_enter()
-        && shared.is_button(target)
+    if shared.shortcut_pressed(message, target, window)
+        || shared.page_key_pressed(message, target)
+        || shared.is_key_handled(message, target, window)
     {
-        if is_first {
-            sys::click(target);
-        }
         return true;
     }
-    message.is_for_dialog(window)
+    if let Some(key) = message.scroll_key()
+        && shared.scroll_by_key(target, key)
+    {
+        return true;
+    }
+    if !message.is_tab() {
+        return message.is_for_dialog(window);
+    }
+    shared.choose_tab_stops();
+    let is_handled = shared.tab_in_list(message, target, window) || message.is_for_dialog(window);
+    shared.forget_list_stops();
+    is_handled
 }

@@ -14,9 +14,35 @@ pub(crate) type TaskFn = unsafe extern "C-unwind" fn(*mut c_void);
 pub(crate) type ErrorFn = unsafe extern "C-unwind" fn(*mut c_void, i32, i32);
 pub(crate) type RecomputeFn = unsafe extern "C-unwind" fn(*mut c_void) -> i32;
 pub(crate) type ValueFn = unsafe extern "C-unwind" fn(*mut c_void, u64);
+pub(crate) type TextFn = unsafe extern "C-unwind" fn(*mut c_void, *const c_char, usize);
 pub(crate) type EventFn = unsafe extern "C-unwind" fn(*mut c_void, u64);
 pub(crate) type StringEventFn = unsafe extern "C-unwind" fn(*mut c_void, u64, *const c_char, usize);
 pub(crate) type BoolEventFn = unsafe extern "C-unwind" fn(*mut c_void, u64, i32);
+pub(crate) type F64EventFn = unsafe extern "C-unwind" fn(*mut c_void, u64, f64);
+pub(crate) type StringsEventFn =
+    unsafe extern "C-unwind" fn(*mut c_void, u64, *const *const c_char, *const usize, usize);
+pub(crate) type CellsFn = unsafe extern "C-unwind" fn(*mut c_void, usize, usize, usize, u64);
+pub(crate) type KeysFn = unsafe extern "C-unwind" fn(*mut c_void, usize, usize, u64);
+pub(crate) type FindFn =
+    unsafe extern "C-unwind" fn(*mut c_void, *const *const c_char, *const usize, usize, *mut i64);
+
+pub(crate) type ListRowFn = unsafe extern "C-unwind" fn(*mut c_void, usize, u64, u64);
+
+/// The functions for the records of a Table, which share their user data.
+#[derive(Clone, Copy)]
+pub(crate) struct RecordFns {
+    pub cells: Option<CellsFn>,
+    pub keys: Option<KeysFn>,
+    pub find: Option<FindFn>,
+}
+
+/// The same for a List.
+#[derive(Clone, Copy)]
+pub(crate) struct RowFns {
+    pub row: Option<ListRowFn>,
+    pub keys: Option<KeysFn>,
+    pub find: Option<FindFn>,
+}
 
 thread_local! {
     /// How many callbacks are running on this thread, one inside the other.
@@ -79,6 +105,10 @@ impl<F: Copy> Callback<F> {
             release,
             origin,
         }
+    }
+
+    pub fn function(&self) -> Option<F> {
+        self.function
     }
 
     pub fn is_null(&self) -> bool {

@@ -2,11 +2,16 @@
 //! from the core to the application's handlers.
 
 use std::cell::{OnceCell, RefCell};
+use std::ops::Range;
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
 
 use crate::application::{Application, Inner, Moment};
 use crate::turn::Work;
-use crate::{EventKind, EventSignature, NodeId, Size, TurnError, UsageError, Value, WidgetKind};
+use crate::{
+    Answer, EventKind, EventSignature, MenuRole, NodeId, Shortcut, Size, TurnError, UsageError,
+    Value, WidgetKind,
+};
 
 /// What a handler is told.
 #[derive(Clone, Debug, PartialEq)]
@@ -27,30 +32,99 @@ pub(crate) type Handler = Rc<RefCell<dyn FnMut(&Event)>>;
 #[derive(Clone, Debug, PartialEq)]
 pub enum InputEvent {
     /// The user changed the value the control holds: the text of a TextInput
-    /// or the check mark of a Checkbox. The property it belongs to is the one
-    /// the [`EventSignature`] of the node's kind names.
+    /// or a TextArea, the state of a Checkbox or a Toggle, or the number of a Slider. The
+    /// property it belongs to is the one the [`EventSignature`] of the node's
+    /// kind names.
     Edit {
         /// The edited node.
         node: NodeId,
         /// The whole new value, not the difference.
         value: Value,
     },
-    /// The user activated a Button, by pointer, keyboard or otherwise.
+    /// The user selected other rows of a Table. The control shows them already.
+    SelectRows {
+        /// The table.
+        node: NodeId,
+        /// All that are selected now, by their place in the last
+        /// [`Op::SetRows`](crate::Op::SetRows), in any order. The core knows
+        /// which record was there, also if the records have changed since.
+        rows: Arc<[Range<usize>]>,
+    },
+    /// The user chose a page of Tabs. The control shows it already.
+    ShowPage {
+        /// The Tabs.
+        node: NodeId,
+        /// The Tab.
+        page: NodeId,
+    },
+    /// The user activated a Button, or the header of a TableColumn that is
+    /// [clickable](crate::Op::SetClickable), by pointer, keyboard or otherwise.
     Click {
         /// The button.
         node: NodeId,
     },
-    /// The user confirmed a TextInput, usually with the Enter key.
+    /// The user confirmed a TextInput, usually with the Enter key. Without a handler
+    /// for `submit` the core presses the primary Button of the root instead. For a
+    /// Table it is a double click on a row, and never that. A row that is not selected
+    /// yet is selected first, with a `SelectRows` before this.
     Submit {
-        /// The text input.
+        /// The text input or table.
         node: NodeId,
     },
-    /// The user asked to close a Window. The platform must leave the window
-    /// open: the core sends `Destroy` if it is to go.
+    /// The user pressed Enter in a root, and no control took the key: the focus is
+    /// neither on a Button, nor on a TextInput, which reports `Submit`, nor in a
+    /// NativeHost, nor in anything that is open, such as a list. The core presses the
+    /// primary Button, if there is one, and confirms a Message.
+    ///
+    /// With the focus in a Table, it names that, whatever is selected and whether or
+    /// not anybody hears `submit`: the core knows whether the Table has a use for it.
+    Enter {
+        /// The root, or the table.
+        node: NodeId,
+    },
+    /// The user asked to close a Window or Dialog, a Dialog also with Escape. The
+    /// platform must leave it open: the core sends `Destroy` if it is to go.
+    ///
+    /// For a Message it is Escape or a close button of the platform, and the core
+    /// decides which button it stands for, if any.
     CloseRequested {
-        /// The window.
+        /// The window, or the message.
         node: NodeId,
     },
+    /// The platform has closed the dialog of an OpenDialog or a SaveDialog, which the user
+    /// has answered. It is so also if another window is in front of it by then.
+    Files {
+        /// The dialog.
+        node: NodeId,
+        /// What came of it.
+        files: Files,
+    },
+    /// The user pressed a button of a Message. The platform must leave it open, as with
+    /// `CloseRequested`; the first answer counts, and every later one is dropped. With
+    /// the focus on none of its buttons, Enter is `Enter`.
+    Answer {
+        /// The message.
+        node: NodeId,
+        /// The button.
+        answer: Answer,
+    },
+}
+
+/// What came of an OpenDialog or a SaveDialog.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Files {
+    /// The full paths of what the user has chosen. Never empty, and one for a SaveDialog.
+    Chosen(Vec<String>),
+    /// The user has chosen nothing.
+    Cancelled,
+    /// The user has chosen something of which at least one has no path that is a text: its
+    /// name is not valid Unicode, or it is at a place that the platform reaches without a
+    /// path. These are the names of those, as well as they can be shown. The core
+    /// tells the user, and to the application the dialog was cancelled.
+    WithoutPath(Vec<String>),
+    /// The platform could not show the dialog, and says why. To the application it was
+    /// cancelled.
+    Failed(String),
 }
 
 impl InputEvent {
@@ -58,8 +132,13 @@ impl InputEvent {
     pub const fn node(&self) -> NodeId {
         match self {
             InputEvent::Edit { node, .. }
+            | InputEvent::SelectRows { node, .. }
+            | InputEvent::ShowPage { node, .. }
             | InputEvent::Click { node }
             | InputEvent::Submit { node }
+            | InputEvent::Enter { node }
+            | InputEvent::Files { node, .. }
+            | InputEvent::Answer { node, .. }
             | InputEvent::CloseRequested { node } => *node,
         }
     }
@@ -68,13 +147,25 @@ impl InputEvent {
     pub(crate) fn signature(&self, kind: WidgetKind) -> Option<EventSignature> {
         match self {
             // A kind has at most one editable property; a test checks this.
-            InputEvent::Edit { .. } => {
+            InputEvent::SelectRows { .. } if kind != WidgetKind::Table => None,
+            InputEvent::ShowPage { .. } if kind != WidgetKind::Tabs => None,
+            InputEvent::Edit { .. } if kind == WidgetKind::Tabs => None,
+            InputEvent::Edit { .. }
+            | InputEvent::SelectRows { .. }
+            | InputEvent::ShowPage { .. } => {
                 let mut events = kind.events().iter().copied();
                 events.find(|event| event.property.is_some())
             }
             InputEvent::Click { .. } => kind.event(EventKind::Click),
             InputEvent::Submit { .. } => kind.event(EventKind::Submit),
+            InputEvent::Enter { .. } => None,
+            InputEvent::Files { files, .. } if kind.is_file_dialog() => kind.event(match files {
+                Files::Chosen(paths) if !paths.is_empty() => EventKind::Confirm,
+                _ => EventKind::Cancel,
+            }),
+            InputEvent::Files { .. } => None,
             InputEvent::CloseRequested { .. } => kind.event(EventKind::CloseRequested),
+            InputEvent::Answer { answer, .. } => kind.event(answer.event()),
         }
     }
 }
@@ -106,7 +197,12 @@ impl InputSink {
     pub fn push(&self, event: InputEvent) {
         if let Some(app) = self.application() {
             let echo = app.inner.is_echo();
-            app.inner.enqueue(Work::Input { event, echo });
+            let seen = if echo {
+                None
+            } else {
+                app.inner.seen_rows(&event)
+            };
+            app.inner.enqueue(Work::Input { event, echo, seen });
         }
     }
 
@@ -134,6 +230,22 @@ impl InputSink {
     pub fn resize(&self, node: NodeId, size: Size) -> Result<(), TurnError> {
         self.application()
             .map_or(Ok(()), |app| app.inner.resize(node, size))
+    }
+
+    /// Reports the rows of a Table or a List that are in view, wholly or in part, counted
+    /// from 0. Call it whenever that has changed, whatever the reason: the user has
+    /// scrolled, the control has another size, there are fewer rows. So this is no
+    /// input, and unlike input it may come out of a call to the backend.
+    ///
+    /// It only records them. If texts or rows are missing, a turn follows, or the one under
+    /// way goes on, and an [`Op::SetRows`](crate::Op::SetRows) or
+    /// [`Op::SetListRows`](crate::Op::SetListRows) brings them. What comes must not change which rows are in view, so all rows are equally high. Should a
+    /// backend report others each time nevertheless, the core stops answering after a few
+    /// times.
+    pub fn rows_in_view(&self, table: NodeId, rows: Range<usize>) {
+        if let Some(app) = self.application() {
+            app.inner.set_rows_in_view(table, rows);
+        }
     }
 
     /// Says that every answer of `measure` is out of date, because the fonts
@@ -168,6 +280,7 @@ impl InputSink {
             && !app.inner.in_turn.get()
             && !app.inner.is_backend_busy()
         {
+            app.find_heights();
             app.notify(Moment::Drawn);
         }
     }
@@ -182,6 +295,50 @@ impl InputSink {
             WidgetKind::NativeHost => Ok(()),
             kind => Err(UsageError::NotAHost(kind)),
         }
+    }
+
+    /// The items in the Menus of a window that the user can operate at this moment, with
+    /// their shortcuts, in the order in which they are tried: each shortcut is there once.
+    /// For a backend that has to find out what a pressed key means. Empty while a Dialog
+    /// or a Message is in front of the window.
+    ///
+    /// `of_role` says which shortcut the platform has for an item with this role, where
+    /// the application has set none. For those keys that the control with the focus takes
+    /// itself, as it does `Ctrl+C`, it is `None`. Ask [`WidgetKind::keeps`] before one of
+    /// them is chosen.
+    pub fn shortcuts(
+        &self,
+        root: NodeId,
+        of_role: impl Fn(MenuRole) -> Option<Shortcut>,
+    ) -> Vec<(NodeId, Shortcut)> {
+        self.application().map_or(Vec::new(), |app| {
+            app.inner.tree.borrow().shortcuts(root, of_role)
+        })
+    }
+
+    /// The context menu that opens when the user asks for one at a node, with the node that
+    /// has it: the node itself, or the nearest one around it. A node that is disabled, or in
+    /// something disabled, is passed over, and so is a Menu that is hidden or disabled or
+    /// has no visible entry. `None` if none is left, or while a Dialog or a Message is in
+    /// front of the window.
+    ///
+    /// The answer is about the tree as it is at this moment. Where the request for the menu
+    /// also changes something, as a right click selects the row of a Table, the backend lets
+    /// a turn handle that before it asks.
+    pub fn context_menu_at(&self, node: NodeId) -> Option<(NodeId, NodeId)> {
+        self.application()
+            .and_then(|app| app.inner.tree.borrow().context_menu_at(node))
+    }
+
+    /// Which control gets the focus when a Dialog comes up, given `first`, the first
+    /// control in it that takes the focus, in the platform's own order of Tab.
+    ///
+    /// A Button with the focus presses itself on Enter, so where `first` is a Button, it
+    /// is the primary Button of the Dialog, if there is one that can be pressed. Else it
+    /// is `first`. It may be called during a call to the backend.
+    pub fn initial_focus(&self, first: NodeId) -> NodeId {
+        self.application()
+            .map_or(first, |app| app.inner.tree.borrow().initial_focus(first))
     }
 
     /// Whether this is the sink of an application. So a function that is given

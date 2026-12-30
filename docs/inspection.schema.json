@@ -15,7 +15,7 @@
       "description": "What a user can do to a control.",
       "oneOf": [
         {
-          "description": "Activate it, like a click with the pointer.",
+          "description": "Activate it, like a click with the pointer. For a Message, press the button that\n`value` names.",
           "type": "string",
           "const": "click"
         },
@@ -30,7 +30,7 @@
           "const": "toggle"
         },
         {
-          "description": "Confirm the input, like the Enter key.",
+          "description": "Confirm the input or the selected rows, like the Enter key.",
           "type": "string",
           "const": "submit"
         },
@@ -38,6 +38,11 @@
           "description": "Give it the keyboard focus.",
           "type": "string",
           "const": "focus"
+        },
+        {
+          "description": "Scroll the ScrollViews that it is in until it is in view, or a Table or a\nList until the record with the key in `value` is.",
+          "type": "string",
+          "const": "scroll_to"
         },
         {
           "description": "Ask to close a window, like its close button.",
@@ -64,10 +69,10 @@
           "type": "string"
         },
         "value": {
-          "description": "The new value for `set_value`, the size for `resize`: `400x300`,\n`400x` (keeps the height) or `x300` (keeps the width). No other action\ntakes one.",
+          "description": "The new value for `set_value`, the size for `resize`: `400x300`,\n`400x` (keeps the height) or `x300` (keeps the width). `scroll_to` may have\none for a Table or a List: the key of the record to scroll to. For a Message,\n`click` needs the button: `confirm`, `reject` or `cancel`. No other action takes one.\nFor an OpenDialog, `set_value` takes the full path that the user is to have chosen, or\na list of them, and for a SaveDialog one path. Whether it exists is not checked.",
           "anyOf": [
             {
-              "$ref": "#/$defs/Scalar"
+              "$ref": "#/$defs/Argument"
             },
             {
               "type": "null"
@@ -77,9 +82,26 @@
       },
       "additionalProperties": false,
       "else": {
-        "properties": {
-          "value": {
-            "type": "null"
+        "if": {
+          "not": {
+            "properties": {
+              "action": {
+                "enum": [
+                  "scroll_to",
+                  "click"
+                ]
+              }
+            },
+            "required": [
+              "action"
+            ]
+          }
+        },
+        "then": {
+          "properties": {
+            "value": {
+              "type": "null"
+            }
           }
         }
       },
@@ -138,6 +160,31 @@
       },
       "required": [
         "node"
+      ]
+    },
+    "Argument": {
+      "description": "A value to set.",
+      "anyOf": [
+        {
+          "description": "A truth value.",
+          "type": "boolean"
+        },
+        {
+          "description": "A number.",
+          "type": "number",
+          "format": "double"
+        },
+        {
+          "description": "A text, for a Table the key of a record.",
+          "type": "string"
+        },
+        {
+          "description": "Keys of the records to select in a Table.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
       ]
     },
     "Error": {
@@ -321,6 +368,40 @@
           "required": [
             "type",
             "paths"
+          ]
+        },
+        {
+          "description": "Several items in the Menus of a window that the user can operate have the same\nshortcut. Reported once, at the first one.",
+          "type": "object",
+          "properties": {
+            "paths": {
+              "description": "All these items.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "duplicate_shortcut"
+            }
+          },
+          "required": [
+            "type",
+            "paths"
+          ]
+        },
+        {
+          "description": "The `data` of an Image is no picture that the platform can show.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "broken_image"
+            }
+          },
+          "required": [
+            "type"
           ]
         },
         {
@@ -509,6 +590,40 @@
           ]
         },
         {
+          "description": "Several items in the Menus of a window that the user can operate have the same\nshortcut. Reported once, at the first one.",
+          "type": "object",
+          "properties": {
+            "paths": {
+              "description": "All these items.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "duplicate_shortcut"
+            }
+          },
+          "required": [
+            "type",
+            "paths"
+          ]
+        },
+        {
+          "description": "The `data` of an Image is no picture that the platform can show.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "broken_image"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
           "description": "A control has neither a text nor an accessible label.",
           "type": "object",
           "properties": {
@@ -615,6 +730,17 @@
             "null"
           ]
         },
+        "context_menu": {
+          "description": "The Menu that opens at the node when the user asks for it there, as with the right\nbutton. It is none of the `children`. Left out if there is none.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Node"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "enabled": {
           "description": "Whether the node and all its ancestors are enabled.",
           "type": "boolean"
@@ -624,7 +750,7 @@
           "type": "boolean"
         },
         "frame": {
-          "description": "Where the platform really shows the node, relative to its parent; null\nif it does not show it.",
+          "description": "Where the platform really shows the node, relative to its parent; null\nif it does not show it. In a ScrollView it does not change by scrolling.",
           "anyOf": [
             {
               "$ref": "#/$defs/Frame"
@@ -649,9 +775,20 @@
           "description": "The widget kind, such as `Button`.",
           "type": "string"
         },
+        "out_of_view": {
+          "description": "True if the user has to scroll to see anything of the node, as all of it\nis outside of the view of a ScrollView around it. Any action scrolls there\nfirst. Left out if it is false.",
+          "type": "boolean"
+        },
         "outdated": {
           "description": "True if the platform has not drawn the window of the node since the last\nchange, because it is minimized or on another workspace for example. The\nframes, the focus and the issues of the node and all those in it may be\nfrom before. Only at a node of `roots` and at the node of `node` and\n`action`; left out if it is false.",
           "type": "boolean"
+        },
+        "owner": {
+          "description": "For a root that was opened over another one, such as a Dialog or a Message, the path of\nthat one. Left out for any other node.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "path": {
           "description": "Names exactly this node, as long as the tree does not change.",
@@ -664,12 +801,23 @@
             "$ref": "#/$defs/PropertyValue"
           }
         },
+        "rows": {
+          "description": "The rows of a Table or a List: those in view, or those that `node` was asked for.\nThose of a Table are no nodes, and those of a List are among `children`, with\nsome around them that are not in view. Left out for every other kind.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Rows"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "visible": {
-          "description": "Whether the node and all its ancestors are visible.",
+          "description": "Whether the node and all its ancestors are visible, and for a Dialog and what\nis in it the windows that it is over.",
           "type": "boolean"
         },
         "window_frame": {
-          "description": "The same relative to the content area of its window.",
+          "description": "The same relative to the content area of its window, as it is scrolled\nnow. In a ScrollView it may lie outside of the window.",
           "anyOf": [
             {
               "$ref": "#/$defs/Frame"
@@ -698,6 +846,13 @@
       "description": "Parameters of `node`.",
       "type": "object",
       "properties": {
+        "rows": {
+          "description": "For a Table or a List: tell of these rows, and not of those in view, without\nscrolling. The first and the last one, counted from 0, such as `500-599`, or one alone;\nat most 1000.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "target": {
           "description": "The id or the path of a node.",
           "type": "string"
@@ -709,7 +864,7 @@
       ]
     },
     "PropertyValue": {
-      "description": "The value of a property. An enum value is a string, insets are top, right,\nbottom and left.",
+      "description": "The value of a property. An enum value is a string, insets are top, right,\nbottom and left, texts to choose from are a list, and of a file only the number\nof its `bytes` is told.",
       "anyOf": [
         {
           "description": "A truth value.",
@@ -732,6 +887,28 @@
           },
           "maxItems": 4,
           "minItems": 4
+        },
+        {
+          "description": "A list of texts.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        {
+          "description": "The content of a file, of which only the length is told.",
+          "type": "object",
+          "properties": {
+            "bytes": {
+              "description": "How many bytes it has.",
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "bytes"
+          ]
         }
       ]
     },
@@ -742,6 +919,11 @@
           "description": "The node or an ancestor is invisible.",
           "type": "string",
           "const": "hidden"
+        },
+        {
+          "description": "A Dialog, a Message or a dialog for files is in front of the window of the node, and\nhas to be closed or answered first.",
+          "type": "string",
+          "const": "covered"
         },
         {
           "description": "The node or an ancestor is disabled.",
@@ -759,7 +941,7 @@
           "const": "not_ready"
         },
         {
-          "description": "The platform failed.",
+          "description": "The request asks for what cannot be done, such as a key that no record has, or the\nplatform failed. The message says which.",
           "type": "string",
           "const": "failed"
         }
@@ -921,22 +1103,66 @@
         "id"
       ]
     },
-    "Scalar": {
-      "description": "A value to set.",
-      "anyOf": [
-        {
-          "description": "A truth value.",
-          "type": "boolean"
+    "Row": {
+      "description": "A row of a Table or a List.",
+      "type": "object",
+      "properties": {
+        "cells": {
+          "description": "The texts, one for each TableColumn, also for those that are hidden. Empty if\nthey are missing, and for a List.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
-        {
-          "description": "A number.",
-          "type": "number",
-          "format": "double"
-        },
-        {
-          "description": "A text.",
+        "key": {
+          "description": "The key of the record, by which `selection` and actions name it.",
           "type": "string"
+        },
+        "node": {
+          "description": "The path of the node that is the row of a List. Left out if there is none, and for\na Table.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "selected": {
+          "description": "Whether it is selected. Left out if it is not.",
+          "type": "boolean"
         }
+      },
+      "required": [
+        "key",
+        "cells"
+      ]
+    },
+    "Rows": {
+      "description": "Rows of a Table or a List.",
+      "type": "object",
+      "properties": {
+        "count": {
+          "description": "How many there are.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "first": {
+          "description": "The place of the first one in `shown`, counted from 0.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "shown": {
+          "description": "These rows.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Row"
+          }
+        }
+      },
+      "required": [
+        "count",
+        "first",
+        "shown"
       ]
     },
     "Screenshot": {

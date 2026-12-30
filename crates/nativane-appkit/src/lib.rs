@@ -25,11 +25,29 @@ nativane_appkit::run(|app| {
 | Kind | Control |
 |---|---|
 | Window | `NSWindow` with a title bar |
-| Column, Row | none: the controls in it are in the content view of the window |
+| Dialog | a sheet of the one that is in front of its window, or of that, with its `title` in bold above its child |
+| Message | a sheet like a Dialog, built like an `NSAlert`: the icon of the application, its `title` in bold, its `text`, and its buttons as `NSButton` |
+| OpenDialog, SaveDialog | `NSOpenPanel`, `NSSavePanel`: a sheet like a Dialog, with its `title` as the message in it |
+| Column, Row, Grid | none: the controls in it are in the content view of the window |
 | Label | `NSTextField`, not editable |
 | Button | `NSButton` |
 | TextInput | `NSTextField` with one line |
+| TextArea | `NSTextView` in an `NSScrollView` |
 | Checkbox | `NSButton`, as `checkboxWithTitle` makes it |
+| Toggle | a label and an `NSSwitch` in one view |
+| Select | `NSPopUpButton` |
+| RadioGroup | `NSView` with a radio `NSButton` for each option |
+| Slider | `NSSlider` |
+| ProgressBar | `NSProgressIndicator` |
+| Image | a view in which the backend draws what Image I/O has decoded |
+| Separator | `NSBox` of the type separator |
+| ScrollView | `NSScrollView` |
+| Tabs | `NSSegmentedControl` over the edge of an `NSTabView` without tabs, which draws the box around the page |
+| Tab | `NSView` with what is on the page, beside the view of its Tabs |
+| List | `NSScrollView`, with a view around each row that there is |
+| Table | `NSTableView` in an `NSScrollView`, with views for the rows in view alone |
+| TableColumn | `NSTableColumn`: its frame is that of its header |
+| Menu, MenuItem | an `NSMenuItem` in the menu bar of macOS while the window is in front; a Separator in a Menu is one too |
 | NativeHost | `NSView` around the view that [`attach`] puts there |
 
 A TextInput does what every text field of macOS does: Tab and `focus` select its text,
@@ -38,20 +56,58 @@ those of the user's settings. What an input method is still composing is no part
 `value`, and becomes one when the user does something else in the window, such as a
 click on a Button.
 
+A TextArea takes the text as it is typed and pasted, whatever the settings of the user
+say of substitutions and corrections. Control or Option with Return begins a line like
+Return alone, Tab leaves the text, and Page Up and Down, Home and End scroll it without
+moving the caret.
+
 The frame of a control is its alignment rectangle, so what one sees of it without
 its shadow. Dark mode and the accent colour are AppKit's own business. ADR 0018 has
 the reasons.
 
 A logical pixel is a point. The edges of a frame are rounded to the pixels of the
 screen, not its size, so neighbours neither overlap nor drift apart. No window and
-no control is wider or higher than 10,000 points.
+no control is wider or higher than 10,000 points. What a ScrollView scrolls may be
+16,777,216 long, and the rows of a List 33,554,432.
 
-Tab reaches every TextInput, but a Button or Checkbox only with the setting "Keyboard
-navigation" of macOS, and Space presses the one that has the focus. [`focus`](nativane_core::Application::focus)
-works with and without the setting.
+Tab reaches every TextInput, TextArea, Table and List, but a Button, Checkbox, Toggle, Slider, Select,
+RadioGroup or the row of tabs only with the setting "Keyboard navigation" of macOS, and Space presses
+the one that has the focus, or chooses the option of a RadioGroup that has it. Return
+does so too, but not in a RadioGroup, which is the backend's doing: elsewhere on macOS
+it presses the default button. [`focus`](nativane_core::Application::focus)
+works with and without the setting. With it, Tab also stops at a ScrollView in which
+nothing takes the focus. Page Up and Down, Home, End and the arrows scroll the ScrollView
+around a control that has no use for them.
+
+A sheet has no title bar. AppKit shows one sheet of a window at a time, so a Dialog
+that is opened while another one is there is a sheet of that, and is put up again on
+the window when the first one goes. A primary Button has the key equivalent Return,
+which gives it its colour, in the window that has the keyboard only. It never answers
+to it, as the core says which Button Return presses.
+
+A dialog for files offers the files with one of its `extensions` and all folders, and adds
+the first one to a name without any before macOS asks whether to replace a file. A process
+of macOS draws the panel.
+
+Menus are as macOS has them: `about`, `settings` and `quit` are in the menu of the
+application. "Edit" and "Window" of macOS stay, "Edit" behind the first Menu, unless a Menu
+has an item with the role `copy`. A program with a bar of its own gets it back while no
+Window with Menus is in front.
+
+A context menu opens for the right button, and for the left one with Ctrl, which then does
+nothing else. The window looks at such a click before AppKit gives it to a control. What is
+in it stays there, also `about`, `settings` and `quit`. The view in a NativeHost gets the
+click first, and the menu opens if it hands that on, as every `NSView` does by itself.
 
 With the environment variable `NATIVANE_BACKGROUND=1` the windows open behind those
-of other applications and never take the keyboard from them, for tests and tools.
+of other applications and never take the keyboard from them, for tests and tools. What the
+application copies and pastes then goes to a clipboard of this process alone, and that of
+the user is neither changed nor read.
+
+The clipboard is used on a thread of its own, as macOS may ask the user before a program
+reads what another one has put there, and the call waits for the answer. Refused, the
+application gets an empty text. macOS keeps a text that was copied after the application has
+ended, which waits for that thread for two seconds at most.
 
 A root that is no Window (`add_root`) is not shown: embedding it in a foreign
 window has no API yet.
@@ -60,13 +116,26 @@ window has no API yet.
 #![cfg(target_os = "macos")]
 
 mod backend;
+mod context_menu;
 mod controls;
+mod dialog;
 mod event_loop;
+mod files;
 mod groups;
 mod host;
+mod image;
+mod keys;
+mod list;
+mod menu;
+mod menu_bar;
+mod message;
 mod presence;
+mod radio;
 mod scale;
+mod scroll;
 mod sys;
+mod table;
+mod tabs;
 mod text;
 mod window;
 
@@ -106,8 +175,8 @@ pub enum RunError {
 ///
 /// A program that runs the loop itself has its turns run when the loop is about to
 /// sleep and when a run of it ends, so also if it polls and never sleeps.
-/// A program that runs `NSApplication` itself keeps its own activation policy, menu
-/// and delegate. A panic of a handler does not leave its loop: it is only printed,
+/// A program that runs `NSApplication` itself keeps its own activation policy, delegate,
+/// and menu while no Window with Menus is in front. A panic of a handler does not leave its loop: it is only printed,
 /// as Rust does with every panic.
 ///
 /// The windows of an application go when it is dropped.

@@ -23,17 +23,59 @@
 //!
 //! | Kind | Control |
 //! |---|---|
-//! | Window | `gtk::Window` with one container for its content |
-//! | Column, Row | a container with Nativane's layout manager |
+//! | Window | `gtk::Window` with one container for its content, below its menu bar |
+//! | Dialog | a modal `gtk::Window`, transient for that of its owner |
+//! | Message | such a window of our own, which looks like GTK's message dialog |
+//! | OpenDialog, SaveDialog | a `gtk::FileDialog`: the dialog of the desktop through a portal, or else GTK's own |
+//! | Column, Row, Grid | a container with Nativane's layout manager |
+//! | ScrollView | a `gtk::ScrolledWindow` with such a container |
 //! | Label | `gtk::Label` |
 //! | Button | `gtk::Button` |
 //! | TextInput | `gtk::Entry` |
+//! | TextArea | a `gtk::TextView` in a `gtk::ScrolledWindow` |
 //! | Checkbox | `gtk::CheckButton` |
+//! | Toggle | a `gtk::Label` and a `gtk::Switch` in a box |
+//! | Slider | `gtk::Scale` |
+//! | ProgressBar | a `gtk::ProgressBar` in a box |
+//! | Image | a widget of its own that draws a `gdk::Texture` |
+//! | Tabs | a scrollable `gtk::Notebook`, cut off where its frame is too small for it |
+//! | Tab | a page of that notebook, a container like that of a Column |
+//! | RadioGroup | a vertical `gtk::Box` of `gtk::CheckButton`s in one group, one for each option |
+//! | Select | a `gtk::DropDown` with a `gtk::StringList`, in a box |
+//! | Table | a `gtk::ColumnView` in a `gtk::ScrolledWindow`, with cells that draw their text themselves |
+//! | List | a `gtk::ScrolledWindow` with a widget of our own, which holds the rows that there are |
+//! | TableColumn | a `gtk::ColumnViewColumn` |
+//! | Separator | a `gtk::Separator` in a box, with the line in its middle |
+//! | Menu, MenuItem | an entry of a `gtk::PopoverMenuBar`, of a menu in it, or of the `gtk::PopoverMenu` at a node, with a `gio::SimpleAction` |
 //! | NativeHost | a container for the widget given to [`attach`]; empty it has the size zero |
 //!
 //! Tab moves the focus in the order of the tree, not by position as GTK
 //! otherwise does. A window that the user closes stays open and reports the
 //! request.
+//!
+//! A Dialog is in a `gtk::WindowGroup` with its Window, so that it blocks
+//! only that one. Enter is taken on its way to the focus, before GTK toggles
+//! a CheckButton or activates a default widget, and Escape after the controls
+//! have had it. A window manager draws the title of a Dialog, as of a Window.
+//! The second click of a double click that began in another window presses no
+//! Button and no button of a Message.
+//!
+//! A `gtk::FileDialog` adds no extension to a name without one, and asks before a
+//! file is replaced. Where a portal shows it, it is a window of another process, and the
+//! backend keeps the pointer and the keys from the window behind it.
+//!
+//! A text that the application copies is given to other programs by this process, as
+//! everything on the clipboards of X11 and Wayland is. After its end it is there only if a
+//! clipboard manager has taken it, as those of the large desktops do. Who asks for a text
+//! waits at most 30 seconds for a program that does not answer.
+//!
+//! Menus are as GTK has them: a line only between two entries, and one more
+//! after a click on an entry with a box, which an item gets when the application
+//! has first set `checked`. The items of roles have the texts and the keys of the
+//! applications of GNOME, in English. "Undo" and "Redo" are enabled whenever a
+//! `gtk::Entry` has the focus, because it does not say whether it has something
+//! to take back. When a menu closes, what had the focus before gets it back,
+//! which GTK would leave on the entry of the bar.
 //!
 //! GTK allocates whole logical pixels. The edges of a frame are rounded, not
 //! its size, so neighbours neither overlap nor drift apart. A control that
@@ -53,10 +95,28 @@
 //! embedding it in a foreign GTK application has no API yet.
 
 mod backend;
+mod click;
+mod clipboard;
 mod container;
+mod context_menu;
 mod controls;
+mod dialog;
 mod drawing;
+mod files;
 mod host;
+mod image;
+mod list;
+mod menu;
+mod message;
+mod progress;
+mod radio;
+mod select;
+mod separator;
+mod slider;
+mod table;
+mod tabs;
+mod text_area;
+mod toggle;
 
 use std::cell::RefCell;
 

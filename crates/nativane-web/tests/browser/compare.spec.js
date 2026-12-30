@@ -11,6 +11,9 @@
 // shown.
 const { test, expect } = require('@playwright/test');
 
+// With bars that take room, as on Windows. Playwright hides them.
+test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
+
 // Every test has a page of its own, so they can run next to each other.
 test.describe.configure({ mode: 'parallel' });
 
@@ -50,8 +53,25 @@ test('a label is as wide and as high in both', async ({ page }) => {
   expect(differing.slice(0, 3)).toEqual([]);
 });
 
-// Trees that differed before the core gave Taffy other input.
+// Trees that differed before the core gave Taffy other input, and rules of one
+// kind.
 const fixed = {
+  'an empty horizontal ScrollView is as high as its bar': [
+    'Window', {}, ['ScrollView', { axis: 'horizontal' }, ['Column', {}]],
+  ],
+  'a Separator lies across its container, whatever the align says': [
+    'Window', { width: 100 }, ['Column', { align: 'center' },
+      ['Separator', {}],
+      ['Separator', { align_self: 'end' }],
+      ['Row', { height: 40, align: 'end' }, ['Label', { text: 'ab' }], ['Separator', {}],
+        ['Separator', { align_self: 'center' }], ['Toggle', { text: 'cd' }]]],
+  ],
+  'Tabs are as wide as their widest page, where the row of tabs has too little room': [
+    'Window', { width: 60 }, ['Row', {},
+      ['Tabs', {}, ['Tab', { text: 'a long text for a tab' }, ['Column', { width: 10 }]],
+        ['Tab', { text: 'b' }, ['Column', { width: 100, height: 40 }]]],
+      ['Tabs', { width: 30 }, ['Tab', { text: 'c' }, ['Column', { width: 100, height: 20 }]]]],
+  ],
   'an item that cannot grow keeps its min_width before space is shared': [
     'Window', {}, ['Column', { align: 'stretch' },
       ['Row', {}, ['Column', { min_width: 1 }], ['Column', { grow: 0.25 }]],
@@ -161,5 +181,7 @@ for (const seed of seeds) {
 test('the web backend lays containers out as the core does', async ({ page }) => {
   await load(page);
   const result = await page.evaluate(() => window.compare.runWeb(1, 50));
-  expect(result).toEqual({ compared: 50, failed: null });
+  expect(result).toEqual({ compared: 50, sideways: expect.any(Number), failed: null });
+  // Else the bar that lies along the bottom is never compared.
+  expect(result.sideways).toBeGreaterThan(5);
 });

@@ -4,12 +4,18 @@
 #define NATIVANE_NODE_HPP
 
 #include <cstddef>
+#include <initializer_list>
+#include <memory>
+#include <ranges>
+#include <source_location>
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include "error.hpp"
 #include "property.hpp"
+#include "records.hpp"
 #include "signal.hpp"
 
 namespace nativane {
@@ -59,6 +65,13 @@ void run_bool_event(void* user_data, nva_node, nva_bool value) noexcept
 }
 
 template <class F>
+void run_f64_event(void* user_data, nva_node, double value) noexcept
+{
+    auto& handler = *static_cast<kept<F>*>(user_data);
+    guard(handler.from, [&] { handler.function(value); });
+}
+
+template <class F>
 void run_string_event(void* user_data, nva_node, const char* value, std::size_t size) noexcept
 {
     auto& handler = *static_cast<kept<F>*>(user_data);
@@ -66,10 +79,31 @@ void run_string_event(void* user_data, nva_node, const char* value, std::size_t 
 }
 
 template <class F>
+void run_strings_event(void* user_data, nva_node, const char* const* texts,
+    const std::size_t* lengths, std::size_t count) noexcept
+{
+    auto& handler = *static_cast<kept<F>*>(user_data);
+    guard(handler.from, [&] {
+        std::vector<std::string> all;
+        all.reserve(count);
+        for (std::size_t i = 0; i < count; ++i)
+            all.emplace_back(texts[i], lengths[i]);
+        handler.function(std::move(all));
+    });
+}
+
+template <class F>
 void run_task(void* user_data) noexcept
 {
     auto& task = *static_cast<kept<F>*>(user_data);
     guard(task.from, [&] { task.function(); });
+}
+
+template <class F>
+void run_text(void* user_data, const char* text, std::size_t size) noexcept
+{
+    auto& handler = *static_cast<kept<F>*>(user_data);
+    guard(handler.from, [&] { handler.function(std::string(text, size)); });
 }
 
 /// Gives a node a handler for an event, with the function for it and `run` for
@@ -85,15 +119,34 @@ void handle(nva_node node, nva_status (*on)(nva_node, Run, void*, nva_release_fn
 
 } // namespace detail
 
-/// A node that can be in another one, of whatever kind: every kind but a
-/// `window` converts to it. A function that makes a part of an interface can
+/// A node that can be in another one, of whatever kind: every kind but
+/// `window`, `dialog` and `message` converts to it. A function that makes a part of an interface can
 /// return it.
 class child : public detail::node {
 protected:
     explicit child(nva_node handle) noexcept : node(handle) {}
 };
 
+/// What a `dialog` or a `message` can be opened over: a `window` or a `dialog`
+/// converts to it.
+class owner : public detail::node {
+protected:
+    explicit owner(nva_node handle) noexcept : node(handle) {}
+};
+
 namespace detail {
+
+inline void open(nva_node dialog, const owner& owner, const call& from)
+{
+    if (dialog != 0 && owner.handle() != 0)
+        check(nva_node_open(dialog, owner.handle()), from);
+}
+
+inline void context_menu(nva_node node, const child& menu, const call& from)
+{
+    if (node != 0 && menu.handle() != 0)
+        check(nva_node_set_context_menu(node, menu.handle()), from);
+}
 
 inline void append(nva_node parent, const child& child, const call& from)
 {
@@ -157,6 +210,29 @@ public:
     nativane::state<std::string> state(
         V&&, std::source_location = std::source_location::current()) const = delete;
 
+    /// Makes records of the elements of a range, such as a `std::vector`, which a
+    /// `table` shows. `key` returns the key of one, a text that no other one has and
+    /// that stays the same, or is a pointer to the member that has it:
+    ///
+    ///     auto files = ui.records(read_folder(), &file::path);
+    ///     auto none = ui.records<file>({}, &file::path);
+    template <std::ranges::input_range R, class K>
+        requires detail::record<std::ranges::range_value_t<R>>
+        && detail::key_of<K, std::ranges::range_value_t<R>>
+    auto records(R&& all, K key,
+        std::source_location where = std::source_location::current()) const
+    {
+        using T = std::ranges::range_value_t<R>;
+        return new_records<T>(detail::list_of<T>(std::forward<R>(all)), std::move(key), where);
+    }
+
+    template <detail::record T, detail::key_of<T> K>
+    nativane::records<T> records(std::initializer_list<T> all, K key,
+        std::source_location where = std::source_location::current()) const
+    {
+        return new_records<T>(std::vector<T>(all), std::move(key), where);
+    }
+
     /// Runs a function on the thread of the application, in its next turn. This
     /// is how another thread, one that downloads something for example, brings
     /// its result into the interface. It may be called on any thread:
@@ -184,6 +260,47 @@ public:
         using kept = detail::kept<std::decay_t<F>>;
         auto* const task = new kept{{"ui", "post", where}, std::forward<F>(function)};
         return nva_app_post(handle_, &run_task<std::decay_t<F>>, task, &release<kept>) == NVA_OK;
+    }
+
+    /// Puts a text on the clipboard, in place of what is there, for a button such as
+    /// "Copy link". Text fields copy by themselves.
+    ///
+    ///     ui.button().text("Copy link").on_click([=] { ui.copy_text(link); });
+    ///
+    /// It takes effect after the handler that is running, or when the application
+    /// starts. If the platform refuses the text, the error handler is told.
+    template <class V>
+        requires(detail::transfer<std::string>::accepts<std::remove_cvref_t<V>>)
+    void copy_text(const V& text, std::source_location where = std::source_location::current()) const
+    {
+        const call from{"ui", "copy_text", where};
+        if (detail::computing::refuses(handle_, from))
+            return;
+        const auto raw = detail::transfer<std::string>::from(text);
+        detail::check(nva_app_copy_text(handle_, raw.start, raw.size), from);
+    }
+
+    /// Reads the text on the clipboard and gives it to a function, with `\n` for each
+    /// line break. Text fields paste by themselves.
+    ///
+    ///     ui.paste_text([=](const std::string& text) { address.set(text); });
+    ///
+    /// The function runs once and later, never inside this call: many platforms answer
+    /// later, and may ask the user first. It gets an empty text if there is none, or if
+    /// it is refused. If the application ends before the answer, the function is
+    /// destroyed without having run.
+    template <class F>
+        requires detail::handler_of<F, std::string>
+    void paste_text(F&& function, std::source_location where = std::source_location::current()) const
+    {
+        const call from{"ui", "paste_text", where};
+        if (detail::computing::refuses(handle_, from))
+            return;
+        using kept = detail::kept<std::decay_t<F>>;
+        auto* const handler = new kept{from, std::forward<F>(function)};
+        detail::check(nva_app_paste_text(handle_, &detail::run_text<std::decay_t<F>>, handler,
+                          &detail::release<kept>),
+            from);
     }
 
     /// Ends the application, for a "Quit" in a menu: closes all windows without
@@ -229,6 +346,21 @@ private:
             report(nva_last_error(), {"ui", "state", where});
         return nativane::state<T>(
             std::make_shared<const signal_handle<T>>(handle_, id, std::move(place)));
+    }
+
+    template <class T, class K>
+    nativane::records<T> new_records(
+        std::vector<T> all, K key, std::source_location where) const
+    {
+        const call from{"ui", "records", where};
+        const nva_signal id = nva_source_new(handle_);
+        if (id == 0) {
+            report(nva_last_error(), from);
+            // No function of the application runs then, as it may be another thread.
+            all.clear();
+        }
+        return nativane::records<T>(handle_, id,
+            std::make_unique<key_maker_of<T, K>>(std::move(key)), std::move(all), from);
     }
 
     nativane::state<std::string> text_state(const char* text, std::source_location where) const

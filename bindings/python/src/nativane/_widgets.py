@@ -7,22 +7,26 @@ from __future__ import annotations
 import enum
 from collections.abc import Callable
 
-from ._callbacks import run_bool_event, run_event, run_string_event
+from ._callbacks import run_bool_event, run_event, run_f64_event, run_string_event, run_strings_event
 from ._host import HostContent
 from ._library import library
 from ._node import (
     Child,
     Closable,
+    Destroyable,
     Focusable,
+    HasContextMenu,
+    Openable,
     TakesChild,
     TakesChildren,
     create,
     set_handler,
     set_property,
 )
+from ._records import ShowsRecords, ShowsRows
 from ._signal import Signal
 from ._ui import UiBase
-from ._values import BOOL, F64, INSETS, LENGTH, STRING, Insets, Length, enum_type
+from ._values import BOOL, BYTES, F64, INSETS, LENGTH, STRING, STRINGS, Data, Insets, Length, Texts, enum_type
 
 __all__ = [
     "Align",
@@ -30,11 +34,37 @@ __all__ = [
     "Button",
     "Checkbox",
     "Column",
+    "Dialog",
+    "Grid",
+    "Image",
+    "ImageFit",
     "Justify",
     "Label",
+    "List",
+    "Menu",
+    "MenuItem",
+    "MenuRole",
+    "Message",
     "NativeHost",
+    "OpenDialog",
+    "ProgressBar",
+    "RadioGroup",
     "Row",
+    "SaveDialog",
+    "ScrollAxis",
+    "ScrollView",
+    "Select",
+    "Separator",
+    "Slider",
+    "SortOrder",
+    "Tab",
+    "Table",
+    "TableColumn",
+    "Tabs",
+    "TextAlign",
+    "TextArea",
     "TextInput",
+    "Toggle",
     "Ui",
     "Window",
 ]
@@ -87,9 +117,92 @@ class Justify(enum.Enum):
     """The free space is spread evenly between the children."""
 
 
+class ScrollAxis(enum.Enum):
+    """The direction in which the content of a ScrollView scrolls."""
+
+    __module__ = "nativane"
+
+    VERTICAL = 401
+    """Up and down."""
+    HORIZONTAL = 402
+    """To the left and to the right."""
+
+
+class TextAlign(enum.Enum):
+    """Where the texts of a TableColumn are."""
+
+    __module__ = "nativane"
+
+    START = 501
+    """At the left."""
+    CENTER = 502
+    """In the middle."""
+    END = 503
+    """At the right, as numbers are."""
+
+
+class SortOrder(enum.Enum):
+    """What the arrow in the header of a TableColumn says about the order of the
+    rows."""
+
+    __module__ = "nativane"
+
+    NONE = 601
+    """No arrow: the rows are not sorted by this column."""
+    ASCENDING = 602
+    """The smallest first."""
+    DESCENDING = 603
+    """The largest first."""
+
+
+class MenuRole(enum.Enum):
+    """What a MenuItem is for, if every platform has such an item."""
+
+    __module__ = "nativane"
+
+    NONE = 701
+    """Something of the application."""
+    ABOUT = 702
+    """Tells about the application, which shows that in its handler."""
+    SETTINGS = 703
+    """Opens the settings of the application, which does that in its handler."""
+    QUIT = 704
+    """Asks each Window to close."""
+    UNDO = 705
+    """Takes back the last edit in the control with the focus."""
+    REDO = 706
+    """Repeats what was taken back."""
+    CUT = 707
+    """Moves what is selected to the clipboard."""
+    COPY = 708
+    """Copies what is selected to the clipboard."""
+    PASTE = 709
+    """Puts in what the clipboard has."""
+    SELECT_ALL = 710
+    """Selects all in the control with the focus."""
+
+
+class ImageFit(enum.Enum):
+    """How the picture of an Image lies in a frame of other proportions."""
+
+    __module__ = "nativane"
+
+    CONTAIN = 801
+    """All of it, as large as fits, in the middle."""
+    COVER = 802
+    """It fills the frame, and what sticks out of the middle is cut off."""
+    FILL = 803
+    """Stretched to the frame, out of its proportions."""
+
+
 _ALIGN = enum_type(Align)
 _ALIGN_SELF = enum_type(AlignSelf)
 _JUSTIFY = enum_type(Justify)
+_SCROLL_AXIS = enum_type(ScrollAxis)
+_TEXT_ALIGN = enum_type(TextAlign)
+_SORT_ORDER = enum_type(SortOrder)
+_MENU_ROLE = enum_type(MenuRole)
+_IMAGE_FIT = enum_type(ImageFit)
 
 
 class Window(TakesChild, Closable):
@@ -163,7 +276,9 @@ class Window(TakesChild, Closable):
         return self
 
     def title(self, title: str | Signal[str]) -> Window:
-        """Title of the window.
+        """Title of the window; of a Message, the question or what has happened, in a
+        few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing
+        for the platform's own words.
 
         Default: ``""``.
         """
@@ -178,7 +293,7 @@ class Window(TakesChild, Closable):
         return self
 
     def width(self, width: float | Length | Signal[float | Length]) -> Window:
-        """Width in logical pixels; for a Window, the initial content width.
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
 
         Default: ``Length.AUTO``.
         """
@@ -193,7 +308,7 @@ class Window(TakesChild, Closable):
         return self
 
     def height(self, height: float | Length | Signal[float | Length]) -> Window:
-        """Height in logical pixels; for a Window, the initial content height.
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
 
         Default: ``Length.AUTO``.
         """
@@ -230,7 +345,646 @@ class Window(TakesChild, Closable):
         return self
 
 
-class Column(TakesChildren, Child):
+class Dialog(TakesChild, Openable, Closable):
+    """A small window over another one, which the user cannot operate meanwhile.
+
+    Made by ``Ui.dialog``. This is a handle: every method changes the node at once,
+    while the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> Dialog:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "id",
+            STRING,
+            library.nva_dialog_set_id,
+            library.nva_dialog_bind_id,
+            id,
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> Dialog:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_dialog_set_visible,
+            library.nva_dialog_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> Dialog:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_dialog_set_accessible_label,
+            library.nva_dialog_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> Dialog:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_dialog_set_accessible_description,
+            library.nva_dialog_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def title(self, title: str | Signal[str]) -> Dialog:
+        """Title of the window; of a Message, the question or what has happened, in a
+        few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing
+        for the platform's own words.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "title",
+            STRING,
+            library.nva_dialog_set_title,
+            library.nva_dialog_bind_title,
+            title,
+        )
+        return self
+
+    def width(self, width: float | Length | Signal[float | Length]) -> Dialog:
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "width",
+            LENGTH,
+            library.nva_dialog_set_width,
+            library.nva_dialog_bind_width,
+            width,
+        )
+        return self
+
+    def height(self, height: float | Length | Signal[float | Length]) -> Dialog:
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "height",
+            LENGTH,
+            library.nva_dialog_set_height,
+            library.nva_dialog_bind_height,
+            height,
+        )
+        return self
+
+    def on_close_requested(self, handler: Callable[[], object]) -> Dialog:
+        """The user asked to close the window; with a handler the window stays open.
+
+        It replaces the handler set before.
+        """
+        set_handler(
+            self,
+            "on_close_requested",
+            run_event,
+            library.nva_dialog_on_close_requested,
+            handler,
+        )
+        return self
+
+    def on_closed(self, handler: Callable[[], object]) -> Dialog:
+        """The window was closed.
+
+        It replaces the handler set before.
+        """
+        set_handler(self, "on_closed", run_event, library.nva_dialog_on_closed, handler)
+        return self
+
+
+class Message(Openable, Destroyable):
+    """A question to the user, or something to tell, in the platform's own form, over a
+    window that cannot be operated meanwhile. The first answer destroys it, after its
+    handler.
+
+    Made by ``Ui.message``. This is a handle: every method changes the node at once,
+    while the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> Message:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "id",
+            STRING,
+            library.nva_message_set_id,
+            library.nva_message_bind_id,
+            id,
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> Message:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_message_set_visible,
+            library.nva_message_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> Message:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_message_set_accessible_label,
+            library.nva_message_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> Message:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_message_set_accessible_description,
+            library.nva_message_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def title(self, title: str | Signal[str]) -> Message:
+        """Title of the window; of a Message, the question or what has happened, in a
+        few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing
+        for the platform's own words.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "title",
+            STRING,
+            library.nva_message_set_title,
+            library.nva_message_bind_title,
+            title,
+        )
+        return self
+
+    def text(self, text: str | Signal[str]) -> Message:
+        """Text the node shows.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "text",
+            STRING,
+            library.nva_message_set_text,
+            library.nva_message_bind_text,
+            text,
+        )
+        return self
+
+    def confirm(self, confirm: str | Signal[str]) -> Message:
+        """Text of the button that confirms, which is always there: an empty text is
+        "OK".
+
+        Default: ``"OK"``.
+        """
+        set_property(
+            self,
+            "confirm",
+            STRING,
+            library.nva_message_set_confirm,
+            library.nva_message_bind_confirm,
+            confirm,
+        )
+        return self
+
+    def reject(self, reject: str | Signal[str]) -> Message:
+        """Text of the button that says no, such as "Don't save"; empty means that there
+        is none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "reject",
+            STRING,
+            library.nva_message_set_reject,
+            library.nva_message_bind_reject,
+            reject,
+        )
+        return self
+
+    def cancel(self, cancel: str | Signal[str]) -> Message:
+        """Text of the button that leaves everything as it is; empty means that there is
+        none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "cancel",
+            STRING,
+            library.nva_message_set_cancel,
+            library.nva_message_bind_cancel,
+            cancel,
+        )
+        return self
+
+    def on_confirm(self, handler: Callable[[], object]) -> Message:
+        """The user confirmed, with the button or with Enter, or chose files or a place
+        for one.
+
+        It replaces the handler set before.
+        """
+        set_handler(
+            self, "on_confirm", run_event, library.nva_message_on_confirm, handler
+        )
+        return self
+
+    def on_reject(self, handler: Callable[[], object]) -> Message:
+        """The user chose the button that says no.
+
+        It replaces the handler set before.
+        """
+        set_handler(
+            self, "on_reject", run_event, library.nva_message_on_reject, handler
+        )
+        return self
+
+    def on_cancel(self, handler: Callable[[], object]) -> Message:
+        """The user cancelled, with the button or with Escape. Also a dialog for files
+        that chose nothing which can be used.
+
+        It replaces the handler set before.
+        """
+        set_handler(
+            self, "on_cancel", run_event, library.nva_message_on_cancel, handler
+        )
+        return self
+
+
+class OpenDialog(Openable, Destroyable):
+    """The platform's dialog in which the user chooses files or folders that there are,
+    over a window that cannot be operated meanwhile. The first answer destroys it, after
+    its handler.
+
+    Made by ``Ui.open_dialog``. This is a handle: every method changes the node at once,
+    while the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> OpenDialog:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "id",
+            STRING,
+            library.nva_open_dialog_set_id,
+            library.nva_open_dialog_bind_id,
+            id,
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> OpenDialog:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_open_dialog_set_visible,
+            library.nva_open_dialog_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> OpenDialog:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_open_dialog_set_accessible_label,
+            library.nva_open_dialog_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> OpenDialog:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_open_dialog_set_accessible_description,
+            library.nva_open_dialog_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def title(self, title: str | Signal[str]) -> OpenDialog:
+        """Title of the window; of a Message, the question or what has happened, in a
+        few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing
+        for the platform's own words.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "title",
+            STRING,
+            library.nva_open_dialog_set_title,
+            library.nva_open_dialog_bind_title,
+            title,
+        )
+        return self
+
+    def extensions(self, extensions: Texts | Signal[Texts]) -> OpenDialog:
+        """Which files are offered, by what comes after the last dot of their names,
+        such as ``txt``, without a dot. Without any, all.
+
+        Default: ``[]``.
+        """
+        set_property(
+            self,
+            "extensions",
+            STRINGS,
+            library.nva_open_dialog_set_extensions,
+            library.nva_open_dialog_bind_extensions,
+            extensions,
+        )
+        return self
+
+    def multiple(self, multiple: bool | Signal[bool]) -> OpenDialog:
+        """Whether several rows can be selected, or several files chosen. Without it, a
+        Table shows the first of several in ``selection``.
+
+        Default: ``False``.
+        """
+        set_property(
+            self,
+            "multiple",
+            BOOL,
+            library.nva_open_dialog_set_multiple,
+            library.nva_open_dialog_bind_multiple,
+            multiple,
+        )
+        return self
+
+    def folder(self, folder: bool | Signal[bool]) -> OpenDialog:
+        """Whether the user chooses folders instead of files; ``extensions`` has no
+        meaning then.
+
+        Default: ``False``.
+        """
+        set_property(
+            self,
+            "folder",
+            BOOL,
+            library.nva_open_dialog_set_folder,
+            library.nva_open_dialog_bind_folder,
+            folder,
+        )
+        return self
+
+    def on_confirm(self, handler: Callable[[list[str]], object]) -> OpenDialog:
+        """The user confirmed, with the button or with Enter, or chose files or a place
+        for one.
+
+        The handler gets ``paths``: The full path of each file or folder that was
+        chosen, at least one. It replaces the handler set before.
+        """
+        set_handler(
+            self,
+            "on_confirm",
+            run_strings_event,
+            library.nva_open_dialog_on_confirm,
+            handler,
+        )
+        return self
+
+    def on_cancel(self, handler: Callable[[], object]) -> OpenDialog:
+        """The user cancelled, with the button or with Escape. Also a dialog for files
+        that chose nothing which can be used.
+
+        It replaces the handler set before.
+        """
+        set_handler(
+            self, "on_cancel", run_event, library.nva_open_dialog_on_cancel, handler
+        )
+        return self
+
+
+class SaveDialog(Openable, Destroyable):
+    """The platform's dialog in which the user says where a file goes and what it is
+    called, over a window that cannot be operated meanwhile. It writes nothing. The
+    first answer destroys it, after its handler.
+
+    Made by ``Ui.save_dialog``. This is a handle: every method changes the node at once,
+    while the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> SaveDialog:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "id",
+            STRING,
+            library.nva_save_dialog_set_id,
+            library.nva_save_dialog_bind_id,
+            id,
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> SaveDialog:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_save_dialog_set_visible,
+            library.nva_save_dialog_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> SaveDialog:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_save_dialog_set_accessible_label,
+            library.nva_save_dialog_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> SaveDialog:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_save_dialog_set_accessible_description,
+            library.nva_save_dialog_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def title(self, title: str | Signal[str]) -> SaveDialog:
+        """Title of the window; of a Message, the question or what has happened, in a
+        few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing
+        for the platform's own words.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "title",
+            STRING,
+            library.nva_save_dialog_set_title,
+            library.nva_save_dialog_bind_title,
+            title,
+        )
+        return self
+
+    def extensions(self, extensions: Texts | Signal[Texts]) -> SaveDialog:
+        """Which files are offered, by what comes after the last dot of their names,
+        such as ``txt``, without a dot. Without any, all.
+
+        Default: ``[]``.
+        """
+        set_property(
+            self,
+            "extensions",
+            STRINGS,
+            library.nva_save_dialog_set_extensions,
+            library.nva_save_dialog_bind_extensions,
+            extensions,
+        )
+        return self
+
+    def file_name(self, file_name: str | Signal[str]) -> SaveDialog:
+        """The name that the file has if the user gives no other: a name alone, without
+        a folder.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "file_name",
+            STRING,
+            library.nva_save_dialog_set_file_name,
+            library.nva_save_dialog_bind_file_name,
+            file_name,
+        )
+        return self
+
+    def on_confirm(self, handler: Callable[[str], object]) -> SaveDialog:
+        """The user confirmed, with the button or with Enter, or chose files or a place
+        for one.
+
+        The handler gets ``path``: The full path of the file, which need not exist. The
+        user has agreed to replace it if it does. It replaces the handler set before.
+        """
+        set_handler(
+            self,
+            "on_confirm",
+            run_string_event,
+            library.nva_save_dialog_on_confirm,
+            handler,
+        )
+        return self
+
+    def on_cancel(self, handler: Callable[[], object]) -> SaveDialog:
+        """The user cancelled, with the button or with Escape. Also a dialog for files
+        that chose nothing which can be used.
+
+        It replaces the handler set before.
+        """
+        set_handler(
+            self, "on_cancel", run_event, library.nva_save_dialog_on_cancel, handler
+        )
+        return self
+
+
+class Column(TakesChildren, HasContextMenu, Child):
     """Lays out its children from top to bottom.
 
     Made by ``Ui.column``. This is a handle: every method changes the node at once,
@@ -316,7 +1070,7 @@ class Column(TakesChildren, Child):
         return self
 
     def width(self, width: float | Length | Signal[float | Length]) -> Column:
-        """Width in logical pixels; for a Window, the initial content width.
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
 
         Default: ``Length.AUTO``.
         """
@@ -331,7 +1085,7 @@ class Column(TakesChildren, Child):
         return self
 
     def height(self, height: float | Length | Signal[float | Length]) -> Column:
-        """Height in logical pixels; for a Window, the initial content height.
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
 
         Default: ``Length.AUTO``.
         """
@@ -406,7 +1160,8 @@ class Column(TakesChildren, Child):
         return self
 
     def grow(self, grow: float | Signal[float]) -> Column:
-        """Share of the container's free space the node takes.
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
 
         Default: ``0``. Smallest: ``0``.
         """
@@ -450,6 +1205,22 @@ class Column(TakesChildren, Child):
         )
         return self
 
+    def column_span(self, column_span: float | Signal[float]) -> Column:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_column_set_column_span,
+            library.nva_column_bind_column_span,
+            column_span,
+        )
+        return self
+
     def gap(self, gap: float | Signal[float]) -> Column:
         """Space between adjacent children in logical pixels.
 
@@ -481,7 +1252,8 @@ class Column(TakesChildren, Child):
         return self
 
     def align(self, align: Align | Signal[Align]) -> Column:
-        """Placement of the children on the cross axis.
+        """Placement of the children on the cross axis; in a Grid, of each child in its
+        row.
 
         Default: ``Align.START``.
         """
@@ -511,7 +1283,7 @@ class Column(TakesChildren, Child):
         return self
 
 
-class Row(TakesChildren, Child):
+class Row(TakesChildren, HasContextMenu, Child):
     """Lays out its children from left to right.
 
     Made by ``Ui.row``. This is a handle: every method changes the node at once, while
@@ -592,7 +1364,7 @@ class Row(TakesChildren, Child):
         return self
 
     def width(self, width: float | Length | Signal[float | Length]) -> Row:
-        """Width in logical pixels; for a Window, the initial content width.
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
 
         Default: ``Length.AUTO``.
         """
@@ -607,7 +1379,7 @@ class Row(TakesChildren, Child):
         return self
 
     def height(self, height: float | Length | Signal[float | Length]) -> Row:
-        """Height in logical pixels; for a Window, the initial content height.
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
 
         Default: ``Length.AUTO``.
         """
@@ -682,7 +1454,8 @@ class Row(TakesChildren, Child):
         return self
 
     def grow(self, grow: float | Signal[float]) -> Row:
-        """Share of the container's free space the node takes.
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
 
         Default: ``0``. Smallest: ``0``.
         """
@@ -721,6 +1494,22 @@ class Row(TakesChildren, Child):
         )
         return self
 
+    def column_span(self, column_span: float | Signal[float]) -> Row:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_row_set_column_span,
+            library.nva_row_bind_column_span,
+            column_span,
+        )
+        return self
+
     def gap(self, gap: float | Signal[float]) -> Row:
         """Space between adjacent children in logical pixels.
 
@@ -747,7 +1536,8 @@ class Row(TakesChildren, Child):
         return self
 
     def align(self, align: Align | Signal[Align]) -> Row:
-        """Placement of the children on the cross axis.
+        """Placement of the children on the cross axis; in a Grid, of each child in its
+        row.
 
         Default: ``Align.START``.
         """
@@ -777,7 +1567,923 @@ class Row(TakesChildren, Child):
         return self
 
 
-class Label(Child):
+class Grid(TakesChildren, HasContextMenu, Child):
+    """Lays out its children in rows and columns, which they fill row by row. A column
+    that has a child with ``grow`` takes the rest of the width.
+
+    Made by ``Ui.grid``. This is a handle: every method changes the node at once, while
+    the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> Grid:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self, "id", STRING, library.nva_grid_set_id, library.nva_grid_bind_id, id
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> Grid:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_grid_set_visible,
+            library.nva_grid_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> Grid:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_grid_set_accessible_label,
+            library.nva_grid_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> Grid:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_grid_set_accessible_description,
+            library.nva_grid_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def enabled(self, enabled: bool | Signal[bool]) -> Grid:
+        """Whether the user can operate the node.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "enabled",
+            BOOL,
+            library.nva_grid_set_enabled,
+            library.nva_grid_bind_enabled,
+            enabled,
+        )
+        return self
+
+    def width(self, width: float | Length | Signal[float | Length]) -> Grid:
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "width",
+            LENGTH,
+            library.nva_grid_set_width,
+            library.nva_grid_bind_width,
+            width,
+        )
+        return self
+
+    def height(self, height: float | Length | Signal[float | Length]) -> Grid:
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "height",
+            LENGTH,
+            library.nva_grid_set_height,
+            library.nva_grid_bind_height,
+            height,
+        )
+        return self
+
+    def min_width(self, min_width: float | Length | Signal[float | Length]) -> Grid:
+        """Smallest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_width",
+            LENGTH,
+            library.nva_grid_set_min_width,
+            library.nva_grid_bind_min_width,
+            min_width,
+        )
+        return self
+
+    def min_height(self, min_height: float | Length | Signal[float | Length]) -> Grid:
+        """Smallest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_height",
+            LENGTH,
+            library.nva_grid_set_min_height,
+            library.nva_grid_bind_min_height,
+            min_height,
+        )
+        return self
+
+    def max_width(self, max_width: float | Length | Signal[float | Length]) -> Grid:
+        """Largest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_width",
+            LENGTH,
+            library.nva_grid_set_max_width,
+            library.nva_grid_bind_max_width,
+            max_width,
+        )
+        return self
+
+    def max_height(self, max_height: float | Length | Signal[float | Length]) -> Grid:
+        """Largest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_height",
+            LENGTH,
+            library.nva_grid_set_max_height,
+            library.nva_grid_bind_max_height,
+            max_height,
+        )
+        return self
+
+    def grow(self, grow: float | Signal[float]) -> Grid:
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
+
+        Default: ``0``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "grow",
+            F64,
+            library.nva_grid_set_grow,
+            library.nva_grid_bind_grow,
+            grow,
+        )
+        return self
+
+    def shrink(self, shrink: float | Signal[float]) -> Grid:
+        """How readily the node gives up size when space is short.
+
+        Default: ``1``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "shrink",
+            F64,
+            library.nva_grid_set_shrink,
+            library.nva_grid_bind_shrink,
+            shrink,
+        )
+        return self
+
+    def align_self(self, align_self: AlignSelf | Signal[AlignSelf]) -> Grid:
+        """Placement on the cross axis, overriding the container's ``align``.
+
+        Default: ``AlignSelf.AUTO``.
+        """
+        set_property(
+            self,
+            "align_self",
+            _ALIGN_SELF,
+            library.nva_grid_set_align_self,
+            library.nva_grid_bind_align_self,
+            align_self,
+        )
+        return self
+
+    def column_span(self, column_span: float | Signal[float]) -> Grid:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_grid_set_column_span,
+            library.nva_grid_bind_column_span,
+            column_span,
+        )
+        return self
+
+    def columns(self, columns: float | Signal[float]) -> Grid:
+        """How many columns the Grid has. The whole part counts, and no more than 1,000.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "columns",
+            F64,
+            library.nva_grid_set_columns,
+            library.nva_grid_bind_columns,
+            columns,
+        )
+        return self
+
+    def gap(self, gap: float | Signal[float]) -> Grid:
+        """Space between adjacent children in logical pixels.
+
+        Default: ``0``. Smallest: ``0``.
+        """
+        set_property(
+            self, "gap", F64, library.nva_grid_set_gap, library.nva_grid_bind_gap, gap
+        )
+        return self
+
+    def padding(self, padding: float | Insets | Signal[float | Insets]) -> Grid:
+        """Space between the container's edges and its children.
+
+        Default: ``0``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "padding",
+            INSETS,
+            library.nva_grid_set_padding,
+            library.nva_grid_bind_padding,
+            padding,
+        )
+        return self
+
+    def align(self, align: Align | Signal[Align]) -> Grid:
+        """Placement of the children on the cross axis; in a Grid, of each child in its
+        row.
+
+        Default: ``Align.START``.
+        """
+        set_property(
+            self,
+            "align",
+            _ALIGN,
+            library.nva_grid_set_align,
+            library.nva_grid_bind_align,
+            align,
+        )
+        return self
+
+
+class ScrollView(TakesChild, HasContextMenu, Child):
+    """Shows one child, which may be larger than the view, and lets the user scroll it.
+
+    Made by ``Ui.scroll_view``. This is a handle: every method changes the node at once,
+    while the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> ScrollView:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "id",
+            STRING,
+            library.nva_scroll_view_set_id,
+            library.nva_scroll_view_bind_id,
+            id,
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> ScrollView:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_scroll_view_set_visible,
+            library.nva_scroll_view_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> ScrollView:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_scroll_view_set_accessible_label,
+            library.nva_scroll_view_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> ScrollView:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_scroll_view_set_accessible_description,
+            library.nva_scroll_view_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def enabled(self, enabled: bool | Signal[bool]) -> ScrollView:
+        """Whether the user can operate the node.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "enabled",
+            BOOL,
+            library.nva_scroll_view_set_enabled,
+            library.nva_scroll_view_bind_enabled,
+            enabled,
+        )
+        return self
+
+    def width(self, width: float | Length | Signal[float | Length]) -> ScrollView:
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "width",
+            LENGTH,
+            library.nva_scroll_view_set_width,
+            library.nva_scroll_view_bind_width,
+            width,
+        )
+        return self
+
+    def height(self, height: float | Length | Signal[float | Length]) -> ScrollView:
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "height",
+            LENGTH,
+            library.nva_scroll_view_set_height,
+            library.nva_scroll_view_bind_height,
+            height,
+        )
+        return self
+
+    def min_width(self, min_width: float | Length | Signal[float | Length]) -> ScrollView:
+        """Smallest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_width",
+            LENGTH,
+            library.nva_scroll_view_set_min_width,
+            library.nva_scroll_view_bind_min_width,
+            min_width,
+        )
+        return self
+
+    def min_height(self, min_height: float | Length | Signal[float | Length]) -> ScrollView:
+        """Smallest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_height",
+            LENGTH,
+            library.nva_scroll_view_set_min_height,
+            library.nva_scroll_view_bind_min_height,
+            min_height,
+        )
+        return self
+
+    def max_width(self, max_width: float | Length | Signal[float | Length]) -> ScrollView:
+        """Largest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_width",
+            LENGTH,
+            library.nva_scroll_view_set_max_width,
+            library.nva_scroll_view_bind_max_width,
+            max_width,
+        )
+        return self
+
+    def max_height(self, max_height: float | Length | Signal[float | Length]) -> ScrollView:
+        """Largest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_height",
+            LENGTH,
+            library.nva_scroll_view_set_max_height,
+            library.nva_scroll_view_bind_max_height,
+            max_height,
+        )
+        return self
+
+    def grow(self, grow: float | Signal[float]) -> ScrollView:
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
+
+        Default: ``0``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "grow",
+            F64,
+            library.nva_scroll_view_set_grow,
+            library.nva_scroll_view_bind_grow,
+            grow,
+        )
+        return self
+
+    def shrink(self, shrink: float | Signal[float]) -> ScrollView:
+        """How readily the node gives up size when space is short.
+
+        Default: ``1``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "shrink",
+            F64,
+            library.nva_scroll_view_set_shrink,
+            library.nva_scroll_view_bind_shrink,
+            shrink,
+        )
+        return self
+
+    def align_self(self, align_self: AlignSelf | Signal[AlignSelf]) -> ScrollView:
+        """Placement on the cross axis, overriding the container's ``align``.
+
+        Default: ``AlignSelf.AUTO``.
+        """
+        set_property(
+            self,
+            "align_self",
+            _ALIGN_SELF,
+            library.nva_scroll_view_set_align_self,
+            library.nva_scroll_view_bind_align_self,
+            align_self,
+        )
+        return self
+
+    def column_span(self, column_span: float | Signal[float]) -> ScrollView:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_scroll_view_set_column_span,
+            library.nva_scroll_view_bind_column_span,
+            column_span,
+        )
+        return self
+
+    def axis(self, axis: ScrollAxis | Signal[ScrollAxis]) -> ScrollView:
+        """Direction in which the content scrolls; in the other one it fills the view.
+
+        Default: ``ScrollAxis.VERTICAL``.
+        """
+        set_property(
+            self,
+            "axis",
+            _SCROLL_AXIS,
+            library.nva_scroll_view_set_axis,
+            library.nva_scroll_view_bind_axis,
+            axis,
+        )
+        return self
+
+
+class Tabs(TakesChildren, Focusable, HasContextMenu, Child):
+    """Shows one of several pages, and a row of tabs with which the user chooses
+    another. Without a ``value`` that names one, it is the first.
+
+    Made by ``Ui.tabs``. This is a handle: every method changes the node at once, while
+    the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> Tabs:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self, "id", STRING, library.nva_tabs_set_id, library.nva_tabs_bind_id, id
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> Tabs:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_tabs_set_visible,
+            library.nva_tabs_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> Tabs:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_tabs_set_accessible_label,
+            library.nva_tabs_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> Tabs:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_tabs_set_accessible_description,
+            library.nva_tabs_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def enabled(self, enabled: bool | Signal[bool]) -> Tabs:
+        """Whether the user can operate the node.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "enabled",
+            BOOL,
+            library.nva_tabs_set_enabled,
+            library.nva_tabs_bind_enabled,
+            enabled,
+        )
+        return self
+
+    def width(self, width: float | Length | Signal[float | Length]) -> Tabs:
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "width",
+            LENGTH,
+            library.nva_tabs_set_width,
+            library.nva_tabs_bind_width,
+            width,
+        )
+        return self
+
+    def height(self, height: float | Length | Signal[float | Length]) -> Tabs:
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "height",
+            LENGTH,
+            library.nva_tabs_set_height,
+            library.nva_tabs_bind_height,
+            height,
+        )
+        return self
+
+    def min_width(self, min_width: float | Length | Signal[float | Length]) -> Tabs:
+        """Smallest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_width",
+            LENGTH,
+            library.nva_tabs_set_min_width,
+            library.nva_tabs_bind_min_width,
+            min_width,
+        )
+        return self
+
+    def min_height(self, min_height: float | Length | Signal[float | Length]) -> Tabs:
+        """Smallest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_height",
+            LENGTH,
+            library.nva_tabs_set_min_height,
+            library.nva_tabs_bind_min_height,
+            min_height,
+        )
+        return self
+
+    def max_width(self, max_width: float | Length | Signal[float | Length]) -> Tabs:
+        """Largest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_width",
+            LENGTH,
+            library.nva_tabs_set_max_width,
+            library.nva_tabs_bind_max_width,
+            max_width,
+        )
+        return self
+
+    def max_height(self, max_height: float | Length | Signal[float | Length]) -> Tabs:
+        """Largest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_height",
+            LENGTH,
+            library.nva_tabs_set_max_height,
+            library.nva_tabs_bind_max_height,
+            max_height,
+        )
+        return self
+
+    def grow(self, grow: float | Signal[float]) -> Tabs:
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
+
+        Default: ``0``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "grow",
+            F64,
+            library.nva_tabs_set_grow,
+            library.nva_tabs_bind_grow,
+            grow,
+        )
+        return self
+
+    def shrink(self, shrink: float | Signal[float]) -> Tabs:
+        """How readily the node gives up size when space is short.
+
+        Default: ``1``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "shrink",
+            F64,
+            library.nva_tabs_set_shrink,
+            library.nva_tabs_bind_shrink,
+            shrink,
+        )
+        return self
+
+    def align_self(self, align_self: AlignSelf | Signal[AlignSelf]) -> Tabs:
+        """Placement on the cross axis, overriding the container's ``align``.
+
+        Default: ``AlignSelf.AUTO``.
+        """
+        set_property(
+            self,
+            "align_self",
+            _ALIGN_SELF,
+            library.nva_tabs_set_align_self,
+            library.nva_tabs_bind_align_self,
+            align_self,
+        )
+        return self
+
+    def column_span(self, column_span: float | Signal[float]) -> Tabs:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_tabs_set_column_span,
+            library.nva_tabs_bind_column_span,
+            column_span,
+        )
+        return self
+
+    def value(self, value: str | Signal[str]) -> Tabs:
+        """What the user edits: the content of a text field, the chosen option, empty
+        for none, or the ``key`` of the page that Tabs show, or its ``text`` if it has
+        none. In a TextArea each line break is one LF: the core turns CR LF and CR into
+        it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "value",
+            STRING,
+            library.nva_tabs_set_value,
+            library.nva_tabs_bind_value,
+            value,
+        )
+        return self
+
+    def on_change(self, handler: Callable[[str], object]) -> Tabs:
+        """The user changed the node's value.
+
+        The handler gets ``value``: What the user edits: the content of a text field,
+        the chosen option, empty for none, or the ``key`` of the page that Tabs show, or
+        its ``text`` if it has none. In a TextArea each line break is one LF: the core
+        turns CR LF and CR into it. Elsewhere it is one line: the core removes line
+        breaks (CR and LF). It replaces the handler set before.
+        """
+        set_handler(
+            self, "on_change", run_string_event, library.nva_tabs_on_change, handler
+        )
+        return self
+
+
+class Tab(TakesChild, Child):
+    """A page of Tabs, with the text of its tab.
+
+    Made by ``Ui.tab``. This is a handle: every method changes the node at once, while
+    the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> Tab:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self, "id", STRING, library.nva_tab_set_id, library.nva_tab_bind_id, id
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> Tab:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_tab_set_visible,
+            library.nva_tab_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> Tab:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_tab_set_accessible_label,
+            library.nva_tab_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> Tab:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_tab_set_accessible_description,
+            library.nva_tab_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def enabled(self, enabled: bool | Signal[bool]) -> Tab:
+        """Whether the user can operate the node.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "enabled",
+            BOOL,
+            library.nva_tab_set_enabled,
+            library.nva_tab_bind_enabled,
+            enabled,
+        )
+        return self
+
+    def text(self, text: str | Signal[str]) -> Tab:
+        """Text the node shows.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "text",
+            STRING,
+            library.nva_tab_set_text,
+            library.nva_tab_bind_text,
+            text,
+        )
+        return self
+
+    def key(self, key: str | Signal[str]) -> Tab:
+        """What the ``value`` of the Tabs calls this page; empty means its ``text``. It
+        is one line: the core removes line breaks (CR and LF).
+
+        Default: ``""``.
+        """
+        set_property(
+            self, "key", STRING, library.nva_tab_set_key, library.nva_tab_bind_key, key
+        )
+        return self
+
+
+class Label(HasContextMenu, Child):
     """A piece of read-only text.
 
     Made by ``Ui.label``. This is a handle: every method changes the node at once, while
@@ -858,7 +2564,7 @@ class Label(Child):
         return self
 
     def width(self, width: float | Length | Signal[float | Length]) -> Label:
-        """Width in logical pixels; for a Window, the initial content width.
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
 
         Default: ``Length.AUTO``.
         """
@@ -873,7 +2579,7 @@ class Label(Child):
         return self
 
     def height(self, height: float | Length | Signal[float | Length]) -> Label:
-        """Height in logical pixels; for a Window, the initial content height.
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
 
         Default: ``Length.AUTO``.
         """
@@ -948,7 +2654,8 @@ class Label(Child):
         return self
 
     def grow(self, grow: float | Signal[float]) -> Label:
-        """Share of the container's free space the node takes.
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
 
         Default: ``0``. Smallest: ``0``.
         """
@@ -992,6 +2699,22 @@ class Label(Child):
         )
         return self
 
+    def column_span(self, column_span: float | Signal[float]) -> Label:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_label_set_column_span,
+            library.nva_label_bind_column_span,
+            column_span,
+        )
+        return self
+
     def text(self, text: str | Signal[str]) -> Label:
         """Text the node shows.
 
@@ -1008,7 +2731,8 @@ class Label(Child):
         return self
 
     def wrap(self, wrap: bool | Signal[bool]) -> Label:
-        """Whether the text breaks into several lines when it does not fit.
+        """Whether the text breaks into several lines when it does not fit. A TextArea
+        without it scrolls sideways.
 
         Default: ``True``.
         """
@@ -1023,7 +2747,7 @@ class Label(Child):
         return self
 
 
-class Button(Focusable, Child):
+class Button(Focusable, HasContextMenu, Child):
     """A push button.
 
     Made by ``Ui.button``. This is a handle: every method changes the node at once,
@@ -1109,7 +2833,7 @@ class Button(Focusable, Child):
         return self
 
     def width(self, width: float | Length | Signal[float | Length]) -> Button:
-        """Width in logical pixels; for a Window, the initial content width.
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
 
         Default: ``Length.AUTO``.
         """
@@ -1124,7 +2848,7 @@ class Button(Focusable, Child):
         return self
 
     def height(self, height: float | Length | Signal[float | Length]) -> Button:
-        """Height in logical pixels; for a Window, the initial content height.
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
 
         Default: ``Length.AUTO``.
         """
@@ -1199,7 +2923,8 @@ class Button(Focusable, Child):
         return self
 
     def grow(self, grow: float | Signal[float]) -> Button:
-        """Share of the container's free space the node takes.
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
 
         Default: ``0``. Smallest: ``0``.
         """
@@ -1243,6 +2968,22 @@ class Button(Focusable, Child):
         )
         return self
 
+    def column_span(self, column_span: float | Signal[float]) -> Button:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_button_set_column_span,
+            library.nva_button_bind_column_span,
+            column_span,
+        )
+        return self
+
     def text(self, text: str | Signal[str]) -> Button:
         """Text the node shows.
 
@@ -1258,8 +2999,24 @@ class Button(Focusable, Child):
         )
         return self
 
+    def primary(self, primary: bool | Signal[bool]) -> Button:
+        """Whether Enter presses this button in its window, unless the control with the
+        focus takes the key.
+
+        Default: ``False``.
+        """
+        set_property(
+            self,
+            "primary",
+            BOOL,
+            library.nva_button_set_primary,
+            library.nva_button_bind_primary,
+            primary,
+        )
+        return self
+
     def on_click(self, handler: Callable[[], object]) -> Button:
-        """The user activated the button.
+        """The user activated the button, the header of a column or the item of a menu.
 
         It replaces the handler set before.
         """
@@ -1267,7 +3024,7 @@ class Button(Focusable, Child):
         return self
 
 
-class TextInput(Focusable, Child):
+class TextInput(Focusable, HasContextMenu, Child):
     """A single-line text field.
 
     Made by ``Ui.text_input``. This is a handle: every method changes the node at once,
@@ -1353,7 +3110,7 @@ class TextInput(Focusable, Child):
         return self
 
     def width(self, width: float | Length | Signal[float | Length]) -> TextInput:
-        """Width in logical pixels; for a Window, the initial content width.
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
 
         Default: ``Length.AUTO``.
         """
@@ -1368,7 +3125,7 @@ class TextInput(Focusable, Child):
         return self
 
     def height(self, height: float | Length | Signal[float | Length]) -> TextInput:
-        """Height in logical pixels; for a Window, the initial content height.
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
 
         Default: ``Length.AUTO``.
         """
@@ -1443,7 +3200,8 @@ class TextInput(Focusable, Child):
         return self
 
     def grow(self, grow: float | Signal[float]) -> TextInput:
-        """Share of the container's free space the node takes.
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
 
         Default: ``0``. Smallest: ``0``.
         """
@@ -1487,9 +3245,27 @@ class TextInput(Focusable, Child):
         )
         return self
 
+    def column_span(self, column_span: float | Signal[float]) -> TextInput:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_text_input_set_column_span,
+            library.nva_text_input_bind_column_span,
+            column_span,
+        )
+        return self
+
     def value(self, value: str | Signal[str]) -> TextInput:
-        """Content of the text input. It is one line: the core removes line breaks (CR
-        and LF).
+        """What the user edits: the content of a text field, the chosen option, empty
+        for none, or the ``key`` of the page that Tabs show, or its ``text`` if it has
+        none. In a TextArea each line break is one LF: the core turns CR LF and CR into
+        it. Elsewhere it is one line: the core removes line breaks (CR and LF).
 
         Default: ``""``.
         """
@@ -1522,8 +3298,11 @@ class TextInput(Focusable, Child):
     def on_change(self, handler: Callable[[str], object]) -> TextInput:
         """The user changed the node's value.
 
-        The handler gets ``value``: Content of the text input. It is one line: the core
-        removes line breaks (CR and LF). It replaces the handler set before.
+        The handler gets ``value``: What the user edits: the content of a text field,
+        the chosen option, empty for none, or the ``key`` of the page that Tabs show, or
+        its ``text`` if it has none. In a TextArea each line break is one LF: the core
+        turns CR LF and CR into it. Elsewhere it is one line: the core removes line
+        breaks (CR and LF). It replaces the handler set before.
         """
         set_handler(
             self,
@@ -1535,7 +3314,7 @@ class TextInput(Focusable, Child):
         return self
 
     def on_submit(self, handler: Callable[[], object]) -> TextInput:
-        """The user confirmed the text input.
+        """The user confirmed the text input, or the selected rows.
 
         It replaces the handler set before.
         """
@@ -1545,7 +3324,297 @@ class TextInput(Focusable, Child):
         return self
 
 
-class Checkbox(Focusable, Child):
+class TextArea(Focusable, HasContextMenu, Child):
+    """A text field with several lines, which scrolls by itself.
+
+    Made by ``Ui.text_area``. This is a handle: every method changes the node at once,
+    while the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> TextArea:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "id",
+            STRING,
+            library.nva_text_area_set_id,
+            library.nva_text_area_bind_id,
+            id,
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> TextArea:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_text_area_set_visible,
+            library.nva_text_area_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> TextArea:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_text_area_set_accessible_label,
+            library.nva_text_area_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> TextArea:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_text_area_set_accessible_description,
+            library.nva_text_area_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def enabled(self, enabled: bool | Signal[bool]) -> TextArea:
+        """Whether the user can operate the node.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "enabled",
+            BOOL,
+            library.nva_text_area_set_enabled,
+            library.nva_text_area_bind_enabled,
+            enabled,
+        )
+        return self
+
+    def width(self, width: float | Length | Signal[float | Length]) -> TextArea:
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "width",
+            LENGTH,
+            library.nva_text_area_set_width,
+            library.nva_text_area_bind_width,
+            width,
+        )
+        return self
+
+    def height(self, height: float | Length | Signal[float | Length]) -> TextArea:
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "height",
+            LENGTH,
+            library.nva_text_area_set_height,
+            library.nva_text_area_bind_height,
+            height,
+        )
+        return self
+
+    def min_width(self, min_width: float | Length | Signal[float | Length]) -> TextArea:
+        """Smallest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_width",
+            LENGTH,
+            library.nva_text_area_set_min_width,
+            library.nva_text_area_bind_min_width,
+            min_width,
+        )
+        return self
+
+    def min_height(self, min_height: float | Length | Signal[float | Length]) -> TextArea:
+        """Smallest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_height",
+            LENGTH,
+            library.nva_text_area_set_min_height,
+            library.nva_text_area_bind_min_height,
+            min_height,
+        )
+        return self
+
+    def max_width(self, max_width: float | Length | Signal[float | Length]) -> TextArea:
+        """Largest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_width",
+            LENGTH,
+            library.nva_text_area_set_max_width,
+            library.nva_text_area_bind_max_width,
+            max_width,
+        )
+        return self
+
+    def max_height(self, max_height: float | Length | Signal[float | Length]) -> TextArea:
+        """Largest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_height",
+            LENGTH,
+            library.nva_text_area_set_max_height,
+            library.nva_text_area_bind_max_height,
+            max_height,
+        )
+        return self
+
+    def grow(self, grow: float | Signal[float]) -> TextArea:
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
+
+        Default: ``0``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "grow",
+            F64,
+            library.nva_text_area_set_grow,
+            library.nva_text_area_bind_grow,
+            grow,
+        )
+        return self
+
+    def shrink(self, shrink: float | Signal[float]) -> TextArea:
+        """How readily the node gives up size when space is short.
+
+        Default: ``1``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "shrink",
+            F64,
+            library.nva_text_area_set_shrink,
+            library.nva_text_area_bind_shrink,
+            shrink,
+        )
+        return self
+
+    def align_self(self, align_self: AlignSelf | Signal[AlignSelf]) -> TextArea:
+        """Placement on the cross axis, overriding the container's ``align``.
+
+        Default: ``AlignSelf.AUTO``.
+        """
+        set_property(
+            self,
+            "align_self",
+            _ALIGN_SELF,
+            library.nva_text_area_set_align_self,
+            library.nva_text_area_bind_align_self,
+            align_self,
+        )
+        return self
+
+    def column_span(self, column_span: float | Signal[float]) -> TextArea:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_text_area_set_column_span,
+            library.nva_text_area_bind_column_span,
+            column_span,
+        )
+        return self
+
+    def value(self, value: str | Signal[str]) -> TextArea:
+        """What the user edits: the content of a text field, the chosen option, empty
+        for none, or the ``key`` of the page that Tabs show, or its ``text`` if it has
+        none. In a TextArea each line break is one LF: the core turns CR LF and CR into
+        it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "value",
+            STRING,
+            library.nva_text_area_set_value,
+            library.nva_text_area_bind_value,
+            value,
+        )
+        return self
+
+    def wrap(self, wrap: bool | Signal[bool]) -> TextArea:
+        """Whether the text breaks into several lines when it does not fit. A TextArea
+        without it scrolls sideways.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "wrap",
+            BOOL,
+            library.nva_text_area_set_wrap,
+            library.nva_text_area_bind_wrap,
+            wrap,
+        )
+        return self
+
+    def on_change(self, handler: Callable[[str], object]) -> TextArea:
+        """The user changed the node's value.
+
+        The handler gets ``value``: What the user edits: the content of a text field,
+        the chosen option, empty for none, or the ``key`` of the page that Tabs show, or
+        its ``text`` if it has none. In a TextArea each line break is one LF: the core
+        turns CR LF and CR into it. Elsewhere it is one line: the core removes line
+        breaks (CR and LF). It replaces the handler set before.
+        """
+        set_handler(
+            self,
+            "on_change",
+            run_string_event,
+            library.nva_text_area_on_change,
+            handler,
+        )
+        return self
+
+
+class Checkbox(Focusable, HasContextMenu, Child):
     """A box the user can check, with a label.
 
     Made by ``Ui.checkbox``. This is a handle: every method changes the node at once,
@@ -1631,7 +3700,7 @@ class Checkbox(Focusable, Child):
         return self
 
     def width(self, width: float | Length | Signal[float | Length]) -> Checkbox:
-        """Width in logical pixels; for a Window, the initial content width.
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
 
         Default: ``Length.AUTO``.
         """
@@ -1646,7 +3715,7 @@ class Checkbox(Focusable, Child):
         return self
 
     def height(self, height: float | Length | Signal[float | Length]) -> Checkbox:
-        """Height in logical pixels; for a Window, the initial content height.
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
 
         Default: ``Length.AUTO``.
         """
@@ -1721,7 +3790,8 @@ class Checkbox(Focusable, Child):
         return self
 
     def grow(self, grow: float | Signal[float]) -> Checkbox:
-        """Share of the container's free space the node takes.
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
 
         Default: ``0``. Smallest: ``0``.
         """
@@ -1765,6 +3835,22 @@ class Checkbox(Focusable, Child):
         )
         return self
 
+    def column_span(self, column_span: float | Signal[float]) -> Checkbox:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_checkbox_set_column_span,
+            library.nva_checkbox_bind_column_span,
+            column_span,
+        )
+        return self
+
     def text(self, text: str | Signal[str]) -> Checkbox:
         """Text the node shows.
 
@@ -1781,7 +3867,7 @@ class Checkbox(Focusable, Child):
         return self
 
     def checked(self, checked: bool | Signal[bool]) -> Checkbox:
-        """Whether the box is checked.
+        """Whether the box, the switch or the item of a menu is checked.
 
         Default: ``False``.
         """
@@ -1798,8 +3884,8 @@ class Checkbox(Focusable, Child):
     def on_change(self, handler: Callable[[bool], object]) -> Checkbox:
         """The user changed the node's value.
 
-        The handler gets ``checked``: Whether the box is checked. It replaces the
-        handler set before.
+        The handler gets ``checked``: Whether the box, the switch or the item of a menu
+        is checked. It replaces the handler set before.
         """
         set_handler(
             self, "on_change", run_bool_event, library.nva_checkbox_on_change, handler
@@ -1807,7 +3893,2914 @@ class Checkbox(Focusable, Child):
         return self
 
 
-class NativeHost(HostContent, Focusable, Child):
+class Toggle(Focusable, HasContextMenu, Child):
+    """A switch that is on or off, with a label.
+
+    Made by ``Ui.toggle``. This is a handle: every method changes the node at once,
+    while the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> Toggle:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "id",
+            STRING,
+            library.nva_toggle_set_id,
+            library.nva_toggle_bind_id,
+            id,
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> Toggle:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_toggle_set_visible,
+            library.nva_toggle_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> Toggle:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_toggle_set_accessible_label,
+            library.nva_toggle_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> Toggle:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_toggle_set_accessible_description,
+            library.nva_toggle_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def enabled(self, enabled: bool | Signal[bool]) -> Toggle:
+        """Whether the user can operate the node.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "enabled",
+            BOOL,
+            library.nva_toggle_set_enabled,
+            library.nva_toggle_bind_enabled,
+            enabled,
+        )
+        return self
+
+    def width(self, width: float | Length | Signal[float | Length]) -> Toggle:
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "width",
+            LENGTH,
+            library.nva_toggle_set_width,
+            library.nva_toggle_bind_width,
+            width,
+        )
+        return self
+
+    def height(self, height: float | Length | Signal[float | Length]) -> Toggle:
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "height",
+            LENGTH,
+            library.nva_toggle_set_height,
+            library.nva_toggle_bind_height,
+            height,
+        )
+        return self
+
+    def min_width(self, min_width: float | Length | Signal[float | Length]) -> Toggle:
+        """Smallest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_width",
+            LENGTH,
+            library.nva_toggle_set_min_width,
+            library.nva_toggle_bind_min_width,
+            min_width,
+        )
+        return self
+
+    def min_height(self, min_height: float | Length | Signal[float | Length]) -> Toggle:
+        """Smallest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_height",
+            LENGTH,
+            library.nva_toggle_set_min_height,
+            library.nva_toggle_bind_min_height,
+            min_height,
+        )
+        return self
+
+    def max_width(self, max_width: float | Length | Signal[float | Length]) -> Toggle:
+        """Largest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_width",
+            LENGTH,
+            library.nva_toggle_set_max_width,
+            library.nva_toggle_bind_max_width,
+            max_width,
+        )
+        return self
+
+    def max_height(self, max_height: float | Length | Signal[float | Length]) -> Toggle:
+        """Largest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_height",
+            LENGTH,
+            library.nva_toggle_set_max_height,
+            library.nva_toggle_bind_max_height,
+            max_height,
+        )
+        return self
+
+    def grow(self, grow: float | Signal[float]) -> Toggle:
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
+
+        Default: ``0``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "grow",
+            F64,
+            library.nva_toggle_set_grow,
+            library.nva_toggle_bind_grow,
+            grow,
+        )
+        return self
+
+    def shrink(self, shrink: float | Signal[float]) -> Toggle:
+        """How readily the node gives up size when space is short.
+
+        Default: ``1``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "shrink",
+            F64,
+            library.nva_toggle_set_shrink,
+            library.nva_toggle_bind_shrink,
+            shrink,
+        )
+        return self
+
+    def align_self(self, align_self: AlignSelf | Signal[AlignSelf]) -> Toggle:
+        """Placement on the cross axis, overriding the container's ``align``.
+
+        Default: ``AlignSelf.AUTO``.
+        """
+        set_property(
+            self,
+            "align_self",
+            _ALIGN_SELF,
+            library.nva_toggle_set_align_self,
+            library.nva_toggle_bind_align_self,
+            align_self,
+        )
+        return self
+
+    def column_span(self, column_span: float | Signal[float]) -> Toggle:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_toggle_set_column_span,
+            library.nva_toggle_bind_column_span,
+            column_span,
+        )
+        return self
+
+    def text(self, text: str | Signal[str]) -> Toggle:
+        """Text the node shows.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "text",
+            STRING,
+            library.nva_toggle_set_text,
+            library.nva_toggle_bind_text,
+            text,
+        )
+        return self
+
+    def checked(self, checked: bool | Signal[bool]) -> Toggle:
+        """Whether the box, the switch or the item of a menu is checked.
+
+        Default: ``False``.
+        """
+        set_property(
+            self,
+            "checked",
+            BOOL,
+            library.nva_toggle_set_checked,
+            library.nva_toggle_bind_checked,
+            checked,
+        )
+        return self
+
+    def on_change(self, handler: Callable[[bool], object]) -> Toggle:
+        """The user changed the node's value.
+
+        The handler gets ``checked``: Whether the box, the switch or the item of a menu
+        is checked. It replaces the handler set before.
+        """
+        set_handler(
+            self, "on_change", run_bool_event, library.nva_toggle_on_change, handler
+        )
+        return self
+
+
+class Slider(Focusable, HasContextMenu, Child):
+    """A handle on a line that the user moves to choose a number.
+
+    Made by ``Ui.slider``. This is a handle: every method changes the node at once,
+    while the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> Slider:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "id",
+            STRING,
+            library.nva_slider_set_id,
+            library.nva_slider_bind_id,
+            id,
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> Slider:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_slider_set_visible,
+            library.nva_slider_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> Slider:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_slider_set_accessible_label,
+            library.nva_slider_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> Slider:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_slider_set_accessible_description,
+            library.nva_slider_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def enabled(self, enabled: bool | Signal[bool]) -> Slider:
+        """Whether the user can operate the node.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "enabled",
+            BOOL,
+            library.nva_slider_set_enabled,
+            library.nva_slider_bind_enabled,
+            enabled,
+        )
+        return self
+
+    def width(self, width: float | Length | Signal[float | Length]) -> Slider:
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "width",
+            LENGTH,
+            library.nva_slider_set_width,
+            library.nva_slider_bind_width,
+            width,
+        )
+        return self
+
+    def height(self, height: float | Length | Signal[float | Length]) -> Slider:
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "height",
+            LENGTH,
+            library.nva_slider_set_height,
+            library.nva_slider_bind_height,
+            height,
+        )
+        return self
+
+    def min_width(self, min_width: float | Length | Signal[float | Length]) -> Slider:
+        """Smallest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_width",
+            LENGTH,
+            library.nva_slider_set_min_width,
+            library.nva_slider_bind_min_width,
+            min_width,
+        )
+        return self
+
+    def min_height(self, min_height: float | Length | Signal[float | Length]) -> Slider:
+        """Smallest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_height",
+            LENGTH,
+            library.nva_slider_set_min_height,
+            library.nva_slider_bind_min_height,
+            min_height,
+        )
+        return self
+
+    def max_width(self, max_width: float | Length | Signal[float | Length]) -> Slider:
+        """Largest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_width",
+            LENGTH,
+            library.nva_slider_set_max_width,
+            library.nva_slider_bind_max_width,
+            max_width,
+        )
+        return self
+
+    def max_height(self, max_height: float | Length | Signal[float | Length]) -> Slider:
+        """Largest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_height",
+            LENGTH,
+            library.nva_slider_set_max_height,
+            library.nva_slider_bind_max_height,
+            max_height,
+        )
+        return self
+
+    def grow(self, grow: float | Signal[float]) -> Slider:
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
+
+        Default: ``0``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "grow",
+            F64,
+            library.nva_slider_set_grow,
+            library.nva_slider_bind_grow,
+            grow,
+        )
+        return self
+
+    def shrink(self, shrink: float | Signal[float]) -> Slider:
+        """How readily the node gives up size when space is short.
+
+        Default: ``1``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "shrink",
+            F64,
+            library.nva_slider_set_shrink,
+            library.nva_slider_bind_shrink,
+            shrink,
+        )
+        return self
+
+    def align_self(self, align_self: AlignSelf | Signal[AlignSelf]) -> Slider:
+        """Placement on the cross axis, overriding the container's ``align``.
+
+        Default: ``AlignSelf.AUTO``.
+        """
+        set_property(
+            self,
+            "align_self",
+            _ALIGN_SELF,
+            library.nva_slider_set_align_self,
+            library.nva_slider_bind_align_self,
+            align_self,
+        )
+        return self
+
+    def column_span(self, column_span: float | Signal[float]) -> Slider:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_slider_set_column_span,
+            library.nva_slider_bind_column_span,
+            column_span,
+        )
+        return self
+
+    def value(self, value: float | Signal[float]) -> Slider:
+        """The number the control shows: where a Slider stands, or how far a ProgressBar
+        is.
+
+        Default: ``0``.
+        """
+        set_property(
+            self,
+            "value",
+            F64,
+            library.nva_slider_set_value,
+            library.nva_slider_bind_value,
+            value,
+        )
+        return self
+
+    def minimum(self, minimum: float | Signal[float]) -> Slider:
+        """The smallest number the user can choose.
+
+        Default: ``0``.
+        """
+        set_property(
+            self,
+            "minimum",
+            F64,
+            library.nva_slider_set_minimum,
+            library.nva_slider_bind_minimum,
+            minimum,
+        )
+        return self
+
+    def maximum(self, maximum: float | Signal[float]) -> Slider:
+        """The largest number: the end of a Slider, or a full ProgressBar.
+
+        Default: ``100``.
+        """
+        set_property(
+            self,
+            "maximum",
+            F64,
+            library.nva_slider_set_maximum,
+            library.nva_slider_bind_maximum,
+            maximum,
+        )
+        return self
+
+    def step(self, step: float | Signal[float]) -> Slider:
+        """How far apart the numbers are that the user can choose, counted from
+        ``minimum``; 0 for no steps.
+
+        Default: ``1``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "step",
+            F64,
+            library.nva_slider_set_step,
+            library.nva_slider_bind_step,
+            step,
+        )
+        return self
+
+    def on_change(self, handler: Callable[[float], object]) -> Slider:
+        """The user changed the node's value.
+
+        The handler gets ``value``: The number the control shows: where a Slider stands,
+        or how far a ProgressBar is. It replaces the handler set before.
+        """
+        set_handler(
+            self, "on_change", run_f64_event, library.nva_slider_on_change, handler
+        )
+        return self
+
+
+class ProgressBar(HasContextMenu, Child):
+    """A bar that shows how far some work is.
+
+    Made by ``Ui.progress_bar``. This is a handle: every method changes the node at
+    once, while the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> ProgressBar:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "id",
+            STRING,
+            library.nva_progress_bar_set_id,
+            library.nva_progress_bar_bind_id,
+            id,
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> ProgressBar:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_progress_bar_set_visible,
+            library.nva_progress_bar_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> ProgressBar:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_progress_bar_set_accessible_label,
+            library.nva_progress_bar_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> ProgressBar:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_progress_bar_set_accessible_description,
+            library.nva_progress_bar_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def enabled(self, enabled: bool | Signal[bool]) -> ProgressBar:
+        """Whether the user can operate the node.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "enabled",
+            BOOL,
+            library.nva_progress_bar_set_enabled,
+            library.nva_progress_bar_bind_enabled,
+            enabled,
+        )
+        return self
+
+    def width(self, width: float | Length | Signal[float | Length]) -> ProgressBar:
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "width",
+            LENGTH,
+            library.nva_progress_bar_set_width,
+            library.nva_progress_bar_bind_width,
+            width,
+        )
+        return self
+
+    def height(self, height: float | Length | Signal[float | Length]) -> ProgressBar:
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "height",
+            LENGTH,
+            library.nva_progress_bar_set_height,
+            library.nva_progress_bar_bind_height,
+            height,
+        )
+        return self
+
+    def min_width(self, min_width: float | Length | Signal[float | Length]) -> ProgressBar:
+        """Smallest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_width",
+            LENGTH,
+            library.nva_progress_bar_set_min_width,
+            library.nva_progress_bar_bind_min_width,
+            min_width,
+        )
+        return self
+
+    def min_height(self, min_height: float | Length | Signal[float | Length]) -> ProgressBar:
+        """Smallest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_height",
+            LENGTH,
+            library.nva_progress_bar_set_min_height,
+            library.nva_progress_bar_bind_min_height,
+            min_height,
+        )
+        return self
+
+    def max_width(self, max_width: float | Length | Signal[float | Length]) -> ProgressBar:
+        """Largest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_width",
+            LENGTH,
+            library.nva_progress_bar_set_max_width,
+            library.nva_progress_bar_bind_max_width,
+            max_width,
+        )
+        return self
+
+    def max_height(self, max_height: float | Length | Signal[float | Length]) -> ProgressBar:
+        """Largest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_height",
+            LENGTH,
+            library.nva_progress_bar_set_max_height,
+            library.nva_progress_bar_bind_max_height,
+            max_height,
+        )
+        return self
+
+    def grow(self, grow: float | Signal[float]) -> ProgressBar:
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
+
+        Default: ``0``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "grow",
+            F64,
+            library.nva_progress_bar_set_grow,
+            library.nva_progress_bar_bind_grow,
+            grow,
+        )
+        return self
+
+    def shrink(self, shrink: float | Signal[float]) -> ProgressBar:
+        """How readily the node gives up size when space is short.
+
+        Default: ``1``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "shrink",
+            F64,
+            library.nva_progress_bar_set_shrink,
+            library.nva_progress_bar_bind_shrink,
+            shrink,
+        )
+        return self
+
+    def align_self(self, align_self: AlignSelf | Signal[AlignSelf]) -> ProgressBar:
+        """Placement on the cross axis, overriding the container's ``align``.
+
+        Default: ``AlignSelf.AUTO``.
+        """
+        set_property(
+            self,
+            "align_self",
+            _ALIGN_SELF,
+            library.nva_progress_bar_set_align_self,
+            library.nva_progress_bar_bind_align_self,
+            align_self,
+        )
+        return self
+
+    def column_span(self, column_span: float | Signal[float]) -> ProgressBar:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_progress_bar_set_column_span,
+            library.nva_progress_bar_bind_column_span,
+            column_span,
+        )
+        return self
+
+    def value(self, value: float | Signal[float]) -> ProgressBar:
+        """The number the control shows: where a Slider stands, or how far a ProgressBar
+        is.
+
+        Default: ``0``.
+        """
+        set_property(
+            self,
+            "value",
+            F64,
+            library.nva_progress_bar_set_value,
+            library.nva_progress_bar_bind_value,
+            value,
+        )
+        return self
+
+    def maximum(self, maximum: float | Signal[float]) -> ProgressBar:
+        """The largest number: the end of a Slider, or a full ProgressBar.
+
+        Default: ``100``.
+        """
+        set_property(
+            self,
+            "maximum",
+            F64,
+            library.nva_progress_bar_set_maximum,
+            library.nva_progress_bar_bind_maximum,
+            maximum,
+        )
+        return self
+
+    def indeterminate(self, indeterminate: bool | Signal[bool]) -> ProgressBar:
+        """Whether the progress is unknown: the bar then moves by itself and shows no
+        ``value``.
+
+        Default: ``False``.
+        """
+        set_property(
+            self,
+            "indeterminate",
+            BOOL,
+            library.nva_progress_bar_set_indeterminate,
+            library.nva_progress_bar_bind_indeterminate,
+            indeterminate,
+        )
+        return self
+
+
+class Image(HasContextMenu, Child):
+    """A picture. Without an ``accessible_label`` it is decoration, which screen readers
+    pass over.
+
+    Made by ``Ui.image``. This is a handle: every method changes the node at once, while
+    the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> Image:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self, "id", STRING, library.nva_image_set_id, library.nva_image_bind_id, id
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> Image:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_image_set_visible,
+            library.nva_image_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> Image:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_image_set_accessible_label,
+            library.nva_image_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> Image:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_image_set_accessible_description,
+            library.nva_image_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def enabled(self, enabled: bool | Signal[bool]) -> Image:
+        """Whether the user can operate the node.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "enabled",
+            BOOL,
+            library.nva_image_set_enabled,
+            library.nva_image_bind_enabled,
+            enabled,
+        )
+        return self
+
+    def width(self, width: float | Length | Signal[float | Length]) -> Image:
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "width",
+            LENGTH,
+            library.nva_image_set_width,
+            library.nva_image_bind_width,
+            width,
+        )
+        return self
+
+    def height(self, height: float | Length | Signal[float | Length]) -> Image:
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "height",
+            LENGTH,
+            library.nva_image_set_height,
+            library.nva_image_bind_height,
+            height,
+        )
+        return self
+
+    def min_width(self, min_width: float | Length | Signal[float | Length]) -> Image:
+        """Smallest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_width",
+            LENGTH,
+            library.nva_image_set_min_width,
+            library.nva_image_bind_min_width,
+            min_width,
+        )
+        return self
+
+    def min_height(self, min_height: float | Length | Signal[float | Length]) -> Image:
+        """Smallest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_height",
+            LENGTH,
+            library.nva_image_set_min_height,
+            library.nva_image_bind_min_height,
+            min_height,
+        )
+        return self
+
+    def max_width(self, max_width: float | Length | Signal[float | Length]) -> Image:
+        """Largest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_width",
+            LENGTH,
+            library.nva_image_set_max_width,
+            library.nva_image_bind_max_width,
+            max_width,
+        )
+        return self
+
+    def max_height(self, max_height: float | Length | Signal[float | Length]) -> Image:
+        """Largest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_height",
+            LENGTH,
+            library.nva_image_set_max_height,
+            library.nva_image_bind_max_height,
+            max_height,
+        )
+        return self
+
+    def grow(self, grow: float | Signal[float]) -> Image:
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
+
+        Default: ``0``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "grow",
+            F64,
+            library.nva_image_set_grow,
+            library.nva_image_bind_grow,
+            grow,
+        )
+        return self
+
+    def shrink(self, shrink: float | Signal[float]) -> Image:
+        """How readily the node gives up size when space is short.
+
+        Default: ``1``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "shrink",
+            F64,
+            library.nva_image_set_shrink,
+            library.nva_image_bind_shrink,
+            shrink,
+        )
+        return self
+
+    def align_self(self, align_self: AlignSelf | Signal[AlignSelf]) -> Image:
+        """Placement on the cross axis, overriding the container's ``align``.
+
+        Default: ``AlignSelf.AUTO``.
+        """
+        set_property(
+            self,
+            "align_self",
+            _ALIGN_SELF,
+            library.nva_image_set_align_self,
+            library.nva_image_bind_align_self,
+            align_self,
+        )
+        return self
+
+    def column_span(self, column_span: float | Signal[float]) -> Image:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_image_set_column_span,
+            library.nva_image_bind_column_span,
+            column_span,
+        )
+        return self
+
+    def data(self, data: Data | Signal[Data]) -> Image:
+        """The file of the picture, PNG or JPEG. One pixel of it is one logical pixel,
+        unless the Image has a ``width``: then the height follows. By itself it gets no
+        narrower than the picture: a large one that is to follow its window has a
+        ``width`` of 0 and ``grow`` in a Row.
+
+        Default: ``b""``.
+        """
+        set_property(
+            self,
+            "data",
+            BYTES,
+            library.nva_image_set_data,
+            library.nva_image_bind_data,
+            data,
+        )
+        return self
+
+    def fit(self, fit: ImageFit | Signal[ImageFit]) -> Image:
+        """How the picture lies in a frame of other proportions.
+
+        Default: ``ImageFit.CONTAIN``.
+        """
+        set_property(
+            self,
+            "fit",
+            _IMAGE_FIT,
+            library.nva_image_set_fit,
+            library.nva_image_bind_fit,
+            fit,
+        )
+        return self
+
+
+class Select(Focusable, HasContextMenu, Child):
+    """Shows one of several options and lets the user choose another from a list.
+
+    Made by ``Ui.select``. This is a handle: every method changes the node at once,
+    while the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> Select:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "id",
+            STRING,
+            library.nva_select_set_id,
+            library.nva_select_bind_id,
+            id,
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> Select:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_select_set_visible,
+            library.nva_select_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> Select:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_select_set_accessible_label,
+            library.nva_select_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> Select:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_select_set_accessible_description,
+            library.nva_select_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def enabled(self, enabled: bool | Signal[bool]) -> Select:
+        """Whether the user can operate the node.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "enabled",
+            BOOL,
+            library.nva_select_set_enabled,
+            library.nva_select_bind_enabled,
+            enabled,
+        )
+        return self
+
+    def width(self, width: float | Length | Signal[float | Length]) -> Select:
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "width",
+            LENGTH,
+            library.nva_select_set_width,
+            library.nva_select_bind_width,
+            width,
+        )
+        return self
+
+    def height(self, height: float | Length | Signal[float | Length]) -> Select:
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "height",
+            LENGTH,
+            library.nva_select_set_height,
+            library.nva_select_bind_height,
+            height,
+        )
+        return self
+
+    def min_width(self, min_width: float | Length | Signal[float | Length]) -> Select:
+        """Smallest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_width",
+            LENGTH,
+            library.nva_select_set_min_width,
+            library.nva_select_bind_min_width,
+            min_width,
+        )
+        return self
+
+    def min_height(self, min_height: float | Length | Signal[float | Length]) -> Select:
+        """Smallest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_height",
+            LENGTH,
+            library.nva_select_set_min_height,
+            library.nva_select_bind_min_height,
+            min_height,
+        )
+        return self
+
+    def max_width(self, max_width: float | Length | Signal[float | Length]) -> Select:
+        """Largest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_width",
+            LENGTH,
+            library.nva_select_set_max_width,
+            library.nva_select_bind_max_width,
+            max_width,
+        )
+        return self
+
+    def max_height(self, max_height: float | Length | Signal[float | Length]) -> Select:
+        """Largest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_height",
+            LENGTH,
+            library.nva_select_set_max_height,
+            library.nva_select_bind_max_height,
+            max_height,
+        )
+        return self
+
+    def grow(self, grow: float | Signal[float]) -> Select:
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
+
+        Default: ``0``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "grow",
+            F64,
+            library.nva_select_set_grow,
+            library.nva_select_bind_grow,
+            grow,
+        )
+        return self
+
+    def shrink(self, shrink: float | Signal[float]) -> Select:
+        """How readily the node gives up size when space is short.
+
+        Default: ``1``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "shrink",
+            F64,
+            library.nva_select_set_shrink,
+            library.nva_select_bind_shrink,
+            shrink,
+        )
+        return self
+
+    def align_self(self, align_self: AlignSelf | Signal[AlignSelf]) -> Select:
+        """Placement on the cross axis, overriding the container's ``align``.
+
+        Default: ``AlignSelf.AUTO``.
+        """
+        set_property(
+            self,
+            "align_self",
+            _ALIGN_SELF,
+            library.nva_select_set_align_self,
+            library.nva_select_bind_align_self,
+            align_self,
+        )
+        return self
+
+    def column_span(self, column_span: float | Signal[float]) -> Select:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_select_set_column_span,
+            library.nva_select_bind_column_span,
+            column_span,
+        )
+        return self
+
+    def options(self, options: Texts | Signal[Texts]) -> Select:
+        """Texts to choose from, all different and none empty. Each is one line: the
+        core removes line breaks (CR and LF).
+
+        Default: ``[]``.
+        """
+        set_property(
+            self,
+            "options",
+            STRINGS,
+            library.nva_select_set_options,
+            library.nva_select_bind_options,
+            options,
+        )
+        return self
+
+    def value(self, value: str | Signal[str]) -> Select:
+        """What the user edits: the content of a text field, the chosen option, empty
+        for none, or the ``key`` of the page that Tabs show, or its ``text`` if it has
+        none. In a TextArea each line break is one LF: the core turns CR LF and CR into
+        it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "value",
+            STRING,
+            library.nva_select_set_value,
+            library.nva_select_bind_value,
+            value,
+        )
+        return self
+
+    def on_change(self, handler: Callable[[str], object]) -> Select:
+        """The user changed the node's value.
+
+        The handler gets ``value``: What the user edits: the content of a text field,
+        the chosen option, empty for none, or the ``key`` of the page that Tabs show, or
+        its ``text`` if it has none. In a TextArea each line break is one LF: the core
+        turns CR LF and CR into it. Elsewhere it is one line: the core removes line
+        breaks (CR and LF). It replaces the handler set before.
+        """
+        set_handler(
+            self, "on_change", run_string_event, library.nva_select_on_change, handler
+        )
+        return self
+
+
+class RadioGroup(Focusable, HasContextMenu, Child):
+    """Shows several options one below the other, each with a radio button, of which the
+    user chooses one.
+
+    Made by ``Ui.radio_group``. This is a handle: every method changes the node at once,
+    while the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> RadioGroup:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "id",
+            STRING,
+            library.nva_radio_group_set_id,
+            library.nva_radio_group_bind_id,
+            id,
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> RadioGroup:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_radio_group_set_visible,
+            library.nva_radio_group_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> RadioGroup:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_radio_group_set_accessible_label,
+            library.nva_radio_group_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> RadioGroup:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_radio_group_set_accessible_description,
+            library.nva_radio_group_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def enabled(self, enabled: bool | Signal[bool]) -> RadioGroup:
+        """Whether the user can operate the node.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "enabled",
+            BOOL,
+            library.nva_radio_group_set_enabled,
+            library.nva_radio_group_bind_enabled,
+            enabled,
+        )
+        return self
+
+    def width(self, width: float | Length | Signal[float | Length]) -> RadioGroup:
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "width",
+            LENGTH,
+            library.nva_radio_group_set_width,
+            library.nva_radio_group_bind_width,
+            width,
+        )
+        return self
+
+    def height(self, height: float | Length | Signal[float | Length]) -> RadioGroup:
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "height",
+            LENGTH,
+            library.nva_radio_group_set_height,
+            library.nva_radio_group_bind_height,
+            height,
+        )
+        return self
+
+    def min_width(self, min_width: float | Length | Signal[float | Length]) -> RadioGroup:
+        """Smallest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_width",
+            LENGTH,
+            library.nva_radio_group_set_min_width,
+            library.nva_radio_group_bind_min_width,
+            min_width,
+        )
+        return self
+
+    def min_height(self, min_height: float | Length | Signal[float | Length]) -> RadioGroup:
+        """Smallest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_height",
+            LENGTH,
+            library.nva_radio_group_set_min_height,
+            library.nva_radio_group_bind_min_height,
+            min_height,
+        )
+        return self
+
+    def max_width(self, max_width: float | Length | Signal[float | Length]) -> RadioGroup:
+        """Largest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_width",
+            LENGTH,
+            library.nva_radio_group_set_max_width,
+            library.nva_radio_group_bind_max_width,
+            max_width,
+        )
+        return self
+
+    def max_height(self, max_height: float | Length | Signal[float | Length]) -> RadioGroup:
+        """Largest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_height",
+            LENGTH,
+            library.nva_radio_group_set_max_height,
+            library.nva_radio_group_bind_max_height,
+            max_height,
+        )
+        return self
+
+    def grow(self, grow: float | Signal[float]) -> RadioGroup:
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
+
+        Default: ``0``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "grow",
+            F64,
+            library.nva_radio_group_set_grow,
+            library.nva_radio_group_bind_grow,
+            grow,
+        )
+        return self
+
+    def shrink(self, shrink: float | Signal[float]) -> RadioGroup:
+        """How readily the node gives up size when space is short.
+
+        Default: ``1``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "shrink",
+            F64,
+            library.nva_radio_group_set_shrink,
+            library.nva_radio_group_bind_shrink,
+            shrink,
+        )
+        return self
+
+    def align_self(self, align_self: AlignSelf | Signal[AlignSelf]) -> RadioGroup:
+        """Placement on the cross axis, overriding the container's ``align``.
+
+        Default: ``AlignSelf.AUTO``.
+        """
+        set_property(
+            self,
+            "align_self",
+            _ALIGN_SELF,
+            library.nva_radio_group_set_align_self,
+            library.nva_radio_group_bind_align_self,
+            align_self,
+        )
+        return self
+
+    def column_span(self, column_span: float | Signal[float]) -> RadioGroup:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_radio_group_set_column_span,
+            library.nva_radio_group_bind_column_span,
+            column_span,
+        )
+        return self
+
+    def options(self, options: Texts | Signal[Texts]) -> RadioGroup:
+        """Texts to choose from, all different and none empty. Each is one line: the
+        core removes line breaks (CR and LF).
+
+        Default: ``[]``.
+        """
+        set_property(
+            self,
+            "options",
+            STRINGS,
+            library.nva_radio_group_set_options,
+            library.nva_radio_group_bind_options,
+            options,
+        )
+        return self
+
+    def value(self, value: str | Signal[str]) -> RadioGroup:
+        """What the user edits: the content of a text field, the chosen option, empty
+        for none, or the ``key`` of the page that Tabs show, or its ``text`` if it has
+        none. In a TextArea each line break is one LF: the core turns CR LF and CR into
+        it. Elsewhere it is one line: the core removes line breaks (CR and LF).
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "value",
+            STRING,
+            library.nva_radio_group_set_value,
+            library.nva_radio_group_bind_value,
+            value,
+        )
+        return self
+
+    def on_change(self, handler: Callable[[str], object]) -> RadioGroup:
+        """The user changed the node's value.
+
+        The handler gets ``value``: What the user edits: the content of a text field,
+        the chosen option, empty for none, or the ``key`` of the page that Tabs show, or
+        its ``text`` if it has none. In a TextArea each line break is one LF: the core
+        turns CR LF and CR into it. Elsewhere it is one line: the core removes line
+        breaks (CR and LF). It replaces the handler set before.
+        """
+        set_handler(
+            self,
+            "on_change",
+            run_string_event,
+            library.nva_radio_group_on_change,
+            handler,
+        )
+        return self
+
+
+class Table(TakesChildren, ShowsRecords, Focusable, HasContextMenu, Child):
+    """Shows the texts of many records as rows, which can be selected, below the headers
+    of its columns.
+
+    Made by ``Ui.table``. This is a handle: every method changes the node at once, while
+    the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> Table:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self, "id", STRING, library.nva_table_set_id, library.nva_table_bind_id, id
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> Table:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_table_set_visible,
+            library.nva_table_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> Table:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_table_set_accessible_label,
+            library.nva_table_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> Table:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_table_set_accessible_description,
+            library.nva_table_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def enabled(self, enabled: bool | Signal[bool]) -> Table:
+        """Whether the user can operate the node.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "enabled",
+            BOOL,
+            library.nva_table_set_enabled,
+            library.nva_table_bind_enabled,
+            enabled,
+        )
+        return self
+
+    def width(self, width: float | Length | Signal[float | Length]) -> Table:
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "width",
+            LENGTH,
+            library.nva_table_set_width,
+            library.nva_table_bind_width,
+            width,
+        )
+        return self
+
+    def height(self, height: float | Length | Signal[float | Length]) -> Table:
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "height",
+            LENGTH,
+            library.nva_table_set_height,
+            library.nva_table_bind_height,
+            height,
+        )
+        return self
+
+    def min_width(self, min_width: float | Length | Signal[float | Length]) -> Table:
+        """Smallest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_width",
+            LENGTH,
+            library.nva_table_set_min_width,
+            library.nva_table_bind_min_width,
+            min_width,
+        )
+        return self
+
+    def min_height(self, min_height: float | Length | Signal[float | Length]) -> Table:
+        """Smallest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_height",
+            LENGTH,
+            library.nva_table_set_min_height,
+            library.nva_table_bind_min_height,
+            min_height,
+        )
+        return self
+
+    def max_width(self, max_width: float | Length | Signal[float | Length]) -> Table:
+        """Largest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_width",
+            LENGTH,
+            library.nva_table_set_max_width,
+            library.nva_table_bind_max_width,
+            max_width,
+        )
+        return self
+
+    def max_height(self, max_height: float | Length | Signal[float | Length]) -> Table:
+        """Largest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_height",
+            LENGTH,
+            library.nva_table_set_max_height,
+            library.nva_table_bind_max_height,
+            max_height,
+        )
+        return self
+
+    def grow(self, grow: float | Signal[float]) -> Table:
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
+
+        Default: ``0``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "grow",
+            F64,
+            library.nva_table_set_grow,
+            library.nva_table_bind_grow,
+            grow,
+        )
+        return self
+
+    def shrink(self, shrink: float | Signal[float]) -> Table:
+        """How readily the node gives up size when space is short.
+
+        Default: ``1``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "shrink",
+            F64,
+            library.nva_table_set_shrink,
+            library.nva_table_bind_shrink,
+            shrink,
+        )
+        return self
+
+    def align_self(self, align_self: AlignSelf | Signal[AlignSelf]) -> Table:
+        """Placement on the cross axis, overriding the container's ``align``.
+
+        Default: ``AlignSelf.AUTO``.
+        """
+        set_property(
+            self,
+            "align_self",
+            _ALIGN_SELF,
+            library.nva_table_set_align_self,
+            library.nva_table_bind_align_self,
+            align_self,
+        )
+        return self
+
+    def column_span(self, column_span: float | Signal[float]) -> Table:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_table_set_column_span,
+            library.nva_table_bind_column_span,
+            column_span,
+        )
+        return self
+
+    def selection(self, selection: Texts | Signal[Texts]) -> Table:
+        """Keys of the selected records. A key that no record has is kept and shows
+        nothing.
+
+        Default: ``[]``.
+        """
+        set_property(
+            self,
+            "selection",
+            STRINGS,
+            library.nva_table_set_selection,
+            library.nva_table_bind_selection,
+            selection,
+        )
+        return self
+
+    def multiple(self, multiple: bool | Signal[bool]) -> Table:
+        """Whether several rows can be selected, or several files chosen. Without it, a
+        Table shows the first of several in ``selection``.
+
+        Default: ``False``.
+        """
+        set_property(
+            self,
+            "multiple",
+            BOOL,
+            library.nva_table_set_multiple,
+            library.nva_table_bind_multiple,
+            multiple,
+        )
+        return self
+
+    def on_change(self, handler: Callable[[list[str]], object]) -> Table:
+        """The user changed the node's value.
+
+        The handler gets ``selection``: Keys of the selected records. A key that no
+        record has is kept and shows nothing. It replaces the handler set before.
+        """
+        set_handler(
+            self, "on_change", run_strings_event, library.nva_table_on_change, handler
+        )
+        return self
+
+    def on_submit(self, handler: Callable[[], object]) -> Table:
+        """The user confirmed the text input, or the selected rows.
+
+        It replaces the handler set before.
+        """
+        set_handler(self, "on_submit", run_event, library.nva_table_on_submit, handler)
+        return self
+
+
+class TableColumn(Child):
+    """A column of a Table, with its header.
+
+    Made by ``Ui.table_column``. This is a handle: every method changes the node at
+    once, while the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> TableColumn:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "id",
+            STRING,
+            library.nva_table_column_set_id,
+            library.nva_table_column_bind_id,
+            id,
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> TableColumn:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_table_column_set_visible,
+            library.nva_table_column_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> TableColumn:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_table_column_set_accessible_label,
+            library.nva_table_column_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> TableColumn:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_table_column_set_accessible_description,
+            library.nva_table_column_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def text(self, text: str | Signal[str]) -> TableColumn:
+        """Text the node shows.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "text",
+            STRING,
+            library.nva_table_column_set_text,
+            library.nva_table_column_bind_text,
+            text,
+        )
+        return self
+
+    def width(self, width: float | Length | Signal[float | Length]) -> TableColumn:
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "width",
+            LENGTH,
+            library.nva_table_column_set_width,
+            library.nva_table_column_bind_width,
+            width,
+        )
+        return self
+
+    def grow(self, grow: float | Signal[float]) -> TableColumn:
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
+
+        Default: ``0``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "grow",
+            F64,
+            library.nva_table_column_set_grow,
+            library.nva_table_column_bind_grow,
+            grow,
+        )
+        return self
+
+    def text_align(self, text_align: TextAlign | Signal[TextAlign]) -> TableColumn:
+        """Where the texts of the column and its header are.
+
+        Default: ``TextAlign.START``.
+        """
+        set_property(
+            self,
+            "text_align",
+            _TEXT_ALIGN,
+            library.nva_table_column_set_text_align,
+            library.nva_table_column_bind_text_align,
+            text_align,
+        )
+        return self
+
+    def sort(self, sort: SortOrder | Signal[SortOrder]) -> TableColumn:
+        """The arrow in the header. The rows are as the records are: the application
+        sorts these.
+
+        Default: ``SortOrder.NONE``.
+        """
+        set_property(
+            self,
+            "sort",
+            _SORT_ORDER,
+            library.nva_table_column_set_sort,
+            library.nva_table_column_bind_sort,
+            sort,
+        )
+        return self
+
+    def on_click(self, handler: Callable[[], object]) -> TableColumn:
+        """The user activated the button, the header of a column or the item of a menu.
+
+        It replaces the handler set before.
+        """
+        set_handler(
+            self, "on_click", run_event, library.nva_table_column_on_click, handler
+        )
+        return self
+
+
+class Separator(HasContextMenu, Child):
+    """A line across its container, between what comes before and after it.
+
+    Made by ``Ui.separator``. This is a handle: every method changes the node at once,
+    while the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> Separator:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "id",
+            STRING,
+            library.nva_separator_set_id,
+            library.nva_separator_bind_id,
+            id,
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> Separator:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_separator_set_visible,
+            library.nva_separator_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> Separator:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_separator_set_accessible_label,
+            library.nva_separator_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> Separator:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_separator_set_accessible_description,
+            library.nva_separator_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def enabled(self, enabled: bool | Signal[bool]) -> Separator:
+        """Whether the user can operate the node.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "enabled",
+            BOOL,
+            library.nva_separator_set_enabled,
+            library.nva_separator_bind_enabled,
+            enabled,
+        )
+        return self
+
+    def width(self, width: float | Length | Signal[float | Length]) -> Separator:
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "width",
+            LENGTH,
+            library.nva_separator_set_width,
+            library.nva_separator_bind_width,
+            width,
+        )
+        return self
+
+    def height(self, height: float | Length | Signal[float | Length]) -> Separator:
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "height",
+            LENGTH,
+            library.nva_separator_set_height,
+            library.nva_separator_bind_height,
+            height,
+        )
+        return self
+
+    def min_width(self, min_width: float | Length | Signal[float | Length]) -> Separator:
+        """Smallest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_width",
+            LENGTH,
+            library.nva_separator_set_min_width,
+            library.nva_separator_bind_min_width,
+            min_width,
+        )
+        return self
+
+    def min_height(self, min_height: float | Length | Signal[float | Length]) -> Separator:
+        """Smallest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_height",
+            LENGTH,
+            library.nva_separator_set_min_height,
+            library.nva_separator_bind_min_height,
+            min_height,
+        )
+        return self
+
+    def max_width(self, max_width: float | Length | Signal[float | Length]) -> Separator:
+        """Largest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_width",
+            LENGTH,
+            library.nva_separator_set_max_width,
+            library.nva_separator_bind_max_width,
+            max_width,
+        )
+        return self
+
+    def max_height(self, max_height: float | Length | Signal[float | Length]) -> Separator:
+        """Largest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_height",
+            LENGTH,
+            library.nva_separator_set_max_height,
+            library.nva_separator_bind_max_height,
+            max_height,
+        )
+        return self
+
+    def grow(self, grow: float | Signal[float]) -> Separator:
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
+
+        Default: ``0``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "grow",
+            F64,
+            library.nva_separator_set_grow,
+            library.nva_separator_bind_grow,
+            grow,
+        )
+        return self
+
+    def shrink(self, shrink: float | Signal[float]) -> Separator:
+        """How readily the node gives up size when space is short.
+
+        Default: ``1``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "shrink",
+            F64,
+            library.nva_separator_set_shrink,
+            library.nva_separator_bind_shrink,
+            shrink,
+        )
+        return self
+
+    def align_self(self, align_self: AlignSelf | Signal[AlignSelf]) -> Separator:
+        """Placement on the cross axis, overriding the container's ``align``.
+
+        Default: ``AlignSelf.AUTO``.
+        """
+        set_property(
+            self,
+            "align_self",
+            _ALIGN_SELF,
+            library.nva_separator_set_align_self,
+            library.nva_separator_bind_align_self,
+            align_self,
+        )
+        return self
+
+    def column_span(self, column_span: float | Signal[float]) -> Separator:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_separator_set_column_span,
+            library.nva_separator_bind_column_span,
+            column_span,
+        )
+        return self
+
+
+class Menu(TakesChildren, Child):
+    """A list of commands that opens: in the menu bar of a Window, or beside an item of
+    another Menu. A Separator divides its items.
+
+    Made by ``Ui.menu``. This is a handle: every method changes the node at once, while
+    the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> Menu:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self, "id", STRING, library.nva_menu_set_id, library.nva_menu_bind_id, id
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> Menu:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_menu_set_visible,
+            library.nva_menu_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> Menu:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_menu_set_accessible_label,
+            library.nva_menu_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> Menu:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_menu_set_accessible_description,
+            library.nva_menu_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def enabled(self, enabled: bool | Signal[bool]) -> Menu:
+        """Whether the user can operate the node.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "enabled",
+            BOOL,
+            library.nva_menu_set_enabled,
+            library.nva_menu_bind_enabled,
+            enabled,
+        )
+        return self
+
+    def text(self, text: str | Signal[str]) -> Menu:
+        """Text the node shows.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "text",
+            STRING,
+            library.nva_menu_set_text,
+            library.nva_menu_bind_text,
+            text,
+        )
+        return self
+
+
+class MenuItem(Child):
+    """A command in a Menu.
+
+    Made by ``Ui.menu_item``. This is a handle: every method changes the node at once,
+    while the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> MenuItem:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "id",
+            STRING,
+            library.nva_menu_item_set_id,
+            library.nva_menu_item_bind_id,
+            id,
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> MenuItem:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_menu_item_set_visible,
+            library.nva_menu_item_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> MenuItem:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_menu_item_set_accessible_label,
+            library.nva_menu_item_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> MenuItem:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_menu_item_set_accessible_description,
+            library.nva_menu_item_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def enabled(self, enabled: bool | Signal[bool]) -> MenuItem:
+        """Whether the user can operate the node.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "enabled",
+            BOOL,
+            library.nva_menu_item_set_enabled,
+            library.nva_menu_item_bind_enabled,
+            enabled,
+        )
+        return self
+
+    def text(self, text: str | Signal[str]) -> MenuItem:
+        """Text the node shows.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "text",
+            STRING,
+            library.nva_menu_item_set_text,
+            library.nva_menu_item_bind_text,
+            text,
+        )
+        return self
+
+    def checked(self, checked: bool | Signal[bool]) -> MenuItem:
+        """Whether the box, the switch or the item of a menu is checked.
+
+        Default: ``False``.
+        """
+        set_property(
+            self,
+            "checked",
+            BOOL,
+            library.nva_menu_item_set_checked,
+            library.nva_menu_item_bind_checked,
+            checked,
+        )
+        return self
+
+    def shortcut(self, shortcut: str | Signal[str]) -> MenuItem:
+        """Keys that choose the item while its menu is closed, such as "Ctrl+S": Ctrl,
+        Alt, Shift, then a letter, a digit, F1 to F12 or a named key such as Delete, Up
+        or Plus. Ctrl is Command on macOS. Empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "shortcut",
+            STRING,
+            library.nva_menu_item_set_shortcut,
+            library.nva_menu_item_bind_shortcut,
+            shortcut,
+        )
+        return self
+
+    def role(self, role: MenuRole | Signal[MenuRole]) -> MenuItem:
+        """What the item is for, if every platform has such an item. It then has the
+        text and the shortcut of the platform where the application sets none.
+
+        Default: ``MenuRole.NONE``.
+        """
+        set_property(
+            self,
+            "role",
+            _MENU_ROLE,
+            library.nva_menu_item_set_role,
+            library.nva_menu_item_bind_role,
+            role,
+        )
+        return self
+
+    def on_click(self, handler: Callable[[], object]) -> MenuItem:
+        """The user activated the button, the header of a column or the item of a menu.
+
+        It replaces the handler set before.
+        """
+        set_handler(
+            self, "on_click", run_event, library.nva_menu_item_on_click, handler
+        )
+        return self
+
+
+class List(ShowsRows, Focusable, HasContextMenu, Child):
+    """Shows many records as rows of nodes, which a function of the application builds:
+    only those in view and some around them. All rows are equally high.
+
+    Made by ``Ui.list``. This is a handle: every method changes the node at once, while
+    the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
+
+    def id(self, id: str | Signal[str]) -> List:
+        """Application-chosen name of the node for tests and agents; empty means none.
+
+        Default: ``""``.
+        """
+        set_property(
+            self, "id", STRING, library.nva_list_set_id, library.nva_list_bind_id, id
+        )
+        return self
+
+    def visible(self, visible: bool | Signal[bool]) -> List:
+        """Whether the node is shown; an invisible node takes no space.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "visible",
+            BOOL,
+            library.nva_list_set_visible,
+            library.nva_list_bind_visible,
+            visible,
+        )
+        return self
+
+    def accessible_label(self, accessible_label: str | Signal[str]) -> List:
+        """Name of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_label",
+            STRING,
+            library.nva_list_set_accessible_label,
+            library.nva_list_bind_accessible_label,
+            accessible_label,
+        )
+        return self
+
+    def accessible_description(self, accessible_description: str | Signal[str]) -> List:
+        """Longer description of the node for assistive technology.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "accessible_description",
+            STRING,
+            library.nva_list_set_accessible_description,
+            library.nva_list_bind_accessible_description,
+            accessible_description,
+        )
+        return self
+
+    def enabled(self, enabled: bool | Signal[bool]) -> List:
+        """Whether the user can operate the node.
+
+        Default: ``True``.
+        """
+        set_property(
+            self,
+            "enabled",
+            BOOL,
+            library.nva_list_set_enabled,
+            library.nva_list_bind_enabled,
+            enabled,
+        )
+        return self
+
+    def width(self, width: float | Length | Signal[float | Length]) -> List:
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "width",
+            LENGTH,
+            library.nva_list_set_width,
+            library.nva_list_bind_width,
+            width,
+        )
+        return self
+
+    def height(self, height: float | Length | Signal[float | Length]) -> List:
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "height",
+            LENGTH,
+            library.nva_list_set_height,
+            library.nva_list_bind_height,
+            height,
+        )
+        return self
+
+    def min_width(self, min_width: float | Length | Signal[float | Length]) -> List:
+        """Smallest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_width",
+            LENGTH,
+            library.nva_list_set_min_width,
+            library.nva_list_bind_min_width,
+            min_width,
+        )
+        return self
+
+    def min_height(self, min_height: float | Length | Signal[float | Length]) -> List:
+        """Smallest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "min_height",
+            LENGTH,
+            library.nva_list_set_min_height,
+            library.nva_list_bind_min_height,
+            min_height,
+        )
+        return self
+
+    def max_width(self, max_width: float | Length | Signal[float | Length]) -> List:
+        """Largest width the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_width",
+            LENGTH,
+            library.nva_list_set_max_width,
+            library.nva_list_bind_max_width,
+            max_width,
+        )
+        return self
+
+    def max_height(self, max_height: float | Length | Signal[float | Length]) -> List:
+        """Largest height the layout may give the node.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "max_height",
+            LENGTH,
+            library.nva_list_set_max_height,
+            library.nva_list_bind_max_height,
+            max_height,
+        )
+        return self
+
+    def grow(self, grow: float | Signal[float]) -> List:
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
+
+        Default: ``0``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "grow",
+            F64,
+            library.nva_list_set_grow,
+            library.nva_list_bind_grow,
+            grow,
+        )
+        return self
+
+    def shrink(self, shrink: float | Signal[float]) -> List:
+        """How readily the node gives up size when space is short.
+
+        Default: ``1``. Smallest: ``0``.
+        """
+        set_property(
+            self,
+            "shrink",
+            F64,
+            library.nva_list_set_shrink,
+            library.nva_list_bind_shrink,
+            shrink,
+        )
+        return self
+
+    def align_self(self, align_self: AlignSelf | Signal[AlignSelf]) -> List:
+        """Placement on the cross axis, overriding the container's ``align``.
+
+        Default: ``AlignSelf.AUTO``.
+        """
+        set_property(
+            self,
+            "align_self",
+            _ALIGN_SELF,
+            library.nva_list_set_align_self,
+            library.nva_list_bind_align_self,
+            align_self,
+        )
+        return self
+
+    def column_span(self, column_span: float | Signal[float]) -> List:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_list_set_column_span,
+            library.nva_list_bind_column_span,
+            column_span,
+        )
+        return self
+
+    def row_height(self, row_height: float | Length | Signal[float | Length]) -> List:
+        """Height of each row in logical pixels; ``auto`` is that of the first row that
+        the List makes, at the width that it has then, and stays so. A row that needs
+        more is cut off, and its own size has no effect.
+
+        Default: ``Length.AUTO``.
+        """
+        set_property(
+            self,
+            "row_height",
+            LENGTH,
+            library.nva_list_set_row_height,
+            library.nva_list_bind_row_height,
+            row_height,
+        )
+        return self
+
+
+class NativeHost(HostContent, Focusable, HasContextMenu, Child):
     """Hosts one platform widget supplied by the application.
 
     Made by ``Ui.native_host``. This is a handle: every method changes the node at once,
@@ -1893,7 +6886,7 @@ class NativeHost(HostContent, Focusable, Child):
         return self
 
     def width(self, width: float | Length | Signal[float | Length]) -> NativeHost:
-        """Width in logical pixels; for a Window, the initial content width.
+        """Width in logical pixels; for a Window or Dialog, the initial content width.
 
         Default: ``Length.AUTO``.
         """
@@ -1908,7 +6901,7 @@ class NativeHost(HostContent, Focusable, Child):
         return self
 
     def height(self, height: float | Length | Signal[float | Length]) -> NativeHost:
-        """Height in logical pixels; for a Window, the initial content height.
+        """Height in logical pixels; for a Window or Dialog, the initial content height.
 
         Default: ``Length.AUTO``.
         """
@@ -1983,7 +6976,8 @@ class NativeHost(HostContent, Focusable, Child):
         return self
 
     def grow(self, grow: float | Signal[float]) -> NativeHost:
-        """Share of the container's free space the node takes.
+        """Share of the container's free space the node takes. In a Grid, it fills its
+        cell, and its column takes the rest of the width.
 
         Default: ``0``. Smallest: ``0``.
         """
@@ -2027,6 +7021,22 @@ class NativeHost(HostContent, Focusable, Child):
         )
         return self
 
+    def column_span(self, column_span: float | Signal[float]) -> NativeHost:
+        """How many columns of a Grid the node takes. It counts only in a Grid. The
+        whole part counts, and more than the Grid has counts as all of them.
+
+        Default: ``1``. Smallest: ``1``.
+        """
+        set_property(
+            self,
+            "column_span",
+            F64,
+            library.nva_native_host_set_column_span,
+            library.nva_native_host_bind_column_span,
+            column_span,
+        )
+        return self
+
 
 class Ui(UiBase):
     """Makes the nodes and the states of an application. The function given to
@@ -2043,6 +7053,45 @@ class Ui(UiBase):
         """
         return Window(self, create(self, "window", library.nva_window_new))
 
+    def dialog(self) -> Dialog:
+        """Makes a ``Dialog``. A small window over another one, which the user cannot
+        operate meanwhile.
+
+        It is not shown until its method ``open``. One that never is stays, with its
+        handlers, until it is closed or the application ends.
+        """
+        return Dialog(self, create(self, "dialog", library.nva_dialog_new))
+
+    def message(self) -> Message:
+        """Makes a ``Message``. A question to the user, or something to tell, in the
+        platform's own form, over a window that cannot be operated meanwhile. The first
+        answer destroys it, after its handler.
+
+        It is not shown until its method ``open``. One that never is stays, with its
+        handlers, until it is destroyed or the application ends.
+        """
+        return Message(self, create(self, "message", library.nva_message_new))
+
+    def open_dialog(self) -> OpenDialog:
+        """Makes an ``OpenDialog``. The platform's dialog in which the user chooses
+        files or folders that there are, over a window that cannot be operated
+        meanwhile. The first answer destroys it, after its handler.
+
+        It is not shown until its method ``open``. One that never is stays, with its
+        handlers, until it is destroyed or the application ends.
+        """
+        return OpenDialog(self, create(self, "open_dialog", library.nva_open_dialog_new))
+
+    def save_dialog(self) -> SaveDialog:
+        """Makes a ``SaveDialog``. The platform's dialog in which the user says where a
+        file goes and what it is called, over a window that cannot be operated
+        meanwhile. It writes nothing. The first answer destroys it, after its handler.
+
+        It is not shown until its method ``open``. One that never is stays, with its
+        handlers, until it is destroyed or the application ends.
+        """
+        return SaveDialog(self, create(self, "save_dialog", library.nva_save_dialog_new))
+
     def column(self) -> Column:
         """Makes a ``Column``. Lays out its children from top to bottom.
 
@@ -2058,6 +7107,41 @@ class Ui(UiBase):
         with its handlers, until it is destroyed or the application ends.
         """
         return Row(self, create(self, "row", library.nva_row_new))
+
+    def grid(self) -> Grid:
+        """Makes a ``Grid``. Lays out its children in rows and columns, which they fill
+        row by row. A column that has a child with ``grow`` takes the rest of the width.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return Grid(self, create(self, "grid", library.nva_grid_new))
+
+    def scroll_view(self) -> ScrollView:
+        """Makes a ``ScrollView``. Shows one child, which may be larger than the view,
+        and lets the user scroll it.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return ScrollView(self, create(self, "scroll_view", library.nva_scroll_view_new))
+
+    def tabs(self) -> Tabs:
+        """Makes a ``Tabs``. Shows one of several pages, and a row of tabs with which
+        the user chooses another. Without a ``value`` that names one, it is the first.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return Tabs(self, create(self, "tabs", library.nva_tabs_new))
+
+    def tab(self) -> Tab:
+        """Makes a ``Tab``. A page of Tabs, with the text of its tab.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return Tab(self, create(self, "tab", library.nva_tab_new))
 
     def label(self) -> Label:
         """Makes a ``Label``. A piece of read-only text.
@@ -2083,6 +7167,15 @@ class Ui(UiBase):
         """
         return TextInput(self, create(self, "text_input", library.nva_text_input_new))
 
+    def text_area(self) -> TextArea:
+        """Makes a ``TextArea``. A text field with several lines, which scrolls by
+        itself.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return TextArea(self, create(self, "text_area", library.nva_text_area_new))
+
     def checkbox(self) -> Checkbox:
         """Makes a ``Checkbox``. A box the user can check, with a label.
 
@@ -2090,6 +7183,111 @@ class Ui(UiBase):
         with its handlers, until it is destroyed or the application ends.
         """
         return Checkbox(self, create(self, "checkbox", library.nva_checkbox_new))
+
+    def toggle(self) -> Toggle:
+        """Makes a ``Toggle``. A switch that is on or off, with a label.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return Toggle(self, create(self, "toggle", library.nva_toggle_new))
+
+    def slider(self) -> Slider:
+        """Makes a ``Slider``. A handle on a line that the user moves to choose a
+        number.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return Slider(self, create(self, "slider", library.nva_slider_new))
+
+    def progress_bar(self) -> ProgressBar:
+        """Makes a ``ProgressBar``. A bar that shows how far some work is.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return ProgressBar(self, create(self, "progress_bar", library.nva_progress_bar_new))
+
+    def image(self) -> Image:
+        """Makes an ``Image``. A picture. Without an ``accessible_label`` it is
+        decoration, which screen readers pass over.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return Image(self, create(self, "image", library.nva_image_new))
+
+    def select(self) -> Select:
+        """Makes a ``Select``. Shows one of several options and lets the user choose
+        another from a list.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return Select(self, create(self, "select", library.nva_select_new))
+
+    def radio_group(self) -> RadioGroup:
+        """Makes a ``RadioGroup``. Shows several options one below the other, each with
+        a radio button, of which the user chooses one.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return RadioGroup(self, create(self, "radio_group", library.nva_radio_group_new))
+
+    def table(self) -> Table:
+        """Makes a ``Table``. Shows the texts of many records as rows, which can be
+        selected, below the headers of its columns.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return Table(self, create(self, "table", library.nva_table_new))
+
+    def table_column(self) -> TableColumn:
+        """Makes a ``TableColumn``. A column of a Table, with its header.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return TableColumn(self, create(self, "table_column", library.nva_table_column_new))
+
+    def separator(self) -> Separator:
+        """Makes a ``Separator``. A line across its container, between what comes before
+        and after it.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return Separator(self, create(self, "separator", library.nva_separator_new))
+
+    def menu(self) -> Menu:
+        """Makes a ``Menu``. A list of commands that opens: in the menu bar of a Window,
+        or beside an item of another Menu. A Separator divides its items.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return Menu(self, create(self, "menu", library.nva_menu_new))
+
+    def menu_item(self) -> MenuItem:
+        """Makes a ``MenuItem``. A command in a Menu.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return MenuItem(self, create(self, "menu_item", library.nva_menu_item_new))
+
+    def list(self) -> List:
+        """Makes a ``List``. Shows many records as rows of nodes, which a function of
+        the application builds: only those in view and some around them. All rows are
+        equally high.
+
+        It is not shown until it is the child of another node. One that never is stays,
+        with its handlers, until it is destroyed or the application ends.
+        """
+        return List(self, create(self, "list", library.nva_list_new))
 
     def native_host(self) -> NativeHost:
         """Makes a ``NativeHost``. Hosts one platform widget supplied by the

@@ -11,11 +11,11 @@ func (child) Handle() uint64 { return 0 }
 func mistakes(ui nativane.UI) error {
 	count := nativane.NewState(ui, 0)
 	name := nativane.NewState(ui, "")
-	words := 3
+	number := 3
 	label := ui.Label().Text("a").BindText(name).Width(3).Width(3.5).Width(nativane.Auto)
 
 	// Names.
-	ui.Slider()                  // wrong
+	ui.Gauge()                   // wrong
 	label.Caption("a")           // wrong
 	label.Gap(1)                 // wrong
 	ui.Window().Width(1).Grow(1) // wrong
@@ -28,6 +28,9 @@ func mistakes(ui nativane.UI) error {
 	ui.TextInput().OnChange(func(bool) {})           // wrong
 	ui.Checkbox().OnChange(name.Set)                 // wrong
 
+	ui.PasteText(count.Set) // wrong
+	ui.CopyText(number)     // wrong
+
 	// Children.
 	label.Child(ui.Label())            // wrong
 	ui.Column().Child(ui.Window())     // wrong
@@ -37,6 +40,9 @@ func mistakes(ui nativane.UI) error {
 	ui.Window().Detach()               // wrong
 	label.Focus()                      // wrong
 	label.Close()                      // wrong
+	ui.Window().ScrollIntoView()       // wrong
+	ui.Window().ContextMenu(ui.Menu()) // wrong
+	label.ContextMenu(label)           // wrong
 
 	// Values.
 	label.Text(1)                          // wrong
@@ -44,8 +50,10 @@ func mistakes(ui nativane.UI) error {
 	label.Visible(1)                       // wrong
 	label.Visible("false")                 // wrong
 	label.Width("3")                       // wrong
-	label.Width(words)                     // wrong
+	label.Width(number)                    // wrong
 	ui.Column().Gap(nativane.Auto)         // wrong
+	ui.Select().Options([]string{"A4"})    // wrong
+	ui.Select().Options("A4", 5)           // wrong
 	ui.Column().Padding(1, 2)              // wrong
 	ui.Column().Align("center")            // wrong
 	ui.Column().Align(nativane.JustifyEnd) // wrong
@@ -61,6 +69,36 @@ func mistakes(ui nativane.UI) error {
 	nativane.Map(count, func(text string) string { return text })  // wrong
 	nativane.Combine(count, name, func(a, b int) int { return a }) // wrong
 	nativane.Map(count, func(n int) int { return n }).Set(1)       // wrong
+
+	// Records.
+	words := nativane.NewRecords(ui, []string{"a"}, func(word string) string { return word })
+	nativane.NewRecords(ui, []int{1}, func(n int) int { return n })                      // wrong
+	nativane.NewRecords(ui, []int{1}, func(word string) string { return word })          // wrong
+	words.Put(1)                                                                         // wrong
+	words.Get(1)                                                                         // wrong
+	words.Update("a", func(word string) string { return word })                          // wrong
+	words.SortFunc(func(a, b string) bool { return a < b })                              // wrong
+	label.BindText(words)                                                                // wrong
+	nativane.Map(words, func(words []string) int { return len(words) })                  // wrong
+	nativane.TableRecords(ui.Table(), words, func(word string) string { return word })   // wrong
+	nativane.TableRecords(ui.Table(), words, func(n int) []string { return nil })        // wrong
+	nativane.TableRecords(ui.Column(), words, func(word string) []string { return nil }) // wrong
+	ui.Table().ScrollTo(1)                                                               // wrong
+
+	// The rows of a List.
+	row := func(word nativane.Signal[string]) nativane.Child { return ui.Label().BindText(word) }
+	nativane.ListRecords(ui.List(), words, row).ScrollTo("a")
+	nativane.ListRecords(ui.Table(), words, row)                                            // wrong
+	nativane.ListRecords(ui.List(), words, func(word string) nativane.Child { return nil }) // wrong
+	nativane.ListRecords(ui.List(), words, func(nativane.Signal[int]) nativane.Child {      // wrong
+		return nil
+	})
+	nativane.ListRecords(ui.List(), words, func(nativane.Signal[string]) {})               // wrong
+	nativane.ListRecords(ui.List(), words, func(nativane.Signal[string]) nativane.Window { // wrong
+		return ui.Window()
+	})
+	nativane.ListRecords(ui.List(), []string{"a"}, row) // wrong
+	ui.List().ScrollTo(1)                               // wrong
 	return nil
 }
 

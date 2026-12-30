@@ -20,10 +20,11 @@ from ._callbacks import (
 from ._errors import Call, Error, Given
 from ._library import library
 from ._signal import Cell, Signal
-from ._values import PropertyType, Refused, shown
+from ._values import PropertyType, Refused
 
 if TYPE_CHECKING:
     from ._ui import UiBase
+    from ._widgets import Menu
 
     Function = Callable[..., Any]
 
@@ -68,13 +69,32 @@ class Node:
             self._ui._refused(self._call(method))
 
 
-class Child(Node):
-    """A node that can be in another one: every kind but a ``Window``. A function
+class Destroyable(Node):
+    """The kinds that an application takes away by destroying them."""
+
+    __slots__ = ()
+
+    def destroy(self) -> None:
+        """Destroys it with all that is in it. Its handlers are released, and using
+        it again is an error."""
+        self._change("destroy", library.nva_node_destroy)
+
+
+class Child(Destroyable):
+    """A node that can be in another one: every kind but those with a window of
+    their own, ``Window``, ``Dialog`` and ``Message``. A function
     that makes a part of an interface returns it, or the kind itself if its caller
     goes on with it."""
 
     __module__ = "nativane"
     __slots__ = ()
+
+    def scroll_into_view(self) -> Self:
+        """Scrolls every ``ScrollView`` that it is in, as far as needed to show it,
+        when all changes made so far are shown. In each ``ScrollView`` the last call
+        before that counts. Without effect if it is not shown by then."""
+        self._change("scroll_into_view", library.nva_node_scroll_into_view)
+        return self
 
     def detach(self) -> None:
         """Takes it out of its parent. It keeps its state and can be a child again.
@@ -84,10 +104,28 @@ class Child(Node):
         """
         self._change("detach", library.nva_node_detach)
 
-    def destroy(self) -> None:
-        """Destroys it with all that is in it. Its handlers are released, and using
-        it again is an error."""
-        self._change("destroy", library.nva_node_destroy)
+
+class HasContextMenu(Node):
+    """The kinds at which a menu can open."""
+
+    __slots__ = ()
+
+    def context_menu(self, menu: Menu) -> Self:
+        """Opens this ``Menu`` when the user asks for one here, as with the right
+        button. Where several nodes at one place have one, it is that of the
+        innermost. A ``Menu`` that is in a ``Window`` or belongs to another node is an
+        error.
+
+        It goes with this node, and the one that this had so far is destroyed. A
+        shortcut in it is shown and does nothing: give it to an item of the bar."""
+        if self._id and _is_node(self, "context_menu", menu) and menu._id:
+            self._change("context_menu", library.nva_node_set_context_menu, menu._id)
+        return self
+
+    def remove_context_menu(self) -> Self:
+        """Destroys the ``Menu`` that ``context_menu`` has set."""
+        self._change("remove_context_menu", library.nva_node_remove_context_menu)
+        return self
 
 
 class TakesChild(Node):
@@ -97,7 +135,8 @@ class TakesChild(Node):
 
     def child(self, child: Child) -> Self:
         """Puts a node into it. It takes only one, so take the present one out first
-        with its ``destroy`` or ``detach``."""
+        with its ``destroy`` or ``detach``. A Window takes any number of Menus
+        besides."""
         _append(self, "child", child)
         return self
 
@@ -123,9 +162,8 @@ class TakesChildren(Node):
         except TypeError:
             nodes = None
         if nodes is None:
-            message = (
-                f"takes several nodes, in a list for example, not {shown(children)}"
-            )
+            what = self._ui._shown(children)
+            message = f"takes several nodes, in a list for example, not {what}"
             self._ui._report(self._call("children").error(message))
             return self
         for child in nodes:
@@ -139,7 +177,7 @@ class TakesChildren(Node):
             return self
         # A bool is an int in Python, but True is no position.
         if not isinstance(index, int) or isinstance(index, bool) or index < 0:
-            message = f"takes a position counted from 0, not {shown(index)}"
+            message = f"takes a position counted from 0, not {self._ui._shown(index)}"
             self._ui._report(self._call("insert").error(message))
         elif child._id:
             # What is too large for the library is too large for any node.
@@ -178,6 +216,28 @@ class Closable(Node):
         self._change("close", library.nva_node_close)
 
 
+class Openable(Node):
+    """The kinds that are shown over a window."""
+
+    __slots__ = ()
+
+    def open(self, owner: Closable) -> None:
+        """Shows it over ``owner``, a `Window` or a `Dialog`, and does not wait for what
+        the user does with it. While it is shown, the user cannot operate the windows
+        that it is in front of, and everything else goes on.
+
+        It goes with ``owner`` at the latest. A `Dialog` is open until it is closed; the
+        first answer destroys a `Message`, after its handler. Opening it again is an
+        error: make a new one."""
+        if not self._id or self._is_out_of_reach("open"):
+            return
+        if not isinstance(owner, Closable):
+            message = f"takes a Window or Dialog, not {self._ui._shown(owner)}"
+            self._ui._report(self._call("open").error(message))
+        elif owner._id:
+            self._change("open", library.nva_node_open, owner._id)
+
+
 def _append(parent: Node, method: str, child: Child) -> None:
     if parent._id and _is_node(parent, method, child) and child._id:
         parent._change(method, library.nva_node_append, child._id)
@@ -188,7 +248,7 @@ def _is_node(parent: Node, method: str, child: object) -> bool:
         return False
     if isinstance(child, Node):
         return True
-    message = f"takes a node, not {shown(child)}"
+    message = f"takes a node, not {parent._ui._shown(child)}"
     parent._ui._report(parent._call(method).error(message))
     return False
 
@@ -220,7 +280,7 @@ def set_property(
     try:
         arguments = ty.arguments(value)
     except Refused as refused:
-        node._ui._report(_wrong(node._call(method), refused, value))
+        node._ui._report(_wrong(node._ui, node._call(method), refused, value))
         return
     if set_value(node._id, *arguments) != OK:
         node._ui._refused(node._call(method))
@@ -260,13 +320,13 @@ class _BoundValue:
             if self._pass_on(out, *self._type.arguments(value)) != OK:
                 self._ui._refused(self._call)
         except Refused as refused:
-            self._ui._report(_wrong(self._call, refused, value))
+            self._ui._report(_wrong(self._ui, self._call, refused, value))
         except BaseException as error:
             self._ui._failed(self._call, error)
 
 
-def _wrong(call: Call, takes: Refused, value: object) -> Error:
-    message = f'property "{call.method}" takes {takes}, not {shown(value)}'
+def _wrong(ui: UiBase, call: Call, takes: Refused, value: object) -> Error:
+    message = f'property "{call.method}" takes {takes}, not {ui._shown(value)}'
     return call.error(message)
 
 
@@ -299,7 +359,7 @@ def set_handler(
         return
     call = node._call(method)
     if not callable(handler):
-        message = f"takes a function, not {shown(handler)}"
+        message = f"takes a function, not {node._ui._shown(handler)}"
         if handler is None:
             message += " (is it called here, as in `save()`, instead of named?)"
         node._ui._report(call.error(message))

@@ -73,6 +73,21 @@ func (n node) setString(function C.nativane_go_string_fn, of, method string, val
 	}
 }
 
+func (n node) setBytes(function C.nativane_go_bytes_fn, of, method string, value []byte) {
+	if n.isUsable(of, method) {
+		n.app.check(C.nativane_go_set_bytes(function, n.id, unsafe.Pointer(unsafe.SliceData(value)),
+			C.size_t(len(value))), of, method)
+	}
+}
+
+func (n node) setStrings(function C.nativane_go_strings_fn, of, method string, texts []string) {
+	if n.isUsable(of, method) {
+		data, lengths := listData(texts)
+		n.app.check(C.nativane_go_set_strings(function, n.id, stringData(data),
+			unsafe.SliceData(lengths), C.size_t(len(texts))), of, method)
+	}
+}
+
 const nilHandler = "the handler is nil"
 
 // handler is the callback for a handler, and false if there is none to be given.
@@ -100,6 +115,14 @@ func (n node) onBoolEvent(function C.nativane_go_bool_event_fn, of, method strin
 	}
 }
 
+func (n node) onF64Event(function C.nativane_go_f64_event_fn, of, method string,
+	run func(float64),
+) {
+	if c, isGiven := n.handler(of, method, run, run == nil); isGiven {
+		n.app.check(C.nativane_go_on_f64_event(function, n.id, newHandle(c)), of, method)
+	}
+}
+
 func (n node) onStringEvent(function C.nativane_go_string_event_fn, of, method string,
 	run func(string),
 ) {
@@ -108,8 +131,16 @@ func (n node) onStringEvent(function C.nativane_go_string_event_fn, of, method s
 	}
 }
 
+func (n node) onStringsEvent(function C.nativane_go_strings_event_fn, of, method string,
+	run func([]string),
+) {
+	if c, isGiven := n.handler(of, method, run, run == nil); isGiven {
+		n.app.check(C.nativane_go_on_strings_event(function, n.id, newHandle(c)), of, method)
+	}
+}
+
 // A Child is a node that can be in another one, of whatever kind: every kind but
-// a [Window]. A function that makes a part of an interface can return it.
+// a [Window], a [Dialog] and a [Message]. A function that makes a part of an interface can return it.
 type Child interface {
 	// Handle is the node in the library, for tools and tests.
 	Handle() uint64
@@ -121,6 +152,48 @@ type Child interface {
 type item struct{ node }
 
 func (i item) asChild() node { return i.node }
+
+// An Owner is what a [Dialog] or a [Message] can be opened over: a [Window] or a Dialog.
+type Owner interface {
+	// Handle is the node in the library, for tools and tests.
+	Handle() uint64
+
+	asOwner() node
+}
+
+// window is what the kinds embed that are an [Owner].
+type window struct{ node }
+
+func (w window) asOwner() node { return w.node }
+
+func (n node) open(of, method string, owner Owner) {
+	if !n.isUsable(of, method) {
+		return
+	}
+	given := nodeOfOwner(owner)
+	if given.app == nil {
+		n.app.complain(&call{of, method, here()}, "the owner is nil")
+	} else if given.id != 0 {
+		n.app.check(C.nativane_go_open(n.id, given.id), of, method)
+	}
+}
+
+func (n node) contextMenu(of, method string, menu node) {
+	if !n.isUsable(of, method) {
+		return
+	}
+	if menu.app == nil {
+		n.app.complain(&call{of, method, here()}, "the Menu is a zero value")
+	} else if menu.id != 0 {
+		n.app.check(C.nativane_go_set_context_menu(n.id, menu.id), of, method)
+	}
+}
+
+// nodeOfOwner is what [nodeOf] is for a child.
+func nodeOfOwner(owner Owner) (of node) {
+	defer func() { _ = recover() }()
+	return owner.asOwner()
+}
 
 func (n node) append(of, method string, children ...Child) {
 	if !n.isUsable(of, method) {
@@ -169,7 +242,8 @@ func nodeOf(child Child) (of node) {
 //
 // The function given to [App.Run] gets it. It is a small value, so a handler that
 // makes nodes later just uses it. Besides one method for each kind of node it has
-// [UI.Post] and [UI.Quit]; [NewState] makes a state.
+// [UI.Post] and [UI.Quit]; [NewState] makes a state, and [NewRecords] what a [Table] or a
+// [List] shows.
 type UI struct {
 	app *application
 }
@@ -230,6 +304,41 @@ func (ui UI) Post(function func()) bool {
 		return false
 	}
 	return ui.app.post(&callback{call: from, app: ui.app, run: function})
+}
+
+// CopyText puts a text on the clipboard, in place of what is there, for a button such
+// as "Copy link". Text fields copy by themselves.
+//
+//	ui.Button().Text("Copy link").OnClick(func() { ui.CopyText(link) })
+//
+// It takes effect after the handler that is running, or when the application starts. If
+// the platform refuses the text, the error handler is told.
+func (ui UI) CopyText(text string) {
+	if ui.isUsable("UI", "CopyText") && !ui.app.isComputing("UI", "CopyText") {
+		ui.app.check(C.nativane_go_app_copy_text(ui.app.id, stringData(text),
+			C.size_t(len(text))), "UI", "CopyText")
+	}
+}
+
+// PasteText reads the text on the clipboard and gives it to a function, with "\n" for
+// each line break. Text fields paste by themselves.
+//
+//	ui.Button().Text("Paste").OnClick(func() { ui.PasteText(address.Set) })
+//
+// The function runs once and later, never inside PasteText: many platforms answer later,
+// and may ask the user first. It gets an empty text if there is none, or if it is refused.
+// If the application ends before the answer, the function does not run.
+func (ui UI) PasteText(function func(string)) {
+	if !ui.isUsable("UI", "PasteText") || ui.app.isComputing("UI", "PasteText") {
+		return
+	}
+	from := call{"UI", "PasteText", here()}
+	if function == nil {
+		ui.app.complain(&from, nilFunction)
+		return
+	}
+	handler := newHandle(&callback{call: from, app: ui.app, run: function})
+	ui.app.check(C.nativane_go_app_paste_text(ui.app.id, handler), "UI", "PasteText")
 }
 
 // Quit ends the application, for a "Quit" in a menu: it closes all windows

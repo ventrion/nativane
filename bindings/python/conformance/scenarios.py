@@ -3,10 +3,17 @@
 
 import os
 from collections.abc import Callable
+from dataclasses import dataclass, replace
 
 from log import Log
 
-from nativane import Align, Button, Label, State, Ui, Window
+from nativane import Align, Button, Label, Menu, Row, Signal, State, Ui, Window
+
+
+@dataclass(frozen=True)
+class File:
+    name: str
+    size: int
 
 
 def button(ui: Ui, log: Log, id: str, action: Callable[[], object]) -> Button:
@@ -129,6 +136,181 @@ def windows(ui: Ui) -> None:
     ]
     main.on_close_requested(lambda: log.event("main", "close_requested"))
     main.child(ui.column().children(buttons).child(input).child(log.label()))
+
+
+def records(ui: Ui) -> None:
+    """A Table of records, with the name as the key. A click on a header sorts, the
+    buttons change the records, and a Label counts them."""
+    log = Log(ui)
+    files = ui.records(
+        [File("b", 2), File("a", 3), File("c", 1)], key=lambda file: file.name
+    )
+    chosen: State[list[str]] = ui.state([])
+
+    def sort_by_name() -> None:
+        log.event("name", "click")
+        files.sort(key=lambda file: file.name)
+
+    def sort_by_size() -> None:
+        log.event("size", "click")
+        files.sort(key=lambda file: file.size)
+
+    def choose(keys: list[str]) -> None:
+        log.event_with("files", "change", keys)
+        chosen.set(keys)
+
+    table = (
+        ui.table()
+        .id("files")
+        .accessible_label("Files")
+        .multiple(True)
+        .height(200)
+        .width(300)
+        .child(ui.table_column().id("name").text("Name").grow(1).on_click(sort_by_name))
+        .child(
+            ui.table_column().id("size").text("Size").width(90).on_click(sort_by_size)
+        )
+        .records(files, lambda file: [file.name, f"{file.size} kB"])
+        .selection(chosen)
+        .on_change(choose)
+        .on_submit(lambda: log.event("files", "submit"))
+    )
+    count = files.map(lambda files: f"{len(files)} files")
+    buttons = [
+        button(
+            ui,
+            log,
+            "change",
+            lambda: files.update("b", lambda file: replace(file, size=5)),
+        ),
+        button(ui, log, "add", lambda: files.put(File("d", 0))),
+        button(ui, log, "remove", lambda: files.remove("a")),
+    ]
+    ui.window().child(
+        ui.column()
+        .child(table)
+        .child(ui.label().id("count").text(count))
+        .children(buttons)
+        .child(log.label())
+    )
+
+
+def list_(ui: Ui) -> None:
+    """A List of records, with the name as the key. The row of each has two Labels and
+    a Button that doubles the size; further buttons change the records, and a Label
+    counts them."""
+    log = Log(ui)
+    files = ui.records(
+        [File("b", 2), File("a", 3), File("c", 1)], key=lambda file: file.name
+    )
+
+    def row(file: Signal[File]) -> Row:
+        name = file.get().name
+        double = f"double-{name}"
+
+        def click() -> None:
+            log.event(double, "click")
+            files.update(
+                file.get().name, lambda file: replace(file, size=2 * file.size)
+            )
+
+        return (
+            ui.row()
+            .child(ui.label().id(f"name-{name}").text(file.map(lambda file: file.name)))
+            .child(
+                ui.label()
+                .id(f"size-{name}")
+                .text(file.map(lambda file: f"{file.size} kB"))
+            )
+            .child(ui.button().id(double).text("Double").on_click(click))
+        )
+
+    list_ = (
+        ui.list()
+        .id("files")
+        .accessible_label("Files")
+        .row_height(30)
+        .height(200)
+        .width(300)
+        .records(files, row)
+    )
+    count = files.map(lambda files: f"{len(files)} files")
+    buttons = [
+        button(ui, log, "sort", lambda: files.sort(key=lambda file: file.name)),
+        button(ui, log, "add", lambda: files.put(File("d", 0))),
+        button(ui, log, "remove", lambda: files.remove("a")),
+    ]
+    ui.window().child(
+        ui.column()
+        .child(list_)
+        .child(ui.label().id("count").text(count))
+        .children(buttons)
+        .child(log.label())
+    )
+
+
+def scrolling(ui: Ui) -> None:
+    log = Log(ui)
+    lines = [ui.label().id(f"line{index}").height(50) for index in range(20)]
+    buttons = [
+        button(ui, log, "end", lines[-1].scroll_into_view),
+        button(ui, log, "start", lines[0].scroll_into_view),
+    ]
+    view = ui.scroll_view().id("view").height(100).child(ui.column().children(lines))
+    ui.window().id("main").child(
+        ui.column().children(buttons).child(view).child(log.label())
+    )
+
+
+def context_menu(ui: Ui) -> None:
+    log = Log(ui)
+
+    def menu(id: str) -> Menu:
+        item = ui.menu_item().id(id).text(id).on_click(lambda: log.event(id, "click"))
+        return ui.menu().child(item)
+
+    label = ui.label().id("label").text("Label").context_menu(menu("old"))
+    buttons = [
+        button(ui, log, "replace", lambda: label.context_menu(menu("new"))),
+        button(ui, log, "remove", label.remove_context_menu),
+    ]
+    ui.window().id("main").child(
+        ui.column().child(label).children(buttons).child(log.label())
+    )
+
+
+def clipboard(ui: Ui) -> None:
+    log = Log(ui)
+    text = ui.state("")
+    is_both = ui.state(False)
+    found = ui.state("")
+
+    def change(value: str) -> None:
+        text.set(value)
+        log.event("text", "change")
+
+    def change_both(checked: bool) -> None:
+        is_both.set(checked)
+        log.event("both", "change")
+
+    def paste() -> None:
+        ui.paste_text(lambda text: found.update(lambda all: f"{all}[{text}]"))
+
+    def copy() -> None:
+        ui.copy_text(text.get())
+        if is_both.get():
+            paste()
+
+    field = ui.text_area().id("text").accessible_label("Text")
+    both = ui.checkbox().id("both").text("Both")
+    ui.window().id("main").title("Main").child(
+        ui.column()
+        .child(field.value(text).on_change(change))
+        .child(both.checked(is_both).on_change(change_both))
+        .children([button(ui, log, "copy", copy), button(ui, log, "paste", paste)])
+        .child(ui.label().id("found").text(found))
+        .child(log.label())
+    )
 
 
 def quit(ui: Ui) -> None:

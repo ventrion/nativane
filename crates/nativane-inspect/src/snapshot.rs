@@ -6,12 +6,16 @@
 //! after a turn, [`Snapshot::look`] adds what the platform shows of that.
 
 use std::collections::{BTreeMap, HashMap};
+use std::ops::Range;
 
-use nativane_core::{Application, NodeId, Observed, PropertyId, Rect, Value, WidgetKind};
+use nativane_core::{
+    Application, ImageFileError, NodeId, Observed, PropertyId, Rect, Value, WidgetKind,
+};
 
 use crate::issues;
 use crate::protocol::{
-    Error, ErrorData, FoundIssue, Frame, Issue, Issues, Node, Pixels, PropertyValue, codes,
+    Error, ErrorData, FoundIssue, Frame, Issue, Issues, Node, Pixels, PropertyValue, Row, Rows,
+    codes,
 };
 
 pub(crate) struct Snapshot {
@@ -28,9 +32,14 @@ pub(crate) struct Snapshot {
 pub(crate) struct Entry {
     pub node: NodeId,
     pub kind: WidgetKind,
+    /// The index of the root that a root was opened over.
+    pub owner: Option<usize>,
     /// The type of the widget in a NativeHost, as the platform names it.
     pub content: Option<String>,
     pub children: Vec<usize>,
+    context_menu: Option<usize>,
+    /// `None` for what is in no context menu.
+    pub place_in_context_menu: Option<InContextMenu>,
     pub id: String,
     /// See [`Snapshot::path`].
     path: String,
@@ -39,10 +48,15 @@ pub(crate) struct Entry {
     /// `None` if the platform does not show the node, or before
     /// [`Snapshot::look`].
     pub observed: Option<Observed>,
+    pub out_of_view: bool,
     /// The frame that the core has computed, if it does the layout.
     pub computed: Option<Rect>,
+    /// Why an Image shows nothing.
+    pub image_error: Option<ImageFileError>,
     pub issues: Vec<Issue>,
-    properties: BTreeMap<String, PropertyValue>,
+    pub properties: BTreeMap<String, PropertyValue>,
+    /// Those in view, for a Table or a List.
+    rows: Option<Rows>,
 }
 
 /// What a node gets from above.
@@ -51,6 +65,15 @@ struct Above {
     path: String,
     visible: bool,
     enabled: bool,
+    place_in_context_menu: Option<InContextMenu>,
+}
+
+/// What a node is in a context menu.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum InContextMenu {
+    /// The Menu that belongs to another node.
+    Itself,
+    Entry,
 }
 
 impl Entry {
@@ -61,6 +84,18 @@ impl Entry {
             Some(PropertyValue::String(text)) => text,
             _ => "",
         }
+    }
+
+    /// Whether it is an Image with a file.
+    pub(crate) fn has_file(&self) -> bool {
+        let file = self.properties.get(PropertyId::Data.name());
+        matches!(file, Some(PropertyValue::Bytes { bytes }) if *bytes > 0)
+    }
+
+    /// Whether it has `options`, at least one.
+    pub(crate) fn has_options(&self) -> bool {
+        let options = self.properties.get(PropertyId::Options.name());
+        matches!(options, Some(PropertyValue::Strings(options)) if !options.is_empty())
     }
 }
 
@@ -76,12 +111,19 @@ impl Snapshot {
         let roots = app.roots();
         let paths = root_paths(app, &roots);
         for (root, path) in roots.into_iter().zip(paths) {
+            // An owner comes before what is over it.
+            let owner = app.owner(root).ok().flatten();
+            let owner = owner.and_then(|owner| snapshot.position(owner));
             let above = Above {
                 path,
-                visible: true,
+                visible: owner.is_none_or(|owner| snapshot.entries[owner].visible),
                 enabled: true,
+                place_in_context_menu: None,
             };
             let root = snapshot.add(app, root, above);
+            if let Some(root) = root {
+                snapshot.entries[root].owner = owner;
+            }
             snapshot.roots.extend(root);
         }
         snapshot
@@ -92,11 +134,76 @@ impl Snapshot {
         for entry in &mut self.entries {
             entry.content = app.content_type(entry.node).ok().flatten();
             entry.observed = app.observe(entry.node).ok().flatten();
+            entry.image_error = app.image_error(entry.node).ok().flatten();
+            entry.out_of_view = app.is_out_of_view(entry.node) == Ok(true);
             entry.computed = app.computed_frame(entry.node).ok().flatten();
+        }
+        for index in 0..self.entries.len() {
+            self.entries[index].rows = self.shown_rows(app, index);
         }
         let is_outdated = |root: &usize| app.is_current(self.entries[*root].node) == Ok(false);
         self.outdated = self.roots.iter().copied().filter(is_outdated).collect();
         issues::find(self);
+    }
+
+    /// The rows of a Table or a List that are in view, as the platform was told them.
+    fn shown_rows(&self, app: &Application, index: usize) -> Option<Rows> {
+        let entry = &self.entries[index];
+        match entry.kind {
+            WidgetKind::Table => shown_rows(app, entry.node),
+            WidgetKind::List => {
+                let (rows, view) = app.list_rows(entry.node).ok()?;
+                let first = view.start;
+                let shown = view.map(|place| self.list_row(app, entry.node, place, None));
+                Some(Rows {
+                    count: rows.count,
+                    first,
+                    shown: shown.collect(),
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// A row of a List, with this key if it is not built.
+    fn list_row(&self, app: &Application, list: NodeId, place: usize, key: Option<String>) -> Row {
+        let row = app.list_row(list, place).ok().flatten();
+        let (known, node) = row.unwrap_or_default();
+        let node = node.and_then(|node| self.position(node));
+        Row {
+            key: key.unwrap_or(known),
+            node: node.map(|node| self.path(node)),
+            ..Row::default()
+        }
+    }
+
+    /// Any rows of a Table or a List, for which the application is asked now. `None` for
+    /// another kind, or while the application answers another question.
+    pub fn read_rows(&self, app: &Application, node: NodeId, wanted: Range<usize>) -> Option<Rows> {
+        let known = app.table_rows(node).map(|(rows, _)| rows).ok();
+        let count = match &known {
+            Some(rows) => rows.count,
+            None => app.list_rows(node).ok()?.0.count,
+        };
+        let first = wanted.start.min(count);
+        let read = app.read_rows(node, wanted).ok()??;
+        let shown = read
+            .into_iter()
+            .zip(first..)
+            .map(|(row, place)| match &known {
+                Some(rows) => Row {
+                    key: row.key,
+                    cells: row.cells,
+                    selected: rows.is_selected(place),
+                    node: None,
+                },
+                None => self.list_row(app, node, place, Some(row.key)),
+            });
+        Some(Rows {
+            count,
+            first,
+            shown: shown.collect(),
+        })
     }
 
     /// The index of a node, if it still exists.
@@ -132,23 +239,47 @@ impl Snapshot {
             node,
             kind,
             content: None,
+            owner: None,
             children: Vec::new(),
+            context_menu: None,
+            place_in_context_menu: above.place_in_context_menu,
             id,
             path: above.path.clone(),
             visible,
             enabled,
             observed: None,
+            out_of_view: false,
             computed: None,
+            image_error: None,
             issues: Vec::new(),
             properties: properties(app, node, kind),
+            rows: None,
         });
+        // No child of the same kind can be next to it.
+        if let Ok(Some(menu)) = app.context_menu(node) {
+            let of_menu = Above {
+                path: format!("{}/menu[0]", above.path),
+                visible,
+                enabled,
+                place_in_context_menu: Some(InContextMenu::Itself),
+            };
+            self.entries[index].context_menu = self.add(app, menu, of_menu);
+        }
+        let in_context_menu = above.place_in_context_menu;
+        let in_context_menu = in_context_menu.map(|_| InContextMenu::Entry);
         let children = app.children(node).unwrap_or_default();
         let segments = segments(app, &children);
+        // The Tab of a hidden page is there, and what is on the page is not.
+        let tabs = app.parent(node).ok().flatten();
+        let page = tabs.filter(|_| kind == WidgetKind::Tab);
+        let page = page.and_then(|tabs| app.shown_page(tabs).ok());
+        let visible = visible && page.is_none_or(|page| page == Some(node));
         for (child, segment) in children.into_iter().zip(segments) {
             let below = Above {
                 path: format!("{}/{segment}", above.path),
                 visible,
                 enabled,
+                place_in_context_menu: in_context_menu,
             };
             let child = self.add(app, child, below);
             self.entries[index].children.extend(child);
@@ -228,13 +359,19 @@ impl Snapshot {
             path: self.path(index),
             kind: entry.kind.name().into(),
             content: entry.content.clone(),
+            owner: entry.owner.map(|owner| self.path(owner)),
             visible: entry.visible,
             enabled: entry.enabled,
             focused: observed.is_some_and(|observed| observed.focused),
             frame: observed.map(|observed| frame(observed.frame)),
             window_frame: observed.map(|observed| frame(observed.window_frame)),
+            out_of_view: entry.out_of_view,
             properties: entry.properties.clone(),
+            rows: entry.rows.clone(),
             issues: entry.issues.clone(),
+            context_menu: entry
+                .context_menu
+                .map(|menu| Box::new(self.report_below(menu))),
             children: entry
                 .children
                 .iter()
@@ -302,6 +439,25 @@ fn segments(app: &Application, siblings: &[NodeId]) -> Vec<String> {
     segments.collect()
 }
 
+/// The rows of a Table that are in view, as the platform was told them.
+fn shown_rows(app: &Application, node: NodeId) -> Option<Rows> {
+    let (rows, view) = app.table_rows(node).ok()?;
+    let shown = view.clone().map(|place| {
+        let row = rows.get(place);
+        Row {
+            key: row.map(|row| row.key.clone()).unwrap_or_default(),
+            cells: row.map(|row| row.cells.clone()).unwrap_or_default(),
+            selected: rows.is_selected(place),
+            node: None,
+        }
+    });
+    Some(Rows {
+        count: rows.count,
+        first: view.start,
+        shown: shown.collect(),
+    })
+}
+
 /// The value of a string property; empty if the kind does not have it.
 fn text(app: &Application, node: NodeId, property: PropertyId) -> String {
     match app.property(node, property) {
@@ -317,7 +473,8 @@ fn properties(
 ) -> BTreeMap<String, PropertyValue> {
     let is_edited = |property| {
         let mut events = kind.events().iter();
-        events.any(|event| event.property == Some(property))
+        // The buttons of a Message are what the user has to know of it, also "OK".
+        property == PropertyId::Confirm || events.any(|event| event.property == Some(property))
     };
     let own = kind.properties().iter().filter(|p| **p != PropertyId::Id);
     own.filter_map(|property| {
@@ -342,6 +499,8 @@ impl From<Value> for PropertyValue {
             Value::Insets(sides) => PropertyValue::Insets(
                 [sides.top(), sides.right(), sides.bottom(), sides.left()].map(Pixels),
             ),
+            Value::Strings(texts) => PropertyValue::Strings(texts.to_vec()),
+            Value::Bytes(file) => PropertyValue::Bytes { bytes: file.len() },
             Value::Enum(value) => PropertyValue::String(value.name().into()),
         }
     }

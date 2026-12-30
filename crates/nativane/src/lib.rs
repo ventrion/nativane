@@ -19,6 +19,8 @@
 //! - **A signal computes from others.** [`Signal::map`] and
 //!   [`Signal::combine`] return the new one, to go on with or to give to a
 //!   property.
+//! - **Many items are [`Records`].** [`Ui::records`] makes them for a [`Table`],
+//!   which shows each as a row. One of them changes without a copy of the others.
 //! - **A property takes a value or a signal.** With a [`State`], or a
 //!   [`Signal`] derived from it, it follows the changes. See [`IntoProperty`]
 //!   for what can be passed.
@@ -197,6 +199,7 @@ pub mod gtk;
 mod node;
 mod platform;
 mod property;
+mod records;
 mod sender;
 mod signal;
 mod ui;
@@ -213,10 +216,11 @@ pub use app::{App, BuildResult, RunError};
 pub use error::Error;
 pub use generated::*;
 pub use nativane_core::{
-    ApplicationGone, Insets, InvalidValue, Length, TurnError, UsageError, WidgetKind,
+    ApplicationGone, Bytes, Insets, InvalidValue, Length, TurnError, UsageError, WidgetKind,
 };
-pub use node::Child;
+pub use node::{Child, Owner};
 pub use property::{IntoProperty, IntoValue};
+pub use records::Records;
 pub use sender::Sender;
 pub use signal::{Signal, State};
 pub use ui::Ui;

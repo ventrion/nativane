@@ -416,6 +416,56 @@ fn each_call_finds_the_application_anew() {
 }
 
 #[test]
+fn records_of_a_table_are_named_by_their_keys() {
+    let place = Place::new();
+    let table = || {
+        json!({
+            "id": "files", "path": "files", "kind": "Table", "visible": true, "enabled": true,
+            "focused": false, "frame": null, "window_frame": null, "properties": {},
+            "issues": [], "children": [], "rows": { "count": 0, "first": 0, "shown": [] },
+        })
+    };
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = std::sync::Arc::clone(&asked);
+    let _app = FakeApp::start(&place, move |request| match request["method"].as_str() {
+        Some("node") => {
+            log.lock().unwrap().push(request["params"]["rows"].clone());
+            Ok(table())
+        }
+        Some("action") => {
+            log.lock().unwrap().push(request["params"]["value"].clone());
+            Ok(json!({ "node": table() }))
+        }
+        _ => Ok(json!({ "backend": "fake", "roots": [table()] })),
+    });
+    session(&place, async |agent| {
+        let line = agent
+            .succeed("node", json!({"target": "files", "rows": "5-9"}))
+            .await;
+        assert!(line.contains("0 rows"), "{line}");
+        let act = |action, value| json!({"target": "files", "action": action, "value": value});
+        for (action, value) in [
+            ("set_value", json!("a")),
+            ("set_value", json!(["a", "b"])),
+            ("set_value", json!([])),
+            ("scroll_to", json!("a")),
+        ] {
+            agent.succeed("action", act(action, value)).await;
+        }
+    });
+    let asked = asked.lock().unwrap();
+    let sent: Vec<_> = asked.iter().filter(|value| !value.is_null()).collect();
+    let expected = [
+        json!("5-9"),
+        json!(["a"]),
+        json!(["a", "b"]),
+        json!([]),
+        json!("a"),
+    ];
+    assert_eq!(sent, expected.iter().collect::<Vec<_>>());
+}
+
+#[test]
 fn arguments_that_do_not_fit_are_told_as_the_sdk_does() {
     let place = Place::new();
     session(&place, async |agent| {
@@ -427,7 +477,11 @@ fn arguments_that_do_not_fit_are_told_as_the_sdk_does() {
             ("action", json!({"target": "x", "action": "resize"})),
             (
                 "action",
-                json!({"target": "x", "action": "click", "value": "y"}),
+                json!({"target": "x", "action": "toggle", "value": "y"}),
+            ),
+            (
+                "action",
+                json!({"target": "x", "action": "resize", "value": ["1x1"]}),
             ),
         ] {
             let why = agent.fail(tool, arguments).await;

@@ -17,7 +17,9 @@ pub(crate) type Follower =
 /// How long the callbacks of [`Poster::post`] may keep one turn going, about half
 /// the time of a picture. What is left then has the next turn, after the platform
 /// has handled its events and drawn. The core looks at the clock between two
-/// callbacks and does not interrupt one, and at least one runs in every turn.
+/// callbacks and does not interrupt one, and at least one runs in every turn. The
+/// batches of their changes and the layouts count, but the last ones begin when the
+/// callbacks have used up the time.
 ///
 /// On the web there is no such limit: a page has no other threads that post, and
 /// what a callback posts has the next turn anyway.
@@ -26,7 +28,7 @@ pub const POST_BUDGET: Duration = Duration::from_millis(8);
 /// Whether there is a clock: in a page, the one of the standard library panics.
 const HAS_CLOCK: bool = !cfg!(all(target_family = "wasm", target_os = "unknown"));
 
-/// The time that the posted callbacks of one turn have used.
+/// The time that the posted callbacks of one turn have used, with their batches.
 #[derive(Default)]
 pub(crate) struct Budget {
     /// When the first of them began. Always `None` without a clock.
@@ -58,6 +60,10 @@ impl Poster {
     /// for the turn after it, so that a callback may post itself again without
     /// blocking the platform's loop. A turn that has no time for all of them, see
     /// [`POST_BUDGET`], leaves the rest to the next one.
+    ///
+    /// Those that run one after the other may share a batch. So a callback finds the
+    /// changes of the one before it in the tree, but possibly not in the controls,
+    /// and [`Application::perform`] may be refused.
     ///
     /// There may be any number of them, and nothing tells that the UI thread is
     /// behind. Who has much to report should do so no more often than the screen

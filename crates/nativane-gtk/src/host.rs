@@ -152,6 +152,11 @@ impl Host {
         host
     }
 
+    /// The node that this is the control of.
+    pub(crate) fn node(&self) -> Option<NodeId> {
+        self.imp().node.get().map(|(_, node)| *node)
+    }
+
     /// The widget that the application wants here. GTK is asked every time where
     /// it is, because the application can take it away itself. Being its parent
     /// is the one reference that the backend holds, once it has been taken in.

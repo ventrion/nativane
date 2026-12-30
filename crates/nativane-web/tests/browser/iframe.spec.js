@@ -180,16 +180,42 @@ for (const [kind, sandbox] of kinds) {
     await start(page, { sandbox });
     const { field, button, heading, scroll } = inside(page);
     const at = await button.boundingBox();
+    // The pointer is over it, and the browser has drawn it long enough to scroll it.
+    await page.mouse.move(at.x + 5, at.y + 5);
+    await page.mouse.wheel(0, 100);
+    await expect.poll(scroll).toBe(100);
+    await page.mouse.wheel(0, -100);
+    await expect.poll(scroll).toBe(0);
+    await page.evaluate(() => {
+      window.moved = 0;
+      addEventListener('pointermove', () => moved++, true);
+    });
     await set(page, 'host', 'enabled', false);
+    // The browser gives the pointer and the wheel to the iframe by what it has drawn last.
+    // One in a process of its own has them even a little longer: the page sees the pointer
+    // once it is out.
+    await drawn(page);
+    let x = 5;
+    await expect.poll(async () => {
+      await page.mouse.move(at.x + (x = 11 - x), at.y + 5);
+      return page.evaluate(() => moved);
+    }).toBeGreaterThan(0);
     await page.mouse.click(at.x + 5, at.y + 5);
     await page.mouse.wheel(0, 300);
     await drawn(page);
     await expect(heading).toHaveText('Local page');
-    expect(await scroll()).toBe(0);
     await call(page, 'perform', '@above', 'focus');
     await page.keyboard.press('Tab');
     expect(await focused(page)).toBe('Below');
     await set(page, 'host', 'enabled', true);
+    await drawn(page);
+    // The wheel scrolls it again. What it was turned by while the iframe was disabled
+    // would have arrived before this.
+    await expect.poll(async () => {
+      await page.mouse.wheel(0, 1);
+      return scroll();
+    }).toBeGreaterThan(0);
+    expect(await scroll()).toBeLessThan(100);
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Shift+Tab');
     await expect(field).toBeFocused();

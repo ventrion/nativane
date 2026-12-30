@@ -1,7 +1,10 @@
 //! Each rule just inside and just outside its limit, and that a defect is
 //! reported once.
 
-use nativane_core::{NodeId, Observed, PropertyId, Rect, Size, WidgetKind};
+use nativane_core::{
+    Bytes, EnumValue, ImageFileError, MenuRole, NodeId, Observed, PropertyId, Rect, Size, Value,
+    WidgetKind,
+};
 use serde_json::{Value as Json, json};
 
 use nativane_headless::StandIn;
@@ -69,6 +72,55 @@ fn text_clipped() {
     }
 }
 
+/// Its options are not nodes, so the group says it for them. What a platform
+/// does with them is its own, so no scenario for all of them has this case.
+#[test]
+fn a_radio_group_narrower_than_an_option_is_clipped() {
+    let (ui, column, _) = one(WidgetKind::Label, "");
+    let group = ui.add(column, WidgetKind::RadioGroup, "", "");
+    let options: nativane_core::Strings = ["A long option"].into_iter().collect();
+    ui.set(group, PropertyId::Options, options);
+    ui.set(group, PropertyId::AccessibleLabel, "Sides");
+    ui.headless.run().unwrap();
+    assert_eq!(types(&ui.issues()), Vec::<&str>::new());
+    ui.set(
+        group,
+        PropertyId::Width,
+        nativane_core::Length::px(40.0).unwrap(),
+    );
+    ui.headless.run().unwrap();
+    assert_eq!(types(&ui.issues()), ["text_clipped"]);
+}
+
+/// The file is fine then, so it is not the place to look.
+#[test]
+fn a_picture_without_memory_for_it_is_told_apart() {
+    const PNG: &[u8] = include_bytes!("../../../nativane-conformance/pictures/quarters.png");
+    let (ui, column, _) = one(WidgetKind::Label, "");
+    let image = ui.add(column, WidgetKind::Image, "", "");
+    ui.set(image, PropertyId::Data, Bytes::from(PNG));
+    for (error, expected) in [
+        (
+            ImageFileError::Content,
+            "The Image shows nothing, as what follows its header cannot be decoded: give it the \
+             bytes of a PNG or JPEG file as `data`, or no `data`.",
+        ),
+        (
+            ImageFileError::Memory,
+            "The Image shows nothing, as there is not enough memory for its picture: give a \
+             smaller picture, or show fewer large ones at once.",
+        ),
+    ] {
+        ui.tamper.decode_error.set(Some(error));
+        ui.headless.run().unwrap();
+        let Ok(MethodResult::Issues(found)) = ui.call("issues", "{}") else {
+            panic!("no issues");
+        };
+        let messages = found.issues.into_iter().map(|found| found.issue.message);
+        assert_eq!(messages.collect::<Vec<_>>(), [expected]);
+    }
+}
+
 /// A text that wraps can do with the width of its longest word, which says
 /// nothing about what to change if the text is only too high.
 #[test]
@@ -110,6 +162,29 @@ fn normal(mut json: Json) -> Json {
         }
     }
     json
+}
+
+/// A Grid is in the tree under its kind, and what sticks out of it is reported
+/// as of any container.
+#[test]
+fn a_grid_and_what_sticks_out_of_it() {
+    let (ui, _, grid) = one(WidgetKind::Grid, "");
+    ui.set(grid, PropertyId::Columns, 2.0);
+    let label = ui.add(grid, WidgetKind::Label, "", "Hello");
+    ui.headless.run().unwrap();
+    show(&ui, grid, [0.0, 0.0, 40.0, 16.0], [40.0, 16.0]);
+    show(&ui, label, [2.0, 0.0, 40.0, 16.0], [40.0, 16.0]);
+    let mut issues = ui.issues();
+    issues.retain(|(_, issue)| issue["type"] != "frame_mismatch");
+    let issue = json!({ "type": "overflow", "side": "right", "amount": 2.0, "children": 1 });
+    let path = "main/column[0]/grid[0]/label[0]".to_string();
+    assert_eq!(issues, [(path, normal(issue))]);
+    let tree = ui.answer("tree", "{}").response.to_json();
+    let tree: Json = serde_json::from_str(&tree).unwrap();
+    let node = &tree["result"]["roots"][0]["children"][0]["children"][0];
+    assert_eq!(node["path"], "main/column[0]/grid[0]", "{tree}");
+    assert_eq!(node["kind"], "Grid");
+    assert_eq!(node["properties"]["columns"], 2.0, "{node}");
 }
 
 #[test]
@@ -225,12 +300,27 @@ fn missing_accessible_name() {
             false,
         ),
         (WidgetKind::Checkbox, PropertyId::Text, "", true),
+        (WidgetKind::Toggle, PropertyId::Text, "", true),
+        (WidgetKind::Toggle, PropertyId::Text, "Dark mode", false),
+        (
+            WidgetKind::Separator,
+            PropertyId::AccessibleLabel,
+            "",
+            false,
+        ),
         (WidgetKind::TextInput, PropertyId::Placeholder, "Name", true),
         (WidgetKind::TextInput, PropertyId::Value, "Ada", true),
         (
             WidgetKind::TextInput,
             PropertyId::AccessibleLabel,
             "Name",
+            false,
+        ),
+        (WidgetKind::TextArea, PropertyId::Value, "Ada", true),
+        (
+            WidgetKind::TextArea,
+            PropertyId::AccessibleLabel,
+            "Notes",
             false,
         ),
         (WidgetKind::Label, PropertyId::Text, "", false),
@@ -282,6 +372,77 @@ fn duplicate_id() {
     assert_eq!(ui.issues(), [(paths[1].to_string(), issue)]);
     ui.set(shown, PropertyId::Visible, false);
     assert_eq!(ui.issues(), []);
+}
+
+/// Its tab is on the screen, whichever page is shown.
+#[test]
+fn a_tab_without_a_name_is_reported_and_what_is_on_a_hidden_page_is_not() {
+    let ui = Ui::new();
+    let (_, column) = ui.window("main");
+    let tabs = ui.add(column, WidgetKind::Tabs, "tabs", "");
+    let shown = ui.add(tabs, WidgetKind::Tab, "shown", "One");
+    let hidden = ui.add(tabs, WidgetKind::Tab, "hidden", "");
+    ui.add(shown, WidgetKind::Label, "", "text");
+    ui.add(hidden, WidgetKind::TextInput, "input", "");
+    let nameless = |path: &str| {
+        let issue = json!({ "type": "missing_accessible_name" });
+        (path.to_owned(), issue)
+    };
+    assert_eq!(ui.issues(), [nameless("main/column[0]/tabs[0]/tab[1]")]);
+    ui.set(hidden, PropertyId::Key, "hidden");
+    assert_eq!(ui.issues(), [nameless("main/column[0]/tabs[0]/tab[1]")]);
+    ui.set(hidden, PropertyId::AccessibleLabel, "Two");
+    assert_eq!(ui.issues(), []);
+    ui.set(tabs, PropertyId::Value, "hidden");
+    assert_eq!(
+        ui.issues(),
+        [nameless("main/column[0]/tabs[0]/tab[1]/text_input[0]")]
+    );
+}
+
+#[test]
+fn duplicate_shortcut_and_names_in_a_menu() {
+    let ui = Ui::new();
+    let (window, _) = ui.window("main");
+    let (other, _) = ui.window("other");
+    let item = |window, name| {
+        let menu = ui.add(window, WidgetKind::Menu, "", "File");
+        let item = ui.add(menu, WidgetKind::MenuItem, "", name);
+        ui.set(item, PropertyId::Shortcut, "ctrl+s");
+        item
+    };
+    let first = item(window, "Save");
+    item(window, "Send");
+    item(other, "Save");
+    let paths = ["main/menu[0]/menu_item[0]", "main/menu[1]/menu_item[0]"];
+    let issue = json!({ "type": "duplicate_shortcut", "paths": paths });
+    assert_eq!(ui.issues(), [(paths[0].to_string(), issue)]);
+    ui.set(first, PropertyId::Enabled, false);
+    assert_eq!(ui.issues(), []);
+    ui.set(first, PropertyId::Text, "");
+    let nameless = json!({ "type": "missing_accessible_name" });
+    assert_eq!(ui.issues(), [(paths[0].to_string(), nameless)]);
+    let quit = Value::Enum(EnumValue::MenuRole(MenuRole::Quit));
+    ui.set(first, PropertyId::Role, quit);
+    assert_eq!(ui.issues(), []);
+}
+
+#[test]
+fn a_context_menu_needs_no_text_and_its_shortcuts_may_be_those_of_the_bar() {
+    let ui = Ui::new();
+    let (window, column) = ui.window("main");
+    let bar = ui.add(window, WidgetKind::Menu, "", "File");
+    let menu = ui.app.create(WidgetKind::Menu).unwrap();
+    ui.app.set_context_menu(column, Some(menu)).unwrap();
+    for menu in [bar, menu, menu] {
+        let item = ui.add(menu, WidgetKind::MenuItem, "", "Save");
+        ui.set(item, PropertyId::Shortcut, "ctrl+s");
+    }
+    assert_eq!(ui.issues(), []);
+    ui.add(menu, WidgetKind::Menu, "", "");
+    let path = "main/column[0]/menu[0]/menu[0]".to_string();
+    let nameless = json!({ "type": "missing_accessible_name" });
+    assert_eq!(ui.issues(), [(path, nameless)]);
 }
 
 #[test]

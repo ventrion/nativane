@@ -48,6 +48,7 @@ mod composing {
             is_down: bool,
         ) -> *mut AnyObject;
         fn CGEventPost(place: u32, event: &AnyObject);
+        fn CGEventSetFlags(event: &AnyObject, flags: u64);
     }
 
     const PINYIN: &str = "com.apple.inputmethod.SCIM.ITABC";
@@ -167,11 +168,28 @@ mod composing {
 
         fn press(key: u16) {
             for is_down in [true, false] {
-                // SAFETY: gives a new event, and puts it where those of the keyboard are.
-                unsafe {
-                    let event = CGEventCreateKeyboardEvent(std::ptr::null(), key, is_down);
-                    CGEventPost(0, &Retained::from_raw(event).unwrap());
-                }
+                Self::send(key, is_down, 0);
+            }
+        }
+
+        /// As a hand does it. Else macOS takes Command for held with all keys that follow.
+        fn press_with_command(key: u16) {
+            const COMMAND: u16 = 55;
+            // `kCGEventFlagMaskCommand`.
+            const HELD: u64 = 1 << 20;
+            Self::send(COMMAND, true, HELD);
+            Self::send(key, true, HELD);
+            Self::send(key, false, HELD);
+            Self::send(COMMAND, false, 0);
+        }
+
+        fn send(key: u16, is_down: bool, held: u64) {
+            // SAFETY: gives a new event, and puts it where those of the keyboard are.
+            unsafe {
+                let event = CGEventCreateKeyboardEvent(std::ptr::null(), key, is_down);
+                let event = Retained::from_raw(event).unwrap();
+                CGEventSetFlags(&event, held);
+                CGEventPost(0, &event);
             }
         }
 
@@ -255,6 +273,81 @@ mod composing {
         println!("japanese: ok");
         korean(&desk);
         println!("korean: ok");
+        menu(&desk);
+        println!("menu: ok");
+        let mut desk = desk;
+        dialog(&mut desk);
+        println!("dialog: ok");
+    }
+
+    /// While an input method composes, Return and Escape are its own, not those of the
+    /// Dialog around the text.
+    fn dialog(desk: &mut Desk) {
+        let [n, enter, escape] = [45, 36, 53];
+        let window = desk.window;
+        desk.window = desk.app.create(WidgetKind::Dialog).unwrap();
+        desk.input = desk.app.create(WidgetKind::TextInput).unwrap();
+        desk.app.append(desk.window, desk.input).unwrap();
+        for (node, kind) in [
+            (desk.input, EventKind::Change),
+            (desk.input, EventKind::Submit),
+            (desk.window, EventKind::Closed),
+        ] {
+            let own = Rc::clone(&desk.told);
+            let note = move |event: &Event| {
+                own.borrow_mut().push(match (&event.value, event.kind) {
+                    (Some(Value::String(text)), _) => text.clone(),
+                    (_, EventKind::Closed) => "closed".into(),
+                    _ => "Return".into(),
+                });
+            };
+            desk.app.set_handler(node, kind, note).unwrap();
+        }
+        desk.app.open(desk.window, window).unwrap();
+        desk.app.focus(desk.input).unwrap();
+        let native = desk.settle_and(|desk| desk.appkit.window(desk.window).unwrap());
+        assert!(desk.wait(|| native.isKeyWindow()), "it is not in front");
+        desk.told.take();
+        desk.switch(PINYIN, n, |shown| shown == "[n]");
+        desk.type_until(n, "[n]");
+        desk.type_until(escape, "");
+        desk.expect_told(&[]);
+        desk.type_until(n, "[n]");
+        desk.type_until(enter, "n");
+        desk.expect_told(&["n"]);
+        // Without it they are the Dialog's.
+        Desk::press(enter);
+        desk.expect_told(&["Return"]);
+        Desk::press(escape);
+        desk.expect_told(&["closed"]);
+    }
+
+    /// The keys that are pressed while an input method composes are its own.
+    fn menu(desk: &Desk) {
+        let [n, i, s, enter] = [45, 34, 1, 36];
+        let save = desk.app.create(WidgetKind::MenuItem).unwrap();
+        desk.app.set(save, PropertyId::Shortcut, "Ctrl+S").unwrap();
+        let told = Rc::clone(&desk.told);
+        let note = move |_: &Event| told.borrow_mut().push("saved".into());
+        desk.app.set_handler(save, EventKind::Click, note).unwrap();
+        let file = desk.app.create(WidgetKind::Menu).unwrap();
+        desk.app.set(file, PropertyId::Text, "File").unwrap();
+        desk.app.append(file, save).unwrap();
+        desk.app.append(desk.window, file).unwrap();
+        desk.clear();
+        desk.switch(PINYIN, n, |shown| shown == "[n]");
+        desk.type_until(n, "[n]");
+        Desk::press_with_command(s);
+        desk.type_until(i, "[ni]");
+        desk.expect_told(&[]);
+        desk.type_until(enter, "ni");
+        desk.expect_told(&["ni"]);
+        // Without a composition they are the application's.
+        Desk::press_with_command(s);
+        desk.expect_told(&["saved"]);
+        desk.app.destroy(file).unwrap();
+        desk.settle_and(|_| ());
+        desk.clear();
     }
 
     fn chinese(desk: &Desk) {

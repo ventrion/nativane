@@ -90,12 +90,18 @@ fn every_fast_click_counts() {
     let clicks = clicks(&ui, &[button]);
     ui.settle();
     bring_to_front(&ui, window);
+    // The terminal of the CI runner may still come to the front when a window of the test
+    // before has gone. Windows then gives a click of that moment to nobody, which cannot be
+    // told from one that is lost here if another follows at once. After a click that has
+    // arrived, the window stays in front.
+    click(ui.handle(button), 1);
+    ui.wait_for("a click", || clicks.borrow().len() == 1);
     click(ui.handle(button), 2);
-    ui.wait_for("two clicks", || clicks.borrow().len() == 2);
+    ui.wait_for("two more", || clicks.borrow().len() == 3);
     click(ui.handle(button), 5);
-    ui.wait_for("five more", || clicks.borrow().len() == 7);
+    ui.wait_for("five more", || clicks.borrow().len() == 8);
     ui.settle();
-    assert_eq!(clicks.borrow().len(), 7);
+    assert_eq!(clicks.borrow().len(), 8);
     // The button with the focus is still marked as the one that Enter presses.
     assert!(ui.is_focused(button));
     let style = send(ui.handle(button), wm::WM_GETDLGCODE, 0, 0);

@@ -18,11 +18,22 @@ pub fn generate(spec: &Spec) -> io::Result<String> {
 fn source(spec: &Spec) -> String {
     let mut out = format!(
         "{HEADER}\n//! Types generated from the API spec.\n\n\
-         use crate::{{Insets, Length, Value, ValueType}};\n\n"
+         use crate::{{Bytes, Insets, Length, Strings, Value, ValueType}};\n\n"
+    );
+
+    let _ = writeln!(
+        out,
+        "/// The names of the backends that open no context menus yet. There are some only\n\
+         /// while a milestone is built.\n\
+         pub const WITHOUT_CONTEXT_MENUS: &[&str] = &{:?};\n",
+        spec.without_context_menus
     );
 
     for e in &spec.enums {
-        let values = e.values.iter().map(|v| (v.name.as_str(), v.doc.as_str()));
+        let values = e
+            .values
+            .iter()
+            .map(|v| (v.name.as_str(), v.name.as_str(), v.doc.as_str()));
         named_enum(&mut out, &e.name, &e.doc, values);
         let name = &e.name;
         let _ = write!(
@@ -39,7 +50,7 @@ fn source(spec: &Spec) -> String {
         "A named feature a backend may or may not have.",
         spec.capabilities
             .iter()
-            .map(|c| (c.name.as_str(), c.doc.as_str())),
+            .map(|c| (c.name.as_str(), c.name.as_str(), c.doc.as_str())),
     );
     named_enum(
         &mut out,
@@ -47,27 +58,27 @@ fn source(spec: &Spec) -> String {
         "The kind of an event.",
         spec.events
             .iter()
-            .map(|e| (e.name.as_str(), e.doc.as_str())),
+            .map(|e| (e.name.as_str(), e.name.as_str(), e.doc.as_str())),
     );
     properties(&mut out, spec);
     kinds(&mut out, spec);
     out
 }
 
-/// A fieldless enum with `ALL` and `name()`. Names keep their spec spelling in
-/// `name()` and become PascalCase identifiers.
+/// A fieldless enum with `ALL` and `name()`, from `(variant, name, doc)`. The
+/// variant becomes a PascalCase identifier; `name` is what `name()` says.
 fn named_enum<'a>(
     out: &mut String,
     name: &str,
     doc: &str,
-    variants: impl Iterator<Item = (&'a str, &'a str)>,
+    variants: impl Iterator<Item = (&'a str, &'a str, &'a str)>,
 ) {
     let variants: Vec<_> = variants.collect();
     let _ = writeln!(
         out,
         "/// {doc}\n#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]\npub enum {name} {{"
     );
-    for (variant, doc) in &variants {
+    for (variant, _, doc) in &variants {
         let _ = writeln!(out, "/// {doc}\n{},", pascal(variant));
     }
     let _ = writeln!(
@@ -76,7 +87,7 @@ fn named_enum<'a>(
          /// Every value, in the order of the spec.\n\
          pub const ALL: &'static [{name}] = &["
     );
-    for (variant, _) in &variants {
+    for (variant, _, _) in &variants {
         let _ = write!(out, "{name}::{},", pascal(variant));
     }
     let _ = writeln!(
@@ -84,8 +95,8 @@ fn named_enum<'a>(
         "];\n\n/// The name in the API spec.\n\
          pub const fn name(self) -> &'static str {{ match self {{"
     );
-    for (variant, _) in &variants {
-        let _ = writeln!(out, "{name}::{} => {variant:?},", pascal(variant));
+    for (variant, spelled, _) in &variants {
+        let _ = writeln!(out, "{name}::{} => {spelled:?},", pascal(variant));
     }
     out.push_str("} }\n}\n\n");
 }
@@ -96,7 +107,9 @@ fn enum_types(out: &mut String, spec: &Spec) {
         out,
         "EnumId",
         "Identifies one of the enums of the spec.",
-        spec.enums.iter().map(|e| (e.name.as_str(), e.doc.as_str())),
+        spec.enums
+            .iter()
+            .map(|e| (e.name.as_str(), e.name.as_str(), e.doc.as_str())),
     );
     out.push_str(
         "/// A value of one of the enums of the spec.\n\
@@ -134,7 +147,7 @@ fn properties(out: &mut String, spec: &Spec) {
         "Identifies a property.",
         spec.properties
             .iter()
-            .map(|p| (p.name.as_str(), p.doc.as_str())),
+            .map(|p| (p.key.as_str(), p.name.as_str(), p.doc.as_str())),
     );
     out.push_str(
         "impl PropertyId {\n/// The type of the property's value.\n\
@@ -144,7 +157,7 @@ fn properties(out: &mut String, spec: &Spec) {
         let _ = writeln!(
             out,
             "PropertyId::{} => {},",
-            pascal(&p.name),
+            pascal(&p.key),
             type_expr(&p.ty)
         );
     }
@@ -157,7 +170,21 @@ fn properties(out: &mut String, spec: &Spec) {
             Some(min) => format!("Some({min:?})"),
             None => "None".to_owned(),
         };
-        let _ = writeln!(out, "PropertyId::{} => {min},", pascal(&p.name));
+        let _ = writeln!(out, "PropertyId::{} => {min},", pascal(&p.key));
+    }
+    out.push_str(
+        "} }\n\n/// Whether the texts of a list must all be different, and none empty.\n\
+         pub const fn is_distinct(self) -> bool { match self {\n",
+    );
+    for p in &spec.properties {
+        let _ = writeln!(out, "PropertyId::{} => {},", pascal(&p.key), p.distinct);
+    }
+    out.push_str(
+        "} }\n\n/// Whether the text is a [`Shortcut`](crate::Shortcut), or empty.\n\
+         pub const fn is_shortcut(self) -> bool { match self {\n",
+    );
+    for p in &spec.properties {
+        let _ = writeln!(out, "PropertyId::{} => {},", pascal(&p.key), p.is_shortcut);
     }
     out.push_str(
         "} }\n\n/// Whether the value changes the natural size of a leaf, so that the\n\
@@ -165,12 +192,7 @@ fn properties(out: &mut String, spec: &Spec) {
          pub const fn affects_size(self) -> bool { match self {\n",
     );
     for p in &spec.properties {
-        let _ = writeln!(
-            out,
-            "PropertyId::{} => {},",
-            pascal(&p.name),
-            p.affects_size
-        );
+        let _ = writeln!(out, "PropertyId::{} => {},", pascal(&p.key), p.affects_size);
     }
     out.push_str(
         "} }\n\n/// The value the property has on a new node.\n\
@@ -180,7 +202,7 @@ fn properties(out: &mut String, spec: &Spec) {
         let _ = writeln!(
             out,
             "PropertyId::{} => {},",
-            pascal(&p.name),
+            pascal(&p.key),
             default_expr(&p.ty, &p.default)
         );
     }
@@ -203,7 +225,9 @@ fn kinds(out: &mut String, spec: &Spec) {
         out,
         "WidgetKind",
         "The type of a node.",
-        spec.kinds.iter().map(|k| (k.name.as_str(), k.doc.as_str())),
+        spec.kinds
+            .iter()
+            .map(|k| (k.name.as_str(), k.name.as_str(), k.doc.as_str())),
     );
     out.push_str(
         "impl WidgetKind {\n/// How many children a node of this kind takes.\n\
@@ -227,6 +251,66 @@ fn kinds(out: &mut String, spec: &Spec) {
     );
     for k in &spec.kinds {
         let _ = writeln!(out, "WidgetKind::{} => {},", pascal(&k.name), k.focusable);
+    }
+    out.push_str(
+        "} }\n\n/// Whether it is shown in a window of its own over another one, its owner, by\n\
+         /// [`Application::open`](crate::Application::open), and is no root before.\n\
+         pub const fn is_owned(self) -> bool { match self {\n",
+    );
+    for k in &spec.kinds {
+        let _ = writeln!(out, "WidgetKind::{} => {},", pascal(&k.name), k.owned);
+    }
+    out.push_str(
+        "} }\n\n/// Whether it takes part in the layout of a container, as every kind does that\n\
+         /// any container takes as a child.\n\
+         pub const fn is_item(self) -> bool { match self {\n",
+    );
+    for k in &spec.kinds {
+        let is_item = k.is_item();
+        let _ = writeln!(out, "WidgetKind::{} => {is_item},", pascal(&k.name));
+    }
+    out.push_str(
+        "} }\n\n/// The only kinds that this one can be in, and it is never a root. Empty for one\n\
+         /// that any container takes, and for a Window.\n\
+         pub const fn only_in(self) -> &'static [WidgetKind] { match self {\n",
+    );
+    let list = |kinds: &[String]| {
+        let kinds = kinds.iter().map(|of| format!("WidgetKind::{of}"));
+        format!("&[{}]", kinds.collect::<Vec<_>>().join(", "))
+    };
+    for k in &spec.kinds {
+        let _ = writeln!(
+            out,
+            "WidgetKind::{} => {},",
+            pascal(&k.name),
+            list(&k.only_in)
+        );
+    }
+    out.push_str(
+        "} }\n\n/// The only kinds that this one takes as children. Empty if any can be one that\n\
+         /// may be here at all.\n\
+         pub const fn takes(self) -> &'static [WidgetKind] { match self {\n",
+    );
+    for k in &spec.kinds {
+        let _ = writeln!(
+            out,
+            "WidgetKind::{} => {},",
+            pascal(&k.name),
+            list(&k.takes)
+        );
+    }
+    out.push_str(
+        "} }\n\n/// The names of the backends that do not have this kind yet, and show an empty\n\
+         /// place for it. There are some only while a milestone is built.\n\
+         pub const fn unfinished(self) -> &'static [&'static str] { match self {\n",
+    );
+    for k in &spec.kinds {
+        let _ = writeln!(
+            out,
+            "WidgetKind::{} => &{:?},",
+            pascal(&k.name),
+            k.unfinished
+        );
     }
     out.push_str(
         "} }\n\n/// The properties a node of this kind has.\n\
@@ -279,6 +363,8 @@ fn type_expr(ty: &Type) -> String {
         Type::String => "ValueType::String".to_owned(),
         Type::Length => "ValueType::Length".to_owned(),
         Type::Insets => "ValueType::Insets".to_owned(),
+        Type::Strings => "ValueType::Strings".to_owned(),
+        Type::Bytes => "ValueType::Bytes".to_owned(),
         Type::Enum(name) => format!("ValueType::Enum(EnumId::{name})"),
     }
 }
@@ -296,6 +382,9 @@ fn default_expr(ty: &Type, default: &Default) -> String {
         Default::Insets([t, r, b, l]) => {
             format!("Value::Insets(Insets::from_spec({t:?}, {r:?}, {b:?}, {l:?}))")
         }
+        Default::Strings(v) if v.is_empty() => "Value::Strings(Strings::default())".to_owned(),
+        Default::Strings(v) => format!("Value::Strings(Strings::from({v:?}))"),
+        Default::Bytes => "Value::Bytes(Bytes::default())".to_owned(),
         Default::Enum(v) => {
             let name = match ty {
                 Type::Enum(name) => name.as_str(),

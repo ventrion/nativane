@@ -44,27 +44,28 @@ pub fn generate(spec: &Spec) -> String {
         kinds,
     );
     let properties = spec.kinds.iter().flat_map(|kind| {
-        spec.kind_properties(kind).filter_map(|name| {
-            let property = spec.properties.iter().find(|p| p.name == name)?;
-            let of = format!("{}, {name}", snake(&kind.name));
+        spec.properties_of(kind).map(|property| {
+            let of = format!("{}, {}", snake(&kind.name), property.name);
             let min = property
                 .min
                 .map_or("-INFINITY".to_owned(), |min| format!("{min:?}"));
-            Some(match &property.ty {
+            match &property.ty {
                 Type::Bool => format!("BOOL({of})"),
                 Type::F64 => format!("F64({of}, {min})"),
                 Type::String => format!("STRING({of})"),
                 Type::Length => format!("LENGTH({of})"),
                 Type::Insets => format!("INSETS({of}, {min})"),
+                Type::Strings => format!("STRINGS({of})"),
+                Type::Bytes => format!("BYTES({of})"),
                 Type::Enum(name) => format!("ENUM({of}, {name})"),
-            })
+            }
         })
     });
     list(
         &mut out,
         "BOOL(kind, property) and so on; F64 and INSETS also get the smallest value, and ENUM \
          the name of the enum",
-        "EVERY_PROPERTY(BOOL, F64, STRING, LENGTH, INSETS, ENUM)",
+        "EVERY_PROPERTY(BOOL, F64, STRING, LENGTH, INSETS, STRINGS, BYTES, ENUM)",
         properties,
     );
     let events = spec.kinds.iter().flat_map(|kind| {
@@ -73,13 +74,17 @@ pub fn generate(spec: &Spec) -> String {
             let Some(payload) = &event.payload else {
                 return format!("PLAIN({of}, \"\")");
             };
-            let property = payload.property.as_deref().unwrap_or_default();
+            // As the API calls it, which need not be the key.
+            let edited = payload.property.as_ref().map(|_| &payload.name);
+            let property = edited.map_or("", String::as_str);
             let ty = match &payload.ty {
                 Type::Bool => "BOOL",
                 Type::F64 => "F64",
                 Type::String => "STRING",
                 Type::Length => "LENGTH",
                 Type::Insets => "INSETS",
+                Type::Strings => "STRINGS",
+                Type::Bytes => "BYTES",
                 Type::Enum(_) => "ENUM",
             };
             format!("{ty}({of}, \"{property}\")")
@@ -88,9 +93,9 @@ pub fn generate(spec: &Spec) -> String {
     // Only the types that the ABI has a handler for so far.
     list(
         &mut out,
-        "PLAIN(kind, event, \"\"), or with a payload STRING or BOOL(kind, event, the property \
-         that the event has changed)",
-        "EVERY_EVENT(PLAIN, STRING, BOOL)",
+        "PLAIN(kind, event, \"\"), or with a payload STRING, BOOL, F64 or STRINGS(kind, \
+         event, the property that the event has changed)",
+        "EVERY_EVENT(PLAIN, STRING, BOOL, F64, STRINGS)",
         events,
     );
     let codes = c_abi::codes(spec);

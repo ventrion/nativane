@@ -30,12 +30,17 @@ const GO: &str = "bindings/go/generated.go";
 const GO_HEADER: &str = "bindings/go/nativane.h";
 const GO_EVERY: &str = "bindings/go/conformance/every.go";
 
+/// The API spec.
+pub fn spec(root: &Path) -> Result<Spec, String> {
+    let text = fs::read_to_string(root.join(SPEC)).map_err(|e| format!("{SPEC}: {e}"))?;
+    Spec::parse(&text).map_err(|e| format!("{SPEC}: {e}"))
+}
+
 /// Brings the generated files below `root` up to date, or with `check` only
 /// looks at them. Besides the spec, the skill for coding agents takes text and
 /// code from files there. Returns the paths that were out of date.
 pub fn run(root: &Path, check: bool) -> Result<Vec<&'static str>, Box<dyn Error>> {
-    let text = fs::read_to_string(root.join(SPEC)).map_err(|e| format!("{SPEC}: {e}"))?;
-    let spec = Spec::parse(&text).map_err(|e| format!("{SPEC}: {e}"))?;
+    let spec = spec(root)?;
     let outputs = [
         (CORE, rust_core::generate(&spec)?),
         (RUST, rust_binding::generate(&spec)?),

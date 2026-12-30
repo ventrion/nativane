@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"runtime/cgo"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"unsafe"
@@ -41,10 +42,16 @@ func NewApp(id string) *App { return &App{id: id} }
 // OnError has handler called for each error that arises after the interface was
 // built, for example to write it to a log: wrong calls, panics in handlers, and
 // failures of the platform. It runs on the goroutine of the application, and may
-// use nodes and states.
+// use nodes and states, also to set a state and to open a [Message].
+//
+// An error that arises while a signal, a row of a List, the texts of a Table or a key
+// or order of records is made waits until that is done, as the handler could not set a
+// state before. It gets it in the next turn, or before the next error that arises
+// otherwise. The order of errors stays.
 //
 // Without a handler these errors go to stderr. So do those that the handler
-// itself makes, those of calls on another goroutine, and those after the end.
+// itself makes, also in what it computes, those of calls on another goroutine,
+// those after the end, and those that still wait then.
 func (a *App) OnError(handler func(err *Error)) *App {
 	a.onError = handler
 	return a
@@ -129,8 +136,18 @@ type application struct {
 	collected       []*Error
 	// The callback that is running, or nil.
 	running *callback
-	// The last panic. The library tells of it when the callback has returned.
-	failed *Error
+	// How many functions are running that only compute and of which the library does
+	// not know that, such as those that make a key or an order of records.
+	computing int
+	// How many callbacks are running with which the library computes something: rows,
+	// texts and keys of records, and signals. It refuses changes itself then.
+	computed int
+	// The last panic. The library tells of it when the callback has returned, and may
+	// still compute then, if the callback did.
+	failed           *Error
+	isFailedComputed bool
+	// The errors that wait until nothing is computed any more.
+	held []*Error
 
 	unused unusedSignals
 }
@@ -188,7 +205,14 @@ func (app *application) build(build func(UI) error) error {
 }
 
 func (app *application) run() error {
-	defer app.hasEnded.Store(true)
+	defer func() {
+		app.hasEnded.Store(true)
+		// The handler would have got these in a turn that has not come.
+		for _, err := range app.held {
+			printError(err)
+		}
+		app.held = nil
+	}()
 	result := C.nativane_go_app_run(app.id)
 	switch {
 	case result.status >= 0:
@@ -217,12 +241,69 @@ func (app *application) report(err *Error) {
 		printError(err)
 		return
 	}
+	// While something is computed, the handler could not set a state, and what it made
+	// for a row would go with that.
+	if app.computed > 0 || app.computing > 0 {
+		app.hold(err)
+		return
+	}
+	app.tellHeld()
+	app.tell(err)
+}
+
+// hold keeps an error until nothing is computed any more. The handler gets it in the next
+// turn, or before the next error.
+func (app *application) hold(err *Error) {
+	app.held = append(app.held, err)
+	if len(app.held) == 1 {
+		// If the application ends before, run prints them.
+		app.post(&callback{app: app, run: app.tellHeld})
+	}
+}
+
+func (app *application) tellHeld() {
+	// One that the handler makes itself does not call it again.
+	for len(app.held) > 0 && !app.isHandling {
+		err := app.held[0]
+		app.held = app.held[1:]
+		app.tell(err)
+	}
+}
+
+func (app *application) tell(err *Error) {
 	app.isHandling = true
 	defer func() { app.isHandling = false }()
 	from := call{of: "App", method: "OnError"}
 	if failed := from.try(func() { app.onError(err) }); failed != nil {
 		printError(failed)
 	}
+}
+
+// whileComputed runs what the library asks for while it computes something. Errors wait
+// until it has done so.
+func (app *application) whileComputed(function func()) {
+	app.computed++
+	// Also after a panic.
+	defer func() { app.computed-- }()
+	function()
+}
+
+// compute runs something that only computes: no state and no records can be changed
+// meanwhile.
+func (app *application) compute(function func()) {
+	app.computing++
+	// Also after a panic.
+	defer func() { app.computing-- }()
+	function()
+}
+
+// isComputing says whether a change is refused for that reason, which is reported then, in
+// the words of the library.
+func (app *application) isComputing(of, method string) bool {
+	if app.computing > 0 {
+		app.report((&call{of, method, here()}).error(onlyComputes))
+	}
+	return app.computing > 0
 }
 
 // check reports the error of a call, if it is one. Whether it is none.
@@ -328,7 +409,13 @@ func (c *callback) guard(function func()) {
 	if failed == nil {
 		return
 	}
+	c.fail(failed)
+}
+
+// fail says that the callback which is running has failed.
+func (c *callback) fail(failed *Error) {
 	c.app.failed = failed
+	c.app.isFailedComputed = c.app.computed > 0
 	C.nva_callback_fail(stringData(failed.Message), C.size_t(len(failed.Message)))
 }
 
@@ -338,6 +425,15 @@ func stringData(text string) *C.char {
 		return nil
 	}
 	return (*C.char)(unsafe.Pointer(unsafe.StringData(text)))
+}
+
+// listData are texts for the library, one after the other, and the length of each.
+func listData(texts []string) (string, []C.size_t) {
+	lengths := make([]C.size_t, len(texts))
+	for index, text := range texts {
+		lengths[index] = C.size_t(len(text))
+	}
+	return strings.Join(texts, ""), lengths
 }
 
 // post runs a function on the goroutine of the application. Every goroutine may

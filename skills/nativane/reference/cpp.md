@@ -3,7 +3,7 @@
 
 The API of Nativane for applications in C++20, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
 
-Contents: [Build with it](#build-with-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+Contents: [Build with it](#build-with-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Build with it
 
@@ -78,7 +78,7 @@ On Linux, pkg-config finds an installed library as `nativane`, and `nativane-gtk
 
 On Windows, a program has the library next to it or in a directory of `PATH`. Text is UTF-8 there too: the target `nativane::nativane` compiles with `/utf-8`. `add_executable(notes WIN32 main.cpp)` with `target_link_options(notes PRIVATE /ENTRY:mainCRTStartup)` makes a program without a console, where printed errors are lost.
 
-On macOS, CMake gives the program an rpath to the library, so it runs from `build`. For others, put `libnativane_ffi.dylib` next to the program, set `INSTALL_RPATH` to `@executable_path` for the target and use `cmake --install`. `run` has to be called on the first thread of the process, as from `main`; on another it is an error. Command and Q asks every window to close, as the user does with its button. A program that is no application bundle has a place in the Dock and a menu bar too, with the name of its file; `NATIVANE_BACKGROUND=1` keeps its windows behind those of others, for tests.
+On macOS, CMake gives the program an rpath to the library, so it runs from `build`. For others, put `libnativane_ffi.dylib` next to the program, set `INSTALL_RPATH` to `@executable_path` for the target and use `cmake --install`. `run` has to be called on the first thread of the process, as from `main`; on another it is an error. Command and Q asks every window to close, as the user does with its button. A program that is no application bundle has a place in the Dock and a menu bar too, with the name of its file; `NATIVANE_BACKGROUND=1` keeps its windows behind those of others and gives the application a clipboard of its own, so that it neither reads nor changes that of the user, for tests.
 
 ## A whole application
 
@@ -199,9 +199,9 @@ int main()
 ## How it works
 
 - `nativane::app(id)` takes an id with at least two parts, such as `org.example.Notes`. `run` calls the function that builds the interface, shows it, and returns the exit status for `main` when the last window has closed.
-- `ui` makes everything: a method for each kind of node, `state`, `post` and `quit`.
+- `ui` makes everything: a method for each kind of node, `state`, `records` for a table, `post` and `quit`.
 - A property takes a value, or a state or signal that it follows: that is `const property<T> &` in the signatures.
-- A node is a handle with a method for each property and event. Each returns the handle, so calls can be chained, and the same call changes the node later: `label.text("Done")`.
+- A node is a handle with a method for each property and event. Each returns the handle, so calls can be chained, and the same call changes the node later: `label.text("Done")`. A handle has no default constructor: one that comes later goes into a `std::optional`, and a `std::map` of handles takes them with `insert_or_assign` and gives them with `at`, not with `[]`.
 - `ui`, nodes, signals and states are small handles that are copied. **Capture them by value, `[=]`, never `[&]`**: a handler runs when the function that built the interface has long returned.
 - A window takes one child, usually a column. A node is shown only once it is in a window.
 - A function that makes a part of an interface returns the type of the node, or `nativane::child`.
@@ -212,9 +212,9 @@ int main()
 
 ## States and signals
 
-`ui.state(value)` makes a `nativane::state<T>`, which `set` and `update` change and `get` reads. The function of `update` gets a copy of the value by reference and returns nothing. `map` and `combine` derive a `nativane::signal<T>`, which is read only. A `state` is a `signal` too, and every signal has `get`. A property that is given a state or a signal follows it; a property that is given a value stops following.
+`ui.state(value)` makes a `nativane::state<T>`, which `set` and `update` change and `get` reads. The function of `update` gets a copy of the value by reference and returns nothing. `map` and `combine` derive a `nativane::signal<T>`, which is read only. A derived signal is computed again only when one of its inputs changes: what else its function reads, such as another state with `get`, is not followed, so name it as an input. A `state` is a `signal` too, and every signal has `get`. A property that is given a state or a signal follows it; a property that is given a value stops following. `get` returns a copy: keep it in a variable before you take iterators of it.
 
-State goes one way. A text input or check box that follows a state needs `on_change` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
+State goes one way. A control that the user changes, such as a text input, check box, select or slider, and that follows a state needs `on_change` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
 
 ```cpp
 auto name = ui.state(std::string{});
@@ -250,7 +250,7 @@ auto column = ui.column()
 
 ## Rows that come and go
 
-A list is a column that gets a row for each entry, made in a handler and removed with `destroy`. Keep the data of all rows in one state, with an id for each, as `tasks_by_number` above; what removes a row changes the state and destroys the row.
+A few entries are a column that gets a row for each, made in a handler and removed with `destroy`; for many there are [records](#many-records). Keep the data of all rows in one state, with an id for each, as `tasks_by_number` above; what removes a row changes the state and destroys the row.
 
 ```cpp
 auto list = ui.column().gap(4);
@@ -265,6 +265,103 @@ list.child(second);
 first.destroy();
 // Destroys all children.
 list.clear();
+```
+
+## Many records
+
+A [table](#table) shows texts of 100,000 items as easily as of ten: it asks only for those in view. The items are `nativane::records<T>`, made by `ui.records(items, key)`; `items` is any range, and `key` returns a text that belongs to one item alone, such as a path, or points to the `std::string` member that has it. Everything about one of them uses this key, never a position. A change copies only the item that it is about, so do not keep such a list in a state.
+
+The function of `records(files, ...)` returns the texts of one record, one for each column, in a `std::vector` or `std::array`. It only computes: it changes nothing. If it uses something else, such as a unit that the user chooses, call `records` again when that changes; selection and position stay.
+
+```cpp
+auto files = ui.records(read_folder(), [](const file& f) { return f.path; });
+auto chosen = ui.state(std::vector<std::string>{});
+
+auto table = ui.table().grow(1)
+    .child(ui.table_column().text("Name").grow(1)
+               .on_click([=] { files.sort_by(&file::name); }))
+    .child(ui.table_column().text("Size").width(90).text_align(nativane::text_align::end)
+               .on_click([=] { files.sort_by(&file::size); }))
+    .records(files, [](const file& f) {
+        return std::vector{f.name, std::to_string(f.size) + " kB"};
+    })
+    .on_change([=](const std::vector<std::string>& keys) { chosen.set(keys); })
+    .on_submit([=] { open(chosen.get()); });
+
+files.update("src/main.rs", [](file& f) { f.size = 14; });
+```
+
+| Method | What it does |
+|---|---|
+| `get(key)` | A copy of the record, in a `std::optional`. |
+| `put(record)` | Replaces the one with the same key, or adds it at the end. |
+| `insert(index, record)` | Adds it at this place. |
+| `update(key, [](T& record) { ... })` | Changes one in place, and returns whether there was one. The key stays the same. |
+| `remove(key)` | Takes it out, and returns whether there was one. |
+| `sort_by(by)` | Sorts them by a member, `&file::name`, by what a function of one record returns, or with a function of two that says whether the first comes before the second. Records that come later are not sorted in. |
+| `set(records)` | Replaces all, by those of any range. |
+| `all()` | A copy of all of them, a `std::vector<T>` in their order, as to save them. |
+| `map([](const std::vector<T>& records) { ... })` | A signal of all of them, for example for their number. |
+
+`records<T>` is a small handle like a state, to be captured by value. The records live as long as a copy, a signal or a table needs them, so a table goes on to show them without one. A type that can only be moved works too, without `get` and `update`, which copy.
+
+Two records with the same key, or an empty key, are an error, which changes nothing, and so is an `update` of a record that was replaced while its function ran. `get`, `update` and `remove` of a key that is gone do nothing. If the function for the texts throws, or returns another number of them, the rows stay empty and the handler of `app::on_error` learns of it. `insert` and `remove` move every record after theirs, so take many out with one `set` of those that stay.
+
+The selection of a table is a list of keys, also without `multiple`, so it survives sorting. `on_change` gets all that are selected, and `on_submit` runs for Enter and a double click. A `selection` that follows a state needs that handler to set it. The key of a removed record stays in it until the user selects again: `get` tells whether it is still there.
+
+The table does not sort: the application does, in `on_click` of the [table_column](#tablecolumn), and `sort` of the column shows the arrow. `table.scroll_to(key)` brings a row into view.
+
+A [List](#list) shows the same records as rows of nodes: the function of `list.records(tasks, ...)` builds the row of one record and returns its node, which may have others in it. It gets a `nativane::signal<T>` of the record, which changes with it. It runs once each time a row is built, for those in view and some around them, and again for one that comes back after scrolling. It changes nothing: `ui.state` and changes of records are errors there. What it makes, such as handlers and signals with all that they capture, goes with the row. If it fails, the row stays empty and the error goes where those of handlers go.
+
+```cpp
+auto tasks = ui.records(read_tasks(), &task::key);
+auto open = tasks.map([](const std::vector<task>& all) {
+    return std::to_string(std::ranges::count(all, false, &task::is_done)) + " open";
+});
+
+auto list = ui.list().row_height(30).height(200);
+// The row is built once. What may change is bound to the signal of the record.
+list.records(tasks, [=](nativane::signal<task> item) {
+    return ui.row()
+        .child(ui.checkbox()
+            .text(item.map([](const task& t) { return t.title; }))
+            .checked(item.map([](const task& t) { return t.is_done; }))
+            .on_change([=](bool on) {
+                tasks.update(item.get().key, [=](task& t) { t.is_done = on; });
+            }))
+        .child(ui.button().text("Remove").on_click([=] {
+            tasks.remove(item.get().key);
+        }));
+});
+
+tasks.put({"3", "Water the plants"});
+tasks.sort_by(&task::title);
+list.scroll_to("3");
+```
+
+## Menus and shortcuts
+
+The [Menus](#menu) of a Window are its menu bar; on macOS they are in the bar of the screen while the window is in front. A Window takes any number of them besides its one child. A [MenuItem](#menuitem) with a `role` such as "quit" or "copy" has the text and the shortcut of the platform, and does its work without a handler; only the roles "about" and "settings" need one. The guidelines of GNOME want no menu bar but a button in the title bar; Nativane shows a bar there too for now.
+
+`context_menu` gives any node that is in a container a Menu of its own, which opens with the right button; the [Table](#table) has an example. It is no child of the node, goes with it, and needs no `text`. Its items are those of the bar, but a shortcut there is only shown.
+
+A shortcut is a text such as `"Ctrl+Shift+S"`: `Ctrl` (Command on macOS), `Alt` and `Shift`, then a letter, a digit, `Plus`, `Minus`, `F1` to `F12`, `Delete`, `Enter`, an arrow (`Up`, `Down`, `Left`, `Right`), `Home`, `End`, `PageUp` or `PageDown`. A letter, a digit, `Plus` and `Minus` need `Ctrl`. Those of text fields, such as `Ctrl+C`, and `Ctrl+Q` belong to the roles and are an error here. The control with the focus comes first, so `Delete` deletes a character while the user types in a TextInput. On the web there are no menus and no shortcuts, and the same program runs without them.
+
+## The clipboard
+
+`ui.copy_text("…")` puts a text on the clipboard, for a button "Copy link", and `ui.paste_text(function)` reads the one that is there. Text fields copy and paste by themselves. The function runs once and never inside the call: many platforms answer later, and some ask the user before a program may read. It gets an empty text if there is none or the platform refuses. The handler of `app::on_error` is told why, if the platform says it. Each line break is `\n`. On Linux a text that was copied is gone when the application ends, unless the desktop has a clipboard manager, as the large ones do.
+
+```cpp
+auto copy = ui.button().text("Copy link").on_click(
+    [=] { ui.copy_text("https://nativane.dev"); });
+auto address = ui.state("");
+auto paste = ui.button().text("Paste address").on_click([=] {
+    // Runs later, once. Without a text, or if the user refuses, it is empty.
+    ui.paste_text([=](const std::string& text) {
+        if (!text.empty())
+            address.set(text);
+    });
+});
 ```
 
 ## Other threads
@@ -312,11 +409,11 @@ The application ends when its last window closes. `ui.quit()` closes all windows
 auto quit = ui.button().text("Quit").on_click([=] { ui.quit(); });
 ```
 
-`window.close()` closes one window. To ask before a window closes, give it `on_close_requested`, as in the example of [window](#window).
+`window.close()` closes one window, without asking. To ask before the user closes a window, give it `on_close_requested`, as in the example of [window](#window). A MenuItem with the role "quit" asks each window in the same way.
 
 ## Widgets of the platform
 
-What no kind of node offers, such as a slider or a drawing, is a widget of the platform in a `native_host`.
+What no kind of node offers, such as a drawing or a video, is a widget of the platform in a `native_host`.
 
 On Linux it is one of GTK. Include `<nativane/gtk.hpp>`, find the component with `find_package(nativane REQUIRED COMPONENTS gtk)` and link `nativane::gtk`. `content` takes a `GtkWidget *`; with gtkmm, pass `widget.gobj()`. The example is under [NativeHost](#nativehost).
 
@@ -345,7 +442,7 @@ Any `NSView` that is in no other view will do. The host retains it, so compile w
 
 ## Node kinds
 
-The kinds are `Window`, `Column`, `Row`, `Label`, `Button`, `TextInput`, `Checkbox`, `NativeHost`; in C++ their types and methods are in snake_case. Each method returns the handle.
+The kinds are `Window`, `Dialog`, `Message`, `OpenDialog`, `SaveDialog`, `Column`, `Row`, `Grid`, `ScrollView`, `Tabs`, `Tab`, `Label`, `Button`, `TextInput`, `TextArea`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Image`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `List`, `NativeHost`; in C++ their types and methods are in snake_case. Each method returns the handle.
 
 ### Window
 
@@ -355,9 +452,9 @@ A top-level window of the application.
 
 | Property | Default | What it is |
 |---|---|---|
-| `title(const property<std::string>& title)` | `""` | Title of the window. |
-| `width(const property<nativane::length>& width)` | `length::auto_` | Width in logical pixels; for a Window, the initial content width. |
-| `height(const property<nativane::length>& height)` | `length::auto_` | Height in logical pixels; for a Window, the initial content height. |
+| `title(const property<std::string>& title)` | `""` | Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words. |
+| `width(const property<nativane::length>& width)` | `length::auto_` | Width in logical pixels; for a Window or Dialog, the initial content width. |
+| `height(const property<nativane::length>& height)` | `length::auto_` | Height in logical pixels; for a Window or Dialog, the initial content height. |
 
 Shared properties: [common](#shared-common).
 
@@ -384,6 +481,183 @@ window
     .on_closed([] { std::cout << "closed\n"; });
 ```
 
+### Dialog
+
+A small window over another one, which the user cannot operate meanwhile.
+
+`ui.dialog()` makes one, a `nativane::dialog`. It takes one child.
+
+| Property | Default | What it is |
+|---|---|---|
+| `title(const property<std::string>& title)` | `""` | Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words. |
+| `width(const property<nativane::length>& width)` | `length::auto_` | Width in logical pixels; for a Window or Dialog, the initial content width. |
+| `height(const property<nativane::length>& height)` | `length::auto_` | Height in logical pixels; for a Window or Dialog, the initial content height. |
+
+Shared properties: [common](#shared-common).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_close_requested(handler)` | `void()` | The user asked to close the window; with a handler the window stays open. |
+| `on_closed(handler)` | `void()` | The window was closed. |
+
+[Other methods](#other-methods): `child(node)`, `open(window)`, `close()`.
+
+```cpp
+auto name = ui.state("notes.txt");
+auto rename = [=] {
+    auto text = ui.state(name.get());
+    auto dialog = ui.dialog().title("Rename");
+    auto cancel = ui.button().text("Cancel").on_click([=] { dialog.close(); });
+    // Enter presses it, also in the text input.
+    auto confirm = ui.button().text("Rename").primary(true).on_click([=] {
+        name.set(text.get());
+        dialog.close();
+    });
+    dialog.child(ui.column()
+            .padding(16)
+            .gap(12)
+            .align(nativane::align::stretch)
+            .child(ui.text_input().accessible_label("Name").value(text).on_change(
+                [=](const std::string& value) { text.set(value); }))
+            .child(ui.row()
+                    .gap(8)
+                    .justify(nativane::justify::end)
+                    .children({cancel, confirm})));
+    // Returns at once. Until the dialog is closed, the user cannot operate `window`.
+    dialog.open(window);
+};
+auto button = ui.button().id("rename").text("Rename").on_click(rename);
+```
+
+### Message
+
+A question to the user, or something to tell, in the platform's own form, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
+
+`ui.message()` makes one, a `nativane::message`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `title(const property<std::string>& title)` | `""` | Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words. |
+| `text(const property<std::string>& text)` | `""` | Text the node shows. |
+| `confirm(const property<std::string>& confirm)` | `"OK"` | Text of the button that confirms, which is always there: an empty text is "OK". |
+| `reject(const property<std::string>& reject)` | `""` | Text of the button that says no, such as "Don't save"; empty means that there is none. |
+| `cancel(const property<std::string>& cancel)` | `""` | Text of the button that leaves everything as it is; empty means that there is none. |
+
+Shared properties: [common](#shared-common).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_confirm(handler)` | `void()` | The user confirmed, with the button or with Enter, or chose files or a place for one. |
+| `on_reject(handler)` | `void()` | The user chose the button that says no. |
+| `on_cancel(handler)` | `void()` | The user cancelled, with the button or with Escape. Also a dialog for files that chose nothing which can be used. |
+
+[Other methods](#other-methods): `open(window)`, `destroy()`.
+
+```cpp
+window.on_close_requested([=] {
+    ui.message()
+        .title("Save the changes?")
+        .text("They are lost otherwise.")
+        .confirm("Save")
+        .on_confirm([=] {
+            save();
+            window.close();
+        })
+        .reject("Don't save")
+        .on_reject([=] { window.close(); })
+        // Without a handler, all stays as it is.
+        .cancel("Cancel")
+        // Returns at once: what follows the answer is in the handlers.
+        .open(window);
+});
+```
+
+### OpenDialog
+
+The platform's dialog in which the user chooses files or folders that there are, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
+
+`ui.open_dialog()` makes one, a `nativane::open_dialog`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `title(const property<std::string>& title)` | `""` | Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words. |
+| `extensions(const property<std::vector<std::string>>& extensions)` | none | Which files are offered, by what comes after the last dot of their names, such as `txt`, without a dot. Without any, all. |
+| `multiple(const property<bool>& multiple)` | `false` | Whether several rows can be selected, or several files chosen. Without it, a Table shows the first of several in `selection`. |
+| `folder(const property<bool>& folder)` | `false` | Whether the user chooses folders instead of files; `extensions` has no meaning then. |
+
+Shared properties: [common](#shared-common).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_confirm(handler)` | `void(std::vector<std::string>)` | The user confirmed, with the button or with Enter, or chose files or a place for one. The handler gets `paths`: The full path of each file or folder that was chosen, at least one. |
+| `on_cancel(handler)` | `void()` | The user cancelled, with the button or with Escape. Also a dialog for files that chose nothing which can be used. |
+
+[Other methods](#other-methods): `open(window)`, `destroy()`.
+
+```cpp
+auto open = [=] {
+    ui.open_dialog()
+        .extensions({"txt", "md"})
+        .multiple(true)
+        // Runs only if the user has chosen something, so `paths` has at least one.
+        .on_confirm([=](const std::vector<std::string> &paths) {
+            for (const auto &path : paths) {
+                load(path);
+            }
+        })
+        // Returns at once: the platform shows its dialog after this turn.
+        .open(window);
+};
+auto button = ui.button().id("open").text("Open…").on_click(open);
+```
+
+### SaveDialog
+
+The platform's dialog in which the user says where a file goes and what it is called, over a window that cannot be operated meanwhile. It writes nothing. The first answer destroys it, after its handler.
+
+`ui.save_dialog()` makes one, a `nativane::save_dialog`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `title(const property<std::string>& title)` | `""` | Title of the window; of a Message, the question or what has happened, in a few words; of an OpenDialog or a SaveDialog, what the file is for, or nothing for the platform's own words. |
+| `extensions(const property<std::vector<std::string>>& extensions)` | none | Which files are offered, by what comes after the last dot of their names, such as `txt`, without a dot. Without any, all. |
+| `file_name(const property<std::string>& file_name)` | `""` | The name that the file has if the user gives no other: a name alone, without a folder. |
+
+Shared properties: [common](#shared-common).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_confirm(handler)` | `void(std::string)` | The user confirmed, with the button or with Enter, or chose files or a place for one. The handler gets `path`: The full path of the file, which need not exist. The user has agreed to replace it if it does. |
+| `on_cancel(handler)` | `void()` | The user cancelled, with the button or with Escape. Also a dialog for files that chose nothing which can be used. |
+
+[Other methods](#other-methods): `open(window)`, `destroy()`.
+
+```cpp
+auto save_as = [=] {
+    ui.save_dialog()
+        .file_name("notes.txt")
+        .extensions({"txt"})
+        .on_confirm([=](const std::string &path) {
+            // The platform has asked already whether to replace a file.
+            save(path);
+            window.close();
+        })
+        // Without a handler for `cancel`, all stays as it is.
+        .open(window);
+};
+window.on_close_requested([=] {
+    ui.message()
+        .title("Save the changes?")
+        .text("They are lost otherwise.")
+        .confirm("Save…")
+        .on_confirm(save_as)
+        .reject("Don't save")
+        .on_reject([=] { window.close(); })
+        .cancel("Cancel")
+        .open(window);
+});
+```
+
 ### Column
 
 Lays out its children from top to bottom.
@@ -394,12 +668,12 @@ Lays out its children from top to bottom.
 |---|---|---|
 | `gap(const property<double>& gap)` | `0` | Space between adjacent children in logical pixels. Smallest: `0`. |
 | `padding(const property<nativane::insets>& padding)` | `0` on all sides | Space between the container's edges and its children. Smallest: `0`. |
-| `align(const property<nativane::align>& align)` | `align::start` | Placement of the children on the cross axis. |
+| `align(const property<nativane::align>& align)` | `align::start` | Placement of the children on the cross axis; in a Grid, of each child in its row. |
 | `justify(const property<nativane::justify>& justify)` | `justify::start` | Distribution of the children on the main axis. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `child(node)`, `children({first, second})`, `insert(index, node)`, `clear()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `child(node)`, `children({first, second})`, `insert(index, node)`, `clear()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```cpp
 auto column = ui.column()
@@ -423,12 +697,12 @@ Lays out its children from left to right.
 |---|---|---|
 | `gap(const property<double>& gap)` | `0` | Space between adjacent children in logical pixels. Smallest: `0`. |
 | `padding(const property<nativane::insets>& padding)` | `0` on all sides | Space between the container's edges and its children. Smallest: `0`. |
-| `align(const property<nativane::align>& align)` | `align::start` | Placement of the children on the cross axis. |
+| `align(const property<nativane::align>& align)` | `align::start` | Placement of the children on the cross axis; in a Grid, of each child in its row. |
 | `justify(const property<nativane::justify>& justify)` | `justify::start` | Distribution of the children on the main axis. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `child(node)`, `children({first, second})`, `insert(index, node)`, `clear()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `child(node)`, `children({first, second})`, `insert(index, node)`, `clear()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```cpp
 auto row = ui.row()
@@ -436,6 +710,129 @@ auto row = ui.row()
                .align(nativane::align::center)
                .child(ui.text_input().accessible_label("Search").grow(1))
                .child(ui.button().text("Find"));
+```
+
+### Grid
+
+Lays out its children in rows and columns, which they fill row by row. A column that has a child with `grow` takes the rest of the width.
+
+`ui.grid()` makes one, a `nativane::grid`. It takes any number of children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `columns(const property<double>& columns)` | `1` | How many columns the Grid has. The whole part counts, and no more than 1,000. Smallest: `1`. |
+| `gap(const property<double>& gap)` | `0` | Space between adjacent children in logical pixels. Smallest: `0`. |
+| `padding(const property<nativane::insets>& padding)` | `0` on all sides | Space between the container's edges and its children. Smallest: `0`. |
+| `align(const property<nativane::align>& align)` | `align::start` | Placement of the children on the cross axis; in a Grid, of each child in its row. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+[Other methods](#other-methods): `child(node)`, `children({first, second})`, `insert(index, node)`, `clear()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
+
+```cpp
+auto news = ui.state(false);
+// Cells are filled row by row. The column of the fields has `grow` and takes
+// the rest of the width, that of the labels is as wide as the widest.
+auto form = ui.grid()
+                .columns(2)
+                .gap(8)
+                .padding(16)
+                .align(nativane::align::center)
+                .child(ui.label().text("Name"))
+                .child(ui.text_input().accessible_label("Name").grow(1))
+                .child(ui.label().text("City"))
+                .child(ui.text_input().accessible_label("City").grow(1))
+                // Takes both columns of a row of its own, and makes neither wider.
+                .child(ui.checkbox()
+                           .text("Send me news")
+                           .checked(news)
+                           .on_change([news](bool is_checked) { news.set(is_checked); })
+                           .column_span(2));
+```
+
+### ScrollView
+
+Shows one child, which may be larger than the view, and lets the user scroll it.
+
+`ui.scroll_view()` makes one, a `nativane::scroll_view`. It takes one child.
+
+| Property | Default | What it is |
+|---|---|---|
+| `axis(const property<nativane::scroll_axis>& axis)` | `scroll_axis::vertical` | Direction in which the content scrolls; in the other one it fills the view. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+[Other methods](#other-methods): `child(node)`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
+
+```cpp
+auto lines = ui.column();
+// Lower than its content, it scrolls. With `grow` it takes the room there is.
+auto log = ui.scroll_view().id("log").height(200).child(lines);
+auto add = ui.button().text("Add a line").on_click([=] {
+    auto line = ui.label().text("One more");
+    lines.child(line);
+    // Shows the new line, also if the user has scrolled up.
+    line.scroll_into_view();
+});
+auto column = ui.column().align(nativane::align::stretch).child(log).child(add);
+```
+
+### Tabs
+
+Shows one of several pages, and a row of tabs with which the user chooses another. Without a `value` that names one, it is the first.
+
+`ui.tabs()` makes one, a `nativane::tabs`. It takes any number of children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `value(const property<std::string>& value)` | `""` | What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF). |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_change(handler)` | `void(std::string)` | The user changed the node's value. The handler gets `value`: What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF). |
+
+[Other methods](#other-methods): `child(node)`, `children({first, second})`, `insert(index, node)`, `clear()`, `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
+
+```cpp
+auto server = ui.column().padding(16).gap(8);
+auto general = ui.column().padding(16).child(ui.checkbox().text("Start at login"));
+auto page = ui.state(std::string("general"));
+// Which page is shown. Without a `value` it is the first, and the user
+// chooses: an application needs this only to know or to change the page.
+auto settings = ui.tabs().id("settings").value(page).on_change([=](std::string key) {
+    page.set(std::move(key));
+});
+settings.child(ui.tab().text("General").key("general").child(general));
+settings.child(ui.tab().text("Server").key("server").child(server));
+// Shows the other page. What is on the first one stays as it is.
+page.set("server");
+```
+
+### Tab
+
+A page of Tabs, with the text of its tab.
+
+`ui.tab()` makes one, a `nativane::tab`. It takes one child.
+
+| Property | Default | What it is |
+|---|---|---|
+| `text(const property<std::string>& text)` | `""` | Text the node shows. |
+| `key(const property<std::string>& key)` | `""` | What the `value` of the Tabs calls this page; empty means its `text`. It is one line: the core removes line breaks (CR and LF). |
+
+Shared properties: [common](#shared-common), [control](#shared-control).
+
+[Other methods](#other-methods): `child(node)`, `detach()`, `destroy()`.
+
+```cpp
+auto unread = ui.state(3);
+// The `key` stays the same while the text changes. Without one, the text is the key.
+auto inbox = ui.tab().key("inbox").text(
+    unread.map([](int count) { return "Inbox (" + std::to_string(count) + ")"; }));
+inbox.child(ui.scroll_view().child(ui.column()));
+auto sent = ui.tab().text("Sent").child(ui.column());
+auto mail = ui.tabs().value("Sent").child(inbox).child(sent);
 ```
 
 ### Label
@@ -447,11 +844,11 @@ A piece of read-only text.
 | Property | Default | What it is |
 |---|---|---|
 | `text(const property<std::string>& text)` | `""` | Text the node shows. |
-| `wrap(const property<bool>& wrap)` | `true` | Whether the text breaks into several lines when it does not fit. |
+| `wrap(const property<bool>& wrap)` | `true` | Whether the text breaks into several lines when it does not fit. A TextArea without it scrolls sideways. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `detach()`, `destroy()`.
+[Other methods](#other-methods): `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```cpp
 auto files = ui.state(3);
@@ -468,14 +865,15 @@ A push button.
 | Property | Default | What it is |
 |---|---|---|
 | `text(const property<std::string>& text)` | `""` | Text the node shows. |
+| `primary(const property<bool>& primary)` | `false` | Whether Enter presses this button in its window, unless the control with the focus takes the key. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
 | Event | The handler | When |
 |---|---|---|
-| `on_click(handler)` | `void()` | The user activated the button. |
+| `on_click(handler)` | `void()` | The user activated the button, the header of a column or the item of a menu. |
 
-[Other methods](#other-methods): `focus()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```cpp
 auto saved = ui.state(0);
@@ -494,17 +892,17 @@ A single-line text field.
 
 | Property | Default | What it is |
 |---|---|---|
-| `value(const property<std::string>& value)` | `""` | Content of the text input. It is one line: the core removes line breaks (CR and LF). |
+| `value(const property<std::string>& value)` | `""` | What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF). |
 | `placeholder(const property<std::string>& placeholder)` | `""` | Hint shown while the text input is empty. The core removes line breaks (CR and LF). |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
 | Event | The handler | When |
 |---|---|---|
-| `on_change(handler)` | `void(std::string)` | The user changed the node's value. The handler gets `value`: Content of the text input. It is one line: the core removes line breaks (CR and LF). |
-| `on_submit(handler)` | `void()` | The user confirmed the text input. |
+| `on_change(handler)` | `void(std::string)` | The user changed the node's value. The handler gets `value`: What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF). |
+| `on_submit(handler)` | `void()` | The user confirmed the text input, or the selected rows. |
 
-[Other methods](#other-methods): `focus()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```cpp
 auto name = ui.state(std::string{});
@@ -521,6 +919,36 @@ auto input = ui.text_input()
                  .on_submit([=] { entered.set(name.get()); });
 ```
 
+### TextArea
+
+A text field with several lines, which scrolls by itself.
+
+`ui.text_area()` makes one, a `nativane::text_area`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `value(const property<std::string>& value)` | `""` | What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF). |
+| `wrap(const property<bool>& wrap)` | `true` | Whether the text breaks into several lines when it does not fit. A TextArea without it scrolls sideways. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_change(handler)` | `void(std::string)` | The user changed the node's value. The handler gets `value`: What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF). |
+
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
+
+```cpp
+auto notes = ui.state(std::string{"Milk\nBread"});
+auto area = ui.text_area()
+                .id("notes")
+                .accessible_label("Notes")
+                // Four lines high without this.
+                .grow(1)
+                .value(notes)
+                .on_change([=](const std::string& text) { notes.set(text); });
+```
+
 ### Checkbox
 
 A box the user can check, with a label.
@@ -530,15 +958,15 @@ A box the user can check, with a label.
 | Property | Default | What it is |
 |---|---|---|
 | `text(const property<std::string>& text)` | `""` | Text the node shows. |
-| `checked(const property<bool>& checked)` | `false` | Whether the box is checked. |
+| `checked(const property<bool>& checked)` | `false` | Whether the box, the switch or the item of a menu is checked. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
 | Event | The handler | When |
 |---|---|---|
-| `on_change(handler)` | `void(bool)` | The user changed the node's value. The handler gets `checked`: Whether the box is checked. |
+| `on_change(handler)` | `void(bool)` | The user changed the node's value. The handler gets `checked`: Whether the box, the switch or the item of a menu is checked. |
 
-[Other methods](#other-methods): `focus()`, `detach()`, `destroy()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```cpp
 auto is_accepted = ui.state(false);
@@ -549,6 +977,363 @@ auto terms = ui.checkbox()
                  .on_change([=](bool is_checked) { is_accepted.set(is_checked); });
 ```
 
+### Toggle
+
+A switch that is on or off, with a label.
+
+`ui.toggle()` makes one, a `nativane::toggle`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `text(const property<std::string>& text)` | `""` | Text the node shows. |
+| `checked(const property<bool>& checked)` | `false` | Whether the box, the switch or the item of a menu is checked. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_change(handler)` | `void(bool)` | The user changed the node's value. The handler gets `checked`: Whether the box, the switch or the item of a menu is checked. |
+
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
+
+```cpp
+auto is_dark = ui.state(false);
+auto dark = ui.toggle()
+                .id("dark")
+                .text("Dark mode")
+                .checked(is_dark)
+                .on_change([=](bool is_on) { is_dark.set(is_on); });
+```
+
+### Slider
+
+A handle on a line that the user moves to choose a number.
+
+`ui.slider()` makes one, a `nativane::slider`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `value(const property<double>& value)` | `0` | The number the control shows: where a Slider stands, or how far a ProgressBar is. |
+| `minimum(const property<double>& minimum)` | `0` | The smallest number the user can choose. |
+| `maximum(const property<double>& maximum)` | `100` | The largest number: the end of a Slider, or a full ProgressBar. |
+| `step(const property<double>& step)` | `1` | How far apart the numbers are that the user can choose, counted from `minimum`; 0 for no steps. Smallest: `0`. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_change(handler)` | `void(double)` | The user changed the node's value. The handler gets `value`: The number the control shows: where a Slider stands, or how far a ProgressBar is. |
+
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
+
+```cpp
+auto volume = ui.state(30.0);
+auto slider = ui.slider()
+                  .id("volume")
+                  .accessible_label("Volume")
+                  .step(5)
+                  .value(volume)
+                  .on_change([=](double value) { volume.set(value); });
+```
+
+### ProgressBar
+
+A bar that shows how far some work is.
+
+`ui.progress_bar()` makes one, a `nativane::progress_bar`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `value(const property<double>& value)` | `0` | The number the control shows: where a Slider stands, or how far a ProgressBar is. |
+| `maximum(const property<double>& maximum)` | `100` | The largest number: the end of a Slider, or a full ProgressBar. |
+| `indeterminate(const property<bool>& indeterminate)` | `false` | Whether the progress is unknown: the bar then moves by itself and shows no `value`. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+[Other methods](#other-methods): `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
+
+```cpp
+auto done = ui.state(3.0);
+auto progress = ui.progress_bar().id("upload").accessible_label("Upload").maximum(8).value(done);
+```
+
+### Image
+
+A picture. Without an `accessible_label` it is decoration, which screen readers pass over.
+
+`ui.image()` makes one, a `nativane::image`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `data(const property<std::span<const std::byte>>& data)` | none | The file of the picture, PNG or JPEG. One pixel of it is one logical pixel, unless the Image has a `width`: then the height follows. By itself it gets no narrower than the picture: a large one that is to follow its window has a `width` of 0 and `grow` in a Row. |
+| `fit(const property<nativane::image_fit>& fit)` | `image_fit::contain` | How the picture lies in a frame of other proportions. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+[Other methods](#other-methods): `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
+
+```cpp
+auto logo = ui.image().id("logo").accessible_label("Logo of Example").data(file).width(120);
+```
+
+### Select
+
+Shows one of several options and lets the user choose another from a list.
+
+`ui.select()` makes one, a `nativane::select`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `options(const property<std::vector<std::string>>& options)` | none | Texts to choose from, all different and none empty. Each is one line: the core removes line breaks (CR and LF). |
+| `value(const property<std::string>& value)` | `""` | What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF). |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_change(handler)` | `void(std::string)` | The user changed the node's value. The handler gets `value`: What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF). |
+
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
+
+```cpp
+auto paper = ui.state(std::string("A4"));
+auto format = ui.select()
+                  .id("format")
+                  .accessible_label("Paper")
+                  .options({"A4", "Letter", "Legal"})
+                  .value(paper)
+                  .on_change([=](const std::string& name) { paper.set(name); });
+```
+
+### RadioGroup
+
+Shows several options one below the other, each with a radio button, of which the user chooses one.
+
+`ui.radio_group()` makes one, a `nativane::radio_group`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `options(const property<std::vector<std::string>>& options)` | none | Texts to choose from, all different and none empty. Each is one line: the core removes line breaks (CR and LF). |
+| `value(const property<std::string>& value)` | `""` | What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF). |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_change(handler)` | `void(std::string)` | The user changed the node's value. The handler gets `value`: What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF). |
+
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
+
+```cpp
+auto sides = ui.state(std::string("One"));
+auto printed = ui.radio_group()
+                   .id("sides")
+                   .accessible_label("Sides")
+                   .options({"One", "Both"})
+                   .value(sides)
+                   .on_change([=](const std::string& name) { sides.set(name); });
+```
+
+### Table
+
+Shows the texts of many records as rows, which can be selected, below the headers of its columns.
+
+`ui.table()` makes one, a `nativane::table`. It takes any number of children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `selection(const property<std::vector<std::string>>& selection)` | none | Keys of the selected records. A key that no record has is kept and shows nothing. |
+| `multiple(const property<bool>& multiple)` | `false` | Whether several rows can be selected, or several files chosen. Without it, a Table shows the first of several in `selection`. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_change(handler)` | `void(std::vector<std::string>)` | The user changed the node's value. The handler gets `selection`: Keys of the selected records. A key that no record has is kept and shows nothing. |
+| `on_submit(handler)` | `void()` | The user confirmed the text input, or the selected rows. |
+
+[Other methods](#other-methods): `child(node)`, `children({first, second})`, `insert(index, node)`, `clear()`, `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `records(records, function)`, `scroll_to(key)`, `detach()`, `destroy()`.
+
+```cpp
+// Each has a key, a text that no other one has.
+auto files = ui.records(read_folder(), &file::path);
+// The keys of the selected records.
+auto chosen = ui.state(std::vector<std::string>{});
+auto table = ui.table()
+                 .id("files")
+                 .accessible_label("Files")
+                 .multiple(true)
+                 .child(ui.table_column().text("Name").grow(1))
+                 .child(ui.table_column().text("Size").width(90))
+                 .records(files,
+                     [](const file& f) {
+                         return std::vector{f.name, std::to_string(f.size) + " kB"};
+                     })
+                 .on_change([=](const std::vector<std::string>& keys) { chosen.set(keys); })
+                 // Enter, or a double click.
+                 .on_submit([=] { open(chosen.get()); });
+auto count = files.map(
+    [](const std::vector<file>& all) { return std::to_string(all.size()) + " files"; });
+// Changes one row, and copies nothing else.
+files.update("src/main.rs", [](file& f) { f.size = 13; });
+// A right click selects the row first, so it is among the chosen ones.
+auto remove = ui.menu_item().text("Delete").on_click([=] {
+    for (const auto& key : chosen.get())
+        files.remove(key);
+});
+table.context_menu(ui.menu().child(remove));
+```
+
+### TableColumn
+
+A column of a Table, with its header.
+
+`ui.table_column()` makes one, a `nativane::table_column`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `text(const property<std::string>& text)` | `""` | Text the node shows. |
+| `width(const property<nativane::length>& width)` | `length::auto_` | Width in logical pixels; for a Window or Dialog, the initial content width. |
+| `grow(const property<double>& grow)` | `0` | Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width. Smallest: `0`. |
+| `text_align(const property<nativane::text_align>& text_align)` | `text_align::start` | Where the texts of the column and its header are. |
+| `sort(const property<nativane::sort_order>& sort)` | `sort_order::none` | The arrow in the header. The rows are as the records are: the application sorts these. |
+
+Shared properties: [common](#shared-common).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_click(handler)` | `void()` | The user activated the button, the header of a column or the item of a menu. |
+
+[Other methods](#other-methods): `detach()`, `destroy()`.
+
+```cpp
+auto files = ui.records(read_folder(), &file::path);
+auto name = ui.table_column().id("name").text("Name").grow(1);
+auto size = ui.table_column().id("size").text("Size").width(90);
+size.text_align(nativane::text_align::end);
+// The application sorts, and says where the arrow is.
+name.on_click([=] {
+    files.sort_by(&file::name);
+    name.sort(nativane::sort_order::ascending);
+    size.sort(nativane::sort_order::none);
+});
+size.on_click([=] {
+    files.sort_by([](const file& a, const file& b) { return a.size > b.size; });
+    size.sort(nativane::sort_order::descending);
+    name.sort(nativane::sort_order::none);
+});
+```
+
+### Separator
+
+A line across its container, between what comes before and after it.
+
+`ui.separator()` makes one, a `nativane::separator`. It has no children.
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+[Other methods](#other-methods): `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
+
+```cpp
+auto line = ui.separator().id("line");
+```
+
+### Menu
+
+A list of commands that opens: in the menu bar of a Window, or beside an item of another Menu. A Separator divides its items.
+
+`ui.menu()` makes one, a `nativane::menu`. It takes any number of children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `text(const property<std::string>& text)` | `""` | Text the node shows. |
+
+Shared properties: [common](#shared-common), [control](#shared-control).
+
+[Other methods](#other-methods): `child(node)`, `children({first, second})`, `insert(index, node)`, `clear()`, `detach()`, `destroy()`.
+
+```cpp
+window.child(
+    ui.menu()
+        .text("File")
+        .child(ui.menu_item()
+                .text("Save")
+                .shortcut("Ctrl+S")
+                .enabled(is_changed)
+                .on_click(save))
+        .child(ui.separator())
+        // Asks each window to close, as its button does.
+        .child(ui.menu_item().role(nativane::menu_role::quit)));
+window.child(
+    ui.menu()
+        .text("Edit")
+        .child(ui.menu_item().role(nativane::menu_role::undo))
+        .child(ui.menu_item().role(nativane::menu_role::redo))
+        .child(ui.separator())
+        .child(ui.menu_item().role(nativane::menu_role::cut))
+        .child(ui.menu_item().role(nativane::menu_role::copy))
+        .child(ui.menu_item().role(nativane::menu_role::paste)));
+```
+
+### MenuItem
+
+A command in a Menu.
+
+`ui.menu_item()` makes one, a `nativane::menu_item`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `text(const property<std::string>& text)` | `""` | Text the node shows. |
+| `checked(const property<bool>& checked)` | `false` | Whether the box, the switch or the item of a menu is checked. |
+| `shortcut(const property<std::string>& shortcut)` | `""` | Keys that choose the item while its menu is closed, such as "Ctrl+S": Ctrl, Alt, Shift, then a letter, a digit, F1 to F12 or a named key such as Delete, Up or Plus. Ctrl is Command on macOS. Empty means none. |
+| `role(const property<nativane::menu_role>& role)` | `menu_role::none` | What the item is for, if every platform has such an item. It then has the text and the shortcut of the platform where the application sets none. |
+
+Shared properties: [common](#shared-common), [control](#shared-control).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_click(handler)` | `void()` | The user activated the button, the header of a column or the item of a menu. |
+
+[Other methods](#other-methods): `detach()`, `destroy()`.
+
+```cpp
+auto wraps = ui.state(true);
+auto item = ui.menu_item()
+                .text("Wrap lines")
+                .checked(wraps)
+                // `checked` shows a mark and nothing else: the handler changes it.
+                .on_click([=] { wraps.update([](bool& on) { on = !on; }); });
+```
+
+### List
+
+Shows many records as rows of nodes, which a function of the application builds: only those in view and some around them. All rows are equally high.
+
+`ui.list()` makes one, a `nativane::list`. It has no children.
+
+| Property | Default | What it is |
+|---|---|---|
+| `row_height(const property<nativane::length>& row_height)` | `length::auto_` | Height of each row in logical pixels; `auto` is that of the first row that the List makes, at the width that it has then, and stays so. A row that needs more is cut off, and its own size has no effect. |
+
+Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `records(records, function)`, `scroll_to(key)`, `detach()`, `destroy()`.
+
+```cpp
+auto tasks = ui.records(read_tasks(), &task::key);
+// Builds the row of one record, whose signal it gets. `ui.state` is an error in
+// there: what has to last belongs into the record.
+auto list = ui.list().id("tasks").accessible_label("Tasks").grow(1);
+list.records(tasks, [=](nativane::signal<task> item) {
+    return ui.checkbox()
+        .text(item.map([](const task& t) { return t.title; }))
+        .checked(item.map([](const task& t) { return t.is_done; }))
+        .on_change([=](bool on) {
+            tasks.update(item.get().key, [=](task& t) { t.is_done = on; });
+        });
+});
+```
+
 ### NativeHost
 
 Hosts one platform widget supplied by the application.
@@ -557,7 +1342,7 @@ Hosts one platform widget supplied by the application.
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `focus()`, `detach()`, `destroy()`, `content(widget)`, `remove_content()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`, `content(widget)`, `remove_content()`.
 
 ```cpp
 // With <nativane/gtk.hpp>, and `nativane::gtk` to link in CMake.
@@ -592,7 +1377,7 @@ Every kind has these.
 
 ### Shared: control
 
-Every kind except `Window` has these.
+Every kind except `Window` and `Dialog` and `Message` and `OpenDialog` and `SaveDialog` and `TableColumn` has these.
 
 | Property | Default | What it is |
 |---|---|---|
@@ -600,32 +1385,40 @@ Every kind except `Window` has these.
 
 ### Shared: item
 
-How a node takes part in its container's layout. Every kind except `Window` has these.
+How a node takes part in its container's layout. Every kind except `Window` and `Dialog` and `Message` and `OpenDialog` and `SaveDialog` and `Tab` and `TableColumn` and `Menu` and `MenuItem` has these.
 
 | Property | Default | What it is |
 |---|---|---|
-| `width(const property<nativane::length>& width)` | `length::auto_` | Width in logical pixels; for a Window, the initial content width. |
-| `height(const property<nativane::length>& height)` | `length::auto_` | Height in logical pixels; for a Window, the initial content height. |
+| `width(const property<nativane::length>& width)` | `length::auto_` | Width in logical pixels; for a Window or Dialog, the initial content width. |
+| `height(const property<nativane::length>& height)` | `length::auto_` | Height in logical pixels; for a Window or Dialog, the initial content height. |
 | `min_width(const property<nativane::length>& min_width)` | `length::auto_` | Smallest width the layout may give the node. |
 | `min_height(const property<nativane::length>& min_height)` | `length::auto_` | Smallest height the layout may give the node. |
 | `max_width(const property<nativane::length>& max_width)` | `length::auto_` | Largest width the layout may give the node. |
 | `max_height(const property<nativane::length>& max_height)` | `length::auto_` | Largest height the layout may give the node. |
-| `grow(const property<double>& grow)` | `0` | Share of the container's free space the node takes. Smallest: `0`. |
+| `grow(const property<double>& grow)` | `0` | Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width. Smallest: `0`. |
 | `shrink(const property<double>& shrink)` | `1` | How readily the node gives up size when space is short. Smallest: `0`. |
 | `align_self(const property<nativane::align_self>& align_self)` | `align_self::auto_` | Placement on the cross axis, overriding the container's `align`. |
+| `column_span(const property<double>& column_span)` | `1` | How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them. Smallest: `1`. |
 
 ## Other methods
 
 | Method | Kinds | What it does |
 |---|---|---|
-| `child(node)` | Window, Column, Row | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window takes one only. |
-| `children({first, second})` | Column, Row | Adds several nodes, as `child` does. |
-| `insert(index, node)` | Column, Row | The same as `child`, but the node is at `index` afterwards, counted from 0. |
-| `clear()` | Column, Row | Destroys all children. |
-| `focus()` | Button, TextInput, Checkbox, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
-| `close()` | Window | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. It does not ask `close_requested`. |
-| `detach()` | every kind except Window | Takes it out of its parent. It keeps its state and can be a child again. |
-| `destroy()` | every kind except Window | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
+| `child(node)` | Window, Dialog, Column, Row, Grid, ScrollView, Tabs, Tab, Table, Menu | Adds a node after the other children. One that is a child already, here or elsewhere, is moved. A Window, a Dialog and a ScrollView take one only. |
+| `children({first, second})` | Column, Row, Grid, Tabs, Table, Menu | Adds several nodes, as `child` does. |
+| `insert(index, node)` | Column, Row, Grid, Tabs, Table, Menu | The same as `child`, but the node is at `index` afterwards, counted from 0. |
+| `clear()` | Column, Row, Grid, Tabs, Table, Menu | Destroys all children. |
+| `focus()` | Tabs, Button, TextInput, TextArea, Checkbox, Toggle, Slider, Select, RadioGroup, Table, List, NativeHost | Gives it the keyboard focus, when all changes made so far are shown. It may be called at any time, also in the handler that empties the input and before the window is shown; of several calls before the next picture, the last one counts. Without effect if it is not shown or not enabled by then. |
+| `scroll_into_view()` | Column, Row, Grid, ScrollView, Tabs, Label, Button, TextInput, TextArea, Checkbox, Toggle, Slider, ProgressBar, Image, Select, RadioGroup, Table, Separator, List, NativeHost | Scrolls every ScrollView that it is in, as far as needed to show it, when all changes made so far are shown. It may be called at any time, like `focus` and together with it: the focus is given first. In each ScrollView the last call before the next picture counts. |
+| `context_menu(menu)` | Column, Row, Grid, ScrollView, Tabs, Label, Button, TextInput, TextArea, Checkbox, Toggle, Slider, ProgressBar, Image, Select, RadioGroup, Table, Separator, List, NativeHost | Opens this Menu when the user asks for one here: with the right button, with Ctrl and a click on macOS, or with the key for it on Windows and Linux. Of several nodes at one place the innermost one with a menu counts. The Menu is no child, but goes with the node, and with another one in its place. A right click in a Table selects the row first, so the handler of an item finds it in the selection. |
+| `remove_context_menu()` | Column, Row, Grid, ScrollView, Tabs, Label, Button, TextInput, TextArea, Checkbox, Toggle, Slider, ProgressBar, Image, Select, RadioGroup, Table, Separator, List, NativeHost | Destroys the Menu that `context_menu` has set. |
+| `open(window)` | Dialog, Message, OpenDialog, SaveDialog | Shows it over a Window or a Dialog, its owner, and returns at once. While it is shown, the user cannot operate the windows that it is in front of; handlers, posted work and other windows go on. It is open until it is closed or, for a Message, answered, and goes with its owner. Opening it again is an error: make a new one. |
+| `records(records, function)` | Table | Shows these records, each as a row, in place of those that it has. The function returns the texts of one, in the order of the columns. It is called again when the record has changed. Selection and position stay. |
+| `records(records, function)` | List | Shows these records, each as a row of nodes, in place of those that it has. The function builds the row of one from the signal of its record and returns its node. It runs for the rows in view and some around them, and what it makes goes with the row. |
+| `scroll_to(key)` | Table, List | Scrolls to the record with this key, as far as needed to show its row, when all changes made so far are shown. Without effect if there is no such record then. |
+| `close()` | Window, Dialog | Closes the window: runs the handler of `closed`, and then destroys it with all that is in it. The Dialogs over it are closed before it, and a Message over it goes without an answer. It does not ask `close_requested`. |
+| `detach()` | Column, Row, Grid, ScrollView, Tabs, Tab, Label, Button, TextInput, TextArea, Checkbox, Toggle, Slider, ProgressBar, Image, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, List, NativeHost | Takes it out of its parent. It keeps its state and can be a child again. |
+| `destroy()` | Message, OpenDialog, SaveDialog, Column, Row, Grid, ScrollView, Tabs, Tab, Label, Button, TextInput, TextArea, Checkbox, Toggle, Slider, ProgressBar, Image, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, List, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
 | `content(widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `remove_content()` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
 
@@ -664,3 +1457,59 @@ How a container distributes its children on the main axis.
 | `nativane::justify::center` | Packed in the middle of the main axis. |
 | `nativane::justify::end` | Packed at the end of the main axis. |
 | `nativane::justify::space_between` | The free space is spread evenly between the children. |
+
+### ScrollAxis
+
+The direction in which the content of a ScrollView scrolls.
+
+| Value | What it means |
+|---|---|
+| `nativane::scroll_axis::vertical` | Up and down. |
+| `nativane::scroll_axis::horizontal` | To the left and to the right. |
+
+### TextAlign
+
+Where the texts of a TableColumn are.
+
+| Value | What it means |
+|---|---|
+| `nativane::text_align::start` | At the left. |
+| `nativane::text_align::center` | In the middle. |
+| `nativane::text_align::end` | At the right, as numbers are. |
+
+### SortOrder
+
+What the arrow in the header of a TableColumn says about the order of the rows.
+
+| Value | What it means |
+|---|---|
+| `nativane::sort_order::none` | No arrow: the rows are not sorted by this column. |
+| `nativane::sort_order::ascending` | The smallest first. |
+| `nativane::sort_order::descending` | The largest first. |
+
+### MenuRole
+
+What a MenuItem is for, if every platform has such an item.
+
+| Value | What it means |
+|---|---|
+| `nativane::menu_role::none` | Something of the application. |
+| `nativane::menu_role::about` | Tells about the application, which shows that in its handler. |
+| `nativane::menu_role::settings` | Opens the settings of the application, which does that in its handler. |
+| `nativane::menu_role::quit` | Asks each Window to close. |
+| `nativane::menu_role::undo` | Takes back the last edit in the control with the focus. |
+| `nativane::menu_role::redo` | Repeats what was taken back. |
+| `nativane::menu_role::cut` | Moves what is selected to the clipboard. |
+| `nativane::menu_role::copy` | Copies what is selected to the clipboard. |
+| `nativane::menu_role::paste` | Puts in what the clipboard has. |
+| `nativane::menu_role::select_all` | Selects all in the control with the focus. |
+
+### ImageFit
+
+How the picture of an Image lies in a frame of other proportions.
+
+| Value | What it means |
+|---|---|
+| `nativane::image_fit::contain` | All of it, as large as fits, in the middle. |
+| `nativane::image_fit::cover` | It fills the frame, and what sticks out of the middle is cut off. |
+| `nativane::image_fit::fill` | Stretched to the frame, out of its proportions. |

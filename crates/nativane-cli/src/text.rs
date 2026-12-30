@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 use std::sync::LazyLock;
 
-use nativane_inspect::protocol::{Defect, FoundIssue, Node, Pixels, PropertyValue, Tree};
+use nativane_inspect::protocol::{Defect, FoundIssue, Node, Pixels, PropertyValue, Row, Tree};
 use regex_syntax::hir::{Class, ClassUnicode, Hir, HirKind};
 
 use crate::Front;
@@ -187,6 +187,7 @@ impl Targets {
         while let Some(node) = left.pop() {
             nodes.push(node);
             left.extend(&node.children);
+            left.extend(node.context_menu.as_deref());
         }
         let mut uses: HashMap<&str, usize> = HashMap::new();
         for node in &nodes {
@@ -227,13 +228,51 @@ impl Targets {
 
 /// A line for each node, indented by its depth.
 pub(crate) fn subtree(out: &mut String, node: &Node, targets: &Targets, all_properties: bool) {
-    let mut left = vec![(node, 0)];
-    while let Some((node, depth)) = left.pop() {
+    let mut left = vec![(node, 0, "")];
+    // By the path of its node. A row of a List has a line for that already.
+    let mut keys: HashMap<&str, &str> = HashMap::new();
+    while let Some((node, depth, note)) = left.pop() {
         out.extend(std::iter::repeat_n("  ", depth));
         out.push_str(&line(node, targets, all_properties));
+        if let Some(key) = keys.get(node.path.as_str()) {
+            out.push_str(&format!("  row={}", quoted(key)));
+        }
+        // A Menu that is asked for shows what is in it, any other is one line.
+        if node.kind == "Menu" && depth > 0 {
+            let items = node.children.iter();
+            let count = items.filter(|item| item.kind != "Separator").count();
+            let s = if count == 1 { "" } else { "s" };
+            let _ = writeln!(out, "  ({note}{count} item{s})");
+            continue;
+        }
         out.push('\n');
-        left.extend(node.children.iter().rev().map(|child| (child, depth + 1)));
+        for row in node.rows.iter().flat_map(|rows| &rows.shown) {
+            if let Some(path) = &row.node {
+                keys.insert(path.as_str(), row.key.as_str());
+                continue;
+            }
+            out.extend(std::iter::repeat_n("  ", depth + 1));
+            out.push_str(&self::row(row));
+            out.push('\n');
+        }
+        let children = node.children.iter().rev();
+        left.extend(children.map(|child| (child, depth + 1, "")));
+        let menu = node.context_menu.as_deref();
+        left.extend(menu.map(|menu| (menu, depth + 1, "context menu, ")));
     }
+}
+
+/// The key and the texts of a row, which is no node, so nothing stands for it as a target.
+fn row(row: &Row) -> String {
+    let texts: Vec<_> = row.cells.iter().map(|text| quoted(text)).collect();
+    let selected = if row.selected { "  selected" } else { "" };
+    // Without texts until they have come.
+    let colon = if texts.is_empty() { "" } else { ": " };
+    format!(
+        "row {}{colon}{}{selected}",
+        quoted(&row.key),
+        texts.join(", ")
+    )
 }
 
 /// Target, kind, content of a NativeHost, text or value, frame as `x,y widthxheight`, and states; with
@@ -243,7 +282,10 @@ pub(crate) fn line(node: &Node, targets: &Targets, all_properties: bool) -> Stri
     if let Some(content) = &node.content {
         parts.push(format!("content={}", quoted(content)));
     }
-    let text = if node.kind == "Window" {
+    let owner = node.owner.as_ref();
+    parts.extend(owner.map(|owner| format!("owner={}", targets.of("", owner))));
+    let with_title = ["Window", "Dialog", "Message", "OpenDialog", "SaveDialog"];
+    let text = if with_title.contains(&node.kind.as_str()) {
         "title"
     } else {
         "text"
@@ -251,17 +293,57 @@ pub(crate) fn line(node: &Node, targets: &Targets, all_properties: bool) -> Stri
     if let Some(text) = node.properties.get(text) {
         parts.push(value(text));
     }
+    // The buttons by the names that `click` takes, and only those that there are.
+    let of_question: &[&str] = match node.kind.as_str() {
+        "Message" => &["text", "confirm", "reject", "cancel"],
+        // What can be answered.
+        "OpenDialog" => &["extensions", "multiple", "folder"],
+        "SaveDialog" => &["extensions", "file_name"],
+        _ => &[],
+    };
+    for name in of_question {
+        let empty = PropertyValue::String(String::new());
+        let given = node.properties.get(*name).filter(|text| **text != empty);
+        parts.extend(given.map(|text| format!("{name}={}", value(text))));
+    }
     if let Some(content) = node.properties.get("value") {
         parts.push(format!("value={}", value(content)));
+    }
+    let selection = node.properties.get("selection");
+    let selection = selection.filter(|keys| **keys != PropertyValue::Strings(Vec::new()));
+    for (name, set) in [
+        ("selection", selection),
+        ("sort", node.properties.get("sort")),
+        ("shortcut", node.properties.get("shortcut")),
+        ("role", node.properties.get("role")),
+    ] {
+        parts.extend(set.map(|set| format!("{name}={}", value(set))));
     }
     if all_properties {
         // Those that are on the line already. `enabled` and `visible` are
         // not among them: the states `disabled` and `hidden` also come from a
         // parent, and these say that the node itself is off.
-        let shown = ["id", "value", "checked", text];
+        let shown = [
+            "id",
+            "value",
+            "checked",
+            "selection",
+            "sort",
+            "shortcut",
+            "role",
+            text,
+        ];
         let others = node.properties.iter();
-        let others = others.filter(|(name, _)| !shown.contains(&name.as_str()));
+        let others = others.filter(|(name, _)| {
+            !shown.contains(&name.as_str()) && !of_question.contains(&name.as_str())
+        });
         parts.extend(others.map(|(name, set)| format!("{}={}", visible(name), value(set))));
+    }
+    if let Some(rows) = &node.rows {
+        let last = (rows.first + rows.shown.len()).checked_sub(1);
+        let shown = last.filter(|_| !rows.shown.is_empty());
+        let shown = shown.map(|last| format!(", {}-{last} shown", rows.first));
+        parts.push(format!("{} rows{}", rows.count, shown.unwrap_or_default()));
     }
     if let Some(frame) = node.frame {
         let [x, y, width, height]: [Pixels; 4] = frame.into();
@@ -269,13 +351,19 @@ pub(crate) fn line(node: &Node, targets: &Targets, all_properties: bool) -> Stri
     }
     let sized_by_platform = targets.is_embedded && has_another_size(node);
     let checked = node.properties.get("checked") == Some(&PropertyValue::Bool(true));
+    // What is in a menu never has a frame. No id of a root has a slash in it.
+    let is_in_menu = node.path.contains("/menu[");
     let states = [
         (sized_by_platform, "sized-by-platform"),
         (checked, "checked"),
         (node.focused, "focused"),
         (!node.enabled, "disabled"),
         (!node.visible, "hidden"),
-        (node.visible && node.frame.is_none(), "not-shown"),
+        (node.out_of_view, "out-of-view"),
+        (
+            node.visible && node.frame.is_none() && !is_in_menu,
+            "not-shown",
+        ),
     ];
     let states = states.into_iter().filter(|(is, _)| *is);
     parts.extend(states.map(|(_, state)| state.to_string()));
@@ -296,6 +384,9 @@ fn has_another_size(node: &Node) -> bool {
     differs("width", width) || differs("height", height)
 }
 
+/// How many texts of a list are shown; `--json` has all.
+const MOST_TEXTS: usize = 12;
+
 fn value(value: &PropertyValue) -> String {
     match value {
         PropertyValue::Bool(value) => value.to_string(),
@@ -303,6 +394,14 @@ fn value(value: &PropertyValue) -> String {
         PropertyValue::String(value) => quoted(value),
         PropertyValue::Insets([top, right, bottom, left]) => {
             format!("[{top},{right},{bottom},{left}]")
+        }
+        PropertyValue::Bytes { bytes } => format!("<{bytes} bytes>"),
+        PropertyValue::Strings(texts) => {
+            let shown = texts.iter().take(MOST_TEXTS).map(|text| quoted(text));
+            let more = texts.len().saturating_sub(MOST_TEXTS);
+            let more = (more > 0).then(|| format!("... {more} more"));
+            let shown: Vec<_> = shown.chain(more).collect();
+            format!("[{}]", shown.join(","))
         }
     }
 }
@@ -314,6 +413,8 @@ pub(crate) fn issue(found: &FoundIssue, targets: &Targets) -> String {
         Defect::Overflow { .. } => "overflow",
         Defect::ZeroSize { .. } => "zero_size",
         Defect::DuplicateId { .. } => "duplicate_id",
+        Defect::DuplicateShortcut { .. } => "duplicate_shortcut",
+        Defect::BrokenImage => "broken_image",
         Defect::MissingAccessibleName => "missing_accessible_name",
         Defect::FrameMismatch { .. } => "frame_mismatch",
     };

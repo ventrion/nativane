@@ -1,6 +1,7 @@
 //! What an interface is built with.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::fmt;
 use std::panic::Location;
 use std::rc::{Rc, Weak};
@@ -9,6 +10,7 @@ use nativane_core::{Application, UsageError, WeakApplication, WidgetKind};
 
 use crate::error::{Call, Error};
 use crate::node::Node;
+use crate::records::Records;
 use crate::sender::Sender;
 use crate::signal::State;
 
@@ -41,10 +43,68 @@ struct Shared {
     collected: RefCell<Option<Vec<Error>>>,
     /// Gets the later ones. The core owns it, see [`keep`].
     on_error: Weak<ErrorSlot>,
+    /// How many of the application's functions are running with which a signal,
+    /// a row, texts, a key or an order is made, see [`computing`].
+    computing: Cell<usize>,
+    /// Tells the handler in the next turn of the errors that wait.
+    tell_held: Sender<()>,
 }
 
-/// Not borrowed while the handler runs.
-type ErrorSlot = RefCell<Option<ErrorHandler>>;
+/// The handler for errors and what waits for it.
+struct ErrorSlot {
+    /// Not borrowed while the handler runs, and taken out, so that what is wrong
+    /// in it does not call it again. `None` as well if there is no handler.
+    handler: RefCell<Option<ErrorHandler>>,
+    /// The errors that were made while something was computed.
+    held: RefCell<VecDeque<Error>>,
+}
+
+impl ErrorSlot {
+    /// Whether there is a handler and it is not running.
+    fn is_free(&self) -> bool {
+        self.handler.borrow().is_some()
+    }
+
+    fn tell(&self, error: &Error) {
+        let handler = self.handler.take();
+        let Some(mut handler) = handler else {
+            print(error);
+            return;
+        };
+        handler(error);
+        *self.handler.borrow_mut() = Some(handler);
+    }
+
+    /// Those that wait come first, so that errors keep their order.
+    fn tell_held(&self) {
+        while self.is_free() {
+            // Not borrowed while the handler runs.
+            let next = self.held.borrow_mut().pop_front();
+            let Some(error) = next else {
+                return;
+            };
+            self.tell(&error);
+        }
+    }
+}
+
+impl Drop for ErrorSlot {
+    /// The application ends, and the turn for these has not come.
+    fn drop(&mut self) {
+        for error in self.held.get_mut() {
+            print(error);
+        }
+    }
+}
+
+/// Counts down again, also when a panic unwinds.
+struct Computing<'a>(&'a Cell<usize>);
+
+impl Drop for Computing<'_> {
+    fn drop(&mut self) {
+        self.0.set(self.0.get() - 1);
+    }
+}
 
 /// Has the core own `slot`, so that the end of the application drops it: a
 /// derived signal without dependencies is computed once, and lives as long as
@@ -75,13 +135,27 @@ impl Eq for Ui {}
 
 impl Ui {
     pub(crate) fn new(app: &Application, on_error: Option<ErrorHandler>) -> Ui {
-        let slot = Rc::new(RefCell::new(on_error));
+        let slot = Rc::new(ErrorSlot {
+            handler: RefCell::new(on_error),
+            held: RefCell::default(),
+        });
+        let weak = Rc::downgrade(&slot);
+        keep(app, slot);
+        let held_for = Weak::clone(&weak);
+        let tell_held = Sender::open(app, move |()| {
+            if let Some(slot) = held_for.upgrade() {
+                slot.tell_held();
+            }
+        });
         let shared = Shared {
             app: app.downgrade(),
             collected: RefCell::new(Some(Vec::new())),
-            on_error: Rc::downgrade(&slot),
+            on_error: weak,
+            computing: Cell::new(0),
+            // Cannot fail in an application that has just been made. Otherwise the
+            // errors that wait would be told of before the next one, or printed.
+            tell_held: tell_held.unwrap_or_else(|_| Sender::refused()),
         };
-        keep(app, slot);
         Ui(Box::leak(Box::new(shared)))
     }
 
@@ -102,6 +176,33 @@ impl Ui {
         let result = self.upgrade().and_then(|app| app.create_source());
         let id = result.map_err(|error| self.report(call.error(error))).ok();
         State::from_source(*self, id, value)
+    }
+
+    /// Makes records: many items, each with a key, which a
+    /// [`Table`](crate::Table) shows and which change one by one. `key` returns the
+    /// key of a record, a text that no other one has.
+    ///
+    /// Two records with the same key are an error, and then there are none. Records are
+    /// never freed, but their content is, see [`Records`].
+    ///
+    /// ```
+    /// # struct File { path: String }
+    /// # fn read_folder() -> Vec<File> { Vec::new() }
+    /// # fn build(ui: nativane::Ui) {
+    /// let files = ui.records(read_folder(), |file: &File| file.path.clone());
+    /// ui.table()
+    ///     .child(ui.table_column().text("Name").grow(1))
+    ///     .records(files, |file| [file.path.clone()]);
+    /// # }
+    /// ```
+    #[track_caller]
+    pub fn records<T: 'static>(
+        &self,
+        records: impl IntoIterator<Item = T>,
+        key: impl Fn(&T) -> String + 'static,
+    ) -> Records<T> {
+        let call = self.call("Ui", "records");
+        Records::new(*self, call, records.into_iter().collect(), key)
     }
 
     /// Ends the application, for a "Quit" in a menu: closes all windows without
@@ -125,6 +226,51 @@ impl Ui {
         if let Some(app) = self.application() {
             app.quit();
         }
+    }
+
+    /// Puts a text on the clipboard, in place of what is there, for a button such as
+    /// "Copy link". Text fields copy by themselves.
+    ///
+    /// It takes effect after the handler that is running, or when the application starts.
+    /// If the platform refuses the text, that is an error of the turn, which is printed. A
+    /// browser takes one only from a secure page, right after a click or a key.
+    ///
+    /// ```
+    /// # fn build(ui: nativane::Ui) {
+    /// ui.button()
+    ///     .text("Copy link")
+    ///     .on_click(move || ui.copy_text("https://nativane.dev"));
+    /// # }
+    /// ```
+    #[track_caller]
+    pub fn copy_text(&self, text: impl Into<String>) {
+        let call = self.call("Ui", "copy_text");
+        let result = self.upgrade().and_then(|app| app.copy_text(text));
+        result.unwrap_or_else(|error| self.report(call.error(error)));
+    }
+
+    /// Reads the text on the clipboard and gives it to `handler`, with `\n` for each line
+    /// break. Text fields paste by themselves.
+    ///
+    /// The handler runs once and later, never inside this call: many platforms answer
+    /// later, and browsers and macOS may ask the user first. It gets an empty text if there
+    /// is none, or if it is refused. If the application ends before the answer, it does not
+    /// run.
+    ///
+    /// ```
+    /// # fn build(ui: nativane::Ui) {
+    /// let address = ui.state(String::new());
+    /// ui.text_input().value(address).on_change(move |text| address.set(text));
+    /// ui.button()
+    ///     .text("Paste address")
+    ///     .on_click(move || ui.paste_text(move |text| address.set(text)));
+    /// # }
+    /// ```
+    #[track_caller]
+    pub fn paste_text(&self, handler: impl FnOnce(String) + 'static) {
+        let call = self.call("Ui", "paste_text");
+        let result = self.upgrade().and_then(|app| app.paste_text(handler));
+        result.unwrap_or_else(|error| self.report(call.error(error)));
     }
 
     /// Makes a way for other threads into the interface: what is
@@ -201,15 +347,25 @@ impl Ui {
             collected.push(error);
             return;
         }
-        // Gone with the application.
-        let slot = self.0.on_error.upgrade();
-        let handler = slot.as_ref().and_then(|slot| slot.take());
-        let (Some(slot), Some(mut handler)) = (slot, handler) else {
+        // Gone with the application. What the handler itself does wrong is printed.
+        let slot = self.0.on_error.upgrade().filter(|slot| slot.is_free());
+        let Some(slot) = slot else {
             print(&error);
             return;
         };
-        handler(&error);
-        *slot.borrow_mut() = Some(handler);
+        // While something is computed, the handler could not set a state, and what it
+        // made for a row would go with that.
+        if self.0.computing.get() > 0 {
+            let is_first = slot.held.borrow().is_empty();
+            slot.held.borrow_mut().push_back(error);
+            if is_first {
+                // Fails once the application has ended, and the slot prints then.
+                let _ = self.0.tell_held.send(());
+            }
+            return;
+        }
+        slot.tell_held();
+        slot.tell(&error);
     }
 
     /// The interface is built. Returns the errors, and hands later ones to the
@@ -217,6 +373,17 @@ impl Ui {
     pub(crate) fn finish(&self) -> Vec<Error> {
         self.0.collected.take().unwrap_or_default()
     }
+}
+
+/// Runs one of the application's functions with which a signal, a row, texts, a
+/// key or an order is made. Errors made meanwhile wait until it has returned.
+///
+/// Not a method of [`Ui`], whose names a kind of widget may not take.
+pub(crate) fn computing<R>(ui: Ui, compute: impl FnOnce() -> R) -> R {
+    let computing = &ui.0.computing;
+    computing.set(computing.get() + 1);
+    let _end = Computing(computing);
+    compute()
 }
 
 /// Tells the developer, in the way of the platform.

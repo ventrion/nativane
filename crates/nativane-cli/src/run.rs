@@ -10,8 +10,8 @@ use serde::de::DeserializeOwned;
 use nativane_inspect::Directory;
 use nativane_inspect::client::{self, App, Client, ClientError, Reply};
 use nativane_inspect::protocol::{
-    ActionKind, ActionParams, ActionResult, Call, Error, Issues, Node, NodeParams, PropertyValue,
-    Refusal, Scalar, Screenshot, ScreenshotParams, Tree, codes,
+    ActionKind, ActionParams, ActionResult, Argument, Call, Error, Issues, Node, NodeParams,
+    PropertyValue, Refusal, Screenshot, ScreenshotParams, Tree, codes,
 };
 
 use crate::text::{self, Targets};
@@ -20,13 +20,22 @@ use crate::{Cli, Command, Done, Failure, Front, ISSUES_FOUND};
 pub(super) fn run(cli: &Cli) -> Result<Done, Failure> {
     match &cli.command {
         Command::Tree => tree(cli),
-        Command::Node { target } => node(cli, target),
+        Command::Node { target, rows } => node(cli, target, rows.as_deref()),
         Command::Issues => issues(cli),
-        Command::Click { target } => act(cli, target, ActionKind::Click),
-        Command::SetValue { target, value } => set_value(cli, target, value),
+        Command::Click { target, button } => click(cli, target, button.as_deref()),
+        Command::SetValue {
+            target,
+            value,
+            more,
+        } => set_value(cli, target, value.iter().chain(more).cloned().collect()),
         Command::Toggle { target } => act(cli, target, ActionKind::Toggle),
         Command::Submit { target } => act(cli, target, ActionKind::Submit),
         Command::Focus { target } => act(cli, target, ActionKind::Focus),
+        Command::ScrollTo {
+            target,
+            key: Some(key),
+        } => scroll_to(cli, target, key),
+        Command::ScrollTo { target, key: None } => act(cli, target, ActionKind::ScrollTo),
         Command::Close { target } => act(cli, target, ActionKind::Close),
         Command::Resize { target, size } => resize(cli, target, size),
         Command::Screenshot {
@@ -124,10 +133,11 @@ fn outdated_note(shown: &str) -> String {
     )
 }
 
-fn node(cli: &Cli, target: &str) -> Result<Done, Failure> {
+fn node(cli: &Cli, target: &str, rows: Option<&str>) -> Result<Done, Failure> {
     let mut client = connect(cli)?;
     let params = NodeParams {
         target: target.into(),
+        rows: rows.map(Into::into),
     };
     let reply = call(cli.front, &mut client, Call::Node(params))?;
     if cli.json {
@@ -172,33 +182,76 @@ fn issues(cli: &Cli) -> Result<Done, Failure> {
     Ok(done)
 }
 
+fn scroll_to(cli: &Cli, target: &str, key: &str) -> Result<Done, Failure> {
+    let value = Some(Argument::String(key.into()));
+    let (done, _) = perform(cli, &mut connect(cli)?, target, ActionKind::ScrollTo, value)?;
+    Ok(done)
+}
+
 fn act(cli: &Cli, target: &str, action: ActionKind) -> Result<Done, Failure> {
     let (done, _) = perform(cli, &mut connect(cli)?, target, action, None)?;
     Ok(done)
 }
 
+/// `button` is that of a Message.
+fn click(cli: &Cli, target: &str, button: Option<&str>) -> Result<Done, Failure> {
+    let value = button.map(|button| Argument::String(button.into()));
+    let (done, _) = perform(cli, &mut connect(cli)?, target, ActionKind::Click, value)?;
+    Ok(done)
+}
+
 fn resize(cli: &Cli, target: &str, size: &str) -> Result<Done, Failure> {
-    let value = Some(Scalar::String(size.into()));
+    let value = Some(Argument::String(size.into()));
     let (done, _) = perform(cli, &mut connect(cli)?, target, ActionKind::Resize, value)?;
     Ok(done)
 }
 
-fn set_value(cli: &Cli, target: &str, value: &str) -> Result<Done, Failure> {
+/// `values` are several only for a Table or an OpenDialog, and none only from a tool.
+fn set_value(cli: &Cli, target: &str, values: Vec<String>) -> Result<Done, Failure> {
     let mut client = connect(cli)?;
     let params = NodeParams {
         target: target.into(),
+        rows: None,
     };
     let reply = call(cli.front, &mut client, Call::Node(params))?;
     let node: Node = read(cli.front, &reply)?;
-    if node.kind == "Checkbox" {
+    let value = match &values[..] {
+        _ if node.kind == "Table" => {
+            let value = Some(Argument::Strings(values));
+            return Ok(perform(cli, &mut client, target, ActionKind::SetValue, value)?.0);
+        }
+        _ if node.kind == "OpenDialog" && values.len() > 1 => {
+            let value = Some(Argument::Strings(values));
+            return Ok(perform(cli, &mut client, target, ActionKind::SetValue, value)?.0);
+        }
+        [value] => value,
+        _ => {
+            return Err(Failure::usage(format!(
+                "a {} takes one value",
+                text::visible(&node.kind)
+            )));
+        }
+    };
+    if node.kind == "Checkbox" || node.kind == "Toggle" {
         return set_checked(cli, &mut client, target, value, &node, &reply);
     }
-    let value = Some(Scalar::String(value.into()));
+    let value = if node.kind == "Slider" {
+        let number = value.parse().ok().filter(|number: &f64| number.is_finite());
+        let Some(number) = number else {
+            return Err(Failure::usage(format!(
+                "a Slider takes a number, not {}",
+                text::quoted(value)
+            )));
+        };
+        Some(Argument::Number(number))
+    } else {
+        Some(Argument::String(value.into()))
+    };
     let (done, _) = perform(cli, &mut client, target, ActionKind::SetValue, value)?;
     Ok(done)
 }
 
-/// No control takes `set_value` for a check mark: a user can only toggle it, so
+/// No control takes `set_value` for a check mark or a switch: a user can only toggle it, so
 /// that is done if it is not as wanted.
 fn set_checked(
     cli: &Cli,
@@ -210,7 +263,8 @@ fn set_checked(
 ) -> Result<Done, Failure> {
     let Ok(wanted) = value.parse::<bool>() else {
         return Err(Failure::usage(format!(
-            "a Checkbox takes `true` or `false`, not {}",
+            "a {} takes `true` or `false`, not {}",
+            node.kind,
             text::quoted(value)
         )));
     };
@@ -254,7 +308,7 @@ fn perform(
     client: &mut Client,
     target: &str,
     action: ActionKind,
-    value: Option<Scalar>,
+    value: Option<Argument>,
 ) -> Result<(Done, Option<Node>), Failure> {
     let params = ActionParams {
         target: target.into(),
@@ -576,6 +630,15 @@ fn refused(front: Front, error: &Error) -> Failure {
                  hidden."
             ),
         ),
+        Refusal::Covered => (
+            "covered",
+            format!(
+                "Answer the Dialog as a user would, or close it, a Message with `click` and one of \
+                 its buttons, and an OpenDialog or a SaveDialog with `set-value` and a path, or \
+                 `close`; {tree} shows what is in it, with the window that it is over as \
+                 its owner."
+            ),
+        ),
         Refusal::Disabled => (
             "disabled",
             format!(
@@ -597,8 +660,9 @@ fn refused(front: Front, error: &Error) -> Failure {
         Refusal::Failed => (
             "failed",
             format!(
-                "The platform failed. Look at the application's output, and at {tree} for the \
-                 state it is in now."
+                "The message says what could not be done, and {tree} shows what there is now. \
+                 If it names nothing to change in the request, look at the application's \
+                 output."
             ),
         ),
     };

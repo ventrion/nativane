@@ -132,11 +132,23 @@ mod suite {
                 Check::Application(check) => {
                     let covered = self
                         .attempt(scenario.name, |mut driver| {
+                            // `every` has all kinds, and leaves out what it cannot do.
+                            if scenario.name != "every"
+                                && let Some(kind) = driver.unfinished()
+                            {
+                                return Err(kind);
+                            }
                             check(&mut driver);
-                            driver.finish()
+                            Ok(driver.finish())
                         })
                         .map_err(fail)?;
-                    self.covered().add(&covered);
+                    match covered {
+                        Ok(covered) => self.covered().add(&covered),
+                        Err(kind) => {
+                            let reason = format!("the backend has no {kind} yet");
+                            return Ok(Completion::ignored_with(reason));
+                        }
+                    }
                 }
                 Check::Failure(check) => {
                     let (status, printed) =
@@ -195,7 +207,11 @@ mod suite {
         /// Every property, event and value of an enum of the spec. Actions and
         /// capabilities are those of the backend, which the other suite covers.
         fn compare_coverage(&self) -> Result<(), Failed> {
-            let mut differences = differences(&self.covered(), self.capabilities());
+            let mut differences = differences(
+                &self.covered(),
+                self.launcher.backend(),
+                self.capabilities(),
+            );
             differences.retain(|d| !d.starts_with("action ") && !d.starts_with("capability "));
             if differences.is_empty() {
                 return Ok(());

@@ -1,6 +1,8 @@
 //! The web backend of Nativane. Every node is a semantic HTML element, and the
 //! browser does the layout with flexbox (section 5 of the architecture
-//! document). There is no canvas and no absolute positioning.
+//! document). There is no canvas and no absolute positioning, but for a Table and a
+//! List: HTML has no such controls, so the rows of a Table are ours, after the grid of the
+//! ARIA guide, and those of a List lie at their places in a box as high as all of them.
 //!
 //! ```no_run
 //! use nativane_core::{PropertyId, WidgetKind};
@@ -72,23 +74,56 @@
 //! Fonts are 14 px `system-ui` in lines of 20 px. Controls keep the browser's
 //! look, and colours follow the `color-scheme` of the element.
 //!
+//! # Dialogs
+//!
+//! A Message is one as well, with `role="alertdialog"` and three buttons of our own, of
+//! which the last one confirms.
+//!
+//! A Dialog is a `<dialog>` element in the shadow root, shown with
+//! `showModal()`: it is in the middle of the page, over everything, with its
+//! title as a heading and as its name. While one is open the whole page is
+//! inert, also what is around an application that is only a part of it, until
+//! the Dialog closes, the application is unmounted, or the page shows the
+//! application nowhere, with `display: none` or by removing it. It is no wider
+//! and no higher than the page, and scrolls what does not fit. The browser does
+//! not close it: Escape and the back button of a phone ask the application.
+//!
 //! # Scheduling
 //!
 //! A turn runs in a microtask, so its result is on screen with the next paint.
 //! A turn that a turn itself requests, by posting a callback for example, runs
 //! in a task of its own, so that the page stays responsive.
 //!
+//! # The clipboard
+//!
+//! It is that of `navigator.clipboard`. The browser has one only for a page from `https`
+//! or `localhost`, gives it only for a moment after the user has done something in the
+//! page, and may ask before a text is read, or show a button "Paste" for it. A page in an
+//! `<iframe>` needs the permission in its attribute `allow`. A refusal goes to the console
+//! with what the browser says, and an application that has asked for a text gets an empty one.
+//!
 //! # What is missing
 //!
-//! The capabilities `multiple_windows` and `screenshot`: there is one Window. A
-//! root that is no Window has no element to be embedded in yet, and is not
-//! shown.
+//! The capabilities `multiple_windows`, `screenshot`, `menus` and `file_dialogs`:
+//! there is one Window, and Dialogs over it; Menus are not shown, and a dialog
+//! for files is cancelled at once, as a page learns no path. A root that is no
+//! Window has no element to be embedded in yet, and is not shown.
 
 mod backend;
+mod clipboard;
+mod dialog;
 mod host;
+mod image;
 mod input;
+mod list;
+mod message;
+mod radio;
 mod schedule;
+mod scroll;
 mod style;
+mod table;
+mod tabs;
+mod text;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;

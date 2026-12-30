@@ -1,4 +1,4 @@
-//! The windows: their sizes, what Windows tells them, and their pictures.
+//! The windows of Windows and Dialogs: their sizes, what Windows tells them, and their pictures.
 
 use std::rc::Rc;
 
@@ -8,14 +8,17 @@ use windows::Win32::Graphics::Gdi::HDC;
 use windows::Win32::UI::WindowsAndMessaging::{MINMAXINFO, SWP_NOSIZE, WINDOWPOS};
 
 use crate::backend::{Shared, Signal, all_backends};
-use crate::event_loop::{FLUSH, LOOK, TURN};
+use crate::controls;
+use crate::event_loop::{COVER, FLUSH, LOOK, PICTURE, TURN};
+use crate::menu::Bar;
 use crate::scale::{MAX_SIZE, Scale};
-use crate::sys::{self, Area, Message, Pixels};
+use crate::sys::{self, Area, CheckState, Class, Message, Pixels, SliderPart};
 
-/// What only a Window has. Sizes are of the content area, in physical pixels,
+/// What only a Window or a Dialog has. Sizes are of the content area, in physical pixels,
 /// unless something else is said.
 pub(crate) struct Window {
     pub handle: HWND,
+    class: Class,
     pub dpi: u32,
     /// In logical pixels.
     pub min_size: Size,
@@ -25,52 +28,51 @@ pub(crate) struct Window {
     reported: Option<(i32, i32)>,
     /// The size asked for last.
     asked: (i32, i32),
+    /// Whether the size that the core was told last is that of a maximized window.
+    is_filled: bool,
     /// Whether somebody waits for the window to be drawn.
     is_awaited: bool,
     /// What gets the focus when the window gets the keyboard again. While it has
     /// it, this means nothing.
     pub focus: Option<HWND>,
+    /// Of a Dialog: whether the backend has it on the screen. Windows takes it from
+    /// there while the window that it is over is minimized.
+    pub is_up: bool,
+    /// Whether it is disabled because a Dialog is in front of it.
+    pub is_covered: bool,
+    /// Of a Window with Menus to show.
+    pub bar: Option<Bar>,
+    /// Whether the bar changes, and with it the size, which does not count then.
+    pub is_refitted: bool,
 }
 
 impl Window {
-    pub fn new(handle: HWND) -> Window {
+    pub fn new(handle: HWND, class: Class) -> Window {
         Window {
             handle,
+            class,
             dpi: sys::dpi(handle),
             min_size: Size::default(),
             may_be_small: false,
             reported: None,
             asked: (0, 0),
+            is_filled: false,
             is_awaited: false,
             focus: None,
+            is_up: false,
+            is_covered: false,
+            bar: None,
+            is_refitted: false,
         }
+    }
+
+    /// Notes a size that the core does not ask for, as it is not told of it.
+    pub fn has_size(&mut self, size: (i32, i32)) {
+        (self.asked, self.reported) = (size, Some(size));
     }
 
     pub fn size(&self) -> (i32, i32) {
         self.reported.unwrap_or(self.asked)
-    }
-
-    /// The size of the window with its frame.
-    fn outer(&self, (width, height): (i32, i32)) -> (i32, i32) {
-        let around = sys::decoration(self.dpi);
-        (width + around.0, height + around.1)
-    }
-
-    /// The least width and the least height that the window may have when it gets
-    /// this width, all with its frame. The core has computed the minimum height
-    /// for a width up to `holds_to`; at a greater one the content may need less,
-    /// and the core tells afterwards.
-    fn least(&self, width: i32, holds_to: i32) -> (i32, i32) {
-        let scale = Scale::of(self.dpi);
-        let min = (
-            scale.up(self.min_size.width),
-            scale.up(self.min_size.height),
-        );
-        let platform = sys::least_window(self.dpi);
-        let least_width = self.outer(min).0.max(platform.0);
-        let is_free = width.max(least_width) > self.outer((holds_to, 0)).0;
-        let least_height = if is_free { 0 } else { min.1 };
-        (least_width, self.outer((0, least_height)).1.max(platform.1))
     }
 }
 
@@ -83,10 +85,34 @@ pub(crate) fn handle(window: HWND, message: Message) -> Option<isize> {
     }
     let find = |shared: &Rc<Shared>| Some((Rc::clone(shared), shared.node_of(window)?));
     let Some((shared, node)) = backends.iter().find_map(find) else {
+        for shared in &backends {
+            let part = shared.parts.borrow().get(&(window.0 as isize)).copied();
+            if let Some(part) = part {
+                return shared.handle_in_part(part, window, message);
+            }
+        }
         return crate::host::handle(window, message);
     };
     if shared.kind_of(window) == Some(WidgetKind::NativeHost) {
         return shared.handle_in_host(window, message);
+    }
+    if matches!(
+        shared.kind_of(window),
+        Some(WidgetKind::ScrollView | WidgetKind::List)
+    ) {
+        return shared.handle_in_view(node, window, message);
+    }
+    if shared.kind_of(window) == Some(WidgetKind::RadioGroup) {
+        return shared.handle_in_group(node, window, message);
+    }
+    if shared.kind_of(window) == Some(WidgetKind::Tabs) {
+        return shared.handle_in_tabs(node, window, message);
+    }
+    if shared.kind_of(window) == Some(WidgetKind::Tab) {
+        return shared.handle_in_page(node, window, message);
+    }
+    if shared.kind_of(window) == Some(WidgetKind::Table) {
+        return shared.handle_in_table(node, window, message);
     }
     shared.handle_in_window(node, window, message)
 }
@@ -104,12 +130,26 @@ impl Shared {
             }
             Message::Posted(FLUSH) => self.flush(),
             Message::Posted(LOOK) => self.tell_drawn(),
+            Message::Posted(COVER) => self.cover_again(),
+            Message::Posted(PICTURE) => self.take_pictures(),
             Message::Settings => self.settings_changed(false),
             Message::Theme => self.settings_changed(true),
             // What a text control tells the window that it was made in. An input
             // method also ends its work as its control leaves a window.
             Message::Notified(control, what) if self.notified(control, what) => {}
+            // A trackbar tells where it was made of each move, too.
+            Message::Scrolled(control) if self.scrolled(control) => {}
             Message::Colors(context, control) => return self.colors(context, control),
+            Message::ListColors(context) => return self.theme().color_input(context, true),
+            Message::Table(table, notice) => return self.table_notified(table, notice),
+            Message::PageChosen(control) => self.page_chosen(self.node_of(control)?, control),
+            // A button also asks the window that it was made in.
+            Message::DrawCheck(control, context, area, state) => {
+                return self.draw_mark(control, context, area, state);
+            }
+            Message::DrawPart(control, context, area, part, state) => {
+                return self.draw_slider(control, context, area, part, state);
+            }
             // A tool may ask every window to close. Without this one, no other
             // thread could wake the loop.
             Message::CloseRequested => {}
@@ -118,7 +158,53 @@ impl Shared {
         Some(0)
     }
 
-    fn handle_in_window(&self, node: NodeId, handle: HWND, message: Message) -> Option<isize> {
+    /// What the window of a RadioGroup is told: most of it by its buttons.
+    fn handle_in_group(&self, node: NodeId, group: HWND, message: Message) -> Option<isize> {
+        match message {
+            Message::Notified(button, what) => {
+                self.radio_notified(node, group, button, what).then_some(0)
+            }
+            Message::DrawCheck(button, context, area, state) => {
+                self.draw_radio(node, group, button, context, area, state)
+            }
+            Message::Colors(..) | Message::Erase(_) => self.handle_in_window(node, group, message),
+            _ => None,
+        }
+    }
+
+    /// Draws the button of an option where Windows has not the right colours.
+    /// `None` leaves it to Windows.
+    fn draw_radio(
+        &self,
+        node: NodeId,
+        group: HWND,
+        button: HWND,
+        context: HDC,
+        area: Area,
+        state: CheckState,
+    ) -> Option<isize> {
+        let theme = self.theme_of(node);
+        if !theme.is_dark {
+            return None;
+        }
+        let control = self.control(node)?;
+        let place = sys::radios(group).iter().position(|one| *one == button)?;
+        let option = controls::shown(control.look.options.get(place)?);
+        if state.is_disabled {
+            theme.prepare_disabled(context, area);
+        } else {
+            theme.erase(context, area);
+            theme.color(context);
+        }
+        let font = self.fonts(control.dpi);
+        let is_drawn = sys::draw_radio(button, context, area, state, &option, &font.font);
+        is_drawn.then_some(sys::DRAWN)
+    }
+
+    pub fn handle_in_window(&self, node: NodeId, handle: HWND, message: Message) -> Option<isize> {
+        if let Some(answer) = self.handle_in_message(node, handle, &message) {
+            return Some(answer);
+        }
         match message {
             Message::Sized => self.sized(node),
             Message::Placing(place) => return self.limit(node, place),
@@ -127,38 +213,88 @@ impl Shared {
                 return Some(1);
             }
             Message::Limits(limits) => self.limit_user(node, limits)?,
+            // With its owner. Not one that the application has hidden meanwhile.
+            Message::Reappearing => {
+                let is_up = self.with_window(node, |window| window.is_up);
+                if is_up != Some(false) || self.kind_of(handle) == Some(WidgetKind::Window) {
+                    return None;
+                }
+            }
             Message::Rescaling(dpi, size) => {
                 (size.cx, size.cy) = self.size_at(node, dpi)?;
                 return Some(1);
             }
             Message::Rescaled(dpi, place) => {
+                // A window that fills the screen, or is minimized, goes where Windows says.
+                let is_free = !sys::is_minimized(handle) && !sys::is_maximized(handle);
+                let content = self.with_window(node, |window| {
+                    let has_bar = window.bar.is_some() && is_free;
+                    let (from, (width, height)) = (Scale::of(window.dpi), window.size());
+                    has_bar.then(|| (from.logical(width), from.logical(height)))
+                });
                 self.rescale(node, dpi);
-                let size = (place.width, place.height);
+                // The bar may need other lines now than were foreseen.
+                let to = Scale::of(dpi);
+                let content = content.flatten();
+                let content = content.map(|(width, height)| (to.edge(width), to.edge(height)));
+                let size = content.and_then(|size| self.outer(node, size));
+                let size = size.unwrap_or((place.width, place.height));
                 sys::size_window(handle, Some((place.x, place.y)), size);
                 // Also if the size is the one it had.
                 self.sized(node);
                 self.sink.invalidate_measurements();
             }
             Message::CloseRequested => self.signal(node, Signal::Close),
+            // One behind a Dialog keeps what it remembers: Windows may give it the
+            // keyboard for a moment, but no control in it, as it is disabled.
+            Message::Deactivating | Message::Focused if self.is_behind_dialog(node) => {
+                return None;
+            }
             Message::Deactivating => {
                 let focus = sys::focus();
                 let is_inside = focus != handle && sys::contains(handle, focus);
                 self.save_focus(node, is_inside.then_some(focus));
                 return None;
             }
-            Message::Focused => {
-                let focus = self
-                    .nodes
-                    .borrow_mut()
-                    .get_mut(&node)?
-                    .window
-                    .as_mut()?
-                    .focus
-                    .take();
-                if let Some(focus) = focus {
-                    sys::set_focus(focus);
+            // Not from within the change of the active window.
+            Message::Activated => {
+                if !self.opened.borrow().is_empty() {
+                    sys::post(self.hub, COVER);
+                }
+                return None;
+            }
+            Message::Focused => self.restore_focus(node),
+            Message::Command(id) => {
+                if !self.commanded(node, id) {
+                    return None;
                 }
             }
+            Message::MenuAsked(place) => {
+                return self.menu_asked(node, handle, place).then_some(1);
+            }
+            Message::MenuOpens(menu) => self.menu_opens(menu),
+            Message::MeasureEntry(id, asked) => {
+                let (width, height) = self.entry_size(node, id)?;
+                (asked.itemWidth, asked.itemHeight) = (width as u32, height as u32);
+                return Some(1);
+            }
+            Message::DrawEntry(id, context, area, state) => {
+                self.draw_entry(node, id, context, area, state)?;
+                return Some(1);
+            }
+            Message::FrameDrawn => self.frame_drawn(node, handle),
+            Message::KeyInMenu(key) => return Some(self.key_in_menu(node, handle, key).into()),
+            Message::Scrolled(control) => {
+                if !self.scrolled(control) {
+                    return None;
+                }
+            }
+            Message::Table(table, notice) => return self.table_notified(table, notice),
+            Message::PageChosen(control) => self.page_chosen(self.node_of(control)?, control),
+            Message::Step(way) => self.step(handle, way),
+            Message::Asked(wparam, lparam) => return self.names.answer(handle, wparam, lparam),
+            Message::Chosen => return Some(self.choose_wanted(node, handle).into()),
+            Message::Selected => self.take_selected(node, handle),
             Message::Notified(control, what) => {
                 if !self.notified(control, what) {
                     return None;
@@ -173,19 +309,63 @@ impl Shared {
                     height,
                     ..Area::default()
                 };
-                self.theme().erase(context, all);
+                self.theme_of(node).erase(context, all);
                 return Some(1);
             }
             Message::Draw(context, area) => {
+                // A Toggle asks where its button has no theme.
+                if self.kind_of(handle) == Some(WidgetKind::Toggle) {
+                    let state = sys::check_state(handle);
+                    return self.draw_mark(handle, context, area, state);
+                }
+                if self.kind_of(handle) == Some(WidgetKind::Separator) {
+                    let is_upright = self.control(node)?.look.is_upright;
+                    let theme = self.theme_of(node);
+                    theme.erase(context, area);
+                    sys::draw_separator(context, area, is_upright, &theme);
+                    return Some(1);
+                }
+                if self.kind_of(handle) == Some(WidgetKind::Image) {
+                    self.draw_image(node, context, area);
+                    return Some(1);
+                }
                 let label = self.control(node)?;
-                self.theme().prepare_disabled(context, area);
+                self.theme_of(node).prepare_disabled(context, area);
                 let (font, look) = (self.fonts(label.dpi), label.look);
                 sys::draw_text(context, &font.font, &look.text, look.wraps, area);
                 return Some(1);
             }
+            Message::BorderDrawn => {
+                let theme = self.theme();
+                let dpi = self.control(node)?.dpi;
+                if let Some(color) = theme.colors.field_border() {
+                    sys::draw_border(handle, dpi, &theme, color);
+                }
+            }
             Message::DrawnInput(context) => {
                 let theme = self.theme();
                 let input = self.control(node)?;
+                if self.kind_of(handle) == Some(WidgetKind::TextArea) {
+                    if theme.is_dark && !input.look.is_enabled {
+                        theme.color_disabled(context);
+                        let fonts = self.fonts(input.dpi);
+                        sys::draw_dark_lines(handle, context, &fonts.font);
+                    }
+                    return Some(0);
+                }
+                if self.kind_of(handle) == Some(WidgetKind::Select) {
+                    if let Some(option) = sys::chosen(handle).filter(|_| theme.is_dark) {
+                        let fonts = self.fonts(input.dpi);
+                        theme.color_disabled(context);
+                        sys::draw_option(
+                            handle,
+                            context,
+                            &controls::shown(input.look.options.get(option)?),
+                            &fonts.font,
+                        );
+                    }
+                    return Some(0);
+                }
                 let is_empty = sys::content(handle).is_empty();
                 if theme.is_dark && is_empty == input.look.is_enabled {
                     let text = is_empty.then_some(input.look.placeholder.as_str());
@@ -195,32 +375,102 @@ impl Shared {
                 }
             }
             Message::Colors(context, control) => return self.colors(context, control),
+            Message::ListColors(context) => return self.theme().color_input(context, true),
             Message::DrawCheck(control, context, area, state) => {
-                let theme = self.theme();
-                // In the other looks Windows has the right colours.
-                if !theme.is_dark || self.kind_of(control) != Some(WidgetKind::Checkbox) {
-                    return None;
-                }
-                let checkbox = self.control(self.node_of(control)?)?;
-                if state.is_disabled {
-                    theme.prepare_disabled(context, area);
-                } else {
-                    theme.erase(context, area);
-                    theme.color(context);
-                }
-                let (font, text) = (self.fonts(checkbox.dpi), checkbox.look.text);
-                let is_drawn = sys::draw_check(control, context, area, state, &text, &font.font);
-                return is_drawn.then_some(sys::DRAWN);
+                return self.draw_mark(control, context, area, state);
+            }
+            Message::DrawPart(control, context, area, part, state) => {
+                return self.draw_slider(control, context, area, part, state);
             }
             _ => return None,
         }
         Some(0)
     }
 
+    /// Draws a Toggle, or a Checkbox where Windows has not the right colours.
+    /// `None` leaves it to Windows.
+    fn draw_mark(
+        &self,
+        control: HWND,
+        context: HDC,
+        area: Area,
+        state: CheckState,
+    ) -> Option<isize> {
+        let theme = self.theme_at(control);
+        let kind = self.kind_of(control);
+        if kind == Some(WidgetKind::Slider) {
+            return Some(sys::ASK_FOR_PARTS);
+        }
+        // Windows has no switch, so a Toggle is drawn here in every look.
+        let is_toggle = kind == Some(WidgetKind::Toggle);
+        if kind == Some(WidgetKind::Button) {
+            return self.draw_primary(control, context, area, state);
+        }
+        if !is_toggle && !(theme.is_dark && kind == Some(WidgetKind::Checkbox)) {
+            return None;
+        }
+        let checkbox = self.control(self.node_of(control)?)?;
+        if state.is_disabled {
+            theme.prepare_disabled(context, area);
+        } else {
+            theme.erase(context, area);
+            theme.color(context);
+        }
+        let (font, text) = (self.fonts(checkbox.dpi), checkbox.look.text);
+        if is_toggle {
+            let dpi = checkbox.dpi;
+            let font = &font.font;
+            sys::draw_toggle(control, context, area, state, &text, font, &theme, dpi);
+            return Some(sys::DRAWN);
+        }
+        let is_drawn = sys::draw_check(control, context, area, state, &text, &font.font);
+        is_drawn.then_some(sys::DRAWN)
+    }
+
+    /// Draws a primary Button on a dark background, where that of Windows has no other
+    /// colour than the rest. `None` leaves it to Windows.
+    fn draw_primary(
+        &self,
+        control: HWND,
+        context: HDC,
+        area: Area,
+        state: CheckState,
+    ) -> Option<isize> {
+        let theme = self.theme_at(control);
+        let button = self.control(self.node_of(control)?)?;
+        if !(theme.is_dark && button.look.is_primary) {
+            return None;
+        }
+        let font = self.fonts(button.dpi);
+        let (text, font) = (&button.look.text, &font.font);
+        sys::draw_primary(context, area, state, text, font, &theme, button.dpi);
+        Some(sys::DRAWN)
+    }
+
+    /// Draws a part of a Slider where Windows has not the right colours. `None`
+    /// leaves it to Windows.
+    fn draw_slider(
+        &self,
+        control: HWND,
+        context: HDC,
+        area: Area,
+        part: SliderPart,
+        mut state: CheckState,
+    ) -> Option<isize> {
+        state.is_disabled = !sys::is_enabled(control);
+        let is_slider = self.kind_of(control) == Some(WidgetKind::Slider);
+        let is_drawn =
+            is_slider && sys::draw_slider_part(context, area, part, state, &self.theme_at(control));
+        is_drawn.then_some(sys::DRAWN)
+    }
+
     /// The answer to a control that asks for its colours.
     fn colors(&self, context: HDC, control: HWND) -> Option<isize> {
-        let theme = self.theme();
-        if self.kind_of(control) == Some(WidgetKind::TextInput) {
+        let theme = self.theme_at(control);
+        if matches!(
+            self.kind_of(control),
+            Some(WidgetKind::TextInput | WidgetKind::TextArea | WidgetKind::Select)
+        ) {
             return theme.color_input(context, sys::is_enabled(control));
         }
         Some(theme.color(context))
@@ -228,9 +478,119 @@ impl Shared {
 
     // ----------------------------------------------------- the sizes -----
 
-    fn with_window<T>(&self, node: NodeId, work: impl FnOnce(&mut Window) -> T) -> Option<T> {
+    pub fn with_window<T>(&self, node: NodeId, work: impl FnOnce(&mut Window) -> T) -> Option<T> {
         let mut nodes = self.nodes.borrow_mut();
         nodes.get_mut(&node)?.window.as_mut().map(work)
+    }
+
+    /// What is around the content area of a window that is so wide with its frame: that
+    /// and its menu bar.
+    fn around(&self, node: NodeId, width: i32) -> Option<(i32, i32)> {
+        let found = self.with_window(node, |window| {
+            (
+                window.handle,
+                window.class,
+                window.dpi,
+                window.bar.is_some(),
+            )
+        });
+        let (handle, class, dpi, has_bar) = found?;
+        let (sides, height) = sys::decoration(class, dpi);
+        let bar = has_bar.then(|| sys::bar_height(handle, class, dpi, width));
+        Some((sides, height + bar.unwrap_or_default()))
+    }
+
+    /// The size of a window with its frame and its menu bar.
+    fn outer(&self, node: NodeId, (width, height): (i32, i32)) -> Option<(i32, i32)> {
+        let (class, dpi) = self.with_window(node, |window| (window.class, window.dpi))?;
+        let width = width + sys::decoration(class, dpi).0;
+        Some((width, height + self.around(node, width)?.1))
+    }
+
+    /// The least width and the least height that the window may have when it gets
+    /// this width, all with its frame. The core has computed the minimum height
+    /// for a width up to `holds_to`; at a greater one the content may need less,
+    /// and the core tells afterwards.
+    fn least(&self, node: NodeId, width: i32, holds_to: i32) -> Option<(i32, i32)> {
+        let found = self.with_window(node, |window| (window.class, window.dpi, window.min_size));
+        let (class, dpi, min) = found?;
+        let scale = Scale::of(dpi);
+        let sides = sys::decoration(class, dpi).0;
+        let platform = sys::least_window(dpi);
+        let least_width = (scale.up(min.width) + sides).max(platform.0);
+        let width = width.max(least_width);
+        let is_free = width > holds_to + sides;
+        let least_height = if is_free { 0 } else { scale.up(min.height) };
+        let height = least_height + self.around(node, width)?.1;
+        Some((least_width, height.max(platform.1)))
+    }
+
+    /// Changes the menu bar of a window. The content keeps its size, and the window gets
+    /// another one, as far as Windows lets it.
+    pub fn refit(&self, node: NodeId, change: impl FnOnce()) {
+        let found = self.with_window(node, |window| {
+            window.is_refitted = true;
+            (window.handle, window.size())
+        });
+        let Some((handle, content)) = found else {
+            return;
+        };
+        let is_free = !sys::is_minimized(handle) && !sys::is_maximized(handle);
+        // Windows says then how high one line is.
+        let bar = |shared: &Self| match is_free {
+            true => 0,
+            false => shared.around(node, 0).unwrap_or_default().1,
+        };
+        let before = bar(self);
+        change();
+        self.with_window(node, |window| window.is_refitted = false);
+        if !self.nodes.borrow().get(&node).is_some_and(|e| e.has_frame) {
+            return;
+        }
+        if !is_free {
+            sys::grow_when_restored(handle, bar(self) - before);
+        } else if let Some(size) = self.outer(node, content) {
+            sys::size_window(handle, None, size);
+        }
+        self.sized(node);
+    }
+
+    /// A larger font of the menus makes the bars higher, and Windows takes the lines from
+    /// what is below. The windows get them instead.
+    pub fn keep_contents(&self) {
+        let now = sys::menu_font();
+        let before = self.menu_font.replace(now);
+        if before == now {
+            return;
+        }
+        for (node, handle) in self.windows() {
+            let found = self.with_window(node, |window| {
+                let size = (window.size(), window.is_filled);
+                window.bar.is_some().then_some((size, window.dpi))
+            });
+            let has_frame = self.nodes.borrow().get(&node).is_some_and(|e| e.has_frame);
+            let Some(((content, is_filled), dpi)) = found.flatten().filter(|_| has_frame) else {
+                continue;
+            };
+            // For a window that is not sized for its content: how many lines the bar has
+            // then, Windows does not say.
+            let higher = Scale::of(dpi).edge(f64::from(now.1 - before.1));
+            if sys::is_minimized(handle) || sys::is_maximized(handle) {
+                sys::grow_when_restored(handle, higher);
+                continue;
+            }
+            // One that is being restored has another content than it was told last.
+            let size = if is_filled {
+                let place = sys::place_on_screen(handle);
+                Some((place.width, place.height + higher))
+            } else {
+                self.outer(node, content)
+            };
+            if let Some(size) = size {
+                sys::size_window(handle, None, size);
+                self.sized(node);
+            }
+        }
     }
 
     /// The width of the content area up to which the minimum height of a window
@@ -249,9 +609,15 @@ impl Shared {
         let found = {
             let nodes = self.nodes.borrow();
             let entry = nodes.get(&node).filter(|entry| entry.has_frame);
+            // Dialogs follow their owners, too.
+            let entry = entry.filter(|entry| entry.kind == WidgetKind::Window);
             entry.and_then(|entry| Some((entry.window.as_ref()?.handle, entry.visible)))
         };
         if let Some((handle, is_visible)) = found {
+            if !is_visible {
+                self.close_lists_in(node);
+                sys::close_menu_in(handle);
+            }
             sys::show(handle, is_visible, false);
         }
     }
@@ -271,14 +637,25 @@ impl Shared {
                 // Whatever Windows makes of it is reported, even if it is the size
                 // that it had.
                 window.reported = None;
-                Some((window.handle, window.outer(window.asked), entry.visible))
+                let is_shown = entry.visible && entry.kind == WidgetKind::Window;
+                Some((window.handle, window.asked, is_shown))
             })
         };
         let Some((handle, size, is_visible)) = found else {
             return;
         };
+        let Some(size) = self.outer(node, size) else {
+            return;
+        };
         if is_first {
-            sys::size_window(handle, Some(place_for(handle, size)), size);
+            let place = self.place_over_owner(node, size);
+            let place = place.unwrap_or_else(|| place_for(handle, size));
+            sys::size_window(handle, Some(place), size);
+            // Windows may have made it larger.
+            let around = sys::place_on_screen(handle);
+            if let Some(place) = self.place_over_owner(node, (around.width, around.height)) {
+                sys::size_window(handle, Some(place), (around.width, around.height));
+            }
             if is_visible {
                 sys::show(handle, true, true);
             }
@@ -292,14 +669,18 @@ impl Shared {
 
     /// Tells the core the size that a window has, if it is another one.
     fn sized(&self, node: NodeId) {
-        let Some(handle) = self.with_window(node, |window| window.handle) else {
+        let found = self.with_window(node, |window| (window.handle, window.is_refitted));
+        let Some((handle, false)) = found else {
             return;
         };
+        // Windows may tell of the higher bar before it tells of the new font.
+        self.keep_contents();
         // Its content is as large as before, and nobody sees it.
         if sys::is_minimized(handle) {
             return;
         }
         let size = sys::client_size(handle);
+        let is_filled = sys::is_maximized(handle);
         let Some(holds_to) = self.holds_to(node) else {
             return;
         };
@@ -311,6 +692,7 @@ impl Shared {
             let Some(window) = &mut entry.window else {
                 return;
             };
+            window.is_filled = is_filled;
             if window.reported.replace(size) == Some(size) {
                 return;
             }
@@ -359,9 +741,9 @@ impl Shared {
                     size.0.max(scale.up(window.min_size.width)),
                     size.1.max(scale.up(window.min_size.height)),
                 );
-                (needed != size).then(|| window.outer(needed))
+                (needed != size).then_some(needed)
             });
-            if let Some(size) = needed.flatten() {
+            if let Some(size) = needed.flatten().and_then(|size| self.outer(node, size)) {
                 sys::size_window(handle, None, size);
             }
         }
@@ -376,7 +758,7 @@ impl Shared {
             return None;
         }
         if !place.flags.contains(SWP_NOSIZE) {
-            let least = self.with_window(node, |window| window.least(place.cx, holds_to))?;
+            let least = self.least(node, place.cx, holds_to)?;
             place.cx = place.cx.max(least.0);
             place.cy = place.cy.max(least.1);
         }
@@ -389,7 +771,7 @@ impl Shared {
             return;
         };
         let (width, height) = (frame.right - frame.left, frame.bottom - frame.top);
-        let least = self.with_window(node, |window| window.least(width, holds_to));
+        let least = self.least(node, width, holds_to);
         let Some(least) = least else {
             return;
         };
@@ -410,7 +792,7 @@ impl Shared {
     /// as the height depends on it.
     fn limit_user(&self, node: NodeId, limits: &mut MINMAXINFO) -> Option<()> {
         self.holds_to(node)?;
-        let least = self.with_window(node, |window| window.least(0, 0))?;
+        let least = self.least(node, 0, 0)?;
         limits.ptMinTrackSize.x = limits.ptMinTrackSize.x.max(least.0);
         Some(())
     }
@@ -426,9 +808,12 @@ impl Shared {
             };
             let current = window.size();
             let size = (wanted(width, current.0), wanted(height, current.1));
-            (window.handle, window.outer(size))
+            (window.handle, size)
         });
         let Some((handle, size)) = found else {
+            return;
+        };
+        let Some(size) = self.outer(node, size) else {
             return;
         };
         // Such a window has no border to drag.
@@ -439,14 +824,27 @@ impl Shared {
 
     /// The size with its frame at another scale, for the content area to keep its
     /// logical size.
+    ///
+    /// `None` for a window that fills the screen or is minimized: its size is not that
+    /// of its content.
     fn size_at(&self, node: NodeId, dpi: u32) -> Option<(i32, i32)> {
+        let handle = self.with_window(node, |window| window.handle)?;
+        if sys::is_minimized(handle) || sys::is_maximized(handle) {
+            return None;
+        }
+        let width = self.with_window(node, |window| {
+            window.size().0 + sys::decoration(window.class, window.dpi).0
+        })?;
+        let bar = self.around(node, width)?.1;
         self.with_window(node, |window| {
             let (width, height) = window.size();
             let (from, to) = (Scale::of(window.dpi), Scale::of(dpi));
-            let around = sys::decoration(dpi);
+            let around = sys::decoration(window.class, dpi);
+            // Windows says nothing of a bar at another scale.
+            let bar = from.logical(bar - sys::decoration(window.class, window.dpi).1);
             (
                 to.edge(from.logical(width)) + around.0,
-                to.edge(from.logical(height)) + around.1,
+                to.edge(from.logical(height)) + around.1 + to.edge(bar),
             )
         })
     }
@@ -462,6 +860,17 @@ impl Shared {
         if let Err(error) = self.busy(|| self.sync(node)) {
             self.report(nativane_core::TurnError::Apply(error));
         }
+        let settled = self.busy(|| {
+            self.settle_views();
+            let settled = self.settle_lists();
+            self.settle_tables();
+            self.animate();
+            settled
+        });
+        if let Err(error) = settled {
+            self.report(nativane_core::TurnError::Apply(error));
+        }
+        self.renew_menus();
     }
 
     // --------------------------------------------------- the drawing -----
@@ -481,7 +890,8 @@ impl Shared {
         };
         let is_seen = sys::is_visible(handle) && !sys::is_minimized(handle);
         let is_host = |window| self.kind_of(window) == Some(WidgetKind::NativeHost);
-        !is_seen || (!may_be_small && sys::is_drawn(handle, &is_host))
+        let is_drawn = || sys::is_drawn(handle, &is_host) && !self.is_decoding_in(root);
+        !is_seen || (!may_be_small && is_drawn())
     }
 
     /// See [`Backend::request_drawing`](nativane_core::Backend::request_drawing).
@@ -536,6 +946,7 @@ impl Shared {
         let pixels = pixels.ok_or_else(|| failed("Windows gives no picture of the window"))?;
         let span =
             |start: i32, length: i32, end: i32| start.clamp(0, end)..(start + length).clamp(0, end);
+        let area = self.part_in_view(node, area);
         let columns = span(area.x, area.width, size.0);
         let lines = span(area.y, area.height, size.1);
         if columns.is_empty() || lines.is_empty() {

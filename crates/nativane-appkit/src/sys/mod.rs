@@ -2,43 +2,86 @@
 //! functions that decide nothing. All `unsafe` code of the crate is in this module.
 #![allow(unsafe_code)]
 
+mod area;
 mod classes;
+mod clipboard;
+mod files;
 mod group;
 mod host;
+mod image;
+mod list;
+mod menu;
+mod radio;
 mod run_loop;
 mod screen;
+mod select;
+mod slider;
+mod table;
+mod tabs;
 mod text;
+mod toggle;
+mod view;
 
 use std::ptr::NonNull;
 
-use objc2::rc::Retained;
+use nativane_core::WidgetKind;
+use objc2::rc::{Allocated, Retained};
 use objc2::runtime::AnyObject;
-use objc2::{MainThreadMarker, MainThreadOnly, msg_send, sel};
+use objc2::{ClassType, MainThreadMarker, MainThreadOnly, msg_send, sel};
 use objc2_app_kit::{
     NSAccessibility, NSAccessibilityGroupRole, NSBackingStoreType, NSBitmapImageFileType,
-    NSBitmapImageRep, NSButton, NSControl, NSLayoutPriorityRequired, NSMenuItem, NSTextField,
-    NSView, NSWindow, NSWindowStyleMask,
+    NSBitmapImageRep, NSBorderType, NSButton, NSControl, NSEvent, NSEventModifierFlags,
+    NSEventType, NSImage, NSImageNameApplicationIcon, NSLayoutPriorityRequired, NSMenuItem,
+    NSProgressIndicator, NSScrollView, NSSwitch, NSTextField, NSTextView, NSView, NSWindow,
+    NSWindowOrderingMode, NSWindowStyleMask,
 };
 use objc2_core_foundation::{
     CFRange, CFString, CFStringTokenizer, CFStringTokenizerTokenType,
     kCFStringTokenizerUnitLineBreak,
 };
-use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{NSCopying as _, NSDictionary, NSPoint, NSRect, NSSize, NSString};
 
-use classes::TabWindow;
+pub(crate) use area::{AreaFrame, AreaView, area_height};
+use classes::{Button, TabWindow};
 pub(crate) use classes::{Listener, ProcessListener, new_content_view, open_menu, take_panic};
+pub(crate) use clipboard::{Board, Clipboard};
+pub(crate) use files::{Panel, Wish};
 pub(crate) use group::{Group, put_into_group, told, told_around};
 pub(crate) use host::{HostView, class_name, next_in_chain};
-pub(crate) use run_loop::{LAST, Observer, TURNS, is_outermost, pass_once, stop, wake};
+pub(crate) use image::{ImageView, Picture, decode};
+pub(crate) use list::RowView;
+pub(crate) use menu::{
+    EditKeys, asks_for_menu, can_edit, choose_entry, edit, edit_of, is_composing, is_on_bar,
+    key_at_hand, menu_of, new_entry, new_menu_entry, pop_up, silence_entry,
+};
+pub(crate) use radio::{RadioView, new_radio};
+pub(crate) use run_loop::{LAST, Observer, TURNS, is_outermost, later, pass_once, stop, wake};
 pub(crate) use screen::{composed, draw_part, is_drawn_elsewhere};
+pub(crate) use select::{choose, chosen, close_menu, fill as fill_menu, new_select};
+pub(crate) use slider::SliderView;
+pub(crate) use table::{Heading, TableFrame};
+pub(crate) use tabs::{PageView, TabLook, TabsView, tabs_insets};
 pub(crate) use text::{TextField, accept_marked, begin_anew, marked, selected, units};
+pub(crate) use toggle::{ToggleView, flip};
+pub(crate) use view::{ScrollingView, Way, bar_size};
 
-/// A window with a title bar and a border to resize it with. Nobody sees it yet.
-pub(crate) fn new_window(main: MainThreadMarker, listener: &Listener) -> Retained<NSWindow> {
-    let styles = NSWindowStyleMask::Titled
-        | NSWindowStyleMask::Closable
-        | NSWindowStyleMask::Miniaturizable
-        | NSWindowStyleMask::Resizable;
+/// A window with a title bar and a border to resize it with, or that of a Dialog or a
+/// Message, which is to be a sheet. Nobody sees it yet.
+pub(crate) fn new_window(
+    main: MainThreadMarker,
+    listener: &Listener,
+    kind: WidgetKind,
+) -> Retained<NSWindow> {
+    let (border, buttons) = (
+        NSWindowStyleMask::Resizable,
+        NSWindowStyleMask::Closable | NSWindowStyleMask::Miniaturizable,
+    );
+    let styles = match kind {
+        WidgetKind::Message => NSWindowStyleMask::empty(),
+        WidgetKind::Dialog => border,
+        _ => border | buttons,
+    };
+    let styles = NSWindowStyleMask::Titled | styles;
     let area = NSRect::new(NSPoint::ZERO, NSSize::new(200.0, 100.0));
     // SAFETY: it is not released when it closes, which the next call sees to, so
     // that only the owner of the returned pointer releases it.
@@ -67,18 +110,219 @@ pub(crate) fn new_button(
     let action = listener.map(|_| sel!(clicked:));
     // SAFETY: the method takes the sender. The button does not hold its target, and
     // the backend takes that away from it before it drops the listener.
-    unsafe { NSButton::buttonWithTitle_target_action(&NSString::new(), target, action, main) }
+    let button: Retained<Button> = unsafe {
+        let title = NSString::new();
+        msg_send![Button::class(), buttonWithTitle: &*title, target: target, action: action]
+    };
+    let _ = main;
+    button.into_super()
 }
 
-/// A check box that tells `listener` of each change of its mark.
-pub(crate) fn new_checkbox(
+/// A button that looks like this one, which AppKit has made. AppKit measures each that it
+/// makes, up to twice, and takes four times as long for it.
+pub(crate) fn button_like(button: &NSButton) -> Retained<NSButton> {
+    // SAFETY: the initializer of `NSButton`, for a class that is one.
+    let new: Retained<NSButton> = unsafe {
+        let new: Allocated<NSButton> = msg_send![button.class(), alloc];
+        msg_send![new, initWithFrame: NSRect::ZERO]
+    };
+    if let Some(cell) = button.cell() {
+        new.setCell(Some(&cell.copy()));
+    }
+    new
+}
+
+/// Has a button tell `listener` of what is done with it: that it is clicked, or that its
+/// mark is another one.
+pub(crate) fn tell_of(button: &NSButton, listener: &Listener, is_mark: bool) {
+    let action = if is_mark {
+        sel!(changed:)
+    } else {
+        sel!(clicked:)
+    };
+    // SAFETY: as for `new_button`.
+    unsafe {
+        button.setTarget(Some(listener));
+        button.setAction(Some(action));
+    }
+}
+
+/// Presses a button as Space does.
+pub(crate) fn click(button: &NSButton) {
+    // SAFETY: the sender may be nil.
+    unsafe { button.performClick(None) };
+}
+
+/// Takes a sheet from the window that it is over, and off the screen.
+pub(crate) fn end_sheet(sheet: &NSWindow, over: Option<&NSWindow>) {
+    if let Some(over) = over {
+        over.endSheet(sheet);
+    }
+    sheet.orderOut(None);
+}
+
+/// The window that a sheet is over, below all others. `None` for one that is no sheet.
+pub(crate) fn under_sheets(sheet: &NSWindow) -> Option<Retained<NSWindow>> {
+    std::iter::successors(sheet.sheetParent(), |over| over.sheetParent()).last()
+}
+
+/// The keys that a window or a button itself has a use for, without another one that is
+/// held with them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Key {
+    Return,
+    Escape,
+    Space,
+    /// An arrow key up or down, and whether it leads forward: down.
+    Upright(bool),
+    /// An arrow key to the side, and whether it leads forward: to the right.
+    Sideways(bool),
+    /// Home or End, and whether it is End.
+    Edge(bool),
+}
+
+impl Key {
+    pub fn of(event: &NSEvent) -> Option<Key> {
+        let held = NSEventModifierFlags::Shift
+            | NSEventModifierFlags::Control
+            | NSEventModifierFlags::Option
+            | NSEventModifierFlags::Command;
+        if event.r#type() != NSEventType::KeyDown || event.modifierFlags().intersects(held) {
+            return None;
+        }
+        match event.charactersIgnoringModifiers()?.to_string().as_str() {
+            // And that of the number pad.
+            "\r" | "\u{3}" => Some(Key::Return),
+            "\u{1b}" => Some(Key::Escape),
+            " " => Some(Key::Space),
+            "\u{f700}" => Some(Key::Upright(false)),
+            "\u{f701}" => Some(Key::Upright(true)),
+            "\u{f702}" => Some(Key::Sideways(false)),
+            "\u{f703}" => Some(Key::Sideways(true)),
+            "\u{f729}" => Some(Key::Edge(false)),
+            "\u{f72b}" => Some(Key::Edge(true)),
+            _ => None,
+        }
+    }
+}
+
+/// The character of a key without Command, Control and Option.
+fn character(event: &NSEvent) -> Option<char> {
+    // AppKit refuses the question for other events.
+    if event.r#type() != NSEventType::KeyDown {
+        return None;
+    }
+    event
+        .charactersIgnoringModifiers()?
+        .to_string()
+        .chars()
+        .next()
+}
+
+/// Whether an event is of Tab that goes down, with whatever is held.
+pub(crate) fn is_tab(event: &NSEvent) -> bool {
+    // The other is that with Shift.
+    matches!(character(event), Some('\t' | '\u{19}'))
+}
+
+/// Whether a key is Tab, which then moves the focus from this view, also where AppKit would
+/// do something else with it.
+pub(crate) fn go_with_tab(view: &NSView, event: &NSEvent) -> bool {
+    let held = NSEventModifierFlags::Command
+        | NSEventModifierFlags::Control
+        | NSEventModifierFlags::Option;
+    let Some(window) = view.window() else {
+        return false;
+    };
+    match character(event) {
+        _ if event.modifierFlags().intersects(held) => return false,
+        Some('\t') => window.selectKeyViewFollowingView(view),
+        // With Shift.
+        Some('\u{19}') => window.selectKeyViewPrecedingView(view),
+        _ => return false,
+    }
+    true
+}
+
+/// What a text field is asked to do for a key.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Command {
+    Return,
+    Escape,
+}
+
+/// Whether an event is of a key that goes down, and then whether that is one that is held
+/// down and repeats.
+pub(crate) fn repeats(event: &NSEvent) -> Option<bool> {
+    // AppKit refuses the question for other events.
+    (event.r#type() == NSEventType::KeyDown).then(|| event.isARepeat())
+}
+
+/// Which one in a row of clicks an event of the left button is, if it goes down.
+pub(crate) fn clicks(event: &NSEvent) -> Option<isize> {
+    // AppKit refuses the question for other events.
+    (event.r#type() == NSEventType::LeftMouseDown).then(|| event.clickCount())
+}
+
+/// The icon of the application, or the one that macOS has for a program without a bundle.
+pub(crate) fn application_icon() -> Option<Retained<NSImage>> {
+    // SAFETY: a constant of the system.
+    NSImage::imageNamed(unsafe { NSImageNameApplicationIcon })
+}
+
+/// A text that the user can only read, and scrolls.
+pub(crate) fn new_long_text(main: MainThreadMarker) -> Retained<NSScrollView> {
+    let view = NSTextView::scrollableTextView(main);
+    view.setBorderType(NSBorderType::LineBorder);
+    if let Some(text) = text_in(&view) {
+        text.setEditable(false);
+        text.setRichText(false);
+    }
+    view
+}
+
+/// The view with the text in that.
+pub(crate) fn text_in(view: &Retained<NSScrollView>) -> Option<Retained<NSTextView>> {
+    view.documentView()?.downcast().ok()
+}
+
+/// Puts a view right in front of one that is there, and so after it for a screen reader.
+pub(crate) fn add_after(content: &NSView, view: &NSView, there: &NSView) {
+    content.addSubview_positioned_relativeTo(view, NSWindowOrderingMode::Above, Some(there));
+}
+
+/// A check box, which tells nobody yet.
+pub(crate) fn new_checkbox(main: MainThreadMarker) -> Retained<NSButton> {
+    // SAFETY: there is no target.
+    unsafe { NSButton::checkboxWithTitle_target_action(&NSString::new(), None, None, main) }
+}
+
+/// A switch that tells `listener` of each change of its state.
+pub(crate) fn new_switch(
     main: MainThreadMarker,
     listener: Option<&Listener>,
-) -> Retained<NSButton> {
-    let target = listener.map(|listener| -> &AnyObject { listener });
-    let action = listener.map(|_| sel!(changed:));
-    // SAFETY: as for `new_button`.
-    unsafe { NSButton::checkboxWithTitle_target_action(&NSString::new(), target, action, main) }
+) -> Retained<NSSwitch> {
+    let switch = NSSwitch::new(main);
+    if let Some(listener) = listener {
+        // SAFETY: the method takes the sender. The switch does not hold its target,
+        // and the backend takes that away from it before it drops the listener.
+        unsafe {
+            switch.setTarget(Some(listener));
+            switch.setAction(Some(sel!(changed:)));
+        }
+    }
+    switch
+}
+
+/// Starts or stops what moves in an indeterminate bar.
+pub(crate) fn animate(bar: &NSProgressIndicator, runs: bool) {
+    // SAFETY: the sender may be nil.
+    unsafe {
+        match runs {
+            true => bar.startAnimation(None),
+            false => bar.stopAnimation(None),
+        }
+    }
 }
 
 /// Has a control tell nobody any more.

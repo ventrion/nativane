@@ -196,7 +196,8 @@ func (s *State[T]) isMade(method string) bool {
 // must not do.
 func (s *State[T]) isChangeable(method string) bool {
 	return s.isMade(method) && s.signal.id != 0 &&
-		s.signal.app.check(C.nativane_go_refresh(s.signal.id), "State", method)
+		s.signal.app.check(C.nativane_go_refresh(s.signal.id), "State", method) &&
+		!s.signal.app.isComputing("State", method)
 }
 
 func (s *State[T]) store(value T, method string) {
@@ -292,6 +293,13 @@ func without[T any](app *application, from *call, reason string) Signal[T] {
 // derive makes a signal that is computed from inputs. Those that are 0 never
 // change. The function leaves the cell that it gets empty if an input is.
 func derive[T any](app *application, from call, inputs [2]C.nva_signal, compute func(*cell[T]),
+) Signal[T] {
+	return deriveComparing(app, from, inputs, compute, isSame[T])
+}
+
+// deriveComparing is derive with a say about which new value leaves things as they are.
+func deriveComparing[T any](app *application, from call, inputs [2]C.nva_signal,
+	compute func(*cell[T]), isSame func(old, new T) bool,
 ) Signal[T] {
 	output := &cell[T]{}
 	made := &signal[T]{app: app, cell: output, of: "Signal"}

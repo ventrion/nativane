@@ -1,13 +1,26 @@
 #!/usr/bin/env bash
-# Measures the example `counter` for docs/acceptance-m1.md and
-# docs/acceptance-m2.md: size of the build, startup time and memory.
+# Measures the example `counter` for docs/acceptance-m1.md, -m2.md and
+# -m4.md: size of the build, startup time and memory.
 #
 #   scripts/measure/run.sh gtk [<project of a baseline application>]
 #   scripts/measure/run.sh web
 #   scripts/measure/run.sh bindings [<project of a baseline application>]
+#   scripts/measure/run.sh table
+#   scripts/measure/run.sh list
+#   scripts/measure/run.sh text
+#   scripts/measure/run.sh text-web
+#   scripts/measure/run.sh table-web|list-web [<directory for pictures>]
 #
 # `bindings` compares the counter in Rust, C++, Python and Go with GTK4, all
-# release builds with inspection.
+# release builds with inspection, and measures the example `contacts` in Rust
+# beside them.
+#
+# `table` measures a Table with 100,000 records on GTK4, for section 11 of
+# docs/proposals/m4-controls.md: scripts/measure/table.rs. `table-web` does it in headless
+# Chromium: scripts/measure/table_web.rs and table-web.js. `list` does it for a List on
+# GTK4: scripts/measure/list.rs, which also runs without a screen, and `list-web` runs it
+# in Chromium with list-web.js. `text` and `text-web` do it for a key in a TextArea:
+# scripts/measure/text.rs and text-web.js.
 #
 # The baseline is a cargo project outside the repository with a binary named
 # `baseline`: a GTK4 application that shows an empty window and prints a line
@@ -29,7 +42,8 @@ small=(CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_LTO=fat
 
 usage() {
     echo "usage: scripts/measure/run.sh gtk [<baseline project>] | web |" \
-        "bindings [<baseline project>]" >&2
+        "bindings [<baseline project>] | table | list | text |" \
+        "text-web | table-web|list-web [<directory>]" >&2
     exit 2
 }
 
@@ -67,12 +81,13 @@ build_gtk_inside() {
 }
 
 # Runs in the container. The release build of the counter in each language, with
-# inspection, goes to target/measure/bindings.
+# inspection, and that of `contacts` in Rust go to target/measure/bindings.
 build_bindings_inside() {
     local to=$root/target/measure/bindings
     CARGO_TARGET_DIR=/measure/releaseinspect cargo build -q --locked --release -p nativane \
-        --features inspect --example counter
+        --features inspect --example counter --example contacts
     cp /measure/releaseinspect/release/examples/counter "$to/rust-counter"
+    cp /measure/releaseinspect/release/examples/contacts "$to/rust-contacts"
     build_baseline release "$to/baseline"
 
     # The library of the C ABI, with its default features: GTK4 and inspection.
@@ -121,8 +136,44 @@ gtk_measure() {
     local flags=()
     [[ $kind != bindings ]] || flags=(--bindings)
     podman run "${options[@]}" "$image" dbus-run-session -- \
-        xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24" \
+        xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24 -noreset" \
         python3 scripts/measure/gtk.py "${flags[@]}" "target/measure/$kind"
+}
+
+# rows <example>: measures many rows with GTK4.
+rows() {
+    local image options example=$1
+    measure_container
+    if [[ $what == *build* ]]; then
+        podman run "${options[@]}" --env CARGO_TARGET_DIR=/measure/release "$image" \
+            cargo build -q --locked --release -p nativane --example "$example"
+    fi
+    [[ $what == *run* ]] || return 0
+    podman run "${options[@]}" "$image" dbus-run-session -- \
+        xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24 -noreset" \
+        "/measure/release/release/examples/$example"
+}
+
+# rows_web <example> <script> [<directory for pictures>]
+rows_web() {
+    local version bindgen part=web target=$out/target-$2 example=$1 script=$2
+    logs=$out
+    mkdir -p "$out/web"
+    wasm_bindgen_version
+    version=$(< "$logs/web/wasm-bindgen-version")
+    bindgen=$root/target/web/tools/wasm-bindgen-$version
+    install_wasm_bindgen "$version" "$bindgen"
+    install_node_modules
+    install_browser
+    if [[ $what == *build* ]]; then
+        CARGO_TARGET_DIR=$target cargo build -q --locked --release -p nativane \
+            --target wasm32-unknown-unknown --example "$example"
+        "$bindgen/bin/wasm-bindgen" --target web --out-dir "$target/pkg" \
+            "$target/wasm32-unknown-unknown/release/examples/$example.wasm"
+    fi
+    [[ $what == *run* ]] || return 0
+    NODE_PATH=$root/scripts/web/node_modules \
+        node "scripts/measure/$script.js" "$target/pkg" "${3:-}"
 }
 
 web() {
@@ -157,6 +208,12 @@ case ${1:-} in
     __build_gtk) build_gtk_inside ;;
     __build_bindings) build_bindings_inside ;;
     gtk | bindings) gtk_measure "$1" "${2:-}" ;;
+    table) rows measure-table ;;
+    list) rows measure-list ;;
+    text) rows measure-text ;;
+    text-web) rows_web measure-text text-web ;;
+    table-web) rows_web measure-table-web table-web "${2:-}" ;;
+    list-web) rows_web measure-list list-web "${2:-}" ;;
     web) web ;;
     *) usage ;;
 esac

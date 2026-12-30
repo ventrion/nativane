@@ -36,6 +36,7 @@ crate::tests![
     mouse_and_keyboard_do_not_reach_a_disabled_host,
     the_focus_goes_to_the_first_that_takes_it,
     tab_enters_and_leaves_the_view_in_both_directions,
+    tab_goes_on_in_a_view_after_the_window_has_changed,
     an_order_of_tab_that_the_application_has_set_holds,
     an_order_of_tab_that_is_set_in_a_shown_view_holds,
     tab_goes_through_a_view_that_scrolls,
@@ -69,13 +70,13 @@ fn field(text: &str) -> Retained<NSTextField> {
     NSTextField::textFieldWithString(&NSString::from_str(text), main_thread())
 }
 
-fn parent(view: &NSView) -> Option<Retained<NSView>> {
+pub fn parent(view: &NSView) -> Option<Retained<NSView>> {
     // SAFETY: the returned pointer holds the view.
     unsafe { view.superview() }
 }
 
 /// A view with two text fields in it that takes no focus itself.
-fn two_fields() -> (Retained<NSView>, [Retained<NSTextField>; 2]) {
+pub fn two_fields() -> (Retained<NSView>, [Retained<NSTextField>; 2]) {
     let around = plain(120.0, 60.0);
     let fields = [("one", 0.0), ("two", 30.0)].map(|(text, y)| {
         let field = field(text);
@@ -646,6 +647,28 @@ fn tab_enters_and_leaves_the_view_in_both_directions() {
     assert!(ui.is_focused(after));
     ui.press(window, NSEventModifierFlags::Shift, BACK_TAB);
     assert!(is_edited(&own));
+}
+
+/// While the user edits a field, AppKit has views of its own in it.
+fn tab_goes_on_in_a_view_after_the_window_has_changed() {
+    let ui = Ui::new();
+    let inside = host(&ui);
+    let (around, fields) = two_fields();
+    attach(&ui.app, inside, &around).unwrap();
+    let after = ui.node(WidgetKind::TextInput, &[]);
+    let (window, column) = ui.window(&[inside, after]);
+    ui.settle();
+    ui.native(window).makeFirstResponder(Some(&fields[0]));
+    let label = ui.text(WidgetKind::Label, "New");
+    handled(ui.app.append(column, label));
+    ui.settle();
+    assert!(is_edited(&fields[0]));
+    ui.press(window, NONE, TAB);
+    assert!(is_edited(&fields[1]));
+    ui.press(window, NONE, TAB);
+    assert!(ui.is_focused(after));
+    ui.press(window, NONE, TAB);
+    assert!(is_edited(&fields[0]));
 }
 
 fn an_order_of_tab_that_the_application_has_set_holds() {
