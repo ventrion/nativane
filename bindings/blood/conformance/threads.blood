@@ -1,0 +1,98 @@
+/// The scenarios in which other threads send messages.
+namespace conformance
+
+/// Has another thread send two texts, each of which is appended to the one that `done` shows.
+fn post() -> u8 needs { nativane.Lib, nativane.Wake, std.tasks.Tasks } {
+    let inbox: std.sync.Channel<Msg> = std.sync.Channel.new(0)
+    let jobs: std.sync.Channel<bool> = std.sync.Channel.new(0)
+    let status = 1u8
+    scope {
+        let worker = fork {
+            while jobs.recv() ?? false {
+                for part in ["one ", "two"] { let _ = nativane.send(inbox, .Part { text: part.clone() }) }
+            }
+        }
+        let options = nativane.Options<Msg> { inbox: .Some(inbox) }
+        status = nativane.run_with(ID, State {}, options, { mut ui => post_interface(mut ui) }, { mut ui, move msg =>
+            if msg is .Click { .. } { let _ = jobs.try_send(true) }
+            on(mut ui, move msg)
+        })
+        std.sync.Channel.close(jobs)
+        let _ = worker.join()
+    }
+    std.sync.Channel.release(move jobs)
+    std.sync.Channel.release(move inbox)
+    status
+}
+
+fn post_interface(mut ui: nativane.Ui<State, Msg>) needs { nativane.Lib } {
+    let _ = ui.window().id("main").child(
+        ui.column()
+            .child(button(mut ui, "start"))
+            .child(ui.label().id("done").bind_text(mut ui, { s => s.found.clone() }))
+            .child(log(mut ui))
+    )
+}
+
+/// Has two buttons. `some` sends 500 messages, each of which keeps the application busy for
+/// 100 microseconds and adds one to the number that `done` shows. `start` has four threads send
+/// such messages without a pause, and returns when 1,100 are waiting. The 1,000th that is
+/// handled ends the application.
+fn flood() -> u8 needs { nativane.Lib, nativane.Wake, std.tasks.Tasks } {
+    let inbox: std.sync.Channel<Msg> = std.sync.Channel.new(0)
+    let waiting = std.sync.Atomic.new(0i64)
+    let has_ended = std.sync.Atomic.new(false)
+    // Has an item for each thread once they are to begin.
+    let begin: std.sync.Channel<bool> = std.sync.Channel.new(0)
+    let status = 1u8
+    scope {
+        let first = fork { send_pieces(inbox, begin, waiting, has_ended) }
+        let second = fork { send_pieces(inbox, begin, waiting, has_ended) }
+        let third = fork { send_pieces(inbox, begin, waiting, has_ended) }
+        let fourth = fork { send_pieces(inbox, begin, waiting, has_ended) }
+        let options = nativane.Options<Msg> { inbox: .Some(inbox) }
+        status = nativane.run_with(ID, State {}, options, { mut ui => flood_interface(mut ui) }, { mut ui, move msg =>
+            if msg is .Click { id } {
+                if id == "some" { for _ in 0..500 { ui.send(.Work) } }
+                if id == "start" {
+                    for _ in 0..4 { let _ = begin.try_send(true) }
+                    while waiting.load(.SeqCst) < 1_100 { }
+                }
+            }
+            if msg is .Piece { let _ = waiting.fetch_add(-1, .SeqCst) }
+            on(mut ui, move msg)
+        })
+        has_ended.store(true, .SeqCst)
+        std.sync.Channel.close(begin)
+        for task in [first.join(), second.join(), third.join(), fourth.join()] { let _ = task }
+    }
+    std.sync.Channel.release(move begin)
+    std.sync.Channel.release(move inbox)
+    status
+}
+
+/// Sends messages without a pause from the time that `begin` has an item, until the application
+/// has ended.
+fn send_pieces(
+    inbox: std.sync.Channel<Msg>,
+    begin: std.sync.Channel<bool>,
+    waiting: std.sync.Atomic<i64>,
+    has_ended: std.sync.Atomic<bool>,
+) needs { nativane.Wake } {
+    let is_running = begin.recv() ?? false
+    while is_running && !has_ended.load(.SeqCst) {
+        if waiting.load(.SeqCst) >= 20_000 { continue }
+        let _ = waiting.fetch_add(1, .SeqCst)
+        is_running = nativane.send(inbox, .Piece)
+    }
+}
+
+fn flood_interface(mut ui: nativane.Ui<State, Msg>) needs { nativane.Lib } {
+    let _ = ui.window().id("main").child(
+        ui.column()
+            .child(button(mut ui, "some"))
+            .child(button(mut ui, "start"))
+            .child(ui.label().id("done").bind_text(mut ui, { s => "${s.count}" }))
+            .child(log(mut ui))
+    )
+}

@@ -1,0 +1,51 @@
+/// What becomes of the numbers that the library has as user data. Nothing outside of the
+/// package sees them.
+namespace nativane
+
+struct SlotState { list: Option<List> = .None, jumps: u64 = 0, slots: u64 = 0 }
+
+enum SlotMsg { Build { row: NewRow }, Start, End }
+
+/// The core goes on by itself for eight rounds after a message, and no longer.
+priv const JUMPS: u64 = 5
+
+test "the numbers of rows that are gone are used again while the user only scrolls" {
+    let slots = std.sync.Atomic.new(0u64)
+    let built = std.sync.Atomic.new(0u64)
+    provide { Lib } {
+        let status = run("dev.nativane.Slots", SlotState {}, { mut ui =>
+            let list = ui.list().height(200.0).width(200.0).row_height(20.0)
+                .records(mut ui, { _s => 5_000 }, { _s, index => "$index" }, { move row => SlotMsg.Build { row } })
+            ui.state.list = .Some(list)
+            let _ = ui.window().child(list)
+            // The interface is shown in the first turn, and scrolls after it.
+            ui.send(.Start)
+        }, { mut ui, move msg =>
+            match move msg {
+                .Build { row } => {
+                    let _ = built.fetch_add(1, .SeqCst)
+                    // Scrolling is no message. So each row that comes into view after a jump asks
+                    // for the next one, to where no row is yet.
+                    if ui.state.jumps > 0 && row.key == "${ui.state.jumps * 100}" {
+                        ui.state.jumps += 1
+                        if ui.state.jumps > JUMPS {
+                            ui.send(.End)
+                        } else if ui.state.list is .Some(list) {
+                            let _ = list.scroll_to("${ui.state.jumps * 100}")
+                        }
+                    }
+                    row.show(ui.label().bind_text_for(mut ui, row.key, { _s, key => key.clone() }))
+                }
+                .Start => {
+                    ui.state.jumps = 1
+                    if ui.state.list is .Some(list) { let _ = list.scroll_to("100") }
+                }
+                .End => { slots.store(ui.slots.len(), .SeqCst); ui.quit() }
+            }
+        })
+        assert status == 0
+    }
+    // Every row has a number, and those of the rows that are far away are free again.
+    assert built.load(.SeqCst) > 150
+    assert slots.load(.SeqCst) * 3 < built.load(.SeqCst) * 2
+}

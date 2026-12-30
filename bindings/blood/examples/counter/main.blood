@@ -1,0 +1,29 @@
+/// A counter.
+namespace counter
+
+struct State { count: i64 = 0 }
+
+enum Msg { Reset, Increment }
+
+fn build(mut ui: nativane.Ui<State, Msg>) needs { nativane.Lib } {
+    let _ = ui.window().id("main").title("Counter").width(280.0).child(
+        ui.column().padding(16.0).gap(12.0).align(.Stretch)
+            .child(ui.label().id("count").bind_text(mut ui, { s => "Count: ${s.count}" }))
+            .child(
+                ui.row().gap(8.0).justify(.End)
+                    .child(ui.button().id("reset").text("Reset").on_click(mut ui, .Reset))
+                    .child(ui.button().id("increment").text("Increment").on_click(mut ui, .Increment))
+            )
+    )
+}
+
+fn on(mut ui: nativane.Ui<State, Msg>, move msg: Msg) {
+    match msg {
+        .Reset => ui.state.count = 0
+        .Increment => ui.state.count += 1
+    }
+}
+
+pub fn main() -> u8 {
+    provide { nativane.Lib } { nativane.run("dev.nativane.Counter", State {}, build, on) }
+}

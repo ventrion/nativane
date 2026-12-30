@@ -1,0 +1,5 @@
+Package {
+    name: "counter"
+    entry: "counter.main"
+    deps: [Dep { name: "nativane", source: .Path { path: "../.." }, allow_ffi: true }]
+}
