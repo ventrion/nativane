@@ -1,25 +1,24 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["av", "numpy", "pillow", "scipy"]
+# dependencies = ["av", "pillow"]
 # ///
 """Makes the files that the pages load of the pictures of the showcase.
 
     uv run site/showcase/publish.py <directory>...
 
 Each directory has a showcase.<platform>.json with its pictures. They go into
-target/site-showcase/web as WebP in two sizes, with one showcase.json; the birds
-that stand in the page are cut out of their plates in birds/."""
+target/site-showcase/web as WebP in two sizes, with one showcase.json, and the
+recordings as films. sky.py, which this runs last, draws the top of the page."""
 
 import json
 import pathlib
 import shutil
+import subprocess
 import sys
 from fractions import Fraction
 
 import av
-import numpy
-from PIL import Image, ImageDraw, ImageFilter
-from scipy import ndimage
+from PIL import Image
 
 here = pathlib.Path(__file__).parent
 out = here.parent.parent / "target/site-showcase/web"
@@ -34,14 +33,9 @@ for directory in map(pathlib.Path, sys.argv[1:]):
             if entry["platform"] == "win32":
                 # The line that Windows draws around a window, with what is behind.
                 picture = picture.crop((0, 2, picture.width, picture.height))
-            if entry["platform"] == "appkit" and entry["scene"] == "dialog":
-                # Its corners show the window behind it.
-                corner = ImageDraw.Draw(mask := Image.new("L", picture.size, 0))
-                corner.rounded_rectangle((1, 1, picture.width - 2, picture.height - 2), 62, fill=255)
-                picture.putalpha(mask)
             name = entry["file"].removesuffix(".png")
-            # A window for one pixel in a point, a dialog for the third of a page.
-            small = 1160 if picture.width > 1160 else 400
+            # For a screen with one pixel for a point.
+            small = 1160
             for ending, width in {"": picture.width, "-small": small}.items():
                 height = round(picture.height * width / picture.width)
                 sized = picture.resize((width, height), Image.LANCZOS)
@@ -79,37 +73,12 @@ for directory in map(pathlib.Path, sys.argv[1:]):
         target = out / source.relative_to(directory).with_suffix(".mp4")
         target.parent.mkdir(parents=True, exist_ok=True)
         film(source, target)
+        # What was sent to the application, and when, for the page to show it.
+        steps = json.loads(script.read_text()).get("steps", [])
+        target.with_suffix(".json").write_text(json.dumps(steps))
         print(target.name, target.stat().st_size // 1000, "KB")
 
 
-def cut_out(source: pathlib.Path, height: int) -> Image.Image:
-    """The bird without its paper and without the signature beside it."""
-    picture = Image.open(source).convert("RGB")
-    sheet = Image.new("RGB", (picture.width + 20, picture.height + 20), "white")
-    sheet.paste(picture, (10, 10))
-    values = numpy.asarray(sheet).astype(int)
-    darkest = values.min(axis=2)
-    paper, _ = ndimage.label(darkest > 236)
-    is_paper = paper == paper[0, 0]
-    # Between twigs and feet the paper is enclosed. It is pure white there, and
-    # white feathers are not.
-    enclosed, count = ndimage.label((darkest > 247) & ~is_paper)
-    for index, size in enumerate(ndimage.sum_labels(enclosed > 0, enclosed, range(1, count + 1)), 1):
-        if size > 40:
-            is_paper |= ndimage.binary_dilation(enclosed == index, iterations=2) & (darkest > 225)
-    parts, count = ndimage.label(~is_paper, structure=numpy.ones((3, 3)))
-    sizes = ndimage.sum_labels(~is_paper, parts, range(1, count + 1))
-    is_bird = numpy.isin(parts, 1 + numpy.flatnonzero(sizes > sizes.max() / 50))
-    alpha = Image.fromarray((is_bird * 255).astype("uint8"))
-    alpha = alpha.filter(ImageFilter.MinFilter(3)).filter(ImageFilter.GaussianBlur(0.8))
-    sheet.putalpha(alpha)
-    sheet = sheet.crop(alpha.getbbox())
-    return sheet.resize((round(sheet.width * height / sheet.height), height), Image.LANCZOS)
-
-
-for source in sorted((here / "birds").glob("*.jpg")):
-    bird = cut_out(source, 640)
-    (out / "birds").mkdir(parents=True, exist_ok=True)
-    bird.save(out / f"birds/{source.stem}.webp", quality=84, method=6)
 (out / "showcase.json").write_text(json.dumps(pictures, indent=1))
 print(len(pictures), "pictures")
+subprocess.run(["uv", "run", "--quiet", str(here / "sky.py")], check=True)

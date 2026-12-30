@@ -1,6 +1,6 @@
 [package]
 name = "nativane-showcase"
-description = "Applications of real size, for the website and to read"
+description = "An application of real size, for the website and to read"
 edition.workspace = true
 rust-version.workspace = true
 version.workspace = true

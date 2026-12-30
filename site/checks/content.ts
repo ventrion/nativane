@@ -96,8 +96,7 @@ inEveryLanguage('/', 'bindings/*/examples', (id) => example('counter')?.sources[
 const showcase = existsSync(join(SHOWCASE, 'showcase.json')) ? json(join(SHOWCASE, 'showcase.json')) : null;
 if (showcase || PICTURES_REQUIRED) {
   const wanted = [
-    ...['gtk', 'win32', 'appkit'].flatMap((id) => [`${id} fieldbook recent`, `${id} fieldbook dialog`]),
-    'gtk tremor all',
+    ...['gtk', 'win32', 'appkit'].map((id) => `${id} tremor all`),
   ];
   for (const name of wanted.flatMap((w) => [`${w} light`, `${w} dark`])) {
     const isThere = (showcase ?? []).some(

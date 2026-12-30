@@ -16,55 +16,14 @@ struct Scene {
     name: &'static str,
     /// The commands of `nativane` that lead there.
     steps: &'static [&'static [&'static str]],
-    /// Whether the picture is of the dialog alone.
-    is_dialog: bool,
     alt: &'static str,
 }
 
 const SCENES: &[Scene] = &[
     Scene {
-        program: "fieldbook",
-        name: "recent",
-        steps: &[
-            &["set-value", "shelves", "Seen this year"],
-            &["click", "by-last"],
-            &["click", "by-last"],
-            &["set-value", "birds", "04"],
-            &["focus", "birds"],
-        ],
-        is_dialog: false,
-        alt: "Fieldbook, a field guide: the birds seen this year, the latest first, beside the old plate of a goldfinch and what the book says about it.",
-    },
-    Scene {
-        program: "fieldbook",
-        name: "puffin",
-        steps: &[
-            &["set-value", "birds", "26"],
-            &["set-value", "pages", "diary"],
-            &["focus", "birds"],
-        ],
-        is_dialog: false,
-        alt: "Fieldbook with all its birds, beside the plate of a puffin and the diary of when it was seen.",
-    },
-    Scene {
-        program: "fieldbook",
-        name: "sighting",
-        steps: SIGHTING,
-        is_dialog: false,
-        alt: "A dialog over the field guide that asks for a new sighting of a bullfinch.",
-    },
-    Scene {
-        program: "fieldbook",
-        name: "dialog",
-        steps: SIGHTING,
-        is_dialog: true,
-        alt: "The dialog for a new sighting: a list of birds, two text fields, a slider, three radio buttons, a note and two buttons.",
-    },
-    Scene {
         program: "tremor",
         name: "all",
         steps: &[],
-        is_dialog: false,
         alt: "Tremor: 89,878 earthquakes as points on a map of the world, where they draw the edges of the plates, above a table of the same earthquakes.",
     },
     Scene {
@@ -75,21 +34,8 @@ const SCENES: &[Scene] = &[
             &["set-value", "magnitude", "6"],
             &["click", "by-magnitude"],
         ],
-        is_dialog: false,
         alt: "Tremor with the word japan as its filter: only the earthquakes near Japan are left on the map and in the table, the strongest first.",
     },
-];
-
-const SIGHTING: &[&[&str]] = &[
-    &["set-value", "birds", "53"],
-    &["click", "add"],
-    &["set-value", "place", "Orchard"],
-    &["set-value", "number", "4"],
-    &[
-        "set-value",
-        "text",
-        "In the snow, eating the last rowan berries.",
-    ],
 ];
 
 pub fn take(name: &str, directory: &Path, only: &[&str]) -> Result<()> {
@@ -169,18 +115,8 @@ fn picture(
     settled(|| {
         let windows = platform.windows(pid)?;
         let screen = platform.screen(pid)?;
-        let shown = if scene.is_dialog {
-            windows.iter().copied().min_by_key(|rect| rect.w * rect.h)
-        } else {
-            windows.iter().copied().reduce(Rect::union)
-        };
-        let shown = shown.ok_or("no window")?;
-        let keep = if scene.is_dialog {
-            vec![shown]
-        } else {
-            windows
-        };
-        Ok((screen.cut(shown, &keep), scale))
+        let shown = windows.iter().copied().reduce(Rect::union);
+        Ok((screen.cut(shown.ok_or("no window")?, &windows), scale))
     })
 }
 
@@ -232,9 +168,11 @@ pub fn record(name: &str, directory: &Path, only: &[&str]) -> Result<()> {
         let mut frames: Vec<(Duration, Picture)> = Vec::new();
         let start = Instant::now();
         let mut until = Duration::ZERO;
+        let mut steps = Vec::new();
         for (step, pause) in RECORDING {
             until += Duration::from_millis(*pause);
             let asked = start.elapsed();
+            steps.push(json!({ "command": step, "ms": asked.as_millis() as u64 }));
             app.call(step)?;
             println!(
                 "{}: {} ms",
@@ -265,7 +203,7 @@ pub fn record(name: &str, directory: &Path, only: &[&str]) -> Result<()> {
             picture.write_quickly(&to.join(&file))?;
             times.push(json!({ "file": file, "ms": time.as_millis() as u64 }));
         }
-        let film = json!({ "frames": times, "end": end });
+        let film = json!({ "frames": times, "steps": steps, "end": end });
         std::fs::write(to.join("film.json"), serde_json::to_string(&film)?)?;
         println!("{}: {} pictures", to.display(), frames.len());
     }

@@ -13,7 +13,7 @@ const LIMITS = {
   document: 100,
   scripts: 15,
   fonts: 60,
-  // What is there before the reader scrolls: the bird, and one window.
+  // What is there before the reader scrolls: the earthquakes, and one window.
   firstPictures: 200,
   // All of the front page, on a screen with one pixel for a point.
   homePictures: 1000,
@@ -54,9 +54,9 @@ for (const url of pages()) {
       return statSync(fileOf(set ?? /\ssrc="([^"]+)"/.exec(image)![1]!)).size;
     });
     limit('homePictures', smallest.reduce((sum, bytes) => sum + bytes, 0), url);
-    const windows = [...text.matchAll(/<picture[^>]*data-look="light"[^>]*>[\s\S]*?srcset="([^" ]+) /g)];
+    const windows = [...text.matchAll(/<picture[^>]*data-look="dark"[^>]*>[\s\S]*?srcset="([^" ]+) /g)];
     const largestWindow = Math.max(0, ...windows.map((found) => statSync(fileOf(found[1]!)).size));
-    limit('firstPictures', largestWindow + statSync(fileOf('/showcase/birds/puffin.webp')).size, url);
+    limit('firstPictures', largestWindow + statSync(fileOf('/showcase/quakes.webp')).size, url);
   }
   else if (/^\/controls\/.+/.test(url)) limit('pagePictures', pictures, url);
 }

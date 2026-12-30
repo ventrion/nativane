@@ -29,8 +29,10 @@ export const picture = (platform: string, program: string, scene: string, scheme
       p.platform === platform && p.program === program && p.scene === scene && p.scheme === scheme,
   );
 
-/** Whether an application was recorded, light and dark. */
-export const recording = (platform: string, program: string): boolean =>
-  ['light', 'dark'].every((scheme) =>
-    existsSync(join(SHOWCASE, `${platform}/${scheme}/${program}.mp4`)),
-  );
+/** The commands that a recording shows, and when each was sent, if there is one. */
+export function recording(platform: string, scheme: string, program: string) {
+  const file = join(SHOWCASE, `${platform}/${scheme}/${program}`);
+  if (!existsSync(`${file}.mp4`) || !existsSync(`${file}.json`)) return null;
+  const steps: { command: string[]; ms: number }[] = JSON.parse(readFileSync(`${file}.json`, 'utf8'));
+  return { url: `/showcase/${platform}/${scheme}/${program}.mp4`, steps };
+}
