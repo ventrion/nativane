@@ -29,6 +29,16 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends at-spi2-core \
  && rm -rf /var/lib/apt/lists/*
 
+# For the guide on 3D: OpenGL on the processor, the compiler's side of it, and that for
+# Python. Only the tests need them.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+        libegl-dev \
+        libgl1-mesa-dri \
+        libepoxy-dev \
+        python3-opengl \
+ && rm -rf /var/lib/apt/lists/*
+
 # One named font and no hinting, so that text measures the same on every host.
 RUN mkdir -p /etc/gtk-4.0 \
  && printf '%s\n' \

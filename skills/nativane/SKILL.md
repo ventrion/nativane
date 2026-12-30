@@ -21,7 +21,7 @@ Read the reference of your language before you write code: how to depend on Nati
 
 ## What there is
 
-The kinds of node are `Window`, `Dialog`, `Message`, `OpenDialog`, `SaveDialog`, `Column`, `Row`, `Grid`, `ScrollView`, `Tabs`, `Tab`, `Label`, `Button`, `TextInput`, `TextArea`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Image`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `List`, `NativeHost`. All else is a platform widget in a `NativeHost`: [how](https://github.com/ventrion/nativane/blob/main/docs/guides/own-control.md).
+The kinds of node are `Window`, `Dialog`, `Message`, `OpenDialog`, `SaveDialog`, `Column`, `Row`, `Grid`, `ScrollView`, `Tabs`, `Tab`, `Label`, `Button`, `TextInput`, `TextArea`, `Checkbox`, `Toggle`, `Slider`, `ProgressBar`, `Image`, `Select`, `RadioGroup`, `Table`, `TableColumn`, `Separator`, `Menu`, `MenuItem`, `List`, `NativeHost`. All else is a platform widget in a `NativeHost`; to write one that draws itself, read `reference/own-control-<language>.md`.
 
 ## What there is not
 

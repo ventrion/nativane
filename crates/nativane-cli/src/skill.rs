@@ -67,14 +67,32 @@ impl Language {
         }
     }
 
-    fn reference(self) -> (String, &'static str) {
-        let text = match self {
-            Language::Cpp => include_str!("../../../skills/nativane/reference/cpp.md"),
-            Language::Go => include_str!("../../../skills/nativane/reference/go.md"),
-            Language::Python => include_str!("../../../skills/nativane/reference/python.md"),
-            Language::Rust => include_str!("../../../skills/nativane/reference/rust.md"),
+    /// The reference of the language, and the guide on controls of one's own
+    /// with its code.
+    fn references(self) -> [(String, &'static str); 2] {
+        let (own, reference) = match self {
+            Language::Cpp => (
+                include_str!("../../../skills/nativane/reference/own-control-cpp.md"),
+                include_str!("../../../skills/nativane/reference/cpp.md"),
+            ),
+            Language::Go => (
+                include_str!("../../../skills/nativane/reference/own-control-go.md"),
+                include_str!("../../../skills/nativane/reference/go.md"),
+            ),
+            Language::Python => (
+                include_str!("../../../skills/nativane/reference/own-control-python.md"),
+                include_str!("../../../skills/nativane/reference/python.md"),
+            ),
+            Language::Rust => (
+                include_str!("../../../skills/nativane/reference/own-control-rust.md"),
+                include_str!("../../../skills/nativane/reference/rust.md"),
+            ),
         };
-        (format!("{REFERENCES}/{}.md", self.name()), text)
+        let name = self.name();
+        [
+            (format!("{REFERENCES}/{name}.md"), reference),
+            (format!("{REFERENCES}/own-control-{name}.md"), own),
+        ]
     }
 }
 
@@ -270,13 +288,13 @@ fn carried(languages: &[Language]) -> BTreeMap<String, String> {
             let left_out = Language::ALL.iter().filter(|one| !languages.contains(one));
             !left_out
                 .into_iter()
-                .any(|one| line.starts_with("- [") && line.contains(&one.reference().0))
+                .any(|one| line.starts_with("- [") && line.contains(&one.references()[0].0))
         })
         .collect();
-    let references = languages.iter().map(|language| {
-        let (name, text) = language.reference();
-        (name, plain(text))
-    });
+    let references = languages
+        .iter()
+        .flat_map(|language| language.references())
+        .map(|(name, text)| (name, plain(text)));
     references.chain([(MAIN.to_owned(), main)]).collect()
 }
 
@@ -753,6 +771,11 @@ fn install(
         project.described(),
         names(&languages),
     );
+    // A new project shows no language, and four references are three too many.
+    if !asked && detected(project).is_empty() {
+        output +=
+            "Only those of one language: `nativane skill install --language cpp|go|python|rust`\n";
+    }
     for (one, kind) in agents {
         output += &match kind {
             "link" => format!("{}: a link to it for {}\n", one.place(), one.name()),

@@ -20,7 +20,8 @@
 //! `<details>` for each platform, with the platform in its `<summary>`, so that
 //! the reader opens the one that matters. In it are the blocks, each under the
 //! names of the languages that it is for. C++ and Go share one in C, or in
-//! Objective-C on macOS.
+//! Objective-C on macOS. A language without a file for the platform is left out, but for
+//! Rust and C, which have one on each.
 //!
 //! `README.md` is the table of contents: between `<!-- contents -->` and
 //! `<!-- end contents -->` the generator lists the guides in the order of
@@ -79,13 +80,14 @@ const PLATFORMS: [Platform; 4] = [
 ];
 
 /// The guides in the order in which the contents list them.
-pub const ORDER: [&str; 7] = [
+pub const ORDER: [&str; 8] = [
     "form",
     "records",
     "list",
     "document",
     "thread",
     "own-control",
+    "3d",
     "check",
 ];
 
@@ -258,7 +260,15 @@ fn platforms(
         let mut is_empty = true;
         for (language, extension) in languages {
             let file = format!("{file}_{short}.{extension}");
-            let code = read(&file).map_err(|e| error(path, format!("{file}: {e}")))?;
+            let code = match read(&file) {
+                Err(e)
+                    if e.kind() == io::ErrorKind::NotFound
+                        && ["Python", "JavaScript"].contains(language) =>
+                {
+                    continue;
+                }
+                code => code.map_err(|e| error(path, format!("{file}: {e}")))?,
+            };
             match snippet(&code, Some(part)) {
                 Some(code) => {
                     out.push_str(&format!("**{language}**\n\n"));
@@ -324,9 +334,12 @@ pub fn contents(path: &str, text: &str, guides: &[(String, String)]) -> Result<S
 fn check_code(path: &str, text: &str) -> Result<(), GuideError> {
     let mut inside = false;
     for line in text.lines() {
-        if line.starts_with(BEGIN) || line.starts_with(BEGIN_PLATFORMS) {
+        if [BEGIN, BEGIN_PLATFORMS, BEGIN_FILE]
+            .iter()
+            .any(|mark| line.starts_with(mark))
+        {
             inside = true;
-        } else if line == END || line == END_PLATFORMS {
+        } else if [END, END_PLATFORMS, END_FILE].contains(&line) {
             inside = false;
         } else if let Some(info) = line.trim_start().strip_prefix("```")
             && !inside
@@ -393,7 +406,7 @@ pub fn links(text: &str) -> Vec<String> {
 }
 
 /// The path of `file` as seen from the file `from`.
-fn resolve(from: &str, file: &str) -> Option<String> {
+pub(crate) fn resolve(from: &str, file: &str) -> Option<String> {
     let mut parts: Vec<&str> = from.split('/').collect();
     parts.pop();
     for part in file.split('/') {
@@ -511,7 +524,8 @@ mod tests {
     #[test]
     fn a_mark_takes_a_second_program_or_a_whole_file() {
         let guide = "<!-- code -->\n<!-- end code -->\n<!-- code: a from first -->\n\
-                     <!-- end code -->\n<!-- file: run.txt -->\nold\n<!-- end file -->\n";
+                     <!-- end code -->\n<!-- file: run.txt -->\nold\n<!-- end file -->\n\
+                     <!-- file: more.rs -->\n<!-- end file -->\n";
         let filled = fill(PATH, guide, &program).unwrap();
         assert!(
             filled.contains("x in docs/guides/form/guide_form_first.py"),
@@ -519,6 +533,7 @@ mod tests {
         );
         assert!(filled.contains("```text\n// snippet: a\n"), "{filled}");
         assert!(filled.contains("x in docs/guides/form/run.txt"), "{filled}");
+        assert!(filled.contains("```rust\n// snippet: a\nx in docs/guides/form/more.rs"));
         assert_eq!(fill(PATH, &filled, &program).unwrap(), filled);
 
         let message = fill(PATH, "<!-- file: a.txt -->\n", &program)
@@ -548,6 +563,17 @@ mod tests {
             assert!(filled.contains(part), "{part}\n--- is not in\n{filled}");
         }
         assert_eq!(fill(PATH, &filled, &files).unwrap(), filled);
+
+        // Not every language can do it on each platform, but Rust and C can.
+        let lacks = |missing: &'static str| {
+            move |path: &str| match path.ends_with(missing) {
+                true => Err(io::ErrorKind::NotFound.into()),
+                false => program(path),
+            }
+        };
+        let filled = fill(PATH, guide, &lacks("win32.py")).unwrap();
+        assert!(!filled.contains("stars_win32.py") && filled.contains("stars_gtk.py"));
+        assert!(fill(PATH, guide, &lacks("win32.c")).is_err());
 
         let without_c = |path: &str| match path.ends_with(".c") {
             true => Ok("nothing\n".to_owned()),

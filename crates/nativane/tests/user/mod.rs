@@ -13,6 +13,8 @@ pub enum Does {
     Digit(u8),
     /// The arrow to the right.
     Right,
+    /// With the button of the mouse held, from the middle of the node so far to the right.
+    Drag(f64),
 }
 
 /// A node, as the inspection tells of it.
@@ -142,6 +144,21 @@ pub fn acts(place: Place, does: Does) -> bool {
             send(BUTTON_PRESS_EVENT, 1, [0, 0]);
             send(BUTTON_RELEASE_EVENT, 1, [0, 0]);
         }
+        Does::Drag(to_right) => {
+            let [node_x, node_y, node_width, node_height] = place.node;
+            let top = f64::from(area.height) - f64::from(bottom) - place.height;
+            let at = |moved: f64| {
+                let x = f64::from(area.x) + f64::from(left) + node_x + node_width / 2.0 + moved;
+                let y = f64::from(area.y) + top + node_y + node_height / 2.0;
+                [x as i16, y as i16]
+            };
+            send(MOTION_NOTIFY_EVENT, 0, at(0.0));
+            send(BUTTON_PRESS_EVENT, 1, [0, 0]);
+            for step in 1..=4 {
+                send(MOTION_NOTIFY_EVENT, 0, at(to_right * f64::from(step) / 4.0));
+            }
+            send(BUTTON_RELEASE_EVENT, 1, [0, 0]);
+        }
         Does::Digit(digit) => press(u32::from(b'0' + digit)),
         Does::Right => press(0xff53),
     }
@@ -151,7 +168,7 @@ pub fn acts(place: Place, does: Does) -> bool {
     true
 }
 
-/// The control of the program, a trackbar.
+/// The control of the program: a trackbar, or the crystal of the guide on 3D.
 #[cfg(all(windows, feature = "win32"))]
 #[allow(unsafe_code)]
 fn control(process: u32) -> nativane::win32::windows::Win32::Foundation::HWND {
@@ -163,15 +180,15 @@ fn control(process: u32) -> nativane::win32::windows::Win32::Foundation::HWND {
 
     unsafe extern "system" fn look(window: HWND, found: LPARAM) -> BOOL {
         // SAFETY: `control` gives the place, which lives until the search has ended.
-        let found = unsafe { &mut *(found.0 as *mut (u32, HWND)) };
+        let found = unsafe { &mut *(found.0 as *mut (u32, HWND, &str)) };
         let (mut process, mut name) = (0, [0; 64]);
         // SAFETY: takes a window and places that live until each call returns.
         let length = unsafe {
             GetWindowThreadProcessId(window, Some(&mut process));
             GetClassNameW(window, &mut name)
         };
-        let is_trackbar = String::from_utf16_lossy(&name[..length as usize]) == "msctls_trackbar32";
-        if process == found.0 && is_trackbar {
+        let is_own = String::from_utf16_lossy(&name[..length as usize]) == found.2;
+        if process == found.0 && is_own {
             found.1 = window;
         } else if process == found.0 {
             // At first it is told of the windows of the desktop only.
@@ -182,11 +199,16 @@ fn control(process: u32) -> nativane::win32::windows::Win32::Foundation::HWND {
         BOOL::from(found.1.is_invalid())
     }
 
-    let mut found = (process, HWND::default());
-    // SAFETY: the place lives until the search has ended.
-    let _ = unsafe { EnumChildWindows(None, Some(look), LPARAM(&raw mut found as isize)) };
-    assert!(!found.1.is_invalid(), "the program has no such control");
-    found.1
+    // A Slider is a trackbar as well, so the crystal comes first.
+    for class in ["OwnSolid", "msctls_trackbar32"] {
+        let mut found = (process, HWND::default(), class);
+        // SAFETY: the place lives until the search has ended.
+        let _ = unsafe { EnumChildWindows(None, Some(look), LPARAM(&raw mut found as isize)) };
+        if !found.1.is_invalid() {
+            return found.1;
+        }
+    }
+    panic!("the program has no such control");
 }
 
 /// With the messages that Windows sends to the control for a key or a click.
@@ -196,7 +218,7 @@ pub fn acts(place: Place, does: Does) -> bool {
     use nativane::win32::windows::Win32::Foundation::{LPARAM, WPARAM};
     use nativane::win32::windows::Win32::UI::HiDpi::GetDpiForWindow;
     use nativane::win32::windows::Win32::UI::WindowsAndMessaging::{
-        SendMessageW, WM_KEYDOWN, WM_LBUTTONDOWN,
+        SendMessageW, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
     };
 
     let control = control(place.process);
@@ -205,16 +227,68 @@ pub fn acts(place: Place, does: Does) -> bool {
         let send = |message, wparam, lparam| {
             SendMessageW(control, message, Some(WPARAM(wparam)), Some(LPARAM(lparam)));
         };
+        let scale = f64::from(GetDpiForWindow(control)) / 96.0;
+        let at = |place: f64| (place * scale) as isize;
         match does {
             Does::Click(from_left) => {
-                let scale = f64::from(GetDpiForWindow(control)) / 96.0;
-                let at = |place: f64| (place * scale) as isize;
                 let place = at(from_left) | at(place.node[3] / 2.0) << 16;
                 send(WM_LBUTTONDOWN, 1, place);
             }
             Does::Digit(digit) => send(WM_KEYDOWN, usize::from(b'0' + digit), 0),
             Does::Right => send(WM_KEYDOWN, 0x27, 0),
+            Does::Drag(to_right) => {
+                let [_, _, width, height] = place.node;
+                let place = |moved: f64| at(width / 2.0 + moved) | at(height / 2.0) << 16;
+                send(WM_LBUTTONDOWN, 1, place(0.0));
+                send(WM_MOUSEMOVE, 1, place(to_right));
+                send(WM_LBUTTONUP, 0, place(to_right));
+            }
         }
     }
     true
+}
+
+/// How long the processors have worked for a program since it has started.
+#[cfg(target_os = "linux")]
+pub fn processor_time(process: u32) -> std::time::Duration {
+    let counts = std::fs::read_to_string(format!("/proc/{process}/stat")).unwrap();
+    // The second field is the name, which may have spaces.
+    let (_, counts) = counts.rsplit_once(") ").unwrap();
+    let counts: Vec<&str> = counts.split(' ').collect();
+    // For the program and for the system, in hundredths of a second.
+    let [own, system] = [11, 12].map(|at| counts[at].parse::<u64>().unwrap());
+    std::time::Duration::from_millis(10 * (own + system))
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub fn processor_time(process: u32) -> std::time::Duration {
+    use windows::Win32::Foundation::{CloseHandle, FILETIME};
+    use windows::Win32::System::Threading::{
+        GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    let [mut start, mut end, mut system, mut own] = [FILETIME::default(); 4];
+    // SAFETY: the places live until the call returns, and the handle until it is closed.
+    unsafe {
+        let program = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process).unwrap();
+        GetProcessTimes(program, &mut start, &mut end, &mut system, &mut own).unwrap();
+        CloseHandle(program).unwrap();
+    }
+    let parts = [system, own]
+        .map(|time| u64::from(time.dwHighDateTime) << 32 | u64::from(time.dwLowDateTime));
+    std::time::Duration::from_nanos(100 * (parts[0] + parts[1]))
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+pub fn processor_time(process: u32) -> std::time::Duration {
+    let mut command = std::process::Command::new("ps");
+    let answer = command.args(["-o", "cputime=", "-p", &process.to_string()]);
+    // Such as 0:01.23.
+    let answer = String::from_utf8(answer.output().unwrap().stdout).unwrap();
+    let parts = answer
+        .trim()
+        .split(':')
+        .map(|part| part.parse::<f64>().unwrap());
+    std::time::Duration::from_secs_f64(parts.fold(0.0, |sum, part| 60.0 * sum + part))
 }

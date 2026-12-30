@@ -103,9 +103,13 @@ guide_tests=(the_guide_form_refuses_what_is_missing_and_says_where
     the_guide_work_is_cancelled_fails_ends_and_stops_with_the_window
     the_guide_check_has_two_faults_and_then_none)
 
-# That with a control of its own, for which there has to be a screen.
-own_control_test=the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys
-[[ $backend == headless ]] || guide_tests+=("$own_control_test")
+# Those that draw by themselves, for which there has to be a screen: a directory with files in
+# C, the program and the test of each.
+drawn=(own-control 3d)
+drawn_programs=(guide_own_control guide_3d)
+drawn_tests=(the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys
+    the_guide_3d_is_turned_by_nodes_by_the_user_and_by_itself)
+[[ $backend == headless ]] || guide_tests+=("${drawn_tests[@]}")
 
 # examples <directory> [test...]: operates the programs `counter`, `form` and `tasks` in a
 # directory, and those of the guides, as their user would. The test is that of the examples in Rust, which
@@ -172,10 +176,11 @@ test_cpp() {
     else
         examples "$build/examples" the_counter_counts \
             the_form_greets_whoever_accepts_the_terms \
-            the_tasks_are_added_ticked_off_and_removed "${guide_tests[@]:0:2}" "${guide_tests[@]:3}"
+            the_tasks_are_added_ticked_off_and_removed "${guide_tests[@]:0:2}" "${guide_tests[@]:3:4}"
         # GTK's dialog for files may still be reading its folder when the program
-        # ends, and what it holds then counts as a leak. Other errors are still found.
-        ASAN_OPTIONS=detect_leaks=0 examples "$build/examples" "${guide_tests[2]}"
+        # ends, and what it holds then counts as a leak. So does what the driver of OpenGL
+        # keeps. Other errors are still found.
+        ASAN_OPTIONS=detect_leaks=0 examples "$build/examples" "${guide_tests[2]}" "${guide_tests[@]:7}"
     fi
     suite "$build/conformance/conformance"
 }
@@ -282,12 +287,36 @@ test_python() {
     for i in "${!guides[@]}"; do
         NATIVANE_PYTHON=$python examples "$root/docs/guides/${guides[i]}" "${guide_tests[i]}"
     done
-    [[ $backend == headless ]] || NATIVANE_PYTHON=$python examples \
-        "$root/docs/guides/own-control" "$own_control_test"
+    if [[ $backend != headless ]]; then
+        python_library
+        NATIVANE_PYTHON=$python examples "$root/docs/guides/own-control" "${drawn_tests[0]}"
+        NATIVANE_PYTHON=$python examples "$out/3d" "${drawn_tests[1]}"
+    fi
     # Without a console, so with neither stdout nor stderr.
     [[ ! $is_windows ]] || NATIVANE_PYTHON=${python%.exe}w.exe examples \
         "$root/$files/examples" the_counter_counts
     suite "$python" "$root/$files/conformance"
+}
+
+# The guide on 3D as somebody has it who follows it: on Windows and macOS with the file in C
+# as a library beside the program.
+python_library() {
+    rm -rf "$out/3d"
+    cp -R "$root/docs/guides/3d" "$out/3d"
+    if [[ $is_macos ]]; then
+        clang -dynamiclib -fobjc-arc -O2 "$out/3d/solid_appkit.m" -o "$out/3d/libsolid.dylib" \
+            -framework AppKit -framework Metal -framework MetalKit
+    elif [[ $is_windows ]]; then
+        (
+            # shellcheck source=scripts/windows/msvc.sh
+            source scripts/windows/msvc.sh
+            use_msvc
+            cd "$out/3d"
+            cl -nologo -LD -O2 solid_win32.c -link -EXPORT:solid_new -EXPORT:solid_show \
+                -EXPORT:solid_paint -EXPORT:solid_turn -OUT:solid.dll \
+                d3d11.lib d3dcompiler.lib dxgi.lib dxguid.lib gdi32.lib user32.lib
+        )
+    fi
 }
 
 # The tests of the binding with the caller's $python.
@@ -399,22 +428,26 @@ test_go() {
                 -o "$programs/$(basename "$program" .go)$suffix" "$program"
         done
     done
-    [[ $backend == headless ]] || go_own_control "$programs/guide_own_control$suffix" \
-        ${flags[@]+"${flags[@]}"}
+    if [[ $backend != headless ]]; then
+        for guide in "${!drawn[@]}"; do
+            go_with_c "${drawn[guide]}" "$programs/${drawn_programs[guide]}$suffix" \
+                ${flags[@]+"${flags[@]}"}
+        done
+    fi
     examples "$programs"
     suite "$programs/conformance"
 }
 
-# go_own_control <program> [flag...]: the guide with files in C. Go compiles these only as a
+# go_with_c <guide> <program> [flag...]: a guide with files in C. Go compiles these only as a
 # part of a package, so it is one here, in a module of its own like that of an application.
-go_own_control() {
-    local program=$1 module=$out/own-control binding=github.com/ventrion/nativane/bindings/go
-    shift
+go_with_c() {
+    local guide=$1 program=$2 module=$out/$1 binding=github.com/ventrion/nativane/bindings/go
+    shift 2
     rm -rf "$module"
     mkdir -p "$module"
-    cp "$root"/docs/guides/own-control/*.{go,h,c,m} "$module"
+    cp "$root"/docs/guides/"$guide"/*.{go,h,c,m} "$module"
     cat > "$module/go.mod" << END
-module own-control
+module guide-$guide
 
 go 1.24
 

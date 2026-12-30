@@ -2,7 +2,7 @@
 
 `nativane skill install` puts the skill for coding agents into the project of an application. `nativane skill` says what is there.
 
-**The command carries the skill.** The five files of `skills/nativane/` are compiled into it, so what is installed fits the installed version and no network is needed. It is the command, not the library, because an agent has the command to look at the application anyway.
+**The command carries the skill.** The files of `skills/nativane/` are compiled into it, so what is installed fits the installed version and no network is needed. It is the command, not the library, because an agent has the command to look at the application anyway.
 
 **`.agents/skills/nativane` of the project**, which is the nearest folder above with a `.git`, else the present one. Agents that do not read this folder get a relative link in their own, so there is one copy to keep up to date. A link is only made for an agent that the project shows signs of, or with `--agent`. Where no link can be made, as on a Windows without the developer mode, or with `--copy`, there is a copy, which is updated like the first installation. A junction would need an absolute path, which holds in no other checkout. Git on Windows writes a committed link as a file unless `core.symlinks` is on; `--copy` is for teams that have this.
 
@@ -11,6 +11,8 @@
 **Older and newer.** The record has the version of the command. A higher one is not replaced without `--force`. While nothing is released every build is 0.0.0, so an installation of the same version that differs from what the command carries is called older: nearly always it is, and it was not changed by anybody, so replacing it loses nothing.
 
 **Only the references in use.** `--language`, else what was asked for the last time, else what `Cargo.toml`, `CMakeLists.txt`, `pyproject.toml` and `go.mod` in the present folder and those above it, up to the root, show, else all four. `SKILL.md` loses the lines that link to the others.
+
+**The guide on own controls comes with each reference**, as `reference/own-control-<language>.md`, because an agent that has only the skill may have no network, and what it needs is the code for its platform. `cargo xtask gen` makes it from `docs/guides/own-control.md`: the text once, the code of this language for all platforms, and at the end what the files of the control have around the parts that the text shows. A line of the guide that ends in `<!-- for: … -->` or `<!-- guide only -->` says who reads it. The reference of the language links to it where it speaks of a NativeHost, and it is installed and removed with that reference. It adds 40 to 55 KB for each language.
 
 **No MCP tool.** `nativane mcp` looks at a running application and operates it. Installing writes into a project that the server does not know, as its present folder is whatever the agent's host chose, and an agent that writes an application has a shell, or a user who can run one command.
 
