@@ -10,6 +10,8 @@ use super::{Key, Platform, Result};
 pub struct Helper {
     /// Whether each window is pictured alone, as macOS can.
     has_layers: bool,
+    /// The look that the session has been set to.
+    scheme: Option<String>,
     /// The program and its first arguments.
     command: Vec<String>,
     directory: PathBuf,
@@ -28,6 +30,7 @@ impl Helper {
         ];
         Helper {
             has_layers: false,
+            scheme: None,
             command: command.map(String::from).into(),
             directory: directory.into(),
         }
@@ -37,6 +40,7 @@ impl Helper {
     pub fn macos(program: String, directory: &Path) -> Helper {
         Helper {
             has_layers: true,
+            scheme: None,
             command: vec![program],
             directory: directory.into(),
         }
@@ -76,7 +80,11 @@ impl Platform for Helper {
         if std::env::var_os("CI").is_none() {
             return Err("this changes the look of the whole session: run it on a runner".into());
         }
-        self.run(&["scheme", scheme])?;
+        // Once for each look: on macOS it takes long, the dark one most of all.
+        if self.scheme.as_deref() != Some(scheme) {
+            self.run(&["scheme", scheme])?;
+            self.scheme = Some(scheme.into());
+        }
         Ok(())
     }
 
