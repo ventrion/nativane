@@ -157,6 +157,33 @@ fn a_property_follows_a_state_and_what_is_derived_from_it() {
 }
 
 #[test]
+fn a_progress_bar_takes_an_unsigned_count() {
+    let running = start(|ui| {
+        let done = ui.state(3_u32);
+        let total = ui.state(8_u32);
+        let bar = ui.progress_bar().value(done).maximum(total);
+        let fixed = ui.progress_bar().maximum(5_u32).value(2_u32);
+        ui.window().child(ui.column().child(bar).child(fixed));
+        (done, bar, fixed)
+    });
+    let (done, bar, fixed) = &running.parts;
+    assert_eq!(running.shows(bar.node_id(), PropertyId::Number), 3.0.into());
+    assert_eq!(
+        running.shows(bar.node_id(), PropertyId::Maximum),
+        8.0.into()
+    );
+    assert_eq!(
+        running.shows(fixed.node_id(), PropertyId::Number),
+        2.0.into()
+    );
+    done.set(u32::MAX);
+    done.set(8);
+    running.headless.run().unwrap();
+    assert_eq!(running.shows(bar.node_id(), PropertyId::Number), 8.0.into());
+    assert_eq!(running.errors(), Vec::<String>::new());
+}
+
+#[test]
 fn an_input_and_its_state_agree() {
     let running = start(|ui| {
         let name = ui.state(String::from("ada"));
