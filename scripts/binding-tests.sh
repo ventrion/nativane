@@ -5,6 +5,7 @@
 #   scripts/binding-tests.sh cpp headless|gtk|win32|appkit [address]
 #   scripts/binding-tests.sh python headless|gtk|win32|appkit
 #   scripts/binding-tests.sh go headless|gtk|win32|appkit [race]
+#   scripts/binding-tests.sh blood headless|gtk|appkit [address]
 #
 # With `address` everything runs with AddressSanitizer, which on Linux also finds
 # what is not released, and with `race` with the race detector of Go.
@@ -12,6 +13,9 @@
 # On Windows this runs in Git Bash: C++ with the compiler of Visual Studio, and Go
 # with a GCC for Windows, such as MinGW-w64. On macOS all are built with the command
 # line tools of Xcode.
+#
+# The binding for Blood is experimental, so no part of scripts/check.sh and no job runs it.
+# It needs `blood` in the version of bindings/blood/workspace.blood, and Clang.
 #
 # Every language has its files in bindings/<language>, and here a function
 # test_<language>. That builds what there is to build, runs the tests that only
@@ -40,10 +44,12 @@ usage() {
     echo "usage: scripts/binding-tests.sh cpp headless|gtk|win32|appkit [address]" >&2
     echo "       scripts/binding-tests.sh python headless|gtk|win32|appkit" >&2
     echo "       scripts/binding-tests.sh go headless|gtk|win32|appkit [race]" >&2
+    echo "       scripts/binding-tests.sh blood headless|gtk|appkit [address]" >&2
     exit 2
 }
+[[ $language-$backend != blood-win32 ]] || usage
 case $language-$sanitizer in
-    *- | cpp-address | go-race) ;;
+    *- | cpp-address | go-race | blood-address) ;;
     *) usage ;;
 esac
 
@@ -458,6 +464,45 @@ END
     go -C "$module" vet "$@" .
     go -C "$module" build "$@" -o "$program" .
 }
+
+test_blood() {
+    local files=$root/bindings/blood name flags=()
+    [[ -z $sanitizer ]] || flags+=(--asan)
+    # For the linker, and for the programs.
+    export LIBRARY_PATH=$out LD_LIBRARY_PATH=$out DYLD_LIBRARY_PATH=$out
+    # The text that everyone reads first is the example that is tested.
+    diff <(sed -n '/^```blood$/,/^```$/p' "$files/README.md" | sed '1d;$d') \
+        <(sed 1d "$files/examples/counter/main.blood")
+    cd "$files"
+    blood check
+    blood_refusals
+    # These act as the user within the program, as only the backend without a screen allows it
+    # in the turn after the one that shows the interface.
+    [[ $backend != headless ]] || run 60 blood test ${flags[@]+"${flags[@]}"} \
+        tests/behaviour_tests.blood
+    mkdir -p "$out/examples"
+    for name in counter form tasks; do
+        blood build "$name.main" ${flags[@]+"${flags[@]}"} -o "$out/examples/$name"
+    done
+    blood build conformance.main ${flags[@]+"${flags[@]}"} -o "$out/conformance"
+    cd "$root"
+    examples "$out/examples"
+    export NATIVANE_BINDING_WITHOUT_LINES=1 NATIVANE_BINDING_WITHOUT_STATES=1
+    suite "$out/conformance"
+}
+
+# What must not compile, line by line. It is no member of the workspace, where it would fail
+# every check, so it gets a copy of its own.
+blood_refusals() (
+    rm -rf "$out/wrong"
+    mkdir -p "$out/wrong"
+    cp -R ./*.blood bridge.c nativane.h tests "$out/wrong"
+    cd "$out/wrong"
+    echo 'Workspace { members: [".", "tests/wrong"] }' > workspace.blood
+    blood check > check.log 2>&1 && { echo "tests/wrong compiles" >&2; return 1; }
+    diff <(grep -n '// wrong$' tests/wrong/wrong.blood | cut -d: -f1) \
+        <(sed -n 's/^.* at tests\/wrong\/wrong\.blood:\([0-9]*\).*$/\1/p' check.log | sort -un)
+)
 
 [[ -n $language && $(type -t "test_$language") == function ]] || usage
 export LSAN_OPTIONS=suppressions=$root/crates/nativane-ffi/tests/c/leaks.supp:print_suppressions=0

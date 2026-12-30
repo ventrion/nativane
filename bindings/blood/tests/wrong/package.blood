@@ -1,0 +1,2 @@
+/// Does not compile, as a test checks.
+Package { name: "wrong", deps: [Dep { name: "nativane", source: .Path { path: "../.." }, allow_ffi: true }] }

@@ -10,7 +10,9 @@
 //! without a screen with `headless`.
 //!
 //! With `NATIVANE_BINDING_WITHOUT_LINES=1` an error need not tell the line of
-//! its call, for a language that cannot.
+//! its call, for a language that cannot. With `NATIVANE_BINDING_WITHOUT_STATES=1`
+//! the scenario `errors` need not set a state in a function that computes, for a
+//! binding in which that does not compile.
 //!
 //! When all have passed without a screen and the program is that in Rust, the
 //! interface `every` is broken in each way that the program offers, and the

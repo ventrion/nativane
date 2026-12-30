@@ -6,8 +6,8 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use nativane_bindgen::{
-    Spec, c_header, c_tests, cpp, cpp_every, go, go_every, guides, notes, own_control, python,
-    python_every, reference, rust_binding, rust_core, rust_every, rust_ffi,
+    Spec, blood, blood_every, c_header, c_tests, cpp, cpp_every, go, go_every, guides, notes,
+    own_control, python, python_every, reference, rust_binding, rust_core, rust_every, rust_ffi,
 };
 
 const SPEC: &str = "spec/nativane.toml";
@@ -30,6 +30,10 @@ const GO: &str = "bindings/go/generated.go";
 /// A module of Go has only what is in its own directory, so it has a copy.
 const GO_HEADER: &str = "bindings/go/nativane.h";
 const GO_EVERY: &str = "bindings/go/conformance/every.go";
+const BLOOD: &str = "bindings/blood/generated.blood";
+/// A package of Blood is fetched without what is outside of its directory.
+const BLOOD_HEADER: &str = "bindings/blood/nativane.h";
+const BLOOD_EVERY: &str = "bindings/blood/conformance/every.blood";
 
 /// The API spec.
 pub fn spec(root: &Path) -> Result<Spec, String> {
@@ -62,6 +66,9 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<String>, Box<dyn Error>> {
         (GO, go::generate(&spec)),
         (GO_HEADER, c_header::generate(&spec)),
         (GO_EVERY, go_every::generate(&spec)),
+        (BLOOD, blood::generate(&spec)),
+        (BLOOD_HEADER, c_header::generate(&spec)),
+        (BLOOD_EVERY, blood_every::generate(&spec)),
     ];
     let read = |path: &str| fs::read_to_string(root.join(path));
     let skill = reference::generate(&spec, &read)?;
@@ -157,7 +164,7 @@ fn guides(
 mod tests {
     use super::*;
 
-    const ALL: [&str; 27] = [
+    const ALL: [&str; 30] = [
         CORE,
         RUST,
         FFI,
@@ -175,6 +182,9 @@ mod tests {
         GO,
         GO_HEADER,
         GO_EVERY,
+        BLOOD,
+        BLOOD_HEADER,
+        BLOOD_EVERY,
         "skills/nativane/SKILL.md",
         "skills/nativane/reference/rust.md",
         "skills/nativane/reference/cpp.md",

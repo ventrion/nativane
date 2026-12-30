@@ -1,0 +1,204 @@
+/// Who is told of what, what becomes of what the library has released, and how an application
+/// starts and ends.
+namespace nativane_tests
+
+/// Acts as the user, and sees what the platform was sent.
+extern service User {
+    fn perform(node: u64, action: std.ffi.CStr) -> i32 = "nva_test_perform"
+    fn property(node: u64, name: std.ffi.CStr) -> std.ffi.CStr = "nva_test_property"
+    fn rows(table: u64) -> std.ffi.CStr = "nva_test_rows"
+}
+
+struct State {
+    step: u64 = 0
+    count: i64 = 0
+    /// What has happened, one after the other.
+    told: str = ""
+    column: Option<nativane.Column> = .None
+    button: Option<nativane.Button> = .None
+    label: Option<nativane.Label> = .None
+    table: Option<nativane.Table> = .None
+    window: Option<nativane.Window> = .None
+}
+
+/// `Next` is sent by the application itself: each step is a turn of its own.
+enum Msg { Next, Tell(str), Failed(nativane.Error) }
+
+fn State.tell(mut s: State, text: str) { s.told.push(text); s.told.push(";") }
+
+/// Runs an application whose window has a Column, and calls `step` with 0, 1 and so on, each in
+/// a turn of its own, until it returns false. Returns what was told.
+fn told(step: (mut nativane.Ui<State, Msg>, u64) -> bool) -> str needs { nativane.Lib } {
+    let all: std.sync.Mutex<str> = std.sync.Mutex.new("")
+    let options = nativane.Options<Msg> { on_error: .Some({ move error => Msg.Failed(error) }) }
+    let status = nativane.run_with("dev.nativane.Tests", State {}, options, { mut ui =>
+        let column = ui.column()
+        ui.state.column = .Some(column)
+        ui.state.window = .Some(ui.window().child(column))
+        // The interface is shown in the first turn, and can be operated after it.
+        ui.send(.Next)
+    }, { mut ui, move msg =>
+        match move msg {
+            .Next => {
+                let number = ui.state.step
+                ui.state.step += 1
+                if number == 0 || step(mut ui, number - 1) {
+                    ui.send(.Next)
+                } else {
+                    all.with { mut all => all.push(ui.state.told) }
+                    if ui.state.window is .Some(window) { window.close() }
+                }
+            }
+            .Tell(text) => ui.state.tell(text)
+            .Failed(error) => ui.state.tell("$error")
+        }
+    })
+    let text = std.sync.Mutex.into_inner(move all)
+    "$status:$text"
+}
+
+fn add<C: nativane.Item>(ui: nativane.Ui<State, Msg>, child: C) needs { nativane.Lib } {
+    if ui.state.column is .Some(column) { let _ = column.child(child) }
+}
+
+test "an id that is none does not start" {
+    provide { nativane.Lib } {
+        assert nativane.run("none", State {}, { mut ui => { let _ = ui.window() } }, { mut _ui, move _msg: Msg => () }) == 1
+    }
+}
+
+test "what the application reports while it builds prevents the start" {
+    provide { nativane.Lib } {
+        let status = nativane.run("dev.nativane.Tests", State {}, { mut ui =>
+            let _ = ui.window()
+            ui.report("no settings")
+        }, { mut _ui, move _msg: Msg => assert false })
+        assert status == 1
+    }
+}
+
+test "an application after another one on the same thread" {
+    provide { nativane.Lib } {
+        assert told({ mut _ui, _step => false }) == "0:"
+        assert told({ mut _ui, _step => false }) == "0:"
+    }
+}
+
+test "run is refused while an application runs, which goes on" {
+    provide { nativane.Lib } {
+        let all = told({ mut ui, step =>
+            if step == 0 {
+                let status = nativane.run("dev.nativane.Inner", State {}, { mut ui => { let _ = ui.window() } }, { mut _ui, move _msg: Msg => () })
+                ui.state.tell("inner $status")
+            }
+            step < 1
+        })
+        assert all == "0:inner 1;"
+    }
+}
+
+test "a value that stays wrong is told of once, and again after it was right" {
+    provide { nativane.Lib } {
+        let all = told({ mut ui, step =>
+            if step == 0 { add(ui, ui.row().bind_gap(mut ui, { s => s.count.to_f64() })) }
+            // Wrong in three turns, right in one, and wrong again.
+            ui.state.count = if step == 4 { 1 } else { -1 }
+            step < 7
+        })
+        let one = "Row.gap: property \"gap\" takes numbers >= 0, not -1;"
+        assert all == "0:$one$one"
+    }
+}
+
+test "an error of a call is told of each time" {
+    provide { nativane.Lib } {
+        let all = told({ mut ui, step =>
+            let _ = ui.row().gap(-2.0)
+            step < 1
+        })
+        let one = "Row.gap: property \"gap\" takes numbers >= 0, not -2;"
+        assert all == "0:$one"
+            || all == "0:$one$one"
+    }
+}
+
+test "a number that was released stands for the next message" {
+    provide { nativane.Lib, User } {
+        let all = told({ mut ui, step =>
+            if step < 50 {
+                // The one of the step before goes with its message, and its number is used again.
+                if ui.state.button is .Some(button) { button.destroy() }
+                let button = ui.button().on_click(mut ui, .Tell("$step"))
+                add(ui, button)
+                ui.state.button = .Some(button)
+            } else if step == 50 {
+                if ui.state.button is .Some(button) { let _ = User.perform(button.handle(), c"click") }
+            }
+            step < 52
+        })
+        assert all == "0:49;"
+    }
+}
+
+test "a property that is bound while a message is handled has its value at once" {
+    provide { nativane.Lib, User } {
+        let all = told({ mut ui, step =>
+            if step == 0 {
+                ui.state.count = 7
+                let label = ui.label().bind_text(mut ui, { s => "count ${s.count}" })
+                add(ui, label)
+                ui.state.tell(User.property(label.handle(), c"text").to_str() ?? "")
+                ui.state.label = .Some(label)
+                ui.state.count = 8
+            } else if step == 1 {
+                if ui.state.label is .Some(label) { ui.state.tell(User.property(label.handle(), c"text").to_str() ?? "") }
+            }
+            step < 1
+        })
+        assert all.contains("count 7") && all.contains("count 8")
+    }
+}
+
+test "a Table whose record has too few texts says so once, and goes on" {
+    provide { nativane.Lib, User } {
+        let all = told({ mut ui, step =>
+            if step == 0 {
+                let table = ui.table().height(200.0).width(200.0)
+                    .child(ui.table_column().text("A"))
+                    .child(ui.table_column().text("B"))
+                    .records(
+                        mut ui,
+                        { _s => 2 },
+                        { _s, index => "$index" },
+                        { s, _index => if s.count == 0 { ["a"] } else { ["a", "b"] } },
+                    )
+                add(ui, table)
+                ui.state.table = .Some(table)
+            }
+            if step == 4 { ui.state.count = 1 }
+            if step == 7 && ui.state.table is .Some(table) { ui.state.tell(User.rows(table.handle()).to_str() ?? "") }
+            step < 7
+        })
+        assert all == "0:Table.records: a record has texts for 1 columns, and there are 2;2 rows, 0-2 in view, 0=a|b, 1=a|b;"
+    }
+}
+
+test "messages from before the start arrive in their order, and none is taken after the end" {
+    provide { nativane.Lib, nativane.Wake } {
+        let inbox: std.sync.Channel<Msg> = std.sync.Channel.new(0)
+        for text in ["one", "two"] { assert nativane.send(inbox, Msg.Tell(text.clone())) }
+        let options = nativane.Options<Msg> { inbox: .Some(inbox) }
+        let count = std.sync.Atomic.new(0u64)
+        let status = nativane.run_with("dev.nativane.Tests", State {}, options, { mut ui => { let _ = ui.window() } }, { mut ui, move msg =>
+            if msg is .Tell(text) {
+                let number = count.fetch_add(1, .SeqCst)
+                assert text == (if number == 0 { "one" } else { "two" })
+                if number == 1 { ui.quit() }
+            }
+        })
+        assert status == 0
+        assert count.load(.SeqCst) == 2
+        assert !nativane.send(inbox, Msg.Tell("late"))
+        std.sync.Channel.release(move inbox)
+    }
+}

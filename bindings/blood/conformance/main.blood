@@ -1,0 +1,163 @@
+/// The Blood program of the suite for bindings. What it does and prints is said in
+/// crates/nativane-conformance/src/bin/nativane-binding/main.rs, the same program in Rust,
+/// whose interfaces these are.
+namespace conformance
+
+struct File { name: str, size: i64 }
+
+/// What all scenarios need: each uses a part of it.
+struct State {
+    log: str = ""
+    count: i64 = 0
+    name: str = "Ada"
+    code: str = "AB"
+    is_on: bool = false
+    text: str = ""
+    found: str = ""
+    /// What the error handler has been given.
+    errors: str = ""
+    files: Vec<File> = [File { name: "b", size: 2 }, File { name: "a", size: 3 }, File { name: "c", size: 1 }]
+    chosen: Vec<str> = []
+    nodes: Nodes = Nodes {}
+}
+
+/// The nodes that a message changes, by what they are called in the scenario.
+struct Nodes {
+    window: Option<nativane.Window> = .None
+    second: Option<nativane.Window> = .None
+    column: Option<nativane.Column> = .None
+    other: Option<nativane.Row> = .None
+    labels: Vec<nativane.Label> = []
+    own: Option<nativane.Button> = .None
+    input: Option<nativane.TextInput> = .None
+}
+
+enum Msg {
+    /// Adds a line to the log.
+    Log { line: str }
+    /// A button was clicked, by its id.
+    Click { id: str }
+    /// The row of a record of `every`, and of `list`.
+    Row { row: nativane.NewRow }
+    FileRow { row: nativane.NewRow }
+    Double { name: str }
+    Sort { by: str }
+    Named { text: str }
+    Coded { text: str }
+    Turned { is_on: bool }
+    Typed { text: str }
+    Both { is_on: bool }
+    Pasted { text: str }
+    Chosen { keys: Vec<str> }
+    Closed { line: str }
+    Failed { error: nativane.Error }
+    /// From another thread, and from the application itself.
+    Part { text: str }
+    Piece
+    Work
+    Never
+}
+
+fn main_of(scenario: str) -> u8 needs { nativane.Lib, nativane.Wake, std.tasks.Tasks } {
+    match scenario {
+        "every" => start({ mut ui => every(mut ui) }, { mut _ui, _id => () })
+        "signals" => start({ mut ui => signals(mut ui) }, { mut ui, id => signals_click(mut ui, id) })
+        "children" => start({ mut ui => children(mut ui) }, { mut ui, id => children_click(mut ui, id) })
+        "records" => start({ mut ui => records(mut ui) }, { mut ui, id => records_click(mut ui, id) })
+        "list" => start({ mut ui => list(mut ui) }, { mut ui, id => records_click(mut ui, id) })
+        "windows" => start({ mut ui => windows(mut ui) }, { mut ui, id => windows_click(mut ui, id) })
+        "scrolling" => start({ mut ui => scrolling(mut ui) }, { mut ui, id => scrolling_click(mut ui, id) })
+        "context_menu" => start({ mut ui => context_menu(mut ui) }, { mut ui, id => context_menu_click(mut ui, id) })
+        "clipboard" => start({ mut ui => clipboard(mut ui) }, { mut ui, id => clipboard_click(mut ui, id) })
+        "quit" => start({ mut ui => quit(mut ui) }, { mut ui, id => quit_click(mut ui, id) })
+        "errors" => start({ mut ui => mistakes(mut ui) }, { mut _ui, _id => () })
+        "no_window" => start({ mut ui => { let _ = ui.label().text("Alone") } }, { mut _ui, _id => () })
+        "later_errors" => start_with_handler({ mut ui => later_errors(mut ui) }, { mut ui, id => later_errors_click(mut ui, id) })
+        "failing_handler" => start_with_handler({ mut ui => failing_handler(mut ui) }, { mut ui, id => failing_handler_click(mut ui, id) })
+        "post" => post()
+        "flood" => flood()
+        _ => 2
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env } {
+    let arguments = std.os.args()
+    provide { nativane.Lib, nativane.Wake, std.tasks.PoolTasks } { main_of(arguments[arguments.len() - 1]) }
+}
+
+const ID: str = "dev.nativane.Binding"
+
+fn start(build: (mut nativane.Ui<State, Msg>) -> (), click: (mut nativane.Ui<State, Msg>, str) -> ()) -> u8 needs { nativane.Lib } {
+    nativane.run(ID, State {}, build, { mut ui, move msg =>
+        if msg is .Click { id } { click(mut ui, id) }
+        on(mut ui, move msg)
+    })
+}
+
+/// The same with a handler for errors, which adds each as a line to the text of the label
+/// `errors`.
+fn start_with_handler(build: (mut nativane.Ui<State, Msg>) -> (), click: (mut nativane.Ui<State, Msg>, str) -> ()) -> u8 needs { nativane.Lib } {
+    let options = nativane.Options<Msg> { on_error: .Some({ move error => Msg.Failed { error } }) }
+    nativane.run_with(ID, State {}, options, build, { mut ui, move msg =>
+        if msg is .Click { id } { click(mut ui, id) }
+        on(mut ui, move msg)
+    })
+}
+
+fn State.add(mut s: State, line: str) { s.log.push(line); s.log.push("\n") }
+
+fn on(mut ui: nativane.Ui<State, Msg>, move msg: Msg) needs { nativane.Lib } {
+    match move msg {
+        .Log { line } => ui.state.add(line)
+        .Click { id } => ui.state.add("$id.click")
+        .Row { row } => row.show(ui.label().bind_text_for(mut ui, row.key, { _s, key => key.clone() }))
+        .FileRow { row } => file_row(mut ui, row)
+        .Double { name } => {
+            ui.state.add("double-$name.click")
+            for file in mut ui.state.files { if file.name == name { file.size *= 2 } }
+        }
+        .Sort { by } => {
+            ui.state.add("$by.click")
+            sort(mut ui.state.files, by)
+        }
+        .Named { text } => { ui.state.add("name.change: $text"); ui.state.name = text }
+        .Coded { text } => { ui.state.add("code.change: $text"); ui.state.code = std.text.ascii_upper_str(text) }
+        .Turned { is_on } => { ui.state.add("on.change: $is_on"); ui.state.is_on = is_on }
+        .Typed { text } => { ui.state.add("text.change"); ui.state.text = text }
+        .Both { is_on } => { ui.state.add("both.change"); ui.state.is_on = is_on }
+        .Pasted { text } => ui.state.found.push("[$text]")
+        .Chosen { keys } => { ui.state.add("files.change: ${values(keys)}"); ui.state.chosen = keys }
+        .Closed { line } => { ui.state.add(line); ui.state.nodes.second = .None }
+        .Failed { error } => {
+            ui.state.errors.push("$error\n")
+            // A mistake in the handling of an error is printed, and not given to it.
+            if error.method == "Label.width" && ui.state.nodes.column is .Some(column) { let _ = column.padding(-1.0) }
+        }
+        .Part { text } => ui.state.found.push(text)
+        .Piece => { work(); ui.state.count += 1; if ui.state.count == 1_000 { ui.quit() } }
+        .Work => { work(); ui.state.count += 1 }
+        .Never => assert false
+    }
+}
+
+/// The keys of the records of `every`.
+fn record_key(index: u64) -> str { if index == 0 { "a" } else { "b" } }
+
+/// Texts as a line of the log has them.
+fn values(texts: [str]) -> str {
+    let all = ""
+    for text in texts {
+        if all.len() > 0 { all.push(" ") }
+        all.push(text)
+    }
+    all
+}
+
+/// A number without a fraction, as the suite writes it.
+fn whole(value: f64) -> i64 { value.to_i64() }
+
+/// Keeps the application busy for 100 microseconds.
+fn work() {
+    let start = std.perf.now_ns()
+    while std.perf.now_ns() - start < 100_000 { }
+}

@@ -1,0 +1,52 @@
+/// A form: the state follows what the user enters, and the interface follows the state.
+namespace form
+
+struct State {
+    name: str = ""
+    is_accepted: bool = false
+    result: str = ""
+}
+
+enum Msg { Named(str), Accepted(bool), Submit }
+
+fn State.is_complete(s: State) -> bool { !s.name.trim().is_empty() && s.is_accepted }
+
+fn build(mut ui: nativane.Ui<State, Msg>) needs { nativane.Lib } {
+    let _ = ui.window().id("main").title("Sign up").width(320.0).child(
+        ui.column().padding(16.0).gap(12.0).align(.Stretch)
+            // Enter in the text field does the same as the button.
+            .child(name_field(mut ui).on_submit(mut ui, .Submit))
+            .child(terms(mut ui))
+            .child(
+                ui.button().id("submit").text("Sign up").align_self(.End)
+                    .bind_enabled(mut ui, { s => s.is_complete() })
+                    .on_click(mut ui, .Submit)
+            )
+            .child(ui.label().id("result").bind_text(mut ui, { s => s.result.clone() }))
+    )
+}
+
+fn name_field(mut ui: nativane.Ui<State, Msg>) -> nativane.TextInput needs { nativane.Lib } {
+    ui.text_input().id("name").accessible_label("Name").placeholder("Your name")
+        .bind_value(mut ui, { s => s.name.clone() })
+        .on_change(mut ui, { move name => Msg.Named(name) })
+        .focus()
+}
+
+fn terms(mut ui: nativane.Ui<State, Msg>) -> nativane.Checkbox needs { nativane.Lib } {
+    ui.checkbox().id("terms").text("I accept the terms")
+        .bind_checked(mut ui, { s => s.is_accepted })
+        .on_change(mut ui, { is_accepted => Msg.Accepted(is_accepted) })
+}
+
+fn on(mut ui: nativane.Ui<State, Msg>, move msg: Msg) {
+    match move msg {
+        .Named(name) => ui.state.name = name
+        .Accepted(is_accepted) => ui.state.is_accepted = is_accepted
+        .Submit => if ui.state.is_complete() { ui.state.result = "Welcome, ${ui.state.name.trim()}!" }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { nativane.Lib } { nativane.run("dev.nativane.Form", State {}, build, on) }
+}
