@@ -1,0 +1,332 @@
+//! The guides in `docs/guides`: Markdown written by hand, into which the
+//! generator copies code from programs that the checks build and test.
+//!
+//! Each guide `<name>.md` has its program in the four languages of the
+//! bindings, `<name>/guide_<name>.<extension>`. Between a line `<!-- code -->`
+//! or `<!-- code: NAME -->` and the line `<!-- end code -->` the generator puts
+//! that code in each language, one block after the other under the name of the
+//! language: the whole program, or the lines between `snippet: NAME` and
+//! `end: NAME`. Code of these languages is nowhere else in a guide.
+//!
+//! The links of a guide to files and headings of the repository must lead
+//! somewhere.
+
+use std::collections::BTreeMap;
+use std::io;
+
+use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
+use thiserror::Error;
+
+use crate::reference::{fence, snippet};
+
+/// Where the guides are.
+pub const GUIDES: &str = "docs/guides";
+
+/// The languages in the order in which a guide shows them: the name, the
+/// extension of the program, and the language of its blocks.
+const LANGUAGES: [(&str, &str, &str); 4] = [
+    ("Rust", "rs", "rust"),
+    ("C++", "cpp", "cpp"),
+    ("Python", "py", "python"),
+    ("Go", "go", "go"),
+];
+
+const BEGIN: &str = "<!-- code";
+const END: &str = "<!-- end code -->";
+
+/// Why a guide is not as it has to be.
+#[derive(Debug, Error)]
+#[error("{path}: {message}")]
+pub struct GuideError {
+    /// The guide.
+    pub path: String,
+    /// What is wrong.
+    pub message: String,
+}
+
+fn error(path: &str, message: impl Into<String>) -> GuideError {
+    GuideError {
+        path: path.to_owned(),
+        message: message.into(),
+    }
+}
+
+/// The guide at `path`, such as `docs/guides/form.md`, with its code put in
+/// anew. `read` gets the content of a file of the repository.
+pub fn fill(
+    path: &str,
+    text: &str,
+    read: &dyn Fn(&str) -> io::Result<String>,
+) -> Result<String, GuideError> {
+    let name = path
+        .rsplit('/')
+        .next()
+        .and_then(|file| file.strip_suffix(".md"))
+        .ok_or_else(|| error(path, "a guide is a file <name>.md"))?;
+    let mut programs = Vec::new();
+    for (language, extension, _) in LANGUAGES {
+        let program = format!("{GUIDES}/{name}/guide_{name}.{extension}");
+        let code = read(&program)
+            .map_err(|e| error(path, format!("it lacks {language}: {program}: {e}")))?;
+        programs.push((program, code));
+    }
+
+    let mut out = String::new();
+    let mut lines = text.lines();
+    let mut has_program = false;
+    while let Some(line) = lines.next() {
+        out.push_str(line);
+        out.push('\n');
+        let Some(mark) = line.strip_prefix(BEGIN) else {
+            if line == END {
+                return Err(error(
+                    path,
+                    format!("`{END}` without a line that begins it"),
+                ));
+            }
+            continue;
+        };
+        let part = match mark.strip_suffix("-->").map(str::trim) {
+            Some("") => None,
+            Some(named) if named.starts_with(':') => Some(named[1..].trim()),
+            _ => return Err(error(path, format!("unknown line `{line}`"))),
+        };
+        has_program |= part.is_none();
+        // What was there is replaced.
+        if !lines.by_ref().any(|line| line == END) {
+            return Err(error(path, format!("`{line}` has no `{END}`")));
+        }
+        for ((language, _, _), (program, code)) in LANGUAGES.iter().zip(&programs) {
+            let code = snippet(code, part).ok_or_else(|| {
+                let part = part.unwrap_or_default();
+                error(
+                    path,
+                    format!("{program} has no `snippet: {part}` with its `end: {part}`"),
+                )
+            })?;
+            out.push_str(&format!("\n**{language}**\n\n"));
+            fence(&mut out, program, &code);
+        }
+        out.push('\n');
+        out.push_str(END);
+        out.push('\n');
+    }
+    if !has_program {
+        return Err(error(
+            path,
+            format!("it lacks the whole program: `{BEGIN} -->`"),
+        ));
+    }
+    check_code(path, &out)?;
+    Ok(out)
+}
+
+/// Fails for code of one of the languages that no program has.
+fn check_code(path: &str, text: &str) -> Result<(), GuideError> {
+    let mut inside = false;
+    for line in text.lines() {
+        if line.starts_with(BEGIN) {
+            inside = true;
+        } else if line == END {
+            inside = false;
+        } else if let Some(info) = line.trim_start().strip_prefix("```")
+            && !inside
+            && LANGUAGES
+                .iter()
+                .any(|(_, _, fenced)| *fenced == info.trim())
+        {
+            let message = format!("the code of `{line}` is written into the guide");
+            return Err(error(path, message));
+        }
+    }
+    Ok(())
+}
+
+/// Fails for a link of the text to a file or a heading of the repository that
+/// does not exist. `read` gets the content of a file, and `exists` says whether
+/// there is a file or a directory.
+pub fn check_links(
+    path: &str,
+    text: &str,
+    read: &dyn Fn(&str) -> io::Result<String>,
+    exists: &dyn Fn(&str) -> bool,
+) -> Result<(), GuideError> {
+    for link in links(text) {
+        if link.contains("://") || link.starts_with("mailto:") {
+            continue;
+        }
+        let dead = |why: &str| error(path, format!("the link `{link}` is dead: {why}"));
+        let (file, heading) = match link.split_once('#') {
+            Some((file, heading)) => (file, Some(heading)),
+            None => (link.as_str(), None),
+        };
+        let target = if file.is_empty() {
+            path.to_owned()
+        } else {
+            resolve(path, file).ok_or_else(|| dead("it leaves the repository"))?
+        };
+        if !file.is_empty() && !exists(&target) {
+            return Err(dead("there is no such file"));
+        }
+        let Some(heading) = heading else { continue };
+        let found = if target == path {
+            text.to_owned()
+        } else {
+            read(&target).map_err(|e| dead(&e.to_string()))?
+        };
+        if !anchors(&found).iter().any(|anchor| anchor == heading) {
+            return Err(dead("there is no such heading"));
+        }
+    }
+    Ok(())
+}
+
+/// The targets of the links and pictures.
+pub fn links(text: &str) -> Vec<String> {
+    Parser::new(text)
+        .filter_map(|event| match event {
+            Event::Start(Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. }) => {
+                Some(dest_url.into_string())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The path of `file` as seen from the file `from`.
+fn resolve(from: &str, file: &str) -> Option<String> {
+    let mut parts: Vec<&str> = from.split('/').collect();
+    parts.pop();
+    for part in file.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            part => parts.push(part),
+        }
+    }
+    Some(parts.join("/"))
+}
+
+/// The names by which GitHub lets a link lead to the headings.
+fn anchors(text: &str) -> Vec<String> {
+    let mut seen = BTreeMap::new();
+    let mut anchors = Vec::new();
+    let mut heading: Option<String> = None;
+    let mut in_block = false;
+    for event in Parser::new(text) {
+        match event {
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(_))) => in_block = true,
+            Event::End(TagEnd::CodeBlock) => in_block = false,
+            Event::Start(Tag::Heading { .. }) => heading = Some(String::new()),
+            Event::Text(part) | Event::Code(part) if !in_block => {
+                if let Some(heading) = &mut heading {
+                    heading.push_str(&part);
+                }
+            }
+            Event::End(TagEnd::Heading(_)) => {
+                let Some(heading) = heading.take() else {
+                    continue;
+                };
+                let slug: String = heading
+                    .to_lowercase()
+                    .chars()
+                    .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'))
+                    .map(|c| if c == ' ' { '-' } else { c })
+                    .collect();
+                let count = seen.entry(slug.clone()).or_insert(0);
+                anchors.push(match *count {
+                    0 => slug,
+                    n => format!("{slug}-{n}"),
+                });
+                *count += 1;
+            }
+            _ => {}
+        }
+    }
+    anchors
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PATH: &str = "docs/guides/form.md";
+    const GUIDE: &str = "# A form\n\n<!-- code: a -->\nold\n<!-- end code -->\n\n\
+                         <!-- code -->\n<!-- end code -->\n";
+
+    fn program(path: &str) -> io::Result<String> {
+        let comment = if path.ends_with(".py") { "#" } else { "//" };
+        Ok(format!(
+            "{comment} snippet: a\nx in {path}\n{comment} end: a\nrest\n"
+        ))
+    }
+
+    #[test]
+    fn each_mark_gets_the_code_of_all_languages() {
+        let filled = fill(PATH, GUIDE, &program).unwrap();
+        assert!(!filled.contains("old"), "{filled}");
+        let order = ["**Rust**", "**C++**", "**Python**", "**Go**"];
+        let found: Vec<_> = order.map(|name| filled.find(name)).into();
+        assert!(found.is_sorted() && found[0].is_some(), "{filled}");
+        assert!(filled.contains("```go\nx in docs/guides/form/guide_form.go\n```"));
+        assert!(filled.contains("```python\nx in docs/guides/form/guide_form.py\nrest\n```"));
+        assert_eq!(fill(PATH, &filled, &program).unwrap(), filled);
+    }
+
+    #[test]
+    fn a_guide_without_a_language_or_with_a_mark_that_leads_nowhere_fails() {
+        let without_go = |path: &str| match path.ends_with(".go") {
+            true => Err(io::ErrorKind::NotFound.into()),
+            false => program(path),
+        };
+        let message = fill(PATH, GUIDE, &without_go).unwrap_err().to_string();
+        assert!(message.contains("lacks Go"), "{message}");
+
+        let one_language = |path: &str| match path.ends_with(".go") {
+            true => Ok("x\n".to_owned()),
+            false => program(path),
+        };
+        let message = fill(PATH, GUIDE, &one_language).unwrap_err().to_string();
+        assert!(
+            message.contains("guide_form.go has no `snippet: a`"),
+            "{message}"
+        );
+
+        for (guide, part) in [
+            ("<!-- code -->\n", "has no `<!-- end code -->`"),
+            ("<!-- end code -->\n", "without a line"),
+            ("<!-- code a -->\n<!-- end code -->\n", "unknown line"),
+            ("# A form\n", "lacks the whole program"),
+            (
+                "```rust\nfn main() {}\n```\n<!-- code -->\n<!-- end code -->\n",
+                "written into the guide",
+            ),
+        ] {
+            let message = fill(PATH, guide, &program).unwrap_err().to_string();
+            assert!(message.contains(part), "{message}");
+        }
+    }
+
+    #[test]
+    fn a_dead_link_to_a_file_or_a_heading_fails() {
+        let other = "# B\n## The `Grid`, and more\n## Twice\n## Twice\n```\n# not one\n```\n";
+        let read = |_: &str| Ok(other.to_owned());
+        let exists = |path: &str| ["docs/guides/b.md", "README.md"].contains(&path);
+        let check = |text: &str| check_links(PATH, text, &read, &exists);
+
+        check("[b](b.md) [r](../../README.md) [w](https://nativane.dev/x#y)").unwrap();
+        check("[g](b.md#the-grid-and-more) [t](b.md#twice-1) [h](#a-form)\n\n# A form").unwrap();
+        for link in [
+            "c.md",
+            "b.md#not-one",
+            "b.md#twice-2",
+            "#missing",
+            "../../../x.md",
+        ] {
+            let message = check(&format!("[x]({link})")).unwrap_err().to_string();
+            assert!(message.contains(link), "{message}");
+        }
+    }
+}

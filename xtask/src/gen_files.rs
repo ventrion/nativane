@@ -6,8 +6,8 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use nativane_bindgen::{
-    Spec, c_header, c_tests, cpp, cpp_every, go, go_every, notes, python, python_every, reference,
-    rust_binding, rust_core, rust_every, rust_ffi,
+    Spec, c_header, c_tests, cpp, cpp_every, go, go_every, guides, notes, python, python_every,
+    reference, rust_binding, rust_core, rust_every, rust_ffi,
 };
 
 const SPEC: &str = "spec/nativane.toml";
@@ -39,8 +39,10 @@ pub fn spec(root: &Path) -> Result<Spec, String> {
 
 /// Brings the generated files below `root` up to date, or with `check` only
 /// looks at them. Besides the spec, the skill for coding agents takes text and
-/// code from files there, and the README takes the state of the project. Returns the paths that were out of date.
-pub fn run(root: &Path, check: bool) -> Result<Vec<&'static str>, Box<dyn Error>> {
+/// code from files there, the README takes the state of the project, and the
+/// guides take code from their programs. A link of a guide that leads nowhere
+/// is an error. Returns the paths that were out of date.
+pub fn run(root: &Path, check: bool) -> Result<Vec<String>, Box<dyn Error>> {
     let spec = spec(root)?;
     let outputs = [
         (CORE, rust_core::generate(&spec)?),
@@ -67,9 +69,17 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<&'static str>, Box<dyn Error>
     let readme = notes::readme(&file(README)?, &file(notes::STATE)?)
         .map_err(|e| format!("{README}: {e}"))?;
 
+    let outputs: Vec<(String, String)> = outputs
+        .into_iter()
+        .chain(skill)
+        .chain([(README, readme)])
+        .map(|(path, content)| (path.to_owned(), content))
+        .collect();
+    let guides = guides(root, &outputs)?;
+
     let mut stale = Vec::new();
-    for (path, content) in outputs.into_iter().chain(skill).chain([(README, readme)]) {
-        let file = root.join(path);
+    for (path, content) in outputs.into_iter().chain(guides) {
+        let file = root.join(&path);
         match fs::read_to_string(&file) {
             Ok(current) if current == content => continue,
             Ok(_) => {}
@@ -84,6 +94,42 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<&'static str>, Box<dyn Error>
         stale.push(path);
     }
     Ok(stale)
+}
+
+/// The guides with their code, each with its path. Their links may lead to
+/// `generated` files, which are looked at as they are going to be.
+fn guides(
+    root: &Path,
+    generated: &[(String, String)],
+) -> Result<Vec<(String, String)>, Box<dyn Error>> {
+    let read = |path: &str| match generated.iter().find(|(name, _)| name == path) {
+        Some((_, content)) => Ok(content.clone()),
+        None => fs::read_to_string(root.join(path)),
+    };
+    let entries = match fs::read_dir(root.join(guides::GUIDES)) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(format!("{}: {e}", guides::GUIDES).into()),
+    };
+    let mut names = Vec::new();
+    for entry in entries {
+        let name = entry?.file_name().to_string_lossy().into_owned();
+        if name.ends_with(".md") {
+            names.push(format!("{}/{name}", guides::GUIDES));
+        }
+    }
+    names.sort();
+    let mut filled = Vec::new();
+    for path in names {
+        let text = read(&path).map_err(|e| format!("{path}: {e}"))?;
+        let content = guides::fill(&path, &text, &read)?;
+        let exists = |target: &str| {
+            generated.iter().any(|(name, _)| name == target) || root.join(target).exists()
+        };
+        guides::check_links(&path, &content, &read, &exists)?;
+        filled.push((path, content));
+    }
+    Ok(filled)
 }
 
 #[cfg(test)]
@@ -137,6 +183,32 @@ mod tests {
         for kind in spec(&repository).unwrap().kinds {
             copy(&format!("{}/{}.md", notes::NOTES, kind.name));
         }
+        // The guides with their programs, and what they link to.
+        for name in ["form", "records", "document"] {
+            let guide = format!("{}/{name}.md", guides::GUIDES);
+            copy(&guide);
+            for extension in ["rs", "cpp", "py", "go"] {
+                copy(&format!(
+                    "{}/{name}/guide_{name}.{extension}",
+                    guides::GUIDES
+                ));
+            }
+            let text = fs::read_to_string(repository.join(&guide)).unwrap();
+            for link in guides::links(&text) {
+                let link = link.split('#').next().unwrap_or_default();
+                let target = repository.join(guides::GUIDES).join(link);
+                let to = root.path().join(guides::GUIDES).join(link);
+                if link.starts_with("../../skills") || link.is_empty() {
+                    continue;
+                }
+                if target.is_dir() {
+                    fs::create_dir_all(to).unwrap();
+                } else {
+                    fs::create_dir_all(to.parent().unwrap()).unwrap();
+                    fs::copy(target, to).unwrap();
+                }
+            }
+        }
         let (begin, end) = notes::README_MARKS;
         fs::write(root.path().join(README), format!("{begin}\n{end}\n")).unwrap();
         root
@@ -174,6 +246,21 @@ mod tests {
         fs::write(root.path().join(notes), "A `{on:nothing}`.\n").unwrap();
         let error = run(root.path(), false).unwrap_err().to_string();
         assert!(error.starts_with(notes), "{error}");
+    }
+
+    #[test]
+    fn a_guide_is_stale_until_it_has_its_code_and_a_dead_link_is_an_error() {
+        let root = workspace();
+        run(root.path(), false).unwrap();
+        let guide = root.path().join("docs/guides/form.md");
+        let text = fs::read_to_string(&guide).unwrap();
+
+        fs::write(&guide, text.replacen("App::new", "App::old", 1)).unwrap();
+        assert_eq!(run(root.path(), true).unwrap(), ["docs/guides/form.md"]);
+
+        fs::write(&guide, format!("{text}\n[x](records.md#nowhere)\n")).unwrap();
+        let error = run(root.path(), false).unwrap_err().to_string();
+        assert!(error.contains("records.md#nowhere"), "{error}");
     }
 
     #[test]

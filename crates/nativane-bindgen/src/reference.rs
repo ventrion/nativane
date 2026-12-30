@@ -497,7 +497,7 @@ fn anchor(group: &str) -> String {
     format!("shared-{group}")
 }
 
-fn fence(out: &mut String, path: &str, code: &str) {
+pub(crate) fn fence(out: &mut String, path: &str, code: &str) {
     let language = match path.rsplit_once('.').map_or("", |(_, end)| end) {
         "rs" => "rust",
         "cpp" | "hpp" => "cpp",
@@ -517,7 +517,7 @@ fn fence(out: &mut String, path: &str, code: &str) {
 /// The lines between `snippet: NAME` and `end: NAME` in a comment, or all of
 /// them without a name, in both cases without such marks and without the
 /// indentation that all of them have.
-fn snippet(text: &str, name: Option<&str>) -> Option<String> {
+pub(crate) fn snippet(text: &str, name: Option<&str>) -> Option<String> {
     let mark = |line: &str| {
         let line = line.trim_start();
         let comment = line.strip_prefix("//").or_else(|| line.strip_prefix('#'))?;

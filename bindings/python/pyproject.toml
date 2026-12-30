@@ -37,7 +37,7 @@ packages = ["src/nativane"]
 strict = true
 python_version = "3.11"
 mypy_path = ["src", "tests", "conformance"]
-files = ["src", "tests", "conformance", "examples"]
+files = ["src", "tests", "conformance", "examples", "../../docs/guides"]
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
@@ -48,8 +48,8 @@ ignore_missing_imports = true
 [tool.pyright]
 pythonVersion = "3.11"
 typeCheckingMode = "standard"
-strict = ["conformance", "examples"]
-include = ["src", "conformance", "examples", "tests/types_rejected.py"]
+strict = ["conformance", "examples", "../../docs/guides"]
+include = ["src", "conformance", "examples", "../../docs/guides", "tests/types_rejected.py"]
 extraPaths = ["src", "conformance"]
 # PyGObject and PyObjC have no types of their own. Any other import is found by mypy.
 reportMissingImports = false
