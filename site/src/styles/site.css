@@ -434,6 +434,7 @@ td a {
 
 /* Something that comes later: no command to copy. */
 .planned {
+  white-space: nowrap;
   display: inline-block;
   padding: 1px 10px;
   border: 1px dashed var(--soft);
