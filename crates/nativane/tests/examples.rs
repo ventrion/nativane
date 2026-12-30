@@ -82,7 +82,8 @@ impl Example {
             action,
             value,
         });
-        let result: ActionResult = self.client.call(action).unwrap().read().unwrap();
+        let answer = self.client.call(action).and_then(|answer| answer.read());
+        let result: ActionResult = self.answered(answer);
         assert_eq!(result.turn_error, None);
         result.node
     }
@@ -92,11 +93,28 @@ impl Example {
             target: target.into(),
             rows: None,
         };
-        self.client
-            .call(Call::Node(target))
-            .unwrap()
-            .read()
-            .unwrap()
+        let call = Call::Node(target);
+        let answer = self.client.call(call).and_then(|answer| answer.read());
+        self.answered(answer)
+    }
+
+    /// What the program has answered. Where it has not, the failure says whether it
+    /// has ended, and how: a program may die without a word, of a signal.
+    #[track_caller]
+    fn answered<T, E: std::fmt::Display>(&mut self, answer: Result<T, E>) -> T {
+        answer.unwrap_or_else(|error| {
+            // The connection breaks a moment before the program is gone.
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let mut end = self.process.try_wait().unwrap();
+            while end.is_none() && Instant::now() < deadline {
+                std::thread::yield_now();
+                end = self.process.try_wait().unwrap();
+            }
+            match end {
+                Some(status) => panic!("{error}: the program has ended with {status}"),
+                None => panic!("{error}: the program still runs"),
+            }
+        })
     }
 
     fn issues(&mut self) -> Vec<FoundIssue> {
@@ -819,6 +837,13 @@ fn the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys() {
         film.act("stars", ActionKind::Focus, None);
         assert!(film.node("stars").focused);
     }
+    // What has the focus while pictures are compared. Windows draws a line around it,
+    // but only in the active window, and another program can become that at any time:
+    // there the stars are compared without the line.
+    let holds_focus = if cfg!(windows) { "locked" } else { "stars" };
+    if has_screen {
+        film.act(holds_focus, ActionKind::Focus, None);
+    }
     // It draws what the application says.
     let three = has_screen.then(|| film.picture("stars"));
     film.act("rate-5", ActionKind::Click, None);
@@ -853,6 +878,10 @@ fn the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys() {
     ] {
         film.user_acts("stars", does, text);
     }
+    // A click has given the stars the focus.
+    if has_screen {
+        film.act(holds_focus, ActionKind::Focus, None);
+    }
 
     film.act("rate-3", ActionKind::Click, None);
     film.act("locked", ActionKind::Toggle, None);
@@ -864,10 +893,9 @@ fn the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys() {
     film.act("locked", ActionKind::Toggle, None);
     assert_eq!(film.text("rating"), "3 stars");
     if let Some(three) = &three {
-        // Both without the focus, which it has lost.
+        // The stars have lost the focus as they were disabled.
         assert!(locked != Some(film.picture("stars")));
-        // Windows may draw a line around what has it.
-        film.act("stars", ActionKind::Focus, None);
+        film.act(holds_focus, ActionKind::Focus, None);
         film.wait_for_picture("stars", three);
     }
     // The button knows nothing of the control, which follows the state.

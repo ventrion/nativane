@@ -13,8 +13,8 @@ use nativane_core::{
     Action, Application, EventKind, NodeId, PropertyId, RecordSource, SortOrder, Strings,
     TextAlign, Value, WidgetKind,
 };
-use nativane_win32::windows::Win32::Foundation::{HWND, POINT, RECT};
-use nativane_win32::windows::Win32::Graphics::Gdi::GetUpdateRect;
+use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use nativane_win32::windows::Win32::Graphics::Gdi::{GetUpdateRect, UnionRect, UpdateWindow};
 use nativane_win32::windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use nativane_win32::windows::Win32::System::Memory::{
     MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_NOACCESS, PAGE_PROTECTION_FLAGS, PAGE_READWRITE,
@@ -33,6 +33,9 @@ use nativane_win32::windows::Win32::UI::Controls::{
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
     GetCapture, ReleaseCapture, VIRTUAL_KEY, VK_A, VK_CONTROL, VK_DOWN, VK_END, VK_HOME, VK_RETURN,
     VK_SHIFT, VK_UP,
+};
+use nativane_win32::windows::Win32::UI::Shell::{
+    DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass,
 };
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 use nativane_win32::{attach, control};
@@ -266,19 +269,50 @@ fn the_selection_follows_its_records() {
     assert_eq!(ui.take_events(), []);
 }
 
-/// What the control has still to draw, once a turn has run and before anything is
-/// drawn.
-fn to_be_drawn(ui: &Ui, list: HWND) -> RECT {
-    let area = Cell::new(RECT::default());
-    ui.wait_for("the turn", || {
-        let mut place = RECT::default();
-        // SAFETY: takes a handle and a place for the answer.
-        let _ = unsafe { GetUpdateRect(list, Some(&mut place), false) };
-        area.set(place);
-        !ui.app.is_turn_requested()
-    });
+/// Where the control has drawn because of `work`, up to when everything has settled.
+///
+/// What is still to be drawn after a turn cannot tell that: the loop can run the turn
+/// while it handles messages, and then draws what the turn has changed before anybody
+/// can ask. So each drawing is watched.
+fn drawn_by(ui: &Ui, list: HWND, work: impl FnOnce()) -> RECT {
+    unsafe extern "system" fn watch(
+        list: HWND,
+        message: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        _: usize,
+        drawn: usize,
+    ) -> LRESULT {
+        if message == wm::WM_PAINT {
+            // SAFETY: it lives until this function is taken out again.
+            let drawn = unsafe { &*(drawn as *const Cell<RECT>) };
+            let (mut place, mut all) = (RECT::default(), RECT::default());
+            // SAFETY: takes a handle and a place for the answer.
+            let _ = unsafe { GetUpdateRect(list, Some(&mut place), false) };
+            // SAFETY: takes places for rectangles.
+            let _ = unsafe { UnionRect(&mut all, &drawn.get(), &place) };
+            drawn.set(all);
+        }
+        // SAFETY: with what this function was called with.
+        unsafe { DefSubclassProc(list, message, wparam, lparam) }
+    }
+    let draw = || {
+        // SAFETY: takes a handle.
+        assert!(unsafe { UpdateWindow(list) }.as_bool());
+    };
+    let drawn = Cell::new(RECT::default());
+    // What was to be drawn before is not of `work`.
+    draw();
+    // SAFETY: the function takes what `drawn` points to for as long as it is in.
+    let is_in = unsafe { SetWindowSubclass(list, Some(watch), 2, &raw const drawn as usize) };
+    assert!(is_in.as_bool());
+    work();
     ui.settle();
-    area.get()
+    draw();
+    // SAFETY: takes out what was put in above.
+    let is_out = unsafe { RemoveWindowSubclass(list, Some(watch), 2) };
+    assert!(is_out.as_bool());
+    drawn.get()
 }
 
 #[test]
@@ -288,16 +322,16 @@ fn only_the_row_that_has_changed_is_drawn_again() {
     window_of(&ui, files.node);
     ui.settle();
     let list = ui.handle(files.node);
-    assert_eq!(to_be_drawn(&ui, list), RECT::default());
-    files.records.0.borrow_mut()[2].1[0] = "Other".into();
-    handled(ui.app.update_record(files.node, 2));
+    let drawn = drawn_by(&ui, list, || {
+        files.records.0.borrow_mut()[2].1[0] = "Other".into();
+        handled(ui.app.update_record(files.node, 2));
+    });
     let row = cell_area(list, 2, 0);
-    let drawn = to_be_drawn(&ui, list);
     assert_eq!((drawn.top, drawn.bottom), (row.top, row.bottom));
     assert_eq!(cell(list, 2, 0), "Other");
     // The same order again changes nothing.
-    files.change(&ui, |_| {});
-    assert_eq!(to_be_drawn(&ui, list), RECT::default());
+    let drawn = drawn_by(&ui, list, || files.change(&ui, |_| {}));
+    assert_eq!(drawn, RECT::default());
 }
 
 #[test]
