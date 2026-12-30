@@ -73,6 +73,22 @@ name = "guide_document"
 path = "../../docs/guides/document/guide_document.rs"
 
 [[example]]
+name = "guide_list"
+path = "../../docs/guides/list/guide_list.rs"
+
+[[example]]
+name = "guide_thread"
+path = "../../docs/guides/thread/guide_thread.rs"
+
+[[example]]
+name = "guide_check"
+path = "../../docs/guides/check/guide_check.rs"
+
+[[example]]
+name = "guide_check_first"
+path = "../../docs/guides/check/guide_check_first.rs"
+
+[[example]]
 name = "measure-records"
 path = "../../scripts/measure/records.rs"
 required-features = ["headless"]

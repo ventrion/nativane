@@ -1,5 +1,7 @@
 # A document
 
+<!-- summary: A text editor with menus and dialogs for files, which does not lose changes. -->
+
 At the end you have a small text editor. It has a File menu with New, Open, Save and Quit, each with its usual keys. The title shows the name of the file and whether there are changes. Before changes are lost, the program asks.
 
 <!-- picture: guide_document main -->
@@ -1256,7 +1258,7 @@ In the Nativane repository, `cargo run -p nativane --example guide_document` sta
 
 ## Where to read on
 
-- Other guides: [A form](form.md) and [Many records](records.md).
+- The next guide: [Work that takes long](thread.md).
 - The `Menu` and the `Message` in the reference for [Rust](../../skills/nativane/reference/rust.md#menu), [C++](../../skills/nativane/reference/cpp.md#menu), [Python](../../skills/nativane/reference/python.md#menu) and [Go](../../skills/nativane/reference/go.md#menu).
 - The dialogs for files in the reference for [Rust](../../skills/nativane/reference/rust.md#opendialog), [C++](../../skills/nativane/reference/cpp.md#opendialog), [Python](../../skills/nativane/reference/python.md#opendialog) and [Go](../../skills/nativane/reference/go.md#opendialog).
 - The larger example [contacts.rs](../../crates/nativane/examples/contacts.rs) has a table, tabs and the same way to ask.

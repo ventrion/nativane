@@ -8,6 +8,17 @@
 //! language: the whole program, or the lines between `snippet: NAME` and
 //! `end: NAME`. Code of these languages is nowhere else in a guide.
 //!
+//! With `<!-- code from first -->` or `<!-- code: NAME from first -->` the code
+//! is that of a second program, `guide_<name>_first`. Between `<!-- file: NAME
+//! -->` and `<!-- end file -->` the generator puts the whole file
+//! `<name>/NAME`, such as a transcript of the command `nativane`, which the
+//! checks compare with what it prints.
+//!
+//! `README.md` is the table of contents: between `<!-- contents -->` and
+//! `<!-- end contents -->` the generator lists the guides in the order of
+//! [`ORDER`], each with its title and the sentence of its line
+//! `<!-- summary: ... -->`.
+//!
 //! The links of a guide to files and headings of the repository must lead
 //! somewhere.
 
@@ -30,6 +41,18 @@ const LANGUAGES: [(&str, &str, &str); 4] = [
     ("Python", "py", "python"),
     ("Go", "go", "go"),
 ];
+
+/// The guides in the order in which the contents list them.
+pub const ORDER: [&str; 6] = ["form", "records", "list", "document", "thread", "check"];
+
+/// The table of contents, which is no guide.
+pub const CONTENTS: &str = "README.md";
+
+const BEGIN_CONTENTS: &str = "<!-- contents -->";
+const END_CONTENTS: &str = "<!-- end contents -->";
+const SUMMARY: &str = "<!-- summary:";
+const BEGIN_FILE: &str = "<!-- file:";
+const END_FILE: &str = "<!-- end file -->";
 
 const BEGIN: &str = "<!-- code";
 const END: &str = "<!-- end code -->";
@@ -63,13 +86,18 @@ pub fn fill(
         .next()
         .and_then(|file| file.strip_suffix(".md"))
         .ok_or_else(|| error(path, "a guide is a file <name>.md"))?;
-    let mut programs = Vec::new();
-    for (language, extension, _) in LANGUAGES {
-        let program = format!("{GUIDES}/{name}/guide_{name}.{extension}");
-        let code = read(&program)
-            .map_err(|e| error(path, format!("it lacks {language}: {program}: {e}")))?;
-        programs.push((program, code));
-    }
+    let programs = |suffix: &str| -> Result<Vec<(String, String)>, GuideError> {
+        LANGUAGES
+            .iter()
+            .map(|(language, extension, _)| {
+                let program = format!("{GUIDES}/{name}/guide_{name}{suffix}.{extension}");
+                let code = read(&program)
+                    .map_err(|e| error(path, format!("it lacks {language}: {program}: {e}")))?;
+                Ok((program, code))
+            })
+            .collect()
+    };
+    let whole = programs("")?;
 
     let mut out = String::new();
     let mut lines = text.lines();
@@ -77,26 +105,61 @@ pub fn fill(
     while let Some(line) = lines.next() {
         out.push_str(line);
         out.push('\n');
+        if let Some(mark) = line.strip_prefix(BEGIN_FILE) {
+            let file = mark
+                .strip_suffix("-->")
+                .map(str::trim)
+                .ok_or_else(|| error(path, format!("unknown line `{line}`")))?;
+            let file = format!("{GUIDES}/{name}/{file}");
+            let content = read(&file).map_err(|e| error(path, format!("{file}: {e}")))?;
+            if !lines.by_ref().any(|line| line == END_FILE) {
+                return Err(error(path, format!("`{line}` has no `{END_FILE}`")));
+            }
+            out.push('\n');
+            fence(&mut out, &file, &content);
+            out.push('\n');
+            out.push_str(END_FILE);
+            out.push('\n');
+            continue;
+        }
         let Some(mark) = line.strip_prefix(BEGIN) else {
-            if line == END {
+            if line == END || line == END_FILE {
                 return Err(error(
                     path,
-                    format!("`{END}` without a line that begins it"),
+                    format!("`{line}` without a line that begins it"),
                 ));
             }
             continue;
         };
-        let part = match mark.strip_suffix("-->").map(str::trim) {
-            Some("") => None,
-            Some(named) if named.starts_with(':') => Some(named[1..].trim()),
-            _ => return Err(error(path, format!("unknown line `{line}`"))),
+        let unknown = || error(path, format!("unknown line `{line}`"));
+        let mark = mark
+            .strip_suffix("-->")
+            .map(str::trim)
+            .ok_or_else(unknown)?;
+        let (mark, from) = match mark.split_once("from ") {
+            Some((mark, from)) => (mark.trim(), Some(from)),
+            None => (mark, None),
         };
-        has_program |= part.is_none();
+        let part = match mark {
+            "" => None,
+            named if named.starts_with(':') => Some(named[1..].trim()),
+            _ => return Err(unknown()),
+        };
+        has_program |= part.is_none() && from.is_none();
+        let other;
+        let programs = match from {
+            Some(from) => {
+                other = programs(&format!("_{from}"))?;
+                &other
+            }
+            None => &whole,
+        };
+
         // What was there is replaced.
         if !lines.by_ref().any(|line| line == END) {
             return Err(error(path, format!("`{line}` has no `{END}`")));
         }
-        for ((language, _, _), (program, code)) in LANGUAGES.iter().zip(&programs) {
+        for ((language, _, _), (program, code)) in LANGUAGES.iter().zip(programs) {
             let code = snippet(code, part).ok_or_else(|| {
                 let part = part.unwrap_or_default();
                 error(
@@ -119,6 +182,42 @@ pub fn fill(
     }
     check_code(path, &out)?;
     Ok(out)
+}
+
+/// The table of contents at `path` with its list made anew from `guides`, each
+/// with its path and its text.
+pub fn contents(path: &str, text: &str, guides: &[(String, String)]) -> Result<String, GuideError> {
+    let mut entries = Vec::new();
+    for (guide, content) in guides {
+        let file = guide.rsplit('/').next().unwrap_or(guide);
+        let name = file.strip_suffix(".md").unwrap_or(file);
+        let place = ORDER
+            .iter()
+            .position(|listed| *listed == name)
+            .ok_or_else(|| error(guide, "it has no place in `guides::ORDER`"))?;
+        let title = content
+            .lines()
+            .find_map(|line| line.strip_prefix("# "))
+            .ok_or_else(|| error(guide, "it has no title"))?;
+        let summary = content
+            .lines()
+            .find_map(|line| line.strip_prefix(SUMMARY)?.strip_suffix("-->"))
+            .ok_or_else(|| error(guide, format!("it lacks a line `{SUMMARY} ... -->`")))?;
+        entries.push((place, format!("- [{title}]({file}): {}\n", summary.trim())));
+    }
+    entries.sort();
+
+    let lacks = |mark: &str| error(path, format!("it lacks the line `{mark}`"));
+    let (before, rest) = text
+        .split_once(&format!("{BEGIN_CONTENTS}\n"))
+        .ok_or_else(|| lacks(BEGIN_CONTENTS))?;
+    let (_, after) = rest
+        .split_once(END_CONTENTS)
+        .ok_or_else(|| lacks(END_CONTENTS))?;
+    let list: String = entries.into_iter().map(|(_, entry)| entry).collect();
+    Ok(format!(
+        "{before}{BEGIN_CONTENTS}\n\n{list}\n{END_CONTENTS}{after}"
+    ))
 }
 
 /// Fails for code of one of the languages that no program has.
@@ -305,6 +404,53 @@ mod tests {
             ),
         ] {
             let message = fill(PATH, guide, &program).unwrap_err().to_string();
+            assert!(message.contains(part), "{message}");
+        }
+    }
+
+    #[test]
+    fn a_mark_takes_a_second_program_or_a_whole_file() {
+        let guide = "<!-- code -->\n<!-- end code -->\n<!-- code: a from first -->\n\
+                     <!-- end code -->\n<!-- file: run.txt -->\nold\n<!-- end file -->\n";
+        let filled = fill(PATH, guide, &program).unwrap();
+        assert!(
+            filled.contains("x in docs/guides/form/guide_form_first.py"),
+            "{filled}"
+        );
+        assert!(filled.contains("```text\n// snippet: a\n"), "{filled}");
+        assert!(filled.contains("x in docs/guides/form/run.txt"), "{filled}");
+        assert_eq!(fill(PATH, &filled, &program).unwrap(), filled);
+
+        let message = fill(PATH, "<!-- file: a.txt -->\n", &program)
+            .unwrap_err()
+            .to_string();
+        assert!(message.contains("has no `<!-- end file -->`"), "{message}");
+    }
+
+    #[test]
+    fn the_contents_list_each_guide_in_order_with_its_summary() {
+        let guide = |name: &str, title: &str| {
+            let text = format!("# {title}\n\n<!-- summary: About {name}. -->\n");
+            (format!("docs/guides/{name}.md"), text)
+        };
+        let guides = [guide("records", "Many"), guide("form", "A form")];
+        let readme = "# Guides\n\n<!-- contents -->\nold\n<!-- end contents -->\nmore\n";
+        let made = contents("docs/guides/README.md", readme, &guides).unwrap();
+        assert_eq!(
+            made,
+            "# Guides\n\n<!-- contents -->\n\n- [A form](form.md): About form.\n\
+             - [Many](records.md): About records.\n\n<!-- end contents -->\nmore\n"
+        );
+        for (guides, part) in [
+            ([guide("other", "Other")], "no place"),
+            (
+                [("docs/guides/form.md".to_owned(), "# A\n".to_owned())],
+                "summary",
+            ),
+        ] {
+            let message = contents("docs/guides/README.md", readme, &guides)
+                .unwrap_err()
+                .to_string();
             assert!(message.contains(part), "{message}");
         }
     }

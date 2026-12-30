@@ -1,5 +1,7 @@
 # A form
 
+<!-- summary: A form that checks what was entered and says where something is missing. -->
+
 At the end you have a window in which a person signs up for a course: a name, an email address and a course to choose. A button sends the form. If something is missing, a line below the field says what.
 
 <!-- picture: guide_form main -->
