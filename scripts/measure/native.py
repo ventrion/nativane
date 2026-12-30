@@ -421,6 +421,7 @@ def measure():
                 results[name].append(result)
     after = system.load()
 
+    write_json(programs, results, memory)
     print(
         f"Taken on {time.strftime('%Y-%m-%d')} on {machine()}. "
         f"Before the first start {before}, after the last one {after}.\n"
@@ -467,6 +468,62 @@ def measure():
         + ("" if small is None else f", {small:,} without symbols")
         + f". The Python package, its `.py` files and `py.typed`, is {package:,} bytes."
     )
+
+
+def revision():
+    """The commit that was measured, if this is a checkout."""
+    line = first_line(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"])
+    return line if line.isalnum() else None
+
+
+def write_json(programs, results, memory):
+    """The numbers of this platform in the form of docs/acceptance-m4/measurements.json."""
+    # `Private working set (MiB)` is `private_working_set`.
+    kinds = [name.split(" (")[0].lower().replace(" ", "_") for name in memory]
+    languages = {"Rust": "rust", "C++": "cpp", "Python": "python", "Go": "go"}
+    rows = []
+    for name, _, _, _, program in [*programs[1:], programs[0]]:
+        times, *values = zip(*results[name])
+        empty = program.startswith("baseline")
+        path = OUT / program
+        if name == "Python" or empty and WINDOWS:
+            small = None
+        else:
+            small = stripped(path)
+        if WINDOWS and name == "Go":
+            small = (OUT / "go-counter-without-symbols.exe").stat().st_size
+        rows.append(
+            {
+                "program": "empty window" if empty else ("contacts" if "contacts" in name else "counter"),
+                "language": None if empty else languages[name.split(",")[0]],
+                "startup_ms": {
+                    "median": round(statistics.median(times)),
+                    "min": round(min(times)),
+                    "max": round(max(times)),
+                },
+                "memory_mib": {
+                    kind: round(statistics.median(value) / 2**20, 1)
+                    for kind, value in zip(kinds, values)
+                },
+                "program_bytes": path.stat().st_size,
+                "program_bytes_stripped": small,
+            }
+        )
+    library = OUT / LIBRARY
+    platform_ = {
+        "platform": "windows" if WINDOWS else "macos",
+        "machine": machine(),
+        "programs": rows,
+        "library": {
+            "file": LIBRARY,
+            "bytes": library.stat().st_size,
+            "bytes_stripped": stripped(library),
+        },
+        "python_package_bytes": sum(p.stat().st_size for p in (OUT / "python/nativane").iterdir()),
+    }
+    text = json.dumps({"revision": revision(), "platforms": [platform_]}, indent=2)
+    (OUT / "measurements.json").write_text(text + "\n", encoding="utf-8")
+    print(f"wrote {OUT / 'measurements.json'}", file=sys.stderr)
 
 
 if __name__ == "__main__":

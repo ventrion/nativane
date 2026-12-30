@@ -43,6 +43,8 @@ async function once(browser, url) {
 
 async function main() {
   console.log('sizes in bytes: raw, gzip -9');
+  // What is written to measurements.json beside the builds.
+  const measured = [];
   const names = fs.readdirSync(builds, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
@@ -52,6 +54,9 @@ async function main() {
       const bytes = fs.readFileSync(path.join(builds, name, file));
       const packed = zlib.gzipSync(bytes, { level: 9 }).length;
       console.log(`  ${name.padEnd(24)} ${file.padEnd(16)} ${bytes.length} ${packed}`);
+      let build = measured.find((entry) => entry.program === name);
+      if (!build) measured.push((build = { program: name, language: 'rust', files: [] }));
+      build.files.push({ file, bytes: bytes.length, gzip_bytes: packed });
     }
   }
   const site = fs.mkdtempSync(path.join(os.tmpdir(), 'nativane-measure-'));
@@ -69,6 +74,17 @@ async function main() {
       await stop();
       const of = (key) => median(runs.map((run) => run[key]));
       const times = runs.map((run) => run.ms);
+      Object.assign(measured.find((entry) => entry.program === name), {
+        startup_ms: {
+          median: Math.round(of('ms')),
+          min: Math.round(Math.min(...times)),
+          max: Math.round(Math.max(...times)),
+        },
+        memory_mib: {
+          javascript_heap: +(of('heap') / 1024 ** 2).toFixed(2),
+          wasm: +(of('wasm') / 1024 ** 2).toFixed(2),
+        },
+      });
       console.log(
         `${name}: startup median ${of('ms').toFixed(0)} ms ` +
           `(min ${Math.min(...times).toFixed(0)}, max ${Math.max(...times).toFixed(0)}); ` +
@@ -77,6 +93,13 @@ async function main() {
           `load ${load.toFixed(2)} before, ${os.loadavg()[0].toFixed(2)} after`,
       );
     }
+    const web = {
+      platform: 'web',
+      machine: `${os.cpus().length} logical processors, Chromium ${browser.version()}`,
+      programs: measured,
+    };
+    const data = { revision: process.env.NATIVANE_REVISION || null, platforms: [web] };
+    fs.writeFileSync(path.join(builds, 'measurements.json'), `${JSON.stringify(data, null, 2)}\n`);
   } finally {
     await browser.close();
     fs.rmSync(site, { recursive: true, force: true });

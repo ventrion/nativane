@@ -27,6 +27,9 @@
 # once its first frame is painted. It gets the workspace's Cargo.lock, so that
 # it has the same versions of the GTK crates.
 #
+# `gtk`, `bindings` and `web` also write measurements.json beside the builds, in the
+# form of docs/acceptance-m4/measurements.json.
+#
 # NATIVANE_MEASURE=build only builds, NATIVANE_MEASURE=run only measures what
 # has been built: build first, then measure on a machine at rest.
 # shellcheck source=scripts/check.sh
@@ -135,7 +138,8 @@ gtk_measure() {
     [[ $what == *run* ]] || return 0
     local flags=()
     [[ $kind != bindings ]] || flags=(--bindings)
-    podman run "${options[@]}" "$image" dbus-run-session -- \
+    podman run "${options[@]}" --env "NATIVANE_REVISION=$(git rev-parse --short HEAD)" \
+        "$image" dbus-run-session -- \
         xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24 -noreset" \
         python3 scripts/measure/gtk.py "${flags[@]}" "target/measure/$kind"
 }
@@ -201,7 +205,8 @@ web() {
         done
     done
     [[ $what == *run* ]] || return 0
-    NODE_PATH=$root/scripts/web/node_modules node scripts/measure/web.js "$out/web"
+    NATIVANE_REVISION=$(git rev-parse --short HEAD) \
+        NODE_PATH=$root/scripts/web/node_modules node scripts/measure/web.js "$out/web"
 }
 
 case ${1:-} in

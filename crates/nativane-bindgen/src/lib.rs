@@ -12,6 +12,7 @@ mod error;
 pub mod go;
 pub mod go_every;
 mod model;
+pub mod notes;
 mod parse;
 pub mod python;
 pub mod python_every;

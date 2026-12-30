@@ -1,0 +1,1 @@
+`value` has `\n` alone between its lines, and each `{on:change}` carries the whole text. By nature it is as wide as a TextInput and four lines high and does not grow with its content, so give it `grow` or a `height`. Enter starts a new line, and Tab leaves it. It has no `placeholder`, so give it an `accessible_label`.

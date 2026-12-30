@@ -1,9 +1,13 @@
 //! Development tasks, run as `cargo xtask <task>`.
 
 mod gen_files;
+mod site_data;
 
 use std::path::Path;
 use std::process::ExitCode;
+
+const USAGE: &str = "usage: cargo xtask gen [--check] | finished \
+                     | site-data [--revision <text>] [<directory>]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -12,8 +16,9 @@ fn main() -> ExitCode {
         ["gen"] => false,
         ["gen", "--check"] => true,
         ["finished"] => return finished(&root),
+        ["site-data", ref rest @ ..] => return site_data(&root, rest),
         _ => {
-            eprintln!("usage: cargo xtask gen [--check] | finished");
+            eprintln!("{USAGE}");
             return ExitCode::from(2);
         }
     };
@@ -59,4 +64,30 @@ fn finished(root: &Path) -> ExitCode {
         result = ExitCode::FAILURE;
     }
     result
+}
+
+/// Writes the data of the site. The revision is what the caller says it is.
+fn site_data(root: &Path, arguments: &[&str]) -> ExitCode {
+    let (revision, rest) = match arguments {
+        ["--revision", revision, rest @ ..] => (Some((*revision).to_owned()), rest),
+        rest => (None, rest),
+    };
+    let directory = match rest {
+        [] => root.join(site_data::DIRECTORY),
+        [directory] if !directory.starts_with('-') => directory.into(),
+        _ => {
+            eprintln!("{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    match site_data::run(root, &directory, revision) {
+        Ok(file) => {
+            println!("wrote {file}");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }

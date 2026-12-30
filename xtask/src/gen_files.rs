@@ -6,11 +6,12 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use nativane_bindgen::{
-    Spec, c_header, c_tests, cpp, cpp_every, go, go_every, python, python_every, reference,
+    Spec, c_header, c_tests, cpp, cpp_every, go, go_every, notes, python, python_every, reference,
     rust_binding, rust_core, rust_every, rust_ffi,
 };
 
 const SPEC: &str = "spec/nativane.toml";
+const README: &str = "README.md";
 const CORE: &str = "crates/nativane-core/src/generated.rs";
 const RUST: &str = "crates/nativane/src/generated.rs";
 const FFI: &str = "crates/nativane-ffi/src/generated.rs";
@@ -38,7 +39,7 @@ pub fn spec(root: &Path) -> Result<Spec, String> {
 
 /// Brings the generated files below `root` up to date, or with `check` only
 /// looks at them. Besides the spec, the skill for coding agents takes text and
-/// code from files there. Returns the paths that were out of date.
+/// code from files there, and the README takes the state of the project. Returns the paths that were out of date.
 pub fn run(root: &Path, check: bool) -> Result<Vec<&'static str>, Box<dyn Error>> {
     let spec = spec(root)?;
     let outputs = [
@@ -62,9 +63,12 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<&'static str>, Box<dyn Error>
     ];
     let read = |path: &str| fs::read_to_string(root.join(path));
     let skill = reference::generate(&spec, &read)?;
+    let file = |path| read(path).map_err(|e| format!("{path}: {e}"));
+    let readme = notes::readme(&file(README)?, &file(notes::STATE)?)
+        .map_err(|e| format!("{README}: {e}"))?;
 
     let mut stale = Vec::new();
-    for (path, content) in outputs.into_iter().chain(skill) {
+    for (path, content) in outputs.into_iter().chain(skill).chain([(README, readme)]) {
         let file = root.join(path);
         match fs::read_to_string(&file) {
             Ok(current) if current == content => continue,
@@ -86,7 +90,7 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<&'static str>, Box<dyn Error>
 mod tests {
     use super::*;
 
-    const ALL: [&str; 22] = [
+    const ALL: [&str; 23] = [
         CORE,
         RUST,
         FFI,
@@ -109,12 +113,13 @@ mod tests {
         "skills/nativane/reference/cpp.md",
         "skills/nativane/reference/python.md",
         "skills/nativane/reference/go.md",
+        README,
     ];
 
     fn workspace() -> tempfile::TempDir {
         let root = tempfile::tempdir().unwrap();
         fs::create_dir_all(root.path().join("spec")).unwrap();
-        for file in ALL {
+        for file in &ALL[..ALL.len() - 1] {
             fs::create_dir_all(root.path().join(file).parent().unwrap()).unwrap();
         }
         let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
@@ -129,6 +134,11 @@ mod tests {
             let text = fs::read_to_string(repository.join(template)).unwrap();
             reference::sources(&text).for_each(copy);
         }
+        for kind in spec(&repository).unwrap().kinds {
+            copy(&format!("{}/{}.md", notes::NOTES, kind.name));
+        }
+        let (begin, end) = notes::README_MARKS;
+        fs::write(root.path().join(README), format!("{begin}\n{end}\n")).unwrap();
         root
     }
 
@@ -151,6 +161,19 @@ mod tests {
         assert_eq!(run(root.path(), false).unwrap(), ALL);
         assert!(run(root.path(), true).unwrap().is_empty());
         assert!(run(root.path(), false).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_kind_without_notes_is_an_error_naming_the_file() {
+        let root = workspace();
+        let notes = "docs/reference/kinds/Button.md";
+        fs::remove_file(root.path().join(notes)).unwrap();
+        let error = run(root.path(), false).unwrap_err().to_string();
+        assert!(error.starts_with(notes), "{error}");
+
+        fs::write(root.path().join(notes), "A `{on:nothing}`.\n").unwrap();
+        let error = run(root.path(), false).unwrap_err().to_string();
+        assert!(error.starts_with(notes), "{error}");
     }
 
     #[test]

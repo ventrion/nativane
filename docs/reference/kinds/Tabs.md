@@ -1,0 +1,1 @@
+`value` names the page that is shown, by its `key`, or by its text if it has none; an empty or unknown one shows the first visible page. `{on:change}` comes when the user has chosen another page. All pages exist at once and keep their state, but what is on a page that is not shown counts as hidden. The Tabs are as large as the largest page, so put a long page into a ScrollView.

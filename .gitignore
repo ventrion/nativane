@@ -5,3 +5,5 @@ target/
 __pycache__/
 .mypy_cache/
 .ruff_cache/
+# What `cargo xtask site-data` writes.
+site/.data/

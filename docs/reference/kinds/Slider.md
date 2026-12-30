@@ -1,0 +1,1 @@
+For a number where about is enough; where it must be exact, take a TextInput. It allows `minimum` plus whole steps up to `maximum`, and `maximum` itself; with `step` 0 every number between the limits. `{on:change}` comes for each move while the user drags. It is 160 pixels wide where nothing else says so, and the wheel never changes its value.
