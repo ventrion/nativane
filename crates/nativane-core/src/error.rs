@@ -106,6 +106,9 @@ pub enum UsageError {
     /// A NativeHost cannot hold this platform widget, for the reason given.
     #[error("the widget cannot be hosted: {0}")]
     InvalidContent(&'static str),
+    /// Only a Window that no turn has shown yet can be embedded.
+    #[error("the node cannot be embedded: {0}")]
+    NotEmbeddable(&'static str),
     /// The backend does not have the capability the call needs: a second
     /// Window without `multiple_windows`, or a platform widget without
     /// `native_host`.

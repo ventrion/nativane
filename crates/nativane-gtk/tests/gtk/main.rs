@@ -10,6 +10,7 @@ mod context_menu;
 mod dialog;
 mod direction;
 mod drawing;
+mod embedded;
 mod files;
 mod focus;
 mod image;

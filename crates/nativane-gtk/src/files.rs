@@ -13,6 +13,7 @@ use nativane_core::{Files, NodeId, PropertyId, Value, WidgetKind};
 
 use crate::backend::Shared;
 use crate::controls::without_nul;
+use crate::dialog::{group_of, keeping_grab};
 
 /// Tells GLib the name of the program, unless the application has: it learns it only from
 /// arguments, which it does not get here. GTK notes who has used a file that was chosen in
@@ -186,7 +187,10 @@ impl Shared {
                 && window.is_modal()
                 && window.transient_for().as_ref() == Some(owner)
             {
-                owner.group().add_window(&window);
+                let group = group_of(owner);
+                if window.group() != group {
+                    keeping_grab(&window, || group.add_window(&window));
+                }
             }
         }
     }

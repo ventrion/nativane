@@ -118,6 +118,10 @@ _Avoid_: Attribute, option
 A node without a parent that a platform surface displays. A Window is a root, and so is a Dialog, a Message or a dialog for files that is open.
 _Avoid_: Top-level, frame (a frame is a rectangle)
 
+**Embedded Window**:
+A Window whose content is in a widget that another application has put into its own window, or in an element of a page.
+_Avoid_: Panel, plug, foreign root
+
 **Owner**:
 The root that a Dialog, a Message or a dialog for files was opened over: a Window or a Dialog. The user cannot operate it while that is shown.
 _Avoid_: parent, transient parent

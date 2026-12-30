@@ -394,6 +394,8 @@ impl Shared {
         for window in stale {
             if self.menus.owners.borrow().contains_key(&window) {
                 self.sync_context_menu(window);
+            } else if self.embedded_content(window).is_some() {
+                // The menu bar belongs to the window around it.
             } else if let Some(widget) = self.gtk_window(window) {
                 self.sync_bar(window, &widget);
             }
@@ -758,6 +760,10 @@ impl Shared {
     pub fn choose(&self, item: NodeId) -> Result<(), ActionError> {
         let window = self.top(item).ok_or(ActionError::StaleNode(item))?;
         let widget = self.gtk_window(window).ok_or(ActionError::Unsupported)?;
+        let embedded = self.embedded_content(window);
+        if embedded.is_some() && self.context_menu_around(item).is_none() {
+            return Err(ActionError::Unsupported);
+        }
         self.refresh_edits(window, &widget);
         let action = {
             let entries = self.menus.entries.borrow();
@@ -768,13 +774,17 @@ impl Shared {
             return Err(ActionError::Disabled);
         }
         let undoes = self.undoes(item);
+        // The window around an embedded Window has actions of its own.
+        let holder = embedded.map_or(widget.clone().upcast(), |content| {
+            content.upcast::<gtk4::Widget>()
+        });
         if !self.has_bar(window) {
-            widget.insert_action_group(GROUP, Some(&self.menus.actions));
+            holder.insert_action_group(GROUP, Some(&self.menus.actions));
         }
         let text = undoes
             .then(|| self.text_with_focus(window, &widget))
             .flatten();
-        widget
+        holder
             .activate_action(&detailed_name(item), None)
             .map_err(|error| ActionError::Failed(error.to_string()))?;
         // The one way in which a GtkText tells that it had nothing to take back.

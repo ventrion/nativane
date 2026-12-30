@@ -7,6 +7,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::io::Write as _;
+use std::mem::ManuallyDrop;
 use std::ops::Range;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
@@ -26,8 +27,9 @@ use crate::click::Clicks;
 use crate::clipboard;
 use crate::container::{Container, Role};
 use crate::controls;
-use crate::dialog::{Change, Keys, Opened};
+use crate::dialog::{self, Change, Keys, Opened};
 use crate::drawing::{Drawing, is_laid_out};
+use crate::embedded::Embedded;
 use crate::files::{self, FileDialog};
 use crate::host::Host;
 use crate::image::{self, ImageView};
@@ -57,11 +59,20 @@ const MEASURE_SETTINGS: [&str; 7] = [
     "gtk-xft-antialias",
 ];
 
+/// Work that an application that has ended leaves to the main loop.
+type Left = Box<dyn FnOnce()>;
+
 thread_local! {
+    // An application may be dropped by another thread-local, when the thread ends and in
+    // any order, and its `Drop` uses these. So they are never torn down, which would
+    // make it panic.
+
     /// The backends of this thread, for the turn requests to find.
-    static BACKENDS: RefCell<HashMap<u64, Weak<Shared>>> = RefCell::default();
-    /// What takes the controls apart of applications that have ended.
-    static LEFT: RefCell<Vec<Box<dyn FnOnce()>>> = RefCell::default();
+    static BACKENDS: ManuallyDrop<RefCell<HashMap<u64, Weak<Shared>>>> =
+        ManuallyDrop::new(RefCell::default());
+    /// What takes the controls apart of applications that have ended. What is still
+    /// there when the thread ends is forgotten: no loop comes for it any more.
+    static LEFT: ManuallyDrop<RefCell<Vec<Left>>> = ManuallyDrop::new(RefCell::default());
     /// Whether the last loop that has run a turn here was one of
     /// [`run_application`](crate::run_application) and has ended, so that none
     /// may come any more.
@@ -123,6 +134,9 @@ pub(crate) struct Shared {
     /// The controls of NativeHosts that were given a widget before the turn
     /// that creates them.
     prepared: RefCell<HashMap<NodeId, Host>>,
+    /// The Windows that are in a widget of another application, also before the turn
+    /// that creates them.
+    pub embedded: RefCell<HashMap<NodeId, Embedded>>,
     /// What GTK has made of the files that Images show.
     pub pictures: FilesShown<DecodedFile<gdk::Texture>>,
     /// The Images that wait for a thread that decodes.
@@ -207,6 +221,32 @@ impl Gtk {
         }
     }
 
+    /// Calls `end` when the application is finished, with the number of the backend, which
+    /// this returns.
+    pub(crate) fn on_end(&self, end: impl Fn(u64) + 'static) -> Option<u64> {
+        IS_WITHOUT_LOOP.set(false);
+        let shared = self.0.upgrade()?;
+        let id = shared.id;
+        *shared.quit.borrow_mut() = Some(Rc::new(move || end(id)));
+        Some(id)
+    }
+
+    pub(crate) fn quit_now(&self) {
+        if let Some(shared) = self.0.upgrade() {
+            shared.sink.quit();
+        }
+        self.run_turn_now();
+    }
+
+    /// Does not wait for the loop. Within a turn this is refused, and another one is asked
+    /// for after it.
+    pub(crate) fn run_turn_now(&self) {
+        let id = self.0.upgrade().map(|shared| shared.id);
+        if let Some(id) = id {
+            run_turn(id);
+        }
+    }
+
     /// Nothing can be left to the main loop any more.
     pub(crate) fn loop_is_over(&self) {
         if let Some(shared) = self.0.upgrade() {
@@ -238,6 +278,7 @@ impl GtkBackend {
             sink,
             nodes: RefCell::default(),
             prepared: RefCell::default(),
+            embedded: RefCell::default(),
             pictures: FilesShown::default(),
             decoding: RefCell::default(),
             busy: Cell::new(0),
@@ -260,7 +301,7 @@ impl GtkBackend {
             file_dialogs: RefCell::default(),
             settings: RefCell::default(),
         });
-        BACKENDS.with_borrow_mut(|all| all.insert(shared.id, Rc::downgrade(&shared)));
+        BACKENDS.with(|all| all.borrow_mut().insert(shared.id, Rc::downgrade(&shared)));
 
         if let Some(settings) = gtk4::Settings::default() {
             for name in MEASURE_SETTINGS {
@@ -285,13 +326,16 @@ impl GtkBackend {
 impl Drop for GtkBackend {
     fn drop(&mut self) {
         let shared = &self.0;
-        BACKENDS.with_borrow_mut(|all| all.remove(&shared.id));
+        BACKENDS.with(|all| all.borrow_mut().remove(&shared.id));
         for (settings, id) in shared.settings.take() {
             settings.disconnect(id);
         }
         // Whoever else has a reference to a host, its content is free.
         let hosts = shared.hosts();
         hosts.iter().for_each(|host| host.set_content(None));
+        for (_, embedded) in shared.embedded.take() {
+            embedded.end();
+        }
         let shared = Rc::clone(shared);
         let take_apart = move || {
             shared.close_context_menu();
@@ -305,20 +349,31 @@ impl Drop for GtkBackend {
                 }
                 hosts.iter().for_each(Host::take_out);
             });
+            dialog::release_groups();
         };
-        if self.0.is_loop_over.get() || IS_WITHOUT_LOOP.get() {
+        if self.0.is_loop_over.get() {
             take_apart();
         } else {
             // The application may end in a signal of GTK too.
-            LEFT.with_borrow_mut(|left| left.push(Box::new(take_apart)));
-            glib::idle_add_local_once(take_left_apart);
+            leave_to_loop(take_apart);
         }
+    }
+}
+
+/// Does something with the next iteration of the main loop, whatever has ended by then,
+/// or at once if there may be none any more.
+pub(crate) fn leave_to_loop(work: impl FnOnce() + 'static) {
+    if IS_WITHOUT_LOOP.get() {
+        work();
+    } else {
+        LEFT.with(|left| left.borrow_mut().push(Box::new(work)));
+        glib::idle_add_local_once(take_left_apart);
     }
 }
 
 /// Takes the controls apart that an application has left to the main loop.
 fn take_left_apart() {
-    for take_apart in LEFT.take() {
+    for take_apart in LEFT.with(|left| left.take()) {
         take_apart();
     }
 }
@@ -358,9 +413,14 @@ fn add_style(display: &gdk::Display) {
     });
 }
 
+/// The backends of this thread.
+pub(crate) fn all() -> Vec<Rc<Shared>> {
+    BACKENDS.with(|all| all.borrow().values().filter_map(Weak::upgrade).collect())
+}
+
 /// The backend with this number, if it still exists.
 pub(crate) fn find(id: u64) -> Option<Rc<Shared>> {
-    BACKENDS.with_borrow(|all| all.get(&id).and_then(Weak::upgrade))
+    BACKENDS.with(|all| all.borrow().get(&id).and_then(Weak::upgrade))
 }
 
 /// Runs a requested turn.
@@ -378,6 +438,10 @@ fn run_turn(id: u64) {
     // A handler runs a loop of its own. The core asks again afterwards, and what the user
     // has done waits for that.
     if result != Err(TurnError::Reentrant) {
+        if result.is_ok() {
+            shared.drop_unused_embedded();
+        }
+        shared.follow_embedded_sizes();
         shared.open_asked_menu();
         if let Err(error) = result {
             shared.report(error);
@@ -457,7 +521,7 @@ pub(crate) fn round(edge: f64) -> i32 {
     edge.round().clamp(-LIMIT, LIMIT) as i32
 }
 
-fn ceil(length: f64) -> i32 {
+pub(crate) fn ceil(length: f64) -> i32 {
     // The slack is for a sum that the core computed in f32.
     round((length - 0.01).ceil().max(0.0)).min(MAX_SIZE)
 }
@@ -508,8 +572,9 @@ pub(crate) fn detach(app: &Application, node: NodeId) -> Result<Option<gtk4::Wid
 
 impl Shared {
     /// The backend of an application, if it is this one and not another.
-    fn of(app: &Application) -> Result<Rc<Shared>, UsageError> {
-        let shared = BACKENDS.with_borrow(|all| {
+    pub fn of(app: &Application) -> Result<Rc<Shared>, UsageError> {
+        let shared = BACKENDS.with(|all| {
+            let all = all.borrow();
             let mut all = all.values().filter_map(Weak::upgrade);
             all.find(|shared| shared.sink.belongs_to(app))
         });
@@ -646,8 +711,7 @@ impl Shared {
         // NativeHost may still be in there, and what is may not be yet.
         let is_in_host = |parent: gtk4::Widget| parent.is::<Host>();
         let is_content = || {
-            let all: Vec<_> =
-                BACKENDS.with_borrow(|all| all.values().filter_map(Weak::upgrade).collect());
+            let all = all();
             let mut hosts = all.iter().flat_map(|shared| shared.hosts());
             hosts.any(|host| host.content().as_ref() == Some(widget))
         };
@@ -840,7 +904,7 @@ impl Shared {
 
     /// For what GTK keeps and calls later.
     pub fn weak(&self) -> Weak<Shared> {
-        let own = BACKENDS.with_borrow(|all| all.get(&self.id).cloned());
+        let own = BACKENDS.with(|all| all.borrow().get(&self.id).cloned());
         own.unwrap_or_default()
     }
 
@@ -908,8 +972,11 @@ impl Shared {
         nodes.get(&node).map(|entry| entry.widget.clone())
     }
 
+    /// The window of a node that has one. That of an embedded Window is the one around it,
+    /// if there is one.
     pub fn gtk_window(&self, node: NodeId) -> Option<gtk4::Window> {
-        self.widget(node).and_downcast()
+        let embedded = || self.embedded_content(node)?.root().and_downcast();
+        self.widget(node).and_downcast().or_else(embedded)
     }
 
     pub fn host(&self, node: NodeId) -> Option<Container> {
@@ -945,6 +1012,10 @@ impl Shared {
             return (end, end);
         }
         let frame = ceil(along(entry.frame.width, entry.frame.height));
+        if role.is_content && !entry.widget.is::<gtk4::Window>() {
+            drop(nodes);
+            return self.embedded_request(role.node, orientation, for_size);
+        }
         if role.is_content {
             let mut min = ceil(along(entry.min_size.width, entry.min_size.height));
             // The core knows the height that the content needs at the current
@@ -979,7 +1050,8 @@ impl Shared {
                     let is_new =
                         e.has_frame && e.reported.replace((width, height)) != Some((width, height));
                     if is_new {
-                        was_free = width > minimum_holds_to(e);
+                        // GTK was told the exact height for an embedded Window.
+                        was_free = e.widget.is::<gtk4::Window>() && width > minimum_holds_to(e);
                         // The core does not send this size back.
                         (e.frame.width, e.frame.height) = (width.into(), height.into());
                     }
@@ -1194,6 +1266,10 @@ impl Shared {
                 self.file_dialogs.borrow_mut().remove(&node);
                 self.forget_entry(node);
                 self.decoding.borrow_mut().remove(&node);
+                let embedded = self.embedded.borrow_mut().remove(&node);
+                if let Some(embedded) = embedded {
+                    embedded.end();
+                }
                 let entry = self.nodes.borrow_mut().remove(&node);
                 if let Some(entry) = entry
                     && let Some(window) = entry.widget.downcast_ref::<gtk4::Window>()
@@ -1206,7 +1282,9 @@ impl Shared {
                 if let Some(entry) = self.nodes.borrow_mut().get_mut(&node) {
                     entry.min_size = size;
                 }
-                let Some(host) = self.host(node) else {
+                // An embedded Window is asked, see `embedded_request`.
+                let host = self.host(node);
+                let Some(host) = host.filter(|_| self.embedded_content(node).is_none()) else {
                     return;
                 };
                 if self.allocating.get() > 0 {
@@ -1315,9 +1393,11 @@ impl Shared {
 
     fn create(self: &Rc<Self>, node: NodeId, kind: WidgetKind) {
         let prepared = self.prepared.borrow_mut().remove(&node);
-        let (widget, host, message) = match prepared {
-            Some(host) => (host.upcast(), None, None),
-            None => controls::create(Rc::downgrade(self), node, kind),
+        let embedded = self.embedded_content(node);
+        let (widget, host, message) = match (prepared, embedded) {
+            (Some(host), _) => (host.upcast(), None, None),
+            (None, Some(content)) => (content.clone().upcast(), Some(content), None),
+            (None, None) => controls::create(Rc::downgrade(self), node, kind),
         };
         if matches!(kind, WidgetKind::Slider | WidgetKind::Table) {
             self.listen_before(node, &widget);
@@ -1480,18 +1560,38 @@ impl Shared {
         } else {
             self.write(node, &widget, property, value);
         }
+        // Nothing else shows the title of an embedded Window.
+        if property == PropertyId::Title
+            && self.embedded_content(node).is_some()
+            && let Some(entry) = self.nodes.borrow_mut().get_mut(&node)
+        {
+            entry.text = Some(controls::text(value));
+        }
         // A new text renames a button again.
         let renames = matches!(
             property,
-            PropertyId::Text | PropertyId::AccessibleLabel | PropertyId::AccessibleDescription
+            PropertyId::Text
+                | PropertyId::Title
+                | PropertyId::AccessibleLabel
+                | PropertyId::AccessibleDescription
         );
         if renames {
             let names = self.nodes.borrow().get(&node).map(|entry| {
                 let is_named = !entry.label.is_empty() || !entry.description.is_empty();
-                let changes = property != PropertyId::Text || is_named;
+                let is_embedded =
+                    entry.kind == WidgetKind::Window && !entry.widget.is::<gtk4::Window>();
+                let changes = match property {
+                    PropertyId::Text => is_named,
+                    PropertyId::Title => is_embedded,
+                    _ => true,
+                };
+                let title = entry.text.clone().filter(|_| is_embedded);
                 changes.then(|| {
                     (
-                        entry.label.clone(),
+                        Some(entry.label.clone())
+                            .filter(|label| !label.is_empty())
+                            .or(title)
+                            .unwrap_or_default(),
                         entry.description.clone(),
                         entry.text.clone(),
                     )
@@ -1579,14 +1679,20 @@ impl Shared {
             let is_first = !entry.has_frame;
             entry.has_frame = true;
             let window = entry.widget.downcast_ref::<gtk4::Window>().cloned();
-            if window.is_some() {
+            if entry.kind.is_window() {
                 // Whatever GTK makes of the request is reported, even if it
                 // is the size it had.
                 entry.reported = None;
             }
             (entry.parent, window, is_first)
         };
-        if let Some(window) = window {
+        if self.embedded_content(node).is_some() {
+            if is_first {
+                self.widget(node).inspect(|widget| widget.set_visible(true));
+            }
+            // GTK gives it the size it has once more, or another one, and it is told.
+            self.ask_again(node);
+        } else if let Some(window) = window {
             // Its first size depends on the bar.
             self.sync_menus();
             self.size_window(&window, node, frame, is_first);
@@ -1963,7 +2069,7 @@ impl Shared {
 
     /// The focus of a window has moved, and nobody but the user has done that:
     /// scrolls to what has it.
-    fn show_focus(&self, window: &gtk4::Window) {
+    pub fn show_focus(&self, window: &gtk4::Window) {
         if self.busy.get() > 0 {
             return;
         }
@@ -2023,6 +2129,16 @@ impl Shared {
 
     fn act(&self, node: NodeId, action: &Action) -> Result<(), ActionError> {
         let widget = self.widget(node).ok_or(ActionError::StaleNode(node))?;
+        // What the application around an embedded Window does, the core does not know.
+        if let Some(content) = self.top(node).and_then(|top| self.embedded_content(top)) {
+            if !content.is_mapped() {
+                return Err(ActionError::Hidden);
+            }
+            let scrolls = matches!(action, Action::ScrollTo | Action::ScrollToRow(_));
+            if !content.is_sensitive() && !scrolls {
+                return Err(ActionError::Disabled);
+            }
+        }
         let button = widget.downcast_ref::<gtk4::Button>();
         let check = widget.downcast_ref::<gtk4::CheckButton>();
         let entry = widget.downcast_ref::<gtk4::Entry>();

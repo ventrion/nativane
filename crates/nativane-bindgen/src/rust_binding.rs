@@ -33,6 +33,7 @@ const TYPES: &[&str] = &[
     "PropertyId",
     "Records",
     "RunError",
+    "Running",
     "Sender",
     "Signal",
     "Some",

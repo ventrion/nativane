@@ -40,7 +40,7 @@ pub use generated::*;
 pub use image_file::{
     DecodedFile, FileShown, FilesShown, ImageFile, ImageFileError, Pictures, ShownFile,
 };
-pub use layout::MAX_LENGTH;
+pub use layout::{MAX_LENGTH, RootSizes};
 pub use list::{ListRows, RowSource};
 pub use post::{POST_BUDGET, Poster};
 pub use rows::{COLUMN_WIDTH, MAX_RECORDS, RecordSource, Row, TableRows, column_widths};

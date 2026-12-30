@@ -1,0 +1,774 @@
+//! A Window in a widget that a GTK application puts into a window of its own.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use gtk4::glib;
+use gtk4::prelude::*;
+use nativane_core::{
+    Action, ActionError, Application, EventKind, Insets, NodeId, PropertyId, UsageError, WidgetKind,
+};
+use nativane_gtk::Running;
+
+use crate::support::{gtk_test, px, text, wait_until};
+use crate::x11::{ESCAPE, RETURN, TAB, User};
+
+/// An application with one embedded Window, whose events are counted.
+struct Page {
+    app: Application,
+    running: Running,
+    window: NodeId,
+    column: NodeId,
+    closed: Rc<Cell<usize>>,
+}
+
+type BoxError = Box<dyn std::error::Error + Send + Sync>;
+
+/// Starts an application with an embedded Window, which has a Column, and gives its widget
+/// to `place`.
+fn page(place: impl FnOnce(&gtk4::Widget)) -> Page {
+    let mut made = None;
+    let closed = Rc::new(Cell::new(0));
+    let count = Rc::clone(&closed);
+    let running = nativane_gtk::start(|app| {
+        let window = app.create(WidgetKind::Window)?;
+        let column = app.create(WidgetKind::Column)?;
+        app.append(window, column)?;
+        app.set_handler(window, EventKind::Closed, move |_| {
+            count.set(count.get() + 1);
+        })?;
+        app.set_handler(window, EventKind::CloseRequested, |_| {
+            panic!("nobody has asked");
+        })?;
+        place(&nativane_gtk::widget(app, window)?);
+        made = Some((app.clone(), window, column));
+        Ok::<_, BoxError>(())
+    })
+    .unwrap();
+    let (app, window, column) = made.unwrap();
+    Page {
+        app,
+        running,
+        window,
+        column,
+        closed,
+    }
+}
+
+impl Page {
+    fn add(&self, kind: WidgetKind, name: &str) -> NodeId {
+        let node = self.app.create(kind).unwrap();
+        self.app.set(node, PropertyId::Text, name).unwrap();
+        self.app.append(self.column, node).unwrap();
+        node
+    }
+
+    fn input(&self) -> NodeId {
+        let node = self.app.create(WidgetKind::TextInput).unwrap();
+        self.app.append(self.column, node).unwrap();
+        node
+    }
+
+    fn widget(&self, node: NodeId) -> gtk4::Widget {
+        self.running.gtk().widget(node).unwrap()
+    }
+
+    fn is_shown(&self, node: NodeId) -> bool {
+        self.app.observe(node).unwrap().is_some()
+    }
+
+    fn has_focus(&self, node: NodeId) -> bool {
+        self.app.observe(node).unwrap().is_some_and(|o| o.focused)
+    }
+
+    #[track_caller]
+    fn wait_shown(&self, node: NodeId) {
+        wait_until("the node to be shown", || {
+            self.is_shown(node) && self.app.is_current(self.window).unwrap()
+        });
+    }
+}
+
+/// A window of another application, with a box for the widget.
+fn around() -> (gtk4::Window, gtk4::Box) {
+    let window = gtk4::Window::new();
+    window.set_title(Some("Around"));
+    let place = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    window.set_child(Some(&place));
+    (window, place)
+}
+
+/// Whether the focus of the window is on a widget or in it.
+fn is_in(window: &gtk4::Window, widget: &impl IsA<gtk4::Widget>) -> bool {
+    let focus = gtk4::prelude::GtkWindowExt::focus(window);
+    focus.is_some_and(|focus| focus.is_ancestor(widget) || focus == *widget.upcast_ref())
+}
+
+fn natural(widget: &gtk4::Widget, width: i32) -> (i32, i32) {
+    let (min, natural, ..) = widget.measure(gtk4::Orientation::Vertical, width);
+    (min, natural)
+}
+
+#[test]
+fn the_widget_is_as_large_as_the_content_and_follows_it() {
+    gtk_test(|| {
+        let (window, place) = around();
+        let page = page(|widget| {
+            widget.set_valign(gtk4::Align::Start);
+            place.append(widget);
+        });
+        let label = page.add(WidgetKind::Label, "one two three four five six");
+        let padding = Insets::uniform(10.0).unwrap();
+        page.app
+            .set(page.column, PropertyId::Padding, padding)
+            .unwrap();
+        window.set_default_size(400, 300);
+        window.present();
+        page.wait_shown(label);
+        let shell = place.first_child().unwrap();
+        let one_line = shell.height();
+        assert_eq!(shell.width(), 400);
+        assert!(one_line > 0 && one_line < 60, "{one_line}");
+        // Exact for a width that it has never had: the text wraps.
+        let least = shell.measure(gtk4::Orientation::Horizontal, -1).0;
+        assert!(least > 0 && least < 100, "{least}");
+        let (min, high) = natural(&shell, least);
+        assert!(high > one_line, "{high}");
+        assert_eq!(min, high);
+
+        let more = page.add(WidgetKind::Button, "More");
+        wait_until("the widget to grow", || shell.height() > one_line);
+        page.app.destroy(more).unwrap();
+        wait_until("the widget to shrink", || shell.height() == one_line);
+        // Only the natural width changes by this.
+        let before = shell.measure(gtk4::Orientation::Horizontal, -1).1;
+        page.app
+            .set(label, PropertyId::Text, "one two three four five six seven")
+            .unwrap();
+        wait_until("the natural width to follow", || {
+            shell.measure(gtk4::Orientation::Horizontal, -1).1 > before
+        });
+        page.app
+            .set(page.window, PropertyId::Visible, false)
+            .unwrap();
+        wait_until("the widget to be empty", || shell.height() == 0);
+        window.destroy();
+    });
+}
+
+#[test]
+fn the_width_and_height_of_the_window_are_the_natural_size() {
+    gtk_test(|| {
+        let (window, place) = around();
+        let page = page(|widget| place.append(widget));
+        page.app
+            .set(page.window, PropertyId::Width, px(321.0))
+            .unwrap();
+        page.app
+            .set(page.window, PropertyId::Height, px(123.0))
+            .unwrap();
+        let label = page.add(WidgetKind::Label, "Hello");
+        let shell = place.first_child().unwrap();
+        wait_until("the natural width", || {
+            shell.measure(gtk4::Orientation::Horizontal, -1).1 == 321
+        });
+        window.present();
+        page.wait_shown(label);
+        assert_eq!((shell.width(), shell.height()), (321, 123));
+        let frame = page.app.observe(page.window).unwrap().unwrap().frame;
+        assert_eq!((frame.width, frame.height), (321.0, 123.0));
+        // The window around decides, and the tree is laid out in what it gives.
+        window.set_default_size(500, 400);
+        wait_until("the size of the window around", || {
+            let frame = page.app.observe(page.window).unwrap().unwrap().frame;
+            frame.width == 500.0
+        });
+        let resize = Action::Resize {
+            width: Some(200.0),
+            height: None,
+        };
+        let refused = page.app.perform(page.window, &resize);
+        assert_eq!(refused, Err(ActionError::Unsupported));
+        let refused = page.app.perform(page.window, &Action::Close);
+        assert_eq!(refused, Err(ActionError::Unsupported));
+        window.destroy();
+    });
+}
+
+#[test]
+fn tab_goes_into_the_tree_and_out_again_in_both_directions() {
+    gtk_test(|| {
+        let (window, place) = around();
+        let before = gtk4::Entry::new();
+        let after = gtk4::Entry::new();
+        place.append(&before);
+        let page = page(|widget| place.append(widget));
+        place.append(&after);
+        let first = page.input();
+        let second = page.input();
+        window.present();
+        page.wait_shown(second);
+        let user = User::at(&window);
+        // The tree does not take the focus by itself.
+        wait_until("the first control to have the focus", || {
+            is_in(&window, &before)
+        });
+        user.press(TAB);
+        wait_until("the first in the tree", || page.has_focus(first));
+        user.type_text("a");
+        wait_until("the text", || {
+            page.app.property(first, PropertyId::Value) == Ok(text("a"))
+        });
+        user.press(TAB);
+        wait_until("the second in the tree", || page.has_focus(second));
+        user.press(TAB);
+        wait_until("the one after the tree", || is_in(&window, &after));
+        assert!(!page.has_focus(second));
+        user.shift_press(TAB);
+        wait_until("the last in the tree", || page.has_focus(second));
+        user.shift_press(TAB);
+        user.shift_press(TAB);
+        wait_until("the one before the tree", || is_in(&window, &before));
+        // The application may take it from there.
+        page.app.focus(second).unwrap();
+        wait_until("the focus that was given", || page.has_focus(second));
+        window.destroy();
+    });
+}
+
+#[test]
+fn enter_stays_in_the_tree_and_escape_leaves_it() {
+    gtk_test(|| {
+        let (window, place) = around();
+        let page = page(|widget| place.append(widget));
+        let check = page.add(WidgetKind::Checkbox, "Check");
+        let button = page.add(WidgetKind::Button, "Save");
+        page.app.set(button, PropertyId::Primary, true).unwrap();
+        let clicks = Rc::new(Cell::new(0));
+        let count = Rc::clone(&clicks);
+        page.app
+            .set_handler(button, EventKind::Click, move |_| {
+                count.set(count.get() + 1)
+            })
+            .unwrap();
+        // The default button of the window around.
+        let ok = gtk4::Button::with_label("OK");
+        let oks = Rc::new(Cell::new(0));
+        let count = Rc::clone(&oks);
+        ok.connect_clicked(move |_| count.set(count.get() + 1));
+        let other = gtk4::Entry::new();
+        other.set_activates_default(true);
+        place.append(&other);
+        place.append(&ok);
+        window.set_default_widget(Some(&ok));
+        let keys = gtk4::EventControllerKey::new();
+        let escapes = Rc::new(Cell::new(0));
+        let count = Rc::clone(&escapes);
+        keys.connect_key_pressed(move |_, key, _, _| {
+            count.set(count.get() + i32::from(key == gtk4::gdk::Key::Escape));
+            glib::Propagation::Proceed
+        });
+        window.add_controller(keys);
+        window.present();
+        page.wait_shown(button);
+        let user = User::at(&window);
+        page.app.focus(check).unwrap();
+        wait_until("the focus", || page.has_focus(check));
+        user.press(RETURN);
+        wait_until("the primary button", || clicks.get() == 1);
+        assert_eq!(
+            page.app.property(check, PropertyId::Checked),
+            Ok(false.into())
+        );
+        user.press(ESCAPE);
+        wait_until("Escape in the window around", || escapes.get() == 1);
+        assert_eq!(oks.get(), 0);
+        // And the other way round.
+        other.grab_focus();
+        user.press(RETURN);
+        wait_until("the default button around", || oks.get() == 1);
+        assert_eq!(clicks.get(), 1);
+        window.destroy();
+    });
+}
+
+#[test]
+fn the_window_closes_with_the_window_around_it() {
+    gtk_test(|| {
+        let (window, place) = around();
+        let page = page(|widget| place.append(widget));
+        let label = page.add(WidgetKind::Label, "Hello");
+        window.present();
+        page.wait_shown(label);
+        drop(place);
+        window.destroy();
+        drop(window);
+        wait_until("the application to end", || !page.running.is_running());
+        assert_eq!(page.closed.get(), 1);
+        assert!(page.app.is_finished());
+        // Too late, and no error.
+        page.running.quit();
+        assert_eq!(page.closed.get(), 1);
+    });
+}
+
+#[test]
+fn the_widget_stays_empty_when_the_application_ends_first() {
+    gtk_test(|| {
+        let window = gtk4::Window::new();
+        let panes = gtk4::Paned::new(gtk4::Orientation::Horizontal);
+        window.set_child(Some(&panes));
+        panes.set_start_child(Some(&gtk4::Label::new(Some("List"))));
+        let page = page(|widget| panes.set_end_child(Some(widget)));
+        let input = page.input();
+        window.present();
+        page.wait_shown(input);
+        page.app.focus(input).unwrap();
+        wait_until("the focus", || page.has_focus(input));
+        page.running.quit();
+        // The handler has run already.
+        assert_eq!(page.closed.get(), 1);
+        assert!(!page.running.is_running());
+        let shell = panes.end_child().unwrap();
+        wait_until("the widget to be empty", || shell.first_child().is_none());
+        assert_eq!(shell.measure(gtk4::Orientation::Horizontal, -1).1, 0);
+        assert!(gtk4::prelude::GtkWindowExt::focus(&window).is_none());
+        // The application around it goes on.
+        panes.set_end_child(None::<&gtk4::Widget>);
+        assert!(window.is_visible());
+        window.destroy();
+    });
+}
+
+#[test]
+fn closing_the_window_from_a_handler_ends_the_application() {
+    gtk_test(|| {
+        let (window, place) = around();
+        let page = page(|widget| place.append(widget));
+        let button = page.add(WidgetKind::Button, "Done");
+        let (app, running, own) = (page.app.downgrade(), page.running.clone(), page.window);
+        let count = Rc::clone(&page.closed);
+        let seen = Rc::new(Cell::new(None));
+        let in_handler = Rc::clone(&seen);
+        page.app
+            .set_handler(button, EventKind::Click, move |_| {
+                running.quit();
+                // Not within the turn.
+                in_handler.set(Some(count.get()));
+                app.upgrade().unwrap().close(own).unwrap();
+            })
+            .unwrap();
+        window.present();
+        page.wait_shown(button);
+        let user = User::at(&window);
+        user.click(&window, &page.widget(button));
+        wait_until("the application to end", || !page.running.is_running());
+        assert_eq!((seen.get(), page.closed.get()), (Some(0), 1));
+        window.destroy();
+    });
+}
+
+#[test]
+fn a_dialog_is_over_the_window_around_and_goes_with_the_page() {
+    gtk_test(|| {
+        let window = gtk4::Window::new();
+        let stack = gtk4::Stack::new();
+        window.set_child(Some(&stack));
+        let page = page(|widget| {
+            stack.add_named(widget, Some("own"));
+        });
+        stack.add_named(&gtk4::Label::new(Some("Other")), Some("other"));
+        let button = page.add(WidgetKind::Button, "Ask");
+        let dialog = page.app.create(WidgetKind::Dialog).unwrap();
+        let name = page.app.create(WidgetKind::TextInput).unwrap();
+        page.app.append(dialog, name).unwrap();
+        // Before there is a window: it waits for that.
+        page.app.open(dialog, page.window).unwrap();
+        window.present();
+        wait_until("the Dialog", || page.is_shown(name));
+        let shown: gtk4::Window = page.widget(dialog).downcast().unwrap();
+        assert_eq!(shown.transient_for().as_ref(), Some(&window));
+        assert!(shown.is_modal());
+        let refused = page.app.perform(button, &Action::Click);
+        assert_eq!(refused, Err(ActionError::Covered(dialog)));
+
+        stack.set_visible_child_name("other");
+        wait_until("the Dialog to go", || !shown.is_visible());
+        assert_eq!(page.app.observe(button), Ok(None));
+        stack.set_visible_child_name("own");
+        wait_until("the Dialog to come back", || page.is_shown(name));
+        page.app.close(dialog).unwrap();
+        wait_until("the Dialog to close", || page.app.kind(dialog).is_err());
+        page.app.perform(button, &Action::Click).unwrap();
+        window.destroy();
+    });
+}
+
+/// A button of GTK that counts its clicks.
+fn counting(label: &str) -> (gtk4::Button, Rc<Cell<usize>>) {
+    let button = gtk4::Button::with_label(label);
+    let clicks = Rc::new(Cell::new(0));
+    let count = Rc::clone(&clicks);
+    button.connect_clicked(move |_| count.set(count.get() + 1));
+    (button, clicks)
+}
+
+/// Takes a double click to be as short as it can be, until it goes.
+struct ShortDoubleClick(i32);
+
+impl ShortDoubleClick {
+    fn new() -> ShortDoubleClick {
+        let settings = gtk4::Settings::default().unwrap();
+        let before = settings.gtk_double_click_time();
+        settings.set_gtk_double_click_time(1);
+        ShortDoubleClick(before)
+    }
+}
+
+impl Drop for ShortDoubleClick {
+    fn drop(&mut self) {
+        let settings = gtk4::Settings::default().unwrap();
+        settings.set_gtk_double_click_time(self.0);
+    }
+}
+
+#[test]
+fn a_dialog_blocks_only_the_window_around_its_owner() {
+    gtk_test(|| {
+        let mut places = Vec::new();
+        let scenes: Vec<_> = ["First", "Second"]
+            .into_iter()
+            .map(|title| {
+                let (window, place) = around();
+                window.set_title(Some(title));
+                let (own, clicks) = counting("Own");
+                place.append(&own);
+                places.push(place);
+                (window, own, clicks)
+            })
+            .collect();
+        // Without anything of Nativane.
+        let (plain, place) = around();
+        plain.set_title(Some("Plain"));
+        let (button, plain_clicks) = counting("Plain");
+        place.append(&button);
+
+        let first = page(|widget| places[0].append(widget));
+        let (app, running) = (first.app.clone(), first.running.clone());
+        let second = app.create(WidgetKind::Window).unwrap();
+        places[1].append(&nativane_gtk::widget(&app, second).unwrap());
+        for (window, ..) in &scenes {
+            window.present();
+        }
+        plain.present();
+        let user = User::at(&plain);
+        for (index, window) in [&scenes[0].0, &scenes[1].0, &plain].into_iter().enumerate() {
+            user.move_to(window, 420 * index as i32, 0);
+        }
+
+        // A Dialog with a button that closes it, and where it is on the screen.
+        let ask = |owner: NodeId, title: &str, x: i32| {
+            let dialog = app.create(WidgetKind::Dialog).unwrap();
+            app.set(dialog, PropertyId::Title, title).unwrap();
+            let answer = app.create(WidgetKind::Button).unwrap();
+            app.set(answer, PropertyId::Text, "Answer").unwrap();
+            app.append(dialog, answer).unwrap();
+            let closing = app.clone();
+            app.set_handler(answer, EventKind::Click, move |_| {
+                closing.close(dialog).unwrap();
+            })
+            .unwrap();
+            app.open(dialog, owner).unwrap();
+            wait_until("the Dialog", || {
+                app.observe(answer).unwrap().is_some() && app.is_current(dialog).unwrap()
+            });
+            let shown: gtk4::Window = running.gtk().widget(dialog).unwrap().downcast().unwrap();
+            user.move_to(&shown, x, 500);
+            (dialog, shown, running.gtk().widget(answer).unwrap())
+        };
+        // One answer must not count as the second half of a double click that began in the
+        // Dialog before.
+        let _short = ShortDoubleClick::new();
+        let answer = |(dialog, shown, button): (NodeId, gtk4::Window, gtk4::Widget)| {
+            user.click(&shown, &button);
+            wait_until("the answer", || app.kind(dialog).is_err());
+        };
+
+        let dialog = ask(first.window, "Ask first", 0);
+        user.click(&scenes[0].0, &scenes[0].1);
+        user.click(&scenes[1].0, &scenes[1].1);
+        wait_until("the second window", || scenes[1].2.get() == 1);
+        user.click(&plain, &button);
+        wait_until("the plain window", || plain_clicks.get() == 1);
+        assert_eq!(scenes[0].2.get(), 0);
+        answer(dialog);
+        assert!(!scenes[0].0.has_group());
+
+        for first_is_first in [true, false] {
+            let one = ask(first.window, "Ask first", 0);
+            let two = ask(second, "Ask second", 420);
+            user.click(&plain, &button);
+            let (then, last) = if first_is_first {
+                (one, two)
+            } else {
+                (two, one)
+            };
+            answer(then);
+            answer(last);
+            assert!(!scenes[0].0.has_group());
+            assert!(!scenes[1].0.has_group());
+        }
+        wait_until("the plain window again", || plain_clicks.get() == 3);
+        user.click(&scenes[0].0, &scenes[0].1);
+        wait_until("the first window again", || scenes[0].2.get() == 1);
+
+        // A dialog for files of GTK's own.
+        let files = app.create(WidgetKind::OpenDialog).unwrap();
+        app.set(files, PropertyId::Title, "Pick").unwrap();
+        app.open(files, first.window).unwrap();
+        let mut chooser = None;
+        wait_until("the dialog for files", || {
+            let all = gtk4::Window::list_toplevels().into_iter();
+            let mut windows = all.filter_map(|window| window.downcast::<gtk4::Window>().ok());
+            chooser = windows.find(|w| w.title().as_deref() == Some("Pick") && w.is_mapped());
+            chooser.is_some()
+        });
+        // It is large and comes up over the others.
+        user.move_to(&chooser.unwrap(), 0, 500);
+        user.click(&scenes[1].0, &scenes[1].1);
+        wait_until("the second window meanwhile", || scenes[1].2.get() == 2);
+        app.destroy(files).unwrap();
+        wait_until("the group to go", || !scenes[0].0.has_group());
+
+        // What the application gives meanwhile stays.
+        let dialog = ask(first.window, "Ask first", 0);
+        let group = gtk4::WindowGroup::new();
+        group.add_window(&scenes[0].0);
+        app.close(dialog.0).unwrap();
+        wait_until("the Dialog to close", || app.kind(dialog.0).is_err());
+        assert_eq!(scenes[0].0.group(), group);
+
+        group.remove_window(&scenes[0].0);
+
+        // A window around that is modal itself still is, with the group and without.
+        scenes[0].0.set_modal(true);
+        for _ in 0..2 {
+            let dialog = ask(first.window, "Ask first", 0);
+            answer(dialog);
+        }
+        let before = plain_clicks.get();
+        user.click(&plain, &button);
+        user.click(&scenes[0].0, &scenes[0].1);
+        wait_until("the modal window", || scenes[0].2.get() == 2);
+        assert_eq!(plain_clicks.get(), before);
+        scenes[0].0.set_modal(false);
+        user.click(&plain, &button);
+        wait_until("the plain window at last", || plain_clicks.get() > before);
+
+        // And nothing is left when the application ends while one is open.
+        let _ = ask(second, "Ask second", 420);
+        assert!(scenes[1].0.has_group());
+        running.quit();
+        wait_until("the group of the second to go", || !scenes[1].0.has_group());
+        for window in [&scenes[0].0, &scenes[1].0, &plain] {
+            window.destroy();
+        }
+    });
+}
+
+#[test]
+fn what_is_around_it_disables_and_hides_the_tree() {
+    gtk_test(|| {
+        let (window, place) = around();
+        let page = page(|widget| place.append(widget));
+        let button = page.add(WidgetKind::Button, "Save");
+        window.present();
+        page.wait_shown(button);
+        place.set_sensitive(false);
+        let refused = page.app.perform(button, &Action::Click);
+        assert_eq!(refused, Err(ActionError::Disabled));
+        place.set_sensitive(true);
+        assert_eq!(page.app.perform(button, &Action::Click), Ok(()));
+        place.set_visible(false);
+        assert_eq!(page.app.observe(button), Ok(None));
+        let refused = page.app.perform(button, &Action::Click);
+        assert_eq!(refused, Err(ActionError::Hidden));
+        assert_eq!(
+            page.app.property(button, PropertyId::Visible),
+            Ok(true.into())
+        );
+        window.destroy();
+    });
+}
+
+#[test]
+fn it_moves_to_another_window_and_looks_as_it_is_there() {
+    gtk_test(|| {
+        let provider = gtk4::CssProvider::new();
+        provider.load_from_string(".large { font-size: 40px; }");
+        let (window, place) = around();
+        gtk4::style_context_add_provider_for_display(
+            &gtk4::prelude::WidgetExt::display(&window),
+            &provider,
+            gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
+        let (other, large) = around();
+        large.add_css_class("large");
+        let page = page(|widget| place.append(widget));
+        let input = page.input();
+        let label = page.add(WidgetKind::Label, "Hello");
+        page.app.set(input, PropertyId::Value, "kept").unwrap();
+        window.present();
+        page.wait_shown(label);
+        let height = page.widget(label).height();
+        let shell = place.first_child().unwrap();
+        place.remove(&shell);
+        large.append(&shell);
+        other.present();
+        window.destroy();
+        wait_until("the font of the place", || {
+            page.widget(label).height() >= height * 2
+        });
+        let entry: gtk4::Entry = page.widget(input).downcast().unwrap();
+        assert_eq!(entry.text(), "kept");
+        assert_eq!(page.closed.get(), 0);
+        page.wait_shown(label);
+        // The background is that of the window around.
+        assert!(!page.widget(page.window).has_css_class("background"));
+        assert!(!page.app.capture(page.window).unwrap().png.is_empty());
+        drop((shell, large));
+        other.destroy();
+        drop(other);
+        wait_until("the application to end", || !page.running.is_running());
+    });
+}
+
+#[test]
+fn two_applications_and_two_windows_of_one_live_side_by_side() {
+    gtk_test(|| {
+        let (window, place) = around();
+        let first = page(|widget| place.append(widget));
+        let second = page(|widget| place.append(widget));
+        let third = {
+            let node = second.app.create(WidgetKind::Window).unwrap();
+            let button = second.app.create(WidgetKind::Button).unwrap();
+            second.app.set(button, PropertyId::Text, "Third").unwrap();
+            second.app.append(node, button).unwrap();
+            place.append(&nativane_gtk::widget(&second.app, node).unwrap());
+            button
+        };
+        let one = first.add(WidgetKind::Button, "First");
+        let two = second.add(WidgetKind::Button, "Second");
+        window.present();
+        first.wait_shown(one);
+        second.wait_shown(two);
+        wait_until("the third", || second.is_shown(third));
+        first.running.quit();
+        assert!(second.running.is_running());
+        // One of the two Windows closes, the application goes on with the other.
+        second.app.close(second.window).unwrap();
+        wait_until("the second to close", || second.closed.get() == 1);
+        assert!(second.running.is_running() && second.is_shown(third));
+        window.destroy();
+        drop((window, place));
+        wait_until("the end", || !second.running.is_running());
+    });
+}
+
+#[test]
+fn work_of_other_threads_arrives_without_a_loop_of_ours() {
+    gtk_test(|| {
+        let (window, place) = around();
+        let page = page(|widget| place.append(widget));
+        let label = page.add(WidgetKind::Label, "waits");
+        window.present();
+        let poster = page.app.poster();
+        std::thread::spawn(move || {
+            poster.post(move |app| {
+                app.set(label, PropertyId::Text, "done").unwrap();
+            })
+        })
+        .join()
+        .unwrap()
+        .unwrap();
+        wait_until("the text", || {
+            let shown = page.running.gtk().widget(label);
+            shown
+                .and_downcast::<gtk4::Label>()
+                .is_some_and(|l| l.text() == "done")
+        });
+        window.destroy();
+    });
+}
+
+#[test]
+fn what_cannot_be_embedded_is_refused() {
+    gtk_test(|| {
+        let (window, place) = around();
+        let page = page(|widget| place.append(widget));
+        let refused = |node| nativane_gtk::widget(&page.app, node);
+        assert!(matches!(
+            refused(page.column),
+            Err(UsageError::NotEmbeddable(_))
+        ));
+        assert_eq!(refused(page.window).ok(), place.first_child());
+        let own = page.app.create(WidgetKind::Window).unwrap();
+        wait_until("the other Window", || {
+            page.running.gtk().widget(own).is_some()
+        });
+        assert!(matches!(refused(own), Err(UsageError::NotEmbeddable(_))));
+        page.app.close(own).unwrap();
+        // Given to nobody: it closes at once.
+        let lost = page.app.create(WidgetKind::Window).unwrap();
+        drop(refused(lost).unwrap());
+        assert!(matches!(refused(lost), Err(UsageError::NotEmbeddable(_))));
+        wait_until("the lost Window to close", || page.app.kind(lost).is_err());
+        // One that is destroyed before a turn leaves an empty widget.
+        let gone = page.app.create(WidgetKind::Window).unwrap();
+        let shell = refused(gone).unwrap();
+        page.app.destroy(gone).unwrap();
+        wait_until("the widget to be empty", || shell.first_child().is_none());
+        window.destroy();
+    });
+}
+
+#[test]
+fn the_widget_knows_its_size_when_the_start_returns() {
+    gtk_test(|| {
+        let shell = RefCell::new(None);
+        let running = nativane_gtk::start(|app| {
+            let window = app.create(WidgetKind::Window)?;
+            app.set(window, PropertyId::Width, px(321.0))?;
+            let button = app.create(WidgetKind::Button)?;
+            app.set(button, PropertyId::Text, "Save")?;
+            app.append(window, button)?;
+            shell.replace(Some(nativane_gtk::widget(app, window)?));
+            Ok(())
+        })
+        .unwrap();
+        let shell = shell.take().unwrap();
+        assert_eq!(shell.measure(gtk4::Orientation::Horizontal, -1).1, 321);
+        assert!(natural(&shell, 321).0 > 10);
+        running.quit();
+    });
+}
+
+#[test]
+fn an_interface_that_cannot_be_built_leaves_an_empty_widget() {
+    gtk_test(|| {
+        let (window, place) = around();
+        let kept = RefCell::new(None);
+        let failed = nativane_gtk::start(|app| {
+            let page = app.create(WidgetKind::Window)?;
+            place.append(&nativane_gtk::widget(app, page)?);
+            kept.replace(Some(app.downgrade()));
+            Err("no file".into())
+        });
+        assert!(failed.is_err());
+        window.present();
+        let shell = place.first_child().unwrap();
+        wait_until("the widget to be empty", || shell.first_child().is_none());
+        assert!(kept.take().unwrap().upgrade().is_none());
+        window.destroy();
+    });
+}
