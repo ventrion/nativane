@@ -1048,17 +1048,9 @@ fn neither_a_context_menu_nor_the_bar_opens_behind_a_dialog_for_files() {
         user.press(MENU_KEY);
         ui.settle();
         // All of it has arrived when this has.
-        let (user, seen) = (User::at(&dialog), key_presses(&dialog));
-        let mut pressed = 0;
         let mut events = Vec::new();
-        wait_until("an answer", || {
+        User::at(&dialog).press_until(&dialog, ESCAPE, || {
             events.extend(ui.take_events());
-            // Not before the last one has arrived: the turn that hands over the answer
-            // waits for as long as keys do.
-            if events.is_empty() && dialog.is_mapped() && seen.get() >= pressed {
-                user.press(ESCAPE);
-                pressed += 1;
-            }
             !events.is_empty()
         });
         assert_eq!(events, [(node, EventKind::Cancel, None)]);
