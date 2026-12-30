@@ -535,10 +535,10 @@ impl Shared {
     }
 }
 
-/// A part of the content of a window, as a PNG file: what the window server has composed
-/// of the window, which is what the screen shows, also where other windows cover it. Where
-/// it has nothing, as of a window that is minimized or hidden or with a locked screen, the
-/// views draw themselves into the picture, which leaves out what only the server draws.
+/// A part of the content of a window, as a PNG file. The views draw themselves into the
+/// picture, and over that comes what the window server has composed of the window, which
+/// is what the screen shows, also where other windows cover it. It has nothing of a window
+/// that is minimized or hidden or with a locked screen, and nothing in the round corners.
 fn draw(window: &NSWindow, content: &NSView, area: NSRect) -> Option<Vec<u8>> {
     // The background belongs to the view around it.
     let around = sys::around(content)?;
@@ -555,15 +555,13 @@ fn draw(window: &NSWindow, content: &NSView, area: NSRect) -> Option<Vec<u8>> {
     let look = window.effectiveAppearance();
     look.performAsCurrentDrawingAppearance(&fill);
     NSGraphicsContext::restoreGraphicsState_class();
+    around.cacheDisplayInRect_toBitmapImageRep(area, &picture);
     if let Some(composed) = sys::composed(window) {
         NSGraphicsContext::saveGraphicsState_class();
         NSGraphicsContext::setCurrentContext(Some(&context));
-        let from =
-            content.convertRect_toView(content.convertRect_fromView(area, Some(&around)), None);
+        let from = around.convertRect_toView(area, None);
         sys::draw_over(&composed, from, NSRect::new(NSPoint::ZERO, area.size));
         NSGraphicsContext::restoreGraphicsState_class();
-    } else {
-        around.cacheDisplayInRect_toBitmapImageRep(area, &picture);
     }
     sys::png(&picture)
 }

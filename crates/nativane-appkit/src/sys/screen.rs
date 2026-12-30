@@ -31,7 +31,7 @@ unsafe extern "C" {
 
 /// The picture that the window server has of a window, with its frame. It needs no
 /// permission, as the window belongs to this process. `None` if the window is not on
-/// the screen, or nothing is composed of it; it may be behind others.
+/// the screen; it may be behind others. With a locked screen it has nothing in it.
 pub(crate) fn composed(window: &NSWindow) -> Option<Retained<NSBitmapImageRep>> {
     /// `kCGWindowListOptionIncludingWindow`.
     const THIS_WINDOW: u32 = 8;
@@ -70,9 +70,7 @@ pub(crate) fn composed(window: &NSWindow) -> Option<Retained<NSBitmapImageRep>> 
     let picture = NSBitmapImageRep::alloc();
     let picture = init_with(picture, &image)?;
     picture.setSize(window.frame().size);
-    // With a locked screen the server gives a picture with nothing in it.
-    let middle = picture.colorAtX_y(picture.pixelsWide() / 2, picture.pixelsHigh() / 2)?;
-    (middle.alphaComponent() > 0.0).then_some(picture)
+    Some(picture)
 }
 
 fn init_with(
