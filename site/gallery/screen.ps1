@@ -17,6 +17,7 @@ public static class Screen {
     [DllImport("user32.dll")] static extern bool EnumWindows(Visit visit, IntPtr data);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr window, int index);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Rect rect);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, int what, out Rect rect, int size);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, int what, out int value, int size);
@@ -41,6 +42,11 @@ public static class Screen {
             // Without the shadow and the invisible border, which DWM knows.
             Rect rect;
             if (DwmGetWindowAttribute(window, 9, out rect, 16) != 0) GetWindowRect(window, out rect);
+            // The outermost pixels of a window with a title let what is behind
+            // show through.
+            if ((GetWindowLong(window, -16) & 0xC00000) == 0xC00000) {
+                rect.Left += 2; rect.Top += 1; rect.Right -= 2; rect.Bottom -= 2;
+            }
             if (rect.Right - rect.Left > 1 && rect.Bottom - rect.Top > 1)
                 found.Add(new KeyValuePair<IntPtr, Rect>(window, rect));
             return true;
