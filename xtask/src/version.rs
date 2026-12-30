@@ -1,18 +1,23 @@
 //! `cargo xtask version`: the version of Nativane, which its crates and packages
 //! have in common.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
 const WORKSPACE: &str = "Cargo.toml";
+const SERVER: &str = "crates/nativane-cli/server.json";
 
 /// A file, and what is before the version there, from the beginning of a line. The
 /// version goes up to the next `"` or space.
-const PLACES: [(&str, &str); 3] = [
+const PLACES: [(&str, &str); 5] = [
     // First, as this is the version that the others have to have.
     (WORKSPACE, "version = \""),
     ("bindings/python/pyproject.toml", "version = \""),
     ("bindings/cpp/CMakeLists.txt", "project(nativane VERSION "),
+    // For the MCP Registry: that of the server, and that of its package.
+    (SERVER, "  \"version\": \""),
+    (SERVER, "      \"version\": \""),
 ];
 
 /// Before the version that the crates want of each other.
@@ -57,9 +62,12 @@ pub fn write(root: &Path, version: &str) -> Result<(), String> {
         return Err(format!("`{version}` is not a version such as 0.1.0"));
     }
     // All are read before one is written.
-    let mut files = Vec::new();
+    let mut files = BTreeMap::new();
     for (path, before) in PLACES {
-        let text = text(root, path)?;
+        let text = match files.remove(path) {
+            Some(text) => text,
+            None => text(root, path)?,
+        };
         let old = one(&text, path, before)?.to_owned();
         let mut new = text.replacen(
             &format!("\n{before}{old}"),
@@ -75,7 +83,7 @@ pub fn write(root: &Path, version: &str) -> Result<(), String> {
                 );
             }
         }
-        files.push((path, new));
+        files.insert(path, new);
     }
     for (path, new) in files {
         fs::write(root.join(path), new).map_err(|e| format!("{path}: {e}"))?;

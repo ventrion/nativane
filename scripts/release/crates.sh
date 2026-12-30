@@ -65,7 +65,8 @@ is_published() {
 
 publish() {
     local version crate log attempt
-    version=$(cargo --quiet --locked xtask version)
+    # Without the token, as this compiles and runs code of others.
+    version=$(env -u CARGO_REGISTRY_TOKEN cargo --quiet --locked xtask version)
     log=$(mktemp)
     for crate in "${crates[@]}"; do
         if is_published "$crate" "$version"; then
