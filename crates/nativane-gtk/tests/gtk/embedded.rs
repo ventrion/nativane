@@ -6,7 +6,7 @@ use std::rc::Rc;
 use gtk4::glib;
 use gtk4::prelude::*;
 use nativane_core::{
-    Action, ActionError, Application, EventKind, NodeId, PropertyId, UsageError, WidgetKind,
+    Action, ActionError, Application, EventKind, Insets, NodeId, PropertyId, UsageError, WidgetKind,
 };
 use nativane_gtk::Running;
 
@@ -118,7 +118,10 @@ fn the_widget_is_as_large_as_the_content_and_follows_it() {
             place.append(widget);
         });
         let label = page.add(WidgetKind::Label, "one two three four five six");
-        page.app.set(page.column, PropertyId::Padding, 10.0).ok();
+        let padding = Insets::uniform(10.0).unwrap();
+        page.app
+            .set(page.column, PropertyId::Padding, padding)
+            .unwrap();
         window.set_default_size(400, 300);
         window.present();
         page.wait_shown(label);
@@ -398,6 +401,155 @@ fn a_dialog_is_over_the_window_around_and_goes_with_the_page() {
         wait_until("the Dialog to close", || page.app.kind(dialog).is_err());
         page.app.perform(button, &Action::Click).unwrap();
         window.destroy();
+    });
+}
+
+/// A button of GTK that counts its clicks.
+fn counting(label: &str) -> (gtk4::Button, Rc<Cell<usize>>) {
+    let button = gtk4::Button::with_label(label);
+    let clicks = Rc::new(Cell::new(0));
+    let count = Rc::clone(&clicks);
+    button.connect_clicked(move |_| count.set(count.get() + 1));
+    (button, clicks)
+}
+
+#[test]
+fn a_dialog_blocks_only_the_window_around_its_owner() {
+    gtk_test(|| {
+        let mut places = Vec::new();
+        let scenes: Vec<_> = ["First", "Second"]
+            .into_iter()
+            .map(|title| {
+                let (window, place) = around();
+                window.set_title(Some(title));
+                let (own, clicks) = counting("Own");
+                place.append(&own);
+                places.push(place);
+                (window, own, clicks)
+            })
+            .collect();
+        // Without anything of Nativane.
+        let (plain, place) = around();
+        plain.set_title(Some("Plain"));
+        let (button, plain_clicks) = counting("Plain");
+        place.append(&button);
+
+        let first = page(|widget| places[0].append(widget));
+        let (app, running) = (first.app.clone(), first.running.clone());
+        let second = app.create(WidgetKind::Window).unwrap();
+        places[1].append(&nativane_gtk::widget(&app, second).unwrap());
+        for (window, ..) in &scenes {
+            window.present();
+        }
+        plain.present();
+        let user = User::at(&plain);
+        for (index, window) in [&scenes[0].0, &scenes[1].0, &plain].into_iter().enumerate() {
+            user.move_to(window, 420 * index as i32, 0);
+        }
+
+        // A Dialog with a button that closes it, and where it is on the screen.
+        let ask = |owner: NodeId, title: &str, x: i32| {
+            let dialog = app.create(WidgetKind::Dialog).unwrap();
+            app.set(dialog, PropertyId::Title, title).unwrap();
+            let answer = app.create(WidgetKind::Button).unwrap();
+            app.set(answer, PropertyId::Text, "Answer").unwrap();
+            app.append(dialog, answer).unwrap();
+            let closing = app.clone();
+            app.set_handler(answer, EventKind::Click, move |_| {
+                closing.close(dialog).unwrap();
+            })
+            .unwrap();
+            app.open(dialog, owner).unwrap();
+            wait_until("the Dialog", || {
+                app.observe(answer).unwrap().is_some() && app.is_current(dialog).unwrap()
+            });
+            let shown: gtk4::Window = running.gtk().widget(dialog).unwrap().downcast().unwrap();
+            user.move_to(&shown, x, 500);
+            (dialog, shown, running.gtk().widget(answer).unwrap())
+        };
+        // One answer must not count as the second half of a double click that began in the
+        // Dialog before.
+        let settings = gtk4::Settings::default().unwrap();
+        let double_click = settings.gtk_double_click_time();
+        settings.set_gtk_double_click_time(1);
+        let answer = |(dialog, shown, button): (NodeId, gtk4::Window, gtk4::Widget)| {
+            user.click(&shown, &button);
+            wait_until("the answer", || app.kind(dialog).is_err());
+        };
+
+        let dialog = ask(first.window, "Ask first", 0);
+        user.click(&scenes[0].0, &scenes[0].1);
+        user.click(&scenes[1].0, &scenes[1].1);
+        wait_until("the second window", || scenes[1].2.get() == 1);
+        user.click(&plain, &button);
+        wait_until("the plain window", || plain_clicks.get() == 1);
+        assert_eq!(scenes[0].2.get(), 0);
+        answer(dialog);
+        assert!(!scenes[0].0.has_group());
+
+        for first_is_first in [true, false] {
+            let one = ask(first.window, "Ask first", 0);
+            let two = ask(second, "Ask second", 420);
+            user.click(&plain, &button);
+            let (then, last) = if first_is_first {
+                (one, two)
+            } else {
+                (two, one)
+            };
+            answer(then);
+            answer(last);
+            assert!(!scenes[0].0.has_group());
+            assert!(!scenes[1].0.has_group());
+        }
+        wait_until("the plain window again", || plain_clicks.get() == 3);
+        user.click(&scenes[0].0, &scenes[0].1);
+        wait_until("the first window again", || scenes[0].2.get() == 1);
+
+        // A dialog for files of GTK's own.
+        let files = app.create(WidgetKind::OpenDialog).unwrap();
+        app.open(files, first.window).unwrap();
+        wait_until("the dialog for files", || scenes[0].0.has_group());
+        // It is large and comes up over the others.
+        user.raise(&scenes[1].0);
+        user.click(&scenes[1].0, &scenes[1].1);
+        wait_until("the second window meanwhile", || scenes[1].2.get() == 2);
+        app.destroy(files).unwrap();
+        wait_until("the group to go", || !scenes[0].0.has_group());
+
+        // What the application gives meanwhile stays.
+        let dialog = ask(first.window, "Ask first", 0);
+        let group = gtk4::WindowGroup::new();
+        group.add_window(&scenes[0].0);
+        app.close(dialog.0).unwrap();
+        wait_until("the Dialog to close", || app.kind(dialog.0).is_err());
+        assert_eq!(scenes[0].0.group(), group);
+
+        group.remove_window(&scenes[0].0);
+
+        // A window around that is modal itself still is, with the group and without.
+        scenes[0].0.set_modal(true);
+        for _ in 0..2 {
+            let dialog = ask(first.window, "Ask first", 0);
+            answer(dialog);
+        }
+        let before = plain_clicks.get();
+        user.click(&plain, &button);
+        user.click(&scenes[0].0, &scenes[0].1);
+        wait_until("the modal window", || scenes[0].2.get() == 2);
+        assert_eq!(plain_clicks.get(), before);
+        scenes[0].0.set_modal(false);
+        user.click(&plain, &button);
+        wait_until("the plain window at last", || plain_clicks.get() > before);
+
+        // And nothing is left when the application ends while one is open.
+        let _ = ask(second, "Ask second", 420);
+        assert!(scenes[1].0.has_group());
+        running.quit();
+        wait_until("the group of the second to go", || !scenes[1].0.has_group());
+        settings.set_gtk_double_click_time(double_click);
+        for window in [&scenes[0].0, &scenes[1].0, &plain] {
+            window.destroy();
+        }
     });
 }
 

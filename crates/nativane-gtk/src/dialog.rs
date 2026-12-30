@@ -4,24 +4,82 @@
 //! GTK has no order of its own for this: the modal window that was mapped last
 //! gets the input of its window group. So each Window has a group with its
 //! Dialogs, which leaves other Windows alone, and a Dialog that is shown again
-//! behind later ones has these raised after it.
+//! behind later ones has these raised after it. The window around an embedded
+//! Window is the application's own and usually has none, so it is [lent
+//! one](group_of) while something is over it.
 //!
 //! A dialog for files that a portal shows is no window of GTK, and what GTK does
 //! instead reaches only the windows without a group, which are none of ours. So
 //! the backend itself keeps the pointer and the keys from what is covered,
 //! whatever is in front of it.
 
+use std::cell::RefCell;
+use std::mem::ManuallyDrop;
+
 use gtk4::prelude::*;
 use gtk4::{gdk, glib};
 use nativane_core::{Answer, NodeId, WidgetKind};
 
-use crate::backend::{Shared, Signal};
+use crate::backend::{self, Shared, Signal};
 use crate::host::Host;
 use crate::list;
 use crate::radio::RadioGroup;
 use crate::select::Select;
 use crate::text_area::TextArea;
 use crate::toggle::Toggle;
+
+thread_local! {
+    /// The windows that have a group from [`group_of`], with it. Of all applications of
+    /// the thread, as two may have something over one window. Never torn down, see
+    /// `BACKENDS`.
+    static LENT: ManuallyDrop<RefCell<Vec<(glib::WeakRef<gtk4::Window>, gtk4::WindowGroup)>>> =
+        ManuallyDrop::new(RefCell::default());
+}
+
+/// The group of a window that something is over. Without one, GTK would keep the user from
+/// all windows without a group, and so it gets one until [`release_groups`].
+pub(crate) fn group_of(window: &gtk4::Window) -> gtk4::WindowGroup {
+    if !window.has_group() {
+        let group = gtk4::WindowGroup::new();
+        keeping_grab(window, || group.add_window(window));
+        LENT.with(|lent| lent.borrow_mut().push((window.downgrade(), group)));
+    }
+    window.group()
+}
+
+/// Changes the group or the transient parent of a window. A window that is modal and shown
+/// has the grab of its group, which GTK takes away then, or leaves in the old group.
+pub(crate) fn keeping_grab(window: &gtk4::Window, change: impl FnOnce()) {
+    let holds_grab = window.is_modal() && window.is_visible();
+    if holds_grab {
+        window.set_modal(false);
+    }
+    change();
+    if holds_grab {
+        window.set_modal(true);
+    }
+}
+
+/// Takes the windows out of the groups that they were lent and need no more. One that the
+/// application has given another group meanwhile stays in that.
+pub(crate) fn release_groups() {
+    let mut lent = LENT.with(|lent| lent.take());
+    if lent.is_empty() {
+        return;
+    }
+    let applications = backend::all();
+    lent.retain(|(window, group)| {
+        let Some(window) = window.upgrade().filter(|window| window.group() == *group) else {
+            return false;
+        };
+        let is_needed = applications.iter().any(|shared| shared.is_over(&window));
+        if !is_needed {
+            keeping_grab(&window, || group.remove_window(&window));
+        }
+        is_needed
+    });
+    LENT.with(|all| all.borrow_mut().extend(lent));
+}
 
 /// A Dialog that is open.
 #[derive(Clone, Copy)]
@@ -105,8 +163,19 @@ impl Shared {
     fn lay_over(&self, node: NodeId, owner: NodeId) {
         // GTK makes that of an OpenDialog or a SaveDialog when it is shown.
         if let (Some(below), Some(dialog)) = (self.gtk_window(owner), self.gtk_window(node)) {
-            below.group().add_window(&dialog);
-            dialog.set_transient_for(Some(&below));
+            // Not for one that waits to be shown.
+            let group = match self.is_up(node) {
+                true => group_of(&below),
+                false => below.group(),
+            };
+            // As when the shell comes into the window that it was in.
+            if dialog.group() == group && dialog.transient_for().as_ref() == Some(&below) {
+                return;
+            }
+            keeping_grab(&dialog, || {
+                group.add_window(&dialog);
+                dialog.set_transient_for(Some(&below));
+            });
             dialog.set_modal(true);
         }
     }
@@ -114,9 +183,22 @@ impl Shared {
     /// The same for all that is over a root.
     pub fn lay_dialogs_over(&self, owner: NodeId) {
         let over = self.opened.borrow().clone();
-        for dialog in over.into_iter().filter(|dialog| dialog.owner == owner) {
-            self.lay_over(dialog.node, owner);
+        // In the order of the list, those over a Dialog after it.
+        for dialog in over
+            .into_iter()
+            .filter(|dialog| self.window_of(dialog.owner) == owner)
+        {
+            self.lay_over(dialog.node, dialog.owner);
         }
+        // The window that the root was in before.
+        release_groups();
+    }
+
+    /// Whether something that is on the screen is over a window of GTK.
+    fn is_over(&self, window: &gtk4::Window) -> bool {
+        let opened = self.opened.borrow().clone();
+        let mut up = opened.iter().filter(|opened| opened.is_up);
+        up.any(|opened| self.gtk_window(opened.owner).as_ref() == Some(window))
     }
 
     /// A Dialog is about to be destroyed.
@@ -201,6 +283,7 @@ impl Shared {
         for change in self.changes.take() {
             self.order(change);
         }
+        release_groups();
     }
 
     /// Puts the Dialogs of a Window into their order again.

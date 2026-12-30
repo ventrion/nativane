@@ -279,7 +279,8 @@ pub fn widget(app: &Application, window: NodeId) -> Result<gtk4::Widget, UsageEr
 }
 
 thread_local! {
-    /// What [`start`] has started. This is what keeps it.
+    /// What [`start`] has started. This is what keeps it. It is torn down when the thread
+    /// ends, with what still runs, so nothing may fail that asks for it then.
     static STARTED: RefCell<HashMap<u64, Started>> = RefCell::default();
 }
 
@@ -300,7 +301,8 @@ pub fn start(
     build(&app).map_err(RunError::Build)?;
     let id = gtk.on_end(|id| {
         // No borrow is held while anything of the application runs.
-        let started = STARTED.with_borrow_mut(|all| all.remove(&id));
+        let started = STARTED.try_with(|all| all.borrow_mut().remove(&id));
+        let started = started.ok().flatten();
         if let Some(Started { at_end, app }) = started {
             at_end.into_iter().for_each(|work| work());
             drop(app);
@@ -331,13 +333,16 @@ impl Running {
     /// Whether it has not ended yet.
     pub fn is_running(&self) -> bool {
         let id = self.id;
-        id.is_some_and(|id| STARTED.with_borrow(|all| all.contains_key(&id)))
+        let has = |id| STARTED.try_with(|all| all.borrow().contains_key(&id));
+        id.is_some_and(|id| has(id).unwrap_or(false))
     }
 
     /// Calls `work` when the application ends, after the handlers of `closed`. Of one that
     /// has ended already it is dropped.
     pub fn at_end(&self, work: impl FnOnce() + 'static) {
-        STARTED.with_borrow_mut(|all| {
+        // Fails only while the thread ends, and `work` is dropped, as after the end.
+        let _ = STARTED.try_with(|all| {
+            let mut all = all.borrow_mut();
             if let Some(started) = self.id.and_then(|id| all.get_mut(&id)) {
                 started.at_end.push(Box::new(work));
             }

@@ -7,6 +7,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::io::Write as _;
+use std::mem::ManuallyDrop;
 use std::ops::Range;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
@@ -26,7 +27,7 @@ use crate::click::Clicks;
 use crate::clipboard;
 use crate::container::{Container, Role};
 use crate::controls;
-use crate::dialog::{Change, Keys, Opened};
+use crate::dialog::{self, Change, Keys, Opened};
 use crate::drawing::{Drawing, is_laid_out};
 use crate::embedded::Embedded;
 use crate::files::{self, FileDialog};
@@ -59,10 +60,17 @@ const MEASURE_SETTINGS: [&str; 7] = [
 ];
 
 thread_local! {
+    // An application may be dropped by another thread-local, when the thread ends and in
+    // any order, and its `Drop` uses these. So they are never torn down, which would
+    // make it panic.
+
     /// The backends of this thread, for the turn requests to find.
-    static BACKENDS: RefCell<HashMap<u64, Weak<Shared>>> = RefCell::default();
-    /// What takes the controls apart of applications that have ended.
-    static LEFT: RefCell<Vec<Box<dyn FnOnce()>>> = RefCell::default();
+    static BACKENDS: ManuallyDrop<RefCell<HashMap<u64, Weak<Shared>>>> =
+        ManuallyDrop::new(RefCell::default());
+    /// What takes the controls apart of applications that have ended. What is still
+    /// there when the thread ends is forgotten: no loop comes for it any more.
+    static LEFT: ManuallyDrop<RefCell<Vec<Box<dyn FnOnce()>>>> =
+        ManuallyDrop::new(RefCell::default());
     /// Whether the last loop that has run a turn here was one of
     /// [`run_application`](crate::run_application) and has ended, so that none
     /// may come any more.
@@ -291,7 +299,7 @@ impl GtkBackend {
             file_dialogs: RefCell::default(),
             settings: RefCell::default(),
         });
-        BACKENDS.with_borrow_mut(|all| all.insert(shared.id, Rc::downgrade(&shared)));
+        BACKENDS.with(|all| all.borrow_mut().insert(shared.id, Rc::downgrade(&shared)));
 
         if let Some(settings) = gtk4::Settings::default() {
             for name in MEASURE_SETTINGS {
@@ -316,7 +324,7 @@ impl GtkBackend {
 impl Drop for GtkBackend {
     fn drop(&mut self) {
         let shared = &self.0;
-        BACKENDS.with_borrow_mut(|all| all.remove(&shared.id));
+        BACKENDS.with(|all| all.borrow_mut().remove(&shared.id));
         for (settings, id) in shared.settings.take() {
             settings.disconnect(id);
         }
@@ -339,6 +347,7 @@ impl Drop for GtkBackend {
                 }
                 hosts.iter().for_each(Host::take_out);
             });
+            dialog::release_groups();
         };
         if self.0.is_loop_over.get() {
             take_apart();
@@ -355,14 +364,14 @@ pub(crate) fn leave_to_loop(work: impl FnOnce() + 'static) {
     if IS_WITHOUT_LOOP.get() {
         work();
     } else {
-        LEFT.with_borrow_mut(|left| left.push(Box::new(work)));
+        LEFT.with(|left| left.borrow_mut().push(Box::new(work)));
         glib::idle_add_local_once(take_left_apart);
     }
 }
 
 /// Takes the controls apart that an application has left to the main loop.
 fn take_left_apart() {
-    for take_apart in LEFT.take() {
+    for take_apart in LEFT.with(|left| left.take()) {
         take_apart();
     }
 }
@@ -402,9 +411,14 @@ fn add_style(display: &gdk::Display) {
     });
 }
 
+/// The backends of this thread.
+pub(crate) fn all() -> Vec<Rc<Shared>> {
+    BACKENDS.with(|all| all.borrow().values().filter_map(Weak::upgrade).collect())
+}
+
 /// The backend with this number, if it still exists.
 pub(crate) fn find(id: u64) -> Option<Rc<Shared>> {
-    BACKENDS.with_borrow(|all| all.get(&id).and_then(Weak::upgrade))
+    BACKENDS.with(|all| all.borrow().get(&id).and_then(Weak::upgrade))
 }
 
 /// Runs a requested turn.
@@ -557,7 +571,8 @@ pub(crate) fn detach(app: &Application, node: NodeId) -> Result<Option<gtk4::Wid
 impl Shared {
     /// The backend of an application, if it is this one and not another.
     pub fn of(app: &Application) -> Result<Rc<Shared>, UsageError> {
-        let shared = BACKENDS.with_borrow(|all| {
+        let shared = BACKENDS.with(|all| {
+            let all = all.borrow();
             let mut all = all.values().filter_map(Weak::upgrade);
             all.find(|shared| shared.sink.belongs_to(app))
         });
@@ -694,8 +709,7 @@ impl Shared {
         // NativeHost may still be in there, and what is may not be yet.
         let is_in_host = |parent: gtk4::Widget| parent.is::<Host>();
         let is_content = || {
-            let all: Vec<_> =
-                BACKENDS.with_borrow(|all| all.values().filter_map(Weak::upgrade).collect());
+            let all = all();
             let mut hosts = all.iter().flat_map(|shared| shared.hosts());
             hosts.any(|host| host.content().as_ref() == Some(widget))
         };
@@ -888,7 +902,7 @@ impl Shared {
 
     /// For what GTK keeps and calls later.
     pub fn weak(&self) -> Weak<Shared> {
-        let own = BACKENDS.with_borrow(|all| all.get(&self.id).cloned());
+        let own = BACKENDS.with(|all| all.borrow().get(&self.id).cloned());
         own.unwrap_or_default()
     }
 
