@@ -587,8 +587,15 @@ report_failure() {
     elif ((status == 124)); then
         reason="timed out"
     fi
-    echo "---- $part failed at step '$name' ($reason); last 40 lines:"
-    tail -n 40 "$log" 2> /dev/null || true
+    if [[ $name == browser-tests ]]; then
+        # Playwright writes a message where the test fails, far above the end, where
+        # only the names are. Its lines for the tests that run are left out.
+        echo "---- $part failed at step '$name' ($reason); its failures, up to 200 lines:"
+        grep -v '^\[[0-9]*/' "$log" 2> /dev/null | head -n 200 || true
+    else
+        echo "---- $part failed at step '$name' ($reason); last 40 lines:"
+        tail -n 40 "$log" 2> /dev/null || true
+    fi
     echo "---- full log: $log"
 }
 

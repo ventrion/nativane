@@ -244,7 +244,11 @@ impl Table {
         let _ = self
             .grid
             .set_attribute("aria-rowcount", &(count + 1).to_string());
-        self.measure();
+        // Not of one that is not shown: it has no size, and what it had is what says
+        // how far the user was.
+        if has_box(&self.grid) {
+            self.measure();
+        }
         self.place();
         self.render();
         self.tell();
@@ -252,7 +256,10 @@ impl Table {
 
     /// The browser has given it another size, or shows it again.
     fn resized(&self) {
-        self.absorb();
+        if !has_box(&self.grid) {
+            return;
+        }
+        self.state.borrow_mut().scroll.absorb_kept(&self.grid);
         self.measure();
         self.place();
         self.render();
@@ -383,7 +390,10 @@ impl Table {
         let view = {
             let mut state = self.state.borrow_mut();
             let view = state.in_view();
-            if state.scroll.view <= 0.0 || state.told.as_ref() == Some(&view) {
+            if !has_box(&self.grid)
+                || state.scroll.view <= 0.0
+                || state.told.as_ref() == Some(&view)
+            {
                 return;
             }
             state.told = Some(view.clone());

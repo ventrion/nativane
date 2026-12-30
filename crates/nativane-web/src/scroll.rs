@@ -8,6 +8,8 @@ use std::ops::Range;
 
 use web_sys::HtmlElement;
 
+use crate::backend::has_box;
+
 /// The largest height of the box of all rows. Browsers go up to 17 million pixels or
 /// twice that, but those are pixels of the screen, of which a page that is zoomed in
 /// has several for each of its own; and up to here a position is exact.
@@ -141,10 +143,21 @@ impl Scroll {
         };
     }
 
+    /// The same after another size, or when the element is shown again. A browser keeps
+    /// how far it is scrolled while it is not shown, also what the user did in the moment
+    /// before, but forgets it if it has moved then. So the start is not taken over,
+    /// where the user cannot get without an event that says it.
+    pub fn absorb_kept(&mut self, scroller: &HtmlElement) {
+        if scroller.scroll_top() != 0 {
+            self.absorb(scroller);
+        }
+    }
+
     /// Has the browser scroll to where the view is.
     pub fn place(&mut self, scroller: &HtmlElement) {
-        // One that is hidden keeps its place.
-        if self.view <= 0.0 {
+        // One that is hidden keeps its place. One that the browser does not lay out
+        // would say that it is at the start, and be taken to have been scrolled there.
+        if self.view <= 0.0 || !has_box(scroller) {
             return;
         }
         self.top = self.top.min(self.most());

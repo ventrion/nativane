@@ -255,6 +255,10 @@ button, select { white-space: pre; }
 }
 .nv-native-host { display: flex; flex-direction: row; position: relative; }
 .nv-native-host > slot { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+/* Chromium goes on scrolling an iframe with the wheel after it has become inert, and not
+   again after that is over, until it has to draw the place anew. So one that is disabled
+   looks different by too little to see. */
+.nv-native-host[inert] { opacity: 0.999; }
 ::slotted(*) { min-height: 0; flex: 1 1 auto !important; align-self: stretch !important; }
 ";
 

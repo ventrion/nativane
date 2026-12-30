@@ -36,8 +36,10 @@ async function start(page, { count = 1000, row = {}, list = {}, body, into, sort
   await settled(page);
 }
 
-// Until no turn has anything left to do.
+// Until no turn has anything left to do, also none that the browser brings about by
+// saying with its next picture that it is scrolled.
 const settled = (page) => page.evaluate(async () => {
+  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
   let before;
   for (let same = 0; same < 4;) {
     await turns();
@@ -136,9 +138,11 @@ for (const align of ['center', 'start']) {
     expect(await focused(page)).toBe('Tasks');
     expect(await position(page)).toBe(100 * 14);
     // Nor does the row itself scroll what sticks out of it.
-    const inside = await list(page).evaluate((list) =>
-      [...list.querySelectorAll('[role=listitem]')].map((row) => row.scrollTop));
-    expect(new Set(inside)).toEqual(new Set([0]));
+    // Where the browser has scrolled one to show what has the focus, it is put back when
+    // the browser says so, with its next picture.
+    const inside = () => list(page).evaluate((list) =>
+      [...new Set([...list.querySelectorAll('[role=listitem]')].map((row) => row.scrollTop))]);
+    await expect.poll(inside).toEqual([0]);
     // The same for the core, which scrolls no further than the row.
     expect(await call(page, 'perform', '@button110', 'scroll_to')).toBe('ok');
     expect(await position(page)).toBe(101 * 14);
@@ -176,6 +180,9 @@ for (const [what, count, height] of [['', 100000, ROW], [' where the bar stands 
     await page.keyboard.press('End');
     await page.keyboard.type('!');
     await expect.poll(() => seen(page)).toContain(30000);
+    // The row was there before, so it is seen before Nativane knows of the view. One
+    // that moves back until then is none to it, and the row stays.
+    await settled(page);
     expect(await valueOf(page, 'Text 30000')).toBe('kept!');
     // Without the focus it goes.
     await page.getByLabel('Before').focus();
@@ -263,6 +270,32 @@ test('the List scrolls with the keys while it has the focus, and a control keeps
   await page.keyboard.press('End');
   expect(await valueOf(page, 'Level 3')).toBe('100');
   expect(await position(page)).toBe(0);
+});
+
+// Where the List is once it has stopped: the same in 30 pictures, one after the other.
+const rest = (page) => list(page).evaluate(async (list) => {
+  let before;
+  for (let same = 0; same < 30;) {
+    await new Promise((done) => requestAnimationFrame(done));
+    same = list.scrollTop === before ? same + 1 : 0;
+    before = list.scrollTop;
+  }
+  return before;
+});
+
+test('Home and End hold while the List still moves for an earlier key', async ({ page }) => {
+  await start(page);
+  await list(page).focus();
+  await page.keyboard.press('PageDown');
+  await expect.poll(() => position(page)).toBeGreaterThan(0);
+  await page.keyboard.press('Home');
+  expect(await rest(page)).toBe(0);
+  await page.keyboard.press('End');
+  await expect.poll(() => seen(page)).toEqual(numbers(990));
+  await page.keyboard.press('PageUp');
+  await expect.poll(() => position(page)).toBeLessThan(1000 * ROW - 400);
+  await page.keyboard.press('End');
+  expect(await rest(page)).toBe(1000 * ROW - 400);
 });
 
 test('a text that an input method composes survives rows that come, go and move around it', async ({ page }) => {
@@ -357,6 +390,26 @@ test('a page that shows the application only later gets the height of the rows t
     style.display = '';
   });
   await expect.poll(async () => (await seen(page))[0]).toBe(50);
+});
+
+test('a List that moves while the page hides it keeps its place', async ({ page }) => {
+  await start(page);
+  await scrollTo(page, 500 * ROW);
+  await page.evaluate(async () => {
+    const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    const other = app.create('Column');
+    app.append(ids.column, other);
+    await turns();
+    await frame();
+    document.body.style.display = 'none';
+    await frame();
+    app.detach(ids.list);
+    app.append(other, ids.list);
+    await turns();
+    document.body.style.display = '';
+    await frame();
+  });
+  expect(await seen(page)).toEqual(numbers(500));
 });
 
 test('a List that is moved, hidden or gets fewer rows keeps its place as far as it can', async ({ page }) => {
