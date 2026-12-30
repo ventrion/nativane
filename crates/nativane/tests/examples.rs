@@ -174,6 +174,17 @@ impl Example {
     /// Has the user do something at a node, if there is one here, until the Label
     /// `rating` has this text.
     fn user_acts(&mut self, target: &str, does: user::Does, expected: &str) {
+        self.user_acts_until(target, does, "rating", |text| text == expected);
+    }
+
+    /// The same with another Label, and a text that is as expected.
+    fn user_acts_until(
+        &mut self,
+        target: &str,
+        does: user::Does,
+        label: &str,
+        is_expected: impl Fn(&str) -> bool,
+    ) {
         let window = first_drawn(|| self.node("main"), |node| !node.outdated);
         let node = self.node(target).window_frame.unwrap();
         let place = user::Place {
@@ -185,11 +196,31 @@ impl Example {
         while user::acts(place, does) {
             // It takes the program a moment.
             for _ in 0..20 {
-                if self.text("rating") == expected {
+                if is_expected(&self.text(label)) {
                     return;
                 }
             }
             assert!(Instant::now() < deadline, "{does:?} has no effect");
+        }
+    }
+
+    /// Asks until the program has used no more processor time than the system can tell for
+    /// a fifth of a second.
+    #[track_caller]
+    fn wait_until_idle(&mut self) {
+        let process = self.process.id();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let (start, before) = (Instant::now(), user::processor_time(process));
+            while start.elapsed() < Duration::from_millis(200) {
+                std::thread::park_timeout(Duration::from_millis(50));
+            }
+            let used = user::processor_time(process) - before;
+            // One step of the clock, which has 64 in a second on Windows.
+            if used <= Duration::from_millis(16) {
+                return;
+            }
+            assert!(Instant::now() < deadline, "it still uses {used:?}");
         }
     }
 
@@ -849,6 +880,122 @@ fn the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys() {
         film.wait_for_picture("stars", three);
     }
     film.close();
+}
+
+/// The guide "Show 3D": what the graphics card draws in a NativeHost. Without a screen the
+/// host is empty.
+#[test]
+fn the_guide_3d_is_turned_by_nodes_by_the_user_and_by_itself() {
+    let place = tempfile::tempdir().unwrap();
+    let mut crystal = Example::start("guide_3d", place.path());
+    let expected = if cfg!(all(target_os = "linux", feature = "gtk")) {
+        Some("GtkGLArea")
+    } else if cfg!(any(
+        all(windows, feature = "win32"),
+        all(target_os = "macos", feature = "appkit")
+    )) {
+        Some("OwnSolid")
+    } else {
+        None
+    };
+    assert_eq!(crystal.node("solid").content.as_deref(), expected);
+    let has_screen = expected.is_some();
+    // With a locked screen, such as that of a Mac that somebody has left, macOS composes no
+    // picture, and the crystal rests.
+    let is_seen = has_screen && (!cfg!(target_os = "macos") || std::env::var_os("CI").is_some());
+    if has_screen {
+        let [width, height] = crystal.size("solid");
+        assert!(width >= 240.0 && height >= 240.0, "{width} x {height}");
+        assert_eq!(crystal.issues(), vec![]);
+    }
+
+    // The nodes turn and paint it.
+    let set = |crystal: &mut Example, node: &str, value: Argument| {
+        crystal.act(node, ActionKind::SetValue, Some(value));
+    };
+    let is_amber = |[red, green, blue]: [u8; 3]| red > green && green > blue && red - blue > 50;
+    let is_sea = |[red, green, blue]: [u8; 3]| blue > green && green > red && blue - red > 50;
+    assert_eq!(crystal.text("degrees"), "Turned by 20°");
+    let first = is_seen.then(|| {
+        let looks = || crystal.picture("solid");
+        first_drawn(looks, |picture| is_amber(middle_and_corners(picture)[0]))
+    });
+    if let Some(first) = &first {
+        // The window is seen around it.
+        let [_, corners @ ..] = middle_and_corners(first);
+        assert!(!is_amber(corners[0]), "{corners:?}");
+        assert_eq!(corners, [corners[0]; 4]);
+    }
+    set(&mut crystal, "angle", Argument::Number(50.0));
+    assert_eq!(crystal.text("degrees"), "Turned by 50°");
+    if let Some(first) = &first {
+        first_drawn(|| crystal.picture("solid"), |picture| picture != first);
+    }
+    set(&mut crystal, "color", Argument::String("Sea".into()));
+    if is_seen {
+        let looks = || crystal.picture("solid");
+        first_drawn(looks, |picture| is_sea(middle_and_corners(picture)[0]));
+    }
+    set(&mut crystal, "color", Argument::String("Amber".into()));
+    set(&mut crystal, "angle", Argument::Number(20.0));
+    if let Some(first) = &first {
+        crystal.wait_for_picture("solid", first);
+    }
+
+    // It stands still, and nothing runs, until it is to turn by itself.
+    crystal.wait_until_idle();
+    if is_seen {
+        for _ in 0..2 {
+            crystal.act("turns", ActionKind::Toggle, None);
+            let before = crystal.text("degrees");
+            crystal.wait_for_text("degrees", |text| text != before);
+            let before = crystal.text("degrees");
+            crystal.wait_for_text("degrees", |text| text != before);
+            crystal.act("turns", ActionKind::Toggle, None);
+            crystal.wait_until_idle();
+            let rests = (crystal.text("degrees"), crystal.picture("solid"));
+            crystal.wait_until_idle();
+            assert!(rests == (crystal.text("degrees"), crystal.picture("solid")));
+        }
+    }
+
+    // The user turns it with the mouse and the keys. Where the program is slow, it is turned
+    // more than once, so the text is only another one.
+    for does in [user::Does::Drag(40.0), user::Does::Right] {
+        let before = crystal.text("degrees");
+        crystal.user_acts_until("solid", does, "degrees", |text| text != before);
+    }
+    if let Some(first) = &first {
+        // What is still to come of the user comes first.
+        crystal.wait_until_idle();
+        set(&mut crystal, "angle", Argument::Number(200.0));
+        set(&mut crystal, "angle", Argument::Number(20.0));
+        // Without the line around what has the focus.
+        crystal.act("angle", ActionKind::Focus, None);
+        crystal.wait_for_picture("solid", first);
+    }
+    crystal.close();
+}
+
+/// The colours in the middle of a picture and in its corners.
+fn middle_and_corners(png: &[u8]) -> [[u8; 3]; 5] {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(png));
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder.read_info().unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut pixels).unwrap();
+    let [right, bottom] = [info.width - 3, info.height - 3];
+    let places = [
+        [info.width / 2, info.height / 2],
+        [2, 2],
+        [right, 2],
+        [2, bottom],
+        [right, bottom],
+    ];
+    places.map(|[x, y]| {
+        let at = y as usize * info.line_size + x as usize * info.color_type.samples();
+        [pixels[at], pixels[at + 1], pixels[at + 2]]
+    })
 }
 
 /// What the guide "Check an application" shows of the command is what it prints,
