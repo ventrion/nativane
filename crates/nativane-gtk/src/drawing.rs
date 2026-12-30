@@ -8,6 +8,8 @@
 //! still, because the window is minimized or a new size is on its way from the X
 //! server, the signal does not come.
 
+use std::time::{Duration, Instant};
+
 use gtk4::prelude::*;
 use gtk4::{gdk, graphene, gsk};
 use nativane_core::NodeId;
@@ -24,8 +26,12 @@ const MAX_CONFIRMATIONS: u8 = 2;
 /// that there is nothing to draw, or a widget changes with every picture.
 const MAX_REPETITIONS: u8 = 2;
 
+/// How long after a request the window can still get the size of an earlier one because
+/// GTK has lost it. It takes some milliseconds; a user takes longer to drag a border.
+const LOST_WITHIN: Duration = Duration::from_secs(1);
+
 /// A size of the content area that GTK was asked for.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct Asked {
     size: (i32, i32),
     /// The default size that the window was given with the request. GTK
@@ -44,6 +50,10 @@ pub(crate) struct Drawing {
     asked: Option<Asked>,
     /// How many pictures had another size than that.
     confirmations: u8,
+    /// Sizes asked for before that one, which the window did not have yet as the next
+    /// was asked for, and when that was. See [`Shared::ask_if_lost`].
+    overtaken: Vec<(i32, i32)>,
+    asked_at: Option<Instant>,
     /// How many calls of [`Shared::resize_later`] are still to be carried out.
     resizing: u32,
     /// How many pictures in a row have ended with nothing left.
@@ -101,11 +111,57 @@ impl Shared {
         size: (i32, i32),
         default: (i32, i32),
     ) {
+        let has = self.host(window).map(|c| (c.width(), c.height()));
         self.with_drawing(window, |drawing| {
+            match drawing.asked {
+                Some(last) if Some(last.size) != has => drawing.overtaken.push(last.size),
+                _ => drawing.overtaken.clear(),
+            }
+            drawing.overtaken.retain(|&old| old != size);
+            drawing.asked_at = Some(Instant::now());
             drawing.asked = Some(Asked { size, default });
             drawing.confirmations = 0;
         });
         widget.set_default_size(default.0, default.1);
+    }
+
+    /// GTK loses a size that it is asked for while the window is about to get the one it
+    /// was asked for before (GTK 4.18 on X11): the window gets that one and keeps it. So
+    /// a window that gets an overtaken size is asked once more for the last. Any other
+    /// size is the one the user or the window manager wants, and stays.
+    pub fn ask_if_lost(&self, window: NodeId, size: (i32, i32)) {
+        let lost = self.with_drawing(window, |drawing| {
+            let is_lost = drawing.overtaken.contains(&size)
+                && drawing
+                    .asked_at
+                    .is_some_and(|at| at.elapsed() < LOST_WITHIN);
+            let asked = drawing.asked.filter(|_| is_lost)?;
+            drawing.overtaken.clear();
+            drawing.resizing += 1;
+            Some(asked)
+        });
+        let Some(asked) = lost.flatten() else {
+            return;
+        };
+        // GTK takes no size request during an allocation.
+        self.later(move |shared| {
+            let widget = shared.widget(window);
+            let widget = widget.and_then(|widget| widget.downcast::<gtk4::Window>().ok());
+            let is_last = shared.with_drawing(window, |drawing| {
+                drawing.resizing -= 1;
+                drawing.confirmations = 0;
+                drawing.is_current = false;
+                drawing.asked == Some(asked)
+            });
+            if let Some(widget) = widget
+                && is_last == Some(true)
+                && !widget.is_maximized()
+                && !widget.is_fullscreen()
+            {
+                widget.set_default_size(asked.default.0, asked.default.1);
+            }
+            shared.draw_if_wanted(window);
+        });
     }
 
     /// The size of the content area that a window has or is about to get: what

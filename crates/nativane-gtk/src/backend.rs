@@ -912,7 +912,7 @@ impl Shared {
         self.widget(node).and_downcast()
     }
 
-    fn host(&self, node: NodeId) -> Option<Container> {
+    pub fn host(&self, node: NodeId) -> Option<Container> {
         let nodes = self.nodes.borrow();
         nodes.get(&node).and_then(|entry| entry.host.clone())
     }
@@ -998,6 +998,7 @@ impl Shared {
                 if was_free {
                     self.keep_minimum_height(role.node, height);
                 }
+                self.ask_if_lost(role.node, (width, height));
             }
         }
         let is_scrolled = role.is_scrolled || self.is_scrolled(role.node);
