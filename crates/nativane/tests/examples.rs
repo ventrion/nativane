@@ -310,6 +310,8 @@ fn the_embedded_page_works_in_the_window_of_another_application() {
     }
     let place = tempfile::tempdir().unwrap();
     let mut page = Example::start("embedded", place.path());
+    // The program around it shows its window after the page is built.
+    first_drawn(|| page.node("name"), |name| name.frame.is_some());
     let name = Argument::String("Work".into());
     page.act("name", ActionKind::SetValue, Some(name));
     page.act("save", ActionKind::Click, None);

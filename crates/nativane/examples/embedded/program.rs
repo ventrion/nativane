@@ -6,7 +6,9 @@ use nativane::gtk::gtk4::prelude::*;
 use nativane::gtk::gtk4::{
     self, HeaderBar, Label, Orientation, Separator, Stack, StackSidebar, glib,
 };
-use nativane::{Align, App, RunError, Running, Ui, Window};
+use nativane::{App, RunError, Running};
+
+use crate::page::appearance;
 
 pub fn main() -> glib::ExitCode {
     let program = gtk4::Application::builder()
@@ -53,37 +55,3 @@ fn add_appearance(pages: &Stack) -> Result<Running, RunError> {
     })
 }
 // end: embedded
-
-fn appearance(ui: Ui) -> Window {
-    let name = ui.state(String::from("Default"));
-    let saved = ui.state(String::from("Not saved yet"));
-    let window = ui.window().id("main").title("Appearance");
-    window.child(
-        ui.column()
-            .padding(16)
-            .gap(12)
-            .align(Align::Stretch)
-            .child(ui.label().text("Name of the profile"))
-            .child(
-                ui.text_input()
-                    .id("name")
-                    .accessible_label("Name of the profile")
-                    .value(name)
-                    .on_change(move |text| name.set(text)),
-            )
-            .child(ui.checkbox().id("compact").text("Compact lists"))
-            .child(
-                ui.row()
-                    .gap(8)
-                    .align(Align::Center)
-                    .child(
-                        ui.button()
-                            .id("save")
-                            .text("Save")
-                            .primary(true)
-                            .on_click(move || saved.set(format!("Saved as {}", name.get()))),
-                    )
-                    .child(ui.label().id("saved").text(saved)),
-            ),
-    )
-}

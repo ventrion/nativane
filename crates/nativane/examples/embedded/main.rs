@@ -1,15 +1,19 @@
-//! An application that exists already takes one page from Nativane: `program.rs`, for
-//! GTK4. In a page of the web every application is in an element of it already.
+//! An application that exists already takes one page from Nativane: the page is in
+//! `page.rs`, and the GTK4 application around it in `program.rs`. Elsewhere the same page
+//! is a program of its own.
 
-#[cfg(target_os = "linux")]
+mod page;
+#[cfg(all(target_os = "linux", feature = "gtk"))]
 mod program;
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "gtk"))]
 fn main() -> nativane::gtk::gtk4::glib::ExitCode {
     program::main()
 }
 
-#[cfg(not(target_os = "linux"))]
-fn main() {
-    println!("This example needs GTK4.");
+#[cfg(not(all(target_os = "linux", feature = "gtk")))]
+fn main() -> Result<(), nativane::RunError> {
+    nativane::App::new("dev.nativane.Embedded").run(|ui| {
+        page::appearance(ui);
+    })
 }
