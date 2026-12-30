@@ -60,7 +60,10 @@ jobs:
   # has taken the job when it was tried.
   macos:
     runs-on: macos-26-intel
-    timeout-minutes: 40
+    timeout-minutes: 45
+    env:
+      # Pictures of a whole screen are composed pixel by pixel.
+      CARGO_PROFILE_DEV_OPT_LEVEL: 2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,7 +89,7 @@ jobs:
           clang -fobjc-arc -framework AppKit -framework CoreGraphics \
             site/gallery/virtual-screen.m -o target/virtual-screen
       - name: Take the pictures
-        timeout-minutes: 25
+        timeout-minutes: 30
         run: |
           export GALLERY_REVISION=${GITHUB_SHA:0:12}
           export GALLERY_SCREEN_HELPER=$PWD/target/screen-helper
