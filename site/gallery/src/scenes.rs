@@ -282,7 +282,7 @@ pub fn build(ui: Ui, id: &str) {
                 .list()
                 .accessible_label("People")
                 .width(280)
-                .height(150)
+                .height(190)
                 .records(records, move |person| {
                     ui.row()
                         .gap(8)

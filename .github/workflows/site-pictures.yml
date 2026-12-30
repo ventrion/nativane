@@ -56,9 +56,10 @@ jobs:
           path: target/site-pictures
           if-no-files-found: error
 
-  # The newest macOS that GitHub offers.
+  # The newest macOS that GitHub offers, on Intel: no runner of the other kind
+  # has taken the job when it was tried.
   macos:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

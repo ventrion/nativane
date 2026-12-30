@@ -254,11 +254,10 @@ fn picture(
         let scale = picture.width as f64 / app.frame(target)?[2];
         Ok((picture, (scale * 4.0).round() / 4.0))
     };
-    // Two things that the views of AppKit do not draw into a picture: the rows
-    // of a table, and an animation. Those come from the screen.
-    let is_from_screen = name == "gtk"
-        || name == "appkit"
-            && (matches!(shot.kind, "Table" | "TableColumn") || shot.state == "indeterminate");
+    // What the views of AppKit draw into a picture of their own has text that is
+    // heavier than on the screen, and neither the rows of a table nor an
+    // animation: there everything comes from the screen.
+    let is_from_screen = name != "win32";
     if shot.take == Take::Area && !is_from_screen {
         open(platform, &mut app, shot, 1.0)?;
         return settled(|| own(&app, "shot"));
