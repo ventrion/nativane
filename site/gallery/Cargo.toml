@@ -1,0 +1,40 @@
+[package]
+name = "nativane-gallery"
+description = "Takes the pictures of every control on every platform, for the website"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# The backend of the target, with which the interfaces are shown and taken.
+# Without it there is only the headless one, for the test of the catalogue.
+native = ["nativane/gtk", "nativane/web", "nativane/win32", "nativane/appkit"]
+
+[dependencies]
+nativane = { path = "../../crates/nativane", default-features = false, features = ["headless", "inspect"] }
+# The kinds of the spec, and which backends lack one.
+nativane-bindgen.workspace = true
+serde_json = "1.0"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Reads and writes the pictures; the Win32 backend and the examples use it too.
+png = "0.18"
+
+# What a NativeHost shows is a widget of the platform.
+[target.'cfg(target_os = "linux")'.dependencies]
+# Reads the virtual screen and acts as the user: menus, and a picture with two
+# pixels for a point, which the backend cannot give.
+x11rb = { version = "0.13", features = ["xtest"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSControl", "NSLevelIndicator", "NSView", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "objc2-core-foundation"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3.108"
+web-sys = { version = "0.3.108", features = ["Document", "Element", "Window"] }
