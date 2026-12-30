@@ -46,6 +46,7 @@ Elevated applications and clients refuse the directory unless it has exactly thi
 
 - **A client that has left** looks the same as one that has only stopped sending, unless it has left something unread. So a request that waits for a busy application is kept.
 - **What was sent is lost** if a side closes the connection with something unread, or if the other one sends more afterwards. So a client that is refused as one too many is not cut off, but waited for until it has left. An application that ends while a client has sent several requests at once may not get its last answers across; the command and the tools wait for each.
+- **That a connection has ended is sometimes missed.** Windows does not wake a thread that begins to read in the moment in which the other side closes the connection. On its Server 2025 that happened with up to 5 of 20,000 connections that had an answer first, and with up to 59 that closed at once; only reading again shows the end. So such a connection takes one of the places of the application until its time is up, and a client may wait out its limit for an application that has ended. What was sent always arrived.
 - **The directory cannot be removed or moved** while an application is inspected, nor any above it.
 - **Two connected sockets** cannot be made without a name, so the server makes a file `<pid>.pair` for a moment when it starts. It is as closed as the socket.
 - Timeouts have a grain of about 15 ms.
