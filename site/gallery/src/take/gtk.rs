@@ -112,6 +112,11 @@ impl Platform for Gtk {
         Ok(self.found()?.into_iter().map(|found| found.1).collect())
     }
 
+    /// What `GDK_SCALE` says.
+    fn screen_scale(&mut self) -> Result<Option<f64>> {
+        Ok(Some(2.0))
+    }
+
     fn screen(&mut self, _: u32) -> Result<Picture> {
         let (width, height) = self.size;
         let image = self

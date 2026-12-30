@@ -204,11 +204,18 @@ fn picture(
             .env("HOME", &home)
             .env("XDG_CONFIG_HOME", home.join(".config"));
     }
+    // While AppKit shows a dialog of its own, the application may be too busy
+    // to answer the inspection, so it is not asked.
+    let is_sheet = name == "appkit" && matches!(shot.kind, "Message" | "OpenDialog" | "SaveDialog");
     let mut app = App::start(command, &programs.nativane())?;
     let pid = app.pid();
-    app.wait_for("a window", |_| {
-        Ok((!platform.windows(pid)?.is_empty()).then_some(()))
+    let count = if is_sheet { 2 } else { 1 };
+    app.wait_for("its windows", |_| {
+        Ok((platform.windows(pid)?.len() >= count).then_some(()))
     })?;
+    if !is_sheet {
+        app.reach()?;
+    }
     platform.arrange(pid)?;
     if shot.take == Take::Example {
         fill(&app, shot.state)?;
@@ -232,10 +239,9 @@ fn picture(
         return settled(|| own(&app, "shot"));
     }
     // Asked before anything is open, which could be in the way of it.
-    let scale = if name == "gtk" {
-        2.0
-    } else {
-        own(&app, "main")?.1
+    let scale = match platform.screen_scale()? {
+        Some(scale) => scale,
+        None => own(&app, "main")?.1,
     };
     open(platform, &mut app, shot, scale)?;
     settled(|| {

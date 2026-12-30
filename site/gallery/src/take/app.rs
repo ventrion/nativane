@@ -64,19 +64,23 @@ impl App {
             .env("NATIVANE_INSPECT", "1")
             .stdout(Stdio::null())
             .spawn()?;
-        let mut app = App {
+        Ok(App {
             child,
             nativane: nativane.into(),
-        };
+        })
+    }
+
+    /// Waits until the command `nativane` reaches the application.
+    pub fn reach(&mut self) -> Result<()> {
         let mut last = String::new();
-        let reached = app.wait_for("the application", |app| {
+        let reached = self.wait_for("the application", |app| {
             Ok(app
                 .call(&["tree"])
                 .map_err(|error| last = error.to_string())
                 .ok())
         });
         reached.map_err(|error| format!("{error}: {last}"))?;
-        Ok(app)
+        Ok(())
     }
 
     pub fn pid(&self) -> u32 {

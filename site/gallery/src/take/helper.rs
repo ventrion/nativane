@@ -84,6 +84,13 @@ impl Platform for Helper {
         self.rects(&["windows", &pid.to_string()])
     }
 
+    fn screen_scale(&mut self) -> Result<Option<f64>> {
+        if !self.has_layers {
+            return Ok(None);
+        }
+        Ok(Some(self.run(&["scale"])?.trim().parse()?))
+    }
+
     fn screen(&mut self, pid: u32) -> Result<Picture> {
         let file = self.directory.join("screen.png");
         self.run(&["screen", &file.to_string_lossy()])?;
