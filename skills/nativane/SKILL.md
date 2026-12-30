@@ -1,6 +1,8 @@
 ---
 name: nativane
 description: Writing and debugging applications with Nativane, a UI toolkit for native applications written as code in Rust, C++, Python or Go (GTK4 controls on Linux, those of Win32 on Windows and of AppKit on macOS, and for Rust HTML controls in a browser). Use when creating or changing a window, form or list with Nativane, when code imports or depends on nativane, or when looking at and operating a running Nativane application with the `nativane` command or its MCP tools.
+metadata:
+  version: "0.0.0"
 ---
 <!-- Generated from the API of Nativane. Do not edit. -->
 
@@ -11,7 +13,11 @@ An application is a function that makes nodes and states. The controls are those
 Read the reference of your language before you write code: how to depend on Nativane, a whole application, and every kind, property and event with its signature.
 
 - [Rust](reference/rust.md): Linux with GTK4, Windows, macOS, and the browser
-- [C++20](reference/cpp.md), [Python 3.11+](reference/python.md), [Go 1.24+](reference/go.md): Linux with GTK4, Windows, and macOS
+- [C++20](reference/cpp.md): Linux with GTK4, Windows, and macOS
+- [Python 3.11+](reference/python.md): Linux with GTK4, Windows, and macOS
+- [Go 1.24+](reference/go.md): Linux with GTK4, Windows, and macOS
+
+`nativane skill install` puts this skill into the project of an application, `nativane skill` says whether that one is older than the command, and `--language rust|cpp|python|go` adds the reference of a language that is missing here.
 
 ## What there is
 
@@ -22,9 +28,9 @@ The kinds of node are `Window`, `Dialog`, `Message`, `OpenDialog`, `SaveDialog`,
 Do not search for these, they do not exist yet:
 
 - No tree view, password field, spin box, chooser of dates or colors, or field that both takes text and offers options, and no pictures in buttons, Menus or Tables.
-- No tooltips, timers, drag and drop or notifications, and only texts on the clipboard. No way to read or set how far a ScrollView is scrolled, only to scroll to a node. No way to ask whether the platform has menus or dialogs for files.
+- No tooltips, timers, drag and drop or notifications, and only texts on the clipboard. No way to read or set how far a ScrollView is scrolled, only to scroll to a node.
 - No drawing, and no styling: no fonts, colors or borders. Controls look as the platform draws them.
-- The browser has only Rust, and shows no Menus, also no context menus: the same program runs without them there, so give what matters a Button too.
+- The browser has only Rust, and shows no Menus, also no context menus, and no dialogs for files (Rust can ask for both): the same program runs without them there, so give what matters a Button too.
 - Nothing is published in a registry: depend on a checkout or the repository, `https://github.com/ventrion/nativane`.
 
 ## How an application is written
@@ -166,7 +172,7 @@ What is not obvious about the actions:
 | `missing_accessible_name` | Set `text`, or `accessible_label`. |
 | `frame_mismatch` | The platform did not give a node the frame of the layout: report it. |
 
-`issues` finds defects of form, not wrong behaviour: operate the interface and compare what it shows with what you expect. A `screenshot` shows what a tree does not say (not in a browser).
+`issues` finds defects of form, not wrong behaviour: operate the interface and compare what it shows with what you expect. A `screenshot` shows what a tree does not say (not in a browser). On macOS its text is heavier than on the screen, which is no fault of the application; of a window that is minimized or hidden, or with a locked screen, the rows of a Table, the moving bar of a ProgressBar without an end and what a view of the application has the graphics card draw may be missing.
 
 In a browser there is no socket: the same protocol is the function `window.__nativane__(message)` of the page, for whoever controls the page, such as Playwright. It exists only in a build with the feature `inspect`, if `window.NATIVANE_INSPECT = "1"` is set before the application starts.
 

@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use block2::RcBlock;
 use nativane_appkit::objc2_app_kit::{
+    NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
     NSEventModifierFlags, NSEventType, NSScrollView, NSScrollerStyle, NSTableCellView,
     NSTableHeaderView, NSTableRowView, NSTableView, NSView,
 };
@@ -48,6 +49,7 @@ crate::tests![
     the_wheel_is_for_what_is_around_a_table_with_nothing_to_scroll,
     a_long_text_and_a_line_break_stay_in_their_row,
     the_headers_of_a_picture_hide_the_rows_below_them,
+    a_picture_has_the_rows_light_and_dark,
     a_table_that_is_gone_is_released,
     a_table_tells_a_screen_reader_of_its_names,
 ];
@@ -896,6 +898,37 @@ fn the_headers_of_a_picture_hide_the_rows_below_them() {
     handled(ui.app.scroll_to_record(files.node, "k50"));
     ui.settle();
     assert_eq!(heads(), before);
+}
+
+fn a_picture_has_the_rows_light_and_dark() {
+    let ui = Ui::new();
+    let files = files(&ui, 3, 300.0, 200.0);
+    let table = files.table(&ui);
+    // SAFETY: constants of the system.
+    let names = unsafe { [NSAppearanceNameAqua, NSAppearanceNameDarkAqua] };
+    for (name, is_dark) in names.into_iter().zip([false, true]) {
+        let appearance = NSAppearance::appearanceNamed(name);
+        ui.native(files.window).setAppearance(appearance.as_deref());
+        ui.settle();
+        let picture = ui.picture(files.node);
+        let scale = picture[0].len() / 300;
+        for index in 0..3 {
+            let row = table.rectOfRow(index);
+            let row = table.convertRect_toView(row, Some(&files.frame(&ui)));
+            let [top, bottom] =
+                [row.origin.y, row.origin.y + row.size.height].map(|line| line as usize * scale);
+            // Inside of the cell of the name.
+            let lines = &picture[top + 2 * scale..bottom - 2 * scale];
+            let ground = lines[0][150 * scale];
+            let ink = lines
+                .iter()
+                .flat_map(|line| &line[..150 * scale])
+                .any(|pixel| crate::support::is_ink(*pixel, ground));
+            assert!(ink, "row {index}, dark: {is_dark}");
+            let brightness: u32 = ground.iter().map(|part| u32::from(*part)).sum();
+            assert_eq!(brightness < 300, is_dark, "row {index}: {ground:?}");
+        }
+    }
 }
 
 fn a_table_that_is_gone_is_released() {

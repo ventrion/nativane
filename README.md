@@ -37,13 +37,14 @@ What takes time, a download for example, runs in a thread of its own and sends i
 - Applications in Rust, on Linux with GTK4, on Windows with the controls of Win32, on macOS with those of AppKit, and as WebAssembly in the browser, where the controls are HTML elements.
 - The same in C++20, Python 3.11 and Go 1.24 or later, on Linux with GTK4, on Windows and on macOS: [bindings/cpp](bindings/cpp/README.md), [bindings/python](bindings/python/README.md), [bindings/go](bindings/go/README.md). They stand on a C ABI, which other languages and programs in C can use too.
 - Windows, dialogs, questions to the user and the platform's dialogs for files; columns, rows, grids, scroll views and tabs; labels, buttons, one-line and multi-line text fields, check boxes, switches, radio buttons, selects, sliders and progress bars; images from PNG and JPEG files; tables and lists of 100,000 records; menus, context menus and shortcuts; copying and pasting texts. A NativeHost takes a widget of the platform, such as a browser view. [examples/contacts.rs](crates/nativane/examples/contacts.rs) is an address book that uses most of them.
+- One command, `nativane skill install`, puts the skill for coding agents into the project of an application, and `nativane skill` says when that one is older than the command.
 
 **Not there:**
 
 - No tree view, password field, spin box, chooser of dates or colors, or field that both takes text and offers options, and no pictures in buttons, Menus or Tables.
-- No tooltips, timers, drag and drop or notifications, and only texts on the clipboard. No way to read or set how far a ScrollView is scrolled, only to scroll to a node. No way to ask whether the platform has menus or dialogs for files.
+- No tooltips, timers, drag and drop or notifications, and only texts on the clipboard. No way to read or set how far a ScrollView is scrolled, only to scroll to a node.
 - No drawing, and no styling: no fonts, colors or borders. Controls look as the platform draws them.
-- The browser has only Rust, and shows no Menus, also no context menus: the same program runs without them there, so give what matters a Button too.
+- The browser has only Rust, and shows no Menus, also no context menus, and no dialogs for files (Rust can ask for both): the same program runs without them there, so give what matters a Button too.
 - Nothing is published in a registry: depend on a checkout or the repository, `https://github.com/ventrion/nativane`.
 
 **Next:**
@@ -52,7 +53,6 @@ What takes time, a download for example, runs in a thread of its own and sends i
 - A guide for controls and drawing of your own.
 - A small canvas.
 - Nativane inside other applications.
-- One command that installs the skill.
 
 This is an early version: the API still changes. It is tested with GTK 4.18 on a virtual display, with Chromium, on Windows Server 2025 and on macOS 15 and 26. Real window managers, Wayland and screen readers have not been tried, and of input methods only those of Windows for Chinese and Korean and those of macOS for Chinese, Japanese and Korean.
 
@@ -86,7 +86,7 @@ Without GTK4 on the machine, `scripts/run-example.sh gtk form` runs it in a cont
 
 ## Read on
 
-- [skills/nativane/](skills/nativane/SKILL.md): a skill for coding agents, with an API reference for [Rust](skills/nativane/reference/rust.md), [C++](skills/nativane/reference/cpp.md), [Python](skills/nativane/reference/python.md) and [Go](skills/nativane/reference/go.md). Copy the folder to where your agent looks for skills; people can read it as it is.
+- [skills/nativane/](skills/nativane/SKILL.md): a skill for coding agents, with an API reference for [Rust](skills/nativane/reference/rust.md), [C++](skills/nativane/reference/cpp.md), [Python](skills/nativane/reference/python.md) and [Go](skills/nativane/reference/go.md). People can read it as it is. With the command installed (`cargo install --locked --path crates/nativane-cli`), `nativane skill install` puts it into the project of your application, where coding agents look for it ([ADR 0032](docs/adr/0032-the-command-installs-the-skill.md)). Claude Code can also take it from this repository as a plugin: `/plugin marketplace add ventrion/nativane`, then `/plugin install nativane@nativane`.
 - [CONTEXT.md](CONTEXT.md): the terms
 - [docs/architecture.md](docs/architecture.md): how it works, and what each part promises
 - [docs/adr/](docs/adr/): why it is built like this

@@ -82,6 +82,7 @@ fn main() -> std::process::ExitCode {
         let mut all = lifecycle::CHILDREN
             .iter()
             .chain(files::CHILDREN)
+            .chain(message::CHILDREN)
             .chain(clipboard::CHILDREN)
             .chain(context_menu::CHILDREN)
             .chain(scale::CHILDREN)

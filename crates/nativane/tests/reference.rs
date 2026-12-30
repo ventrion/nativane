@@ -8,7 +8,7 @@
 #![allow(clippy::single_range_in_vec_init)]
 
 use nativane::headless::Headless;
-use nativane::untyped::{Action, Answer, Application, NodeId, Rect};
+use nativane::untyped::{Action, Answer, Application, NodeId, PropertyId, Rect, Value};
 use nativane::{
     Align, AlignSelf, App, Button, Checkbox, Child, Column, Grid, Image, Justify, Label, List,
     MenuItem, MenuRole, ProgressBar, RadioGroup, Row, RunError, Select, Separator, Slider,
@@ -866,6 +866,26 @@ fn wrong_calls_are_returned_together_or_go_to_the_handler() {
         panic!("it was built");
     };
     assert_eq!(errors.len(), 2);
+}
+
+#[test]
+fn a_program_asks_what_the_platform_has() {
+    let (button, app, _headless) = start(|ui| {
+        // snippet: capabilities
+        use nativane::untyped::Capability;
+
+        // `application` is `None` only once the application has ended.
+        let has_dialogs = ui.application().is_some_and(|app| {
+            let has = app.backend_info().capabilities;
+            has.contains(&Capability::FileDialogs)
+        });
+        let open = ui.button().text("Open…").visible(has_dialogs);
+        // end: capabilities
+        ui.window().child(open);
+        open.node_id().unwrap()
+    });
+    let visible = app.property(button, PropertyId::Visible).unwrap();
+    assert_eq!(visible, Value::Bool(true));
 }
 
 #[test]

@@ -29,11 +29,14 @@ void add_row(nativane::ui ui, nativane::grid form, const char* label, nativane::
 }
 
 // A row below a field that says what is missing there.
-void add_hint(nativane::ui ui, nativane::grid form, const char* id, const char* text,
-    nativane::signal<bool> is_missing)
+// Returns what a screen reader is to read with the field: the same line, while
+// it is shown.
+nativane::signal<std::string> add_hint(nativane::ui ui, nativane::grid form, const char* id,
+    const char* text, nativane::signal<bool> is_missing)
 {
     auto hint = ui.label().id(id).text(text).column_span(2);
     form.child(hint.visible(is_missing));
+    return is_missing.map([text](bool missing) { return std::string(missing ? text : ""); });
 }
 // end: rows
 
@@ -90,11 +93,14 @@ void build(nativane::ui ui)
         course, [](bool sent, const std::string& text) { return sent && text.empty(); });
 
     add_row(ui, form, "Name", name_field);
-    add_hint(ui, form, "name-hint", "Enter your name.", no_name);
+    name_field.accessible_description(
+        add_hint(ui, form, "name-hint", "Enter your name.", no_name));
     add_row(ui, form, "Email", email_field);
-    add_hint(ui, form, "email-hint", "Enter an email address.", no_email);
+    email_field.accessible_description(
+        add_hint(ui, form, "email-hint", "Enter an email address.", no_email));
     add_row(ui, form, "Course", course_field);
-    add_hint(ui, form, "course-hint", "Choose a course.", no_course);
+    course_field.accessible_description(
+        add_hint(ui, form, "course-hint", "Choose a course.", no_course));
     // end: missing
 
     // snippet: send

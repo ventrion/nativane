@@ -1,7 +1,7 @@
 <!-- Generated from the API of Nativane. Do not edit. -->
 # Nativane in Rust
 
-The API of Nativane for applications in Rust, on Linux with GTK4, on Windows and macOS with their own controls, and in a browser as WebAssembly. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
+The API of Nativane for applications in Rust, on Linux with GTK4, on Windows and macOS with their own controls, and in a browser as WebAssembly. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application. `nativane skill install` puts this skill into your project; the command is in the checkout: `cargo install --locked --path crates/nativane-cli`.
 
 Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
@@ -337,7 +337,7 @@ let paste = ui.button().text("Paste address").on_click(move || {
 
 ## Other threads
 
-Nodes and states stay on the thread of the application: they are not `Send`. `ui.sender(handler)` returns a `Sender<T>`, which another thread uses and which can be cloned; `handler` gets each value on the thread of the application. In a browser, which has no threads, a future sends in the same way (`wasm_bindgen_futures::spawn_local`). A handler that waits or computes for long stops the whole interface, so do that in a thread. However much is sent, the window goes on to react, but the values arrive later and later. So report at most as often as the screen changes, about 60 times in a second, and the last state instead of every step.
+Nodes and states stay on the thread of the application: they are not `Send`. `ui.sender(handler)` returns a `Sender<T>`, which another thread uses and which can be cloned; `handler` gets each value on the thread of the application. In a browser, which has no threads, a future sends in the same way (`wasm_bindgen_futures::spawn_local`). `send` returns an error once the application has ended, as when its last window has closed; to tell a thread that waits or sends seldom, set an `Arc<AtomicBool>` in `on_closed` of the window. A handler that waits or computes for long stops the whole interface, so do that in a thread. However much is sent, the window goes on to react, but the values arrive later and later. So report at most as often as the screen changes, about 60 times in a second, and the last state instead of every step.
 
 ```rust
 let status = ui.state(String::from("Loading ..."));
@@ -383,6 +383,23 @@ let quit = ui.button().text("Quit").on_click(move || ui.quit());
 ```
 
 `window.close()` closes one window, without asking. To ask before the user closes a window, give it `on_close_requested`, as in the example of [Window](#window). A MenuItem with the role "quit" asks each window in the same way.
+
+## What a platform lacks
+
+A browser shows no Menus and no dialogs for files, and has one window. All of it can be described, and the same program runs there; a second Window is an error. To leave out what would do nothing, such as a button "Open…", ask for the capability:
+
+```rust
+use nativane::untyped::Capability;
+
+// `application` is `None` only once the application has ended.
+let has_dialogs = ui.application().is_some_and(|app| {
+    let has = app.backend_info().capabilities;
+    has.contains(&Capability::FileDialogs)
+});
+let open = ui.button().text("Open…").visible(has_dialogs);
+```
+
+The others are `Menus`, `MultipleWindows`, `NativeHost` and `Screenshot`.
 
 ## Widgets of the platform
 

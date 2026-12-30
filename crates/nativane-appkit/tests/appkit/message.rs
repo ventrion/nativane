@@ -10,8 +10,8 @@ use objc2::rc::Retained;
 use objc2_foundation::{NSPoint, NSRect};
 
 use crate::support::{
-    Buttons, ESCAPE, Front, Key, RETURN, SPACE, TAB, Ui, click_event, handled, main_thread,
-    platform,
+    Buttons, ESCAPE, Front, Key, RETURN, SPACE, SilentIcons, TAB, Test, Ui, click_event, handled,
+    in_its_own_process, main_thread, platform,
 };
 
 crate::tests![
@@ -29,6 +29,7 @@ crate::tests![
     a_screen_reader_is_told_the_question,
     a_double_click_presses_no_button_that_has_come_since,
     a_double_click_presses_no_button_that_was_uncovered,
+    a_message_does_not_wait_for_its_icon,
 ];
 
 const NONE: NSEventModifierFlags = NSEventModifierFlags::empty();
@@ -659,4 +660,33 @@ fn a_double_click_presses_no_button_that_was_uncovered() {
     expect_astray(&ui, window, &ui.view(below), 2);
     click(&ui.view(below), 1);
     expect(&ui, below, EventKind::Click);
+}
+
+/// On some Macs the service for icons never answers, and whoever asks waits for good.
+/// In a process of its own, as one that has waited once does not ask again.
+fn a_message_does_not_wait_for_its_icon() {
+    in_its_own_process("show_without_the_icon", true);
+}
+
+pub const CHILDREN: &[Test] = &[("show_without_the_icon", show_without_the_icon)];
+
+fn show_without_the_icon() {
+    let ui = Ui::new();
+    let (window, _) = owner(&ui);
+    let silent = SilentIcons::new();
+    let message = ask(&ui, window, &ALL);
+    assert!(!silent.was_asked_on_main());
+    let native = ui.native(message);
+    assert!(native.isVisible());
+    let icon = parts::<NSImageView>(&native).remove(0);
+    assert!(icon.image().is_none());
+    assert_eq!(labels(&native), ["Save R&D", "Don't save", "Cancel"]);
+
+    // It comes when the service answers after all.
+    silent.answer();
+    ui.wait_for("the icon", || icon.image().is_some());
+    ui.app
+        .perform(message, &Action::Answer(Answer::Confirm))
+        .unwrap();
+    expect(&ui, message, EventKind::Confirm);
 }
