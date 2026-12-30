@@ -84,6 +84,7 @@ impl Picture {
     /// A background adds the same to red, green and blue. What differs otherwise
     /// has moved between the two, as the bar of a ProgressBar without an end, and
     /// is as in front of black.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn against(mut black: Picture, white: &Picture) -> Picture {
         let pixels = black.rgba.as_chunks_mut::<4>().0.iter_mut();
         for (dark, light) in pixels.zip(white.rgba.as_chunks::<4>().0) {

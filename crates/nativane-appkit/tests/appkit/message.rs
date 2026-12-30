@@ -10,8 +10,8 @@ use objc2::rc::Retained;
 use objc2_foundation::{NSPoint, NSRect};
 
 use crate::support::{
-    Buttons, ESCAPE, Front, Key, RETURN, SPACE, SilentIcons, TAB, Ui, click_event, handled,
-    main_thread, platform,
+    Buttons, ESCAPE, Front, Key, RETURN, SPACE, SilentIcons, TAB, Test, Ui, click_event, handled,
+    in_its_own_process, main_thread, platform,
 };
 
 crate::tests![
@@ -663,7 +663,14 @@ fn a_double_click_presses_no_button_that_was_uncovered() {
 }
 
 /// On some Macs the service for icons never answers, and whoever asks waits for good.
+/// In a process of its own, as one that has waited once does not ask again.
 fn a_message_does_not_wait_for_its_icon() {
+    in_its_own_process("show_without_the_icon", true);
+}
+
+pub const CHILDREN: &[Test] = &[("show_without_the_icon", show_without_the_icon)];
+
+fn show_without_the_icon() {
     let ui = Ui::new();
     let (window, _) = owner(&ui);
     let silent = SilentIcons::new();
