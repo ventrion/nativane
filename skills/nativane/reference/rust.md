@@ -337,7 +337,7 @@ let paste = ui.button().text("Paste address").on_click(move || {
 
 ## Other threads
 
-Nodes and states stay on the thread of the application: they are not `Send`. `ui.sender(handler)` returns a `Sender<T>`, which another thread uses and which can be cloned; `handler` gets each value on the thread of the application. In a browser, which has no threads, a future sends in the same way (`wasm_bindgen_futures::spawn_local`). A handler that waits or computes for long stops the whole interface, so do that in a thread. However much is sent, the window goes on to react, but the values arrive later and later. So report at most as often as the screen changes, about 60 times in a second, and the last state instead of every step.
+Nodes and states stay on the thread of the application: they are not `Send`. `ui.sender(handler)` returns a `Sender<T>`, which another thread uses and which can be cloned; `handler` gets each value on the thread of the application. In a browser, which has no threads, a future sends in the same way (`wasm_bindgen_futures::spawn_local`). `send` returns an error once the application has ended, as when its last window has closed; to tell a thread that waits or sends seldom, set an `Arc<AtomicBool>` in `on_closed` of the window. A handler that waits or computes for long stops the whole interface, so do that in a thread. However much is sent, the window goes on to react, but the values arrive later and later. So report at most as often as the screen changes, about 60 times in a second, and the last state instead of every step.
 
 ```rust
 let status = ui.state(String::from("Loading ..."));
@@ -383,6 +383,23 @@ let quit = ui.button().text("Quit").on_click(move || ui.quit());
 ```
 
 `window.close()` closes one window, without asking. To ask before the user closes a window, give it `on_close_requested`, as in the example of [Window](#window). A MenuItem with the role "quit" asks each window in the same way.
+
+## What a platform lacks
+
+A browser shows no Menus and no dialogs for files, and has one window. All of it can be described, and the same program runs there; a second Window is an error. To leave out what would do nothing, such as a button "Open…", ask for the capability:
+
+```rust
+use nativane::untyped::Capability;
+
+// `application` is `None` only once the application has ended.
+let has_dialogs = ui.application().is_some_and(|app| {
+    let has = app.backend_info().capabilities;
+    has.contains(&Capability::FileDialogs)
+});
+let open = ui.button().text("Open…").visible(has_dialogs);
+```
+
+The others are `Menus`, `MultipleWindows`, `NativeHost` and `Screenshot`.
 
 ## Widgets of the platform
 

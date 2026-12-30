@@ -213,8 +213,13 @@ void test()
     POSSIBLE(u.ui().records(std::vector{1, 2}, same));
     POSSIBLE(u.ui().records(std::array{1, 2}, same));
     POSSIBLE(u.ui().records(std::vector<file>{}, &file::name));
-    IMPOSSIBLE(u.ui().records(std::vector<file>{}, &file::size));
-    IMPOSSIBLE(u.ui().records({1, 2}, [](int n) { return n; }));
+    // A key that is no text has an overload of its own, which only says so: the
+    // call is possible here, and tests/wrong_key.cpp is what does not compile.
+    static_assert(nativane::detail::key_of_no_text<int file::*, file>);
+    static_assert(nativane::detail::key_of_no_text<int (*)(int), int>);
+    static_assert(!nativane::detail::key_of_no_text<std::string file::*, file>);
+    static_assert(!nativane::detail::key_of_no_text<const char* (*)(int), int>);
+    static_assert(!nativane::detail::key_of_no_text<std::string_view (*)(int), int>);
     IMPOSSIBLE(u.ui().records({1, 2}, [](std::string) { return "key"; }));
     IMPOSSIBLE(u.ui().records(1, same));
     IMPOSSIBLE(u.ui().records({true, false}, [](bool) { return "key"; }));

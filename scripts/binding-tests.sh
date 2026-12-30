@@ -157,6 +157,7 @@ test_cpp() {
     if [[ -z $sanitizer ]]; then
         cpp_package "$build" "$prefix" "$components"
     fi
+    cpp_refuses "$build" wrong_key "the key of a record is a text"
     find_library_in_path
     for program in "$build"/tests/*; do
         # The compiler of Visual Studio leaves more there than the programs.
@@ -173,6 +174,22 @@ test_cpp() {
         ASAN_OPTIONS=detect_leaks=0 examples "$build/examples" "${guide_tests[2]}"
     fi
     suite "$build/conformance/conformance"
+}
+
+# cpp_refuses <build> <target> <sentence>: what must not compile, and says why in
+# one error. The compiler of Visual Studio names it twice.
+cpp_refuses() {
+    local build=$1 target=$2 sentence=$3 log=$out/$2.log errors
+    if cmake --build "$build" --target "$target" > "$log" 2>&1; then
+        echo "$target compiles, but must not" >&2
+        return 1
+    fi
+    errors=$(grep -oE "(error:|error C[0-9]+:).*" "$log" | sort -u)
+    if [[ $errors != *"$sentence"* || $errors == *$'\n'* ]]; then
+        echo "$target does not say in one error: $sentence" >&2
+        cat "$log" >&2
+        return 1
+    fi
 }
 
 # The installed binding is found with CMake and with pkg-config, as the README

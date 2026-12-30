@@ -294,11 +294,23 @@ let no_email = is_sent.combine(&email, |sent, email| *sent && !email.contains('@
 let no_course = is_sent.combine(&course, |sent, course| *sent && course.is_empty());
 
 add_row(ui, form, "Name", name_field);
-add_hint(ui, form, "name-hint", "Enter your name.", no_name);
+name_field.accessible_description(add_hint(ui, form, "name-hint", "Enter your name.", no_name));
 add_row(ui, form, "Email", email_field);
-add_hint(ui, form, "email-hint", "Enter an email address.", no_email);
+email_field.accessible_description(add_hint(
+    ui,
+    form,
+    "email-hint",
+    "Enter an email address.",
+    no_email,
+));
 add_row(ui, form, "Course", course_field);
-add_hint(ui, form, "course-hint", "Choose a course.", no_course);
+course_field.accessible_description(add_hint(
+    ui,
+    form,
+    "course-hint",
+    "Choose a course.",
+    no_course,
+));
 ```
 
 **C++**
@@ -313,11 +325,14 @@ auto no_course = is_sent.combine(
     course, [](bool sent, const std::string& text) { return sent && text.empty(); });
 
 add_row(ui, form, "Name", name_field);
-add_hint(ui, form, "name-hint", "Enter your name.", no_name);
+name_field.accessible_description(
+    add_hint(ui, form, "name-hint", "Enter your name.", no_name));
 add_row(ui, form, "Email", email_field);
-add_hint(ui, form, "email-hint", "Enter an email address.", no_email);
+email_field.accessible_description(
+    add_hint(ui, form, "email-hint", "Enter an email address.", no_email));
 add_row(ui, form, "Course", course_field);
-add_hint(ui, form, "course-hint", "Choose a course.", no_course);
+course_field.accessible_description(
+    add_hint(ui, form, "course-hint", "Choose a course.", no_course));
 ```
 
 **Python**
@@ -328,11 +343,17 @@ no_email = is_sent.combine(email, lambda sent, email: sent and "@" not in email)
 no_course = is_sent.combine(course, lambda sent, course: sent and not course)
 
 add_row(ui, form, "Name", name_field)
-add_hint(ui, form, "name-hint", "Enter your name.", no_name)
+name_field.accessible_description(
+    add_hint(ui, form, "name-hint", "Enter your name.", no_name)
+)
 add_row(ui, form, "Email", email_field)
-add_hint(ui, form, "email-hint", "Enter an email address.", no_email)
+email_field.accessible_description(
+    add_hint(ui, form, "email-hint", "Enter an email address.", no_email)
+)
 add_row(ui, form, "Course", course_field)
-add_hint(ui, form, "course-hint", "Choose a course.", no_course)
+course_field.accessible_description(
+    add_hint(ui, form, "course-hint", "Choose a course.", no_course)
+)
 ```
 
 **Go**
@@ -349,16 +370,19 @@ noCourse := nativane.Combine(isSent, course, func(sent bool, course string) bool
 })
 
 addRow(ui, form, "Name", nameField)
-addHint(ui, form, "name-hint", "Enter your name.", noName)
+nameField.BindAccessibleDescription(
+	addHint(ui, form, "name-hint", "Enter your name.", noName))
 addRow(ui, form, "Email", emailField)
-addHint(ui, form, "email-hint", "Enter an email address.", noEmail)
+emailField.BindAccessibleDescription(
+	addHint(ui, form, "email-hint", "Enter an email address.", noEmail))
 addRow(ui, form, "Course", courseField)
-addHint(ui, form, "course-hint", "Choose a course.", noCourse)
+courseField.BindAccessibleDescription(
+	addHint(ui, form, "course-hint", "Choose a course.", noCourse))
 ```
 
 <!-- end code -->
 
-A row of the grid is a label and a field. The line with the problem comes below them and takes both columns.
+A row of the grid is a label and a field. The line with the problem comes below them and takes both columns. On the screen this puts it under its field. A screen reader does not see that, so the field gets the same line as its `accessible_description`, for as long as the line is shown.
 
 <!-- code: rows -->
 
@@ -370,16 +394,18 @@ fn add_row(ui: Ui, form: Grid, label: &str, field: impl nativane::Child) {
     form.child(ui.label().text(label)).child(field);
 }
 
-/// A row below a field that says what is missing there.
+/// A row below a field that says what is missing there. Returns what a screen
+/// reader is to read with the field: the same line, while it is shown.
 fn add_hint(
     ui: Ui,
     form: Grid,
     id: &str,
-    text: &str,
-    is_missing: impl nativane::IntoProperty<bool>,
-) {
+    text: &'static str,
+    is_missing: Signal<bool>,
+) -> Signal<String> {
     let hint = ui.label().id(id).text(text).column_span(2);
-    form.child(hint.visible(is_missing));
+    form.child(hint.visible(is_missing.clone()));
+    is_missing.map(move |missing| String::from(if *missing { text } else { "" }))
 }
 ```
 
@@ -393,11 +419,14 @@ void add_row(nativane::ui ui, nativane::grid form, const char* label, nativane::
 }
 
 // A row below a field that says what is missing there.
-void add_hint(nativane::ui ui, nativane::grid form, const char* id, const char* text,
-    nativane::signal<bool> is_missing)
+// Returns what a screen reader is to read with the field: the same line, while
+// it is shown.
+nativane::signal<std::string> add_hint(nativane::ui ui, nativane::grid form, const char* id,
+    const char* text, nativane::signal<bool> is_missing)
 {
     auto hint = ui.label().id(id).text(text).column_span(2);
     form.child(hint.visible(is_missing));
+    return is_missing.map([text](bool missing) { return std::string(missing ? text : ""); });
 }
 ```
 
@@ -409,10 +438,17 @@ def add_row(ui: Ui, form: Grid, label: str, field: Child) -> None:
     form.child(ui.label().text(label)).child(field)
 
 
-def add_hint(ui: Ui, form: Grid, id: str, text: str, is_missing: Signal[bool]) -> None:
-    """A row below a field that says what is missing there."""
+def add_hint(
+    ui: Ui, form: Grid, id: str, text: str, is_missing: Signal[bool]
+) -> Signal[str]:
+    """A row below a field that says what is missing there.
+
+    Returns what a screen reader is to read with the field: the same line,
+    while it is shown.
+    """
     hint = ui.label().id(id).text(text).column_span(2)
     form.child(hint.visible(is_missing))
+    return is_missing.map(lambda missing: text if missing else "")
 ```
 
 **Go**
@@ -423,10 +459,19 @@ func addRow(ui nativane.UI, form nativane.Grid, label string, field nativane.Chi
 	form.Child(ui.Label().Text(label)).Child(field)
 }
 
-// addHint adds a row below a field that says what is missing there.
-func addHint(ui nativane.UI, form nativane.Grid, id, text string, isMissing nativane.Signal[bool]) {
+// addHint adds a row below a field that says what is missing there. It returns
+// what a screen reader is to read with the field: the same line, while it is
+// shown.
+func addHint(ui nativane.UI, form nativane.Grid, id, text string,
+	isMissing nativane.Signal[bool]) nativane.Signal[string] {
 	hint := ui.Label().ID(id).Text(text).ColumnSpan(2)
 	form.Child(hint.BindVisible(isMissing))
+	return nativane.Map(isMissing, func(missing bool) string {
+		if missing {
+			return text
+		}
+		return ""
+	})
 }
 ```
 
@@ -563,7 +608,7 @@ column.Child(button).Child(ui.Label().ID("result").BindText(result))
 ```rust
 //! The program of the guide "A form": signing up for a course.
 
-use nativane::{Align, AlignSelf, App, Grid, RunError, State, TextInput, Ui};
+use nativane::{Align, AlignSelf, App, Grid, RunError, Signal, State, TextInput, Ui};
 
 fn main() -> Result<(), RunError> {
     App::new("dev.nativane.GuideForm").run(build)
@@ -598,11 +643,23 @@ fn build(ui: Ui) {
     let no_course = is_sent.combine(&course, |sent, course| *sent && course.is_empty());
 
     add_row(ui, form, "Name", name_field);
-    add_hint(ui, form, "name-hint", "Enter your name.", no_name);
+    name_field.accessible_description(add_hint(ui, form, "name-hint", "Enter your name.", no_name));
     add_row(ui, form, "Email", email_field);
-    add_hint(ui, form, "email-hint", "Enter an email address.", no_email);
+    email_field.accessible_description(add_hint(
+        ui,
+        form,
+        "email-hint",
+        "Enter an email address.",
+        no_email,
+    ));
     add_row(ui, form, "Course", course_field);
-    add_hint(ui, form, "course-hint", "Choose a course.", no_course);
+    course_field.accessible_description(add_hint(
+        ui,
+        form,
+        "course-hint",
+        "Choose a course.",
+        no_course,
+    ));
 
     let send = move || {
         is_sent.set(true);
@@ -638,16 +695,18 @@ fn add_row(ui: Ui, form: Grid, label: &str, field: impl nativane::Child) {
     form.child(ui.label().text(label)).child(field);
 }
 
-/// A row below a field that says what is missing there.
+/// A row below a field that says what is missing there. Returns what a screen
+/// reader is to read with the field: the same line, while it is shown.
 fn add_hint(
     ui: Ui,
     form: Grid,
     id: &str,
-    text: &str,
-    is_missing: impl nativane::IntoProperty<bool>,
-) {
+    text: &'static str,
+    is_missing: Signal<bool>,
+) -> Signal<String> {
     let hint = ui.label().id(id).text(text).column_span(2);
-    form.child(hint.visible(is_missing));
+    form.child(hint.visible(is_missing.clone()));
+    is_missing.map(move |missing| String::from(if *missing { text } else { "" }))
 }
 
 fn text_field(ui: Ui, id: &str, label: &str, value: State<String>) -> TextInput {
@@ -693,11 +752,14 @@ void add_row(nativane::ui ui, nativane::grid form, const char* label, nativane::
 }
 
 // A row below a field that says what is missing there.
-void add_hint(nativane::ui ui, nativane::grid form, const char* id, const char* text,
-    nativane::signal<bool> is_missing)
+// Returns what a screen reader is to read with the field: the same line, while
+// it is shown.
+nativane::signal<std::string> add_hint(nativane::ui ui, nativane::grid form, const char* id,
+    const char* text, nativane::signal<bool> is_missing)
 {
     auto hint = ui.label().id(id).text(text).column_span(2);
     form.child(hint.visible(is_missing));
+    return is_missing.map([text](bool missing) { return std::string(missing ? text : ""); });
 }
 
 nativane::text_input text_field(
@@ -744,11 +806,14 @@ void build(nativane::ui ui)
         course, [](bool sent, const std::string& text) { return sent && text.empty(); });
 
     add_row(ui, form, "Name", name_field);
-    add_hint(ui, form, "name-hint", "Enter your name.", no_name);
+    name_field.accessible_description(
+        add_hint(ui, form, "name-hint", "Enter your name.", no_name));
     add_row(ui, form, "Email", email_field);
-    add_hint(ui, form, "email-hint", "Enter an email address.", no_email);
+    email_field.accessible_description(
+        add_hint(ui, form, "email-hint", "Enter an email address.", no_email));
     add_row(ui, form, "Course", course_field);
-    add_hint(ui, form, "course-hint", "Choose a course.", no_course);
+    course_field.accessible_description(
+        add_hint(ui, form, "course-hint", "Choose a course.", no_course));
 
     auto send = [=] {
         is_sent.set(true);
@@ -818,11 +883,17 @@ def build(ui: Ui) -> None:
     no_course = is_sent.combine(course, lambda sent, course: sent and not course)
 
     add_row(ui, form, "Name", name_field)
-    add_hint(ui, form, "name-hint", "Enter your name.", no_name)
+    name_field.accessible_description(
+        add_hint(ui, form, "name-hint", "Enter your name.", no_name)
+    )
     add_row(ui, form, "Email", email_field)
-    add_hint(ui, form, "email-hint", "Enter an email address.", no_email)
+    email_field.accessible_description(
+        add_hint(ui, form, "email-hint", "Enter an email address.", no_email)
+    )
     add_row(ui, form, "Course", course_field)
-    add_hint(ui, form, "course-hint", "Choose a course.", no_course)
+    course_field.accessible_description(
+        add_hint(ui, form, "course-hint", "Choose a course.", no_course)
+    )
 
     def send() -> None:
         is_sent.set(True)
@@ -852,10 +923,17 @@ def add_row(ui: Ui, form: Grid, label: str, field: Child) -> None:
     form.child(ui.label().text(label)).child(field)
 
 
-def add_hint(ui: Ui, form: Grid, id: str, text: str, is_missing: Signal[bool]) -> None:
-    """A row below a field that says what is missing there."""
+def add_hint(
+    ui: Ui, form: Grid, id: str, text: str, is_missing: Signal[bool]
+) -> Signal[str]:
+    """A row below a field that says what is missing there.
+
+    Returns what a screen reader is to read with the field: the same line,
+    while it is shown.
+    """
     hint = ui.label().id(id).text(text).column_span(2)
     form.child(hint.visible(is_missing))
+    return is_missing.map(lambda missing: text if missing else "")
 
 
 def text_field(ui: Ui, id: str, label: str, value: State[str]) -> TextInput:
@@ -927,11 +1005,14 @@ func build(ui nativane.UI) error {
 	})
 
 	addRow(ui, form, "Name", nameField)
-	addHint(ui, form, "name-hint", "Enter your name.", noName)
+	nameField.BindAccessibleDescription(
+		addHint(ui, form, "name-hint", "Enter your name.", noName))
 	addRow(ui, form, "Email", emailField)
-	addHint(ui, form, "email-hint", "Enter an email address.", noEmail)
+	emailField.BindAccessibleDescription(
+		addHint(ui, form, "email-hint", "Enter an email address.", noEmail))
 	addRow(ui, form, "Course", courseField)
-	addHint(ui, form, "course-hint", "Choose a course.", noCourse)
+	courseField.BindAccessibleDescription(
+		addHint(ui, form, "course-hint", "Choose a course.", noCourse))
 
 	send := func() {
 		isSent.Set(true)
@@ -964,10 +1045,19 @@ func addRow(ui nativane.UI, form nativane.Grid, label string, field nativane.Chi
 	form.Child(ui.Label().Text(label)).Child(field)
 }
 
-// addHint adds a row below a field that says what is missing there.
-func addHint(ui nativane.UI, form nativane.Grid, id, text string, isMissing nativane.Signal[bool]) {
+// addHint adds a row below a field that says what is missing there. It returns
+// what a screen reader is to read with the field: the same line, while it is
+// shown.
+func addHint(ui nativane.UI, form nativane.Grid, id, text string,
+	isMissing nativane.Signal[bool]) nativane.Signal[string] {
 	hint := ui.Label().ID(id).Text(text).ColumnSpan(2)
 	form.Child(hint.BindVisible(isMissing))
+	return nativane.Map(isMissing, func(missing bool) string {
+		if missing {
+			return text
+		}
+		return ""
+	})
 }
 
 

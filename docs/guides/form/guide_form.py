@@ -40,11 +40,17 @@ def build(ui: Ui) -> None:
     no_course = is_sent.combine(course, lambda sent, course: sent and not course)
 
     add_row(ui, form, "Name", name_field)
-    add_hint(ui, form, "name-hint", "Enter your name.", no_name)
+    name_field.accessible_description(
+        add_hint(ui, form, "name-hint", "Enter your name.", no_name)
+    )
     add_row(ui, form, "Email", email_field)
-    add_hint(ui, form, "email-hint", "Enter an email address.", no_email)
+    email_field.accessible_description(
+        add_hint(ui, form, "email-hint", "Enter an email address.", no_email)
+    )
     add_row(ui, form, "Course", course_field)
-    add_hint(ui, form, "course-hint", "Choose a course.", no_course)
+    course_field.accessible_description(
+        add_hint(ui, form, "course-hint", "Choose a course.", no_course)
+    )
     # end: missing
 
     # snippet: send
@@ -78,10 +84,17 @@ def add_row(ui: Ui, form: Grid, label: str, field: Child) -> None:
     form.child(ui.label().text(label)).child(field)
 
 
-def add_hint(ui: Ui, form: Grid, id: str, text: str, is_missing: Signal[bool]) -> None:
-    """A row below a field that says what is missing there."""
+def add_hint(
+    ui: Ui, form: Grid, id: str, text: str, is_missing: Signal[bool]
+) -> Signal[str]:
+    """A row below a field that says what is missing there.
+
+    Returns what a screen reader is to read with the field: the same line,
+    while it is shown.
+    """
     hint = ui.label().id(id).text(text).column_span(2)
     form.child(hint.visible(is_missing))
+    return is_missing.map(lambda missing: text if missing else "")
 
 
 # end: rows

@@ -1,6 +1,6 @@
 //! The program of the guide "A form": signing up for a course.
 
-use nativane::{Align, AlignSelf, App, Grid, RunError, State, TextInput, Ui};
+use nativane::{Align, AlignSelf, App, Grid, RunError, Signal, State, TextInput, Ui};
 
 // snippet: main
 fn main() -> Result<(), RunError> {
@@ -44,11 +44,23 @@ fn build(ui: Ui) {
     let no_course = is_sent.combine(&course, |sent, course| *sent && course.is_empty());
 
     add_row(ui, form, "Name", name_field);
-    add_hint(ui, form, "name-hint", "Enter your name.", no_name);
+    name_field.accessible_description(add_hint(ui, form, "name-hint", "Enter your name.", no_name));
     add_row(ui, form, "Email", email_field);
-    add_hint(ui, form, "email-hint", "Enter an email address.", no_email);
+    email_field.accessible_description(add_hint(
+        ui,
+        form,
+        "email-hint",
+        "Enter an email address.",
+        no_email,
+    ));
     add_row(ui, form, "Course", course_field);
-    add_hint(ui, form, "course-hint", "Choose a course.", no_course);
+    course_field.accessible_description(add_hint(
+        ui,
+        form,
+        "course-hint",
+        "Choose a course.",
+        no_course,
+    ));
     // end: missing
 
     // snippet: send
@@ -88,16 +100,18 @@ fn add_row(ui: Ui, form: Grid, label: &str, field: impl nativane::Child) {
     form.child(ui.label().text(label)).child(field);
 }
 
-/// A row below a field that says what is missing there.
+/// A row below a field that says what is missing there. Returns what a screen
+/// reader is to read with the field: the same line, while it is shown.
 fn add_hint(
     ui: Ui,
     form: Grid,
     id: &str,
-    text: &str,
-    is_missing: impl nativane::IntoProperty<bool>,
-) {
+    text: &'static str,
+    is_missing: Signal<bool>,
+) -> Signal<String> {
     let hint = ui.label().id(id).text(text).column_span(2);
-    form.child(hint.visible(is_missing));
+    form.child(hint.visible(is_missing.clone()));
+    is_missing.map(move |missing| String::from(if *missing { text } else { "" }))
 }
 // end: rows
 
