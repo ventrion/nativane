@@ -413,6 +413,25 @@ fn counting(label: &str) -> (gtk4::Button, Rc<Cell<usize>>) {
     (button, clicks)
 }
 
+/// Takes a double click to be as short as it can be, until it goes.
+struct ShortDoubleClick(i32);
+
+impl ShortDoubleClick {
+    fn new() -> ShortDoubleClick {
+        let settings = gtk4::Settings::default().unwrap();
+        let before = settings.gtk_double_click_time();
+        settings.set_gtk_double_click_time(1);
+        ShortDoubleClick(before)
+    }
+}
+
+impl Drop for ShortDoubleClick {
+    fn drop(&mut self) {
+        let settings = gtk4::Settings::default().unwrap();
+        settings.set_gtk_double_click_time(self.0);
+    }
+}
+
 #[test]
 fn a_dialog_blocks_only_the_window_around_its_owner() {
     gtk_test(|| {
@@ -469,9 +488,7 @@ fn a_dialog_blocks_only_the_window_around_its_owner() {
         };
         // One answer must not count as the second half of a double click that began in the
         // Dialog before.
-        let settings = gtk4::Settings::default().unwrap();
-        let double_click = settings.gtk_double_click_time();
-        settings.set_gtk_double_click_time(1);
+        let _short = ShortDoubleClick::new();
         let answer = |(dialog, shown, button): (NodeId, gtk4::Window, gtk4::Widget)| {
             user.click(&shown, &button);
             wait_until("the answer", || app.kind(dialog).is_err());
@@ -507,10 +524,17 @@ fn a_dialog_blocks_only_the_window_around_its_owner() {
 
         // A dialog for files of GTK's own.
         let files = app.create(WidgetKind::OpenDialog).unwrap();
+        app.set(files, PropertyId::Title, "Pick").unwrap();
         app.open(files, first.window).unwrap();
-        wait_until("the dialog for files", || scenes[0].0.has_group());
+        let mut chooser = None;
+        wait_until("the dialog for files", || {
+            let all = gtk4::Window::list_toplevels().into_iter();
+            let mut windows = all.filter_map(|window| window.downcast::<gtk4::Window>().ok());
+            chooser = windows.find(|w| w.title().as_deref() == Some("Pick") && w.is_mapped());
+            chooser.is_some()
+        });
         // It is large and comes up over the others.
-        user.raise(&scenes[1].0);
+        user.move_to(&chooser.unwrap(), 0, 500);
         user.click(&scenes[1].0, &scenes[1].1);
         wait_until("the second window meanwhile", || scenes[1].2.get() == 2);
         app.destroy(files).unwrap();
@@ -546,7 +570,6 @@ fn a_dialog_blocks_only_the_window_around_its_owner() {
         assert!(scenes[1].0.has_group());
         running.quit();
         wait_until("the group of the second to go", || !scenes[1].0.has_group());
-        settings.set_gtk_double_click_time(double_click);
         for window in [&scenes[0].0, &scenes[1].0, &plain] {
             window.destroy();
         }
