@@ -664,7 +664,11 @@ fn it_is_as_wide_as_its_text_and_not_only_as_its_buttons() {
             let shown = lines(label);
             assert!(shown.len() > 1, "{shown:?}");
             let words: Vec<_> = shown.iter().flat_map(|l| l.split_whitespace()).collect();
-            let wanted: Vec<_> = label.label().split_whitespace().map(str::to_owned).collect();
+            let wanted: Vec<_> = label
+                .label()
+                .split_whitespace()
+                .map(str::to_owned)
+                .collect();
             assert_eq!(words, wanted, "a word is broken");
         }
         assert!(window.width() < 900, "{}", window.width());
@@ -686,7 +690,9 @@ fn with_three_buttons_the_title_is_one_line() {
     gtk_test(|| {
         let scene = Scene::new();
         let message = scene.message(&Answer::ALL);
-        scene.ui.set(message, PropertyId::Title, "Delete report.txt?");
+        scene
+            .ui
+            .set(message, PropertyId::Title, "Delete report.txt?");
         scene.ui.settle();
         let [title, _] = said(&scene.ui.gtk_window(message));
         assert_eq!(lines(&title), ["Delete report.txt?"]);

@@ -465,9 +465,11 @@ fn assert_all_entries_shown(popover: &gtk4::PopoverMenu) {
 fn a_menu_is_as_high_as_its_entries() {
     gtk_test(|| {
         let scene = Scene::new();
-        let label = scene
-            .ui
-            .add(scene.column, WidgetKind::Label, &[titled("Right-click here")]);
+        let label = scene.ui.add(
+            scene.column,
+            WidgetKind::Label,
+            &[titled("Right-click here")],
+        );
         for node in [label, scene.input, scene.button] {
             let (menu, open) = scene.give(node, "Open");
             scene.ui.add(menu, WidgetKind::Separator, &[]);
