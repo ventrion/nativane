@@ -157,6 +157,11 @@ fn pages() -> String {
     "0123456789 \u{e4}\u{1F600}\n".repeat(20_000)
 }
 
+/// As long as [`pages`], in one line.
+fn line() -> String {
+    "0123456789 \u{e4}\u{1F600} ".repeat(20_000)
+}
+
 /// Runs [`the_other_program`]. On X11 GDK gives a long text in parts and waits for each to be
 /// read, so the two cannot be one process.
 fn other_program(job: &str) -> std::process::Child {
@@ -200,6 +205,7 @@ fn the_other_program() {
         }
         let (clipboard, expected) = match job.as_str() {
             "read" => (clipboard, long()),
+            "line" => (clipboard, line()),
             _ => {
                 let clipboard = match job.as_str() {
                     "selection" => gdk::Display::default().unwrap().primary_clipboard(),
@@ -444,6 +450,27 @@ fn a_long_text_of_a_text_area_goes_to_another_program() {
             .filter(|warning| !warning.starts_with("Trying to snapshot GtkGizmo"))
             .collect();
         assert_eq!(others, Vec::<String>::new());
+    });
+}
+
+/// A TextInput holds a text of that length too.
+#[test]
+fn a_long_text_of_a_text_input_goes_to_another_program() {
+    gtk_test(|| {
+        let (ui, user, [input]) = controls([(WidgetKind::TextInput, &line())]);
+        let entry: gtk4::Entry = ui.widget(input);
+        for (key, left) in [('c', line()), ('x', String::new())] {
+            entry.grab_focus();
+            entry.select_region(0, -1);
+            press_for_clipboard(&user, key);
+            read_elsewhere("line");
+            wait_until("what is left", || {
+                ui.value(input, PropertyId::Value) == Value::String(left.clone())
+            });
+        }
+        // It can be taken back.
+        user.chord(&[CONTROL], u32::from('z'));
+        wait_until("the text again", || entry.text() == line().as_str());
     });
 }
 

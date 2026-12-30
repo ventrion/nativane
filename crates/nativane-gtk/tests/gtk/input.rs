@@ -327,6 +327,47 @@ fn a_text_input_holds_no_line_breaks() {
     });
 }
 
+/// The buffer of GTK holds 65,535 bytes. A TextInput holds what it is given, as on the
+/// other platforms.
+#[test]
+fn a_text_input_holds_a_long_text() {
+    gtk_test(|| {
+        let ui = Ui::new();
+        let (window, column) = form(&ui);
+        let input = ui.add(column, WidgetKind::TextInput, &[]);
+        ui.listen(input, EventKind::Change);
+        // Two bytes for a letter, so that bytes and characters differ.
+        let long = "\u{e9}".repeat(40_000);
+        ui.set(input, PropertyId::Value, long.as_str());
+        ui.settle();
+        let entry: gtk4::Entry = ui.widget(input);
+        assert_eq!(entry.text().len(), long.len());
+        assert_eq!(ui.value(input, PropertyId::Value), text(&long));
+
+        entry.grab_focus_without_selecting();
+        entry.set_position(-1);
+        let user = User::at(&ui.gtk_window(window));
+        user.type_text("Z");
+        wait_until("the letter", || entry.text().ends_with('Z'));
+        ui.settle();
+        let typed = format!("{long}Z");
+        assert_eq!(
+            ui.take_events(),
+            [(input, EventKind::Change, Some(text(&typed)))]
+        );
+        assert_eq!(entry.text(), typed.as_str());
+
+        // What is pasted is kept as well.
+        ui.set(input, PropertyId::Value, "");
+        ui.settle();
+        paste(&entry, &long);
+        wait_until("the paste", || !entry.text().is_empty());
+        ui.settle();
+        assert_eq!(entry.text().len(), long.len());
+        assert_eq!(ui.value(input, PropertyId::Value), text(&long));
+    });
+}
+
 #[test]
 fn typing_goes_on_behind_a_paste_that_had_line_breaks() {
     gtk_test(|| {
