@@ -82,9 +82,10 @@
 //! GTK cannot make as small as its frame keeps its minimum size and
 //! overflows, as CSS content does.
 //!
-//! GTK strings cannot hold the character U+0000; it is shown as U+FFFD. A
-//! `gtk::Entry` holds at most 65,535 characters. No width or height given to
-//! GTK is above 8,192 logical pixels.
+//! GTK strings cannot hold the character U+0000; it is shown as U+FFFD. The
+//! buffer of GTK for a `gtk::Entry` holds at most 65,535 bytes, so a TextInput
+//! has one of its own. No width or height given to GTK is above 8,192 logical
+//! pixels.
 //!
 //! The locale mirrors none of the controls: each widget is set to run from
 //! left to right. A Label, Button, Checkbox or placeholder that begins with a
@@ -95,6 +96,7 @@
 //! embedding it in a foreign GTK application has no API yet.
 
 mod backend;
+mod buffer;
 mod click;
 mod clipboard;
 mod container;

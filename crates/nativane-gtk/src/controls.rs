@@ -10,6 +10,7 @@ use nativane_core::{
 };
 
 use crate::backend::{MAX_SIZE, Shared, Signal};
+use crate::buffer::LongBuffer;
 use crate::click;
 use crate::container::{Container, Role};
 use crate::host::Host;
@@ -237,7 +238,8 @@ pub(crate) fn create(
             (button.upcast(), None)
         }
         WidgetKind::TextInput => {
-            let entry = gtk4::Entry::new();
+            let entry = gtk4::Entry::with_buffer(&LongBuffer::new());
+            crate::clipboard::copy_from_entry(&entry);
             let change = report(Signal::Change);
             entry.connect_changed(move |_| change());
             let submit = report(Signal::Submit);

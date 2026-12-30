@@ -380,3 +380,31 @@ fn resize_answers_at_once_if_the_window_manager_refuses() {
         assert_laid_out(&ui, window, label, buttons);
     });
 }
+
+/// GTK loses a size that it is asked for a few milliseconds after another one, and the
+/// window keeps the first one.
+#[test]
+fn a_second_size_asked_for_right_after_the_first_is_reached() {
+    gtk_test(|| {
+        let ui = Ui::new();
+        let (window, label, buttons) = form(&ui);
+        let content = ui.widget::<gtk4::Window>(window).child().unwrap();
+        let shows = |width, height| (content.width(), content.height()) == (width, height);
+        let delays = [0, 1, 2, 3, 5, 8, 12, 15].into_iter().cycle().take(24);
+        for (round, delay) in delays.enumerate() {
+            let width = 500 + 10 * (round % 2) as i32;
+            ui.set(window, PropertyId::Width, px(width.into()));
+            ui.set(window, PropertyId::Height, px(400.0));
+            let asked = Instant::now();
+            wait_until("the delay", || {
+                asked.elapsed() >= Duration::from_millis(delay)
+            });
+            ui.set(window, PropertyId::Height, px(350.0));
+            wait_until(&format!("the second size, {delay} ms later"), || {
+                shows(width, 350)
+            });
+            ui.settle();
+        }
+        assert_laid_out(&ui, window, label, buttons);
+    });
+}
