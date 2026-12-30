@@ -84,6 +84,20 @@ test "an application after another one on the same thread" {
     }
 }
 
+test "a handle that is used after the end does not stop the next application" {
+    provide { nativane.Lib } {
+        let kept: std.sync.Mutex<Option<nativane.Label>> = std.sync.Mutex.new(.None)
+        let first = told({ mut ui, _step =>
+            let label = ui.label()
+            kept.with { mut kept => kept = .Some(label) }
+            false
+        })
+        assert first == "0:"
+        if std.sync.Mutex.into_inner(move kept) is .Some(label) { let _ = label.text("too late") }
+        assert told({ mut _ui, _step => false }) == "0:"
+    }
+}
+
 test "run is refused while an application runs, which goes on" {
     provide { nativane.Lib } {
         let all = told({ mut ui, step =>

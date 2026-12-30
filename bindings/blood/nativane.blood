@@ -158,6 +158,8 @@ pub fn run_with<S: std.Storable, Msg: std.Clone + std.Storable + std.Portable>(
         } else if about == CELLS {
             pass_cells(ui, token, a, lengths[0], lengths[1], b)
         } else if about == ROW {
+            // Scrolling alone is no message, so nothing settles between the rows.
+            reclaim(mut ui)
             ui.follows = a
             if new_row(ui, token, lengths[0], b) is .Some(m) { on(mut ui, m.clone()) }
             ui.follows = ui.changed
@@ -301,14 +303,19 @@ priv fn keep<S, Msg>(mut ui: Ui<S, Msg>, move slot: Slot<S, Msg>) -> u64 {
     token
 }
 
-/// Has the interface follow the state, and forgets what the library has released.
-priv fn settle<S, Msg>(mut ui: Ui<S, Msg>) needs { Lib } {
+/// Forgets what the library has released.
+priv fn reclaim<S, Msg>(mut ui: Ui<S, Msg>) needs { Lib } {
     let token = Lib.released()
     while token != std.u64.MAX {
         ui.slots[token] = .Free
         ui.free.push(token)
         token = Lib.released()
     }
+}
+
+/// Has the interface follow the state.
+priv fn settle<S, Msg>(mut ui: Ui<S, Msg>) needs { Lib } {
+    reclaim(mut ui)
     for slot in ui.slots {
         if slot is .Table { node, count, .. } {
             done_again(Lib.node_reset_records(node, count(ui.state)), "Table.records")

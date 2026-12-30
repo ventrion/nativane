@@ -481,7 +481,7 @@ test_blood() {
     # These act as the user within the program, as only the backend without a screen allows it
     # in the turn after the one that shows the interface.
     [[ $backend != headless ]] || run 60 blood test ${flags[@]+"${flags[@]}"} \
-        tests/behaviour_tests.blood
+        tests/behaviour_tests.blood slots_tests.blood
     mkdir -p "$out/examples"
     for name in counter form tasks; do
         blood build "$name.main" ${flags[@]+"${flags[@]}"} -o "$out/examples/$name"

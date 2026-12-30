@@ -102,7 +102,10 @@ static void print(const char *method, size_t method_len, const char *message)
 
 static void fail(const char *method, size_t method_len, const char *message)
 {
-    if (!run.has_handler && run.dispatch != NULL) {
+    /* While the interface is built, they are printed together at its end. Without an
+       application, as after its end, nobody would come back to them. */
+    int is_building = run.app != 0 && run.dispatch == NULL;
+    if (!run.has_handler && !is_building) {
         print(method, method_len, message);
         return;
     }
