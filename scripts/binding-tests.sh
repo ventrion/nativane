@@ -132,10 +132,12 @@ examples() {
     grep -q "^test result: ok. ${#names[@]} passed" "$out/examples.log"
 }
 
-# suite <command line of the program>
+# suite <command line of the program>. Leaves out what is in $left_out, the arguments for that.
+left_out=()
 suite() {
     NATIVANE_BINDING=$* timeout --kill-after=10 120 \
-        cargo test --locked -p nativane-conformance ${features[@]+"${features[@]}"} --test bindings
+        cargo test --locked -p nativane-conformance ${features[@]+"${features[@]}"} \
+        --test bindings ${left_out[@]+-- "${left_out[@]}"}
 }
 
 test_cpp() {
@@ -488,6 +490,8 @@ test_blood() {
     cd "$root"
     examples "$out/examples"
     export NATIVANE_BINDING_WITHOUT_LINES=1 NATIVANE_BINDING_WITHOUT_STATES=1
+    # It has no function for a widget of the platform yet. Without a screen there are none.
+    [[ $backend == headless ]] || left_out=(--skip content)
     suite "$out/conformance"
 }
 
