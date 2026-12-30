@@ -1,0 +1,94 @@
+---
+import Page from '../../layouts/Page.astro';
+import Contents from '../../components/Contents.astro';
+import Live from '../../components/Live.astro';
+import Markdown from '../../components/Markdown.astro';
+import Table from '../../components/Table.astro';
+import { all, api } from '../../lib/data.ts';
+import { code, inline } from '../../lib/markdown.ts';
+import { document, read, section } from '../../lib/repo.ts';
+
+const data = await api();
+const architecture = document('docs/architecture.md');
+const inspection = section(architecture.body, '7. Inspection', architecture.file);
+const intro = inspection.split('\n\n')[0]!;
+const sessions = await Promise.all(
+  (await all('sessions')).map(async (session) => ({
+    ...session,
+    name: session.id.split('/').at(-1).replace('.txt', ''),
+    html: await code(session.body, 'text'),
+  })),
+);
+const issues = await Promise.all(
+  data.issues.map(async (issue: any) => ({ ...issue, doc: await inline(issue.doc), advice: await inline(issue.advice) })),
+);
+const mcp = await code(read('docs/reference/mcp.json'), 'json');
+const parts = [
+  ['#try', 'Try it'],
+  ['#sessions', 'Sessions'],
+  ['#commands', 'Commands'],
+  ['#issues', 'Issues'],
+  ['#mcp', 'As tools'],
+];
+---
+
+<Page title="Inspection">
+  <h1>Inspection</h1>
+  <Markdown text={intro} from={architecture.file} whole="/how/architecture/" />
+  <p>
+    The messages are described in <a href="/inspect/protocol/">the protocol</a>, the rules in{' '}
+    <a href="/how/architecture/#7-inspection">the architecture</a>.
+  </p>
+  <Contents entries={parts.map(([url, text]) => ({ url: url!, text: text! }))} />
+
+  <section>
+    <h2 id="try">Try it</h2>
+    <p>Run the program, change something in it, and ask for its tree.</p>
+    <Live name="contacts" ask />
+  </section>
+
+  <section>
+    <h2 id="sessions">Sessions</h2>
+    <p>What the command printed for the example programs, as the checks record it.</p>
+    {
+      sessions.map((session) => (
+        <>
+          <h3 id={`session-${session.name}`}>{session.name}</h3>
+          <Fragment set:html={session.html} />
+        </>
+      ))
+    }
+  </section>
+
+  <section>
+    <h2 id="commands">Commands</h2>
+    {
+      data.commands.map((command: any) => (
+        <>
+          <h3 id={`command-${command.name}`}><code>nativane {command.name}</code></h3>
+          <p>{command.about}</p>
+          <pre class="astro-code" tabindex="0" role="region" aria-label={`Help of nativane ${command.name}`}><code>{command.help}</code></pre>
+        </>
+      ))
+    }
+  </section>
+
+  <section>
+    <h2 id="issues">Issues</h2>
+    <Table label="Types of issue" columns={['Type', 'What it means', 'What to do']}>
+      {issues.map((issue) => (
+        <tr id={`issue-${issue.type}`}>
+          <th scope="row"><code>{issue.type}</code></th>
+          <td set:html={issue.doc} />
+          <td set:html={issue.advice} />
+        </tr>
+      ))}
+    </Table>
+  </section>
+
+  <section>
+    <h2 id="mcp">As tools for an agent</h2>
+    <p><code>nativane mcp</code> serves the same as tools of the Model Context Protocol:</p>
+    <Fragment set:html={mcp} />
+  </section>
+</Page>

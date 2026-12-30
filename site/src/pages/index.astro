@@ -1,0 +1,61 @@
+---
+// The home page: a list of its sections with their content. The design
+// replaces it.
+import Page from '../layouts/Page.astro';
+import Code from '../components/Code.astro';
+import Live from '../components/Live.astro';
+import Markdown from '../components/Markdown.astro';
+import Measurements from '../components/Measurements.astro';
+import Pictures from '../components/Pictures.astro';
+import State from '../components/State.astro';
+import { all } from '../lib/data.ts';
+import { document, read } from '../lib/repo.ts';
+
+// The first paragraph of the README says what Nativane is.
+const intro = document('README.md').body.trim().split('\n\n')[0]!.replace(/ See it in the browser at .*$/, '');
+const counter = (await all('examples')).find((example) => example.name === 'counter');
+const samples = Object.fromEntries(
+  Object.entries<string>(counter.sources).map(([language, file]) => [language, { code: read(file), file }]),
+);
+---
+
+<Page title="Nativane" weight={0.3}>
+  <h1>Nativane</h1>
+  <Markdown text={intro} from="README.md" />
+  <p><a href="/start/">Start with your language</a> or <a href="/controls/">see the controls</a>.</p>
+
+  <section>
+    <h2 id="platforms">One program, the controls of each platform</h2>
+    <p>The example <a href="/examples/contacts/"><code>contacts</code></a>, an address book.</p>
+    <Pictures kind="Application" state="contacts" />
+  </section>
+
+  <section>
+    <h2 id="code">The same program in four languages</h2>
+    <Code samples={samples} heading="h3" />
+  </section>
+
+  <section>
+    <h2 id="run">Try it here</h2>
+    <Live name="contacts" />
+  </section>
+
+  <section>
+    <h2 id="inspection">It can be asked what it shows</h2>
+    <p>
+      A running program tells its tree of nodes and what is wrong with it, to you and to a coding
+      agent. <a href="/inspect/">The inspection</a>.
+    </p>
+  </section>
+
+  <section>
+    <h2 id="state">How far it is</h2>
+    <State level="h3" only={['Works', 'Not there', 'Not tried', 'Next']} />
+  </section>
+
+  <section>
+    <h2 id="measurements">Start, memory and size</h2>
+    <Measurements brief level="h3" />
+    <p><a href="/measurements/">The method and all numbers</a>.</p>
+  </section>
+</Page>

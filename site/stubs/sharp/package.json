@@ -1,0 +1,1 @@
+{ "name": "sharp", "version": "0.0.0-nativane-stub", "private": true, "license": "Apache-2.0", "description": "Astro asks for sharp, which brings libvips (LGPL). The site does not process pictures, so it gets this instead." }

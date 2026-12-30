@@ -1,0 +1,12 @@
+---
+import Page from '../../layouts/Page.astro';
+import Markdown from '../../components/Markdown.astro';
+import { all } from '../../lib/data.ts';
+
+const readme = (await all('guides')).find((guide) => guide.file.endsWith('README.md'));
+---
+
+<Page title={readme.title}>
+  <h1>{readme.title}</h1>
+  <Markdown text={readme.body.replace(/<!--[\s\S]*?-->/g, '')} from={readme.file} />
+</Page>

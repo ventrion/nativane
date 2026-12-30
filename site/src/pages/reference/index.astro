@@ -1,0 +1,12 @@
+---
+import Page from '../../layouts/Page.astro';
+import languages from '../../data/languages.json';
+---
+
+<Page title="Reference">
+  <h1>Reference</h1>
+  <p>The whole API of one language on one page, to search with the browser.</p>
+  <ul>
+    {languages.map((l) => <li><a href={`/reference/${l.id}/`}>{l.name}</a></li>)}
+  </ul>
+</Page>

@@ -1,0 +1,8 @@
+[
+  { "name": "Windows and dialogs", "kinds": ["Window", "Dialog", "Message", "OpenDialog", "SaveDialog"] },
+  { "name": "Layout", "kinds": ["Column", "Row", "Grid", "ScrollView", "Tabs", "Tab", "Separator"] },
+  { "name": "Text and input", "kinds": ["Label", "Button", "TextInput", "TextArea", "Checkbox", "Toggle", "Slider", "Select", "RadioGroup", "ProgressBar", "Image"] },
+  { "name": "Many records", "kinds": ["Table", "TableColumn", "List"] },
+  { "name": "Menus", "kinds": ["Menu", "MenuItem"] },
+  { "name": "Widgets of the platform", "kinds": ["NativeHost"] }
+]

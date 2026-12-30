@@ -1,0 +1,11 @@
+---
+interface Props {
+  entries: { url: string; text: string }[];
+}
+---
+
+<nav class="contents" aria-label="On this page">
+  <ul>
+    {Astro.props.entries.map((entry) => <li><a href={entry.url}>{entry.text}</a></li>)}
+  </ul>
+</nav>
