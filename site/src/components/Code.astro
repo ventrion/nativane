@@ -1,0 +1,37 @@
+---
+// Code in the languages, one block each; the choice of the language shows one.
+import languages from '../data/languages.json';
+import { code } from '../lib/markdown.ts';
+import { GITHUB, REVISION } from '../lib/repo.ts';
+
+interface Props {
+  samples: Record<string, { code: string; file?: string } | undefined>;
+  /** The level of a heading over each block; without one, a plain line. */
+  heading?: 'h3' | 'h4';
+}
+const { samples, heading: Name = 'p' } = Astro.props;
+const blocks = await Promise.all(
+  languages
+    .filter((language) => samples[language.id])
+    .map(async (language) => {
+      const sample = samples[language.id]!;
+      return { ...language, file: sample.file, html: await code(sample.code, language.fence) };
+    }),
+);
+---
+
+<div class="code">
+  {
+    blocks.map((block) => (
+      <div class="in-language" data-lang={block.id}>
+        <Name class="language">{block.name}</Name>
+        <Fragment set:html={block.html} />
+        {block.file && (
+          <p class="source">
+            From <a href={`${GITHUB}/blob/${REVISION}/${block.file}`}>{block.file}</a>
+          </p>
+        )}
+      </div>
+    ))
+  }
+</div>

@@ -42,19 +42,37 @@ int main()
         host.content(watched(second));
         // Nobody else owns it.
         CHECK(first == nullptr && second != nullptr);
-        ui.window().child(host);
+        auto column = ui.column().child(host);
+        ui.window().child(column);
 
         auto unused = ui.native_host();
         g_object_ref_sink(watched(kept));
         unused.content(kept).remove_content();
         CHECK(kept != nullptr);
         unused.destroy();
-        ui.post([&, ui, unused] {
+
+        // Before the widget is there, and after a change from elsewhere.
+        auto level = ui.state(3.0);
+        auto slides = ui.native_host();
+        GtkWidget* const scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0, 10, 1);
+        slides.follow(level, [scale](double value) { gtk_range_set_value(GTK_RANGE(scale), value); });
+        column.child(slides.content(scale));
+        ui.post([=] {
+            // What was posted while the interface was built may come before it.
+            ui.post([=] {
+                CHECK(gtk_range_get_value(GTK_RANGE(scale)) == 3);
+                level.set(7);
+                ui.post([=] {
+                    CHECK(gtk_range_get_value(GTK_RANGE(scale)) == 7);
+                    ui.quit();
+                });
+            });
+        });
+        ui.post([&, unused] {
             unused.content(watched(refused));
             CHECK(g_object_is_floating(refused));
             g_object_unref(g_object_ref_sink(refused));
             CHECK(refused == nullptr);
-            ui.quit();
         });
     });
     CHECK(status == 0);

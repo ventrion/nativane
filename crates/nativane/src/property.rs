@@ -12,7 +12,7 @@ use crate::ui::Ui;
 /// |---|---|
 /// | `String` | `&str`, `String`, `&String` |
 /// | `bool` | `bool` |
-/// | `f64` | `f64`, `i32` |
+/// | `f64` | `f64`, `i32`, `u32` |
 /// | [`Length`] | [`Length`], or `f64` and `i32` in logical pixels |
 /// | [`Insets`] | [`Insets`], or `f64` and `i32` for all four sides |
 /// | `Vec<String>` | an array, a slice or a `Vec` of `&str` or `String` |
@@ -46,7 +46,7 @@ use crate::ui::Ui;
 #[diagnostic::on_unimplemented(
     message = "a property of the type `{T}` cannot be set to `{Self}`",
     label = "not a value or signal of the type `{T}`",
-    note = "a `String` property takes `&str` or `String`, `f64` takes `f64` or `i32`, `Length` and `Insets` also a number in pixels, `Vec<String>` an array, a slice or a `Vec` of `&str` or `String`, `Bytes` a `Vec<u8>`, a slice or `include_bytes!`",
+    note = "a `String` property takes `&str` or `String`, `f64` takes `f64`, `i32` or `u32`, `Length` and `Insets` also a number in pixels, `Vec<String>` an array, a slice or a `Vec` of `&str` or `String`, `Bytes` a `Vec<u8>`, a slice or `include_bytes!`",
     note = "`format!(\"{{value}}\")` makes a text of a value, `state.map(|value| format!(\"{{value}}\"))` a text that follows a state"
 )]
 pub trait IntoProperty<T> {
@@ -169,6 +169,7 @@ values! {
     bool: bool => |value| Ok(value.into());
     f64: f64 => |value| Ok(value.into());
     f64: i32 => |value| Ok(f64::from(value).into());
+    f64: u32 => |value| Ok(f64::from(value).into());
     Length: Length => |length| Ok(length.into());
     Length: Result<Length, InvalidValue> => |length| Ok(length?.into());
     Length: f64 => |pixels| Ok(Length::px(pixels)?.into());

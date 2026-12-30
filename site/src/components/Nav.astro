@@ -1,0 +1,33 @@
+---
+// The bar at the top of the documentation: the way back to the front page, the
+// search, and the language that all code is shown in.
+import Mark from './Mark.astro';
+import languages from '../data/languages.json';
+import { GITHUB } from '../lib/repo.ts';
+---
+
+<header class="top">
+  <p class="where">
+    <a class="name" href="/"><Mark />Nativane</a>
+    <a class="docs" href="/docs/">Docs</a>
+  </p>
+  <form class="search needs-script" role="search">
+    <label for="search" class="hidden">Search</label>
+    <input id="search" type="search" placeholder="Search controls, properties, guides" autocomplete="off" />
+    <div class="results" hidden>
+      <p class="status" role="status"></p>
+      <ol></ol>
+    </div>
+  </form>
+  <fieldset class="languages needs-script">
+    <legend class="hidden">Language of the code</legend>
+    {
+      [...languages, { id: 'all', name: 'All' }].map((language) => (
+        <button type="button" data-choose={language.id} aria-pressed="false">
+          {language.name}
+        </button>
+      ))
+    }
+  </fieldset>
+  <a class="github" href={GITHUB}>GitHub</a>
+</header>

@@ -1,0 +1,104 @@
+# The website: builds it, checks it (scripts/check.sh site), and puts it online
+# after a merge to main. docs/proposals/website.md says what it has to hold.
+name: site
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  # What the site shows: its data, its programs, its build and its check.
+  pull_request:
+    paths:
+      - site/**
+      - spec/**
+      - docs/**
+      - skills/**
+      - crates/**
+      - xtask/**
+      - bindings/*/examples/**
+      - README.md
+      - LICENSE
+      - Cargo.lock
+      - scripts/check.sh
+      - scripts/site-media.sh
+      - scripts/site-programs.sh
+      - scripts/reference-setup.sh
+      - .github/workflows/site.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  site:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NATIVANE_PLAYWRIGHT_WITH_DEPS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.98 --profile minimal --target wasm32-unknown-unknown
+          rustup default 1.98
+      # As the job web of check.yml, whose build of the tools it can start from.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cache/ms-playwright
+            target
+          key: site-${{ runner.os }}-${{ hashFiles('**/Cargo.lock', 'site/package-lock.json') }}
+          restore-keys: |
+            site-${{ runner.os }}-
+            web-${{ runner.os }}-
+      - name: Fetch the pictures
+        run: scripts/site-media.sh fetch
+      - run: scripts/check.sh site
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site
+          path: target/site
+          include-hidden-files: true
+          if-no-files-found: error
+
+      # The same files in the form that GitHub Pages takes.
+      - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: target/site
+
+  # Puts them online: what is on main and has passed the check, and nothing else.
+  # The setting Pages > Source of the repository has to be "GitHub Actions"; the
+  # domain is a setting there too, not a file.
+  publish:
+    needs: site
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    # A publication that has begun is brought to its end.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -1,0 +1,33 @@
+---
+// A program of the examples that runs in the page, loaded only on request.
+import { existsSync, readFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
+import { join } from 'node:path';
+import { PROGRAMS } from '../lib/repo.ts';
+
+interface Props {
+  name: string;
+  /** Whether the program can be asked what the command asks. */
+  ask?: boolean;
+}
+const { name, ask } = Astro.props;
+const parts = [`${name}/${name}.js`, `${name}/${name}_bg.wasm`].map((file) => join(PROGRAMS, file));
+const size = parts.every((file) => existsSync(file))
+  ? Math.round(parts.reduce((sum, file) => sum + gzipSync(readFileSync(file)).length, 0) / 1000)
+  : null;
+---
+
+<figure class="live" data-program={name}>
+  <figcaption>
+    The example <a href={`/docs/examples/${name}/`}><code>{name}</code></a>, running in this page as
+    WebAssembly with the controls of your browser.
+  </figcaption>
+  <noscript><p>Running it needs scripts.</p></noscript>
+  <p class="needs-script">
+    <button type="button" data-run>Run {name}{size && ` (${size} KB)`}</button>
+    {ask && <button type="button" data-ask="tree" disabled>Ask for the tree</button>}
+    {ask && <button type="button" data-ask="issues" disabled>Ask for the issues</button>}
+  </p>
+  <div class="stage"></div>
+  {ask && <pre class="answer" tabindex="0" role="region" aria-label="The answer of the program" hidden></pre>}
+</figure>

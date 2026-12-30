@@ -59,6 +59,48 @@ required-features = ["headless"]
 name = "examples"
 required-features = ["inspect"]
 
+# The programs of the guides in docs/guides.
+[[example]]
+name = "guide_form"
+path = "../../docs/guides/form/guide_form.rs"
+
+[[example]]
+name = "guide_records"
+path = "../../docs/guides/records/guide_records.rs"
+
+[[example]]
+name = "guide_document"
+path = "../../docs/guides/document/guide_document.rs"
+
+[[example]]
+name = "guide_list"
+path = "../../docs/guides/list/guide_list.rs"
+
+[[example]]
+name = "guide_thread"
+path = "../../docs/guides/thread/guide_thread.rs"
+
+[[example]]
+name = "guide_check"
+path = "../../docs/guides/check/guide_check.rs"
+
+[[example]]
+name = "guide_check_first"
+path = "../../docs/guides/check/guide_check_first.rs"
+
+# AppKit runs on the main thread only.
+[[test]]
+name = "own_control"
+harness = false
+
+[[example]]
+name = "guide_own_control"
+path = "../../docs/guides/own-control/guide_own_control.rs"
+
+[[example]]
+name = "guide_3d"
+path = "../../docs/guides/3d/guide_3d.rs"
+
 [[example]]
 name = "measure-records"
 path = "../../scripts/measure/records.rs"
@@ -118,11 +160,68 @@ nativane-headless = { path = "../nativane-headless", features = ["fault"] }
 js-sys = "0.3.108"
 wasm-bindgen = "0.2.131"
 wasm-bindgen-futures = "0.4"
+# WebGL 2 for the guide "Show 3D", which runs on the same code as OpenGL.
+glow = "0.18"
+web-sys = { version = "0.3.108", features = [
+    "HtmlCanvasElement",
+    "KeyboardEvent",
+    "PointerEvent",
+    "ResizeObserver",
+] }
 
 [target.'cfg(any(unix, windows))'.dev-dependencies]
 nativane-inspect = { path = "../nativane-inspect" }
+# The test of the guide "Show 3D" looks into the pictures.
+png = "0.18"
 tempfile.workspace = true
 
 # `measure-table` types and scrolls like a user, as the tests of `nativane-gtk` do.
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 x11rb = { version = "0.13", features = ["xtest"] }
+# The functions of OpenGL, for the guide "Show 3D".
+glow = "0.18"
+
+# The guide "A control of your own" draws and names one. What it takes from the
+# platform is off in the backends, which do not need it.
+[target.'cfg(windows)'.dev-dependencies]
+# So does "Show 3D", with Direct3D.
+windows = { version = "0.101", features = [
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Direct3D_Fxc",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_GdiPlus",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "NSAccessibility",
+    "NSAccessibilityConstants",
+    "NSBezierPath",
+    "NSColor",
+    "NSEvent",
+    "NSTextField",
+    "NSWorkspace",
+    "objc2-quartz-core",
+] }
+# Metal, for the guide "Show 3D".
+objc2-metal = { version = "0.3.2", default-features = false, features = [
+    "MTLCommandBuffer",
+    "MTLCommandEncoder",
+    "MTLCommandQueue",
+    "MTLDevice",
+    "MTLDrawable",
+    "MTLLibrary",
+    "MTLPixelFormat",
+    "MTLRenderCommandEncoder",
+    "MTLRenderPass",
+    "MTLRenderPipeline",
+] }
+objc2-metal-kit = { version = "0.3.2", default-features = false, features = [
+    "MTKView",
+    "objc2-app-kit",
+    "objc2-core-foundation",
+    "objc2-quartz-core",
+] }
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["CALayer", "CAMetalLayer"] }

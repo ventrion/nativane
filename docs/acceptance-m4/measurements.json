@@ -1,0 +1,237 @@
+{
+  "revision": "2b4c4381",
+  "report": "docs/acceptance-m4.md",
+  "platforms": [
+    {
+      "platform": "windows",
+      "machine": "A virtual machine: Intel Xeon Platinum 8573C, 4 logical processors, Windows Server 2025 (10.0.26100)",
+      "toolchain": "rustc 1.98.1, MSVC 19.52, Python 3.12.10, Go 1.26.12",
+      "programs": [
+        {
+          "program": "counter",
+          "language": "rust",
+          "startup_ms": { "median": 68, "min": 65, "max": 73 },
+          "memory_mib": {
+            "private_working_set": 1.7,
+            "private_bytes": 2.4
+          },
+          "program_bytes": 2964992,
+          "program_bytes_stripped": null
+        },
+        {
+          "program": "counter",
+          "language": "cpp",
+          "startup_ms": { "median": 68, "min": 63, "max": 70 },
+          "memory_mib": {
+            "private_working_set": 1.8,
+            "private_bytes": 2.4
+          },
+          "program_bytes": 49152,
+          "program_bytes_stripped": null
+        },
+        {
+          "program": "counter",
+          "language": "python",
+          "startup_ms": { "median": 121, "min": 119, "max": 197 },
+          "memory_mib": {
+            "private_working_set": 9.0,
+            "private_bytes": 10.6
+          },
+          "program_bytes": 810,
+          "program_bytes_stripped": null
+        },
+        {
+          "program": "counter",
+          "language": "go",
+          "startup_ms": { "median": 70, "min": 64, "max": 80 },
+          "memory_mib": {
+            "private_working_set": 2.6,
+            "private_bytes": 13.6
+          },
+          "program_bytes": 4003563,
+          "program_bytes_stripped": 1960960
+        },
+        {
+          "program": "contacts",
+          "language": "rust",
+          "startup_ms": { "median": 101, "min": 96, "max": 132 },
+          "memory_mib": {
+            "private_working_set": 2.4,
+            "private_bytes": 3.1
+          },
+          "program_bytes": 3347456,
+          "program_bytes_stripped": null
+        },
+        {
+          "program": "empty window",
+          "language": null,
+          "startup_ms": { "median": 45, "min": 41, "max": 49 },
+          "memory_mib": {
+            "private_working_set": 1.1,
+            "private_bytes": 1.6
+          },
+          "program_bytes": 11776,
+          "program_bytes_stripped": null
+        }
+      ],
+      "library": {
+        "file": "nativane_ffi.dll",
+        "bytes": 4678656,
+        "bytes_stripped": null
+      },
+      "python_package_bytes": 440157
+    },
+    {
+      "platform": "macos",
+      "machine": "MacBook Pro, M2 Pro, 10 logical processors, macOS 27.3",
+      "toolchain": "rustc 1.94.1, AppleClang 21, Python 3.14.6, Go 1.26.3",
+      "programs": [
+        {
+          "program": "counter",
+          "language": "rust",
+          "startup_ms": { "median": 431, "min": 383, "max": 529 },
+          "memory_mib": {
+            "physical_footprint": 19.6
+          },
+          "program_bytes": 3486064,
+          "program_bytes_stripped": 2776992
+        },
+        {
+          "program": "counter",
+          "language": "cpp",
+          "startup_ms": { "median": 441, "min": 419, "max": 515 },
+          "memory_mib": {
+            "physical_footprint": 19.5
+          },
+          "program_bytes": 91608,
+          "program_bytes_stripped": 74600
+        },
+        {
+          "program": "counter",
+          "language": "python",
+          "startup_ms": { "median": 589, "min": 507, "max": 870 },
+          "memory_mib": {
+            "physical_footprint": 28.5
+          },
+          "program_bytes": 810,
+          "program_bytes_stripped": null
+        },
+        {
+          "program": "counter",
+          "language": "go",
+          "startup_ms": { "median": 426, "min": 398, "max": 626 },
+          "memory_mib": {
+            "physical_footprint": 21.3
+          },
+          "program_bytes": 2875922,
+          "program_bytes_stripped": 2722584
+        },
+        {
+          "program": "contacts",
+          "language": "rust",
+          "startup_ms": { "median": 499, "min": 465, "max": 562 },
+          "memory_mib": {
+            "physical_footprint": 27.4
+          },
+          "program_bytes": 3877392,
+          "program_bytes_stripped": 3080896
+        },
+        {
+          "program": "empty window",
+          "language": null,
+          "startup_ms": { "median": 388, "min": 373, "max": 501 },
+          "memory_mib": {
+            "physical_footprint": 15.0
+          },
+          "program_bytes": 52488,
+          "program_bytes_stripped": 51464
+        }
+      ],
+      "library": {
+        "file": "libnativane_ffi.dylib",
+        "bytes": 4459632,
+        "bytes_stripped": 3646792
+      },
+      "python_package_bytes": 440157
+    },
+    {
+      "platform": "linux",
+      "machine": "Ampere Neoverse-N1 (aarch64, 4 cores), GTK 4.18 in a container, a virtual display that renders in software",
+      "toolchain": "rustc 1.98.1, g++ 14.2, Python 3.13.5, Go 1.24.4",
+      "programs": [
+        {
+          "program": "counter",
+          "language": "rust",
+          "startup_ms": { "median": 102, "min": 100, "max": 102 },
+          "memory_mib": {
+            "pss": 69.3,
+            "private": 53.1
+          },
+          "program_bytes": 4055256,
+          "program_bytes_stripped": 2626456
+        },
+        {
+          "program": "counter",
+          "language": "cpp",
+          "startup_ms": { "median": 101, "min": 98, "max": 104 },
+          "memory_mib": {
+            "pss": 69.9,
+            "private": 53.7
+          },
+          "program_bytes": 93776,
+          "program_bytes_stripped": 69000
+        },
+        {
+          "program": "counter",
+          "language": "python",
+          "startup_ms": { "median": 128, "min": 126, "max": 133 },
+          "memory_mib": {
+            "pss": 77.9,
+            "private": 59.8
+          },
+          "program_bytes": 810,
+          "program_bytes_stripped": null
+        },
+        {
+          "program": "counter",
+          "language": "go",
+          "startup_ms": { "median": 104, "min": 102, "max": 115 },
+          "memory_mib": {
+            "pss": 73.6,
+            "private": 57.4
+          },
+          "program_bytes": 2513088,
+          "program_bytes_stripped": 1684032
+        },
+        {
+          "program": "contacts",
+          "language": "rust",
+          "startup_ms": { "median": 133, "min": 131, "max": 139 },
+          "memory_mib": {
+            "pss": 77.4,
+            "private": 61.0
+          },
+          "program_bytes": 4556240,
+          "program_bytes_stripped": 2954136
+        },
+        {
+          "program": "empty window",
+          "language": null,
+          "startup_ms": { "median": 97, "min": 96, "max": 100 },
+          "memory_mib": {
+            "pss": 63.6,
+            "private": 47.6
+          },
+          "program_bytes": 582384,
+          "program_bytes_stripped": 398040
+        }
+      ],
+      "library": {
+        "file": "libnativane_ffi.so",
+        "bytes": 5291824,
+        "bytes_stripped": 3543728
+      },
+      "python_package_bytes": 440157
+    }
+  ]
+}

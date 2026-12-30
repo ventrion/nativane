@@ -1,0 +1,21 @@
+---
+// A short text that each language writes its own way: a name, a signature.
+import languages from '../data/languages.json';
+
+interface Props {
+  values: Record<string, string | string[] | undefined>;
+  plain?: boolean;
+}
+const { values, plain } = Astro.props;
+---
+
+{
+  languages
+    .filter((language) => values[language.id])
+    .map((language) => (
+      <span class="in-language spelled" data-lang={language.id}>
+        <span class="label">{language.name} </span>
+        {[values[language.id]!].flat().map((value) => (plain ? <span>{value}</span> : <code>{value}</code>))}
+      </span>
+    ))
+}

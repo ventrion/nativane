@@ -1,7 +1,7 @@
 <!-- Generated from the API of Nativane. Do not edit. -->
 # Nativane in Rust
 
-The API of Nativane for applications in Rust, on Linux with GTK4, on Windows and macOS with their own controls, and in a browser as WebAssembly. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
+The API of Nativane for applications in Rust, on Linux with GTK4, on Windows and macOS with their own controls, and in a browser as WebAssembly. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application. `nativane skill install` puts this skill into your project; the command is in the checkout: `cargo install --locked --path crates/nativane-cli`.
 
 Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
@@ -279,11 +279,7 @@ files.update("src/main.rs", |file| file.size = 12);
 
 Two records with the same key, or an empty key, are an error, which changes nothing, and so is an `update` of a record that was replaced while its function ran. `get`, `update` and `remove` of a key that is gone do nothing. `insert` and `remove` move every record after theirs, so take many out with one `set` of those that stay.
 
-The selection of a Table is a list of keys, also without `multiple`, so it survives sorting. `on_change` gets all that are selected, and `on_submit` runs for Enter and a double click. A `selection` that follows a state needs that handler to set it. The key of a removed record stays in it until the user selects again: `get` tells whether it is still there.
-
-The Table does not sort: the application does, in `on_click` of the [TableColumn](#tablecolumn), and `sort` of the column shows the arrow. `table.scroll_to(key)` brings a row into view.
-
-A [List](#list) shows the same records as rows of nodes: the function of `list.records(tasks, |task| ...)` builds the row of one record and returns its node, which may have others in it. It gets a `Signal<T>` of the record, which changes with it. It runs once each time a row is built, for those in view and some around them, and again for one that comes back after scrolling. It changes nothing: `ui.state` and changes of records are errors there. What it makes, such as handlers and signals with all that they capture, goes with the row. If it fails, the row stays empty and the error goes where those of handlers go.
+A [List](#list) shows the same records as rows of nodes:
 
 ```rust
 let tasks = ui.records(read_tasks(), |task: &Task| task.key.clone());
@@ -313,7 +309,7 @@ list.scroll_to("3");
 
 ## Menus and shortcuts
 
-The [Menus](#menu) of a Window are its menu bar; on macOS they are in the bar of the screen while the window is in front. A Window takes any number of them besides its one child. A [MenuItem](#menuitem) with a `role` such as "quit" or "copy" has the text and the shortcut of the platform, and does its work without a handler; only the roles "about" and "settings" need one. The guidelines of GNOME want no menu bar but a button in the title bar; Nativane shows a bar there too for now.
+The menu bar and its items are described under [Menu](#menu) and [MenuItem](#menuitem).
 
 `context_menu` gives any node that is in a container a Menu of its own, which opens with the right button; the [Table](#table) has an example. It is no child of the node, goes with it, and needs no `text`. Its items are those of the bar, but a shortcut there is only shown.
 
@@ -341,7 +337,7 @@ let paste = ui.button().text("Paste address").on_click(move || {
 
 ## Other threads
 
-Nodes and states stay on the thread of the application: they are not `Send`. `ui.sender(handler)` returns a `Sender<T>`, which another thread uses and which can be cloned; `handler` gets each value on the thread of the application. In a browser, which has no threads, a future sends in the same way (`wasm_bindgen_futures::spawn_local`). A handler that waits or computes for long stops the whole interface, so do that in a thread. However much is sent, the window goes on to react, but the values arrive later and later. So report at most as often as the screen changes, about 60 times in a second, and the last state instead of every step.
+Nodes and states stay on the thread of the application: they are not `Send`. `ui.sender(handler)` returns a `Sender<T>`, which another thread uses and which can be cloned; `handler` gets each value on the thread of the application. In a browser, which has no threads, a future sends in the same way (`wasm_bindgen_futures::spawn_local`). `send` returns an error once the application has ended, as when its last window has closed; to tell a thread that waits or sends seldom, set an `Arc<AtomicBool>` in `on_closed` of the window. A handler that waits or computes for long stops the whole interface, so do that in a thread. However much is sent, the window goes on to react, but the values arrive later and later. So report at most as often as the screen changes, about 60 times in a second, and the last state instead of every step.
 
 ```rust
 let status = ui.state(String::from("Loading ..."));
@@ -388,9 +384,26 @@ let quit = ui.button().text("Quit").on_click(move || ui.quit());
 
 `window.close()` closes one window, without asking. To ask before the user closes a window, give it `on_close_requested`, as in the example of [Window](#window). A MenuItem with the role "quit" asks each window in the same way.
 
+## What a platform lacks
+
+A browser shows no Menus and no dialogs for files, and has one window. All of it can be described, and the same program runs there; a second Window is an error. To leave out what would do nothing, such as a button "Open…", ask for the capability:
+
+```rust
+use nativane::untyped::Capability;
+
+// `application` is `None` only once the application has ended.
+let has_dialogs = ui.application().is_some_and(|app| {
+    let has = app.backend_info().capabilities;
+    has.contains(&Capability::FileDialogs)
+});
+let open = ui.button().text("Open…").visible(has_dialogs);
+```
+
+The others are `Menus`, `MultipleWindows`, `NativeHost` and `Screenshot`.
+
 ## Widgets of the platform
 
-What no kind of node offers, such as a drawing, a video or a browser view, is a widget of the platform in a `NativeHost`. The method `content` comes from a trait in the module of the platform, `nativane::gtk`, `nativane::win32`, `nativane::appkit` or `nativane::web`, and takes the widget type of that platform: a `gtk4` widget, an `HWND`, an `NSView` or a `web_sys::Element`. Use the `gtk4`, `windows`, `objc2_app_kit` and `web_sys` that these modules export, so that both sides have the same version. The example for GTK is under [NativeHost](#nativehost). In a browser:
+What no kind of node offers, such as a drawing, a video or a browser view, is a widget of the platform in a `NativeHost`. The method `content` comes from a trait in the module of the platform, `nativane::gtk`, `nativane::win32`, `nativane::appkit` or `nativane::web`, and takes the widget type of that platform: a `gtk4` widget, an `HWND`, an `NSView` or a `web_sys::Element`. Use the `gtk4`, `windows`, `objc2_app_kit` and `web_sys` that these modules export, so that both sides have the same version. The example for GTK is under [NativeHost](#nativehost). Before you write a control that draws itself, read [A control of your own](own-control-rust.md): it has the code for each platform, with keys, focus, a name for screen readers, dark colours and animation. [Show 3D](https://github.com/ventrion/nativane/blob/main/docs/guides/3d.md) has the graphics card draw, with OpenGL, Direct3D, Metal or WebGL. In a browser:
 
 ```rust
 use nativane::web::HostContent;
@@ -442,6 +455,10 @@ The kinds are `Window`, `Dialog`, `Message`, `OpenDialog`, `SaveDialog`, `Column
 
 A top-level window of the application.
 
+`width` and `height` are the first size of its content, not a limit: a window is never smaller than its content needs, it grows when content is added, and the user can resize it. It takes one child, usually a Column, and any number of Menus besides. Without a handler for `on_close_requested` it closes when the user asks; with one it stays open until the handler calls `close`. The application ends when its last window closes.
+
+In a browser the page gives the window its size.
+
 `ui.window()` makes one, a `Window`. It takes one child.
 
 | Property | Default | What it is |
@@ -484,6 +501,12 @@ window
 ### Dialog
 
 A small window over another one, which the user cannot operate meanwhile.
+
+Ask for anything with a Dialog: give it one child and `open` it over the window, its owner, which the user cannot operate meanwhile. What follows belongs into the handlers of its buttons, which call `close`. A Button with `primary` is the one that Enter presses. It closes on request as a Window does, so `on_close_requested` decides if it has a handler.
+
+On macOS it has no title bar: its title is a line above its child.
+
+It has no title bar in a browser either.
 
 `ui.dialog()` makes one, a `Dialog`. It takes one child.
 
@@ -542,6 +565,8 @@ let button = ui.button().id("rename").text("Rename").on_click(rename);
 
 A question to the user, or something to tell, in the platform's own form, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
 
+Ask a question with up to three answers, or tell something, with a Message, which `open` shows over a window. The button that confirms is always there, and an empty text for it is "OK"; `reject` and `cancel` are there if they have a text. It is answered once: the handler of the first answer runs, and then the Message is destroyed. Enter confirms, and Escape cancels if there is `cancel`. There is no call that waits for the answer: it would stop the interface.
+
 `ui.message()` makes one, a `Message`. It has no children.
 
 | Property | Default | What it is |
@@ -585,6 +610,10 @@ window.on_close_requested(move || {
 
 The platform's dialog in which the user chooses files or folders that there are, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
 
+`open` shows it over a window. The handler of `on_confirm` gets full paths; reading and writing is up to the application. `on_cancel` runs for everything else that ends the dialog on the user's side. It is answered once, and the node is destroyed after the handler. With `extensions` only files that end in one of them are offered, and without any, all are.
+
+On the web, where a page never learns a path, this only runs `on_cancel`.
+
 `ui.open_dialog()` makes one, a `OpenDialog`. It has no children.
 
 | Property | Default | What it is |
@@ -619,6 +648,10 @@ let button = ui.button().id("open").text("Open…").on_click(open);
 ### SaveDialog
 
 The platform's dialog in which the user says where a file goes and what it is called, over a window that cannot be operated meanwhile. It writes nothing. The first answer destroys it, after its handler.
+
+`open` shows it over a window. The handler of `on_confirm` gets the full path; writing is up to the application. It asks before it replaces a file, so the application does not ask again. `file_name` is a name alone, without a folder. It is answered once, and the node is destroyed after the handler.
+
+On the web, where a page never learns a path, this only runs `on_cancel`.
 
 `ui.save_dialog()` makes one, a `SaveDialog`. It has no children.
 
@@ -667,6 +700,8 @@ window.on_close_requested(move || {
 
 Lays out its children from top to bottom.
 
+`gap` is the space between its children and `padding` that around them, in logical pixels. `align` is `start` by default, so children keep their natural size: set it to `stretch` where fields, rows and buttons should fill the width. Give `grow` 1 to the child that takes the rest of the height. A child that is hidden with `visible` false takes no space and no gap.
+
 `ui.column()` makes one, a `Column`. It takes any number of children.
 
 | Property | Default | What it is |
@@ -697,6 +732,8 @@ let column = ui
 
 Lays out its children from left to right.
 
+`gap` is the space between its children and `padding` that around them, in logical pixels. Give `grow` 1 to the child that takes the rest, such as the TextInput next to a Button. `grow` and `justify` do nothing in a Row that is only as wide as its children, as it has no free space: stretch the Row. A child that is hidden with `visible` false takes no space and no gap.
+
 `ui.row()` makes one, a `Row`. It takes any number of children.
 
 | Property | Default | What it is |
@@ -722,6 +759,8 @@ let row = ui
 ### Grid
 
 Lays out its children in rows and columns, which they fill row by row. A column that has a child with `grow` takes the rest of the width.
+
+Its rows have `columns` cells each, and an invisible child takes none. A column is as wide as its widest child, unless one of them has `grow`: then it takes a share of the rest of the width. A form is a Grid of two columns, a Label and its field by turns, with `grow` 1 on the fields. `column_span` lets a child take several columns of its row, and has no effect outside a Grid. A ScrollView in a Grid needs a `height` or `max_height` to scroll.
 
 `ui.grid()` makes one, a `Grid`. It takes any number of children.
 
@@ -764,6 +803,8 @@ let form = ui
 
 Shows one child, which may be larger than the view, and lets the user scroll it.
 
+Put what may not fit into a ScrollView: it takes one child, usually a Column, and scrolls along its `axis`. Let it fill its container in the direction in which it scrolls, with `grow` 1 along that direction or `align` `stretch` across it, or give it a `height`; the containers around it fill theirs in the same way. Then it takes what the others leave, at least 100 pixels, and else it is as large as its content. `scroll_into_view` shows a node.
+
 `ui.scroll_view()` makes one, a `ScrollView`. It takes one child.
 
 | Property | Default | What it is |
@@ -790,6 +831,8 @@ let column = ui.column().align(Align::Stretch).child(log).child(add);
 ### Tabs
 
 Shows one of several pages, and a row of tabs with which the user chooses another. Without a `value` that names one, it is the first.
+
+`value` names the page that is shown, by its `key`, or by its text if it has none; an empty or unknown one shows the first visible page. `on_change` comes when the user has chosen another page. All pages exist at once and keep their state, but what is on a page that is not shown counts as hidden. The Tabs are as large as the largest page, so put a long page into a ScrollView.
 
 `ui.tabs()` makes one, a `Tabs`. It takes any number of children.
 
@@ -827,6 +870,8 @@ page.set("server".into());
 
 A page of Tabs, with the text of its tab.
 
+It takes one child. Give it a `key` where its text changes, as in "Inbox (3)": without one, the page that is shown has another name then. Its child fills it like the child of a Window, and what sticks out is cut off. Where it needs more, put a Column into it.
+
 `ui.tab()` makes one, a `Tab`. It takes one child.
 
 | Property | Default | What it is |
@@ -854,6 +899,8 @@ let mail = ui.tabs().value("Sent").child(inbox).child(sent);
 
 A piece of read-only text.
 
+Leave its height to the layout: what does not fit is cut off, and the inspection reports `text_clipped`. An empty Label is one line high and has no width. `wrap` is true by default.
+
 `ui.label()` makes one, a `Label`. It has no children.
 
 | Property | Default | What it is |
@@ -876,6 +923,8 @@ let status = ui
 ### Button
 
 A push button.
+
+Its `on_click` runs when the user presses it. `primary` marks the one that Enter presses in its Window or Dialog, and gives it the colour that the platform has for such a button. The control with the focus comes first, so a Button with the focus presses itself. A key that is held down counts once.
 
 `ui.button()` makes one, a `Button`. It has no children.
 
@@ -905,6 +954,8 @@ let save = ui
 ### TextInput
 
 A single-line text field.
+
+`on_change` gets the text that the user has made, and `on_submit` runs for Enter. A TextInput without a handler for `on_submit` leaves Enter to the primary button. It has no `text` of its own, so give it an `accessible_label`: a `placeholder` is not a name.
 
 `ui.text_input()` makes one, a `TextInput`. It has no children.
 
@@ -941,6 +992,8 @@ let input = ui
 
 A text field with several lines, which scrolls by itself.
 
+`value` has `\n` alone between its lines, and each `on_change` carries the whole text. By nature it is as wide as a TextInput and four lines high and does not grow with its content, so give it `grow` or a `height`. Enter starts a new line, and Tab leaves it. It has no `placeholder`, so give it an `accessible_label`.
+
 `ui.text_area()` makes one, a `TextArea`. It has no children.
 
 | Property | Default | What it is |
@@ -972,6 +1025,8 @@ let area = ui
 
 A box the user can check, with a label.
 
+Take it for something that is on or off. `on_change` gets the new state when the user changes it. A `checked` that follows a state needs that handler to set it, or what the user has done is undone. For a setting that takes effect at once, take a Toggle.
+
 `ui.checkbox()` makes one, a `Checkbox`. It has no children.
 
 | Property | Default | What it is |
@@ -1001,6 +1056,8 @@ let terms = ui
 
 A switch that is on or off, with a label.
 
+Take it for a setting that takes effect at once. Its text is at the left and the switch at the right end of its frame, and a click on the text switches too. `on_change` gets the new state. In a frame that is too narrow for both, the switch keeps its place and the text is cut off before it.
+
 `ui.toggle()` makes one, a `Toggle`. It has no children.
 
 | Property | Default | What it is |
@@ -1029,6 +1086,8 @@ let dark = ui
 ### Slider
 
 A handle on a line that the user moves to choose a number.
+
+For a number where about is enough; where it must be exact, take a TextInput. It allows `minimum` plus whole steps up to `maximum`, and `maximum` itself; with `step` 0 every number between the limits. `on_change` comes for each move while the user drags. It is 160 pixels wide where nothing else says so, and the wheel never changes its value.
 
 `ui.slider()` makes one, a `Slider`. It has no children.
 
@@ -1062,6 +1121,8 @@ let slider = ui
 
 A bar that shows how far some work is.
 
+The part `value` / `maximum` of its bar is filled. With `indeterminate` it shows that something goes on, in the way of the platform, and ignores `value`. It takes no focus. It is 160 pixels wide where nothing else says so, and needs an `accessible_label`.
+
 `ui.progress_bar()` makes one, a `ProgressBar`. It has no children.
 
 | Property | Default | What it is |
@@ -1088,6 +1149,8 @@ let progress = ui
 
 A picture. Without an `accessible_label` it is decoration, which screen readers pass over.
 
+The application gives the bytes of a PNG or JPEG file as `data`. By nature it has the size of the picture, one pixel of the file for one logical pixel, and `fit` says how it lies in a frame of other proportions. Without an `accessible_label` it is decoration. What is no picture shows nothing, and the inspection reports `broken_image`; the call cannot fail.
+
 `ui.image()` makes one, a `Image`. It has no children.
 
 | Property | Default | What it is |
@@ -1111,6 +1174,8 @@ let logo = ui
 ### Select
 
 Shows one of several options and lets the user choose another from a list.
+
+Take it for more than about five options. `value` is the text of the chosen option, and empty means that none is. Two equal options, or an empty one, are an error. A `value` that is none of the options shows nothing and stays, so `options` and `value` may change in either order. `on_change` comes once, when the user has chosen.
 
 `ui.select()` makes one, a `Select`. It has no children.
 
@@ -1142,6 +1207,8 @@ let format = ui
 
 Shows several options one below the other, each with a radio button, of which the user chooses one.
 
+Take it for one of a few options, all in sight. What a Select says of `value`, of the options and of what the application sets holds for it too. `on_change` comes once for each choice of the user. It has no `text` of its own, so give it an `accessible_label`.
+
 `ui.radio_group()` makes one, a `RadioGroup`. It has no children.
 
 | Property | Default | What it is |
@@ -1171,6 +1238,8 @@ let printed = ui
 ### Table
 
 Shows the texts of many records as rows, which can be selected, below the headers of its columns.
+
+It scrolls by itself: give it `grow` or a `height`. The selection is a list of keys, also without `multiple`, so it survives sorting; `on_change` gets all that are selected, and `on_submit` runs for Enter and a double click. A `selection` that follows a state needs `on_change` to set it, and the key of a removed record stays in the selection until the user selects again: reading the record by its key tells whether it is still there. `scroll_to` brings the row of a key into view.
 
 `ui.table()` makes one, a `Table`. It takes any number of children.
 
@@ -1223,6 +1292,8 @@ table.context_menu(ui.menu().child(delete));
 
 A column of a Table, with its header.
 
+`text` is its header. The Table does not sort: the application does, in `on_click` of the TableColumn, and `sort` shows the arrow. A column is 120 pixels wide where `width` says nothing else, and what is left of the width of the Table is shared by `grow`. The user may drag its width, and the application does not learn of that.
+
 `ui.table_column()` makes one, a `TableColumn`. It has no children.
 
 | Property | Default | What it is |
@@ -1263,6 +1334,8 @@ size.on_click(move || {
 
 A line across its container, between what comes before and after it.
 
+It is upright in a Row and lies elsewhere. It has no property for its direction and takes no focus. Its thickness is that of the platform. In a Menu it divides the items.
+
 `ui.separator()` makes one, a `Separator`. It has no children.
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
@@ -1276,6 +1349,14 @@ let line = ui.separator().id("line");
 ### Menu
 
 A list of commands that opens: in the menu bar of a Window, or beside an item of another Menu. A Separator divides its items.
+
+The Menus of a Window are its menu bar, and a Window takes any number of them besides its one child. A Menu in a Menu opens beside its entry. A Menu has no frame and takes no part in the layout. `context_menu` gives a node in a container a Menu of its own.
+
+On macOS the Menus are in the bar of the screen while the window is in front.
+
+The guidelines of GNOME want no menu bar but a button in the title bar; Nativane shows a bar there too for now.
+
+The browser shows no Menus, also no context menus, so give what matters a Button too.
 
 `ui.menu()` makes one, a `Menu`. It takes any number of children.
 
@@ -1319,6 +1400,8 @@ window
 
 A command in a Menu.
 
+Its `on_click` runs when the user chooses it. A MenuItem with a `role` such as "quit" or "copy" has the text and the shortcut of the platform, and does its work without a handler; only the roles "about" and "settings" need one. `checked` shows a mark that only the application sets. A shortcut belongs to the item in the menu bar; in a context menu it is only shown.
+
 `ui.menu_item()` makes one, a `MenuItem`. It has no children.
 
 | Property | Default | What it is |
@@ -1350,6 +1433,10 @@ let item = ui
 
 Shows many records as rows of nodes, which a function of the application builds: only those in view and some around them. All rows are equally high.
 
+Nothing in it can be selected; a row has buttons instead. The function of `records` builds the row of one record and returns its node, which may have others in it; it gets a signal of the record, which changes with it. It runs once each time a row is built, for those in view and some around them, and again for one that comes back after scrolling. It changes nothing: making a state and changing records are errors there. What it makes, such as handlers and signals with all that they capture, goes with the row. If it fails, the row stays empty and the error goes where those of handlers go.
+
+The signal of the record is a `Signal<T>`.
+
 `ui.list()` makes one, a `List`. It has no children.
 
 | Property | Default | What it is |
@@ -1379,11 +1466,13 @@ list.records(tasks, move |task| {
 
 Hosts one platform widget supplied by the application.
 
+What no kind of node offers, such as a drawing, a video or a browser view, is a widget of the platform in a NativeHost. It is a leaf in the layout. Give it `grow`, or a `width` and a `height`, where the widget has no size of its own. The widget gets the wheel first.
+
 `ui.native_host()` makes one, a `NativeHost`. It has no children.
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`, `content(&widget)`, `remove_content()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`, `content(&widget)`, `remove_content()`, `follow(signal, |value| ...)`.
 
 ```rust
 use nativane::gtk::HostContent;
@@ -1393,7 +1482,6 @@ use nativane::gtk::gtk4::{Orientation, Scale};
 
 let volume = ui.state(50.0);
 let scale = Scale::with_range(Orientation::Horizontal, 0.0, 100.0, 1.0);
-scale.set_value(volume.get());
 // What happens in the widget comes into the interface through a state.
 scale.connect_value_changed(move |scale| volume.set(scale.value()));
 // A widget asks for little space, so say what it gets.
@@ -1402,7 +1490,9 @@ let host = ui
     .id("volume")
     .accessible_label("Volume")
     .width(200)
-    .content(&scale);
+    .content(&scale)
+    // And the state into the widget.
+    .follow(volume, move |volume| scale.set_value(*volume));
 ```
 
 ## Shared properties
@@ -1464,6 +1554,7 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 | `destroy()` | Message, OpenDialog, SaveDialog, Column, Row, Grid, ScrollView, Tabs, Tab, Label, Button, TextInput, TextArea, Checkbox, Toggle, Slider, ProgressBar, Image, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, List, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
 | `content(&widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `remove_content()` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
+| `follow(signal, \|value\| ...)` | NativeHost | Has the widget in it follow a state or signal: the function gets the value and shows it in the widget. It runs once the interface is built, and again after each handler that has changed the signal, until the node is destroyed. It may do what a handler may. A second call adds a function. |
 
 ## Enums
 

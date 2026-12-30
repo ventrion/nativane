@@ -1,0 +1,23 @@
+$ nativane tree
+main  Window  "Split the bill"  0,0 360x180
+  'main/column[0]'  Column  0,0 360x180
+    'main/column[0]/row[0]'  Row  16,16 328x34
+      'main/column[0]/row[0]/label[0]'  Label  "Amount"  0,8 58x18
+      amount  TextInput  value="40"  66,0 262x34  focused
+    'main/column[0]/row[1]'  Row  16,62 328x34
+      'main/column[0]/row[1]/label[0]'  Label  "People"  0,8 49x18
+      people  Select  value="2"  57,0 52x34
+    tip  Checkbox  "Add 10% tip"  16,108 328x26
+    share  Label  "Each pays 20.00"  16,146 328x18
+$ nativane issues
+amount  missing_accessible_name  The TextInput has no name for assistive technology: set accessible_label, as a placeholder is not a name.
+$ nativane set-value amount 50
+amount  TextInput  value="50"  66,0 262x34  focused
+$ nativane toggle tip
+tip  Checkbox  "Add 10% tip"  16,108 328x26  checked
+$ nativane node share
+share  Label  "Each pays 25.00"  16,146 328x18
+$ nativane set-value people 4
+people  Select  value="4"  57,0 52x34
+$ nativane node share
+share  Label  "Each pays 13.75"  16,146 328x18

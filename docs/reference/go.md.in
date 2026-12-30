@@ -1,6 +1,6 @@
 # Nativane in Go
 
-The API of Nativane for applications in Go, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
+The API of Nativane for applications in Go, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application. `nativane skill install` puts this skill into your project; the command is in the checkout: `cargo install --locked --path crates/nativane-cli`.
 
 Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other goroutines](#other-goroutines), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
@@ -80,17 +80,13 @@ The function of `nativane.TableRecords(table, files, ...)` returns the texts of 
 
 Two records with the same key, or an empty key, are an error, which changes nothing, and so is an `Update` of a record that was replaced while its function ran. `Get`, `Update` and `Remove` of a key that is gone do nothing. If the function for the texts panics, or returns another number of them, the rows stay empty and the handler of `App.OnError` learns of it. `Insert` and `Remove` move every record after theirs, so take many out with one `Set` of those that stay.
 
-The selection of a Table is a list of keys, also without `Multiple`, so it survives sorting. `OnChange` gets all that are selected, and `OnSubmit` runs for Enter and a double click. A selection that follows a state needs that handler to set it. The key of a removed record stays in it until the user selects again: `Get` tells whether it is still there.
-
-The Table does not sort: the application does, in `OnClick` of the [TableColumn](#tablecolumn), and `Sort` of the column shows the arrow. `table.ScrollTo(key)` brings a row into view.
-
-A [List](#list) shows the same records as rows of nodes: the function of `nativane.ListRecords(list, tasks, ...)` builds the row of one record and returns its node, which may have others in it. It gets a `nativane.Signal[T]` of the record, which changes with it. It runs once each time a row is built, for those in view and some around them, and again for one that comes back after scrolling. It changes nothing: `nativane.NewState` and changes of records are errors there. What it makes, such as handlers and signals with all that they capture, goes with the row. If it fails, the row stays empty and the error goes where those of handlers go.
+A [List](#list) shows the same records as rows of nodes:
 
 {{snippet bindings/go/reference_test.go list-records}}
 
 ## Menus and shortcuts
 
-The [Menus](#menu) of a Window are its menu bar; on macOS they are in the bar of the screen while the window is in front. A Window takes any number of them besides its one child. A [MenuItem](#menuitem) with a `role` such as "quit" or "copy" has the text and the shortcut of the platform, and does its work without a handler; only the roles "about" and "settings" need one. The guidelines of GNOME want no menu bar but a button in the title bar; Nativane shows a bar there too for now.
+The menu bar and its items are described under [Menu](#menu) and [MenuItem](#menuitem).
 
 `ContextMenu` gives any node that is in a container a Menu of its own, which opens with the right button; the [Table](#table) has an example. It is no child of the node, goes with it, and needs no `text`. Its items are those of the bar, but a shortcut there is only shown.
 
@@ -104,7 +100,7 @@ A shortcut is a text such as `"Ctrl+Shift+S"`: `Ctrl` (Command on macOS), `Alt` 
 
 ## Other goroutines
 
-Only `ui.Post` and `ui.Quit` work on another goroutine; `Set` changes nothing there and `Get` returns the zero value. `Post` runs a function on the goroutine of the application, in its next turn. A handler that waits, for a channel for example, stops the whole interface. However much is posted, the window goes on to react, but the functions run later and later. So report at most as often as the screen changes, about 60 times in a second, and the last state instead of every step.
+Only `ui.Post` and `ui.Quit` work on another goroutine; `Set` changes nothing there and `Get` returns the zero value. `Post` runs a function on the goroutine of the application, in its next turn. It returns false once the application is ending, as when its last window has closed; to tell a goroutine that waits or posts seldom, cancel a `context.Context` in `OnClosed` of the window. A handler that waits, for a channel for example, stops the whole interface. However much is posted, the window goes on to react, but the functions run later and later. So report at most as often as the screen changes, about 60 times in a second, and the last state instead of every step.
 
 {{snippet bindings/go/reference_test.go threads}}
 
@@ -124,7 +120,7 @@ The application ends when its last window closes. `ui.Quit` closes all windows w
 
 ## Widgets of the platform
 
-What no kind of node offers, such as a drawing or a video, is a widget of the platform in a `NativeHost`.
+What no kind of node offers, such as a drawing or a video, is a widget of the platform in a `NativeHost`. Before you write a control that draws itself, read [A control of your own](own-control-go.md): it has the code for each platform, with keys, focus, a name for screen readers, dark colours and animation. [Show 3D](https://github.com/ventrion/nativane/blob/main/docs/guides/3d.md) has the graphics card draw, with OpenGL, Direct3D or Metal.
 
 On Linux it is one of GTK, with the package `github.com/ventrion/nativane/bindings/go/gtk`. `gtk.Content(host, widget)` takes the address of a `GtkWidget`, so it works with any binding of GTK4 for Go and with cgo. The example is under [NativeHost](#nativehost).
 

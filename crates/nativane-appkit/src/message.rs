@@ -64,7 +64,7 @@ impl Question {
     /// The views in the window of a new Message.
     pub fn new(main: MainThreadMarker, listener: &Listener, content: &NSView) -> Question {
         let icon = NSImageView::new(main);
-        icon.setImage(sys::application_icon().as_deref());
+        sys::show_application_icon(&icon);
         // It says nothing about the question.
         icon.setAccessibilityElement(false);
         let lines = [0, 1].map(|_| {

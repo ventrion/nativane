@@ -1,0 +1,22 @@
+---
+import Markdown from './Markdown.astro';
+import { all } from '../lib/data.ts';
+import { sections } from '../lib/repo.ts';
+
+interface Props {
+  level: 'h2' | 'h3';
+  only?: string[];
+}
+const { level: Name, only } = Astro.props;
+const [state] = await all('state');
+const parts = sections(state.body).filter((part) => !only || only.includes(part.heading));
+---
+
+{
+  parts.map((part) => (
+    <section>
+      <Name id={part.heading.toLowerCase().replaceAll(' ', '-')}>{part.heading}</Name>
+      <Markdown text={part.text} from={state.file} />
+    </section>
+  ))
+}

@@ -1,0 +1,43 @@
+---
+import Spelled from './Spelled.astro';
+import Table from './Table.astro';
+import { inline } from '../lib/markdown.ts';
+
+interface Props {
+  label: string;
+  properties: any[];
+}
+const rows = await Promise.all(
+  Astro.props.properties.map(async (property) => ({
+    ...property,
+    html: await inline(property.doc),
+    defaults: Object.fromEntries(
+      await Promise.all(
+        Object.entries(property.languages).map(async ([language, spelled]: [string, any]) => [
+          language,
+          await inline(spelled.default),
+        ]),
+      ),
+    ),
+  })),
+);
+---
+
+<Table label={Astro.props.label} columns={['Property', 'Methods', 'Default', 'What it does']}>
+  {
+    rows.map((property) => (
+      <tr id={`property-${property.key}`}>
+        <th scope="row"><code>{property.name}</code></th>
+        <td>
+          <Spelled values={Object.fromEntries(Object.entries(property.languages).map(([l, s]: any) => [l, s.setters]))} />
+        </td>
+        <td>
+          {Object.entries(property.defaults).map(([language, html]) => (
+            <span class="in-language spelled" data-lang={language} set:html={html as string} />
+          ))}
+        </td>
+        <td set:html={property.html} />
+      </tr>
+    ))
+  }
+</Table>

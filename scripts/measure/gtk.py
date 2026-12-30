@@ -14,6 +14,8 @@ import time
 RUNS = 10
 # Memory is read this long after the first frame, when nothing moves any more.
 SETTLE = 2.0
+# What `measure` has found, by name.
+RESULTS = {}
 TREE = b'{"jsonrpc":"2.0","id":1,"method":"tree"}\n'
 
 
@@ -70,10 +72,41 @@ def run(command, inspected, variables={}):
             process.wait()
 
 
+def write_json(builds, programs, extra={}):
+    """The numbers in the form of docs/acceptance-m4/measurements.json. `programs` has
+    for each measured name the program, the language and the file."""
+    rows = [
+        {
+            "program": program,
+            "language": language,
+            **RESULTS[name],
+            "program_bytes": file.stat().st_size,
+            "program_bytes_stripped": None if file.suffix == ".py" else stripped(file),
+        }
+        for name, program, language, file in programs
+    ]
+    machine = f"{os.cpu_count()} logical processors, {os.uname().machine}, in the GTK container"
+    linux = {"platform": "linux", "machine": machine, "programs": rows, **extra}
+    revision = os.environ.get("NATIVANE_REVISION") or None
+    text = json.dumps({"revision": revision, "platforms": [linux]}, indent=2)
+    (builds / "measurements.json").write_text(text + "\n")
+
+
 def measure(name, command, inspected, variables={}):
     run(command, inspected, variables)  # warms the caches of the disk
     before = os.getloadavg()[0]
     times, pss, private = zip(*(run(command, inspected, variables) for _ in range(RUNS)))
+    RESULTS[name] = {
+        "startup_ms": {
+            "median": round(statistics.median(times)),
+            "min": round(min(times)),
+            "max": round(max(times)),
+        },
+        "memory_mib": {
+            "pss": round(statistics.median(pss) / 1024, 1),
+            "private": round(statistics.median(private) / 1024, 1),
+        },
+    }
     print(
         f"{name}: startup median {statistics.median(times):.0f} ms "
         f"(min {min(times):.0f}, max {max(times):.0f}); "
@@ -114,6 +147,23 @@ def bindings(builds):
     measure("contacts", [str(builds / "rust-contacts")], True)
     if (builds / "baseline").exists():
         measure("baseline", [str(builds / "baseline")], False)
+    programs = [
+        (name, "counter", name, builds / f"{name}-counter") for name in ("rust", "cpp", "go")
+    ]
+    programs.insert(2, ("python", "counter", "python", builds / "python-counter.py"))
+    programs.append(("contacts", "contacts", "rust", builds / "rust-contacts"))
+    if (builds / "baseline").exists():
+        programs.append(("baseline", "empty window", None, builds / "baseline"))
+    library = builds / "libnativane_ffi.so"
+    extra = {
+        "library": {
+            "file": library.name,
+            "bytes": library.stat().st_size,
+            "bytes_stripped": stripped(library),
+        },
+        "python_package_bytes": package,
+    }
+    write_json(builds, programs, extra)
     subprocess.run(["python3", "--version"], check=True)
     subprocess.run(["go", "version"], check=True)
     subprocess.run(["g++", "--version"], check=True)
@@ -128,9 +178,12 @@ def main():
     print("sizes in bytes")
     for binary in sorted(builds.iterdir()):
         print(f"  {binary.name:24} {binary.stat().st_size}")
+    builds = builds.resolve()
     measured = [b for b in sorted(builds.iterdir()) if b.name.endswith(("-inspect", "-baseline"))]
     for binary in measured:
         measure(binary.name, [str(binary.resolve())], binary.name.endswith("-inspect"))
+    # The name of a build says what it is, such as `small-counter-inspect`.
+    write_json(builds, [(b.name, b.name, "rust", b) for b in measured])
 
 
 main()

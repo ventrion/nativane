@@ -1,0 +1,1 @@
+Take it for more than about five options. `value` is the text of the chosen option, and empty means that none is. Two equal options, or an empty one, are an error. A `value` that is none of the options shows nothing and stays, so `options` and `value` may change in either order. `{on:change}` comes once, when the user has chosen.

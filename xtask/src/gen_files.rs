@@ -6,11 +6,12 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use nativane_bindgen::{
-    Spec, c_header, c_tests, cpp, cpp_every, go, go_every, python, python_every, reference,
-    rust_binding, rust_core, rust_every, rust_ffi,
+    Spec, c_header, c_tests, cpp, cpp_every, go, go_every, guides, notes, own_control, python,
+    python_every, reference, rust_binding, rust_core, rust_every, rust_ffi,
 };
 
 const SPEC: &str = "spec/nativane.toml";
+const README: &str = "README.md";
 const CORE: &str = "crates/nativane-core/src/generated.rs";
 const RUST: &str = "crates/nativane/src/generated.rs";
 const FFI: &str = "crates/nativane-ffi/src/generated.rs";
@@ -38,8 +39,10 @@ pub fn spec(root: &Path) -> Result<Spec, String> {
 
 /// Brings the generated files below `root` up to date, or with `check` only
 /// looks at them. Besides the spec, the skill for coding agents takes text and
-/// code from files there. Returns the paths that were out of date.
-pub fn run(root: &Path, check: bool) -> Result<Vec<&'static str>, Box<dyn Error>> {
+/// code from files there, the README takes the state of the project, and the
+/// guides take code from their programs. A link of a guide that leads nowhere
+/// is an error. Returns the paths that were out of date.
+pub fn run(root: &Path, check: bool) -> Result<Vec<String>, Box<dyn Error>> {
     let spec = spec(root)?;
     let outputs = [
         (CORE, rust_core::generate(&spec)?),
@@ -62,10 +65,29 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<&'static str>, Box<dyn Error>
     ];
     let read = |path: &str| fs::read_to_string(root.join(path));
     let skill = reference::generate(&spec, &read)?;
+    let file = |path| read(path).map_err(|e| format!("{path}: {e}"));
+    let readme = notes::readme(&file(README)?, &file(notes::STATE)?)
+        .map_err(|e| format!("{README}: {e}"))?;
+
+    let outputs: Vec<(String, String)> = outputs
+        .into_iter()
+        .chain(skill)
+        .chain([(README, readme)])
+        .map(|(path, content)| (path.to_owned(), content))
+        .collect();
+    let guides = guides(root, &outputs)?;
+    // The skill has the guide on own controls, made from it once it is filled.
+    let own_control = match guides.iter().find(|(path, _)| path == own_control::GUIDE) {
+        Some((_, guide)) => own_control::generate(guide, &read)?,
+        None => Vec::new(),
+    };
 
     let mut stale = Vec::new();
-    for (path, content) in outputs.into_iter().chain(skill) {
-        let file = root.join(path);
+    let own_control = own_control
+        .into_iter()
+        .map(|(path, content)| (path.to_owned(), content));
+    for (path, content) in outputs.into_iter().chain(guides).chain(own_control) {
+        let file = root.join(&path);
         match fs::read_to_string(&file) {
             Ok(current) if current == content => continue,
             Ok(_) => {}
@@ -82,11 +104,60 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<&'static str>, Box<dyn Error>
     Ok(stale)
 }
 
+/// The guides with their code, each with its path. Their links may lead to
+/// `generated` files, which are looked at as they are going to be.
+fn guides(
+    root: &Path,
+    generated: &[(String, String)],
+) -> Result<Vec<(String, String)>, Box<dyn Error>> {
+    let read = |path: &str| match generated.iter().find(|(name, _)| name == path) {
+        Some((_, content)) => Ok(content.clone()),
+        None => fs::read_to_string(root.join(path)),
+    };
+    let entries = match fs::read_dir(root.join(guides::GUIDES)) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(format!("{}: {e}", guides::GUIDES).into()),
+    };
+    let mut names = Vec::new();
+    for entry in entries {
+        let name = entry?.file_name().to_string_lossy().into_owned();
+        if name.ends_with(".md") && name != guides::CONTENTS {
+            names.push(format!("{}/{name}", guides::GUIDES));
+        }
+    }
+    names.sort();
+    let mut filled = Vec::new();
+    for path in names {
+        let text = read(&path).map_err(|e| format!("{path}: {e}"))?;
+        let content = guides::fill(&path, &text, &read)?;
+        let exists = |target: &str| {
+            generated.iter().any(|(name, _)| name == target) || root.join(target).exists()
+        };
+        guides::check_links(&path, &content, &read, &exists)?;
+        filled.push((path, content));
+    }
+    let path = format!("{}/{}", guides::GUIDES, guides::CONTENTS);
+    match read(&path) {
+        Ok(text) => {
+            let content = guides::contents(&path, &text, &filled)?;
+            let exists = |target: &str| {
+                generated.iter().any(|(name, _)| name == target) || root.join(target).exists()
+            };
+            guides::check_links(&path, &content, &read, &exists)?;
+            filled.push((path, content));
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("{path}: {e}").into()),
+    }
+    Ok(filled)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const ALL: [&str; 22] = [
+    const ALL: [&str; 27] = [
         CORE,
         RUST,
         FFI,
@@ -109,12 +180,17 @@ mod tests {
         "skills/nativane/reference/cpp.md",
         "skills/nativane/reference/python.md",
         "skills/nativane/reference/go.md",
+        README,
+        "skills/nativane/reference/own-control-rust.md",
+        "skills/nativane/reference/own-control-cpp.md",
+        "skills/nativane/reference/own-control-python.md",
+        "skills/nativane/reference/own-control-go.md",
     ];
 
     fn workspace() -> tempfile::TempDir {
         let root = tempfile::tempdir().unwrap();
         fs::create_dir_all(root.path().join("spec")).unwrap();
-        for file in ALL {
+        for file in ALL.iter().filter(|file| **file != README) {
             fs::create_dir_all(root.path().join(file).parent().unwrap()).unwrap();
         }
         let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
@@ -129,6 +205,37 @@ mod tests {
             let text = fs::read_to_string(repository.join(template)).unwrap();
             reference::sources(&text).for_each(copy);
         }
+        for kind in spec(&repository).unwrap().kinds {
+            copy(&format!("{}/{}.md", notes::NOTES, kind.name));
+        }
+        // The guides with their programs, and what they link to.
+        copy(&format!("{}/{}", guides::GUIDES, guides::CONTENTS));
+        for name in guides::ORDER {
+            let guide = format!("{}/{name}.md", guides::GUIDES);
+            copy(&guide);
+            // The programs, and the other files that the guide takes in.
+            for file in fs::read_dir(repository.join(guides::GUIDES).join(name)).unwrap() {
+                let file = file.unwrap().file_name().into_string().unwrap();
+                copy(&format!("{}/{name}/{file}", guides::GUIDES));
+            }
+            let text = fs::read_to_string(repository.join(&guide)).unwrap();
+            for link in guides::links(&text) {
+                let link = link.split('#').next().unwrap_or_default();
+                let target = repository.join(guides::GUIDES).join(link);
+                let to = root.path().join(guides::GUIDES).join(link);
+                if link.starts_with("../../skills") || link.is_empty() {
+                    continue;
+                }
+                if target.is_dir() {
+                    fs::create_dir_all(to).unwrap();
+                } else {
+                    fs::create_dir_all(to.parent().unwrap()).unwrap();
+                    fs::copy(target, to).unwrap();
+                }
+            }
+        }
+        let (begin, end) = notes::README_MARKS;
+        fs::write(root.path().join(README), format!("{begin}\n{end}\n")).unwrap();
         root
     }
 
@@ -151,6 +258,34 @@ mod tests {
         assert_eq!(run(root.path(), false).unwrap(), ALL);
         assert!(run(root.path(), true).unwrap().is_empty());
         assert!(run(root.path(), false).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_kind_without_notes_is_an_error_naming_the_file() {
+        let root = workspace();
+        let notes = "docs/reference/kinds/Button.md";
+        fs::remove_file(root.path().join(notes)).unwrap();
+        let error = run(root.path(), false).unwrap_err().to_string();
+        assert!(error.starts_with(notes), "{error}");
+
+        fs::write(root.path().join(notes), "A `{on:nothing}`.\n").unwrap();
+        let error = run(root.path(), false).unwrap_err().to_string();
+        assert!(error.starts_with(notes), "{error}");
+    }
+
+    #[test]
+    fn a_guide_is_stale_until_it_has_its_code_and_a_dead_link_is_an_error() {
+        let root = workspace();
+        run(root.path(), false).unwrap();
+        let guide = root.path().join("docs/guides/form.md");
+        let text = fs::read_to_string(&guide).unwrap();
+
+        fs::write(&guide, text.replacen("App::new", "App::old", 1)).unwrap();
+        assert_eq!(run(root.path(), true).unwrap(), ["docs/guides/form.md"]);
+
+        fs::write(&guide, format!("{text}\n[x](records.md#nowhere)\n")).unwrap();
+        let error = run(root.path(), false).unwrap_err().to_string();
+        assert!(error.contains("records.md#nowhere"), "{error}");
     }
 
     #[test]

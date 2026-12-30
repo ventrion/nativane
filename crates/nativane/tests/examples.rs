@@ -14,8 +14,10 @@ use std::time::{Duration, Instant};
 use nativane_inspect::client::{self, Client};
 use nativane_inspect::protocol::{
     ActionKind, ActionParams, ActionResult, Argument, Call, Defect, FoundIssue, Issues, Node,
-    NodeParams, PropertyValue,
+    NodeParams, PropertyValue, Screenshot, ScreenshotParams,
 };
+
+mod user;
 
 /// The variable that says where the directory of the sockets is.
 const PLACE: &str = if cfg!(windows) {
@@ -57,6 +59,8 @@ impl Example {
             .env(PLACE, directory)
             // Whoever runs the tests goes on with their work meanwhile.
             .env("NATIVANE_BACKGROUND", "1")
+            // Where the tests know what screen readers get, they ask for it.
+            .envs(user::LISTENS)
             .spawn()
             .unwrap();
         let deadline = Instant::now() + Duration::from_secs(30);
@@ -78,7 +82,8 @@ impl Example {
             action,
             value,
         });
-        let result: ActionResult = self.client.call(action).unwrap().read().unwrap();
+        let answer = self.client.call(action).and_then(|answer| answer.read());
+        let result: ActionResult = self.answered(answer);
         assert_eq!(result.turn_error, None);
         result.node
     }
@@ -88,11 +93,28 @@ impl Example {
             target: target.into(),
             rows: None,
         };
-        self.client
-            .call(Call::Node(target))
-            .unwrap()
-            .read()
-            .unwrap()
+        let call = Call::Node(target);
+        let answer = self.client.call(call).and_then(|answer| answer.read());
+        self.answered(answer)
+    }
+
+    /// What the program has answered. Where it has not, the failure says whether it
+    /// has ended, and how: a program may die without a word, of a signal.
+    #[track_caller]
+    fn answered<T, E: std::fmt::Display>(&mut self, answer: Result<T, E>) -> T {
+        answer.unwrap_or_else(|error| {
+            // The connection breaks a moment before the program is gone.
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let mut end = self.process.try_wait().unwrap();
+            while end.is_none() && Instant::now() < deadline {
+                std::thread::yield_now();
+                end = self.process.try_wait().unwrap();
+            }
+            match end {
+                Some(status) => panic!("{error}: the program has ended with {status}"),
+                None => panic!("{error}: the program still runs"),
+            }
+        })
     }
 
     fn issues(&mut self) -> Vec<FoundIssue> {
@@ -102,6 +124,7 @@ impl Example {
 
     /// Asks until the text of a node is as expected, which work in a thread
     /// brings about.
+    #[track_caller]
     fn wait_for_text(&mut self, target: &str, is_expected: impl Fn(&str) -> bool) {
         first_drawn(|| self.text(target), |text| is_expected(text));
     }
@@ -110,6 +133,14 @@ impl Example {
         match self.node(target).properties.get("text") {
             Some(PropertyValue::String(text)) => text.clone(),
             _ => String::new(),
+        }
+    }
+
+    /// The value of a ProgressBar.
+    fn number(&mut self, target: &str) -> f64 {
+        match self.node(target).properties.get("value") {
+            Some(PropertyValue::Number(value)) => *value,
+            _ => 0.0,
         }
     }
 
@@ -147,6 +178,102 @@ impl Example {
         node.frame.map(|f| [f.width, f.height]).unwrap()
     }
 
+    /// What a node looks like, as a file in PNG.
+    #[track_caller]
+    fn picture(&mut self, target: &str) -> Vec<u8> {
+        let ask = || {
+            let target = Some(target.into());
+            let call = Call::Screenshot(ScreenshotParams { target });
+            self.client.call(call).unwrap().read().unwrap()
+        };
+        first_drawn(ask, |picture: &Screenshot| !picture.outdated).png
+    }
+
+    /// Has the user do something at a node, if there is one here, until the Label
+    /// `rating` has this text.
+    fn user_acts(&mut self, target: &str, does: user::Does, expected: &str) {
+        self.user_acts_until(target, does, "rating", |text| text == expected);
+    }
+
+    /// The same with another Label, and a text that is as expected.
+    fn user_acts_until(
+        &mut self,
+        target: &str,
+        does: user::Does,
+        label: &str,
+        is_expected: impl Fn(&str) -> bool,
+    ) {
+        let window = first_drawn(|| self.node("main"), |node| !node.outdated);
+        let node = self.node(target).window_frame.unwrap();
+        let place = user::Place {
+            process: self.process.id(),
+            node: [node.x, node.y, node.width, node.height],
+            height: window.frame.unwrap().height,
+        };
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while user::acts(place, does) {
+            // It takes the program a moment.
+            for _ in 0..20 {
+                if is_expected(&self.text(label)) {
+                    return;
+                }
+            }
+            assert!(Instant::now() < deadline, "{does:?} has no effect");
+        }
+    }
+
+    /// Asks until the program has used no more processor time than the system can tell for
+    /// a fifth of a second.
+    #[track_caller]
+    fn wait_until_idle(&mut self) {
+        let process = self.process.id();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let (start, before) = (Instant::now(), user::processor_time(process));
+            while start.elapsed() < Duration::from_millis(200) {
+                std::thread::park_timeout(Duration::from_millis(50));
+            }
+            let used = user::processor_time(process) - before;
+            // One step of the clock, which has 64 in a second on Windows.
+            if used <= Duration::from_millis(16) {
+                return;
+            }
+            assert!(Instant::now() < deadline, "it still uses {used:?}");
+        }
+    }
+
+    /// Asks until a node looks like this, which an animation brings about.
+    #[track_caller]
+    fn wait_for_picture(&mut self, target: &str, expected: &[u8]) {
+        first_drawn(|| self.picture(target), |picture| picture == expected);
+    }
+
+    /// Asks until a node looks other than this. The first picture after a change can
+    /// still be the one before it, where an animation has yet to take its first step.
+    #[track_caller]
+    fn wait_for_another_picture(&mut self, target: &str, before: &[u8]) {
+        first_drawn(|| self.picture(target), |picture| picture != before);
+    }
+
+    /// Asks until a screen reader gets this of the control that is called "Rating", if one
+    /// can be asked here.
+    #[track_caller]
+    fn wait_until_heard(&mut self, value: f64, is_enabled: bool) {
+        let expected = user::Heard {
+            is_slider: true,
+            value,
+            is_enabled,
+        };
+        let process = self.process.id();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while let Some(heard) = user::hears(process, "Rating") {
+            if heard == expected {
+                return;
+            }
+            assert!(Instant::now() < deadline, "it is heard as {heard:?}");
+        }
+    }
+
     fn close(mut self) {
         assert!(self.act("main", ActionKind::Close, None).is_none());
         assert!(self.process.wait().unwrap().success());
@@ -155,6 +282,7 @@ impl Example {
 
 /// The first answer that is not `outdated`: on a busy machine a picture may take
 /// longer than an answer waits for it.
+#[track_caller]
 fn first_drawn<T>(mut ask: impl FnMut() -> T, is_drawn: impl Fn(&T) -> bool) -> T {
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
@@ -437,6 +565,247 @@ fn the_contacts_are_edited_saved_and_opened_again() {
     assert!(std::fs::read_to_string(file).unwrap().contains("Turin"));
 }
 
+/// The accessible description of a node, "" if it has none.
+fn description(example: &mut Example, target: &str) -> String {
+    match example
+        .node(target)
+        .properties
+        .get("accessible_description")
+    {
+        Some(PropertyValue::String(text)) => text.clone(),
+        None => String::new(),
+        Some(other) => panic!("{other:?}"),
+    }
+}
+
+/// The programs of the guides in `docs/guides`, which have the same ids and
+/// texts in every language.
+#[test]
+fn the_guide_form_refuses_what_is_missing_and_says_where() {
+    let place = tempfile::tempdir().unwrap();
+    let mut form = Example::start("guide_form", place.path());
+    let text = |value: &str| Some(Argument::String(value.into()));
+    assert_eq!(form.issues(), []);
+    assert!(form.node("name").focused);
+    let hints = ["name-hint", "email-hint", "course-hint"];
+    assert!(hints.iter().all(|hint| !form.node(hint).visible));
+
+    // Enter in a field presses the primary button.
+    form.act("name", ActionKind::Submit, None);
+    assert!(hints.iter().all(|hint| form.node(hint).visible));
+    // A screen reader reads the line with its field.
+    let fields = ["name", "email", "course"];
+    for (field, hint) in fields.into_iter().zip(hints) {
+        let line = form.text(hint);
+        assert_eq!(description(&mut form, field), line);
+    }
+    assert_eq!(form.text("result"), "");
+
+    form.act("name", ActionKind::SetValue, text(" Ada "));
+    assert!(!form.node("name-hint").visible);
+    assert_eq!(description(&mut form, "name"), "");
+    form.act("send", ActionKind::Click, None);
+    assert!(form.node("email").focused);
+    form.act("email", ActionKind::SetValue, text("ada"));
+    assert!(form.node("email-hint").visible);
+    form.act("email", ActionKind::SetValue, text("ada@example.org"));
+    assert!(!form.node("email-hint").visible);
+    form.act("send", ActionKind::Click, None);
+    assert!(form.node("course").focused);
+    assert!(form.node("course-hint").visible);
+    assert_eq!(form.text("result"), "");
+
+    form.act("course", ActionKind::SetValue, text("Drawing"));
+    form.act("send", ActionKind::Click, None);
+    assert!(hints.iter().all(|hint| !form.node(hint).visible));
+    for field in ["name", "email", "course"] {
+        assert_eq!(description(&mut form, field), "");
+    }
+    assert_eq!(form.text("result"), "Thank you, Ada. Your course: Drawing.");
+    assert_eq!(form.issues(), []);
+    form.close();
+}
+
+#[test]
+fn the_guide_records_are_sorted_selected_and_read() {
+    let place = tempfile::tempdir().unwrap();
+    let mut stock = Example::start("guide_records", place.path());
+    assert_eq!(stock.issues(), []);
+    let total = "10000 items, 2495000 pieces";
+    assert_eq!(stock.text("total"), total);
+    assert!(!stock.node("restock").enabled);
+    stock.act("report", ActionKind::Click, None);
+    assert_eq!(stock.text("ends"), "From Bolt 00000 to Hinge 09999");
+
+    stock.act("by-count", ActionKind::Click, None);
+    assert_eq!(stock.column("stock", 1)[..3], ["0", "0", "0"]);
+    stock.act("by-name", ActionKind::Click, None);
+    let names = stock.column("stock", 0);
+    assert_eq!(names[..2], ["Bolt 00000", "Bolt 00005"]);
+
+    let keys = Argument::Strings(vec!["5".into(), "10".into()]);
+    stock.act("stock", ActionKind::SetValue, Some(keys));
+    assert_eq!(stock.text("chosen"), "2 chosen");
+    stock.act("restock", ActionKind::Click, None);
+    assert_eq!(stock.text("total"), "10000 items, 2495200 pieces");
+    assert_eq!(stock.column("stock", 1)[1], "285");
+
+    // By count, the two are far from the top, and still chosen.
+    stock.act("by-count", ActionKind::Click, None);
+    assert_eq!(stock.text("chosen"), "2 chosen");
+    stock.act("restock", ActionKind::Click, None);
+    assert_eq!(stock.text("total"), "10000 items, 2495400 pieces");
+    stock.act("report", ActionKind::Click, None);
+    assert_eq!(stock.text("ends"), "From Bolt 00000 to Washer 09527");
+    stock.close();
+}
+
+#[test]
+fn the_guide_document_is_saved_opened_and_not_lost() {
+    let place = tempfile::tempdir().unwrap();
+    let mut editor = Example::start("guide_document", place.path());
+    let text = |value: &str| Some(Argument::String(value.into()));
+    assert_eq!(editor.issues(), []);
+    assert_eq!(editor.title(), "Untitled");
+    let written = "Dear reader,\nthe second line: \u{e4}\u{20ac}.";
+    editor.act("text", ActionKind::SetValue, text(written));
+    assert_eq!(editor.title(), "Untitled (changed)");
+
+    // Neither the window nor "Quit" or "New" loses the text without asking.
+    for ask in ["menu-quit", "menu-new"] {
+        editor.act(ask, ActionKind::Click, None);
+        editor.act("unsaved", ActionKind::Click, text("cancel"));
+    }
+    editor.act("main", ActionKind::Close, None);
+    editor.act("unsaved", ActionKind::Click, text("cancel"));
+    assert_eq!(editor.value("text"), written);
+
+    // "Save" in the question writes the file, and then goes on.
+    let file = place.path().join("l\u{e4}ngere notiz.txt");
+    let path = file.to_str().unwrap();
+    editor.act("menu-new", ActionKind::Click, None);
+    editor.act("unsaved", ActionKind::Click, text("confirm"));
+    editor.act("save-dialog", ActionKind::SetValue, text(path));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), written);
+    assert_eq!(editor.value("text"), "");
+    assert_eq!(editor.title(), "Untitled");
+
+    editor.act("menu-open", ActionKind::Click, None);
+    editor.act("open-dialog", ActionKind::SetValue, text(path));
+    assert_eq!(editor.value("text"), written);
+    assert_eq!(editor.title(), "l\u{e4}ngere notiz.txt");
+
+    // With a file, "Save" asks for no path.
+    editor.act("text", ActionKind::SetValue, text("Shorter."));
+    editor.act("menu-save", ActionKind::Click, None);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "Shorter.");
+    assert_eq!(editor.title(), "l\u{e4}ngere notiz.txt");
+
+    // What is thrown away is not written, and the window closes.
+    editor.act("text", ActionKind::SetValue, text("Not this."));
+    editor.act("main", ActionKind::Close, None);
+    editor.act("unsaved", ActionKind::Click, text("reject"));
+    assert!(editor.process.wait().unwrap().success());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "Shorter.");
+}
+
+#[test]
+fn the_guide_list_adds_removes_and_focuses_the_new_row() {
+    let place = tempfile::tempdir().unwrap();
+    let mut shop = Example::start("guide_list", place.path());
+    let text = |value: &str| Some(Argument::String(value.into()));
+    assert_eq!(shop.issues(), []);
+    assert_eq!(shop.keys("items"), ["1", "2", "3"]);
+    assert_eq!(shop.text("left"), "3 to buy");
+    shop.act("bought-2", ActionKind::Toggle, None);
+    assert_eq!(shop.text("left"), "2 to buy");
+    shop.act("name-1", ActionKind::SetValue, text("Rye bread"));
+    shop.act("remove-3", ActionKind::Click, None);
+    assert_eq!(shop.keys("items"), ["1", "2"]);
+
+    shop.act("add", ActionKind::Click, None);
+    assert!(shop.node("name-4").focused);
+    shop.act("name-4", ActionKind::SetValue, text("Eggs"));
+    assert_eq!(shop.text("left"), "2 to buy");
+
+    // So many rows that the first ones are far out of view, and are gone.
+    for number in 5..=64 {
+        shop.act("add", ActionKind::Click, None);
+        assert!(shop.node(&format!("name-{number}")).focused, "{number}");
+    }
+    assert!(!shop.keys("items").contains(&"1".to_owned()));
+    shop.act("items", ActionKind::ScrollTo, text("1"));
+    assert_eq!(shop.value("name-1"), "Rye bread");
+    shop.act("items", ActionKind::ScrollTo, text("4"));
+    assert_eq!(shop.value("name-4"), "Eggs");
+    assert_eq!(shop.text("left"), "62 to buy");
+    assert_eq!(shop.issues(), []);
+    shop.close();
+}
+
+#[test]
+fn the_guide_work_is_cancelled_fails_ends_and_stops_with_the_window() {
+    let place = tempfile::tempdir().unwrap();
+    let mut parcels = Example::start("guide_thread", place.path());
+    assert_eq!(parcels.issues(), []);
+    assert_eq!(parcels.text("status"), "Ready");
+    assert!(!parcels.node("cancel").enabled);
+
+    parcels.act("start", ActionKind::Click, None);
+    assert!(!parcels.node("start").enabled);
+    first_drawn(|| parcels.number("progress"), |sent| *sent > 0.0);
+    parcels.act("cancel", ActionKind::Click, None);
+    parcels.wait_for_text("status", |status| status == "Cancelled");
+    assert!(parcels.node("start").enabled);
+    assert!(parcels.number("progress") < 100.0);
+
+    parcels.act("broken", ActionKind::Toggle, None);
+    parcels.act("start", ActionKind::Click, None);
+    parcels.wait_for_text("status", |status| {
+        status == "Failed: parcel 30 has no address"
+    });
+
+    parcels.act("broken", ActionKind::Toggle, None);
+    parcels.act("start", ActionKind::Click, None);
+    parcels.wait_for_text("status", |status| status == "All parcels are sent");
+    assert_eq!(parcels.number("progress"), 100.0);
+    assert!(parcels.node("start").enabled);
+    assert!(!parcels.node("cancel").enabled);
+
+    // The window closes while the thread is at work, and the program ends.
+    parcels.act("start", ActionKind::Click, None);
+    first_drawn(|| parcels.number("progress"), |sent| *sent < 100.0);
+    parcels.close();
+}
+
+#[test]
+fn the_guide_check_has_two_faults_and_then_none() {
+    let place = tempfile::tempdir().unwrap();
+    let text = |value: &str| Some(Argument::String(value.into()));
+
+    let mut first = Example::start("guide_check_first", place.path());
+    let found = first.issues();
+    let [found] = &found[..] else {
+        panic!("{found:?}");
+    };
+    assert_eq!(found.issue.defect, Defect::MissingAccessibleName);
+    assert_eq!(found.id, "amount");
+    first.act("amount", ActionKind::SetValue, text("50"));
+    first.act("tip", ActionKind::Toggle, None);
+    assert_eq!(first.text("share"), "Each pays 25.00");
+    // The tip turns up only when something else changes.
+    first.act("people", ActionKind::SetValue, text("4"));
+    assert_eq!(first.text("share"), "Each pays 13.75");
+    first.close();
+
+    let mut repaired = Example::start("guide_check", place.path());
+    assert_eq!(repaired.issues(), []);
+    repaired.act("amount", ActionKind::SetValue, text("50"));
+    repaired.act("tip", ActionKind::Toggle, None);
+    assert_eq!(repaired.text("share"), "Each pays 27.50");
+    repaired.close();
+}
+
 /// What the skill for coding agents shows of the command `nativane` is what it
 /// prints with GTK4. With the variable `UPDATE_SESSION` the output in the files
 /// is written anew. Without that backend this checks nothing.
@@ -444,7 +813,247 @@ fn the_contacts_are_edited_saved_and_opened_again() {
 fn the_sessions_of_the_skill_are_what_the_command_prints() {
     #[cfg(all(target_os = "linux", feature = "gtk"))]
     for (example, session) in [("draft", "find.txt"), ("tasks", "operate.txt")] {
-        session::check(example, session);
+        session::check(example, &format!("docs/reference/session/{session}"));
+    }
+}
+
+/// The guide "A control of your own": what a NativeHost has in it is drawn by the
+/// application. Without a screen the host is empty.
+#[test]
+fn the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys() {
+    let place = tempfile::tempdir().unwrap();
+    let mut film = Example::start("guide_own_control", place.path());
+    let expected = if cfg!(all(windows, feature = "win32")) {
+        Some("msctls_trackbar32")
+    } else if cfg!(any(
+        all(target_os = "linux", feature = "gtk"),
+        all(target_os = "macos", feature = "appkit")
+    )) {
+        Some("OwnStars")
+    } else {
+        None
+    };
+    let stars = film.node("stars");
+    assert_eq!(stars.content.as_deref(), expected);
+    assert_eq!(film.text("rating"), "3 stars");
+
+    let has_screen = expected.is_some();
+    if has_screen {
+        assert_eq!(film.size("stars"), [136.0, 24.0]);
+        assert_eq!(film.issues(), vec![]);
+        film.act("stars", ActionKind::Focus, None);
+        assert!(film.node("stars").focused);
+    }
+    // What has the focus while pictures are compared. Windows draws a line around it,
+    // but only in the active window, and another program can become that at any time:
+    // there the stars are compared without the line.
+    let holds_focus = if cfg!(windows) { "locked" } else { "stars" };
+    if has_screen {
+        film.act(holds_focus, ActionKind::Focus, None);
+    }
+    // It draws what the application says.
+    let three = has_screen.then(|| film.picture("stars"));
+    film.act("rate-5", ActionKind::Click, None);
+    assert_eq!(film.text("rating"), "5 stars");
+    if let Some(three) = &three {
+        film.wait_for_another_picture("stars", three);
+    }
+    film.act("rate-3", ActionKind::Click, None);
+    if let Some(three) = &three {
+        // A star is filled little by little, and is then as if it had always been.
+        film.wait_for_picture("stars", three);
+    }
+
+    // A screen reader says what it is and what is chosen, and can choose.
+    if has_screen {
+        film.wait_until_heard(3.0, true);
+        if user::says(film.process.id(), "Rating", 4.0) {
+            film.wait_for_text("rating", |text| text == "4 stars");
+            film.wait_until_heard(4.0, true);
+        }
+    }
+
+    // The user has a mouse and keys, and the application hears of it.
+    use user::Does;
+    for (does, text) in [
+        (Does::Click(100.0), "4 stars"),
+        (Does::Click(5.0), "1 star"),
+        (Does::Digit(4), "4 stars"),
+        (Does::Right, "5 stars"),
+        (Does::Digit(2), "2 stars"),
+        // Where the program is slow, a key was pressed twice. The last ones may arrive
+        // after what comes next, so they ask for the same.
+        (Does::Digit(3), "3 stars"),
+    ] {
+        film.user_acts("stars", does, text);
+    }
+    // A click has given the stars the focus.
+    if has_screen {
+        film.act(holds_focus, ActionKind::Focus, None);
+    }
+
+    film.act("rate-3", ActionKind::Click, None);
+    film.act("locked", ActionKind::Toggle, None);
+    assert!(!film.node("stars").enabled);
+    let locked = has_screen.then(|| film.picture("stars"));
+    if has_screen {
+        film.wait_until_heard(3.0, false);
+    }
+    film.act("locked", ActionKind::Toggle, None);
+    assert_eq!(film.text("rating"), "3 stars");
+    if let (Some(three), Some(locked)) = (&three, &locked) {
+        // The stars have lost the focus as they were disabled.
+        film.wait_for_another_picture("stars", locked);
+        film.act(holds_focus, ActionKind::Focus, None);
+        film.wait_for_picture("stars", three);
+    }
+    // The button knows nothing of the control, which follows the state.
+    film.act("clear", ActionKind::Click, None);
+    assert_eq!(film.text("rating"), "No stars");
+    if let Some(three) = &three {
+        film.wait_for_another_picture("stars", three);
+        film.wait_until_heard(0.0, true);
+        film.act("rate-3", ActionKind::Click, None);
+        film.wait_for_picture("stars", three);
+    }
+    film.close();
+}
+
+/// The guide "Show 3D": what the graphics card draws in a NativeHost. Without a screen the
+/// host is empty.
+#[test]
+fn the_guide_3d_is_turned_by_nodes_by_the_user_and_by_itself() {
+    let place = tempfile::tempdir().unwrap();
+    let mut crystal = Example::start("guide_3d", place.path());
+    let expected = if cfg!(all(target_os = "linux", feature = "gtk")) {
+        Some("GtkGLArea")
+    } else if cfg!(any(
+        all(windows, feature = "win32"),
+        all(target_os = "macos", feature = "appkit")
+    )) {
+        Some("OwnSolid")
+    } else {
+        None
+    };
+    assert_eq!(crystal.node("solid").content.as_deref(), expected);
+    let has_screen = expected.is_some();
+    // With a locked screen, such as that of a Mac that somebody has left, macOS composes no
+    // picture, and the crystal rests.
+    let is_seen = has_screen && (!cfg!(target_os = "macos") || std::env::var_os("CI").is_some());
+    if has_screen {
+        let [width, height] = crystal.size("solid");
+        assert!(width >= 240.0 && height >= 240.0, "{width} x {height}");
+        assert_eq!(crystal.issues(), vec![]);
+    }
+
+    // The nodes turn and paint it.
+    let set = |crystal: &mut Example, node: &str, value: Argument| {
+        crystal.act(node, ActionKind::SetValue, Some(value));
+    };
+    let is_amber = |[red, green, blue]: [u8; 3]| red > green && green > blue && red - blue > 50;
+    let is_sea = |[red, green, blue]: [u8; 3]| blue > green && green > red && blue - red > 50;
+    assert_eq!(crystal.text("degrees"), "Turned by 20°");
+    let first = is_seen.then(|| {
+        let looks = || crystal.picture("solid");
+        first_drawn(looks, |picture| is_amber(middle_and_corners(picture)[0]))
+    });
+    if let Some(first) = &first {
+        // The window is seen around it.
+        let [_, corners @ ..] = middle_and_corners(first);
+        assert!(!is_amber(corners[0]), "{corners:?}");
+        assert_eq!(corners, [corners[0]; 4]);
+    }
+    set(&mut crystal, "angle", Argument::Number(50.0));
+    assert_eq!(crystal.text("degrees"), "Turned by 50°");
+    if let Some(first) = &first {
+        first_drawn(|| crystal.picture("solid"), |picture| picture != first);
+    }
+    set(&mut crystal, "color", Argument::String("Sea".into()));
+    if is_seen {
+        let looks = || crystal.picture("solid");
+        first_drawn(looks, |picture| is_sea(middle_and_corners(picture)[0]));
+    }
+    set(&mut crystal, "color", Argument::String("Amber".into()));
+    set(&mut crystal, "angle", Argument::Number(20.0));
+    if let Some(first) = &first {
+        crystal.wait_for_picture("solid", first);
+    }
+
+    // It stands still, and nothing runs, until it is to turn by itself.
+    crystal.wait_until_idle();
+    if is_seen {
+        for _ in 0..2 {
+            crystal.act("turns", ActionKind::Toggle, None);
+            let before = crystal.text("degrees");
+            crystal.wait_for_text("degrees", |text| text != before);
+            let before = crystal.text("degrees");
+            crystal.wait_for_text("degrees", |text| text != before);
+            crystal.act("turns", ActionKind::Toggle, None);
+            crystal.wait_until_idle();
+            // On Windows the first one may still be that before the last (ADR 0017).
+            let mut last = crystal.picture("solid");
+            let looks = || {
+                let next = crystal.picture("solid");
+                (std::mem::replace(&mut last, next.clone()) == next).then_some(next)
+            };
+            let picture = first_drawn(looks, Option::is_some).unwrap();
+            let rests = (crystal.text("degrees"), picture);
+            crystal.wait_until_idle();
+            assert_eq!(rests.0, crystal.text("degrees"));
+            assert!(rests.1 == crystal.picture("solid"), "it looks different");
+        }
+    }
+
+    // The user turns it with the mouse and the keys. Where the program is slow, it is turned
+    // more than once, so the text is only another one.
+    for does in [user::Does::Drag(40.0), user::Does::Right] {
+        let before = crystal.text("degrees");
+        crystal.user_acts_until("solid", does, "degrees", |text| text != before);
+    }
+    if let Some(first) = &first {
+        // What is still to come of the user comes first.
+        crystal.wait_until_idle();
+        set(&mut crystal, "angle", Argument::Number(200.0));
+        set(&mut crystal, "angle", Argument::Number(20.0));
+        // Without the line around what has the focus.
+        crystal.act("angle", ActionKind::Focus, None);
+        crystal.wait_for_picture("solid", first);
+    }
+    crystal.close();
+}
+
+/// The colours in the middle of a picture and in its corners.
+fn middle_and_corners(png: &[u8]) -> [[u8; 3]; 5] {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(png));
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder.read_info().unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut pixels).unwrap();
+    let [right, bottom] = [info.width - 3, info.height - 3];
+    let places = [
+        [info.width / 2, info.height / 2],
+        [2, 2],
+        [right, 2],
+        [2, bottom],
+        [right, bottom],
+    ];
+    places.map(|[x, y]| {
+        let at = y as usize * info.line_size + x as usize * info.color_type.samples();
+        [pixels[at], pixels[at + 1], pixels[at + 2]]
+    })
+}
+
+/// What the guide "Check an application" shows of the command is what it prints,
+/// and its test script passes for the repaired program. As above, only with
+/// GTK4.
+#[test]
+fn the_sessions_and_the_script_of_the_guide_are_right() {
+    #[cfg(all(target_os = "linux", feature = "gtk"))]
+    {
+        session::check("guide_check_first", "docs/guides/check/first.txt");
+        session::check("guide_check", "docs/guides/check/repaired.txt");
+        session::check("guide_own_control", "docs/guides/own-control/session.txt");
+        session::script("guide_check", "docs/guides/check/test.sh");
     }
 }
 
@@ -460,13 +1069,12 @@ mod session {
     /// prints, to stdout or, if that is nothing, to stderr.
     pub fn check(example: &str, session: &str) {
         let file = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../docs/reference/session")
+            .join("../..")
             .join(session);
         let expected = std::fs::read_to_string(&file).unwrap();
         let update = std::env::var_os("UPDATE_SESSION").is_some();
         // Built before this test, by cargo build -p nativane-cli.
-        let tests = std::env::current_exe().unwrap();
-        let nativane = tests.ancestors().nth(2).unwrap().join("nativane");
+        let nativane = built().join("nativane");
         let place = tempfile::tempdir().unwrap();
         let _app = Example::start(example, place.path());
 
@@ -506,6 +1114,34 @@ mod session {
         } else {
             assert_eq!(printed, expected, "{session}: run with UPDATE_SESSION=1");
         }
+    }
+
+    /// Where cargo puts the programs.
+    fn built() -> std::path::PathBuf {
+        let tests = std::env::current_exe().unwrap();
+        tests.ancestors().nth(2).unwrap().to_owned()
+    }
+
+    /// Runs a script that tests the program it is given, with `nativane` on
+    /// the PATH.
+    pub fn script(example: &str, script: &str) {
+        let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(script);
+        let place = tempfile::tempdir().unwrap();
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let path =
+            std::env::join_paths(std::iter::once(built()).chain(std::env::split_paths(&path)));
+        let status = Command::new("timeout")
+            .args(["--kill-after=5", "60", "sh"])
+            .arg(file)
+            .arg(built().join("examples").join(example))
+            .env("PATH", path.unwrap())
+            .env(PLACE, place.path())
+            .env("NATIVANE_BACKGROUND", "1")
+            .status()
+            .unwrap();
+        assert!(status.success(), "{script}: {status}");
     }
 
     /// The arguments as a shell reads them, with double quotes only.

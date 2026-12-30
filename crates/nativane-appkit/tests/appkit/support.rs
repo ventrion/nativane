@@ -5,13 +5,13 @@ use std::ffi::c_void;
 use std::process::Command;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use block2::RcBlock;
 use nativane_appkit::objc2_app_kit::{
-    NSApplication, NSControl, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType,
-    NSPasteboard, NSView, NSWindow,
+    NSApplication, NSControl, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSImage,
+    NSImageNameApplicationIcon, NSPasteboard, NSView, NSWindow,
 };
 use nativane_appkit::{AppKit, run_until};
 use nativane_core::{
@@ -904,5 +904,77 @@ fn scroll_event(unit: u32, amount: i32, aside: i32, phase: Option<i64>) -> Retai
             msg_send![NSEvent::class(), eventWithCGEvent: made.cast_const()];
         CFRelease(made.cast());
         event.unwrap()
+    }
+}
+
+/// Whether the stand-in for the service for icons is silent, and what wakes those that
+/// wait for it.
+static IS_SILENT: Mutex<bool> = Mutex::new(false);
+static ANSWERS: Condvar = Condvar::new();
+static IS_ASKED_ON_MAIN: AtomicBool = AtomicBool::new(false);
+static NAMED: OnceLock<Imp> = OnceLock::new();
+
+type Named = extern "C-unwind" fn(*mut AnyObject, Sel, *mut NSString) -> *mut AnyObject;
+
+/// Has `+[NSImage imageNamed:]` answer nothing about the icon of the application, as long
+/// as this is there, as where the service of macOS for icons does not answer. Afterwards it
+/// gives an image of the system that needs no service.
+pub struct SilentIcons(());
+
+impl SilentIcons {
+    pub fn new() -> SilentIcons {
+        extern "C-unwind" fn named(
+            class: *mut AnyObject,
+            name: Sel,
+            of: *mut NSString,
+        ) -> *mut AnyObject {
+            // SAFETY: the method that was there before, and a name that AppKit takes.
+            let own: Named = unsafe { std::mem::transmute(*NAMED.get().unwrap()) };
+            // SAFETY: a name, and a constant of the system.
+            let is_icon = unsafe { *of == *NSImageNameApplicationIcon };
+            if !is_icon {
+                return own(class, name, of);
+            }
+            if MainThreadMarker::new().is_some() {
+                // Where the service is silent, the application would hang here.
+                IS_ASKED_ON_MAIN.store(true, Ordering::Relaxed);
+                return std::ptr::null_mut();
+            }
+            let silent = IS_SILENT.lock().unwrap();
+            drop(ANSWERS.wait_while(silent, |silent| *silent).unwrap());
+            let other = NSString::from_str("NSAscendingSortIndicator");
+            own(class, name, Retained::as_ptr(&other).cast_mut())
+        }
+        NAMED.get_or_init(|| {
+            let selector = sel!(imageNamed:);
+            let method = NSImage::class().class_method(selector).unwrap();
+            let own = method.implementation();
+            // SAFETY: the method has this signature, and a class method is one of the
+            // class of the class, in this process.
+            unsafe {
+                let meta = std::ptr::from_ref(NSImage::class().metaclass()).cast_mut();
+                let new = std::mem::transmute::<Named, Imp>(named);
+                objc2::ffi::class_replaceMethod(meta, selector, new, c"@@:@".as_ptr());
+            }
+            own
+        });
+        *IS_SILENT.lock().unwrap() = true;
+        IS_ASKED_ON_MAIN.store(false, Ordering::Relaxed);
+        SilentIcons(())
+    }
+
+    pub fn was_asked_on_main(&self) -> bool {
+        IS_ASKED_ON_MAIN.load(Ordering::Relaxed)
+    }
+
+    pub fn answer(&self) {
+        *IS_SILENT.lock().unwrap() = false;
+        ANSWERS.notify_all();
+    }
+}
+
+impl Drop for SilentIcons {
+    fn drop(&mut self) {
+        self.answer();
     }
 }

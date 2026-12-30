@@ -1,0 +1,1047 @@
+# Many records
+
+<!-- summary: A table of 10,000 items that can be sorted and selected. -->
+
+At the end you have a window that lists the stock of a warehouse: 10,000 items in a table. A click on a header sorts them. You can select several items and add to their count. Below the table are totals.
+
+<!-- picture: guide_records main -->
+
+The program is `guide_records`. It is in [docs/guides/records](records) in Rust, C++, Python and Go. All four do the same and use the same ids. If you have not used Nativane yet, read [A form](form.md) first: it explains states and ids.
+
+## 1. The records
+
+Your data is a list of items, and the table must be able to name each one. So each item has a key: a text that no other item has. A position in the list is not a key, because sorting changes it.
+
+<!-- code: record -->
+
+**Rust**
+
+```rust
+#[derive(Clone)]
+struct Item {
+    key: String,
+    name: String,
+    count: u32,
+}
+
+/// 10,000 items with made-up names and counts.
+fn stock() -> Vec<Item> {
+    let kinds = ["Bolt", "Nut", "Washer", "Screw", "Hinge"];
+    (0..10_000)
+        .map(|n| Item {
+            key: n.to_string(),
+            name: format!("{} {n:05}", kinds[n % 5]),
+            count: (n * 37 % 500) as u32,
+        })
+        .collect()
+}
+```
+
+**C++**
+
+```cpp
+struct item {
+    std::string key;
+    std::string name;
+    int count;
+};
+
+// 10,000 items with made-up names and counts.
+std::vector<item> stock()
+{
+    const char* kinds[] = {"Bolt", "Nut", "Washer", "Screw", "Hinge"};
+    std::vector<item> items;
+    for (int n = 0; n < 10'000; ++n) {
+        auto number = std::to_string(n);
+        auto name = kinds[n % 5] + (" " + std::string(5 - number.size(), '0') + number);
+        items.push_back({number, name, n * 37 % 500});
+    }
+    return items;
+}
+```
+
+**Python**
+
+```python
+@dataclass(frozen=True)
+class Item:
+    key: str
+    name: str
+    count: int
+
+
+def stock() -> list[Item]:
+    """10,000 items with made-up names and counts."""
+    kinds = ["Bolt", "Nut", "Washer", "Screw", "Hinge"]
+    return [Item(str(n), f"{kinds[n % 5]} {n:05}", n * 37 % 500) for n in range(10_000)]
+```
+
+**Go**
+
+```go
+type Item struct {
+	Key, Name string
+	Count     int
+}
+
+// stock makes 10,000 items with made-up names and counts.
+func stock() []Item {
+	kinds := []string{"Bolt", "Nut", "Washer", "Screw", "Hinge"}
+	items := make([]Item, 10_000)
+	for n := range items {
+		name := fmt.Sprintf("%s %05d", kinds[n%5], n)
+		items[n] = Item{Key: strconv.Itoa(n), Name: name, Count: n * 37 % 500}
+	}
+	return items
+}
+```
+
+<!-- end code -->
+
+## 2. A table
+
+`records` takes over your items and keeps them. You give it the function that returns the key. The table gets two columns and a second function, which returns the texts of one item, one for each column.
+
+The table asks only for the rows that are in view. This is why 10,000 items are no problem. The function for the texts must only compute. It must not change anything.
+
+<!-- code: table -->
+
+**Rust**
+
+```rust
+let items = ui.records(stock(), |item: &Item| item.key.clone());
+let by_name = ui.table_column().id("by-name").text("Name").grow(1);
+let by_count = ui
+    .table_column()
+    .id("by-count")
+    .text("Count")
+    .width(90)
+    .text_align(TextAlign::End);
+let table = ui
+    .table()
+    .id("stock")
+    .accessible_label("Stock")
+    .multiple(true)
+    .grow(1)
+    .child(by_name)
+    .child(by_count)
+    .records(items, |item| [item.name.clone(), item.count.to_string()]);
+```
+
+**C++**
+
+```cpp
+auto items = ui.records(stock(), &item::key);
+auto by_name = ui.table_column().id("by-name").text("Name").grow(1);
+auto by_count = ui.table_column()
+                    .id("by-count")
+                    .text("Count")
+                    .width(90)
+                    .text_align(nativane::text_align::end);
+auto table = ui.table()
+                 .id("stock")
+                 .accessible_label("Stock")
+                 .multiple(true)
+                 .grow(1)
+                 .child(by_name)
+                 .child(by_count)
+                 .records(items, [](const item& i) {
+                     return std::vector{i.name, std::to_string(i.count)};
+                 });
+```
+
+**Python**
+
+```python
+items = ui.records(stock(), key=lambda item: item.key)
+by_name = ui.table_column().id("by-name").text("Name").grow(1)
+by_count = (
+    ui.table_column()
+    .id("by-count")
+    .text("Count")
+    .width(90)
+    .text_align(TextAlign.END)
+)
+table = (
+    ui.table()
+    .id("stock")
+    .accessible_label("Stock")
+    .multiple(True)
+    .grow(1)
+    .child(by_name)
+    .child(by_count)
+    .records(items, lambda item: [item.name, str(item.count)])
+)
+```
+
+**Go**
+
+```go
+items := nativane.NewRecords(ui, stock(), func(item Item) string { return item.Key })
+byName := ui.TableColumn().ID("by-name").Text("Name").Grow(1)
+byCount := ui.TableColumn().ID("by-count").Text("Count").Width(90).
+	TextAlign(nativane.TextAlignEnd)
+table := ui.Table().ID("stock").AccessibleLabel("Stock").Multiple(true).Grow(1).
+	Children(byName, byCount)
+nativane.TableRecords(table, items, func(item Item) []string {
+	return []string{item.Name, strconv.Itoa(item.Count)}
+})
+```
+
+<!-- end code -->
+
+## 3. Sorting
+
+The table does not sort by itself, because only your program knows what the order of your data is. A click on a header runs a handler of its column. It sorts the records, and it sets the arrow. The arrow of the other column is removed.
+
+<!-- code: sort -->
+
+**Rust**
+
+```rust
+sort_by(items, by_name, by_count, |a, b| a.name.cmp(&b.name));
+sort_by(items, by_count, by_name, |a, b| a.count.cmp(&b.count));
+```
+
+**C++**
+
+```cpp
+sort_by(items, by_name, by_count, &item::name);
+sort_by(items, by_count, by_name, &item::count);
+```
+
+**Python**
+
+```python
+sort_by(items, by_name, by_count, lambda item: item.name)
+sort_by(items, by_count, by_name, lambda item: item.count)
+```
+
+**Go**
+
+```go
+sortBy(items, byName, byCount, func(a, b Item) int { return cmp.Compare(a.Name, b.Name) })
+sortBy(items, byCount, byName, func(a, b Item) int { return cmp.Compare(a.Count, b.Count) })
+```
+
+<!-- end code -->
+
+<!-- code: sort-by -->
+
+**Rust**
+
+```rust
+/// A click on the header of `column` sorts the records and moves the arrow.
+fn sort_by(
+    items: Records<Item>,
+    column: TableColumn,
+    other: TableColumn,
+    order: fn(&Item, &Item) -> std::cmp::Ordering,
+) {
+    column.on_click(move || {
+        items.sort_by(order);
+        column.sort(SortOrder::Ascending);
+        other.sort(SortOrder::None);
+    });
+}
+```
+
+**C++**
+
+```cpp
+// A click on the header of `column` sorts the records and moves the arrow.
+template <typename Member>
+void sort_by(nativane::records<item> items, nativane::table_column column,
+    nativane::table_column other, Member member)
+{
+    column.on_click([=] {
+        items.sort_by(member);
+        column.sort(nativane::sort_order::ascending);
+        other.sort(nativane::sort_order::none);
+    });
+}
+```
+
+**Python**
+
+```python
+def sort_by(
+    items: Records[Item],
+    column: TableColumn,
+    other: TableColumn,
+    order: Callable[[Item], str | int],
+) -> None:
+    """A click on the header of `column` sorts the records and moves the arrow."""
+
+    def sort() -> None:
+        items.sort(key=order)
+        column.sort(SortOrder.ASCENDING)
+        other.sort(SortOrder.NONE)
+
+    column.on_click(sort)
+```
+
+**Go**
+
+```go
+// sortBy has a click on the header of column sort the records and move the arrow.
+func sortBy(items *nativane.Records[Item], column, other nativane.TableColumn,
+	order func(a, b Item) int,
+) {
+	column.OnClick(func() {
+		items.SortFunc(order)
+		column.Sort(nativane.SortOrderAscending)
+		other.Sort(nativane.SortOrderNone)
+	})
+}
+```
+
+<!-- end code -->
+
+## 4. The selection
+
+The table tells you which keys are selected. You keep them in a state. The table follows the same state, so the selection and your program always agree.
+
+Because the selection is a list of keys, it survives sorting. The rows move, and the same items stay selected. A selected row can be far out of view after that.
+
+The button adds 100 to each selected item. `update` changes one item and only its row is drawn again. The button is disabled while nothing is selected, and a label says how many items are.
+
+<!-- code: selection -->
+
+**Rust**
+
+```rust
+let chosen = ui.state(Vec::new());
+table
+    .selection(chosen)
+    .on_change(move |keys| chosen.set(keys));
+let restock = ui
+    .button()
+    .id("restock")
+    .text("Add 100")
+    .enabled(chosen.map(|keys| !keys.is_empty()))
+    .on_click(move || {
+        for key in chosen.get() {
+            items.update(&key, |item| item.count += 100);
+        }
+    });
+let marked = ui
+    .label()
+    .id("chosen")
+    .grow(1)
+    .text(chosen.map(|keys| format!("{} chosen", keys.len())));
+```
+
+**C++**
+
+```cpp
+auto chosen = ui.state(std::vector<std::string>{});
+table.selection(chosen).on_change(
+    [=](const std::vector<std::string>& keys) { chosen.set(keys); });
+auto restock = ui.button()
+                   .id("restock")
+                   .text("Add 100")
+                   .enabled(chosen.map([](const auto& keys) { return !keys.empty(); }))
+                   .on_click([=] {
+                       for (const auto& key : chosen.get())
+                           items.update(key, [](item& i) { i.count += 100; });
+                   });
+auto marked = ui.label().id("chosen").grow(1).text(chosen.map(
+    [](const auto& keys) { return std::to_string(keys.size()) + " chosen"; }));
+```
+
+**Python**
+
+```python
+chosen: State[list[str]] = ui.state([])
+table.selection(chosen).on_change(chosen.set)
+
+def add_100() -> None:
+    for key in chosen.get():
+        items.update(key, lambda item: replace(item, count=item.count + 100))
+
+restock = (
+    ui.button()
+    .id("restock")
+    .text("Add 100")
+    .enabled(chosen.map(lambda keys: len(keys) > 0))
+    .on_click(add_100)
+)
+marked = (
+    ui.label()
+    .id("chosen")
+    .grow(1)
+    .text(chosen.map(lambda keys: f"{len(keys)} chosen"))
+)
+```
+
+**Go**
+
+```go
+chosen := nativane.NewState(ui, []string{})
+table.BindSelection(chosen).OnChange(chosen.Set)
+restock := ui.Button().ID("restock").Text("Add 100").
+	BindEnabled(nativane.Map(chosen, func(keys []string) bool { return len(keys) > 0 })).
+	OnClick(func() {
+		for _, key := range chosen.Get() {
+			items.Update(key, func(item *Item) { item.Count += 100 })
+		}
+	})
+marked := ui.Label().ID("chosen").Grow(1).
+	BindText(nativane.Map(chosen, func(keys []string) string {
+		return fmt.Sprint(len(keys), " chosen")
+	}))
+```
+
+<!-- end code -->
+
+## 5. Read all records
+
+There are two ways to use all items.
+
+The first is a signal that is computed from the records. It is computed again after each change, so a total that follows it is always right.
+
+The second is to ask for all items when you need them, for example to save them. You get a copy of all of them, in the order that they have now. The button "Report" names the first and the last item, so you can see that the order is the one of your last sort.
+
+<!-- code: all -->
+
+**Rust**
+
+```rust
+let total = items.map(|all| {
+    let pieces: u32 = all.iter().map(|item| item.count).sum();
+    format!("{} items, {pieces} pieces", all.len())
+});
+let ends = ui.state(String::new());
+let report = ui.button().id("report").text("Report").on_click(move || {
+    let all = items.all();
+    if let (Some(first), Some(last)) = (all.first(), all.last()) {
+        ends.set(format!("From {} to {}", first.name, last.name));
+    }
+});
+```
+
+**C++**
+
+```cpp
+auto total = items.map([](const std::vector<item>& all) {
+    int pieces = 0;
+    for (const auto& i : all)
+        pieces += i.count;
+    return std::to_string(all.size()) + " items, " + std::to_string(pieces) + " pieces";
+});
+auto ends = ui.state("");
+auto report = ui.button().id("report").text("Report").on_click([=] {
+    const auto all = items.all();
+    if (!all.empty())
+        ends.set("From " + all.front().name + " to " + all.back().name);
+});
+```
+
+**Python**
+
+```python
+total = items.map(
+    lambda items: f"{len(items)} items, {sum(i.count for i in items)} pieces"
+)
+ends = ui.state("")
+
+def report_ends() -> None:
+    everything = items.all()
+    if everything:
+        ends.set(f"From {everything[0].name} to {everything[-1].name}")
+
+report = ui.button().id("report").text("Report").on_click(report_ends)
+```
+
+**Go**
+
+```go
+total := nativane.MapRecords(items, func(all []Item) string {
+	pieces := 0
+	for _, item := range all {
+		pieces += item.Count
+	}
+	return fmt.Sprintf("%d items, %d pieces", len(all), pieces)
+})
+ends := nativane.NewState(ui, "")
+report := ui.Button().ID("report").Text("Report").OnClick(func() {
+	if all := items.All(); len(all) > 0 {
+		ends.Set("From " + all[0].Name + " to " + all[len(all)-1].Name)
+	}
+})
+```
+
+<!-- end code -->
+
+## 6. The window
+
+The table gets the space that is left, because it has `grow`. A table scrolls by itself, so the window needs a height.
+
+<!-- code: window -->
+
+**Rust**
+
+```rust
+let buttons = ui
+    .row()
+    .gap(8)
+    .align(Align::Center)
+    .child(restock)
+    .child(marked)
+    .child(report);
+ui.window()
+    .id("main")
+    .title("Stock")
+    .width(420)
+    .height(420)
+    .child(
+        ui.column()
+            .padding(12)
+            .gap(8)
+            .align(Align::Stretch)
+            .child(table)
+            .child(buttons)
+            .child(ui.label().id("total").text(total))
+            .child(ui.label().id("ends").text(ends)),
+    );
+```
+
+**C++**
+
+```cpp
+auto buttons = ui.row()
+                   .gap(8)
+                   .align(nativane::align::center)
+                   .child(restock)
+                   .child(marked)
+                   .child(report);
+ui.window().id("main").title("Stock").width(420).height(420).child(
+    ui.column()
+        .padding(12)
+        .gap(8)
+        .align(nativane::align::stretch)
+        .child(table)
+        .child(buttons)
+        .child(ui.label().id("total").text(total))
+        .child(ui.label().id("ends").text(ends)));
+```
+
+**Python**
+
+```python
+buttons = (
+    ui.row().gap(8).align(Align.CENTER).child(restock).child(marked).child(report)
+)
+ui.window().id("main").title("Stock").width(420).height(420).child(
+    ui.column()
+    .padding(12)
+    .gap(8)
+    .align(Align.STRETCH)
+    .child(table)
+    .child(buttons)
+    .child(ui.label().id("total").text(total))
+    .child(ui.label().id("ends").text(ends))
+)
+```
+
+**Go**
+
+```go
+buttons := ui.Row().Gap(8).Align(nativane.AlignCenter).Children(restock, marked, report)
+ui.Window().ID("main").Title("Stock").Width(420).Height(420).Child(
+	ui.Column().Padding(12).Gap(8).Align(nativane.AlignStretch).Children(
+		table,
+		buttons,
+		ui.Label().ID("total").BindText(total),
+		ui.Label().ID("ends").BindText(ends),
+	),
+)
+```
+
+<!-- end code -->
+
+## The whole program
+
+<!-- code -->
+
+**Rust**
+
+```rust
+//! The program of the guide "Many records": the stock of a warehouse.
+
+use nativane::{Align, App, Records, RunError, SortOrder, TableColumn, TextAlign, Ui};
+
+#[derive(Clone)]
+struct Item {
+    key: String,
+    name: String,
+    count: u32,
+}
+
+/// 10,000 items with made-up names and counts.
+fn stock() -> Vec<Item> {
+    let kinds = ["Bolt", "Nut", "Washer", "Screw", "Hinge"];
+    (0..10_000)
+        .map(|n| Item {
+            key: n.to_string(),
+            name: format!("{} {n:05}", kinds[n % 5]),
+            count: (n * 37 % 500) as u32,
+        })
+        .collect()
+}
+
+fn main() -> Result<(), RunError> {
+    App::new("dev.nativane.GuideRecords").run(build)
+}
+
+fn build(ui: Ui) {
+    let items = ui.records(stock(), |item: &Item| item.key.clone());
+    let by_name = ui.table_column().id("by-name").text("Name").grow(1);
+    let by_count = ui
+        .table_column()
+        .id("by-count")
+        .text("Count")
+        .width(90)
+        .text_align(TextAlign::End);
+    let table = ui
+        .table()
+        .id("stock")
+        .accessible_label("Stock")
+        .multiple(true)
+        .grow(1)
+        .child(by_name)
+        .child(by_count)
+        .records(items, |item| [item.name.clone(), item.count.to_string()]);
+
+    sort_by(items, by_name, by_count, |a, b| a.name.cmp(&b.name));
+    sort_by(items, by_count, by_name, |a, b| a.count.cmp(&b.count));
+
+    let chosen = ui.state(Vec::new());
+    table
+        .selection(chosen)
+        .on_change(move |keys| chosen.set(keys));
+    let restock = ui
+        .button()
+        .id("restock")
+        .text("Add 100")
+        .enabled(chosen.map(|keys| !keys.is_empty()))
+        .on_click(move || {
+            for key in chosen.get() {
+                items.update(&key, |item| item.count += 100);
+            }
+        });
+    let marked = ui
+        .label()
+        .id("chosen")
+        .grow(1)
+        .text(chosen.map(|keys| format!("{} chosen", keys.len())));
+
+    let total = items.map(|all| {
+        let pieces: u32 = all.iter().map(|item| item.count).sum();
+        format!("{} items, {pieces} pieces", all.len())
+    });
+    let ends = ui.state(String::new());
+    let report = ui.button().id("report").text("Report").on_click(move || {
+        let all = items.all();
+        if let (Some(first), Some(last)) = (all.first(), all.last()) {
+            ends.set(format!("From {} to {}", first.name, last.name));
+        }
+    });
+
+    let buttons = ui
+        .row()
+        .gap(8)
+        .align(Align::Center)
+        .child(restock)
+        .child(marked)
+        .child(report);
+    ui.window()
+        .id("main")
+        .title("Stock")
+        .width(420)
+        .height(420)
+        .child(
+            ui.column()
+                .padding(12)
+                .gap(8)
+                .align(Align::Stretch)
+                .child(table)
+                .child(buttons)
+                .child(ui.label().id("total").text(total))
+                .child(ui.label().id("ends").text(ends)),
+        );
+}
+
+/// A click on the header of `column` sorts the records and moves the arrow.
+fn sort_by(
+    items: Records<Item>,
+    column: TableColumn,
+    other: TableColumn,
+    order: fn(&Item, &Item) -> std::cmp::Ordering,
+) {
+    column.on_click(move || {
+        items.sort_by(order);
+        column.sort(SortOrder::Ascending);
+        other.sort(SortOrder::None);
+    });
+}
+```
+
+**C++**
+
+```cpp
+// The program of the guide "Many records": the stock of a warehouse.
+
+#include <nativane.hpp>
+
+#include <string>
+#include <vector>
+
+namespace {
+
+struct item {
+    std::string key;
+    std::string name;
+    int count;
+};
+
+// 10,000 items with made-up names and counts.
+std::vector<item> stock()
+{
+    const char* kinds[] = {"Bolt", "Nut", "Washer", "Screw", "Hinge"};
+    std::vector<item> items;
+    for (int n = 0; n < 10'000; ++n) {
+        auto number = std::to_string(n);
+        auto name = kinds[n % 5] + (" " + std::string(5 - number.size(), '0') + number);
+        items.push_back({number, name, n * 37 % 500});
+    }
+    return items;
+}
+
+// A click on the header of `column` sorts the records and moves the arrow.
+template <typename Member>
+void sort_by(nativane::records<item> items, nativane::table_column column,
+    nativane::table_column other, Member member)
+{
+    column.on_click([=] {
+        items.sort_by(member);
+        column.sort(nativane::sort_order::ascending);
+        other.sort(nativane::sort_order::none);
+    });
+}
+
+void build(nativane::ui ui)
+{
+    auto items = ui.records(stock(), &item::key);
+    auto by_name = ui.table_column().id("by-name").text("Name").grow(1);
+    auto by_count = ui.table_column()
+                        .id("by-count")
+                        .text("Count")
+                        .width(90)
+                        .text_align(nativane::text_align::end);
+    auto table = ui.table()
+                     .id("stock")
+                     .accessible_label("Stock")
+                     .multiple(true)
+                     .grow(1)
+                     .child(by_name)
+                     .child(by_count)
+                     .records(items, [](const item& i) {
+                         return std::vector{i.name, std::to_string(i.count)};
+                     });
+
+    sort_by(items, by_name, by_count, &item::name);
+    sort_by(items, by_count, by_name, &item::count);
+
+    auto chosen = ui.state(std::vector<std::string>{});
+    table.selection(chosen).on_change(
+        [=](const std::vector<std::string>& keys) { chosen.set(keys); });
+    auto restock = ui.button()
+                       .id("restock")
+                       .text("Add 100")
+                       .enabled(chosen.map([](const auto& keys) { return !keys.empty(); }))
+                       .on_click([=] {
+                           for (const auto& key : chosen.get())
+                               items.update(key, [](item& i) { i.count += 100; });
+                       });
+    auto marked = ui.label().id("chosen").grow(1).text(chosen.map(
+        [](const auto& keys) { return std::to_string(keys.size()) + " chosen"; }));
+
+    auto total = items.map([](const std::vector<item>& all) {
+        int pieces = 0;
+        for (const auto& i : all)
+            pieces += i.count;
+        return std::to_string(all.size()) + " items, " + std::to_string(pieces) + " pieces";
+    });
+    auto ends = ui.state("");
+    auto report = ui.button().id("report").text("Report").on_click([=] {
+        const auto all = items.all();
+        if (!all.empty())
+            ends.set("From " + all.front().name + " to " + all.back().name);
+    });
+
+    auto buttons = ui.row()
+                       .gap(8)
+                       .align(nativane::align::center)
+                       .child(restock)
+                       .child(marked)
+                       .child(report);
+    ui.window().id("main").title("Stock").width(420).height(420).child(
+        ui.column()
+            .padding(12)
+            .gap(8)
+            .align(nativane::align::stretch)
+            .child(table)
+            .child(buttons)
+            .child(ui.label().id("total").text(total))
+            .child(ui.label().id("ends").text(ends)));
+}
+
+} // namespace
+
+int main()
+{
+    return nativane::app("dev.nativane.GuideRecords").run(build);
+}
+```
+
+**Python**
+
+```python
+"""The program of the guide "Many records": the stock of a warehouse."""
+
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+
+from nativane import Align, App, Records, SortOrder, State, TableColumn, TextAlign, Ui
+
+
+@dataclass(frozen=True)
+class Item:
+    key: str
+    name: str
+    count: int
+
+
+def stock() -> list[Item]:
+    """10,000 items with made-up names and counts."""
+    kinds = ["Bolt", "Nut", "Washer", "Screw", "Hinge"]
+    return [Item(str(n), f"{kinds[n % 5]} {n:05}", n * 37 % 500) for n in range(10_000)]
+
+
+def build(ui: Ui) -> None:
+    items = ui.records(stock(), key=lambda item: item.key)
+    by_name = ui.table_column().id("by-name").text("Name").grow(1)
+    by_count = (
+        ui.table_column()
+        .id("by-count")
+        .text("Count")
+        .width(90)
+        .text_align(TextAlign.END)
+    )
+    table = (
+        ui.table()
+        .id("stock")
+        .accessible_label("Stock")
+        .multiple(True)
+        .grow(1)
+        .child(by_name)
+        .child(by_count)
+        .records(items, lambda item: [item.name, str(item.count)])
+    )
+
+    sort_by(items, by_name, by_count, lambda item: item.name)
+    sort_by(items, by_count, by_name, lambda item: item.count)
+
+    chosen: State[list[str]] = ui.state([])
+    table.selection(chosen).on_change(chosen.set)
+
+    def add_100() -> None:
+        for key in chosen.get():
+            items.update(key, lambda item: replace(item, count=item.count + 100))
+
+    restock = (
+        ui.button()
+        .id("restock")
+        .text("Add 100")
+        .enabled(chosen.map(lambda keys: len(keys) > 0))
+        .on_click(add_100)
+    )
+    marked = (
+        ui.label()
+        .id("chosen")
+        .grow(1)
+        .text(chosen.map(lambda keys: f"{len(keys)} chosen"))
+    )
+
+    total = items.map(
+        lambda items: f"{len(items)} items, {sum(i.count for i in items)} pieces"
+    )
+    ends = ui.state("")
+
+    def report_ends() -> None:
+        everything = items.all()
+        if everything:
+            ends.set(f"From {everything[0].name} to {everything[-1].name}")
+
+    report = ui.button().id("report").text("Report").on_click(report_ends)
+
+    buttons = (
+        ui.row().gap(8).align(Align.CENTER).child(restock).child(marked).child(report)
+    )
+    ui.window().id("main").title("Stock").width(420).height(420).child(
+        ui.column()
+        .padding(12)
+        .gap(8)
+        .align(Align.STRETCH)
+        .child(table)
+        .child(buttons)
+        .child(ui.label().id("total").text(total))
+        .child(ui.label().id("ends").text(ends))
+    )
+
+
+def sort_by(
+    items: Records[Item],
+    column: TableColumn,
+    other: TableColumn,
+    order: Callable[[Item], str | int],
+) -> None:
+    """A click on the header of `column` sorts the records and moves the arrow."""
+
+    def sort() -> None:
+        items.sort(key=order)
+        column.sort(SortOrder.ASCENDING)
+        other.sort(SortOrder.NONE)
+
+    column.on_click(sort)
+
+
+if __name__ == "__main__":
+    App("dev.nativane.GuideRecords").run(build)
+```
+
+**Go**
+
+```go
+// The program of the guide "Many records": the stock of a warehouse.
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"log"
+	"strconv"
+
+	nativane "github.com/ventrion/nativane/bindings/go"
+)
+
+type Item struct {
+	Key, Name string
+	Count     int
+}
+
+// stock makes 10,000 items with made-up names and counts.
+func stock() []Item {
+	kinds := []string{"Bolt", "Nut", "Washer", "Screw", "Hinge"}
+	items := make([]Item, 10_000)
+	for n := range items {
+		name := fmt.Sprintf("%s %05d", kinds[n%5], n)
+		items[n] = Item{Key: strconv.Itoa(n), Name: name, Count: n * 37 % 500}
+	}
+	return items
+}
+
+
+func main() {
+	if err := nativane.NewApp("dev.nativane.GuideRecords").Run(build); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func build(ui nativane.UI) error {
+	items := nativane.NewRecords(ui, stock(), func(item Item) string { return item.Key })
+	byName := ui.TableColumn().ID("by-name").Text("Name").Grow(1)
+	byCount := ui.TableColumn().ID("by-count").Text("Count").Width(90).
+		TextAlign(nativane.TextAlignEnd)
+	table := ui.Table().ID("stock").AccessibleLabel("Stock").Multiple(true).Grow(1).
+		Children(byName, byCount)
+	nativane.TableRecords(table, items, func(item Item) []string {
+		return []string{item.Name, strconv.Itoa(item.Count)}
+	})
+
+	sortBy(items, byName, byCount, func(a, b Item) int { return cmp.Compare(a.Name, b.Name) })
+	sortBy(items, byCount, byName, func(a, b Item) int { return cmp.Compare(a.Count, b.Count) })
+
+	chosen := nativane.NewState(ui, []string{})
+	table.BindSelection(chosen).OnChange(chosen.Set)
+	restock := ui.Button().ID("restock").Text("Add 100").
+		BindEnabled(nativane.Map(chosen, func(keys []string) bool { return len(keys) > 0 })).
+		OnClick(func() {
+			for _, key := range chosen.Get() {
+				items.Update(key, func(item *Item) { item.Count += 100 })
+			}
+		})
+	marked := ui.Label().ID("chosen").Grow(1).
+		BindText(nativane.Map(chosen, func(keys []string) string {
+			return fmt.Sprint(len(keys), " chosen")
+		}))
+
+	total := nativane.MapRecords(items, func(all []Item) string {
+		pieces := 0
+		for _, item := range all {
+			pieces += item.Count
+		}
+		return fmt.Sprintf("%d items, %d pieces", len(all), pieces)
+	})
+	ends := nativane.NewState(ui, "")
+	report := ui.Button().ID("report").Text("Report").OnClick(func() {
+		if all := items.All(); len(all) > 0 {
+			ends.Set("From " + all[0].Name + " to " + all[len(all)-1].Name)
+		}
+	})
+
+	buttons := ui.Row().Gap(8).Align(nativane.AlignCenter).Children(restock, marked, report)
+	ui.Window().ID("main").Title("Stock").Width(420).Height(420).Child(
+		ui.Column().Padding(12).Gap(8).Align(nativane.AlignStretch).Children(
+			table,
+			buttons,
+			ui.Label().ID("total").BindText(total),
+			ui.Label().ID("ends").BindText(ends),
+		),
+	)
+	return nil
+}
+
+
+// sortBy has a click on the header of column sort the records and move the arrow.
+func sortBy(items *nativane.Records[Item], column, other nativane.TableColumn,
+	order func(a, b Item) int,
+) {
+	column.OnClick(func() {
+		items.SortFunc(order)
+		column.Sort(nativane.SortOrderAscending)
+		other.Sort(nativane.SortOrderNone)
+	})
+}
+```
+
+<!-- end code -->
+
+In the Nativane repository, `cargo run -p nativane --example guide_records` starts the Rust program. The other languages are built as their bindings describe: [C++](../../bindings/cpp/README.md), [Python](../../bindings/python/README.md), [Go](../../bindings/go/README.md).
+
+## What to look out for
+
+- A key must be unique and not empty. Two records with the same key are an error, and nothing changes.
+- Records that you add later are not sorted in. Sort again if the order matters.
+- A click on a header sorts in ascending order only. For the other direction, keep in a state which column is sorted, and reverse your order.
+- Do not keep a large list in a state. A change of a state copies or compares the whole list, and a change of a record touches that record only.
+- A signal of all records runs after every change. With very large data, keep a total yourself and change it when you change an item.
+- Removing many items one by one moves all items after each of them. Call `set` once with the items that stay.
+
+## Where to read on
+
+- The next guide: [A list with controls in its rows](list.md).
+- Many records in the reference for [Rust](../../skills/nativane/reference/rust.md#many-records), [C++](../../skills/nativane/reference/cpp.md#many-records), [Python](../../skills/nativane/reference/python.md#many-records) and [Go](../../skills/nativane/reference/go.md#many-records).
+- The `Table` in the reference for [Rust](../../skills/nativane/reference/rust.md#table), [C++](../../skills/nativane/reference/cpp.md#table), [Python](../../skills/nativane/reference/python.md#table) and [Go](../../skills/nativane/reference/go.md#table). A table also takes a context menu, shown there.

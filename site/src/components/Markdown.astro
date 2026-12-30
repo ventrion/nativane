@@ -1,0 +1,11 @@
+---
+import { markdown, type Options } from '../lib/markdown.ts';
+
+interface Props extends Options {
+  text: string;
+}
+const { text, ...options } = Astro.props;
+const { html } = await markdown(text, options);
+---
+
+<div class="prose" set:html={html} />

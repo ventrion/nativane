@@ -78,9 +78,10 @@ const HANDLE_METHODS: &[&str] = &[
     "open",
     "remove_context_menu",
     "scroll_into_view",
-    // Written by hand: of a Table, and of the extension traits for a NativeHost.
+    // Written by hand: of a Table, of a NativeHost, and of the extension traits for that.
     "records",
     "scroll_to",
+    "follow",
     "content",
     "remove_content",
 ];

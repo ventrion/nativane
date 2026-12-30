@@ -1,0 +1,8 @@
+click Button Checkbox Toggle TableColumn MenuItem Message
+set-value OpenDialog SaveDialog Tabs TextInput TextArea Slider Select RadioGroup Table
+toggle Checkbox Toggle
+submit TextInput Table
+focus Tabs Button TextInput TextArea Checkbox Toggle Slider Select RadioGroup Table List NativeHost
+scroll-to Button Checkbox Column Grid Image Label List NativeHost ProgressBar RadioGroup Row ScrollView Select Separator Slider Table Tabs TextArea TextInput Toggle
+close Window Dialog OpenDialog SaveDialog
+resize Window Dialog

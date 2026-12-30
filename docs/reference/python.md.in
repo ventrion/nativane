@@ -1,6 +1,6 @@
 # Nativane in Python
 
-The API of Nativane for applications in Python, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application.
+The API of Nativane for applications in Python, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application. `nativane skill install` puts this skill into your project; the command is in the checkout: `cargo install --locked --path crates/nativane-cli`.
 
 Contents: [Install it](#install-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
@@ -84,17 +84,13 @@ A record is the object itself, not a copy: one that is changed in place has to g
 
 Two records with the same key, or an empty key, are an error, which changes nothing, and so is an `update` of a record that was replaced while its function ran. `get`, `update` and `remove` of a key that is gone do nothing. If the function for the texts raises, or returns another number of them, the rows stay empty and the handler of `App.on_error` learns of it. `insert` and `remove` move every record after theirs, so take many out with one `set` of those that stay.
 
-The selection of a Table is a list of keys, also without `multiple`, so it survives sorting. `on_change` gets all that are selected, and `on_submit` runs for Enter and a double click. A `selection` that follows a state needs that handler to set it. The key of a removed record stays in it until the user selects again: `get` tells whether it is still there.
-
-The Table does not sort: the application does, in `on_click` of the [TableColumn](#tablecolumn), and `sort` of the column shows the arrow. `table.scroll_to(key)` brings a row into view.
-
-A [List](#list) shows the same records as rows of nodes: the function of `list.records(tasks, row)` builds the row of one record and returns its node, which may have others in it. It gets a `Signal[T]` of the record, which changes with it. It runs once each time a row is built, for those in view and some around them, and again for one that comes back after scrolling. It changes nothing: `ui.state` and changes of records are errors there. What it makes, such as handlers and signals with all that they capture, goes with the row. If it fails, the row stays empty and the error goes where those of handlers go.
+A [List](#list) shows the same records as rows of nodes:
 
 {{snippet bindings/python/tests/test_reference.py list-records}}
 
 ## Menus and shortcuts
 
-The [Menus](#menu) of a Window are its menu bar; on macOS they are in the bar of the screen while the window is in front. A Window takes any number of them besides its one child. A [MenuItem](#menuitem) with a `role` such as "quit" or "copy" has the text and the shortcut of the platform, and does its work without a handler; only the roles "about" and "settings" need one. The guidelines of GNOME want no menu bar but a button in the title bar; Nativane shows a bar there too for now.
+The menu bar and its items are described under [Menu](#menu) and [MenuItem](#menuitem).
 
 `context_menu` gives any node that is in a container a Menu of its own, which opens with the right button; the [Table](#table) has an example. It is no child of the node, goes with it, and needs no `text`. Its items are those of the bar, but a shortcut there is only shown.
 
@@ -108,7 +104,7 @@ A shortcut is a text such as `"Ctrl+Shift+S"`: `Ctrl` (Command on macOS), `Alt` 
 
 ## Other threads
 
-Only `ui.post` and `ui.quit` may be called on another thread; another call there is an error. `post(function, *arguments)` runs the function on the thread of the application, in its next turn. A handler that waits or computes for long stops the whole interface, so do that in a thread. However much is posted, the window goes on to react, but the functions run later and later. So report at most as often as the screen changes, about 60 times in a second, and the last state instead of every step. There is no support for `asyncio`: run its loop in a thread and post the results.
+Only `ui.post` and `ui.quit` may be called on another thread; another call there is an error. `post(function, *arguments)` runs the function on the thread of the application, in its next turn. It returns `False` once the application has ended, as when its last window has closed; to tell a thread that waits or posts seldom, set a `threading.Event` in `on_closed` of the window. A handler that waits or computes for long stops the whole interface, so do that in a thread. However much is posted, the window goes on to react, but the functions run later and later. So report at most as often as the screen changes, about 60 times in a second, and the last state instead of every step. There is no support for `asyncio`: run its loop in a thread and post the results.
 
 {{snippet bindings/python/tests/test_reference.py threads}}
 
@@ -128,7 +124,7 @@ The application ends when its last window closes. `ui.quit()` closes all windows
 
 ## Widgets of the platform
 
-What no kind of node offers, such as a drawing or a video, is a widget of the platform in a `NativeHost`.
+What no kind of node offers, such as a drawing or a video, is a widget of the platform in a `NativeHost`. Before you write a control that draws itself, read [A control of your own](own-control-python.md): it has the code for each platform, with keys, focus, a name for screen readers, dark colours and animation. [Show 3D](https://github.com/ventrion/nativane/blob/main/docs/guides/3d.md) has the graphics card draw, with OpenGL, Direct3D or Metal.
 
 On Linux it is one of GTK, made with PyGObject. Import `Gtk` from `nativane.gtk`, which asks for the right version. The example is under [NativeHost](#nativehost).
 

@@ -1,0 +1,10 @@
+---
+import { DATE, GITHUB, REVISION } from '../lib/repo.ts';
+---
+
+<footer class="foot">
+  <p>
+    Built from revision <a href={`${GITHUB}/commit/${REVISION}`}>{REVISION.slice(0, 8)}</a> of{' '}
+    <time datetime={DATE}>{DATE}</time>. This site sends nothing about you anywhere.
+  </p>
+</footer>

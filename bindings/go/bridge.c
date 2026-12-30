@@ -416,6 +416,11 @@ nativane_go_result nativane_go_derived_new(nva_app app, nva_signal first, nva_si
     return made(nva_derived_new(app, inputs, count, on_recompute, (void *)callback, release));
 }
 
+nativane_go_result nativane_go_effect_new(nva_node node, nva_signal signal, uintptr_t callback)
+{
+    return made(nva_effect_new(node, &signal, signal != 0, on_task, (void *)callback, release));
+}
+
 nativane_go_result nativane_go_pass_bool(nva_value out, nva_bool value)
 {
     return finish(nva_value_set_bool(out, value));

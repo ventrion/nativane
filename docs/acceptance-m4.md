@@ -186,6 +186,8 @@ The run on Windows was on a runner of GitHub with Windows Server 2025 (10.0.2610
 
 As for the [third milestone](acceptance-m3.md#measurements), with [the same program](../scripts/measure/): the example `counter` in each language and an empty window of the system, all release builds with inspection, started in turns in 11 rounds. Startup is the median of 10 runs (minimum–maximum) after one that is not counted, up to the first answer of `tree`; memory is read 2 s after that. New beside them is the address book, the example [`contacts`](../crates/nativane/examples/contacts.rs) in Rust, with its table, tabs, menus and pictures, as an application of some size. Taken with the revision `2b4c4381`, which is later than that of the trial.
 
+The numbers of the three tables and the sizes of the libraries are in [measurements.json](acceptance-m4/measurements.json) too, which `scripts/measure/` writes in this form.
+
 ### Windows
 
 A runner of GitHub, a virtual machine: Intel Xeon Platinum 8573C, 4 logical processors, Windows Server 2025 (10.0.26100), rustc 1.98.1, MSVC 19.52, Python 3.12.10, Go 1.26.12 ([run 52627450623](https://github.com/ventrion/nativane/actions/runs/52627450623)). The processors were 2 % busy before the first start and 5 % after the last one.

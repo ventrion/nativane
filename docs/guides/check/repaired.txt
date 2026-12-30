@@ -1,0 +1,8 @@
+$ nativane issues
+nativane: no issues
+$ nativane set-value amount 50
+amount  TextInput  value="50"  66,0 262x34  focused
+$ nativane toggle tip
+tip  Checkbox  "Add 10% tip"  16,108 328x26  checked
+$ nativane node share
+share  Label  "Each pays 27.50"  16,146 328x18

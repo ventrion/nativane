@@ -70,6 +70,14 @@ func mistakes(ui nativane.UI) error {
 	nativane.Combine(count, name, func(a, b int) int { return a }) // wrong
 	nativane.Map(count, func(n int) int { return n }).Set(1)       // wrong
 
+	// Follow.
+	host := ui.NativeHost()
+	nativane.Follow(host, count, func(n int) {}).Grow(1)
+	nativane.Follow(host, count, func(text string) {})         // wrong
+	nativane.Follow(host, count, func(n int) int { return n }) // wrong
+	nativane.Follow(host, 5, func(n int) {})                   // wrong
+	nativane.Follow(ui.Label(), count, func(n int) {})         // wrong
+
 	// Records.
 	words := nativane.NewRecords(ui, []string{"a"}, func(word string) string { return word })
 	nativane.NewRecords(ui, []int{1}, func(n int) int { return n })                      // wrong

@@ -1,0 +1,62 @@
+---
+// The whole of the documentation, with the place where the reader is.
+import groups from '../data/groups.json';
+import languages from '../data/languages.json';
+import { guides as allGuides, kindUrl } from '../lib/data.ts';
+
+const guides = (await allGuides())
+  .map((guide) => [`/docs/guides/${guide.file.split('/').at(-1).replace('.md', '')}/`, guide.title]);
+const spaced = (kind: string) => kind.replace(/(?<=[a-z])(?=[A-Z])/g, ' ');
+const parts: { name: string; url?: string; links: string[][] }[] = [
+  { name: 'Start', url: '/docs/start/', links: languages.map((l) => [`/docs/start/${l.id}/`, l.name]) },
+  {
+    name: 'For coding agents',
+    links: [
+      ['/docs/agents/', 'The skill'],
+      ['/docs/inspect/', 'Inspect a running app'],
+      ['/docs/inspect/protocol/', 'The protocol'],
+    ],
+  },
+  { name: 'Guides', url: '/docs/guides/', links: guides },
+  ...groups.map((group, index) => ({
+    name: group.name,
+    url: index === 0 ? '/docs/controls/' : undefined,
+    links: group.kinds.map((kind) => [kindUrl(kind), spaced(kind)]),
+  })),
+  { name: 'Whole API', url: '/docs/reference/', links: languages.map((l) => [`/docs/reference/${l.id}/`, l.name]) },
+  {
+    name: 'About Nativane',
+    links: [
+      ['/docs/state/', 'What works, what is missing'],
+      ['/docs/examples/', 'Examples'],
+      ['/docs/measurements/', 'Measurements'],
+      ['/docs/how/', 'How it is built'],
+      ['/docs/how/decisions/', 'Decisions'],
+      ['/docs/licences/', 'Licences'],
+    ],
+  },
+];
+const here = Astro.url.pathname;
+---
+
+<nav class="side" aria-label="Documentation">
+  <details class="menu">
+    <summary>All pages</summary>
+  </details>
+  <div class="parts">
+    {
+      parts.map((part) => (
+        <section>
+          <p>{part.url ? <a href={part.url} aria-current={here === part.url ? 'page' : undefined}>{part.name}</a> : part.name}</p>
+          <ul>
+            {part.links.map(([url, text]) => (
+              <li>
+                <a href={url} aria-current={here === url ? 'page' : undefined}>{text}</a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))
+    }
+  </div>
+</nav>

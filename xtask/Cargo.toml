@@ -12,6 +12,8 @@ workspace = true
 
 [dependencies]
 nativane-bindgen.workspace = true
+# For `site-data`, which writes JSON and reads the schema of the inspection.
+serde_json = "1.0.157"
 
 [dev-dependencies]
 tempfile.workspace = true

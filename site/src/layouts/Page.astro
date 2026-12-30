@@ -1,0 +1,68 @@
+---
+import '../styles/site.css';
+import Nav from '../components/Nav.astro';
+import Side from '../components/Side.astro';
+import Foot from '../components/Foot.astro';
+import languages from '../data/languages.json';
+import platforms from '../data/platforms.json';
+
+interface Props {
+  title: string;
+  description?: string;
+  /** How much the search makes of a match in the page. */
+  weight?: number;
+  /** Whether the search looks into the page. */
+  indexed?: boolean;
+}
+const { title, description = 'A code-first toolkit for native user interfaces.', weight, indexed = true } = Astro.props;
+// One rule for each language and platform: a choice hides the blocks of the others.
+const rules = languages
+  .map((l) => `[data-language="${l.id}"] .in-language:not([data-lang~="${l.id}"]){display:none}`)
+  .concat(platforms.map((p) => `[data-system="${p.id}"] .on-platform:not([data-on="${p.id}"]){display:none}`))
+  .join('');
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#090e15" />
+    <title>{title === 'Nativane' ? title : `${title} - Nativane`}</title>
+    <meta name="description" content={description} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    {!Astro.url.pathname.startsWith('/404') && <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site)} />}
+    <style is:inline set:html={rules}></style>
+    <script is:inline>
+      // Before anything is shown, so that the other languages never appear.
+      (function () {
+        var root = document.documentElement;
+        var chosen, system;
+        try {
+          chosen = localStorage.getItem('language');
+          system = localStorage.getItem('system');
+        } catch (error) {}
+        var agent = navigator.userAgent;
+        root.classList.add('js');
+        root.dataset.language = chosen || 'rust';
+        // At first the platform that the reader has.
+        root.dataset.system = system || (/Windows/.test(agent) ? 'win32' : /Mac OS/.test(agent) ? 'appkit' : 'gtk');
+      })();
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to the content</a>
+    <Nav />
+    <div class="shell">
+      <Side />
+      <main id="content" data-pagefind-body={indexed || undefined} data-pagefind-weight={weight}>
+        <slot />
+        <Foot />
+      </main>
+    </div>
+    <script>
+      import '../scripts/site.ts';
+    </script>
+  </body>
+</html>

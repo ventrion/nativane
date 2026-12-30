@@ -1,0 +1,28 @@
+---
+import Page from '../../layouts/Page.astro';
+import Measurements from '../../components/Measurements.astro';
+import { all } from '../../lib/data.ts';
+import { GITHUB, REVISION } from '../../lib/repo.ts';
+
+const [found] = await all('measurements');
+---
+
+<Page title="Measurements">
+  <h1>Start, memory and size</h1>
+  <p>How long a small application takes to open, and what it needs, on each system and in each language.</p>
+  <p>
+    <code>counter</code> is a window with a number and two buttons, the same in all four languages.{' '}
+    <code>contacts</code> is an address book with a table, tabs, menus and pictures. The empty window
+    is made without Nativane and shows what the system itself takes.
+  </p>
+  <p>
+    The start is the median of ten, up to the moment when the application gives its first answer to
+    the command <code>nativane</code>. Memory is read two seconds later. Each system counts it in
+    its own way, and the machines differ, so compare the rows of a table and not the systems.
+  </p>
+  <Measurements />
+  <p class="source">
+    Measured with revision <a href={`${GITHUB}/commit/${found.revision}`}><code>{found.revision}</code></a>.
+    All numbers <a href={`${GITHUB}/blob/${REVISION}/docs/acceptance-m4/measurements.json`}>as JSON</a>.
+  </p>
+</Page>

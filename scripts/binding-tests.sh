@@ -94,15 +94,32 @@ run() {
     return "$status"
 }
 
+# The programs of the guides in docs/guides, and the test of each.
+guides=(form records document list thread check)
+guide_tests=(the_guide_form_refuses_what_is_missing_and_says_where
+    the_guide_records_are_sorted_selected_and_read
+    the_guide_document_is_saved_opened_and_not_lost
+    the_guide_list_adds_removes_and_focuses_the_new_row
+    the_guide_work_is_cancelled_fails_ends_and_stops_with_the_window
+    the_guide_check_has_two_faults_and_then_none)
+
+# Those that draw by themselves, for which there has to be a screen: a directory with files in
+# C, the program and the test of each.
+drawn=(own-control 3d)
+drawn_programs=(guide_own_control guide_3d)
+drawn_tests=(the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys
+    the_guide_3d_is_turned_by_nodes_by_the_user_and_by_itself)
+[[ $backend == headless ]] || guide_tests+=("${drawn_tests[@]}")
+
 # examples <directory> [test...]: operates the programs `counter`, `form` and `tasks` in a
-# directory as their user would. The test is that of the examples in Rust, which
+# directory, and those of the guides, as their user would. The test is that of the examples in Rust, which
 # have the same ids and texts. With NATIVANE_PYTHON it runs `counter.py` and so on.
 examples() {
     local directory=$1
     shift
     local names=("$@")
     ((${#names[@]})) || names=(the_counter_counts the_form_greets_whoever_accepts_the_terms
-        the_tasks_are_added_ticked_off_and_removed)
+        the_tasks_are_added_ticked_off_and_removed "${guide_tests[@]}")
     NATIVANE_EXAMPLES=$directory timeout --kill-after=10 120 \
         cargo test --locked -p nativane ${features[@]+"${features[@]}"} --features inspect \
         --test examples -- --exact "${names[@]}" | tee "$out/examples.log"
@@ -148,13 +165,40 @@ test_cpp() {
     if [[ -z $sanitizer ]]; then
         cpp_package "$build" "$prefix" "$components"
     fi
+    cpp_refuses "$build" wrong_key "the key of a record is a text"
     find_library_in_path
     for program in "$build"/tests/*; do
         # The compiler of Visual Studio leaves more there than the programs.
         [[ $is_windows && $program != *.exe ]] || run 60 "$program"
     done
-    examples "$build/examples"
+    if [[ -z $sanitizer ]]; then
+        examples "$build/examples"
+    else
+        examples "$build/examples" the_counter_counts \
+            the_form_greets_whoever_accepts_the_terms \
+            the_tasks_are_added_ticked_off_and_removed "${guide_tests[@]:0:2}" "${guide_tests[@]:3:4}"
+        # GTK's dialog for files may still be reading its folder when the program
+        # ends, and what it holds then counts as a leak. So does what the driver of OpenGL
+        # keeps. Other errors are still found.
+        ASAN_OPTIONS=detect_leaks=0 examples "$build/examples" "${guide_tests[2]}" "${guide_tests[@]:7}"
+    fi
     suite "$build/conformance/conformance"
+}
+
+# cpp_refuses <build> <target> <sentence>: what must not compile, and says why in
+# one error. The compiler of Visual Studio names it twice.
+cpp_refuses() {
+    local build=$1 target=$2 sentence=$3 log=$out/$2.log errors
+    if cmake --build "$build" --target "$target" > "$log" 2>&1; then
+        echo "$target compiles, but must not" >&2
+        return 1
+    fi
+    errors=$(grep -oE "(error:|error C[0-9]+:).*" "$log" | sort -u)
+    if [[ $errors != *"$sentence"* || $errors == *$'\n'* ]]; then
+        echo "$target does not say in one error: $sentence" >&2
+        cat "$log" >&2
+        return 1
+    fi
 }
 
 # The installed binding is found with CMake and with pkg-config, as the README
@@ -222,6 +266,12 @@ test_python() {
             NATIVANE_PYTHON=$python examples "$root/$files/examples" the_counter_counts
         fi
         find_python 3.14+gil
+        # The guide on a control of one's own makes a class of AppKit with it. It has the
+        # MIT licence, and needs the network the first time.
+        local install=(uv pip install --python "$python" --target "$out/pyobjc"
+            pyobjc-framework-Cocoa==13.1 pyobjc-core==13.1)
+        "${install[@]}" --offline 2> /dev/null || "${install[@]}"
+        export PYTHONPATH=$PYTHONPATH:$out/pyobjc
         python_tests
     elif [[ $is_windows ]]; then
         find_python 3.14+gil
@@ -230,11 +280,43 @@ test_python() {
         python=$(command -v python3)
         python_tests
     fi
-    NATIVANE_PYTHON=$python examples "$root/$files/examples"
+    NATIVANE_PYTHON=$python examples "$root/$files/examples" the_counter_counts \
+        the_form_greets_whoever_accepts_the_terms the_tasks_are_added_ticked_off_and_removed
+    # Each guide has its programs in a directory of its own.
+    local i
+    for i in "${!guides[@]}"; do
+        NATIVANE_PYTHON=$python examples "$root/docs/guides/${guides[i]}" "${guide_tests[i]}"
+    done
+    if [[ $backend != headless ]]; then
+        python_library
+        NATIVANE_PYTHON=$python examples "$root/docs/guides/own-control" "${drawn_tests[0]}"
+        NATIVANE_PYTHON=$python examples "$out/3d" "${drawn_tests[1]}"
+    fi
     # Without a console, so with neither stdout nor stderr.
     [[ ! $is_windows ]] || NATIVANE_PYTHON=${python%.exe}w.exe examples \
         "$root/$files/examples" the_counter_counts
     suite "$python" "$root/$files/conformance"
+}
+
+# The guide on 3D as somebody has it who follows it: on Windows and macOS with the file in C
+# as a library beside the program.
+python_library() {
+    rm -rf "$out/3d"
+    cp -R "$root/docs/guides/3d" "$out/3d"
+    if [[ $is_macos ]]; then
+        clang -dynamiclib -fobjc-arc -O2 "$out/3d/solid_appkit.m" -o "$out/3d/libsolid.dylib" \
+            -framework AppKit -framework Metal -framework MetalKit
+    elif [[ $is_windows ]]; then
+        (
+            # shellcheck source=scripts/windows/msvc.sh
+            source scripts/windows/msvc.sh
+            use_msvc
+            cd "$out/3d"
+            cl -nologo -LD -O2 solid_win32.c -link -EXPORT:solid_new -EXPORT:solid_show \
+                -EXPORT:solid_paint -EXPORT:solid_turn -OUT:solid.dll \
+                d3d11.lib d3dcompiler.lib dxgi.lib dxguid.lib gdi32.lib user32.lib
+        )
+    fi
 }
 
 # The tests of the binding with the caller's $python.
@@ -272,6 +354,10 @@ python_checks() (
     export RUFF_CACHE_DIR=$out/ruff MYPY_CACHE_DIR=$out/mypy
     python_tool ruff@0.17.8 format --check .
     python_tool ruff@0.17.8 check .
+    # The programs of the guides, with the same settings. Not the guides themselves,
+    # whose blocks are parts of these files.
+    python_tool ruff@0.17.8 format --check --config pyproject.toml ../../docs/guides/*/*.py
+    python_tool ruff@0.17.8 check --config pyproject.toml ../../docs/guides/*/*.py
     python_tool mypy@2.5.0
     python_tool mypy@2.5.0 --platform win32
     python_tool mypy@2.5.0 --platform darwin
@@ -317,7 +403,7 @@ test_go() {
     diff <(sed -n '/^```go$/,/^```$/p' bindings/go/README.md | sed '1d;$d') \
         <(sed 1d bindings/go/examples/counter/main.go)
     local unformatted
-    unformatted=$(gofmt -l bindings/go)
+    unformatted=$(gofmt -l bindings/go docs/guides)
     [[ -z $unformatted ]] || { echo "not as gofmt wants it: $unformatted" >&2; return 1; }
     if [[ -z $sanitizer ]]; then
         go -C bindings/go vet ${flags[@]+"${flags[@]}"} ./...
@@ -330,8 +416,47 @@ test_go() {
     go -C bindings/go test -timeout 60s -count=1 ${flags[@]+"${flags[@]}"} \
         ${flags_of_tests[@]+"${flags_of_tests[@]}"} "${packages[@]}"
     go -C bindings/go build ${flags[@]+"${flags[@]}"} -o "$programs/" ./examples/... ./conformance
+    # The guides are outside the module, so each is built as its files.
+    local guide suffix=""
+    [[ ! $is_windows ]] || suffix=.exe
+    local program
+    for guide in "${guides[@]}"; do
+        # Each file is a program of its own.
+        for program in "$root/docs/guides/$guide"/*.go; do
+            go -C bindings/go vet ${flags[@]+"${flags[@]}"} "$program"
+            go -C bindings/go build ${flags[@]+"${flags[@]}"} \
+                -o "$programs/$(basename "$program" .go)$suffix" "$program"
+        done
+    done
+    if [[ $backend != headless ]]; then
+        for guide in "${!drawn[@]}"; do
+            go_with_c "${drawn[guide]}" "$programs/${drawn_programs[guide]}$suffix" \
+                ${flags[@]+"${flags[@]}"}
+        done
+    fi
     examples "$programs"
     suite "$programs/conformance"
+}
+
+# go_with_c <guide> <program> [flag...]: a guide with files in C. Go compiles these only as a
+# part of a package, so it is one here, in a module of its own like that of an application.
+go_with_c() {
+    local guide=$1 program=$2 module=$out/$1 binding=github.com/ventrion/nativane/bindings/go
+    shift 2
+    rm -rf "$module"
+    mkdir -p "$module"
+    cp "$root"/docs/guides/"$guide"/*.{go,h,c,m} "$module"
+    cat > "$module/go.mod" << END
+module guide-$guide
+
+go 1.24
+
+require $binding v0.0.0
+
+replace $binding => "$root/bindings/go"
+END
+    go -C "$module" vet "$@" .
+    go -C "$module" build "$@" -o "$program" .
 }
 
 [[ -n $language && $(type -t "test_$language") == function ]] || usage

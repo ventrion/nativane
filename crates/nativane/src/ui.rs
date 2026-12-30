@@ -313,7 +313,10 @@ impl Ui {
     }
 
     /// The application in the core, for tools and tests that work below this
-    /// API. `None` once it has ended.
+    /// API, and to ask what the platform can do: its
+    /// [`backend_info`](Application::backend_info) lists the capabilities,
+    /// such as menus and dialogs for files, which a browser lacks.
+    /// `None` once the application has ended.
     pub fn application(&self) -> Option<Application> {
         self.0.app.upgrade()
     }

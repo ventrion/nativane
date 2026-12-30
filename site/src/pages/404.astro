@@ -1,0 +1,14 @@
+---
+import Page from '../layouts/Page.astro';
+import { api, kindUrl } from '../lib/data.ts';
+
+const { kinds } = await api();
+---
+
+<Page title="Not found" indexed={false}>
+  <h1>There is no page at this address</h1>
+  <p>Use the search at the top, or one of the controls:</p>
+  <ul class="columns">
+    {kinds.map((kind: any) => <li><a href={kindUrl(kind.name)}>{kind.name}</a></li>)}
+  </ul>
+</Page>

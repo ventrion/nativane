@@ -24,6 +24,21 @@ RUN apt-get update \
         python3-gi \
  && rm -rf /var/lib/apt/lists/*
 
+# The bus of screen readers, with which the guide on controls of one's own is checked.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends at-spi2-core \
+ && rm -rf /var/lib/apt/lists/*
+
+# For the guide on 3D: OpenGL on the processor, the compiler's side of it, and that for
+# Python. Only the tests need them.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+        libegl-dev \
+        libgl1-mesa-dri \
+        libepoxy-dev \
+        python3-opengl \
+ && rm -rf /var/lib/apt/lists/*
+
 # One named font and no hinting, so that text measures the same on every host.
 RUN mkdir -p /etc/gtk-4.0 \
  && printf '%s\n' \
@@ -34,8 +49,8 @@ RUN mkdir -p /etc/gtk-4.0 \
         'gtk-xft-rgba=none' \
         > /etc/gtk-4.0/settings.ini
 
-# X11 on a virtual display with software rendering. There is no accessibility
-# bus in the container. GTK's test backend needs none and keeps the accessible
+# X11 on a virtual display with software rendering. GTK does not use the bus of
+# screen readers unless a test asks for it. GTK's test backend needs none and keeps the accessible
 # properties, so that tests can check them; with GTK_A11Y=none every such check
 # reports a match, even for a wrong value.
 ENV GDK_BACKEND=x11 \

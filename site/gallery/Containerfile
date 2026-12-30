@@ -1,0 +1,22 @@
+# The container of scripts/check.sh with a compositor, without which GTK draws
+# no shadows and menus stand on black. scripts/site-pictures.sh builds it.
+ARG BASE
+FROM ${BASE}
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends picom \
+ && rm -rf /var/lib/apt/lists/*
+
+# The font of GNOME, which Debian does not package: with it a picture looks
+# like the desktop does. SIL Open Font License 1.1.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends adwaita-icon-theme curl xz-utils \
+ && rm -rf /var/lib/apt/lists/* \
+ && curl --fail --silent --show-error --output /tmp/fonts.tar.xz \
+        https://download.gnome.org/sources/adwaita-fonts/48/adwaita-fonts-48.2.tar.xz \
+ && echo "156f7e92f2f82e527fc73c309dbb237c0a4a5c3a95bc5ee94a5efb6947c553e0  /tmp/fonts.tar.xz" | sha256sum --check \
+ && mkdir -p /usr/share/fonts/adwaita \
+ && tar --extract --file /tmp/fonts.tar.xz --directory /usr/share/fonts/adwaita --strip-components=1 \
+ && rm /tmp/fonts.tar.xz \
+ && fc-cache \
+ && sed -i 's/^gtk-font-name=.*/gtk-font-name=Adwaita Sans 11/' /etc/gtk-4.0/settings.ini

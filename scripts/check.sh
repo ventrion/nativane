@@ -3,6 +3,8 @@
 #
 #   scripts/check.sh                  core, gtk and web, at the same time
 #   scripts/check.sh core|gtk|web     one part
+#   scripts/check.sh site             the website; only by its name, as it shares
+#                                     the tools of web
 #   scripts/check.sh macos            the part for a Mac, on a Mac
 #
 # Environment:
@@ -27,7 +29,7 @@ cd "$root"
 export CARGO_INCREMENTAL=0
 
 usage() {
-    echo "usage: scripts/check.sh [core|gtk|web|macos]" >&2
+    echo "usage: scripts/check.sh [core|gtk|web|site|macos]" >&2
     exit 2
 }
 
@@ -109,7 +111,7 @@ gtk_tests_ran() {
 
 # The crates that need no backend for the target but their own.
 others=(--workspace --exclude nativane --exclude nativane-gtk --exclude nativane-web
-    --exclude nativane-conformance --exclude nativane-ffi)
+    --exclude nativane-conformance --exclude nativane-ffi --exclude nativane-showcase)
 # Without a screen: by default the binding needs the backend of the target.
 binding=(-p nativane --no-default-features --features "headless inspect")
 ffi=(-p nativane-ffi --no-default-features --features "headless inspect test-support")
@@ -147,6 +149,8 @@ steps_core() {
     step test cargo test --locked "${others[@]}"
     step tests-ran some_tests_ran "$logs/core/test.log"
     step binding-clippy cargo clippy --locked "${binding[@]}" --all-targets -- -D warnings
+    step showcase-clippy cargo clippy --locked -p nativane-showcase --no-default-features \
+        --all-targets -- -D warnings
     step binding-test cargo test --locked "${binding[@]}"
     step binding-tests-built all_tests_built "$logs/core/binding-test.log" crates/nativane
     step ffi-clippy cargo clippy --locked "${ffi[@]}" --all-targets -- -D warnings
@@ -354,18 +358,20 @@ bind_wasm() {
     done <<< "$artifacts"
 }
 
+# install_node_modules [directory of the package.json]
 install_node_modules() {
-    local stamp=scripts/web/node_modules/.nativane-lock-hash hash
-    hash=$(cat scripts/web/package.json scripts/web/package-lock.json | sha256sum | cut -d' ' -f1)
+    local package=${1:-scripts/web}
+    local stamp=$package/node_modules/.nativane-lock-hash hash
+    hash=$(cat "$package/package.json" "$package/package-lock.json" | sha256sum | cut -d' ' -f1)
     [[ -f $stamp && $(< "$stamp") == "$hash" ]] && return
-    (cd scripts/web && npm ci --no-audit --no-fund) || return
+    (cd "$package" && npm ci --no-audit --no-fund) || return
     echo "$hash" > "$stamp"
 }
 
 # Downloads into the user's Playwright cache; a no-op when already there.
 # Browsers of other projects in that cache are left alone.
 install_browser() {
-    (cd scripts/web && PLAYWRIGHT_SKIP_BROWSER_GC=1 npx --no-install playwright install \
+    (cd "${1:-scripts/web}" && PLAYWRIGHT_SKIP_BROWSER_GC=1 npx --no-install playwright install \
         ${NATIVANE_PLAYWRIGHT_WITH_DEPS:+--with-deps} --only-shell chromium)
 }
 
@@ -452,6 +458,30 @@ steps_web() {
 
 # The C ABI and the bindings on macOS, each in a function of its own, as they run at the
 # same time.
+# in_site <command...>
+in_site() {
+    (cd site && ASTRO_TELEMETRY_DISABLED=1 "$@")
+}
+
+site_data() {
+    cargo --locked xtask site-data --revision "$(git rev-parse HEAD)"
+}
+
+# The website, docs/proposals/website.md, "The check".
+steps_site() {
+    step lock-file check_lock_file
+    step npm install_node_modules site
+    step browser install_browser site
+    step data site_data
+    step programs scripts/site-programs.sh
+    step build in_site npm run build
+    step whole in_site node checks/content.ts
+    step whole-proof in_site node --test checks/content.test.ts
+    step right in_site node checks/links.ts
+    step small in_site node checks/size.ts
+    step usable-and-alive in_site timeout --kill-after=10 600 node checks/browser.ts
+}
+
 macos_c() {
     step ffi-c-tests scripts/c-tests.sh appkit
     step ffi-c-tests-address scripts/c-tests.sh appkit address
@@ -683,11 +713,12 @@ case ${1:-} in
             gtk) part=gtk; steps_gtk ;;
             gtk-inside) part=gtk; steps_gtk_inside ;;
             web) part=web; steps_web ;;
+            site) part=site; steps_site ;;
             macos) part=macos; steps_macos ;;
             *) usage ;;
         esac
         ;;
-    core | gtk | web | macos)
+    core | gtk | web | site | macos)
         (($# == 1)) || usage
         status=0
         run_part "$1" || status=$?

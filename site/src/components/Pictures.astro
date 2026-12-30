@@ -1,0 +1,60 @@
+---
+// What a kind or an application looks like on each platform, light or dark as
+// the reader has it. A picture that is not there is a marked place.
+import platforms from '../data/platforms.json';
+import { gallery } from '../lib/data.ts';
+
+interface Props {
+  kind: string;
+  state?: string;
+  /** Only the first picture of each platform. */
+  first?: boolean;
+}
+const { kind, state, first } = Astro.props;
+const found = await gallery();
+const matches = (entry: any) => entry.kind === kind && (!state || entry.state === state);
+const shown = platforms.map((platform) => {
+  const pictures = (found?.pictures ?? []).filter(
+    (p: any) => matches(p) && p.platform === platform.id && p.scheme === 'light',
+  );
+  return {
+    ...platform,
+    reason: found?.missing.find((m: any) => matches(m) && m.platform === platform.id)?.reason,
+    pictures: (first ? pictures.slice(0, 1) : pictures).map((light: any) => ({
+      light,
+      dark: found.pictures.find(
+        (p: any) =>
+          p.scheme === 'dark' && p.platform === light.platform && p.kind === light.kind && p.state === light.state,
+      ),
+    })),
+  };
+});
+---
+
+<div class="pictures">
+  {
+    shown.map((platform) => (
+      <figure data-platform={platform.id}>
+        {platform.pictures.map(({ light, dark }) => (
+          <picture>
+            {dark && <source media="(prefers-color-scheme: dark)" srcset={`/pictures/${dark.file}`} />}
+            <img
+              src={`/pictures/${light.file}`}
+              alt={light.alt}
+              width={Math.round(light.width / light.scale)}
+              height={Math.round(light.height / light.scale)}
+              loading="lazy"
+            />
+          </picture>
+        ))}
+        {platform.pictures.length === 0 &&
+          (platform.reason ? (
+            <p class="no-picture">{platform.reason}</p>
+          ) : (
+            <p class="picture-missing">This picture has not been taken yet.</p>
+          ))}
+        <figcaption>{platform.name}</figcaption>
+      </figure>
+    ))
+  }
+</div>

@@ -1,0 +1,64 @@
+---
+// The numbers of the measuring program, one table for each system.
+import Table from './Table.astro';
+import languages from '../data/languages.json';
+import { all } from '../lib/data.ts';
+
+const [found] = await all('measurements');
+const names: Record<string, string> = { windows: 'Windows', macos: 'macOS', linux: 'Linux' };
+const label = (name: string) =>
+  name
+    .split('_')
+    .join(' ')
+    .replace(/^./, (c) => c.toUpperCase())
+    .replace('Pss', 'PSS');
+const size = (bytes: number) =>
+  bytes < 10_000 ? `${bytes} B` : `${Math.round(bytes / 1024).toLocaleString('en')} KiB`;
+const tables = found.platforms.map((platform: any) => {
+  const system = names[platform.platform] ?? platform.platform;
+  return { ...platform, system, memory: Object.keys(platform.programs[0].memory_mib) };
+});
+---
+
+{
+  tables.map((table: any) => (
+    <section>
+      <h2 id={table.platform}>{table.system}</h2>
+      <p>
+        {table.machine}. {table.toolchain}.
+      </p>
+      <Table
+        label={`Measurements on ${table.system}`}
+        columns={[
+          'Program',
+          'Start in ms, median (least to most)',
+          ...table.memory.map((key: string) => `${label(key)}, MiB`),
+          'Program file',
+        ]}
+      >
+        {table.programs.map((program: any) => (
+          <tr>
+            <th scope="row">
+              {program.language ? (
+                <>
+                  <code>{program.program}</code>, {languages.find((l) => l.id === program.language)?.name}
+                </>
+              ) : (
+                program.program
+              )}
+            </th>
+            <td>
+              {program.startup_ms.median} ({program.startup_ms.min} to {program.startup_ms.max})
+            </td>
+            {table.memory.map((key: string) => <td>{program.memory_mib[key].toFixed(1)}</td>)}
+            <td>{size(program.program_bytes_stripped ?? program.program_bytes)}</td>
+          </tr>
+        ))}
+      </Table>
+      <p>
+        Programs in C++, Python and Go also load the library of Nativane, <code>{table.library.file}</code>:{' '}
+        {size(table.library.bytes_stripped ?? table.library.bytes)}.
+      </p>
+    </section>
+  ))
+}

@@ -1,0 +1,141 @@
+---
+import Page from '../../../layouts/Page.astro';
+import Code from '../../../components/Code.astro';
+import Contents from '../../../components/Contents.astro';
+import Pictures from '../../../components/Pictures.astro';
+import Properties from '../../../components/Properties.astro';
+import Spelled from '../../../components/Spelled.astro';
+import Table from '../../../components/Table.astro';
+import groups from '../../../data/groups.json';
+import { api, gallery, kindUrl } from '../../../lib/data.ts';
+import { inline } from '../../../lib/markdown.ts';
+import { slug } from '../../../lib/repo.ts';
+
+const data = await api();
+const found = await gallery();
+const thumbnail = (kind: string, scheme: string) =>
+  found?.pictures.find((p: any) => p.kind === kind && p.scheme === scheme);
+const shared = data.properties.filter((property: any) =>
+  data.groups.some((group: any) => group.properties.includes(property.key)),
+);
+// A property of more than a few kinds is told of here as well.
+const others = data.properties.filter(
+  (property: any) =>
+    !shared.includes(property) &&
+    data.kinds.filter((kind: any) => kind.properties.includes(property.key)).length > 3,
+);
+const methods = await Promise.all(
+  data.methods.map(async (method: any) => ({ ...method, html: await inline(method.doc) })),
+);
+---
+
+<Page title="Controls">
+  <h1>Controls</h1>
+  <p>All {data.kinds.length} kinds of node. Each is the control of the platform.</p>
+  <Contents
+    entries={[
+      ...groups.map((g) => ({ url: `#${slug(g.name.replaceAll(' ', '-'))}`, text: g.name })),
+      { url: '#shared', text: 'Shared properties' },
+      { url: '#methods', text: 'Methods' },
+      { url: '#events', text: 'Events' },
+      { url: '#enums', text: 'Enums' },
+      { url: '#records', text: 'Records' },
+    ]}
+  />
+  {
+    groups.map((group) => (
+      <section>
+        <h2 id={slug(group.name.replaceAll(' ', '-'))}>{group.name}</h2>
+        <ul class="kinds">
+          {group.kinds.map((name) => {
+            const kind = data.kinds.find((k: any) => k.name === name);
+            const picture = thumbnail(name, 'light');
+            const dark = thumbnail(name, 'dark');
+            return (
+              <li>
+                {picture && (
+                  <picture>
+                    {dark && <source media="(prefers-color-scheme: dark)" srcset={`/pictures/${dark.file}`} />}
+                    <img
+                      src={`/pictures/${picture.file}`}
+                      alt=""
+                      width={Math.round(picture.width / picture.scale)}
+                      height={Math.round(picture.height / picture.scale)}
+                      loading="lazy"
+                    />
+                  </picture>
+                )}
+                <a href={kindUrl(name)}>{name}</a>
+                <span>{kind?.doc}</span>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    ))
+  }
+  <section>
+    <h2 id="shared">Shared properties</h2>
+    <Properties label="Shared properties" properties={[...shared, ...others]} />
+  </section>
+  <section>
+    <h2 id="methods">Methods</h2>
+    <Table label="Methods" columns={['Method', 'Written as', 'What it does', 'Kinds']}>
+      {
+        methods.map((method: any) => (
+          <tr id={`method-${method.name}`}>
+            <th scope="row"><code>{method.name}</code></th>
+            <td><Spelled values={method.languages} /></td>
+            <td set:html={method.html} />
+            <td>{method.kinds.map((k: string, i: number) => <>{i > 0 && ', '}<a href={kindUrl(k)}>{k}</a></>)}</td>
+          </tr>
+        ))
+      }
+    </Table>
+  </section>
+  <section>
+    <h2 id="events">Events</h2>
+    <Table label="Events" columns={['Event', 'When']}>
+      {data.events.map((event: any) => (
+        <tr id={`event-${event.name}`}><th scope="row"><code>{event.name}</code></th><td>{event.doc}</td></tr>
+      ))}
+    </Table>
+  </section>
+  <section>
+    <h2 id="enums">Enums</h2>
+    {
+      data.enums.map((found: any) => (
+        <>
+          <h3 id={`enum-${slug(found.name)}`}>{found.name}</h3>
+          <p>{found.doc}</p>
+          <Table label={found.name} columns={['Value', 'Written as', 'Meaning']}>
+            {found.values.map((value: any) => (
+              <tr>
+                <th scope="row"><code>{value.name}</code></th>
+                <td><Spelled values={value.languages} /></td>
+                <td>{value.doc}</td>
+              </tr>
+            ))}
+          </Table>
+        </>
+      ))
+    }
+  </section>
+  <section>
+    <h2 id="records">Records</h2>
+    <p>What the records of a Table or a List can do.</p>
+    <Table label="Records" columns={['Method', 'Call', 'What it does']}>
+      {await Promise.all(data.records.map(async (record: any) => (
+        <tr id={`record-${record.name}`}>
+          <th scope="row"><code>{record.name}</code></th>
+          <td><Spelled values={Object.fromEntries(Object.entries(record.languages).map(([l, c]: any) => [l, c.signature]))} /></td>
+          <td>
+            {await Promise.all(Object.entries(record.languages).map(async ([language, call]: any) => (
+              <span class="in-language spelled" data-lang={language} set:html={await inline(call.doc)} />
+            )))}
+          </td>
+        </tr>
+      )))}
+    </Table>
+  </section>
+</Page>

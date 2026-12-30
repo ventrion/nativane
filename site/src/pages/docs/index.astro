@@ -1,0 +1,49 @@
+---
+import Page from '../../layouts/Page.astro';
+import languages from '../../data/languages.json';
+import { guides as allGuides, kindUrl } from '../../lib/data.ts';
+
+const guides = await allGuides();
+const often = ['Window', 'Button', 'TextInput', 'Table', 'Menu', 'Dialog'];
+---
+
+<Page title="Documentation">
+  <h1>Documentation</h1>
+  <p class="intro">
+    Everything here is made from the source of Nativane, and its code is run by the checks. Choose a
+    language at the top: all pages then show it.
+  </p>
+  <div class="ways">
+    <section>
+      <h2 id="start">Open a first window</h2>
+      <p>From nothing to a running app, on each system.</p>
+      <ul>
+        {languages.map((language) => <li><a href={`/docs/start/${language.id}/`}>{language.name}</a></li>)}
+      </ul>
+    </section>
+    <section>
+      <h2 id="agents">Let an agent do it</h2>
+      <p>What it reads before it writes, and how it checks what it wrote.</p>
+      <ul>
+        <li><a href="/docs/agents/">The skill</a></li>
+        <li><a href="/docs/inspect/">Inspect a running app</a></li>
+        <li><a href="/llms.txt">llms.txt</a></li>
+      </ul>
+    </section>
+    <section>
+      <h2 id="guides">Build something whole</h2>
+      <p>One program for each guide, step by step.</p>
+      <ul>
+        {guides.map((guide) => <li><a href={`/docs/guides/${guide.file.split('/').at(-1).replace('.md', '')}/`}>{guide.title}</a></li>)}
+      </ul>
+    </section>
+    <section>
+      <h2 id="controls">Look something up</h2>
+      <p>Pictures, code, properties and events of each control.</p>
+      <ul>
+        {often.map((kind) => <li><a href={kindUrl(kind)}>{kind}</a></li>)}
+        <li><a href="/docs/controls/">All controls</a></li>
+      </ul>
+    </section>
+  </div>
+</Page>
