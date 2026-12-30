@@ -15,8 +15,10 @@
 //! | `{{groups}}` | the properties that several kinds share |
 //! | `{{methods}}` | the methods that are neither a property nor an event |
 //! | `{{enums}}` | every enum with its values |
+//! | `{{state SECTION}}` | that section of `docs/state.md` |
 //!
-//! `{{kind_names}}` is replaced anywhere in a line.
+//! `{{kind_names}}` is replaced anywhere in a line. Under each kind, the
+//! references have the notes of [`crate::notes`].
 
 use std::fmt::Write as _;
 use std::io;
@@ -25,7 +27,7 @@ use thiserror::Error;
 
 use crate::rust::{pascal, snake};
 use crate::{Children, Enum, EnumValue, Kind, KindEvent, Property, Spec};
-use crate::{cpp, go, python, rust_binding};
+use crate::{cpp, go, notes, python, rust_binding};
 
 /// Where the templates are.
 pub const TEMPLATES: &str = "docs/reference";
@@ -78,7 +80,7 @@ pub enum ReferenceError {
     },
 }
 
-/// The files that a template takes code from.
+/// The files that a template takes text or code from, apart from the notes.
 pub fn sources(template: &str) -> impl Iterator<Item = &str> {
     template.lines().filter_map(directive).flat_map(|words| {
         let files = match words.first() {
@@ -86,7 +88,8 @@ pub fn sources(template: &str) -> impl Iterator<Item = &str> {
             Some(&"kinds") => words.len(),
             _ => 0,
         };
-        words.into_iter().skip(1).take(files)
+        let state = (words.first() == Some(&"state")).then_some(notes::STATE);
+        words.into_iter().skip(1).take(files).chain(state)
     })
 }
 
@@ -111,6 +114,62 @@ pub fn generate(
             Ok((path, page.fill()?))
         })
         .collect()
+}
+
+/// The file of the notes on a kind.
+fn note_path(kind: &Kind) -> String {
+    format!("{}/{}.md", notes::NOTES, kind.name)
+}
+
+fn note_error(kind: &Kind, message: String) -> ReferenceError {
+    ReferenceError::Template {
+        template: note_path(kind),
+        message,
+    }
+}
+
+/// The parts of the notes on a kind, whose names all are in the spec.
+fn note(
+    spec: &Spec,
+    read: &dyn Fn(&str) -> io::Result<String>,
+    kind: &Kind,
+) -> Result<Vec<notes::Part>, ReferenceError> {
+    let path = note_path(kind);
+    let text = read(&path).map_err(|source| ReferenceError::Read { path, source })?;
+    let parts = notes::parts(&text).map_err(|message| note_error(kind, message))?;
+    for part in &parts {
+        spell(spec, &Rust, &part.text).map_err(|message| note_error(kind, message))?;
+    }
+    Ok(parts)
+}
+
+/// The text with `{on:…}`, `{set:…}` and `{do:…}` as the language spells them.
+fn spell(spec: &Spec, language: &dyn Spelling, text: &str) -> Result<String, String> {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find('{') {
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let end = rest.find('}').ok_or("a `{` is not closed")?;
+        let name = &rest[1..end];
+        let spelled = match name.split_once(':') {
+            Some(("on", event)) if spec.events.iter().any(|e| e.name == event) => {
+                Some(language.event_name(event))
+            }
+            Some(("set", property)) if spec.properties.iter().any(|p| p.name == property) => {
+                Some(language.property_name(property))
+            }
+            Some(("do", method)) if METHODS.iter().any(|(m, _)| *m == method) => {
+                let call = language.method(method);
+                Some(call.split('(').next().unwrap_or(call).to_owned())
+            }
+            _ => None,
+        };
+        out.push_str(&spelled.ok_or_else(|| format!("`{{{name}}}` is not in the API"))?);
+        rest = &rest[end + 1..];
+    }
+    out.push_str(rest);
+    Ok(out)
 }
 
 /// The words of a line such as `{{snippet file name}}`.
@@ -146,6 +205,7 @@ impl Page<'_> {
                 Some(["groups"]) => self.groups(&mut out)?,
                 Some(["methods"]) => self.methods(&mut out)?,
                 Some(["enums"]) => self.enums(&mut out)?,
+                Some(["state", name]) => self.state(&mut out, name)?,
                 Some(_) => return Err(self.error(format!("unknown line `{line}`"))),
                 None => {
                     out.push_str(&line.replace("{{kind_names}}", &names.join(", ")));
@@ -175,6 +235,16 @@ impl Page<'_> {
             .ok_or_else(|| self.error("this needs a language".to_owned()))
     }
 
+    /// A section of the state of the project.
+    fn state(&self, out: &mut String, name: &str) -> Result<(), ReferenceError> {
+        let text = self.file(notes::STATE)?;
+        let section = notes::section(&text, name)
+            .ok_or_else(|| self.error(format!("{} has no section `{name}`", notes::STATE)))?;
+        out.push_str(&section);
+        out.push('\n');
+        Ok(())
+    }
+
     /// A block of code from a file.
     fn code(&self, out: &mut String, path: &str, name: Option<&str>) -> Result<(), ReferenceError> {
         let text = self.file(path)?;
@@ -190,12 +260,16 @@ impl Page<'_> {
 
     fn kinds(&self, out: &mut String, files: &[&str]) -> Result<(), ReferenceError> {
         let language = self.language()?;
-        let texts = files
-            .iter()
-            .map(|path| Ok((*path, self.file(path)?)))
-            .collect::<Result<Vec<_>, ReferenceError>>()?;
+        let texts = self.texts(files)?;
         for kind in &self.spec.kinds {
             let _ = writeln!(out, "### {}\n\n{}\n", kind.name, kind.doc);
+            for part in note(self.spec, self.read, kind)? {
+                if part.is_for(language.id()) {
+                    let text = spell(self.spec, language, &part.text)
+                        .map_err(|message| note_error(kind, message))?;
+                    let _ = writeln!(out, "{text}\n");
+                }
+            }
             let children = match kind.children {
                 Children::None => "It has no children.",
                 Children::One => "It takes one child.",
@@ -229,21 +303,38 @@ impl Page<'_> {
                     names.join(", ")
                 );
             }
-            let found = texts
-                .iter()
-                .find_map(|(path, text)| Some((path, snippet(text, Some(&kind.name))?)));
-            let (path, code) = found.ok_or_else(|| {
-                self.error(format!(
-                    "none of {} has a `snippet: {}`",
-                    files.join(", "),
-                    kind.name
-                ))
-            })?;
+            let (path, code) = self.sample(&texts, kind)?;
             fence(out, path, &code);
             out.push('\n');
         }
         out.pop();
         Ok(())
+    }
+
+    fn texts<'f>(&self, files: &[&'f str]) -> Result<Vec<(&'f str, String)>, ReferenceError> {
+        files
+            .iter()
+            .map(|path| Ok((*path, self.file(path)?)))
+            .collect()
+    }
+
+    /// The code that shows a kind, and the file that it is from.
+    fn sample<'f>(
+        &self,
+        texts: &[(&'f str, String)],
+        kind: &Kind,
+    ) -> Result<(&'f str, String), ReferenceError> {
+        texts
+            .iter()
+            .find_map(|(path, text)| Some((*path, snippet(text, Some(&kind.name))?)))
+            .ok_or_else(|| {
+                let files: Vec<_> = texts.iter().map(|(path, _)| *path).collect();
+                self.error(format!(
+                    "none of {} has a `snippet: {}`",
+                    files.join(", "),
+                    kind.name
+                ))
+            })
     }
 
     /// A table of properties.
@@ -586,6 +677,12 @@ fn methods_of(kind: &Kind) -> Vec<&'static str> {
 /// How a binding spells what the spec defines. The names and signatures come
 /// from the generator of the binding.
 trait Spelling {
+    /// The name of the language, as in [`notes::LANGUAGES`].
+    fn id(&self) -> &'static str;
+    /// The method of the event of this name.
+    fn event_name(&self, event: &str) -> String;
+    /// The method of the property that the API calls so.
+    fn property_name(&self, property: &str) -> String;
     fn constructor(&self, kind: &Kind) -> String;
     fn handle(&self, kind: &Kind) -> String;
     /// The methods of a property.
@@ -604,6 +701,18 @@ struct Python;
 struct Go;
 
 impl Spelling for Rust {
+    fn id(&self) -> &'static str {
+        "rust"
+    }
+
+    fn event_name(&self, event: &str) -> String {
+        format!("on_{event}")
+    }
+
+    fn property_name(&self, property: &str) -> String {
+        property.to_owned()
+    }
+
     fn constructor(&self, kind: &Kind) -> String {
         format!("ui.{}()", snake(&kind.name))
     }
@@ -657,6 +766,18 @@ impl Spelling for Rust {
 }
 
 impl Spelling for Cpp {
+    fn id(&self) -> &'static str {
+        "cpp"
+    }
+
+    fn event_name(&self, event: &str) -> String {
+        format!("on_{event}")
+    }
+
+    fn property_name(&self, property: &str) -> String {
+        cpp::name(property)
+    }
+
     fn constructor(&self, kind: &Kind) -> String {
         format!("ui.{}()", cpp::name(&kind.name))
     }
@@ -714,6 +835,18 @@ impl Spelling for Cpp {
 }
 
 impl Spelling for Python {
+    fn id(&self) -> &'static str {
+        "python"
+    }
+
+    fn event_name(&self, event: &str) -> String {
+        format!("on_{event}")
+    }
+
+    fn property_name(&self, property: &str) -> String {
+        python::method(property)
+    }
+
     fn constructor(&self, kind: &Kind) -> String {
         format!("ui.{}()", python::method(&kind.name))
     }
@@ -765,6 +898,18 @@ impl Spelling for Python {
 }
 
 impl Spelling for Go {
+    fn id(&self) -> &'static str {
+        "go"
+    }
+
+    fn event_name(&self, event: &str) -> String {
+        format!("On{}", pascal(event))
+    }
+
+    fn property_name(&self, property: &str) -> String {
+        go::name(property)
+    }
+
     fn constructor(&self, kind: &Kind) -> String {
         format!("ui.{}()", go::name(&kind.name))
     }

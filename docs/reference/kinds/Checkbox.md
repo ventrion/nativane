@@ -1,0 +1,1 @@
+Take it for something that is on or off. `{on:change}` gets the new state when the user changes it. A `checked` that follows a state needs that handler to set it, or what the user has done is undone. For a setting that takes effect at once, take a Toggle.

@@ -274,11 +274,7 @@ files.Update("src/main.rs", func(f *File) { f.Size = 14 })
 
 Two records with the same key, or an empty key, are an error, which changes nothing, and so is an `Update` of a record that was replaced while its function ran. `Get`, `Update` and `Remove` of a key that is gone do nothing. If the function for the texts panics, or returns another number of them, the rows stay empty and the handler of `App.OnError` learns of it. `Insert` and `Remove` move every record after theirs, so take many out with one `Set` of those that stay.
 
-The selection of a Table is a list of keys, also without `Multiple`, so it survives sorting. `OnChange` gets all that are selected, and `OnSubmit` runs for Enter and a double click. A selection that follows a state needs that handler to set it. The key of a removed record stays in it until the user selects again: `Get` tells whether it is still there.
-
-The Table does not sort: the application does, in `OnClick` of the [TableColumn](#tablecolumn), and `Sort` of the column shows the arrow. `table.ScrollTo(key)` brings a row into view.
-
-A [List](#list) shows the same records as rows of nodes: the function of `nativane.ListRecords(list, tasks, ...)` builds the row of one record and returns its node, which may have others in it. It gets a `nativane.Signal[T]` of the record, which changes with it. It runs once each time a row is built, for those in view and some around them, and again for one that comes back after scrolling. It changes nothing: `nativane.NewState` and changes of records are errors there. What it makes, such as handlers and signals with all that they capture, goes with the row. If it fails, the row stays empty and the error goes where those of handlers go.
+A [List](#list) shows the same records as rows of nodes:
 
 ```go
 tasks := nativane.NewRecords(ui, readTasks(), func(t Task) string { return t.Key })
@@ -313,7 +309,7 @@ list.ScrollTo("3")
 
 ## Menus and shortcuts
 
-The [Menus](#menu) of a Window are its menu bar; on macOS they are in the bar of the screen while the window is in front. A Window takes any number of them besides its one child. A [MenuItem](#menuitem) with a `role` such as "quit" or "copy" has the text and the shortcut of the platform, and does its work without a handler; only the roles "about" and "settings" need one. The guidelines of GNOME want no menu bar but a button in the title bar; Nativane shows a bar there too for now.
+The menu bar and its items are described under [Menu](#menu) and [MenuItem](#menuitem).
 
 `ContextMenu` gives any node that is in a container a Menu of its own, which opens with the right button; the [Table](#table) has an example. It is no child of the node, goes with it, and needs no `text`. Its items are those of the bar, but a shortcut there is only shown.
 
@@ -451,6 +447,8 @@ The kinds are `Window`, `Dialog`, `Message`, `OpenDialog`, `SaveDialog`, `Column
 
 A top-level window of the application.
 
+`Width` and `Height` are the first size of its content, not a limit: a window is never smaller than its content needs, it grows when content is added, and the user can resize it. It takes one child, usually a Column, and any number of Menus besides. Without a handler for `OnCloseRequested` it closes when the user asks; with one it stays open until the handler calls `Close`. The application ends when its last window closes.
+
 `ui.Window()` makes one, a `nativane.Window`. It takes one child.
 
 | Property | Default | What it is |
@@ -488,6 +486,10 @@ window.OnClosed(func() { fmt.Println("closed") })
 ### Dialog
 
 A small window over another one, which the user cannot operate meanwhile.
+
+Ask for anything with a Dialog: give it one child and `Open` it over the window, its owner, which the user cannot operate meanwhile. What follows belongs into the handlers of its buttons, which call `Close`. A Button with `primary` is the one that Enter presses. It closes on request as a Window does, so `OnCloseRequested` decides if it has a handler.
+
+On macOS it has no title bar: its title is a line above its child.
 
 `ui.Dialog()` makes one, a `nativane.Dialog`. It takes one child.
 
@@ -530,6 +532,8 @@ button := ui.Button().ID("rename").Text("Rename").OnClick(rename)
 ### Message
 
 A question to the user, or something to tell, in the platform's own form, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
+
+Ask a question with up to three answers, or tell something, with a Message, which `Open` shows over a window. The button that confirms is always there, and an empty text for it is "OK"; `reject` and `cancel` are there if they have a text. It is answered once: the handler of the first answer runs, and then the Message is destroyed. Enter confirms, and Escape cancels if there is `cancel`. There is no call that waits for the answer: it would stop the interface.
 
 `ui.Message()` makes one, a `nativane.Message`. It has no children.
 
@@ -574,6 +578,8 @@ window.OnCloseRequested(func() {
 
 The platform's dialog in which the user chooses files or folders that there are, over a window that cannot be operated meanwhile. The first answer destroys it, after its handler.
 
+`Open` shows it over a window. The handler of `OnConfirm` gets full paths; reading and writing is up to the application. `OnCancel` runs for everything else that ends the dialog on the user's side. It is answered once, and the node is destroyed after the handler. With `extensions` only files that end in one of them are offered, and without any, all are.
+
 `ui.OpenDialog()` makes one, a `nativane.OpenDialog`. It has no children.
 
 | Property | Default | What it is |
@@ -612,6 +618,8 @@ button := ui.Button().ID("open").Text("Open…").OnClick(open)
 ### SaveDialog
 
 The platform's dialog in which the user says where a file goes and what it is called, over a window that cannot be operated meanwhile. It writes nothing. The first answer destroys it, after its handler.
+
+`Open` shows it over a window. The handler of `OnConfirm` gets the full path; writing is up to the application. It asks before it replaces a file, so the application does not ask again. `file_name` is a name alone, without a folder. It is answered once, and the node is destroyed after the handler.
 
 `ui.SaveDialog()` makes one, a `nativane.SaveDialog`. It has no children.
 
@@ -660,6 +668,8 @@ window.OnCloseRequested(func() {
 
 Lays out its children from top to bottom.
 
+`gap` is the space between its children and `padding` that around them, in logical pixels. `align` is `start` by default, so children keep their natural size: set it to `stretch` where fields, rows and buttons should fill the width. Give `grow` 1 to the child that takes the rest of the height. A child that is hidden with `visible` false takes no space and no gap.
+
 `ui.Column()` makes one, a `nativane.Column`. It takes any number of children.
 
 | Property | Default | What it is |
@@ -691,6 +701,8 @@ column := ui.Column().
 
 Lays out its children from left to right.
 
+`gap` is the space between its children and `padding` that around them, in logical pixels. Give `grow` 1 to the child that takes the rest, such as the TextInput next to a Button. `grow` and `justify` do nothing in a Row that is only as wide as its children, as it has no free space: stretch the Row. A child that is hidden with `visible` false takes no space and no gap.
+
 `ui.Row()` makes one, a `nativane.Row`. It takes any number of children.
 
 | Property | Default | What it is |
@@ -714,6 +726,8 @@ row := ui.Row().Gap(8).Align(nativane.AlignCenter).Children(
 ### Grid
 
 Lays out its children in rows and columns, which they fill row by row. A column that has a child with `grow` takes the rest of the width.
+
+Its rows have `columns` cells each, and an invisible child takes none. A column is as wide as its widest child, unless one of them has `grow`: then it takes a share of the rest of the width. A form is a Grid of two columns, a Label and its field by turns, with `grow` 1 on the fields. `column_span` lets a child take several columns of its row, and has no effect outside a Grid. A ScrollView in a Grid needs a `height` or `max_height` to scroll.
 
 `ui.Grid()` makes one, a `nativane.Grid`. It takes any number of children.
 
@@ -748,6 +762,8 @@ form := ui.Grid().Columns(2).Gap(8).Padding(16).Align(nativane.AlignCenter).Chil
 
 Shows one child, which may be larger than the view, and lets the user scroll it.
 
+Put what may not fit into a ScrollView: it takes one child, usually a Column, and scrolls along its `axis`. Let it fill its container in the direction in which it scrolls, with `grow` 1 along that direction or `align` `stretch` across it, or give it a `height`; the containers around it fill theirs in the same way. Then it takes what the others leave, at least 100 pixels, and else it is as large as its content. `ScrollIntoView` shows a node.
+
 `ui.ScrollView()` makes one, a `nativane.ScrollView`. It takes one child.
 
 | Property | Default | What it is |
@@ -774,6 +790,8 @@ column := ui.Column().Align(nativane.AlignStretch).Children(scrolling, add)
 ### Tabs
 
 Shows one of several pages, and a row of tabs with which the user chooses another. Without a `value` that names one, it is the first.
+
+`value` names the page that is shown, by its `key`, or by its text if it has none; an empty or unknown one shows the first visible page. `OnChange` comes when the user has chosen another page. All pages exist at once and keep their state, but what is on a page that is not shown counts as hidden. The Tabs are as large as the largest page, so put a long page into a ScrollView.
 
 `ui.Tabs()` makes one, a `nativane.Tabs`. It takes any number of children.
 
@@ -807,6 +825,8 @@ page.Set("server")
 
 A page of Tabs, with the text of its tab.
 
+It takes one child. Give it a `key` where its text changes, as in "Inbox (3)": without one, the page that is shown has another name then. Its child fills it like the child of a Window, and what sticks out is cut off. Where it needs more, put a Column into it.
+
 `ui.Tab()` makes one, a `nativane.Tab`. It takes one child.
 
 | Property | Default | What it is |
@@ -831,6 +851,8 @@ mail := ui.Tabs().Value("Sent").Children(inbox, sent)
 
 A piece of read-only text.
 
+Leave its height to the layout: what does not fit is cut off, and the inspection reports `text_clipped`. An empty Label is one line high and has no width. `wrap` is true by default.
+
 `ui.Label()` makes one, a `nativane.Label`. It has no children.
 
 | Property | Default | What it is |
@@ -851,6 +873,8 @@ status := ui.Label().ID("status").BindText(text)
 ### Button
 
 A push button.
+
+Its `OnClick` runs when the user presses it. `primary` marks the one that Enter presses in its Window or Dialog, and gives it the colour that the platform has for such a button. The control with the focus comes first, so a Button with the focus presses itself. A key that is held down counts once.
 
 `ui.Button()` makes one, a `nativane.Button`. It has no children.
 
@@ -880,6 +904,8 @@ save := ui.Button().
 ### TextInput
 
 A single-line text field.
+
+`OnChange` gets the text that the user has made, and `OnSubmit` runs for Enter. A TextInput without a handler for `OnSubmit` leaves Enter to the primary button. It has no `text` of its own, so give it an `accessible_label`: a `placeholder` is not a name.
 
 `ui.TextInput()` makes one, a `nativane.TextInput`. It has no children.
 
@@ -915,6 +941,8 @@ input := ui.TextInput().
 
 A text field with several lines, which scrolls by itself.
 
+`value` has `\n` alone between its lines, and each `OnChange` carries the whole text. By nature it is as wide as a TextInput and four lines high and does not grow with its content, so give it `grow` or a `height`. Enter starts a new line, and Tab leaves it. It has no `placeholder`, so give it an `accessible_label`.
+
 `ui.TextArea()` makes one, a `nativane.TextArea`. It has no children.
 
 | Property | Default | What it is |
@@ -945,6 +973,8 @@ area := ui.TextArea().
 
 A box the user can check, with a label.
 
+Take it for something that is on or off. `OnChange` gets the new state when the user changes it. A `checked` that follows a state needs that handler to set it, or what the user has done is undone. For a setting that takes effect at once, take a Toggle.
+
 `ui.Checkbox()` makes one, a `nativane.Checkbox`. It has no children.
 
 | Property | Default | What it is |
@@ -973,6 +1003,8 @@ terms := ui.Checkbox().
 
 A switch that is on or off, with a label.
 
+Take it for a setting that takes effect at once. Its text is at the left and the switch at the right end of its frame, and a click on the text switches too. `OnChange` gets the new state. In a frame that is too narrow for both, the switch keeps its place and the text is cut off before it.
+
 `ui.Toggle()` makes one, a `nativane.Toggle`. It has no children.
 
 | Property | Default | What it is |
@@ -1000,6 +1032,8 @@ dark := ui.Toggle().
 ### Slider
 
 A handle on a line that the user moves to choose a number.
+
+For a number where about is enough; where it must be exact, take a TextInput. It allows `minimum` plus whole steps up to `maximum`, and `maximum` itself; with `step` 0 every number between the limits. `OnChange` comes for each move while the user drags. It is 160 pixels wide where nothing else says so, and the wheel never changes its value.
 
 `ui.Slider()` makes one, a `nativane.Slider`. It has no children.
 
@@ -1032,6 +1066,8 @@ slider := ui.Slider().
 
 A bar that shows how far some work is.
 
+The part `value` / `maximum` of its bar is filled. With `indeterminate` it shows that something goes on, in the way of the platform, and ignores `value`. It takes no focus. It is 160 pixels wide where nothing else says so, and needs an `accessible_label`.
+
 `ui.ProgressBar()` makes one, a `nativane.ProgressBar`. It has no children.
 
 | Property | Default | What it is |
@@ -1057,6 +1093,8 @@ progress := ui.ProgressBar().
 
 A picture. Without an `accessible_label` it is decoration, which screen readers pass over.
 
+The application gives the bytes of a PNG or JPEG file as `data`. By nature it has the size of the picture, one pixel of the file for one logical pixel, and `fit` says how it lies in a frame of other proportions. Without an `accessible_label` it is decoration. What is no picture shows nothing, and the inspection reports `broken_image`; the call cannot fail.
+
 `ui.Image()` makes one, a `nativane.Image`. It has no children.
 
 | Property | Default | What it is |
@@ -1079,6 +1117,8 @@ logo := ui.Image().
 ### Select
 
 Shows one of several options and lets the user choose another from a list.
+
+Take it for more than about five options. `value` is the text of the chosen option, and empty means that none is. Two equal options, or an empty one, are an error. A `value` that is none of the options shows nothing and stays, so `options` and `value` may change in either order. `OnChange` comes once, when the user has chosen.
 
 `ui.Select()` makes one, a `nativane.Select`. It has no children.
 
@@ -1109,6 +1149,8 @@ format := ui.Select().
 
 Shows several options one below the other, each with a radio button, of which the user chooses one.
 
+Take it for one of a few options, all in sight. What a Select says of `value`, of the options and of what the application sets holds for it too. `OnChange` comes once for each choice of the user. It has no `text` of its own, so give it an `accessible_label`.
+
 `ui.RadioGroup()` makes one, a `nativane.RadioGroup`. It has no children.
 
 | Property | Default | What it is |
@@ -1137,6 +1179,8 @@ printed := ui.RadioGroup().
 ### Table
 
 Shows the texts of many records as rows, which can be selected, below the headers of its columns.
+
+It scrolls by itself: give it `grow` or a `height`. The selection is a list of keys, also without `multiple`, so it survives sorting; `OnChange` gets all that are selected, and `OnSubmit` runs for Enter and a double click. A `Selection` that follows a state needs `OnChange` to set it, and the key of a removed record stays in the selection until the user selects again: reading the record by its key tells whether it is still there. `ScrollTo` brings the row of a key into view.
 
 `ui.Table()` makes one, a `nativane.Table`. It takes any number of children.
 
@@ -1191,6 +1235,8 @@ table.ContextMenu(ui.Menu().Child(remove))
 
 A column of a Table, with its header.
 
+`text` is its header. The Table does not sort: the application does, in `OnClick` of the TableColumn, and `sort` shows the arrow. A column is 120 pixels wide where `width` says nothing else, and what is left of the width of the Table is shared by `grow`. The user may drag its width, and the application does not learn of that.
+
 `ui.TableColumn()` makes one, a `nativane.TableColumn`. It has no children.
 
 | Property | Default | What it is |
@@ -1231,6 +1277,8 @@ size.OnClick(func() {
 
 A line across its container, between what comes before and after it.
 
+It is upright in a Row and lies elsewhere. It has no property for its direction and takes no focus. Its thickness is that of the platform. In a Menu it divides the items.
+
 `ui.Separator()` makes one, a `nativane.Separator`. It has no children.
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
@@ -1244,6 +1292,12 @@ line := ui.Separator().ID("line")
 ### Menu
 
 A list of commands that opens: in the menu bar of a Window, or beside an item of another Menu. A Separator divides its items.
+
+The Menus of a Window are its menu bar, and a Window takes any number of them besides its one child. A Menu in a Menu opens beside its entry. A Menu has no frame and takes no part in the layout. `ContextMenu` gives a node in a container a Menu of its own.
+
+On macOS the Menus are in the bar of the screen while the window is in front.
+
+The guidelines of GNOME want no menu bar but a button in the title bar; Nativane shows a bar there too for now.
 
 `ui.Menu()` makes one, a `nativane.Menu`. It takes any number of children.
 
@@ -1276,6 +1330,8 @@ window.Child(ui.Menu().Text("Edit").Children(
 
 A command in a Menu.
 
+Its `OnClick` runs when the user chooses it. A MenuItem with a `role` such as "quit" or "copy" has the text and the shortcut of the platform, and does its work without a handler; only the roles "about" and "settings" need one. `checked` shows a mark that only the application sets. A shortcut belongs to the item in the menu bar; in a context menu it is only shown.
+
 `ui.MenuItem()` makes one, a `nativane.MenuItem`. It has no children.
 
 | Property | Default | What it is |
@@ -1306,6 +1362,10 @@ item := ui.MenuItem().
 
 Shows many records as rows of nodes, which a function of the application builds: only those in view and some around them. All rows are equally high.
 
+Nothing in it can be selected; a row has buttons instead. The function of `nativane.ListRecords` builds the row of one record and returns its node, which may have others in it; it gets a signal of the record, which changes with it. It runs once each time a row is built, for those in view and some around them, and again for one that comes back after scrolling. It changes nothing: making a state and changing records are errors there. What it makes, such as handlers and signals with all that they capture, goes with the row. If it fails, the row stays empty and the error goes where those of handlers go.
+
+The signal of the record is a `nativane.Signal[T]`.
+
 `ui.List()` makes one, a `nativane.List`. It has no children.
 
 | Property | Default | What it is |
@@ -1333,6 +1393,8 @@ nativane.ListRecords(list, tasks, func(task nativane.Signal[Task]) nativane.Chil
 ### NativeHost
 
 Hosts one platform widget supplied by the application.
+
+What no kind of node offers, such as a drawing, a video or a browser view, is a widget of the platform in a NativeHost. It is a leaf in the layout. Give it `grow`, or a `width` and a `height`, where the widget has no size of its own. The widget gets the wheel first.
 
 `ui.NativeHost()` makes one, a `nativane.NativeHost`. It has no children.
 

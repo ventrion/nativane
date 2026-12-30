@@ -1,0 +1,1 @@
+Take it for a setting that takes effect at once. Its text is at the left and the switch at the right end of its frame, and a click on the text switches too. `{on:change}` gets the new state. In a frame that is too narrow for both, the switch keeps its place and the text is cut off before it.

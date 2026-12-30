@@ -1,0 +1,1 @@
+Take it for one of a few options, all in sight. What a Select says of `value`, of the options and of what the application sets holds for it too. `{on:change}` comes once for each choice of the user. It has no `text` of its own, so give it an `accessible_label`.
