@@ -1,5 +1,7 @@
 # Nativane for C++
 
+**This is an alpha.** The API still changes, and a new version may break an application: name the exact version that you use.
+
 ```cpp
 #include <nativane.hpp>
 

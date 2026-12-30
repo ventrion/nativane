@@ -5,7 +5,11 @@ edition.workspace = true
 rust-version.workspace = true
 version.workspace = true
 license.workspace = true
-publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["gui", "inspection", "testing", "native"]
+categories = ["gui", "development-tools"]
 
 [lints]
 workspace = true
@@ -45,5 +49,5 @@ windows-sys = { version = "0.61.2", features = [
 insta = { version = "1.49.0", default-features = false }
 proptest.workspace = true
 tempfile.workspace = true
-nativane-headless = { path = "../nativane-headless" }
+nativane-headless.workspace = true
 jsonschema = { version = "0.67.0", default-features = false }

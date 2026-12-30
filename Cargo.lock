@@ -1084,7 +1084,7 @@ checksum = "13d2233c9842d08cfe13f9eac96e207ca6a2ea10b80259ebe8ad0268be27d2af"
 
 [[package]]
 name = "nativane"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "glow",
  "indexmap",
@@ -1113,7 +1113,7 @@ dependencies = [
 
 [[package]]
 name = "nativane-appkit"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "block2",
  "libtest-mimic",
@@ -1130,7 +1130,7 @@ dependencies = [
 
 [[package]]
 name = "nativane-bindgen"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "pulldown-cmark",
  "serde",
@@ -1141,7 +1141,7 @@ dependencies = [
 
 [[package]]
 name = "nativane-cli"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "base64",
  "clap",
@@ -1161,7 +1161,7 @@ dependencies = [
 
 [[package]]
 name = "nativane-conformance"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "libtest-mimic",
  "nativane",
@@ -1176,7 +1176,7 @@ dependencies = [
 
 [[package]]
 name = "nativane-core"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "imagesize",
  "kamadak-exif",
@@ -1187,7 +1187,7 @@ dependencies = [
 
 [[package]]
 name = "nativane-ffi"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "nativane-appkit",
  "nativane-core",
@@ -1199,7 +1199,7 @@ dependencies = [
 
 [[package]]
 name = "nativane-gallery"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "js-sys",
  "nativane",
@@ -1214,7 +1214,7 @@ dependencies = [
 
 [[package]]
 name = "nativane-gtk"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "gtk4",
  "nativane-core",
@@ -1225,7 +1225,7 @@ dependencies = [
 
 [[package]]
 name = "nativane-headless"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "nativane-core",
  "proptest",
@@ -1233,7 +1233,7 @@ dependencies = [
 
 [[package]]
 name = "nativane-inspect"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "base64",
  "insta",
@@ -1253,7 +1253,7 @@ dependencies = [
 
 [[package]]
 name = "nativane-showcase"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "flate2",
  "nativane",
@@ -1262,7 +1262,7 @@ dependencies = [
 
 [[package]]
 name = "nativane-web"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "js-sys",
  "nativane-core",
@@ -1274,7 +1274,7 @@ dependencies = [
 
 [[package]]
 name = "nativane-win32"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "nativane-core",
  "png",
@@ -2537,7 +2537,7 @@ checksum = "ea6fc2961e4ef194dcbfe56bb845534d0dc8098940c7e5c012a258bfec6701bd"
 
 [[package]]
 name = "xtask"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "nativane-bindgen",
  "serde_json",

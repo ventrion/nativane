@@ -2,6 +2,8 @@
 
 [Nativane](https://nativane.dev/) builds native user interfaces from code: one API drives the controls of the platform itself, which is GTK 4 on Linux, Win32 on Windows and AppKit on macOS.
 
+**This is an alpha.** The API still changes, and a new version may break an application: name the exact version that you use.
+
 ```python
 """A counter."""
 

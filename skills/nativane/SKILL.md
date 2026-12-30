@@ -2,7 +2,7 @@
 name: nativane
 description: Writing and debugging applications with Nativane, a UI toolkit for native applications written as code in Rust, C++, Python or Go (GTK4 controls on Linux, those of Win32 on Windows and of AppKit on macOS, and for Rust HTML controls in a browser). Use when creating or changing a window, form or list with Nativane, when code imports or depends on nativane, or when looking at and operating a running Nativane application with the `nativane` command or its MCP tools.
 metadata:
-  version: "0.0.0"
+  version: "0.1.0"
 ---
 <!-- Generated from the API of Nativane. Do not edit. -->
 

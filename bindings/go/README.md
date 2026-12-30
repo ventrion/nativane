@@ -1,5 +1,7 @@
 # Nativane for Go
 
+**This is an alpha.** The API still changes, and a new version may break an application: name the exact version that you use.
+
 ```go
 package main
 
