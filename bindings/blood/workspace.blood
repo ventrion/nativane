@@ -1,0 +1,2 @@
+/// The binding, its examples and its tests. It is tested with this version alone.
+Workspace { toolchain: "0.0.28", members: [".", "conformance", "examples/*", "tests"] }

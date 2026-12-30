@@ -1,0 +1,6 @@
+/// The program of the suite for bindings.
+Package {
+    name: "conformance"
+    entry: "conformance.main"
+    deps: [Dep { name: "nativane", source: .Path { path: ".." }, allow_ffi: true }]
+}

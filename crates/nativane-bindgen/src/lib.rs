@@ -3,6 +3,8 @@
 //! [`Spec::parse`] is the only way from text to a model, so a `Spec` obtained
 //! from it is valid and generators need not check it again.
 
+pub mod blood;
+pub mod blood_every;
 pub mod c_abi;
 pub mod c_header;
 pub mod c_tests;

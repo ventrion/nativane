@@ -1,0 +1,36 @@
+/// Messages from other threads.
+namespace nativane
+
+/// What another thread needs of the library. A program that uses `send` provides it next to
+/// `Lib`.
+pub shareable extern service Wake { fn wake() -> i32 = "nativane_blood_wake" }
+
+/// Sends a message from any thread, such as the result or the progress of a download. The
+/// application whose `Options.inbox` is this channel gets it as if a node had sent it, and in
+/// the order in which they were sent. Returns false once the application has ended, so that a
+/// task can stop.
+///
+/// Tasks of Blood end within the scope that starts them. So `main` makes the channel, and starts
+/// the tasks next to `run_with`. One application of the process at a time has an inbox.
+///
+/// Send no more often than the screen changes, about 60 times in a second: what comes faster
+/// than the application gets it done waits, and takes memory.
+pub fn send<Msg: std.Portable>(inbox: std.sync.Channel<Msg>, move msg: Msg) -> bool needs { Wake } {
+    inbox.try_send(move msg) is .Ok(_) && Wake.wake() != 0
+}
+
+/// Has the application take the messages, also those that were sent before. Returns false if
+/// another application of the process does.
+priv fn open_inbox<Msg: std.Portable>(inbox: std.sync.Channel<Msg>) -> bool needs { Lib } {
+    if Lib.open_inbox() == 0 { return false }
+    for _ in 0..inbox.len() { let _ = Lib.wake() }
+    true
+}
+
+/// The next message, if there is one.
+priv fn received<Msg: std.Portable>(inbox: std.sync.Channel<Msg>) -> Option<Msg> {
+    match inbox.try_recv() {
+        .Ok(msg) => .Some(msg)
+        .Err(_) => .None
+    }
+}

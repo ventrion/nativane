@@ -1,0 +1,99 @@
+/// A list of tasks: add one with Enter, tick it off, remove it, count the open ones, and show
+/// only those.
+namespace tasks
+
+struct Task {
+    /// Tells it apart, also after others are gone.
+    key: str
+    is_done: bool
+    row: nativane.Row
+}
+
+struct State {
+    tasks: Vec<Task> = []
+    made: u64 = 0
+    draft: str = ""
+    is_open_only: bool = false
+    /// The nodes that messages change.
+    list: Option<nativane.Column> = .None
+    input: Option<nativane.TextInput> = .None
+}
+
+enum Msg { Drafted(str), Add, Ticked { key: str, is_done: bool }, Remove(str), ShowOpenOnly(bool) }
+
+fn State.open(s: State) -> u64 {
+    let count = 0u64
+    for task in s.tasks { if !task.is_done { count += 1 } }
+    count
+}
+
+fn State.is_done(s: State, key: str) -> bool {
+    for task in s.tasks { if task.key == key { return task.is_done } }
+    false
+}
+
+fn build(mut ui: nativane.Ui<State, Msg>) needs { nativane.Lib } {
+    let list = ui.column().id("list").gap(4.0).align(.Stretch)
+    let input = ui.text_input().id("new").accessible_label("New task").placeholder("What is to do?").grow(1.0)
+        .bind_value(mut ui, { s => s.draft.clone() })
+        .on_change(mut ui, { move text => Msg.Drafted(text) })
+        .on_submit(mut ui, .Add)
+        .focus()
+    ui.state.list = .Some(list)
+    ui.state.input = .Some(input)
+    let add = ui.button().id("add").text("Add")
+        .bind_enabled(mut ui, { s => !s.draft.trim().is_empty() })
+        .on_click(mut ui, .Add)
+    let _ = ui.window().id("main").title("Tasks").width(360.0).child(
+        ui.column().padding(16.0).gap(12.0).align(.Stretch)
+            .child(ui.row().gap(8.0).child(input).child(add))
+            .child(list)
+            .child(
+                ui.row().gap(8.0).align(.Center)
+                    .child(ui.label().id("count").grow(1.0).bind_text(mut ui, { s => "${s.open()} open" }))
+                    .child(ui.checkbox().id("open-only").text("Open only").on_change(mut ui, { is_on => Msg.ShowOpenOnly(is_on) }))
+            )
+    )
+}
+
+/// The row of a task. Its functions get the key of the task, as a function that is kept cannot
+/// remember it.
+fn row(mut ui: nativane.Ui<State, Msg>, key: str, title: str) -> nativane.Row needs { nativane.Lib } {
+    ui.row().id("task-$key").gap(8.0).align(.Center)
+        .bind_visible_for(mut ui, key, { s, key => !(s.is_open_only && s.is_done(key)) })
+        .child(
+            ui.checkbox().id("done-$key").text(title).grow(1.0)
+                .on_change_for(mut ui, key, { move key, is_done => Msg.Ticked { key, is_done } })
+        )
+        .child(ui.button().id("remove-$key").text("Remove").on_click(mut ui, .Remove(key.clone())))
+}
+
+fn on(mut ui: nativane.Ui<State, Msg>, move msg: Msg) needs { nativane.Lib } {
+    match move msg {
+        .Drafted(text) => ui.state.draft = text
+        .Add => add(mut ui)
+        .Ticked { key, is_done } => { for task in mut ui.state.tasks { if task.key == key { task.is_done = is_done } } }
+        .Remove(key) => {
+            for task in ui.state.tasks { if task.key == key { task.row.destroy() } }
+            ui.state.tasks.retain { task => task.key != key }
+        }
+        .ShowOpenOnly(is_on) => ui.state.is_open_only = is_on
+    }
+}
+
+/// The same for Enter in the input and for the button.
+fn add(mut ui: nativane.Ui<State, Msg>) needs { nativane.Lib } {
+    let title = ui.state.draft.trim()
+    if title.is_empty() { return }
+    ui.state.made += 1
+    let key = "${ui.state.made}"
+    let row = row(mut ui, key, title)
+    if ui.state.list is .Some(list) { let _ = list.child(row) }
+    ui.state.tasks.push(Task { key, is_done: false, row })
+    ui.state.draft = ""
+    if ui.state.input is .Some(input) { let _ = input.focus() }
+}
+
+pub fn main() -> u8 {
+    provide { nativane.Lib } { nativane.run("dev.nativane.Tasks", State {}, build, on) }
+}

@@ -1053,7 +1053,7 @@ NATIVANE_BINDING="python3 bindings/python/conformance" \
 
 The scenario `content` puts a widget of the platform into a NativeHost, whose type the check knows for each platform: `GtkDrawingArea` and then `GtkEntry`, on Windows `Static` and then `Edit`, or on macOS `NSView` and then `NSTextField`.
 
-`scripts/binding-tests.sh` does this for each language, next to the tests that only it has, and also operates its examples `counter` and `form` with the test of those in Rust. Several languages run one after the other in the same way, each with its command. The process that is started has to be the one that runs the application, so a script ends with `exec`. A language that cannot tell the line of a call sets `NATIVANE_BINDING_WITHOUT_LINES=1`. A second method for a property that takes a signal, such as `BindGap`, counts as that of the property.
+`scripts/binding-tests.sh` does this for each language, next to the tests that only it has, and also operates its examples `counter` and `form` with the test of those in Rust. Several languages run one after the other in the same way, each with its command. The process that is started has to be the one that runs the application, so a script ends with `exec`. A language that cannot tell the line of a call sets `NATIVANE_BINDING_WITHOUT_LINES=1`, and one in which a function that computes cannot get at a state, so that the mistake to set one there does not compile, `NATIVANE_BINDING_WITHOUT_STATES=1`. A second method for a property that takes a signal, such as `BindGap`, counts as that of the property.
 
 **Coverage** is that of the spec, as recorded from what the checks have read and caused: a new kind, property, event or value of an enum fails a program that does not use it, and nothing has to be listed for it. That the suite notices a wrong binding is tested with the program in Rust, which can break its interface `every` as a wrong method would: without a screen, each property is left unset and confused with another, each enum value and the order of insets are changed, and each handler is left out, one at a time.
 
@@ -1061,7 +1061,7 @@ The suite does not see a property method that does something besides, if that do
 
 ## 10. Bindings
 
-A binding is the API of one host language. All have the same shape, so that who knows one, or its documentation, knows the others. The Rust binding is the crate `nativane`; its generator is `nativane_bindgen::rust_binding`. That for C++ is in `bindings/cpp`, with the generator `nativane_bindgen::cpp` (ADR 0013), and that for Go in `bindings/go`, with `nativane_bindgen::go` (ADR 0015).
+A binding is the API of one host language. All have the same shape, so that who knows one, or its documentation, knows the others. That holds as far as the language can have this shape: where it cannot, the binding does what is usual in the language, and no workaround (ADR 0033). So far that is Blood alone. The Rust binding is the crate `nativane`; its generator is `nativane_bindgen::rust_binding`. That for C++ is in `bindings/cpp`, with the generator `nativane_bindgen::cpp` (ADR 0013), and that for Go in `bindings/go`, with `nativane_bindgen::go` (ADR 0015). That for Blood, in `bindings/blood` with `nativane_bindgen::blood`, is experimental; what follows is for the others, and the end of this section says what it has instead.
 
 **Generated and written by hand.** Everything that follows from the spec is generated: one type for each widget kind, and on it a method or property for each property and event, with the documentation of the spec. Written by hand are the start of an application, signals, the conversion of values, and the few operations below.
 
@@ -1138,5 +1138,18 @@ In a browser, which has no threads, a future sends in the same way, for example 
 - A forked process, such as that of a `ProcessPoolExecutor`, has no application: its copy has ended, and its signals do not reach the parent. An exception that leaves the function that has forked ends that process.
 - A value of another type is a change, even if it is equal (`1` and `True`). So is the same list or object that is set again, as it may have been changed in place.
 - `content` and `remove_content` are always there, and an error where the backend has no `native_host`. The module `nativane.gtk` has the `Gtk` of PyGObject in the right version. On Windows `content` takes the number of an `HWND`, and `nativane.win32` has the function `control`. On macOS it takes a view of PyObjC, or an address in a `ctypes.c_void_p`, but no plain number.
+
+**In Blood** (ADR 0033) the binding is the package in `bindings/blood`; its generators are `nativane_bindgen::blood` and, for the interface `every`, `blood_every`. It is experimental: it works with one version of Blood, not on Windows, and no part of `scripts/check.sh` runs its tests. Blood cannot keep a function with what it has captured, so there are no handlers and no signals:
+
+- An application has one state, `ui.state`, and messages, an enum of its own. `run(id, state, build, on)` calls `build` once to make the interface, and `on` with each message.
+- `on_click(mut ui, message)` sends a message, and `on_change(mut ui, function)` the one that the function makes of the payload.
+- `bind_text(mut ui, function)` has a property follow a function of the state, which is called after each message. A value sets the property, and ends that.
+- `bind_text_for(mut ui, key, function)` and `on_change_for` give the function a key, by which it knows in which of many rows it is.
+- `Table.records` and `List.records` take functions of the state for the number of records, the key of each and its texts. A List sends a message for each row that is to be built.
+- `ui.send(message)` is `post`. Other threads call `nativane.send(inbox, message)`, with a channel of Blood that `run_with` has got as `Options.inbox`; one application of a process at a time has one.
+- `run` returns the status for `main`, and prints what was wrong. `Options.on_error` makes a message of each later error, which comes when the present one is done. `ui.report(text)` tells of an error of the application, and while the interface is built it prevents the start. Errors have no line.
+- An error of a value or of records that are computed again after each message is told of once, until it has been gone.
+- A trap in a function of the application ends the process.
+- There is no `content` and no `follow` yet, so no widget of the platform can be in a NativeHost.
 
 A binding also gives access to the core's handles, for tests and tools. An application needs none of them, and no name of a property as a string.
