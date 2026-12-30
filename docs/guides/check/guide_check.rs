@@ -13,7 +13,7 @@ fn build(ui: Ui) {
     let has_tip = ui.state(false);
 
     // snippet: share
-    // The tip is an input of the signal, so a click on it computes anew.
+    // The line follows all three, so no handler has to think of it.
     let share = amount
         .combine(&people, |amount, people| {
             let amount: f64 = amount.trim().parse().unwrap_or(0.0);

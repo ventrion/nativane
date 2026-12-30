@@ -287,8 +287,8 @@ pub struct Repository {
 }
 
 /// The names of the methods of the records, in the order of the tables.
-const RECORDS: [&str; 9] = [
-    "get", "put", "insert", "update", "remove", "sort", "set", "all", "map",
+const RECORDS: [&str; 10] = [
+    "get", "put", "insert", "update", "remove", "sort", "set", "all", "map", "selected",
 ];
 
 /// The languages, in the order of [`FILES`] after the skill.

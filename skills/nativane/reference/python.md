@@ -175,7 +175,7 @@ if __name__ == "__main__":
 
 ## States and signals
 
-`ui.state(value)` makes a `State`, which `set` and `update` change and `get` reads. The function of `update` returns the new value. `map` and `combine` derive a `Signal`, which is read only. A derived signal is computed again only when one of its inputs changes: what else its function reads, such as another state with `get`, is not followed, so name it as an input. A `State` is a `Signal` too, and every signal has `get`. A signal cannot be used as a condition: call `get`. A property that is given a state or a signal follows it; a property that is given a value stops following.
+`ui.state(value)` makes a `State`, which `set` and `update` change and `get` reads. The function of `update` returns the new value. `map` and `combine` derive a `Signal`, which is read only. A derived signal is computed again only when one of its inputs changes. So it is an error if its function reads another state, signal or records with `get`: name each with `combine`, as in `a.combine(b, f).combine(c, g)`. A `State` is a `Signal` too, and every signal has `get`. A signal cannot be used as a condition: call `get`. A property that is given a state or a signal follows it; a property that is given a value stops following.
 
 State goes one way. A control that the user changes, such as a text input, check box, select or slider, and that follows a state needs `on_change` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
 
@@ -255,6 +255,10 @@ table = (
     .on_submit(lambda: open_all(chosen.get()))
 )
 
+# It follows the selection and the records.
+size = files.selected(chosen).map(lambda found: sum(f.size for f in found))
+status = ui.label().text(size.map(lambda size: f"{size} kB selected"))
+
 files.update("src/main.rs", lambda file: replace(file, size=14))
 ```
 
@@ -269,6 +273,7 @@ files.update("src/main.rs", lambda file: replace(file, size=14))
 | `set(records)` | Replaces all. |
 | `all()` | A new list of all of them, in their order, as to save them. |
 | `map(function)` | A signal of all of them, in a sequence that is read only, for example for their number. |
+| `selected(keys)` | A signal of the records with the keys of another signal, a list in their order. What is gone is not in it. |
 
 A record is the object itself, not a copy: one that is changed in place has to go through `put` or `update`, or no Table learns of it. A frozen dataclass and `dataclasses.replace` avoid that.
 

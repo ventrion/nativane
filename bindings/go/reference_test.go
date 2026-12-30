@@ -602,9 +602,18 @@ func TestReferenceRecords(t *testing.T) {
 			return []string{f.Name, fmt.Sprint(f.Size, " kB")}
 		})
 
+		// It follows the selection and the records.
+		status := ui.Label().BindText(nativane.Map(files.Selected(chosen), func(found []File) string {
+			size := 0
+			for _, f := range found {
+				size += f.Size
+			}
+			return fmt.Sprint(size, " kB selected")
+		}))
+
 		files.Update("src/main.rs", func(f *File) { f.Size = 14 })
 		// end: records
-		window(ui, table)
+		window(ui, table, status)
 		// If the rows are not there yet, the step runs again.
 		shows := func(rows string) bool {
 			found := testsupport.Rows(table.Handle())
@@ -634,6 +643,7 @@ func TestReferenceRecords(t *testing.T) {
 				if !shows("in view, src/lib.rs=lib.rs|4 kB, *src/main.rs=main.rs|14 kB") {
 					return
 				}
+				expect(t, status, "text", `String("14 kB selected")`)
 				opened = nil
 				perform(t, table, "submit")
 			},

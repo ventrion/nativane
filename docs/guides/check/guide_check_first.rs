@@ -13,13 +13,15 @@ fn build(ui: Ui) {
     let has_tip = ui.state(false);
 
     // snippet: share
-    // A fault: the tip is only read here, so a click on it computes nothing.
-    let share = amount.combine(&people, move |amount, people| {
-        let amount: f64 = amount.trim().parse().unwrap_or(0.0);
+    // A fault: every handler has to call this, and that of the tip does not.
+    let share = ui.state(String::new());
+    let split = move || {
+        let amount: f64 = amount.get().trim().parse().unwrap_or(0.0);
         let tip = if has_tip.get() { 1.1 } else { 1.0 };
-        let share = amount * tip / people.parse().unwrap_or(1.0);
-        format!("Each pays {share:.2}")
-    });
+        let each = amount * tip / people.get().parse().unwrap_or(1.0);
+        share.set(format!("Each pays {each:.2}"));
+    };
+    split();
     // end: share
 
     // snippet: amount
@@ -29,7 +31,10 @@ fn build(ui: Ui) {
         .id("amount")
         .grow(1)
         .value(amount)
-        .on_change(move |text| amount.set(text));
+        .on_change(move |text| {
+            amount.set(text);
+            split();
+        });
     // end: amount
     let people_field = ui
         .select()
@@ -37,7 +42,10 @@ fn build(ui: Ui) {
         .accessible_label("People")
         .options(["1", "2", "3", "4"])
         .value(people)
-        .on_change(move |chosen| people.set(chosen));
+        .on_change(move |chosen| {
+            people.set(chosen);
+            split();
+        });
     let tip = ui
         .checkbox()
         .id("tip")

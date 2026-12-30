@@ -581,9 +581,9 @@ fn sorted_table(ui: Ui) -> Table {
 #[test]
 fn a_table_of_files() {
     let open = |keys: Vec<String>| assert_eq!(keys, ["src/main.rs"]);
-    let (table, app, headless) = start(|ui| {
+    let ((table, status), app, headless) = start(|ui| {
         #[rustfmt::skip]
-        let table = {
+        let (table, status) = {
             // snippet: records
             let files = ui.records(read_folder(), |file: &File| file.path.clone());
             let chosen = ui.state(Vec::new());
@@ -597,12 +597,17 @@ fn a_table_of_files() {
                 .on_change(move |keys| chosen.set(keys))
                 .on_submit(move || open(chosen.get()));
 
+            // It follows the selection and the records.
+            let size = files.selected(&chosen)
+                .map(|found| found.iter().map(|file| file.size).sum::<u64>());
+            let status = ui.label().text(size.map(|size| format!("{size} kB selected")));
+
             files.update("src/main.rs", |file| file.size = 12);
             // end: records
-            table
+            (table, status)
         };
-        ui.window().child(ui.column().child(table));
-        table.node_id().unwrap()
+        ui.window().child(ui.column().child(table).child(status));
+        (table.node_id().unwrap(), status.node_id().unwrap())
     });
     let texts = || -> Vec<String> {
         headless.run().unwrap();
@@ -614,6 +619,8 @@ fn a_table_of_files() {
     let name = app.children(table).unwrap()[0];
     app.perform(name, &Action::Click).unwrap();
     assert_eq!(texts(), ["lib.rs, 4 kB", "main.rs, 12 kB"]);
+    let shown = app.property(status, PropertyId::Text).unwrap();
+    assert_eq!(shown, Value::String("12 kB selected".into()));
     app.perform(table, &Action::Submit).unwrap();
     headless.run().unwrap();
 }
