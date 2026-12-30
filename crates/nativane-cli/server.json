@@ -1,0 +1,22 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.ventrion/nativane",
+  "title": "Nativane",
+  "description": "Look at a running native application (GTK4, Win32, AppKit) and operate it",
+  "websiteUrl": "https://nativane.dev",
+  "repository": {
+    "url": "https://github.com/ventrion/nativane",
+    "source": "github",
+    "subfolder": "crates/nativane-cli"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "cargo",
+      "identifier": "nativane-cli",
+      "version": "0.1.0",
+      "transport": { "type": "stdio" },
+      "packageArguments": [{ "type": "positional", "value": "mcp" }]
+    }
+  ]
+}

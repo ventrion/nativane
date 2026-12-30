@@ -225,3 +225,8 @@ pub use records::Records;
 pub use sender::Sender;
 pub use signal::{Signal, State};
 pub use ui::Ui;
+
+/// So that the code of the README compiles.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;

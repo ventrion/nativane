@@ -1,11 +1,15 @@
 [package]
 name = "nativane-headless"
-description = "The deterministic reference backend of Nativane"
+description = "The backend of Nativane without a screen, for tests"
 edition.workspace = true
 rust-version.workspace = true
 version.workspace = true
 license.workspace = true
-publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["gui", "ui", "testing", "native"]
+categories = ["gui"]
 
 [lints]
 workspace = true

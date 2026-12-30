@@ -1,6 +1,6 @@
 [
-  { "language": "rust", "registry": "crates.io", "name": "nativane", "install": "cargo add nativane", "published": false },
-  { "language": "python", "registry": "PyPI", "name": "nativane", "install": "pip install nativane", "published": false },
-  { "language": "go", "registry": "pkg.go.dev", "name": "nativane", "install": null, "published": false },
+  { "language": "rust", "registry": "crates.io", "name": "nativane", "install": "cargo add nativane", "published": true },
+  { "language": "python", "registry": "PyPI", "name": "nativane", "install": "pip install nativane", "published": true },
+  { "language": "go", "registry": "pkg.go.dev", "name": "nativane", "install": "go get github.com/ventrion/nativane/bindings/go", "published": true },
   { "language": "cpp", "registry": "vcpkg and Conan", "name": "nativane", "install": null, "published": false }
 ]

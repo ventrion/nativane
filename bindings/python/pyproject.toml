@@ -4,6 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "nativane"
+# The version of the workspace: `cargo xtask version` writes it.
 version = "0.1.0"
 description = "Native user interfaces, written as code"
 readme = "README.md"

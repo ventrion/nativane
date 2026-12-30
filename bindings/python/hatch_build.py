@@ -1,7 +1,9 @@
 """Puts the library into the wheel, next to the package.
 
 The variable `NATIVANE_LIBRARY` names the file, which has to be built with the
-backend of the platform: `cargo build --release -p nativane-ffi`.
+backend of the platform: `cargo build --release -p nativane-ffi`. `NATIVANE_THIRD_PARTY`
+can name a file with the licences of what is compiled into it, for a wheel that goes to
+others: scripts/release/library.sh.
 """
 
 from __future__ import annotations
@@ -30,6 +32,8 @@ class LibraryHook(BuildHookInterface[Any]):
         license_file = os.path.join(self.root, "../../LICENSE")
         build_data["force_include"][library] = f"nativane/{name}"
         build_data["force_include"][license_file] = "nativane/LICENSE"
+        if third_party := os.environ.get("NATIVANE_THIRD_PARTY"):
+            build_data["force_include"][third_party] = "nativane/THIRD-PARTY.txt"
         # One wheel for every Python from 3.11 on, with and without the GIL, as
         # nothing in it is compiled for one. The library is for one platform.
         build_data["tag"] = f"py3-none-{_platform(library)}"

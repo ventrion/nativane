@@ -34,6 +34,10 @@ const BLOOD: &str = "bindings/blood/generated.blood";
 /// A package of Blood is fetched without what is outside of its directory.
 const BLOOD_HEADER: &str = "bindings/blood/nativane.h";
 const BLOOD_EVERY: &str = "bindings/blood/conformance/every.blood";
+/// Where the skill is, and the copy that is compiled into the command: a package
+/// of Cargo has only what is in its own directory.
+const SKILL: &str = "skills/nativane/";
+const CLI_SKILL: &str = "crates/nativane-cli/skill/";
 
 /// The API spec.
 pub fn spec(root: &Path) -> Result<Spec, String> {
@@ -89,11 +93,25 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<String>, Box<dyn Error>> {
         None => Vec::new(),
     };
 
-    let mut stale = Vec::new();
     let own_control = own_control
         .into_iter()
         .map(|(path, content)| (path.to_owned(), content));
-    for (path, content) in outputs.into_iter().chain(guides).chain(own_control) {
+    let mut outputs: Vec<(String, String)> = outputs
+        .into_iter()
+        .chain(guides)
+        .chain(own_control)
+        .collect();
+    let copies: Vec<(String, String)> = outputs
+        .iter()
+        .filter_map(|(path, content)| {
+            let file = path.strip_prefix(SKILL)?;
+            Some((format!("{CLI_SKILL}{file}"), content.clone()))
+        })
+        .collect();
+    outputs.extend(copies);
+
+    let mut stale = Vec::new();
+    for (path, content) in outputs {
         let file = root.join(&path);
         match fs::read_to_string(&file) {
             Ok(current) if current == content => continue,
@@ -164,7 +182,7 @@ fn guides(
 mod tests {
     use super::*;
 
-    const ALL: [&str; 30] = [
+    const ALL: [&str; 39] = [
         CORE,
         RUST,
         FFI,
@@ -195,6 +213,15 @@ mod tests {
         "skills/nativane/reference/own-control-cpp.md",
         "skills/nativane/reference/own-control-python.md",
         "skills/nativane/reference/own-control-go.md",
+        "crates/nativane-cli/skill/SKILL.md",
+        "crates/nativane-cli/skill/reference/rust.md",
+        "crates/nativane-cli/skill/reference/cpp.md",
+        "crates/nativane-cli/skill/reference/python.md",
+        "crates/nativane-cli/skill/reference/go.md",
+        "crates/nativane-cli/skill/reference/own-control-rust.md",
+        "crates/nativane-cli/skill/reference/own-control-cpp.md",
+        "crates/nativane-cli/skill/reference/own-control-python.md",
+        "crates/nativane-cli/skill/reference/own-control-go.md",
     ];
 
     fn workspace() -> tempfile::TempDir {

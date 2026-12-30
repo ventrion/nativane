@@ -19,7 +19,7 @@
 # Instead of installing it, a project can also use this directory with
 # add_subdirectory or FetchContent, after it has set NATIVANE_LIBRARY.
 cmake_minimum_required(VERSION 3.20)
-# Has the version of the workspace, Cargo.toml.
+# The version of the workspace: `cargo xtask version` writes it.
 project(nativane VERSION 0.1.0 LANGUAGES CXX)
 
 include(CMakePackageConfigHelpers)

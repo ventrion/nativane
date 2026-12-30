@@ -14,7 +14,7 @@ The program has a field for the amount, a choice of how many people pay, a check
 
 ## 2. Start it so that it can be looked at
 
-The command `nativane` looks at a running application and operates it as a user does. Install it from a checkout of Nativane with `cargo install --path crates/nativane-cli`.
+The command `nativane` looks at a running application and operates it as a user does. Install it with `cargo install --locked nativane-cli`.
 
 An application can only be looked at if you ask for it:
 

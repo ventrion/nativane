@@ -5,7 +5,11 @@ edition.workspace = true
 rust-version.workspace = true
 version.workspace = true
 license.workspace = true
-publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["gui", "gtk", "gtk4", "linux", "native"]
+categories = ["gui"]
 
 [lints]
 workspace = true
@@ -17,7 +21,7 @@ nativane-core.workspace = true
 
 [dev-dependencies]
 # An application of another backend.
-nativane-headless = { path = "../nativane-headless" }
+nativane-headless.workspace = true
 # XTEST, to type and click in the tests like a user. Speaks the X protocol
 # itself, so the container needs no further package.
 x11rb = { version = "0.13", features = ["xtest"] }

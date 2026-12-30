@@ -2,6 +2,8 @@
 
 [Nativane](https://nativane.dev/) builds native user interfaces from code: one API drives the controls of the platform itself, which is GTK 4 on Linux, Win32 on Windows and AppKit on macOS.
 
+**This is an alpha.** The API still changes, and a new version may break an application: name the exact version that you use.
+
 ```python
 """A counter."""
 
@@ -46,7 +48,7 @@ if __name__ == "__main__":
 
 - On macOS nothing else. PyObjC is needed only for views of your own in a `NativeHost`, which `content` takes as they are.
 
-Nothing is published yet. To build a wheel, with Rust and the development files of GTK:
+`pip install nativane` installs it. To build a wheel yourself, with Rust and the development files of GTK:
 
 ```sh
 cargo build --release -p nativane-ffi
