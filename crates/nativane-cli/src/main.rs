@@ -12,6 +12,7 @@ mod mcp;
 #[cfg(feature = "mcp")]
 mod order;
 mod run;
+mod skill;
 mod text;
 
 use std::io::{ErrorKind, Write};
@@ -155,6 +156,11 @@ enum Command {
         #[arg(long, requires = "output")]
         force: bool,
     },
+    /// The skill for coding agents in this project: what there is, or `install` it
+    Skill {
+        #[command(subcommand)]
+        command: Option<skill::SkillCommand>,
+    },
     #[cfg(feature = "mcp")]
     /// Serve the inspection as tools of the Model Context Protocol, over stdio
     #[command(after_help = MCP_HELP)]
@@ -259,6 +265,10 @@ fn main() -> ExitCode {
         )),
         #[cfg(feature = "mcp")]
         Command::Mcp => mcp::serve().map(|()| Done::default()),
+        Command::Skill { .. } if cli.pid.is_some() => Err(Failure::usage(
+            "`skill` takes no --pid: it is about the project, not an application",
+        )),
+        Command::Skill { ref command } => skill::run(command.as_ref(), cli.json),
         _ => run::run(&cli),
     };
     match result {

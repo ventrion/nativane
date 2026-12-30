@@ -1,6 +1,8 @@
 ---
 name: nativane
 description: Writing and debugging applications with Nativane, a UI toolkit for native applications written as code in Rust, C++, Python or Go (GTK4 controls on Linux, those of Win32 on Windows and of AppKit on macOS, and for Rust HTML controls in a browser). Use when creating or changing a window, form or list with Nativane, when code imports or depends on nativane, or when looking at and operating a running Nativane application with the `nativane` command or its MCP tools.
+metadata:
+  version: "{{version}}"
 ---
 
 # Nativane
@@ -10,7 +12,11 @@ An application is a function that makes nodes and states. The controls are those
 Read the reference of your language before you write code: how to depend on Nativane, a whole application, and every kind, property and event with its signature.
 
 - [Rust](reference/rust.md): Linux with GTK4, Windows, macOS, and the browser
-- [C++20](reference/cpp.md), [Python 3.11+](reference/python.md), [Go 1.24+](reference/go.md): Linux with GTK4, Windows, and macOS
+- [C++20](reference/cpp.md): Linux with GTK4, Windows, and macOS
+- [Python 3.11+](reference/python.md): Linux with GTK4, Windows, and macOS
+- [Go 1.24+](reference/go.md): Linux with GTK4, Windows, and macOS
+
+`nativane skill install` puts this skill into the project of an application, `nativane skill` says whether that one is older than the command, and `--language rust|cpp|python|go` adds the reference of a language that is missing here.
 
 ## What there is
 
