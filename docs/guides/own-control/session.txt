@@ -1,0 +1,7 @@
+$ nativane node stars
+stars  NativeHost  content="OwnStars"  0,0 136x24  focused
+  'main/column[0]/row[0]/native_host[0]/menu[0]'  Menu  (context menu, 6 items)
+$ nativane click rate-4
+rate-4  MenuItem  "4 stars"
+$ nativane node rating
+rating  Label  "4 stars"  148,3 51x18

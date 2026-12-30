@@ -855,6 +855,7 @@ fn the_sessions_and_the_script_of_the_guide_are_right() {
     {
         session::check("guide_check_first", "docs/guides/check/first.txt");
         session::check("guide_check", "docs/guides/check/repaired.txt");
+        session::check("guide_own_control", "docs/guides/own-control/session.txt");
         session::script("guide_check", "docs/guides/check/test.sh");
     }
 }

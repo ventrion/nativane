@@ -510,6 +510,9 @@ pub(crate) fn fence(out: &mut String, path: &str, code: &str) {
         "ps1" => "powershell",
         "toml" => "toml",
         "json" => "json",
+        "c" | "h" => "c",
+        "m" => "objc",
+        "js" => "javascript",
         _ if path.ends_with("CMakeLists.txt") => "cmake",
         _ => "text",
     };
