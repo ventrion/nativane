@@ -29,6 +29,7 @@ const NAMES: &[&str] = &[
     "Owner",
     "Combine",
     "Error",
+    "Follow",
     "Insets",
     "Length",
     "Map",

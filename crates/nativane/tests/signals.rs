@@ -9,6 +9,8 @@ use nativane::headless::Headless;
 use nativane::untyped::{Application, WidgetKind};
 use nativane::{App, Column, Error, Signal, State, TurnError, Ui, UsageError, Window};
 
+#[path = "signals/follow.rs"]
+mod follow;
 mod printed;
 #[path = "signals/random.rs"]
 mod random;
@@ -71,11 +73,12 @@ impl Harness {
     }
 
     /// The errors since the last call, without the place, which is in this
-    /// file.
+    /// file or a module of it.
     fn errors(&self) -> Vec<String> {
         let errors = self.errors.take();
         let texts = errors.iter().map(|error| {
-            assert_eq!(error.location.file(), file!());
+            let file = error.location.file();
+            assert!(file.starts_with(file!().trim_end_matches(".rs")), "{file}");
             format!("{}.{}: {}", error.receiver, error.method, error.source)
         });
         texts.collect()

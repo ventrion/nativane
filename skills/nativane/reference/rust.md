@@ -1472,7 +1472,7 @@ What no kind of node offers, such as a drawing, a video or a browser view, is a 
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`, `content(&widget)`, `remove_content()`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`, `content(&widget)`, `remove_content()`, `follow(signal, |value| ...)`.
 
 ```rust
 use nativane::gtk::HostContent;
@@ -1482,7 +1482,6 @@ use nativane::gtk::gtk4::{Orientation, Scale};
 
 let volume = ui.state(50.0);
 let scale = Scale::with_range(Orientation::Horizontal, 0.0, 100.0, 1.0);
-scale.set_value(volume.get());
 // What happens in the widget comes into the interface through a state.
 scale.connect_value_changed(move |scale| volume.set(scale.value()));
 // A widget asks for little space, so say what it gets.
@@ -1491,7 +1490,9 @@ let host = ui
     .id("volume")
     .accessible_label("Volume")
     .width(200)
-    .content(&scale);
+    .content(&scale)
+    // And the state into the widget.
+    .follow(volume, move |volume| scale.set_value(*volume));
 ```
 
 ## Shared properties
@@ -1553,6 +1554,7 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 | `destroy()` | Message, OpenDialog, SaveDialog, Column, Row, Grid, ScrollView, Tabs, Tab, Label, Button, TextInput, TextArea, Checkbox, Toggle, Slider, ProgressBar, Image, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, List, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
 | `content(&widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `remove_content()` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
+| `follow(signal, \|value\| ...)` | NativeHost | Has the widget in it follow a state or signal: the function gets the value and shows it in the widget. It runs once the interface is built, and again after each handler that has changed the signal, until the node is destroyed. It may do what a handler may. A second call adds a function. |
 
 ## Enums
 

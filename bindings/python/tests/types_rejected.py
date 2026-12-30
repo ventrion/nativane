@@ -86,6 +86,15 @@ def signals(ui: Ui) -> None:
         pass
 
 
+def follow(ui: Ui) -> None:
+    count = ui.state(0)
+    host = ui.native_host()
+    host.follow(5, print)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+    host.follow(count, str.upper)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+    host.follow(count, print())  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+    ui.label().follow(count, print)  # type: ignore[attr-defined] # pyright: ignore[reportAttributeAccessIssue]
+
+
 def records(ui: Ui) -> None:
     words = ui.records(["a", "b"], str)
     ui.records([1], lambda n: n)  # type: ignore[arg-type, return-value] # pyright: ignore[reportArgumentType]
@@ -145,6 +154,9 @@ def accepted(ui: Ui, title: str | Signal[str], part: Child) -> None:
     ui.row().align(count.map(lambda n: Align.END if n else Align.START))
     ui.post(count.set, 5)
     ui.button().on_click(part.destroy).on_click(lambda: count.set(1)).focus()
+
+    shown: list[int] = []
+    ui.native_host().follow(count, shown.append).follow(count.map(str), print).focus()
 
     words: Records[str] = ui.records([], key=lambda word: word)
     chosen: State[Texts] = ui.state([])

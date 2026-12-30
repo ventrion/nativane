@@ -14,8 +14,10 @@ use std::time::{Duration, Instant};
 use nativane_inspect::client::{self, Client};
 use nativane_inspect::protocol::{
     ActionKind, ActionParams, ActionResult, Argument, Call, Defect, FoundIssue, Issues, Node,
-    NodeParams, PropertyValue,
+    NodeParams, PropertyValue, Screenshot, ScreenshotParams,
 };
+
+mod user;
 
 /// The variable that says where the directory of the sockets is.
 const PLACE: &str = if cfg!(windows) {
@@ -153,6 +155,38 @@ impl Example {
     fn size(&mut self, target: &str) -> [f64; 2] {
         let node = first_drawn(|| self.node(target), |node| !node.outdated);
         node.frame.map(|f| [f.width, f.height]).unwrap()
+    }
+
+    /// What a node looks like, as a file in PNG.
+    fn picture(&mut self, target: &str) -> Vec<u8> {
+        let ask = || {
+            let target = Some(target.into());
+            let call = Call::Screenshot(ScreenshotParams { target });
+            self.client.call(call).unwrap().read().unwrap()
+        };
+        first_drawn(ask, |picture: &Screenshot| !picture.outdated).png
+    }
+
+    /// Has the user do something at a node, if there is one here, until the Label
+    /// `rating` has this text.
+    fn user_acts(&mut self, target: &str, does: user::Does, expected: &str) {
+        let window = first_drawn(|| self.node("main"), |node| !node.outdated);
+        let node = self.node(target).window_frame.unwrap();
+        let place = user::Place {
+            process: self.process.id(),
+            node: [node.x, node.y, node.width, node.height],
+            height: window.frame.unwrap().height,
+        };
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while user::acts(place, does) {
+            // It takes the program a moment.
+            for _ in 0..20 {
+                if self.text("rating") == expected {
+                    return;
+                }
+            }
+            assert!(Instant::now() < deadline, "{does:?} has no effect");
+        }
     }
 
     fn close(mut self) {
@@ -695,6 +729,79 @@ fn the_sessions_of_the_skill_are_what_the_command_prints() {
     for (example, session) in [("draft", "find.txt"), ("tasks", "operate.txt")] {
         session::check(example, &format!("docs/reference/session/{session}"));
     }
+}
+
+/// The guide "A control of your own": what a NativeHost has in it is drawn by the
+/// application. Without a screen the host is empty.
+#[test]
+fn the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys() {
+    let place = tempfile::tempdir().unwrap();
+    let mut film = Example::start("guide_own_control", place.path());
+    let expected = if cfg!(all(windows, feature = "win32")) {
+        Some("msctls_trackbar32")
+    } else if cfg!(any(
+        all(target_os = "linux", feature = "gtk"),
+        all(target_os = "macos", feature = "appkit")
+    )) {
+        Some("OwnStars")
+    } else {
+        None
+    };
+    let stars = film.node("stars");
+    assert_eq!(stars.content.as_deref(), expected);
+    assert_eq!(film.text("rating"), "3 stars");
+
+    let has_screen = expected.is_some();
+    if has_screen {
+        assert_eq!(film.size("stars"), [136.0, 24.0]);
+        assert_eq!(film.issues(), vec![]);
+        film.act("stars", ActionKind::Focus, None);
+        assert!(film.node("stars").focused);
+    }
+    // It draws what the application says.
+    let three = has_screen.then(|| film.picture("stars"));
+    film.act("rate-5", ActionKind::Click, None);
+    assert_eq!(film.text("rating"), "5 stars");
+    assert!(!has_screen || three != Some(film.picture("stars")));
+    film.act("rate-3", ActionKind::Click, None);
+    assert!(!has_screen || three == Some(film.picture("stars")));
+
+    // The user has a mouse and keys, and the application hears of it.
+    use user::Does;
+    for (does, text) in [
+        (Does::Click(100.0), "4 stars"),
+        (Does::Click(5.0), "1 star"),
+        (Does::Digit(4), "4 stars"),
+        (Does::Right, "5 stars"),
+        (Does::Digit(2), "2 stars"),
+        // Where the program is slow, a key was pressed twice. The last ones may arrive
+        // after what comes next, so they ask for the same.
+        (Does::Digit(3), "3 stars"),
+    ] {
+        film.user_acts("stars", does, text);
+    }
+
+    film.act("rate-3", ActionKind::Click, None);
+    film.act("locked", ActionKind::Toggle, None);
+    assert!(!film.node("stars").enabled);
+    let locked = has_screen.then(|| film.picture("stars"));
+    film.act("locked", ActionKind::Toggle, None);
+    assert_eq!(film.text("rating"), "3 stars");
+    if has_screen {
+        // Both without the focus, which it has lost.
+        assert!(locked != Some(film.picture("stars")));
+        // Windows may draw a line around what has it.
+        film.act("stars", ActionKind::Focus, None);
+        assert!(three == Some(film.picture("stars")));
+    }
+    // The button knows nothing of the control, which follows the state.
+    film.act("rate-4", ActionKind::Click, None);
+    let four = has_screen.then(|| film.picture("stars"));
+    film.act("clear", ActionKind::Click, None);
+    assert_eq!(film.text("rating"), "No stars");
+    let none = has_screen.then(|| film.picture("stars"));
+    assert!(!has_screen || none != four && none != three);
+    film.close();
 }
 
 /// What the guide "Check an application" shows of the command is what it prints,

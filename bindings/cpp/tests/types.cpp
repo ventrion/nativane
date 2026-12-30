@@ -297,6 +297,15 @@ void test()
     // A widget of the platform needs the header for it. tests/gtk.cpp has it.
     POSSIBLE(u.ui().native_host().grow(1));
     IMPOSSIBLE(u.ui().native_host().content(nullptr));
+    // It gets the value, as a handler does, and gives nothing back.
+    POSSIBLE(u.ui().native_host().follow(u.ui().state(1), [](double) {}));
+    POSSIBLE(u.ui().native_host().follow(u.ui().state("a"), [](const std::string&) {}).grow(1));
+    IMPOSSIBLE(u.ui().native_host().follow(1, [](int) {}));
+    IMPOSSIBLE(u.ui().native_host().follow(u.ui().state(1), [] {}));
+    IMPOSSIBLE(u.ui().native_host().follow(u.ui().state(1), [](const std::string&) {}));
+    IMPOSSIBLE(u.ui().native_host().follow(u.ui().state(1), [](int& n) { n = 2; }));
+    IMPOSSIBLE(u.ui().native_host().follow(u.ui().state(1), [](int n) { return n; }));
+    IMPOSSIBLE(u.ui().label().follow(u.ui().state(1), [](int) {}));
 }
 
 using nativane::detail::has_equality;

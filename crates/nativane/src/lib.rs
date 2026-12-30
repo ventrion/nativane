@@ -196,6 +196,7 @@ mod error;
 mod generated;
 #[cfg(all(target_os = "linux", feature = "gtk"))]
 pub mod gtk;
+mod host;
 mod node;
 mod platform;
 mod property;

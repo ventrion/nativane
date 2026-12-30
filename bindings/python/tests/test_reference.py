@@ -954,7 +954,6 @@ class PlatformWidget(unittest.TestCase):
 
             volume = ui.state(50.0)
             scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
-            scale.set_value(volume.get())
             # What happens in the widget comes into the interface through a state.
             scale.connect("value-changed", lambda scale: volume.set(scale.get_value()))
             # A widget asks for little space, so say what it gets.
@@ -964,6 +963,8 @@ class PlatformWidget(unittest.TestCase):
                 .accessible_label("Volume")
                 .width(200)
                 .content(scale)
+                # And the state into the widget.
+                .follow(volume, scale.set_value)
             )
             # end: NativeHost
             label = ui.label().text(volume.map(lambda volume: f"{volume:.0f} %"))

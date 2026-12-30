@@ -174,6 +174,26 @@ nva_bool recompute(void* user_data) noexcept
     return has_changed ? 1 : 0;
 }
 
+/// A function of the application that follows a signal. It has the place of the value
+/// and not the signal, so that the signal can be released.
+template <class T, class F>
+struct follower {
+    std::shared_ptr<const cell<T>> input;
+    F function;
+};
+
+template <class T, class F>
+void show_value(void* user_data) noexcept
+{
+    auto& follows = *static_cast<kept<follower<T, F>>*>(user_data);
+    guard(follows.from, [&] {
+        // Kept, as the function may set another one.
+        const std::shared_ptr<const T> value = follows.function.input->value;
+        if (value != nullptr)
+            follows.function.function(*value);
+    });
+}
+
 /// Brings the inputs of a signal that could not be made up to date. False if one
 /// belongs to another thread, which may be replacing its value at any moment.
 inline bool refresh_inputs(const nva_signal* inputs, std::size_t count) noexcept
@@ -307,6 +327,23 @@ public:
     /// The signal in the library, for tools and tests that work below this API.
     /// 0 if it could not be made, which is an error of its own.
     nva_signal handle() const noexcept { return handle_->id; }
+
+    /// For the binding itself: gives the value to a function, in the next turn and
+    /// whenever it has changed, until the node is destroyed.
+    template <class F>
+    void show_in(nva_node node, F&& function, const detail::call& from) const
+    {
+        if (node == 0)
+            return;
+        using function_type = std::decay_t<F>;
+        using kept = detail::kept<detail::follower<T, function_type>>;
+        // One that could not be made never changes, but may have a value.
+        const nva_effect made = nva_effect_new(node, &handle_->id, handle_->id == 0 ? 0 : 1,
+            &detail::show_value<T, function_type>,
+            new kept{from, {handle_->value, std::forward<F>(function)}}, &detail::release<kept>);
+        if (made == 0)
+            detail::report(nva_last_error(), from);
+    }
 
 protected:
     explicit signal(std::shared_ptr<const detail::signal_handle<T>> handle)

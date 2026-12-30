@@ -179,3 +179,69 @@ test('the dots are drawn in a field that follows the layout', async ({ page }, i
   await expect(page.getByText('Dots: 0')).toBeVisible();
   expect(await field.getAttribute('dots')).toBe('0');
 });
+
+test('the stars of the guide are rated with the mouse and the keys', async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 220 });
+  await page.goto('/');
+  await start(page, 'guide_own_control');
+  const stars = page.getByRole('slider', { name: 'Rating' });
+  const [lock, clear] = [page.getByRole('checkbox'), page.getByRole('button', { name: 'Clear' })];
+  const look = () => stars.evaluate((element) => element.shadowRoot.querySelector('canvas').toDataURL());
+  await expect(page.getByText('3 stars')).toBeVisible();
+  await expect(stars).toHaveAttribute('aria-valuetext', '3 of 5');
+  expect(await stars.boundingBox()).toMatchObject({ width: 136, height: 24 });
+  // In the colour of its style, which it does not have before it is in its place.
+  const colors = () => stars.evaluate((element) => {
+    const context = element.shadowRoot.querySelector('canvas').getContext('2d');
+    const [red, green, blue] = context.getImageData(12, 12, 1, 1).data;
+    return [`rgb(${red}, ${green}, ${blue})`, getComputedStyle(element).color];
+  });
+  await expect.poll(async () => {
+    const [drawn, wanted] = await colors();
+    return drawn === wanted;
+  }).toBe(true);
+  const three = await look();
+  await page.screenshot({ path: info.outputPath('light.png') });
+
+  await stars.click({ position: { x: 100, y: 12 } });
+  await expect(page.getByText('4 stars')).toBeVisible();
+  await expect(stars).toBeFocused();
+  expect(await look()).not.toBe(three);
+  for (const [key, text] of [['ArrowRight', '5 stars'], ['ArrowRight', '5 stars'],
+    ['Home', 'No stars'], ['1', '1 star'], ['End', '5 stars'], ['3', '3 stars']]) {
+    await page.keyboard.press(key);
+    await expect(page.getByText(text)).toBeVisible();
+  }
+  expect(await look()).toBe(three);
+  // The keys that it has no use for go on.
+  await page.keyboard.press('Tab');
+  await expect(lock).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(stars).toBeFocused();
+
+  // It has other colours when it is disabled, and when the page is dark.
+  await lock.click();
+  expect(await look()).not.toBe(three);
+  await page.screenshot({ path: info.outputPath('locked.png') });
+  await page.mouse.click(30, 60);
+  await expect(page.getByText('3 stars')).toBeVisible();
+  await lock.click();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.screenshot({ path: info.outputPath('dark.png') });
+  await clear.click();
+  await expect(page.getByText('No stars')).toBeVisible();
+  await expect(stars).toHaveAttribute('aria-valuenow', '0');
+});
+
+test('the stars of the guide have the pixels of the screen', async ({ browser }) => {
+  const context = await browser.newContext({ deviceScaleFactor: 2 });
+  const page = await context.newPage();
+  await page.goto('/');
+  await start(page, 'guide_own_control');
+  const size = await page.locator('own-stars').evaluate((element) => {
+    const canvas = element.shadowRoot.querySelector('canvas');
+    return [canvas.width, canvas.height];
+  });
+  expect(size).toEqual([272, 48]);
+  await context.close();
+});

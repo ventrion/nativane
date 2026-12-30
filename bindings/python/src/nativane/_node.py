@@ -13,6 +13,7 @@ from ._callbacks import (
     hold,
     release,
     run_bool_event,
+    run_effect,
     run_event,
     run_string_event,
     run_value,
@@ -346,6 +347,21 @@ class _Handler:
             self._ui._failed(self._given.call, error)
 
 
+class _Follower:
+    """A function for the values of a signal."""
+
+    # The value and not the signal, so that the signal can be released.
+    __slots__ = ("_cell", "_handler")
+
+    def __init__(self, handler: _Handler, cell: Cell) -> None:
+        self._handler = handler
+        self._cell = cell
+
+    def run(self) -> None:
+        if self._cell.has_value:
+            self._handler.run(self._cell.value)
+
+
 EVENT = run_event
 STRING_EVENT = run_string_event
 BOOL_EVENT = run_bool_event
@@ -358,12 +374,38 @@ def set_handler(
     if not node._id or node._is_out_of_reach(method):
         return
     call = node._call(method)
-    if not callable(handler):
-        message = f"takes a function, not {node._ui._shown(handler)}"
-        if handler is None:
-            message += " (is it called here, as in `save()`, instead of named?)"
-        node._ui._report(call.error(message))
+    if not _is_function(node._ui, call, handler):
         return
     entry = _Handler(node._ui, call, handler)
     if set_function(node._id, run, hold(entry), release) != OK:
         node._ui._refused(call)
+
+
+def follow(node: Node, method: str, signal: Signal[Any], function: Function) -> None:
+    """Gives the value of a signal to a function, in the next turn and whenever it has
+    changed, until the node is destroyed."""
+    if not node._id or node._is_out_of_reach(method):
+        return
+    ui, call = node._ui, node._call(method)
+    if not isinstance(signal, Signal):
+        ui._report(call.error(f"takes a signal, not {ui._shown(signal)}"))
+        return
+    if not _is_function(ui, call, function):
+        return
+    entry = _Follower(_Handler(ui, call, function), signal._cell)
+    # One that could not be made never changes, but may have a value.
+    count = 1 if signal._id else 0
+    signals = byref(c_uint64(signal._id))
+    new = library.nva_effect_new
+    if not new(node._id, signals, count, run_effect, hold(entry), release):
+        ui._refused(call)
+
+
+def _is_function(ui: UiBase, call: Call, function: object) -> bool:
+    if callable(function):
+        return True
+    message = f"takes a function, not {ui._shown(function)}"
+    if function is None:
+        message += " (is it called here, as in `save()`, instead of named?)"
+    ui._report(call.error(message))
+    return False

@@ -652,6 +652,13 @@ const METHODS: &[(&str, &str)] = &[
         "remove_content",
         "Takes the widget out of it, so that it can be used elsewhere.",
     ),
+    (
+        "follow",
+        "Has the widget in it follow a state or signal: the function gets the value and shows it \
+         in the widget. It runs once the interface is built, and again after each handler that \
+         has changed the signal, until the node is destroyed. It may do what a handler may. A \
+         second call adds a function.",
+    ),
 ];
 
 /// The names in [`METHODS`] that a kind has.
@@ -764,6 +771,7 @@ impl Spelling for Rust {
             "detach" => "detach()",
             "destroy" => "destroy()",
             "content" => "content(&widget)",
+            "follow" => "follow(signal, |value| ...)",
             _ => "remove_content()",
         }
     }
@@ -833,6 +841,7 @@ impl Spelling for Cpp {
             "detach" => "detach()",
             "destroy" => "destroy()",
             "content" => "content(widget)",
+            "follow" => "follow(signal, function)",
             _ => "remove_content()",
         }
     }
@@ -896,6 +905,7 @@ impl Spelling for Python {
             "detach" => "detach()",
             "destroy" => "destroy()",
             "content" => "content(widget)",
+            "follow" => "follow(signal, function)",
             _ => "remove_content()",
         }
     }
@@ -965,6 +975,7 @@ impl Spelling for Go {
             "detach" => "Detach()",
             "destroy" => "Destroy()",
             "content" => "gtk.Content(host, widget)",
+            "follow" => "nativane.Follow(host, signal, function)",
             _ => "gtk.RemoveContent(host)",
         }
     }
