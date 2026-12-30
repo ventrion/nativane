@@ -31,7 +31,9 @@ pub trait Platform {
     fn scheme(&mut self, scheme: &str, command: &mut Command) -> Result<()>;
     /// The visible windows of the application, open menus among them.
     fn windows(&mut self, pid: u32) -> Result<Vec<Rect>>;
-    fn screen(&mut self) -> Result<Picture>;
+    /// The screen, with what the application shows. Where it can be told
+    /// apart, the rest is transparent.
+    fn screen(&mut self, pid: u32) -> Result<Picture>;
     /// The menu bar of the screen, where the platform has one there.
     fn menu_bar(&mut self) -> Result<Option<Rect>> {
         Ok(None)
@@ -40,6 +42,10 @@ pub trait Platform {
     fn arrange(&mut self, pid: u32) -> Result<()>;
     fn key(&mut self, pid: u32, key: Key) -> Result<()>;
     fn context_click(&mut self, x: i64, y: i64) -> Result<()>;
+    /// Opens the list of the Select that has the focus and its middle there.
+    fn open_list(&mut self, pid: u32, _x: i64, _y: i64) -> Result<()> {
+        self.key(pid, Key::List)
+    }
 }
 
 pub fn run(arguments: &[String]) -> Result<()> {
@@ -211,7 +217,12 @@ fn picture(
         let scale = picture.width as f64 / app.frame(target)?[2];
         Ok((picture, (scale * 4.0).round() / 4.0))
     };
-    if shot.take == Take::Area && name != "gtk" {
+    // Two things that the views of AppKit do not draw into a picture: the rows
+    // of a table, and an animation. Those come from the screen.
+    let is_from_screen = name == "gtk"
+        || name == "appkit"
+            && (matches!(shot.kind, "Table" | "TableColumn") || shot.state == "indeterminate");
+    if shot.take == Take::Area && !is_from_screen {
         open(platform, &mut app, shot, 1.0)?;
         return settled(|| own(&app, "shot"));
     }
@@ -224,7 +235,7 @@ fn picture(
     open(platform, &mut app, shot, scale)?;
     settled(|| {
         let windows = platform.windows(pid)?;
-        let screen = platform.screen()?;
+        let screen = platform.screen(pid)?;
         let main = *windows
             .iter()
             .max_by_key(|rect| rect.w * rect.h)
@@ -312,7 +323,10 @@ fn open(platform: &mut dyn Platform, app: &mut App, shot: &Shot, scale: f64) -> 
         }
         Open::List => {
             app.call(&["focus", "target"])?;
-            platform.key(pid, Key::List)?;
+            let windows = platform.windows(pid)?;
+            let main = *windows.first().ok_or("no window")?;
+            let target = in_window(app, main, scale, "target")?;
+            platform.open_list(pid, target.x + target.w / 2, target.y + target.h / 2)?;
         }
         Open::MenuBar => platform.key(pid, Key::Menu)?,
         Open::ContextMenu => {

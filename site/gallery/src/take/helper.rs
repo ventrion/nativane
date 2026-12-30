@@ -8,6 +8,8 @@ use super::image::{Picture, Rect};
 use super::{Key, Platform, Result};
 
 pub struct Helper {
+    /// Whether each window is pictured alone, as macOS can.
+    has_layers: bool,
     /// The program and its first arguments.
     command: Vec<String>,
     directory: PathBuf,
@@ -25,6 +27,7 @@ impl Helper {
             script,
         ];
         Helper {
+            has_layers: false,
             command: command.map(String::from).into(),
             directory: directory.into(),
         }
@@ -33,6 +36,7 @@ impl Helper {
     /// `program` is `screen.swift`, compiled.
     pub fn macos(program: String, directory: &Path) -> Helper {
         Helper {
+            has_layers: true,
             command: vec![program],
             directory: directory.into(),
         }
@@ -80,10 +84,29 @@ impl Platform for Helper {
         self.rects(&["windows", &pid.to_string()])
     }
 
-    fn screen(&mut self) -> Result<Picture> {
+    fn screen(&mut self, pid: u32) -> Result<Picture> {
         let file = self.directory.join("screen.png");
         self.run(&["screen", &file.to_string_lossy()])?;
-        Picture::read(std::fs::File::open(&file)?)
+        let screen = Picture::read(std::fs::File::open(&file)?)?;
+        if !self.has_layers {
+            return Ok(screen);
+        }
+        let mut composed = Picture::empty(screen.width, screen.height);
+        if let Some(bar) = self.menu_bar()? {
+            composed.put(&screen.cut(bar, &[bar]), bar.x, bar.y);
+        }
+        let directory = self.directory.to_string_lossy().into_owned();
+        let layers = self.run(&["layers", &pid.to_string(), &directory])?;
+        for line in layers.lines() {
+            let words: Vec<&str> = line.splitn(5, ' ').collect();
+            let [x, y, _, _, file] = words[..] else {
+                return Err(format!("no layer: {line}").into());
+            };
+            let layer = Picture::read(std::fs::File::open(file)?)?;
+            composed.put(&layer, x.parse()?, y.parse()?);
+            std::fs::remove_file(file)?;
+        }
+        Ok(composed)
     }
 
     fn menu_bar(&mut self) -> Result<Option<Rect>> {
@@ -101,6 +124,15 @@ impl Platform for Helper {
             Key::List => "list",
         };
         self.run(&["key", &pid.to_string(), key])?;
+        Ok(())
+    }
+
+    fn open_list(&mut self, pid: u32, x: i64, y: i64) -> Result<()> {
+        if !self.has_layers {
+            return self.key(pid, Key::List);
+        }
+        // Space opens it only with the setting "Keyboard navigation".
+        self.run(&["press", &x.to_string(), &y.to_string()])?;
         Ok(())
     }
 

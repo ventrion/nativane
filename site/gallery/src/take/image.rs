@@ -78,6 +78,31 @@ impl Picture {
         cut
     }
 
+    /// Puts `top` on this picture, with its left upper corner at `x` and `y`.
+    pub fn put(&mut self, top: &Picture, x: i64, y: i64) {
+        for (from_x, from_y) in
+            (0..top.height).flat_map(|line| (0..top.width).map(move |x| (x, line)))
+        {
+            let (to_x, to_y) = (x + from_x, y + from_y);
+            if to_x < 0 || to_y < 0 || to_x >= self.width || to_y >= self.height {
+                continue;
+            }
+            let (from, to) = (top.at(from_x, from_y), self.at(to_x, to_y));
+            let over = u32::from(top.rgba[from + 3]);
+            let under = u32::from(self.rgba[to + 3]) * (255 - over) / 255;
+            let alpha = over + under;
+            if alpha == 0 {
+                continue;
+            }
+            for channel in 0..3 {
+                let mixed = u32::from(top.rgba[from + channel]) * over
+                    + u32::from(self.rgba[to + channel]) * under;
+                self.rgba[to + channel] = (mixed / alpha) as u8;
+            }
+            self.rgba[to + 3] = alpha as u8;
+        }
+    }
+
     /// `top` above `bottom`, both at the left.
     pub fn stack(top: &Picture, bottom: &Picture) -> Picture {
         let width = top.width.max(bottom.width);

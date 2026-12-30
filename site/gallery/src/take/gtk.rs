@@ -112,7 +112,7 @@ impl Platform for Gtk {
         Ok(self.found()?.into_iter().map(|found| found.1).collect())
     }
 
-    fn screen(&mut self) -> Result<Picture> {
+    fn screen(&mut self, _: u32) -> Result<Picture> {
         let (width, height) = self.size;
         let image = self
             .server

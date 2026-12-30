@@ -20,24 +20,33 @@ func script(_ text: String) {
     run("/usr/bin/osascript", ["-e", text])
 }
 
-func windows(of pid: Int32) -> [CGRect] {
+struct Window {
+    let id: Int
+    let rect: CGRect
+}
+
+// Front to back. The panels for files are drawn by a service of macOS, which has
+// windows while an application shows one.
+func windows(of pid: Int32) -> [Window] {
     let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
     let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] ?? []
     return list.compactMap { window in
-        guard window[kCGWindowOwnerPID as String] as? Int32 == pid,
+        let owner = window[kCGWindowOwnerName as String] as? String ?? ""
+        guard window[kCGWindowOwnerPID as String] as? Int32 == pid || owner.contains("Open and Save"),
+            let id = window[kCGWindowNumber as String] as? Int,
             let bounds = window[kCGWindowBounds as String] as? NSDictionary,
             let rect = CGRect(dictionaryRepresentation: bounds),
             rect.width > 1, rect.height > 1,
             // The menu bar of the application is not one of its windows.
             !(rect.origin.y == 0 && rect.height < 50)
         else { return nil }
-        return rect
+        return Window(id: id, rect: rect)
     }
 }
 
-func printed(_ rect: CGRect) {
-    let pixels = [rect.origin.x, rect.origin.y, rect.width, rect.height]
-    print(pixels.map { String(Int(($0 * scale).rounded())) }.joined(separator: " "))
+func pixels(_ rect: CGRect) -> String {
+    let values = [rect.origin.x, rect.origin.y, rect.width, rect.height]
+    return values.map { String(Int(($0 * scale).rounded())) }.joined(separator: " ")
 }
 
 func point(_ x: String, _ y: String) -> CGPoint {
@@ -61,13 +70,21 @@ case "scheme":
     script("tell application \"System Events\" to tell appearance preferences to set dark mode to \(dark)")
     usleep(1_000_000)
 case "windows":
-    for rect in windows(of: Int32(arguments[1])!) { printed(rect) }
+    for window in windows(of: Int32(arguments[1])!) { print(pixels(window.rect)) }
+case "layers":
+    // A picture of each window alone, back to front: its corners are
+    // transparent there, and on the screen they are not.
+    for (index, window) in windows(of: Int32(arguments[1])!).reversed().enumerated() {
+        let file = "\(arguments[2])/layer-\(index).png"
+        run("/usr/sbin/screencapture", ["-x", "-o", "-t", "png", "-l", String(window.id), file])
+        print("\(pixels(window.rect)) \(file)")
+    }
 case "screen":
     run("/usr/sbin/screencapture", ["-x", "-m", "-t", "png", arguments[1]])
 case "menubar":
     let screen = NSScreen.screens[0]
     let height = screen.frame.maxY - screen.visibleFrame.maxY
-    printed(CGRect(x: 0, y: 0, width: screen.frame.width, height: height))
+    print(pixels(CGRect(x: 0, y: 0, width: screen.frame.width, height: height)))
 case "arrange":
     front(Int32(arguments[1])!)
     let size = NSScreen.screens[0].frame.size
@@ -80,11 +97,12 @@ case "key":
         script(
             "tell application \"System Events\" to tell (first process whose unix id is \(pid)) "
                 + "to click menu bar item 3 of menu bar 1")
-    } else {
-        for down in [true, false] {
-            CGEvent(keyboardEventSource: nil, virtualKey: 49, keyDown: down)?.post(tap: .cghidEventTap)
-        }
     }
+case "press":
+    let place = point(arguments[1], arguments[2])
+    mouse(.mouseMoved, at: place, button: .left)
+    mouse(.leftMouseDown, at: place, button: .left)
+    mouse(.leftMouseUp, at: place, button: .left)
 case "context":
     let place = point(arguments[1], arguments[2])
     mouse(.mouseMoved, at: place, button: .left)

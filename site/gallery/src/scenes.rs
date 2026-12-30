@@ -18,7 +18,8 @@ const PEOPLE: [(&str, &str); 4] = [
 fn subject(ui: Ui, child: impl Child) -> Window {
     let window = ui.window().id("main").title("Gallery");
     // First, or GTK gives the focus to a control of the picture at the start.
-    let whole = ui.column().align(Align::Start);
+    // The gap keeps the ring around the focused button out of the picture.
+    let whole = ui.column().gap(16).align(Align::Start);
     whole.child(ui.button().text("elsewhere").focus());
     let area = ui
         .column()

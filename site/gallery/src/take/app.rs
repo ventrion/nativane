@@ -68,7 +68,14 @@ impl App {
             child,
             nativane: nativane.into(),
         };
-        app.wait_for("the application", |app| Ok(app.call(&["tree"]).ok()))?;
+        let mut last = String::new();
+        let reached = app.wait_for("the application", |app| {
+            Ok(app
+                .call(&["tree"])
+                .map_err(|error| last = error.to_string())
+                .ok())
+        });
+        reached.map_err(|error| format!("{error}: {last}"))?;
         Ok(app)
     }
 
