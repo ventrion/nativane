@@ -55,10 +55,12 @@ mod imp {
 
     use super::*;
 
+    type OnChange = Box<dyn Fn(u32)>;
+
     #[derive(Default)]
     pub struct Widget {
         pub value: Cell<u32>,
-        pub on_change: RefCell<Option<Box<dyn Fn(u32)>>>,
+        pub on_change: RefCell<Option<OnChange>>,
     }
 
     #[glib::object_subclass]

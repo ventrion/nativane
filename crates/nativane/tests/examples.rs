@@ -774,6 +774,9 @@ fn the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys() {
         (Does::Digit(4), "4 stars"),
         (Does::Right, "5 stars"),
         (Does::Digit(2), "2 stars"),
+        // Where the program is slow, a key was pressed twice. The last ones may arrive
+        // after what comes next, so they ask for the same.
+        (Does::Digit(3), "3 stars"),
     ] {
         film.user_acts("stars", does, text);
     }
@@ -783,9 +786,10 @@ fn the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys() {
     assert!(!film.node("stars").enabled);
     assert!(!has_screen || three != Some(film.picture("stars")));
     film.act("locked", ActionKind::Toggle, None);
+    assert_eq!(film.text("rating"), "3 stars");
     assert!(!has_screen || three == Some(film.picture("stars")));
     // The button knows nothing of the control, which follows the state.
-    film.user_acts("stars", Does::Click(100.0), "4 stars");
+    film.act("rate-4", ActionKind::Click, None);
     let four = has_screen.then(|| film.picture("stars"));
     film.act("clear", ActionKind::Click, None);
     assert_eq!(film.text("rating"), "No stars");
