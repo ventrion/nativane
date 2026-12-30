@@ -240,3 +240,61 @@ fn a_progress_bar_shows_a_part_of_its_maximum() {
         );
     }
 }
+
+/// From 2^53 steps on they cannot be counted any more, and they are finer than
+/// the numbers: every key still goes where the architecture document says.
+#[test]
+fn steps_too_many_to_count_move_to_the_next_number() {
+    let scale = Scale::new(0.0, 1.0, 1e-16);
+    for from in [0.6, 0.95, 0.999] {
+        assert_eq!(scale.shown(from), from);
+        assert_eq!(scale.moved(from, SliderMove::Forward), from.next_up());
+        assert_eq!(scale.moved(from, SliderMove::Back), from.next_down());
+    }
+    assert_eq!(scale.moved(0.95, SliderMove::Forward), 0.9500000000000001);
+    assert_eq!(scale.moved(0.95, SliderMove::PageForward), 1.0);
+    assert_eq!(scale.moved(0.95, SliderMove::PageBack), 0.85);
+    assert_eq!(scale.moved(0.95, SliderMove::Start), 0.0);
+    assert_eq!(scale.moved(0.95, SliderMove::End), 1.0);
+    assert_eq!(scale.moved(1.0, SliderMove::Forward), 1.0);
+    assert_eq!(scale.chosen(0.95), Ok(0.95));
+
+    let negative = Scale::new(-1.0, 0.0, 1e-17);
+    assert_eq!(
+        negative.moved(-0.5, SliderMove::Forward),
+        (-0.5_f64).next_up()
+    );
+    assert_eq!(
+        negative.moved(-0.5, SliderMove::Back),
+        (-0.5_f64).next_down()
+    );
+    assert_eq!(negative.moved(-1.0, SliderMove::Back), -1.0);
+}
+
+/// Far from the minimum there can be more than 2^53 steps before a number that
+/// is much larger than a step: the steps are not finer than the numbers there.
+#[test]
+fn steps_beyond_counting_stay_steps_where_numbers_are_finer() {
+    let scale = Scale::new(-1e16, 1e16, 1.0);
+    assert_eq!(scale.shown(0.4), 0.0);
+    assert_eq!(scale.shown(0.5), 1.0);
+    assert_eq!(scale.chosen(-2.4), Ok(-2.0));
+    assert_eq!(scale.moved(1.0, SliderMove::Forward), 2.0);
+    assert_eq!(scale.moved(1.0, SliderMove::Back), 0.0);
+    assert_eq!(scale.moved(0.4, SliderMove::Forward), 1.0);
+    assert_eq!(scale.moved(0.0, SliderMove::PageForward), 2e15);
+    assert_eq!(scale.moved(0.0, SliderMove::PageBack), -2e15);
+    // Out there the numbers are two apart.
+    assert_eq!(
+        scale.moved(-1e16, SliderMove::Forward),
+        (-1e16_f64).next_up()
+    );
+}
+
+#[test]
+fn without_steps_an_arrow_still_moves_where_a_hundredth_is_no_number() {
+    let scale = Scale::new(1e17, 1e17 + 64.0, 0.0);
+    let next = 1e17_f64.next_up();
+    assert_eq!(scale.moved(1e17, SliderMove::Forward), next);
+    assert_eq!(scale.moved(next, SliderMove::Back), 1e17);
+}
