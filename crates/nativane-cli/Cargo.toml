@@ -25,7 +25,7 @@ path = "../nativane-inspect/examples/sign_up.rs"
 [features]
 default = ["mcp"]
 # `nativane mcp`. It more than doubles the size of the command.
-mcp = ["dep:base64", "dep:rmcp", "dep:serde_json", "dep:tokio"]
+mcp = ["dep:base64", "dep:rmcp", "dep:tokio"]
 
 [dependencies]
 # The picture of a screenshot, for the tools.
@@ -40,7 +40,9 @@ rmcp = { version = "3.17", default-features = false, features = [
     "transport-io",
 ], optional = true }
 serde.workspace = true
-serde_json = { version = "1.0.157", optional = true }
+serde_json = "1.0.157"
+# Tells whether somebody has changed an installed file of the skill.
+sha2 = "0.11"
 # Writes the picture whole or not at all.
 tempfile.workspace = true
 tokio = { version = "1", default-features = false, features = [
@@ -56,7 +58,6 @@ regex-syntax = { version = "0.8", default-features = false, features = [
 ] }
 
 [dev-dependencies]
-serde_json = "1.0.157"
 # A client of the SDK, to test the server with.
 rmcp = { version = "3.17", default-features = false, features = [
     "client",
