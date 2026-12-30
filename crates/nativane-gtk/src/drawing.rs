@@ -153,7 +153,7 @@ impl Shared {
             })
         };
         match state {
-            Some((window, is_drawn)) if window.is_visible() => {
+            Some((window, is_drawn)) if is_on_screen(&window) => {
                 is_drawn && !self.has_unsettled(root)
             }
             // Nothing of it is shown.
@@ -220,26 +220,29 @@ impl Shared {
 
     /// Listens to the clock of a window that has just been realized, which has
     /// given it a new one.
-    pub fn follow(&self, window: NodeId, widget: &gtk4::Window) {
-        let Some(clock) = widget.frame_clock() else {
-            return;
-        };
+    pub fn follow(
+        &self,
+        window: NodeId,
+        widget: &impl IsA<gtk4::Widget>,
+    ) -> Option<(gdk::FrameClock, Vec<gtk4::glib::SignalHandlerId>)> {
+        let clock = widget.frame_clock()?;
         let id = self.id;
         // Each after GTK's own handlers, which draw at `paint` and may still
         // move the focus at `after-paint`. GDK removes them with the surface of
         // the window.
-        clock.connect_local("paint", true, move |_| {
+        let paint = clock.connect_local("paint", true, move |_| {
             if let Some(shared) = find(id) {
                 shared.keep_picture(window);
             }
             None
         });
-        clock.connect_local("after-paint", true, move |_| {
+        let after = clock.connect_local("after-paint", true, move |_| {
             if let Some(shared) = find(id) {
                 shared.painted(window);
             }
             None
         });
+        Some((clock, vec![paint, after]))
     }
 
     /// The last picture of the content area of a window, and its size.
@@ -254,7 +257,7 @@ impl Shared {
         let content = self.content_area(window)?;
         // Without a surface on the screen, GTK has skipped the layout.
         let surface = widget.native()?.surface()?;
-        if !surface.is_mapped() {
+        if !surface.is_mapped() || !is_on_screen(&widget) {
             return None;
         }
         let size = (content.width(), content.height());
@@ -317,6 +320,14 @@ impl Shared {
             Some(false) => self.draw_if_wanted(window),
             None => {}
         }
+    }
+}
+
+/// Whether a window is shown, or that which an embedded Window is in, with this part of it.
+fn is_on_screen(widget: &gtk4::Widget) -> bool {
+    match widget.is::<gtk4::Window>() {
+        true => widget.is_visible(),
+        false => widget.is_mapped(),
     }
 }
 

@@ -92,20 +92,31 @@ impl Shared {
     /// Makes the window of a node modal over that of `owner`. It is shown by
     /// [`follow_dialogs`](Self::follow_dialogs).
     pub fn open(&self, node: NodeId, owner: NodeId) {
-        let Some(below) = self.gtk_window(owner) else {
-            return;
-        };
-        // GTK makes that of an OpenDialog or a SaveDialog when it is shown.
-        if let Some(dialog) = self.gtk_window(node) {
-            below.group().add_window(&dialog);
-            dialog.set_transient_for(Some(&below));
-            dialog.set_modal(true);
-        }
+        self.lay_over(node, owner);
         self.opened.borrow_mut().push(Opened {
             node,
             owner,
             is_up: false,
         });
+    }
+
+    /// Puts the window of a Dialog over that of its owner. An embedded Window may be in
+    /// none yet, or in another one than before.
+    fn lay_over(&self, node: NodeId, owner: NodeId) {
+        // GTK makes that of an OpenDialog or a SaveDialog when it is shown.
+        if let (Some(below), Some(dialog)) = (self.gtk_window(owner), self.gtk_window(node)) {
+            below.group().add_window(&dialog);
+            dialog.set_transient_for(Some(&below));
+            dialog.set_modal(true);
+        }
+    }
+
+    /// The same for all that is over a root.
+    pub fn lay_dialogs_over(&self, owner: NodeId) {
+        let over = self.opened.borrow().clone();
+        for dialog in over.into_iter().filter(|dialog| dialog.owner == owner) {
+            self.lay_over(dialog.node, owner);
+        }
     }
 
     /// A Dialog is about to be destroyed.
@@ -162,6 +173,7 @@ impl Shared {
             }
             let window = self.window_of(dialog.owner);
             if is_wanted {
+                self.lay_over(dialog.node, dialog.owner);
                 self.close_menus(window);
             }
             if let Some(kind) = kind {
@@ -200,7 +212,11 @@ impl Shared {
             up.map(|(index, o)| (index, o.node)).collect()
         };
         for node in up.iter().map(|(_, node)| *node).chain([change.window]) {
-            let content = self.gtk_window(node).and_then(|window| window.child());
+            // Not the window around an embedded Window.
+            let content = match self.embedded_content(node) {
+                Some(content) => Some(content.upcast()),
+                None => self.gtk_window(node).and_then(|window| window.child()),
+            };
             if let Some(content) = content {
                 content.set_can_target(!self.is_covered(node));
             }
@@ -248,7 +264,10 @@ impl Shared {
         match opened.iter().find(|opened| opened.node == node) {
             Some(dialog) => dialog.is_up,
             // A Window, which is shown with its first frame.
-            None => self.gtk_window(node).is_some_and(|w| w.is_visible()),
+            None => match self.embedded_content(node) {
+                Some(content) => content.is_mapped(),
+                None => self.gtk_window(node).is_some_and(|w| w.is_visible()),
+            },
         }
     }
 

@@ -64,7 +64,12 @@ pub(crate) fn keys_first(
 }
 
 /// Enter before the controls, and Escape after them, see [`crate::dialog`].
-fn listen_to_keys(shared: &Weak<Shared>, node: NodeId, kind: WidgetKind, window: &gtk4::Window) {
+fn listen_to_keys(
+    shared: &Weak<Shared>,
+    node: NodeId,
+    kind: WidgetKind,
+    window: &impl IsA<gtk4::Widget>,
+) {
     let weak = shared.clone();
     window.add_controller(keys_first(move || weak.upgrade(), node));
     // Escape never closes a Window.
@@ -77,6 +82,22 @@ fn listen_to_keys(shared: &Weak<Shared>, node: NodeId, kind: WidgetKind, window:
         });
         window.add_controller(after);
     }
+}
+
+/// The content area of an embedded Window, with what the window of another one listens to.
+/// The background is that of what is around it.
+pub(crate) fn create_embedded(shared: &Weak<Shared>, node: NodeId) -> Container {
+    let content = Container::new(Role {
+        shared: shared.clone(),
+        node,
+        is_content: true,
+        is_scrolled: false,
+    });
+    keep_left_to_right(content.upcast_ref());
+    content.add_css_class("nativane");
+    listen_to_keys(shared, node, WidgetKind::Window, &content);
+    click::watch(shared, node, &content);
+    content
 }
 
 /// The control of a node, and the container for its children if it takes any.
