@@ -67,7 +67,7 @@ axe-core (MPL 2.0) is a tool for the check and not part of the site.
 | A page of text (HTML and CSS) | 40 KB | 8 to 12 KB |
 | Fonts, all of the site, two families | 60 KB | Seam 45, Redline 33, Catalogue 121 |
 | Scripts on any page | 15 KB | under 3 KB |
-| Pictures of the home page | 400 KB, those out of view only on scrolling | 43 to 218 KB; Catalogue 411, of which one platform is loaded |
+| Pictures of the home page | 200 KB before the reader scrolls, 1,000 KB in all, on a screen with one pixel for a point | 43 to 218 KB; Catalogue 411, of which one platform is loaded |
 | Pictures of a control's page | 250 KB | 49 KB |
 | The program that runs in the page | 450 KB, only after a click | 409 KB with the inspection |
 | The search | nothing until the field is used, then about 100 KB | not in the prototypes |

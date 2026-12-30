@@ -5,6 +5,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import * as repo from '../src/lib/repo.ts';
+import { SHOWCASE } from '../src/lib/showcase.ts';
 import { has, html, report } from './pages.ts';
 
 // Without `target/site-pictures/gallery.json` the pictures are marked places.
@@ -91,7 +92,20 @@ for (const name of ['contacts', 'counter']) {
   if (!example(name)) find('/', `crates/nativane/examples/${name}.rs`, 'the example is not there');
 }
 inEveryLanguage('/', 'bindings/*/examples', (id) => example('counter')?.sources[id], 'the example counter');
-pictures('/', 'Application', 'contacts');
+// The applications of site/showcase, each on every system and in both looks.
+const showcase = existsSync(join(SHOWCASE, 'showcase.json')) ? json(join(SHOWCASE, 'showcase.json')) : null;
+if (showcase || PICTURES_REQUIRED) {
+  const wanted = [
+    ...['gtk', 'win32', 'appkit'].flatMap((id) => [`${id} fieldbook recent`, `${id} fieldbook dialog`]),
+    'gtk tremor all',
+  ];
+  for (const name of wanted.flatMap((w) => [`${w} light`, `${w} dark`])) {
+    const isThere = (showcase ?? []).some(
+      (p: any) => `${p.platform} ${p.program} ${p.scene} ${p.scheme}` === name,
+    );
+    if (!isThere) find('/', 'site/gallery/src/take/showcase.rs', `no picture ${name}`);
+  }
+}
 
 // ---- start ----
 page('/start/', 'site/src/pages/start/index.astro');

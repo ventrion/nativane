@@ -13,7 +13,10 @@ const LIMITS = {
   document: 100,
   scripts: 15,
   fonts: 60,
-  homePictures: 400,
+  // What is there before the reader scrolls: the bird, and one window.
+  firstPictures: 200,
+  // All of the front page, on a screen with one pixel for a point.
+  homePictures: 1000,
   pagePictures: 250,
   program: 450,
 };
@@ -45,7 +48,16 @@ for (const url of pages()) {
   limit('scripts', scripts + gzipSync(inline).length, url);
   // A reader loads the light or the dark ones: the sources of the dark are not counted.
   const pictures = linked(/<img[^>]*\ssrc="([^"]+)"/g).reduce((sum, u) => sum + statSync(fileOf(u)).size, 0);
-  if (url === '/') limit('homePictures', pictures, url);
+  if (url === '/') {
+    const smallest = [...text.matchAll(/<img[^>]*>/g)].map(([image]) => {
+      const set = /\ssrcset="([^" ]+) /.exec(image)?.[1];
+      return statSync(fileOf(set ?? /\ssrc="([^"]+)"/.exec(image)![1]!)).size;
+    });
+    limit('homePictures', smallest.reduce((sum, bytes) => sum + bytes, 0), url);
+    const windows = [...text.matchAll(/<picture[^>]*data-look="light"[^>]*>[\s\S]*?srcset="([^" ]+) /g)];
+    const largestWindow = Math.max(0, ...windows.map((found) => statSync(fileOf(found[1]!)).size));
+    limit('firstPictures', largestWindow + statSync(fileOf('/showcase/birds/puffin.webp')).size, url);
+  }
   else if (/^\/controls\/.+/.test(url)) limit('pagePictures', pictures, url);
 }
 

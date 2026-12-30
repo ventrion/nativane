@@ -46,7 +46,11 @@ function follow(from: string, link: string) {
 for (const page of pages()) {
   // Only what is in a tag: in the text, `<` is written as an entity.
   for (const [tag] of html(page).matchAll(/<[a-zA-Z][^>]*>/g)) {
-    for (const [, , value] of tag.matchAll(/\s(href|src|srcset)="([^"]*)"/g)) follow(page, value!);
+    for (const [, name, value] of tag.matchAll(/\s(href|src|srcset)="([^"]*)"/g)) {
+      // Each file of a set is followed by its width.
+      const links = name === 'srcset' ? value!.split(',').map((one) => one.trim().split(' ')[0]!) : [value!];
+      for (const link of links) follow(page, link);
+    }
   }
 }
 for (const file of ['/llms.txt', '/sitemap.xml']) {
