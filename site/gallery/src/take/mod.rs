@@ -5,6 +5,7 @@ mod app;
 mod gtk;
 mod helper;
 mod image;
+mod showcase;
 
 use std::path::Path;
 use std::process::Command;
@@ -34,6 +35,10 @@ pub trait Platform {
     /// The screen, with what the application shows. Where it can be told
     /// apart, the rest is transparent.
     fn screen(&mut self, pid: u32) -> Result<Picture>;
+    /// A part of the screen as it is at this moment, for a recording.
+    fn glance(&mut self, pid: u32, area: Rect) -> Result<Picture> {
+        Ok(self.screen(pid)?.cut(area, &[area]))
+    }
     /// The menu bar of the screen, where the platform has one there.
     fn menu_bar(&mut self) -> Result<Option<Rect>> {
         Ok(None)
@@ -62,6 +67,12 @@ pub fn run(arguments: &[String]) -> Result<()> {
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     match arguments.as_slice() {
         ["take", platform, directory, only @ ..] => take(platform, Path::new(directory), only),
+        ["showcase", platform, directory, only @ ..] => {
+            showcase::take(platform, Path::new(directory), only)
+        }
+        ["record", platform, directory, only @ ..] => {
+            showcase::record(platform, Path::new(directory), only)
+        }
         ["catalogue"] => {
             println!("{}", catalogue()?);
             Ok(())
@@ -69,7 +80,8 @@ pub fn run(arguments: &[String]) -> Result<()> {
         ["merge", directory] => merge(Path::new(directory)),
         _ => Err(
             "usage: nativane-gallery take <platform> <directory> [<id>...] \
-                  | catalogue | merge <directory>"
+                  | showcase <platform> <directory> [<id>...] \
+                  | record <platform> <directory> [light|dark] | catalogue | merge <directory>"
                 .into(),
         ),
     }

@@ -27,7 +27,7 @@ export const GET: APIRoute = async () => {
         add(names, `${property.name}, a property of ${kind.name}`, `${kindUrl(kind.name)}#property-${property.key}`);
       }
     } else {
-      add(names, `${property.name}, a property of many kinds`, `/controls/#property-${property.key}`);
+      add(names, `${property.name}, a property of many kinds`, `/docs/controls/#property-${property.key}`);
     }
   }
   for (const method of data.methods) {
@@ -36,15 +36,15 @@ export const GET: APIRoute = async () => {
     add(
       names,
       `${method.name}, a method`,
-      only && !more.length ? `${kindUrl(only)}#method-${method.name}` : `/controls/#method-${method.name}`,
+      only && !more.length ? `${kindUrl(only)}#method-${method.name}` : `/docs/controls/#method-${method.name}`,
     );
   }
   for (const event of data.events) {
-    add([event.name, `on_${event.name}`], `${event.name}, an event`, `/controls/#event-${event.name}`);
+    add([event.name, `on_${event.name}`], `${event.name}, an event`, `/docs/controls/#event-${event.name}`);
   }
-  for (const found of data.enums) add([found.name], `${found.name}, an enum`, `/controls/#enum-${slug(found.name)}`);
+  for (const found of data.enums) add([found.name], `${found.name}, an enum`, `/docs/controls/#enum-${slug(found.name)}`);
   for (const record of data.records) {
-    add([record.name], `${record.name}, a method of records`, `/controls/#record-${record.name}`);
+    add([record.name], `${record.name}, a method of records`, `/docs/controls/#record-${record.name}`);
   }
   return new Response(JSON.stringify(entries));
 };

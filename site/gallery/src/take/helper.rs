@@ -96,9 +96,10 @@ impl Platform for Helper {
         if !self.has_layers || self.run(&["icon"])?.trim() == "answered" {
             return Ok(None);
         }
+        // AppKit waits for the icon of the application before it shows such a dialog,
+        // and the IconServices of this Mac do not answer.
         Ok(Some(
-            "the IconServices of this Mac do not answer, and AppKit waits for the icon \
-             of the application before it shows such a dialog",
+            "the Mac that takes the pictures cannot show this dialog",
         ))
     }
 

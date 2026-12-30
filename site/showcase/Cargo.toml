@@ -1,0 +1,25 @@
+[package]
+name = "nativane-showcase"
+description = "An application of real size, for the website and to read"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["native"]
+# The backend of the target.
+native = ["nativane/gtk", "nativane/web", "nativane/win32", "nativane/appkit"]
+# Lets the command `nativane` reach a running application.
+inspect = ["nativane/inspect"]
+
+[dependencies]
+nativane = { path = "../../crates/nativane", default-features = false, features = ["headless"] }
+
+# Of `tremor`: the packed catalogue, and the map that it draws.
+flate2 = "1.1"
+png = "0.18"

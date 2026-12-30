@@ -5,7 +5,7 @@ import { ROOT } from '../src/lib/repo.ts';
 
 export const DIST = process.env.NATIVANE_SITE_OUT ?? join(ROOT, 'target/site');
 
-/** The file of an address: `/state/` is `state/index.html`. */
+/** The file of an address: `/docs/state/` is `state/index.html`. */
 export const fileOf = (url: string): string =>
   join(DIST, decodeURIComponent(url), url.endsWith('/') ? 'index.html' : '');
 

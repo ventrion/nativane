@@ -42,13 +42,18 @@ jobs:
           cargo build --locked -p nativane-cli
           cargo build --locked -p nativane-gallery --features native
           cargo build --locked -p nativane --features inspect --example contacts --example tasks --example counter
+          cargo build --locked -p nativane-showcase --features inspect
       - name: Set the screen
         run: pwsh -NoProfile -ExecutionPolicy Bypass -File site/gallery/screen.ps1 setup
       - name: Take the pictures
         timeout-minutes: 25
         run: |
           export GALLERY_REVISION=${GITHUB_SHA:0:12}
-          target/debug/nativane-gallery take win32 target/site-pictures
+          status=0
+          target/debug/nativane-gallery take win32 target/site-pictures || status=$?
+          pwsh -NoProfile -ExecutionPolicy Bypass -File site/gallery/screen.ps1 stage
+          target/debug/nativane-gallery showcase win32 target/site-pictures || status=$?
+          exit "$status"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: "!cancelled()"
         with:
@@ -85,6 +90,7 @@ jobs:
           cargo build --locked -p nativane-cli
           cargo build --locked -p nativane-gallery --features native
           cargo build --locked -p nativane --features inspect --example contacts --example tasks --example counter
+          cargo build --locked -p nativane-showcase --features inspect
           swiftc -O site/gallery/screen.swift -o target/screen-helper
           clang -fobjc-arc -framework AppKit -framework CoreGraphics \
             site/gallery/virtual-screen.m -o target/virtual-screen
@@ -105,6 +111,7 @@ jobs:
           sleep 5
           status=0
           target/debug/nativane-gallery take appkit target/site-pictures || status=$?
+          target/debug/nativane-gallery showcase appkit target/site-pictures || status=$?
           kill "$screen" 2> /dev/null || true
           exit "$status"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -28,7 +28,7 @@ test('a new kind of the spec is a finding until its page is whole', () => {
       'docs/reference/kinds/Gauge.md: the notes are not there',
       'Gauge is in no group',
       'a sample of Gauge lacks Go',
-      '/controls/gauge/: spec/nativane.toml: the page is not there',
+      '/docs/controls/gauge/: spec/nativane.toml: the page is not there',
     ]) {
       assert.ok(run.stderr.includes(named), `${named}\n${run.stderr}`);
     }

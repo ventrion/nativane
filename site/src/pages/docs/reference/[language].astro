@@ -1,0 +1,18 @@
+---
+import Page from '../../../layouts/Page.astro';
+import Markdown from '../../../components/Markdown.astro';
+import languages from '../../../data/languages.json';
+import { document } from '../../../lib/repo.ts';
+
+export function getStaticPaths() {
+  return languages.map((language) => ({ params: { language: language.id }, props: { language } }));
+}
+const { language } = Astro.props;
+const file = `skills/nativane/reference/${language.id}.md`;
+const { title, body } = document(file);
+---
+
+<Page title={title} indexed={false}>
+  <h1>{title}</h1>
+  <Markdown text={body} from={file} />
+</Page>

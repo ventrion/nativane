@@ -5,17 +5,17 @@ import { join } from 'node:path';
 import { GITHUB, REVISION, ROOT } from './repo.ts';
 
 const routes: [RegExp, (found: RegExpExecArray) => string][] = [
-  [/^docs\/architecture\.md$/, () => '/how/architecture/'],
-  [/^docs\/adr\/0*(\d+)-.*\.md$/, (m) => `/how/decisions/${m[1]}/`],
-  [/^docs\/adr\/?$/, () => '/how/decisions/'],
-  [/^docs\/guides\/README\.md$/, () => '/guides/'],
-  [/^docs\/guides\/([a-z-]+)\.md$/, (m) => `/guides/${m[1]}/`],
-  [/^docs\/state\.md$/, () => '/state/'],
-  [/^docs\/inspection\.schema\.json$/, () => '/inspect/protocol/'],
-  [/^skills\/nativane\/SKILL\.md$/, () => '/agents/'],
-  [/^skills\/nativane\/reference\/([a-z]+)\.md$/, (m) => `/reference/${m[1]}/`],
-  [/^crates\/nativane\/examples\/([a-z_]+)\.rs$/, (m) => `/examples/${m[1]}/`],
-  [/^LICENSE$/, () => '/licences/'],
+  [/^docs\/architecture\.md$/, () => '/docs/how/architecture/'],
+  [/^docs\/adr\/0*(\d+)-.*\.md$/, (m) => `/docs/how/decisions/${m[1]}/`],
+  [/^docs\/adr\/?$/, () => '/docs/how/decisions/'],
+  [/^docs\/guides\/README\.md$/, () => '/docs/guides/'],
+  [/^docs\/guides\/([a-z0-9-]+)\.md$/, (m) => `/docs/guides/${m[1]}/`],
+  [/^docs\/state\.md$/, () => '/docs/state/'],
+  [/^docs\/inspection\.schema\.json$/, () => '/docs/inspect/protocol/'],
+  [/^skills\/nativane\/SKILL\.md$/, () => '/docs/agents/'],
+  [/^skills\/nativane\/reference\/([a-z]+)\.md$/, (m) => `/docs/reference/${m[1]}/`],
+  [/^crates\/nativane\/examples\/([a-z_]+)\.rs$/, (m) => `/docs/examples/${m[1]}/`],
+  [/^LICENSE$/, () => '/docs/licences/'],
 ];
 
 /**

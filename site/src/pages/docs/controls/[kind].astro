@@ -1,0 +1,187 @@
+---
+import Page from '../../../layouts/Page.astro';
+import Code from '../../../components/Code.astro';
+import Contents from '../../../components/Contents.astro';
+import Pictures from '../../../components/Pictures.astro';
+import Properties from '../../../components/Properties.astro';
+import Spelled from '../../../components/Spelled.astro';
+import Table from '../../../components/Table.astro';
+import languages from '../../../data/languages.json';
+import platforms from '../../../data/platforms.json';
+import { all, api, commandsOf, decisionsAbout, kindUrl, propertiesOf } from '../../../lib/data.ts';
+import { inline, markdown } from '../../../lib/markdown.ts';
+import { slug } from '../../../lib/repo.ts';
+
+export async function getStaticPaths() {
+  const data = await api();
+  return data.kinds.map((kind: any) => ({ params: { kind: slug(kind.name) }, props: { kind } }));
+}
+const { kind } = Astro.props;
+const data = await api();
+const properties = propertiesOf(data, kind).filter((group) => group.properties.length);
+const methods = data.methods.filter((method: any) => kind.methods.includes(method.name));
+const used = new Set(properties.flatMap((group) => group.properties.map((p: any) => p.type)));
+const enums = data.enums.filter((found: any) => used.has(found.name));
+const decisions = decisionsAbout(data, await all('decisions'), kind.name);
+const commands = commandsOf(kind.name);
+const target = slug(kind.name).replaceAll('-', '_');
+
+// The notes: what holds everywhere, then what holds in one language or platform.
+const notes = await Promise.all(
+  kind.notes.map(async (note: any) => ({
+    platform: platforms.find((p) => p.id === note.only),
+    blocks: await Promise.all(
+      Object.entries<string>(note.languages).map(async ([language, text]) => ({
+        language,
+        html: (await markdown(text)).html,
+      })),
+    ),
+  })),
+);
+const rows = async (text: string) => await inline(text);
+---
+
+<Page title={kind.name} description={kind.doc} weight={2}>
+  <h1 data-pagefind-weight="10">{kind.name}</h1>
+  <p>{kind.doc}</p>
+  <Contents
+    entries={[
+      { url: '#pictures', text: 'Pictures' },
+      { url: '#code', text: 'Code' },
+      { url: '#notes', text: 'What to know' },
+      { url: '#properties', text: 'Properties' },
+      ...(kind.events.length ? [{ url: '#events', text: 'Events' }] : []),
+      { url: '#methods', text: 'Methods' },
+      { url: '#inspection', text: 'Inspection' },
+      ...(decisions.length ? [{ url: '#decisions', text: 'Decisions' }] : []),
+    ]}
+  />
+
+  <section>
+    <h2 id="pictures">Pictures</h2>
+    <Pictures kind={kind.name} />
+  </section>
+
+  <section>
+    <h2 id="code">Code</h2>
+    <p class="made">Made with <Spelled values={Object.fromEntries(Object.entries(kind.languages).map(([l, s]: any) => [l, s.constructor]))} /></p>
+    <Code
+      samples={Object.fromEntries(Object.entries(kind.languages).map(([l, s]: any) => [l, s.sample]))}
+      heading="h3"
+    />
+  </section>
+
+  <section>
+    <h2 id="notes">What to know</h2>
+    {
+      notes.map((note) => (
+        <div class="note">
+          {note.platform && <p class="only">{note.platform.name}:</p>}
+          {note.blocks.map((block) => (
+            <div class="in-language prose" data-lang={block.language}>
+              <p class="label">{languages.find((l) => l.id === block.language)?.name}</p>
+              <Fragment set:html={block.html} />
+            </div>
+          ))}
+        </div>
+      ))
+    }
+    {kind.only_in.length > 0 && <p>It can only be in: {kind.only_in.join(', ')}.</p>}
+  </section>
+
+  <section>
+    <h2 id="properties">Properties</h2>
+    {
+      properties.map(({ group, properties }) => (
+        <>
+          <h3 id={group ? `shared-${group.name}` : 'own'}>{group ? `Shared: ${group.name}` : `Of ${kind.name}`}</h3>
+          {group && <p>{group.doc}</p>}
+          <Properties label={group ? `Shared properties: ${group.name}` : `Properties of ${kind.name}`} properties={properties} />
+        </>
+      ))
+    }
+    {
+      enums.map((found: any) => (
+        <>
+          <h3 id={`enum-${slug(found.name)}`}>{found.name}</h3>
+          <Table label={found.name} columns={['Value', 'Written as', 'Meaning']}>
+            {found.values.map((value: any) => (
+              <tr>
+                <th scope="row"><code>{value.name}</code></th>
+                <td><Spelled values={value.languages} /></td>
+                <td>{value.doc}</td>
+              </tr>
+            ))}
+          </Table>
+        </>
+      ))
+    }
+  </section>
+
+  {
+    kind.events.length > 0 && (
+      <section>
+        <h2 id="events">Events</h2>
+        <Table label="Events" columns={['Event', 'When', 'Set with', 'The handler', 'It gets']}>
+          {kind.events.map((event: any) => (
+            <tr id={`event-${event.name}`}>
+              <th scope="row"><code>{event.name}</code></th>
+              <td>{data.events.find((e: any) => e.name === event.name).doc}</td>
+              <td><Spelled values={Object.fromEntries(Object.entries(event.languages).map(([l, h]: any) => [l, h.method]))} /></td>
+              <td><Spelled values={Object.fromEntries(Object.entries(event.languages).map(([l, h]: any) => [l, h.handler]))} /></td>
+              <td>{event.payload ? <><code>{event.payload.name}</code> {event.payload.doc}</> : 'Nothing'}</td>
+            </tr>
+          ))}
+        </Table>
+      </section>
+    )
+  }
+
+  <section>
+    <h2 id="methods">Methods</h2>
+    <Table label="Methods" columns={['Method', 'Written as', 'What it does']}>
+      {await Promise.all(methods.map(async (method: any) => (
+        <tr id={`method-${method.name}`}>
+          <th scope="row"><code>{method.name}</code></th>
+          <td><Spelled values={method.languages} /></td>
+          <td set:html={await rows(method.doc)} />
+        </tr>
+      )))}
+    </Table>
+  </section>
+
+  <section>
+    <h2 id="inspection">Inspection</h2>
+    <p>
+      <code>nativane node {target}</code> tells of the node with the id <code>{target}</code>, and{' '}
+      <code>nativane tree</code> and <code>nativane issues</code> include it.
+      {commands.length > 0 ? ' On this kind it can also act:' : ' There is nothing to operate on it.'}
+    </p>
+    {
+      commands.length > 0 && (
+        <Table label="Commands" columns={['Command', 'What it does']}>
+          {commands.map((name) => (
+            <tr>
+              <th scope="row"><a href={`/docs/inspect/#command-${name}`}><code>nativane {name}</code></a></th>
+              <td>{data.commands.find((c: any) => c.name === name)?.about}</td>
+            </tr>
+          ))}
+        </Table>
+      )
+    }
+  </section>
+
+  {
+    decisions.length > 0 && (
+      <section>
+        <h2 id="decisions">Decisions</h2>
+        <ul>
+          {decisions.map((decision: any) => (
+            <li><a href={`/docs/how/decisions/${decision.number}/`}>{decision.title}</a></li>
+          ))}
+        </ul>
+      </section>
+    )
+  }
+  <p><a href="/docs/controls/">All controls</a></p>
+</Page>

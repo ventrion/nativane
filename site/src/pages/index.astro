@@ -1,61 +1,414 @@
 ---
-// The home page: a list of its sections with their content. The design
-// replaces it.
-import Page from '../layouts/Page.astro';
+// The front page: what Nativane is for, shown by applications that are made
+// with it. The pictures are of site/showcase, the code is of the examples.
+import '../styles/front.css';
 import Code from '../components/Code.astro';
-import Live from '../components/Live.astro';
-import Markdown from '../components/Markdown.astro';
-import Measurements from '../components/Measurements.astro';
-import Pictures from '../components/Pictures.astro';
-import State from '../components/State.astro';
-import { all } from '../lib/data.ts';
-import { document, read } from '../lib/repo.ts';
+import Mark from '../components/Mark.astro';
+import Shot from '../components/Shot.astro';
+import groups from '../data/groups.json';
+import languages from '../data/languages.json';
+import { all, gallery, kindUrl } from '../lib/data.ts';
+import { recording } from '../lib/showcase.ts';
+import { GITHUB, read } from '../lib/repo.ts';
 
-// The first paragraph of the README says what Nativane is.
-const intro = document('README.md').body.trim().split('\n\n')[0]!.replace(/ See it in the browser at .*$/, '');
+const systems = [
+  {
+    id: 'gtk',
+    name: 'Linux',
+    by: 'GTK 4',
+  },
+  {
+    id: 'win32',
+    name: 'Windows',
+    by: 'Win32',
+  },
+  {
+    id: 'appkit',
+    name: 'macOS',
+    by: 'AppKit',
+  },
+];
 const counter = (await all('examples')).find((example) => example.name === 'counter');
 const samples = Object.fromEntries(
-  Object.entries<string>(counter.sources).map(([language, file]) => [language, { code: read(file), file }]),
+  Object.entries<string>(counter.sources).map(([language, file]) => [
+    language,
+    // The program without its comment and what a language needs around it.
+    { code: read(file).replace(/^(\/\/.*\n)+\n*/, '').replace(/^""".*"""\n+/, '').trim() },
+  ]),
 );
+const film = recording('gtk', 'dark', 'tremor');
+const quoted = (words: string[]) =>
+  words.map((word) => (/^[\w.-]+$/.test(word) ? word : `"${word}"`)).join(' ');
+const longest = Math.max(...Object.values(samples).map((sample) => sample.code.split('\n').length));
+const found = await gallery();
+const counters = systems.map((system) => {
+  const taken = (scheme: string) =>
+    found?.pictures.find(
+      (p: any) => p.kind === 'Application' && p.state === 'counter' && p.platform === system.id && p.scheme === scheme,
+    );
+  return { ...system, light: taken('light'), dark: taken('dark') };
+});
+// What the program of the guide "Check an application" answers, before and
+// after its repair: the checks run both and write these files.
+const answers = (file: string) => {
+  const parts = read(`docs/guides/check/${file}.txt`).trim().split(/\n(?=\$ )/);
+  return ['issues', 'set-value amount 50', 'toggle tip', 'node share'].map((asked) => {
+    const found = parts.find((part) => part.startsWith(`$ nativane ${asked}\n`));
+    if (!found) throw new Error(`docs/guides/check/${file}.txt: no "${asked}"`);
+    const [command, ...lines] = found.split('\n');
+    return { command, answer: lines.join('\n') };
+  });
+};
+const tries = [
+  { name: 'First try', about: 'The tip changes nothing, and a field has no name.', asked: answers('first') },
+  { name: 'Repaired', about: 'The tip counts, and nothing is left to report.', asked: answers('repaired') },
+];
+const kinds = groups.flatMap((group) => group.kinds).sort();
+// The same controls on each system, as the gallery takes them.
+const compared = ['Button-primary', 'Toggle-on', 'RadioGroup-chosen', 'Select-closed', 'Slider-normal', 'ProgressBar-part'];
+const specimens = systems.map((system) => ({
+  ...system,
+  controls: compared.map((name) => {
+    const taken = (scheme: string) =>
+      found?.pictures.find(
+        (p: any) => `${p.kind}-${p.state}` === name && p.platform === system.id && p.scheme === scheme,
+      );
+    return { name, light: taken('light'), dark: taken('dark') };
+  }),
+}));
+const spaced = (kind: string) => kind.replace(/(?<=[a-z])(?=[A-Z])/g, ' ');
+const rules = languages
+  .map((l) => `[data-language="${l.id}"] .in-language:not([data-lang="${l.id}"]){display:none}`)
+  .join('');
+const title = 'Nativane: native cross-platform UI for developers and coding agents';
+const description =
+  'A native UI toolkit for desktop apps in Rust, C++, Python and Go: GTK 4 on Linux, Win32 on Windows, AppKit on macOS. Coding agents inspect, operate and check the running app from a command line or through MCP.';
+const about = {
+  '@context': 'https://schema.org',
+  '@type': 'SoftwareApplication',
+  name: 'Nativane',
+  description,
+  url: Astro.site,
+  applicationCategory: 'DeveloperApplication',
+  operatingSystem: 'Linux, Windows, macOS',
+  license: 'https://www.apache.org/licenses/LICENSE-2.0',
+  codeRepository: GITHUB,
+  isAccessibleForFree: true,
+};
 ---
 
-<Page title="Nativane" weight={0.3}>
-  <h1>Nativane</h1>
-  <Markdown text={intro} from="README.md" />
-  <p><a href="/start/">Start with your language</a> or <a href="/controls/">see the controls</a>.</p>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#090e15" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="canonical" href={Astro.site} />
+    <link rel="preload" href="/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="alternate" type="text/plain" href="/llms.txt" title="For coding agents" />
+    <script is:inline type="application/ld+json" set:html={JSON.stringify(about)} />
+    <style is:inline set:html={rules}></style>
+    <script is:inline>
+      (function () {
+        var root = document.documentElement;
+        var chosen;
+        try {
+          chosen = localStorage.getItem('language');
+        } catch (error) {}
+        root.classList.add('js');
+        root.dataset.language = chosen && chosen !== 'all' ? chosen : 'rust';
+      })();
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to the content</a>
 
-  <section>
-    <h2 id="platforms">One program, the controls of each platform</h2>
-    <p>The example <a href="/examples/contacts/"><code>contacts</code></a>, an address book.</p>
-    <Pictures kind="Application" state="contacts" />
-  </section>
+    <header class="bar">
+      <a class="name" href="/"><Mark />Nativane</a>
+      <nav aria-label="Main">
+        <a href="#agents">For agents</a>
+        <a href="/docs/controls/">Controls</a>
+        <a href="/docs/">Docs</a>
+        <a href={GITHUB}>GitHub</a>
+        <a class="start" href="/docs/start/">Get started</a>
+      </nav>
+    </header>
 
-  <section>
-    <h2 id="code">The same program in four languages</h2>
-    <Code samples={samples} heading="h3" />
-  </section>
+    <main id="content">
+      <section class="hero">
+        <img class="sky" src="/showcase/quakes.webp" alt="" width="2400" height="950" fetchpriority="high" />
+        <div class="say">
+          <h1><span>Native cross&#8209;platform UI</span> <span>for developers</span> <span>and coding agents.</span></h1>
+          <p>
+            Write one app in Rust, C++, Python or Go. It opens with GTK controls on Linux, Win32 controls
+            on Windows and AppKit controls on macOS. While it runs, your agent can see it, use it and check it.
+          </p>
+          <p class="go">
+            <a class="button" href="/docs/start/">Get started</a>
+            <a class="quiet" href="/docs/agents/">Give it to your agent</a>
+          </p>
+          <p class="status">Early version, built from source with Rust. Apache License 2.0.</p>
+        </div>
+      </section>
 
-  <section>
-    <h2 id="run">Try it here</h2>
-    <Live name="contacts" />
-  </section>
+      <section class="live" id="showcase">
+        <figure class="stage" data-film={film?.url}>
+          <div class="console" tabindex="0" role="region" aria-label="The commands that the recording shows">
+            <p>Commands an agent can send</p>
+            <ol>
+              {
+                (film?.steps ?? []).map(({ command, ms }) => (
+                  <li data-ms={ms}>
+                    <span>nativane</span> {quoted(command)}
+                  </li>
+                ))
+              }
+            </ol>
+          </div>
+          <div class="wide">
+            <Shot
+              platform="gtk"
+              look="dark"
+              program="tremor"
+              scene="all"
+              sizes="(min-width: 1440px) 960px, (min-width: 1000px) 66vw, 94vw"
+              first
+            />
+          </div>
+          <figcaption>
+            <span>
+              Tremor, an app made with Nativane: 89,878 earthquakes in a native table, and a map that is
+              drawn anew for each letter, in less than a tenth of a second. A recording at its real speed.
+            </span>
+            <button type="button" class="pause" hidden>Pause</button>
+          </figcaption>
+        </figure>
+      </section>
 
-  <section>
-    <h2 id="inspection">It can be asked what it shows</h2>
-    <p>
-      A running program tells its tree of nodes and what is wrong with it, to you and to a coding
-      agent. <a href="/inspect/">The inspection</a>.
-    </p>
-  </section>
+      <section class="systems">
+        <div class="lead">
+          <h2>One program. The real controls of each system.</h2>
+          <p>
+            The same app, unchanged. Its fields, lists and buttons come from the system it runs on, so
+            people find what they already know.
+          </p>
+        </div>
+        <div class="stack">
+          <div class="switches">
+            <fieldset class="switch">
+              <legend class="hidden">System in front</legend>
+              {
+                systems.map((system) => (
+                  <label>
+                    <input type="radio" name="system" value={system.id} checked={system.id === 'appkit'} />
+                    <span>{system.name}</span>
+                  </label>
+                ))
+              }
+            </fieldset>
+            <fieldset class="switch">
+              <legend class="hidden">Look of the system</legend>
+              <label><input type="radio" name="look" value="light" checked /><span>Light</span></label>
+              <label><input type="radio" name="look" value="dark" /><span>Dark</span></label>
+            </fieldset>
+          </div>
+          <div class="windows">
+            {
+              systems.map((system) => (
+                <figure data-system={system.id}>
+                  {(['light', 'dark'] as const).map((look) => (
+                    <Shot
+                      platform={system.id}
+                      look={look}
+                      program="tremor"
+                      scene="all"
+                      sizes="(min-width: 1370px) 900px, (min-width: 761px) 68vw, 92vw"
+                    />
+                  ))}
+                  <figcaption>
+                    <strong>{system.name}</strong> {system.by}
+                  </figcaption>
+                </figure>
+              ))
+            }
+          </div>
+        </div>
+      </section>
 
-  <section>
-    <h2 id="state">How far it is</h2>
-    <State level="h3" only={['Works', 'Not there', 'Not tried', 'Next']} />
-  </section>
+      <section class="agent" id="agents">
+        <div class="aside">
+          <h2>It can tell when it is wrong.</h2>
+          <p>
+            Most toolkits show an agent how to write an interface. Nativane also lets it find out whether
+            the result works. A running app answers what is on screen, takes clicks and values, gives
+            pictures of itself, and names faults such as clipped text or a field without a name.
+          </p>
+          <dl class="install">
+            <div>
+              <dt>As a skill in your project</dt>
+              <dd><code>nativane skill install</code></dd>
+            </div>
+            <div>
+              <dt>As tools through MCP</dt>
+              <dd><code>nativane mcp</code></dd>
+            </div>
+          </dl>
+          <p class="links">
+            <a href="/docs/agents/">Agent guide</a>
+            <a href="/llms.txt">llms.txt</a>
+            <a href="/capabilities.json">capabilities.json</a>
+          </p>
+        </div>
+        <div class="tries">
+          {
+            tries.map(({ name, about, asked }) => (
+              <div>
+                <h3>{name}</h3>
+                <p>{about}</p>
+                <div class="terminal" tabindex="0" role="region" aria-label={`${name}: what the program answers`}>
+                  {asked.map(({ command, answer }) => (
+                    <pre><b>{command}</b>{'\n' + answer}</pre>
+                  ))}
+                </div>
+              </div>
+            ))
+          }
+        </div>
+      </section>
 
-  <section>
-    <h2 id="measurements">Start, memory and size</h2>
-    <Measurements brief level="h3" />
-    <p><a href="/measurements/">The method and all numbers</a>.</p>
-  </section>
-</Page>
+      <section class="languages-part">
+        <div class="beside">
+          <h2>Rust, C++, Python or Go.</h2>
+          <p>
+            The same controls in each, in ordinary code without markup. This is a whole program, and
+            below is what it opens. The label follows the count by itself.
+          </p>
+          <div class="results">
+            {
+              counters.map(({ id, name, light, dark }) => (
+                <figure class={`on-${id}`}>
+                  {light && (
+                    <picture>
+                      {dark && <source media="(prefers-color-scheme: dark)" srcset={`/pictures/${dark.file}`} />}
+                      <img
+                        src={`/pictures/${light.file}`}
+                        alt={`${light.alt} ${name}.`}
+                        width={Math.round(light.width / light.scale)}
+                        height={Math.round(light.height / light.scale)}
+                        loading="lazy"
+                      />
+                    </picture>
+                  )}
+                </figure>
+              ))
+            }
+          </div>
+        </div>
+        <div class="sheet" style={`--lines: ${longest}`}>
+          <div class="languages" role="group" aria-label="Language of the code">
+            {
+              languages.map((language) => (
+                <button type="button" data-choose={language.id} aria-pressed="false">
+                  {language.name}
+                </button>
+              ))
+            }
+          </div>
+          <Code samples={samples} heading="h3" />
+        </div>
+      </section>
+
+      <section class="index">
+        <div class="lead">
+          <h2>{kinds.length} kinds of building block.</h2>
+          <p>
+            Windows, menus and dialogs for files, tables and lists, fields and buttons, and what lays them
+            out. Each has a page with its look on every system and its code in every language.
+          </p>
+        </div>
+        <div class="specimens">
+          {
+            specimens.map((system) => (
+              <figure class={`on-${system.id}`}>
+                <figcaption><strong>{system.name}</strong></figcaption>
+                {system.controls.map(({ name, light, dark }) => (
+                  <div>
+                    {light && (
+                      <picture>
+                        {dark && <source media="(prefers-color-scheme: dark)" srcset={`/pictures/${dark.file}`} />}
+                        <img
+                          src={`/pictures/${light.file}`}
+                          alt={light.alt}
+                          width={Math.round(light.width / light.scale)}
+                          height={Math.round(light.height / light.scale)}
+                          loading="lazy"
+                        />
+                      </picture>
+                    )}
+                  </div>
+                ))}
+              </figure>
+            ))
+          }
+        </div>
+        <ul>
+          {
+            kinds.map((kind) => (
+              <li>
+                <a href={kindUrl(kind)}>{spaced(kind)}</a>
+              </li>
+            ))
+          }
+        </ul>
+        <p class="host">
+          And with <a href={kindUrl('NativeHost')}>Native Host</a>, any other widget of the system gets a
+          place in your window.
+        </p>
+      </section>
+
+      <section class="glance">
+        <div class="lead">
+          <h2>At a glance.</h2>
+        </div>
+        <table>
+          <tbody>
+            <tr><th scope="row">Kind</th><td>Native UI toolkit for desktop apps, written as code</td></tr>
+            <tr><th scope="row">Languages</th><td>Rust, C++20, Python 3.11 and later, Go 1.24 and later</td></tr>
+            <tr><th scope="row">Systems</th><td>Linux with GTK 4, Windows with Win32, macOS with AppKit. Rust also in the browser, about 300 KB for a small app</td></tr>
+            <tr><th scope="row">For agents</th><td>Command line, MCP server, installable skill, pictures, list of faults</td></tr>
+            <tr><th scope="row">Size</th><td>A small app in Rust is one file of 3 to 5 MB, with no browser inside</td></tr>
+            <tr><th scope="row">Start</th><td>The window of a small app is there in about a tenth of a second on Linux and Windows</td></tr>
+            <tr><th scope="row">Not there yet</th><td>Tree view, drag and drop, styling of controls, packages in registries. <a href="/docs/state/">The whole list</a></td></tr>
+            <tr><th scope="row">Licence</th><td>Apache License 2.0</td></tr>
+          </tbody>
+        </table>
+        <p class="go">
+          <a class="button" href="/docs/start/">Get started</a>
+          <a class="quiet" href="/docs/guides/">Read the guides</a>
+        </p>
+      </section>
+    </main>
+
+    <footer class="base">
+      <a class="name" href="/"><Mark />Nativane</a>
+      <nav aria-label="More">
+        <a href="/docs/start/">Start</a>
+        <a href="/docs/guides/">Guides</a>
+        <a href="/docs/controls/">Controls</a>
+        <a href="/docs/reference/">Reference</a>
+        <a href="/docs/agents/">For coding agents</a>
+        <a href="/docs/how/">How it works</a>
+        <a href="/docs/licences/">Licences</a>
+        <a href={GITHUB}>GitHub</a>
+      </nav>
+      <p>This site sends nothing about you anywhere.</p>
+    </footer>
+    <script>
+      import '../scripts/front.ts';
+    </script>
+  </body>
+</html>
