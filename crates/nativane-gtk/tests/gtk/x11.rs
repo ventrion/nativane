@@ -18,7 +18,7 @@ use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
-use crate::support::wait_until;
+use crate::support::{key_presses, wait_until};
 
 pub const TAB: u32 = 0xff09;
 pub const RETURN: u32 = 0xff0d;
@@ -320,6 +320,29 @@ impl User {
         }
     }
 
+    /// Presses a key in a dialog for files until it has had its effect: GTK reads the
+    /// folder after it has shown the dialog, and does nothing with the key before.
+    ///
+    /// Not again before the loop is through with all that the last one has caused. A turn
+    /// comes after all input, so it would never run if there were another key each time
+    /// that the loop looks, and no answer would arrive.
+    #[track_caller]
+    pub fn press_until(&self, dialog: &gtk4::Window, key: u32, mut is_done: impl FnMut() -> bool) {
+        let seen = key_presses(dialog);
+        let mut pressed = 0;
+        wait_until("an answer", || {
+            if is_done() {
+                return true;
+            }
+            let is_through = || !glib::MainContext::default().pending();
+            if dialog.is_mapped() && seen.get() >= pressed && is_through() {
+                self.press(key);
+                pressed += 1;
+            }
+            false
+        });
+    }
+
     /// Does something while a key is held.
     pub fn while_held<T>(&self, symbol: u32, during: impl FnOnce() -> T) -> T {
         self.hold(symbol);
@@ -552,7 +575,7 @@ fn what_a_user_does_arrives_also_when_they_are_gone_at_once() {
         let window = gtk4::Window::builder().title("keys").build();
         window.present();
         wait_until("the window", || window.is_mapped());
-        let seen = crate::support::key_presses(&window);
+        let seen = key_presses(&window);
         for pressed in 1..=200 {
             User::at(&window).press(SPACE);
             wait_until("the key", || seen.get() == pressed);

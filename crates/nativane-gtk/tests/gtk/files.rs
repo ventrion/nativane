@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use gtk4::prelude::*;
 use nativane_core::{Action, EventKind, NodeId, PropertyId, Value, WidgetKind};
 
-use crate::support::{Ui, gtk_test, key_presses, text, wait_until};
+use crate::support::{Ui, gtk_test, text, wait_until};
 use crate::x11::{ESCAPE, RETURN, User};
 
 struct Scene {
@@ -72,20 +72,12 @@ impl Scene {
         self.dialogs().remove(0)
     }
 
-    /// Presses a key in a dialog until that answers: GTK reads the folder after it has shown
-    /// the dialog, and does nothing with the key before.
+    /// Presses a key in a dialog for files until that answers.
     #[track_caller]
     fn answer_with(&self, dialog: &gtk4::Window, key: u32) -> (NodeId, EventKind, Option<Value>) {
-        let (user, seen) = (User::at(dialog), key_presses(dialog));
-        let mut pressed = 0;
         let mut events = Vec::new();
-        wait_until("an answer", || {
+        User::at(dialog).press_until(dialog, key, || {
             events.extend(self.ui.take_events());
-            // Not before the last one has arrived.
-            if events.is_empty() && dialog.is_mapped() && seen.get() >= pressed {
-                user.press(key);
-                pressed += 1;
-            }
             !events.is_empty()
         });
         assert_eq!(events.len(), 1, "{events:?}");
@@ -481,12 +473,12 @@ fn a_dialog_behind_another_window_takes_no_input() {
                     ui.app.destroy(other).unwrap();
                 }
                 None => {
-                    let key = if kind == WidgetKind::Message {
-                        RETURN
+                    let (answered, ..) = if kind == WidgetKind::Message {
+                        User::at(&front).press(RETURN);
+                        scene.answer()
                     } else {
-                        ESCAPE
+                        scene.answer_with(&front, ESCAPE)
                     };
-                    let (answered, ..) = scene.answer_with(&front, key);
                     assert_eq!(answered, other, "over a Dialog: {over_dialog}, {kind:?}");
                 }
             }

@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Barrier, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -1236,6 +1236,29 @@ fn an_application_has_as_long_to_introduce_itself_as_an_answer_may_take() {
     assert!(client::INTRODUCTION_TIMEOUT > SETTLING_TIMEOUT + DRAWING_TIMEOUT);
 }
 
+/// The connections in which a client asks something, each with its first request read, as
+/// a client first looks whether anyone listens, and leaves.
+///
+/// Each is read on a thread of its own, as an application does it. Windows sometimes does
+/// not wake a thread that begins to read in the moment in which the other side closes the
+/// connection. One after the other, those that ask would wait behind the one that has left.
+fn requests(listener: UnixListener) -> Receiver<Lines> {
+    let (found, requests) = channel();
+    std::thread::spawn(move || {
+        while let Ok((stream, _)) = listener.accept() {
+            let found = found.clone();
+            std::thread::spawn(move || {
+                let mut lines = Lines::new(stream);
+                let request = lines.read(1000, Instant::now() + PATIENCE);
+                if matches!(request, Ok(Line::Message(_))) {
+                    let _ = found.send(lines);
+                }
+            });
+        }
+    });
+    requests
+}
+
 /// So several slow ones take one limit together, and not one after the other.
 #[test]
 fn applications_are_asked_at_the_same_time() {
@@ -1246,17 +1269,10 @@ fn applications_are_asked_at_the_same_time() {
     let both = Arc::new(Barrier::new(2));
     for _ in 0..2 {
         let path = directory.join(format!("{}.sock", dead_process()));
-        let listener = UnixListener::bind(&path).unwrap();
+        let requests = requests(UnixListener::bind(&path).unwrap());
         let both = Arc::clone(&both);
         std::thread::spawn(move || {
-            // A client first looks whether anyone listens.
-            let mut lines = loop {
-                let mut lines = Lines::new(listener.accept().unwrap().0);
-                let request = lines.read(1000, Instant::now() + PATIENCE);
-                if matches!(request, Ok(Line::Message(_))) {
-                    break lines;
-                }
-            };
+            let mut lines = requests.recv().unwrap();
             both.wait();
             let tree = r#"{"id":1,"result":{"backend":"none","capabilities":[],"roots":[]}}"#;
             let _ = lines.write(tree, Instant::now() + PATIENCE);
@@ -1273,7 +1289,7 @@ fn a_broken_application_cannot_break_the_client() {
     let directory = parent.path().join("nativane");
     create_private(&directory);
     let path = directory.join(format!("{}.sock", dead_process()));
-    let listener = UnixListener::bind(&path).unwrap();
+    let requests = requests(UnixListener::bind(&path).unwrap());
     let deep = format!(
         r#"{{"id":1,"result":{}{}}}"#,
         "[".repeat(1_000_000),
@@ -1290,14 +1306,7 @@ fn a_broken_application_cannot_break_the_client() {
     let count = answers.len();
     let server = std::thread::spawn(move || {
         for answer in answers {
-            // A client first looks whether anyone listens.
-            let mut lines = loop {
-                let mut lines = Lines::new(listener.accept().unwrap().0);
-                let request = lines.read(1000, Instant::now() + PATIENCE);
-                if matches!(request, Ok(Line::Message(_))) {
-                    break lines;
-                }
-            };
+            let mut lines = requests.recv().unwrap();
             if !answer.is_empty() {
                 let _ = lines.write(&answer, Instant::now() + PATIENCE);
             }

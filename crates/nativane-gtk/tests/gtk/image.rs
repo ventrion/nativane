@@ -1,10 +1,12 @@
 //! The picture of an Image: where its pixels are, and files that are large, turned
 //! or damaged.
 
+use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use gtk4::prelude::*;
-use gtk4::{gdk, glib};
+use gtk4::{gdk, gio, glib};
 use nativane_core::{Bytes, ImageFileError, ImageFit, NodeId, PropertyId, WidgetKind};
 
 use crate::appearance::{has, is_hidden};
@@ -32,12 +34,18 @@ fn with_orientation(jpeg: &[u8], orientation: u8) -> Vec<u8> {
     [&jpeg[..2], &exif, &jpeg[2..]].concat()
 }
 
-/// A black picture whose pixels take this many bytes in the format.
-fn black_as(width: i32, height: i32, format: gdk::MemoryFormat, bytes: usize) -> Vec<u8> {
+/// A picture of one shade of grey, whose pixels take this many bytes in the format.
+fn grey_as(shade: u8, size: [i32; 2], format: gdk::MemoryFormat, bytes: usize) -> Vec<u8> {
+    let [width, height] = size;
     let row = width as usize * bytes;
-    let pixels = glib::Bytes::from_owned(vec![0_u8; row * height as usize]);
+    let pixels = glib::Bytes::from_owned(vec![shade; row * height as usize]);
     let texture = gdk::MemoryTexture::new(width, height, format, &pixels, row);
     texture.save_to_png_bytes().to_vec()
+}
+
+/// A black picture whose pixels take this many bytes in the format.
+fn black_as(width: i32, height: i32, format: gdk::MemoryFormat, bytes: usize) -> Vec<u8> {
+    grey_as(0, [width, height], format, bytes)
 }
 
 /// A black picture in shades of grey.
@@ -222,35 +230,61 @@ fn a_large_picture_does_not_hold_up_the_interface() {
     });
 }
 
-/// Two Images wait for a file, and one of them gets another one meanwhile.
+/// Keeps the threads that decode busy: what is asked of them from now on waits until this
+/// is dropped.
+struct Busy(#[expect(dead_code, reason = "is there to be dropped")] Sender<()>);
+
+impl Busy {
+    fn new() -> Busy {
+        let (hold, held) = channel();
+        let held = Arc::new(Mutex::new(held));
+        // GLib starts ten at once, and one more whenever they have been busy for a while,
+        // which takes longer each time: this is enough for minutes.
+        for _ in 0..100 {
+            let held = Arc::clone(&held);
+            // It ends without an answer, when the other side is gone.
+            gio::spawn_blocking(move || held.lock().map(|held| held.recv().is_ok()).is_ok());
+        }
+        Busy(hold)
+    }
+}
+
+/// Two Images wait for a file, and one of them gets another one meanwhile, which is there
+/// only after the first, on every machine.
 #[test]
 fn a_picture_that_arrives_does_not_stand_for_a_later_one() {
     gtk_test(|| {
         let ui = Ui::new();
         let [first, second] = [(); 2].map(|()| ui.window(300.0, 300.0));
-        let file = black(1_000, 1_000);
+        // Large enough for a thread.
+        let [white, black] = [0xff, 0].map(|shade| {
+            let format = gdk::MemoryFormat::G8;
+            grey_as(shade, [1_000, 1_000], format, 1)
+        });
         let [changed, other] = [first, second].map(|window| {
             let column = ui.add(window, WidgetKind::Column, &[]);
-            image(&ui, column, &file)
+            image(&ui, column, &white)
         });
         ui.app.run_turn().unwrap();
-        ui.set(
-            changed,
-            PropertyId::Data,
-            Bytes::from(black(10_000, 10_000)),
-        );
+        let busy = Busy::new();
+        ui.set(changed, PropertyId::Data, Bytes::from(black));
         ui.app.run_turn().unwrap();
         ui.app.request_drawing(first).unwrap();
         ui.app.request_drawing(second).unwrap();
         wait_until("the first picture", || ui.app.is_current(second).unwrap());
         assert_eq!(ui.app.image_error(other).unwrap(), None);
+        // Both windows are drawn after it has arrived.
+        ui.settle();
         assert!(!ui.app.is_current(first).unwrap());
+        drop(busy);
         wait_until("the later picture", || ui.app.is_current(first).unwrap());
-        assert_colors(
-            colors(&ui, changed, [(0.5, 0.5)]),
-            [[0, 0, 0, 255]],
-            "the later one",
-        );
+        assert_eq!(ui.app.image_error(changed).unwrap(), None);
+        for (node, color, what) in [
+            (changed, [0, 0, 0, 255], "the later one"),
+            (other, WHITE, "the one that stays"),
+        ] {
+            assert_colors(colors(&ui, node, [(0.5, 0.5)]), [color], what);
+        }
     });
 }
 
