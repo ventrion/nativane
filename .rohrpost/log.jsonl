@@ -409,3 +409,20 @@
 {"id":"01MB21NEJWHNPZZAD53BRXTHFC","ts":"2026-12-29T23:20:15.708Z","ticket":"kjnd4k","op":"comment","actor":"runner/claude@m4","text":"The owner, 2026-12-29, about the sizes after the fourth milestone (counter: 3.5 MB on macOS, 3.0 MB on Windows, 306 KB on the web; start and memory unchanged): these numbers are reasonable. So nothing has to get smaller. What stays of this ticket is point 3: a limit in the checks, so that growth is noticed and named."}
 {"id":"01MB27JK43BMT09VQVD4N5VH5P","ts":"2026-12-30T01:03:33.507Z","ticket":"kmhwds","op":"set","actor":"runner/claude@m4","set":{"status":"done"},"reason":"five causes: three tests asked too early; Home and End did not end a smooth scroll in a List, and a disabled iframe kept the wheel: repaired. 24 rounds of the whole suite on GitHub without a failure"}
 {"id":"01MB27JK4H364GMW1YKHTNH5G2","ts":"2026-12-30T01:03:33.521Z","ticket":"nsmw17","op":"create","actor":"runner/claude@m4","set":{"title":"Web: two rare losses of a position","type":"bug","status":"open","priority":4,"parent":"fyme0j","body":"Left by the worker of kmhwds, all rare:\n\n1. If the page hides the application and a ScrollView, or a Table that is scrolled sideways, is moved to another container meanwhile, it loses that position. A Table and a List keep how far down they are.\n2. In a List with so many rows that its bar stands for more than the browser has room for, Home and End do not end a smooth movement of an earlier key, so the List can stop some rows away.\n"}}
+{"id":"01MB27K4KQF7MYJ683YAW0WYKR","ts":"2026-12-30T01:03:51.415Z","ticket":"c3j30d","op":"set","actor":"runner/claude@m4","set":{"parent":"fyme0j"}}
+{"id":"01MB27K4M275D12EPZ45873DJ0","ts":"2026-12-30T01:03:51.426Z","ticket":"ak20jc","op":"set","actor":"runner/claude@m4","set":{"parent":"fyme0j"}}
+{"id":"01MB27K4ME98NSXF0QVW8HV9W2","ts":"2026-12-30T01:03:51.438Z","ticket":"ttcxn6","op":"set","actor":"runner/claude@m4","set":{"parent":"fyme0j"}}
+{"id":"01MB27K4MSFXAE7FZQM748XCRG","ts":"2026-12-30T01:03:51.449Z","ticket":"pv9d0p","op":"set","actor":"runner/claude@m4","set":{"parent":"fyme0j"}}
+{"id":"01MB27K4N40GS22XDM2DCZKC11","ts":"2026-12-30T01:03:51.460Z","ticket":"qbt91m","op":"set","actor":"runner/claude@m4","set":{"parent":"fyme0j"}}
+{"id":"01MB27K4NG8K1QE49HGQKED4H2","ts":"2026-12-30T01:03:51.472Z","ticket":"ffm5mf","op":"set","actor":"runner/claude@m4","set":{"parent":"fyme0j"}}
+{"id":"01MB27K4NV8TS74XVY64X5Y1R8","ts":"2026-12-30T01:03:51.483Z","ticket":"8xz9g4","op":"set","actor":"runner/claude@m4","set":{"parent":"fyme0j"}}
+{"id":"01MB27K4P8YWHK7M2Q2RA1D99P","ts":"2026-12-30T01:03:51.496Z","ticket":"qk5rp9","op":"set","actor":"runner/claude@m4","set":{"parent":"fyme0j"}}
+{"id":"01MB27K4PKJ7VDWY0VDCX8N1G7","ts":"2026-12-30T01:03:51.507Z","ticket":"s62c52","op":"set","actor":"runner/claude@m4","set":{"parent":"fyme0j"}}
+{"id":"01MB27K4PYVQPFPYMQ89N81A71","ts":"2026-12-30T01:03:51.518Z","ticket":"ek9snz","op":"set","actor":"runner/claude@m4","set":{"parent":"fyme0j"}}
+{"id":"01MB27K4Q9G19B2D343KT51CDV","ts":"2026-12-30T01:03:51.529Z","ticket":"raew6x","op":"set","actor":"runner/claude@m4","set":{"parent":"fyme0j"}}
+{"id":"01MB27K4QNSXMHMYC90H2R51E5","ts":"2026-12-30T01:03:51.541Z","ticket":"2wk06t","op":"set","actor":"runner/claude@m4","set":{"parent":"fyme0j"}}
+{"id":"01MB27K4R0RMGVD043690XM5PX","ts":"2026-12-30T01:03:51.552Z","ticket":"k9b7bd","op":"set","actor":"runner/claude@m4","set":{"parent":"fyme0j"}}
+{"id":"01MB27K4RB0J4EBV1F91J6PF6S","ts":"2026-12-30T01:03:51.563Z","ticket":"gc3yhb","op":"set","actor":"runner/claude@m4","set":{"parent":"fyme0j"}}
+{"id":"01MB27K4RT2KSXNFVV9GS4N3AK","ts":"2026-12-30T01:03:51.578Z","ticket":"zyjpwk","op":"set","actor":"runner/claude@m4","set":{"parent":"fyme0j"}}
+{"id":"01MB27K4S6N34TQZRQVEEWS1DJ","ts":"2026-12-30T01:03:51.590Z","ticket":"mzccdq","op":"set","actor":"runner/claude@m4","set":{"parent":"fyme0j"}}
+{"id":"01MB27K4SJQ6JG4S00XMEEK4DM","ts":"2026-12-30T01:03:51.602Z","ticket":"c14hyg","op":"set","actor":"runner/claude@m4","set":{"status":"in_progress","assignee":"runner/claude@m4"}}
