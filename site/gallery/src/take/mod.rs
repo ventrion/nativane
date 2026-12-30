@@ -38,6 +38,11 @@ pub trait Platform {
     fn menu_bar(&mut self) -> Result<Option<Rect>> {
         Ok(None)
     }
+    /// The pixels for a point of the screen, if the platform can say them
+    /// without the application.
+    fn screen_scale(&mut self) -> Result<Option<f64>> {
+        Ok(None)
+    }
     /// Brings the application to the front and puts the pointer aside.
     fn arrange(&mut self, pid: u32) -> Result<()>;
     fn key(&mut self, pid: u32, key: Key) -> Result<()>;

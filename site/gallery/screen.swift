@@ -76,11 +76,13 @@ case "layers":
     // transparent there, and on the screen they are not.
     for (index, window) in windows(of: Int32(arguments[1])!).reversed().enumerated() {
         let file = "\(arguments[2])/layer-\(index).png"
-        run("/usr/sbin/screencapture", ["-x", "-o", "-t", "png", "-l", String(window.id), file])
+        run("/usr/sbin/screencapture", ["-x", "-o", "-a", "-t", "png", "-l", String(window.id), file])
         print("\(pixels(window.rect)) \(file)")
     }
 case "screen":
     run("/usr/sbin/screencapture", ["-x", "-m", "-t", "png", arguments[1]])
+case "scale":
+    print(Double(scale))
 case "menubar":
     let screen = NSScreen.screens[0]
     let height = screen.frame.maxY - screen.visibleFrame.maxY

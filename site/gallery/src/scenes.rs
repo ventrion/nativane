@@ -28,7 +28,8 @@ fn subject(ui: Ui, child: impl Child) -> Window {
         .gap(8)
         .align(Align::Start)
         .child(child);
-    window.child(whole.child(area));
+    // And room below, so that no round corner of the window is in the picture.
+    window.child(whole.child(area).child(ui.column().padding(8)));
     window
 }
 
