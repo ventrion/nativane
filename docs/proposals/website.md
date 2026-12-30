@@ -105,7 +105,7 @@ New pictures, after a change of a control or of Tremor:
 2. `nativane-gallery merge` makes one `gallery.json`, and `site/showcase/publish.py` the files of Tremor.
 3. `scripts/site-media.sh store`.
 
-**One objection to what was decided.** The frame says that the workflow publishes to the branch `gh-pages`. I recommend to hand the finished site to GitHub Pages as an artifact instead (`actions/deploy-pages`). Each publication on a branch adds pictures and WebAssembly to the history of the repository for good: at an estimated 5 MB each and some hundred merges, everybody who clones all branches loads a gigabyte or more. With the artifact nothing is stored, each publication names its revision, and going back is running an older one again. It needs one setting, which only the owner can change: Pages, Source, "GitHub Actions". The domain stays.
+**The finished site goes to GitHub Pages as an artifact** (`actions/deploy-pages`), not through the branch `gh-pages`, as was decided on 2026-12-30. Nothing of it is stored in the repository, whose history therefore does not grow with each publication, the workflow needs no right to write to the repository, each publication names its revision, and going back is running an older one again. It needs the setting Pages, Source, "GitHub Actions". The domain is a setting there as well and stays.
 
 ## What is left out on purpose
 

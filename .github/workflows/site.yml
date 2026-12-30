@@ -1,5 +1,5 @@
-# The website: builds it, checks it (scripts/check.sh site) and keeps the
-# finished files. docs/proposals/website.md says what it has to hold.
+# The website: builds it, checks it (scripts/check.sh site), and puts it online
+# after a merge to main. docs/proposals/website.md says what it has to hold.
 name: site
 
 on:
@@ -75,8 +75,30 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
 
-      # Publication goes here, for a push to main only: hand target/site to
-      # GitHub Pages (actions/upload-pages-artifact and actions/deploy-pages in
-      # a job of its own, with the permissions pages: write and id-token:
-      # write), or push it to the branch gh-pages with its CNAME. The owner has
-      # not chosen yet; see docs/proposals/website.md, "Publication".
+      # The same files in the form that GitHub Pages takes.
+      - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: target/site
+
+  # Puts them online: what is on main and has passed the check, and nothing else.
+  # The setting Pages > Source of the repository has to be "GitHub Actions"; the
+  # domain is a setting there too, not a file.
+  publish:
+    needs: site
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    # A publication that has begun is brought to its end.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
