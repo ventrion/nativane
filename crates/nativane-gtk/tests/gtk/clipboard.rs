@@ -1,7 +1,7 @@
 //! Copying a text for other programs and reading theirs. A second connection to the
 //! display stands for another program: what it has goes through the display.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use gtk4::prelude::*;
@@ -376,31 +376,28 @@ fn one_character_more_or_less_selected_is_offered_or_not() {
 #[test]
 fn copy_and_cut_in_the_menu_of_a_text_area_give_a_long_text() {
     gtk_test(|| {
-        let (scene, user) = selected(&pages());
-        let view = view_of(&scene.ui, scene.control.unwrap());
-        // The view is as long as the text, so the click is on what shows it.
-        let shown: gtk4::Widget = scene.ui.widget(scene.control.unwrap());
-        let window = view.root().and_downcast::<gtk4::Window>().unwrap();
-        let menu = || {
-            let mut children = std::iter::successors(view.first_child(), WidgetExt::next_sibling);
-            children.any(|child| child.is::<gtk4::PopoverMenu>() && child.is_mapped())
-        };
-        let own = gdk::Display::default().unwrap().clipboard();
-        let focus = focus_changes(&window);
-        // The menu begins with Cut and Copy, and its first entry has the focus.
+        // The menu begins with Cut and Copy, and its first entry has the focus. Each
+        // has a window of its own: on X11 a GtkTextView can miss the right click that
+        // follows a menu from which a program has chosen at once, also one without
+        // Nativane.
         for down in [true, false] {
+            let (scene, user) = selected(&pages());
+            let area = scene.control.unwrap();
+            let view = view_of(&scene.ui, area);
+            // The view is as long as the text, so the click is on what shows it.
+            let shown: gtk4::Widget = scene.ui.widget(area);
+            let window = view.root().and_downcast::<gtk4::Window>().unwrap();
+            let menu = || {
+                let mut children =
+                    std::iter::successors(view.first_child(), WidgetExt::next_sibling);
+                children.any(|child| child.is::<gtk4::PopoverMenu>() && child.is_mapped())
+            };
+            let own = gdk::Display::default().unwrap().clipboard();
             own.set_text("before");
             let before = own.content();
             scene.ui.settle();
-            let changes = focus.get();
             user.right_click(&window, &shown);
             wait_until("the menu of GTK", menu);
-            // It is mapped before the X server has moved the focus to it and back to
-            // GTK as two events. A menu that closes before GTK has them takes the next
-            // click with it, also in a GtkTextView without Nativane. No user is as fast.
-            wait_until("the menu to have the keyboard", || {
-                focus.get() >= changes + 2
-            });
             if down {
                 user.press(DOWN);
             }
@@ -408,30 +405,15 @@ fn copy_and_cut_in_the_menu_of_a_text_area_give_a_long_text() {
             wait_until("the copy", || own.content() != before);
             read_elsewhere("clipboard");
             wait_until("the menu to close", || !menu());
+            if !down {
+                wait_until("the cut", || {
+                    scene.ui.value(area, PropertyId::Value) == Value::String(String::new())
+                });
+            }
+            // As in the test of the keys.
+            take_warnings();
         }
-        let area = scene.control.unwrap();
-        wait_until("the cut", || {
-            scene.ui.value(area, PropertyId::Value) == Value::String(String::new())
-        });
-        // As in the test of the keys, and the warning of a menu after another.
-        take_warnings();
     });
-}
-
-/// Counts the focus events that GTK handles in a window and what is in it.
-fn focus_changes(window: &gtk4::Window) -> Rc<Cell<usize>> {
-    let count = Rc::new(Cell::new(0));
-    let watch = gtk4::EventControllerLegacy::new();
-    watch.set_propagation_phase(gtk4::PropagationPhase::Capture);
-    let counted = Rc::clone(&count);
-    watch.connect_event(move |_, event| {
-        if event.event_type() == gdk::EventType::FocusChange {
-            counted.set(counted.get() + 1);
-        }
-        glib::Propagation::Proceed
-    });
-    window.add_controller(watch);
-    count
 }
 
 /// Copies or cuts with the keyboard and waits for the clipboard to have it.
