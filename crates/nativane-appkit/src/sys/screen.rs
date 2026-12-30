@@ -1,6 +1,7 @@
-//! What macOS has composed of a window of this process. A view that has the graphics
-//! card draw, or another process as a browser view does, is only there: it draws
-//! nothing when it is asked to draw itself into a picture.
+//! What macOS has composed of a window of this process. Some of that is only there: what
+//! the graphics card or another process draws, and in macOS 26 the rows of a table and
+//! the bar of a ProgressBar without an end. Views draw nothing of it when they are asked
+//! to draw themselves into a picture.
 
 use std::ffi::{c_char, c_void};
 
@@ -64,7 +65,7 @@ pub(crate) fn is_drawn_elsewhere(view: &NSView) -> bool {
 
 /// The picture that the window server has of a window, with its frame. It needs no
 /// permission, as the window belongs to this process. `None` if the window is not on
-/// the screen; it may be behind others.
+/// the screen; it may be behind others. With a locked screen it has nothing in it.
 pub(crate) fn composed(window: &NSWindow) -> Option<Retained<NSBitmapImageRep>> {
     /// `kCGWindowListOptionIncludingWindow`.
     const THIS_WINDOW: u32 = 8;
@@ -73,6 +74,9 @@ pub(crate) fn composed(window: &NSWindow) -> Option<Retained<NSBitmapImageRep>> 
     /// `RTLD_DEFAULT`.
     const EVERYWHERE: *mut c_void = -2_isize as *mut c_void;
 
+    if !window.isVisible() {
+        return None;
+    }
     let number = u32::try_from(window.windowNumber()).ok()?;
     // Deprecated since macOS 14, and what replaces it asks the user for the permission
     // to record the screen, also for the windows of the process itself. So it is looked
@@ -84,6 +88,12 @@ pub(crate) fn composed(window: &NSWindow) -> Option<Retained<NSBitmapImageRep>> 
     }
     // SAFETY: the function has this signature.
     let create = unsafe { std::mem::transmute::<*mut c_void, CreateImage>(found) };
+    // What has changed is drawn and handed to the server first.
+    window.displayIfNeeded();
+    if let Some(changes) = AnyClass::get(c"CATransaction") {
+        // SAFETY: a method of that class.
+        let () = unsafe { msg_send![changes, flush] };
+    }
     // `CGRectNull`: the bounds of the window.
     let corner = NSPoint::new(f64::INFINITY, f64::INFINITY);
     let whole = NSRect::new(corner, NSSize::ZERO);
@@ -106,15 +116,15 @@ fn init_with(
     unsafe { msg_send![picture, initWithCGImage: image] }
 }
 
-/// Draws a part of a picture into the current graphics context. Both rectangles are in
-/// points and count from below.
-pub(crate) fn draw_part(picture: &NSBitmapImageRep, from: NSRect, to: NSRect) {
+/// Draws a part of a picture over what is in the current graphics context. Both
+/// rectangles are in points and count from below.
+pub(crate) fn draw_over(picture: &NSBitmapImageRep, from: NSRect, to: NSRect) {
     // SAFETY: there are no hints of a wrong type.
     unsafe {
         picture.drawInRect_fromRect_operation_fraction_respectFlipped_hints(
             to,
             from,
-            NSCompositingOperation::Copy,
+            NSCompositingOperation::SourceOver,
             1.0,
             false,
             None,

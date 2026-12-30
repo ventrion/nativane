@@ -2,6 +2,7 @@
 //! functions that decide nothing. All `unsafe` code of the crate is in this module.
 #![allow(unsafe_code)]
 
+mod app_icon;
 mod area;
 mod classes;
 mod clipboard;
@@ -31,9 +32,8 @@ use objc2::{ClassType, MainThreadMarker, MainThreadOnly, msg_send, sel};
 use objc2_app_kit::{
     NSAccessibility, NSAccessibilityGroupRole, NSBackingStoreType, NSBitmapImageFileType,
     NSBitmapImageRep, NSBorderType, NSButton, NSControl, NSEvent, NSEventModifierFlags,
-    NSEventType, NSImage, NSImageNameApplicationIcon, NSLayoutPriorityRequired, NSMenuItem,
-    NSProgressIndicator, NSScrollView, NSSwitch, NSTextField, NSTextView, NSView, NSWindow,
-    NSWindowOrderingMode, NSWindowStyleMask,
+    NSEventType, NSLayoutPriorityRequired, NSMenuItem, NSProgressIndicator, NSScrollView, NSSwitch,
+    NSTextField, NSTextView, NSView, NSWindow, NSWindowOrderingMode, NSWindowStyleMask,
 };
 use objc2_core_foundation::{
     CFRange, CFString, CFStringTokenizer, CFStringTokenizerTokenType,
@@ -41,6 +41,7 @@ use objc2_core_foundation::{
 };
 use objc2_foundation::{NSCopying as _, NSDictionary, NSPoint, NSRect, NSSize, NSString};
 
+pub(crate) use app_icon::show_application_icon;
 pub(crate) use area::{AreaFrame, AreaView, area_height};
 use classes::{Button, TabWindow};
 pub(crate) use classes::{Listener, ProcessListener, new_content_view, open_menu, take_panic};
@@ -56,7 +57,7 @@ pub(crate) use menu::{
 };
 pub(crate) use radio::{RadioView, new_radio};
 pub(crate) use run_loop::{LAST, Observer, TURNS, is_outermost, later, pass_once, stop, wake};
-pub(crate) use screen::{composed, draw_part, is_drawn_elsewhere};
+pub(crate) use screen::{composed, draw_over, is_drawn_elsewhere};
 pub(crate) use select::{choose, chosen, close_menu, fill as fill_menu, new_select};
 pub(crate) use slider::SliderView;
 pub(crate) use table::{Heading, TableFrame};
@@ -262,12 +263,6 @@ pub(crate) fn repeats(event: &NSEvent) -> Option<bool> {
 pub(crate) fn clicks(event: &NSEvent) -> Option<isize> {
     // AppKit refuses the question for other events.
     (event.r#type() == NSEventType::LeftMouseDown).then(|| event.clickCount())
-}
-
-/// The icon of the application, or the one that macOS has for a program without a bundle.
-pub(crate) fn application_icon() -> Option<Retained<NSImage>> {
-    // SAFETY: a constant of the system.
-    NSImage::imageNamed(unsafe { NSImageNameApplicationIcon })
 }
 
 /// A text that the user can only read, and scrolls.
