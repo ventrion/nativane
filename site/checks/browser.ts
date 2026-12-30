@@ -97,7 +97,7 @@ async function interact() {
       ...new Set(
         [...document.querySelectorAll<HTMLElement>('main .in-language')]
           .filter((element) => element.checkVisibility())
-          .map((element) => element.dataset.lang!),
+          .flatMap((element) => element.dataset.lang!.split(' ')),
       ),
     ]);
   const languages = Object.keys(api.kinds[0].languages).sort();
@@ -114,6 +114,28 @@ async function interact() {
       const now = await shown(page);
       if (now.join() !== 'python') findings.push(`${url}: Python is chosen, shown is ${now.join()}`);
     }
+
+    // The platform is chosen at one block of a guide, and holds for all of them.
+    const guide = '/docs/guides/own-control/';
+    const expectPlatform = async (id: string) => {
+      const now = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>('main .on-platform')]
+          .filter((element) => element.checkVisibility())
+          .map((element) => element.dataset.on),
+      );
+      if (!now.length || now.some((other) => other !== id)) {
+        findings.push(`${guide}: ${id} is chosen, shown is ${[...new Set(now)].join()}`);
+      }
+      const languages = await shown(page);
+      if (!languages.includes('python')) findings.push(`${guide}: nothing for Python on ${id}`);
+    };
+    await page.goto(base + guide);
+    for (const id of ['appkit', 'web', 'win32']) {
+      await page.locator(`[data-choose-system="${id}"]`).nth(1).click();
+      await expectPlatform(id);
+    }
+    await page.reload();
+    await expectPlatform('win32');
     await context.close();
     const plain = await open(browser, { javaScriptEnabled: false });
     const without = await plain.newPage();

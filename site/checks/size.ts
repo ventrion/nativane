@@ -9,7 +9,8 @@ import { DIST, fileOf, html, pages, report } from './pages.ts';
 const KB = 1000;
 const LIMITS = {
   page: 40,
-  // A whole document on one page, to search with the browser.
+  // A whole document on one page, to search with the browser, and a guide with
+  // code for each platform.
   document: 100,
   scripts: 15,
   fonts: 60,
@@ -42,7 +43,7 @@ for (const url of pages()) {
   const text = html(url);
   const linked = (pattern: RegExp) => [...text.matchAll(pattern)].map((m) => m[1]!);
   const styles = linked(/<link rel="stylesheet" href="([^"]+)"/g);
-  limit(isDocument(url) ? 'document' : 'page', [url, ...styles].reduce((sum, u) => sum + size(u), 0), url);
+  limit(isDocument(url) || text.includes('class="on-platform"') ? 'document' : 'page', [url, ...styles].reduce((sum, u) => sum + size(u), 0), url);
   const inline = [...text.matchAll(/<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join('');
   const scripts = linked(/<script[^>]*\ssrc="([^"]+)"/g).reduce((sum, u) => sum + size(u), 0);
   limit('scripts', scripts + gzipSync(inline).length, url);

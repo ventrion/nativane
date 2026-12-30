@@ -638,3 +638,47 @@ main button:disabled {
   color: var(--soft);
   font-size: 0.97rem;
 }
+
+/* The code of a guide for each platform */
+.systems {
+  display: flex;
+  width: fit-content;
+  gap: 2px;
+  margin: 22px 0 12px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--raised);
+}
+.systems button {
+  font: inherit;
+  font-size: 0.97rem;
+  font-weight: 600;
+  color: var(--soft);
+  background: none;
+  border: 0;
+  border-radius: 7px;
+  padding: 3px 12px;
+  cursor: pointer;
+}
+.systems button:hover {
+  color: var(--ink);
+}
+.systems button[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--page);
+}
+.js .platform-name {
+  display: none;
+}
+.platform-name {
+  font-weight: 650;
+}
+/* Only who has chosen one language misses it. */
+html:not([data-language]) .not-here,
+[data-language='all'] .not-here {
+  display: none;
+}
+.contents + .pictures {
+  margin-block: 22px 26px;
+}

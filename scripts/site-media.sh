@@ -8,7 +8,8 @@
 #
 # target/site-pictures is what scripts/site-pictures.sh and site-pictures.yml
 # take, with one gallery.json, and target/site-showcase/web what
-# site/showcase/publish.py makes.
+# site/showcase/publish.py makes. target/site-pictures/guides/<guide> has the
+# program of a guide as <platform>-light.png and -dark.png, taken by hand.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 branch=site-media
@@ -32,7 +33,7 @@ case ${1:-} in
         # An index of its own: that of the checkout stays as it is.
         export GIT_INDEX_FILE=$index
         git -C target --work-tree=. add --force \
-            site-pictures/gallery.json site-pictures/{gtk,web,win32,appkit} site-showcase/web
+            site-pictures/gallery.json site-pictures/{gtk,web,win32,appkit,guides} site-showcase/web
         commit=$(git commit-tree "$(git write-tree)" \
             -m "The pictures of the website, made at $(git rev-parse --short=12 HEAD)")
         git push --quiet --force origin "$commit:refs/heads/$branch"

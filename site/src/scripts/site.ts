@@ -1,35 +1,43 @@
-// All that the site runs in a browser: the choice of the language, the search
-// and the start of a program in the page.
+// All that the site runs in a browser: the choice of the language and of the
+// platform, the search and the start of a program in the page.
 
 const root = document.documentElement;
 
-// ---- the language ----
-const choices = [...document.querySelectorAll<HTMLButtonElement>('[data-choose]')];
-function show() {
-  for (const button of choices) {
-    button.setAttribute('aria-pressed', String(button.dataset.choose === root.dataset.language));
+// ---- the language and the platform ----
+/** Buttons that say what all code of the site is shown in. */
+function choice(key: 'language' | 'system', buttons: HTMLButtonElement[], value: (button: HTMLButtonElement) => string) {
+  const show = () => {
+    for (const button of buttons) {
+      button.setAttribute('aria-pressed', String(value(button) === root.dataset[key]));
+    }
+  };
+  for (const button of buttons) {
+    button.addEventListener('click', () => {
+      // Blocks above the button change their height: it stays where it is.
+      const before = button.getBoundingClientRect().top;
+      root.dataset[key] = value(button);
+      scrollBy({ top: button.getBoundingClientRect().top - before, behavior: 'instant' });
+      try {
+        localStorage.setItem(key, value(button));
+      } catch {
+        // Then the choice holds for this page only.
+      }
+      show();
+    });
   }
-}
-for (const button of choices) {
-  button.addEventListener('click', () => {
-    root.dataset.language = button.dataset.choose;
+  // A page that comes back from the history may have another choice by now.
+  addEventListener('pageshow', () => {
     try {
-      localStorage.setItem('language', button.dataset.choose!);
+      root.dataset[key] = localStorage.getItem(key) || root.dataset[key];
     } catch {
-      // Then the choice holds for this page only.
+      // As above.
     }
     show();
   });
 }
-// A page that comes back from the history may have another choice by now.
-addEventListener('pageshow', () => {
-  try {
-    root.dataset.language = localStorage.getItem('language') || 'rust';
-  } catch {
-    // As above.
-  }
-  show();
-});
+const all = (selector: string) => [...document.querySelectorAll<HTMLButtonElement>(selector)];
+choice('language', all('[data-choose]'), (button) => button.dataset.choose!);
+choice('system', all('[data-choose-system]'), (button) => button.dataset.chooseSystem!);
 
 // ---- the pages ----
 // The place where the reader is, in the middle of the list.

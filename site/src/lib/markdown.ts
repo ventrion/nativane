@@ -3,6 +3,7 @@
 import { createMarkdownProcessor } from '@astrojs/markdown-remark';
 import { createCssVariablesTheme } from 'shiki';
 import languages from '../data/languages.json';
+import platforms from '../data/platforms.json';
 import { resolve } from './routes.ts';
 
 type Node = {
@@ -87,6 +88,30 @@ function shiftHeadings(text: string, shift: number): string {
     .join('\n');
 }
 
+/** The languages that a label over a block of code names, such as "C++ and Go". */
+function named(label: string): string[] {
+  // In a browser, the program in Rust takes its control from JavaScript.
+  if (label === 'JavaScript') return ['rust'];
+  return label.split(' and ').map((name) => {
+    const language = languages.find((l) => l.name === name);
+    if (!language) throw new Error(`no language is named ${name}`);
+    return language.id;
+  });
+}
+
+/** Blocks with the name of their languages above, and the languages found. */
+function blocks(text: string): { html: string; found: string[] } {
+  const parts = text.split(/^\*\*(.+?)\*\*$/m);
+  const found: string[] = [];
+  let html = '';
+  for (let at = 1; at < parts.length; at += 2) {
+    const ids = named(parts[at]!);
+    found.push(...ids);
+    html += `<div class="in-language" data-lang="${ids.join(' ')}">\n\n**${parts[at]}**\n\n${parts[at + 1]!.trim()}\n\n</div>\n\n`;
+  }
+  return { html, found };
+}
+
 /**
  * The code of a guide, which stands for the languages one after the other
  * between two comments, as blocks that the choice of the language shows.
@@ -94,14 +119,39 @@ function shiftHeadings(text: string, shift: number): string {
 export function byLanguage(text: string): string {
   return text.replace(
     /<!-- code: [^>]*-->\n([\s\S]*?)<!-- end code -->/g,
+    (_, block: string) => blocks(block).html,
+  );
+}
+
+/**
+ * The code that a guide has for each platform, in one `<details>` for each
+ * between two comments, as blocks that the choice of the platform shows.
+ */
+export function byPlatform(text: string): string {
+  return text.replace(
+    /<!-- platforms: [^>]*-->\n([\s\S]*?)<!-- end platforms -->/g,
     (_, block: string) => {
-      const parts = block.split(/^\*\*(.+?)\*\*$/m);
-      let result = '';
-      for (let at = 1; at < parts.length; at += 2) {
-        const language = languages.find((l) => l.name === parts[at]);
-        if (!language) throw new Error(`no language is named ${parts[at]}`);
-        result += `<div class="in-language" data-lang="${language.id}">\n\n**${language.name}**\n\n${parts[at + 1]!.trim()}\n\n</div>\n\n`;
+      const buttons = platforms
+        .map((p) => `<button type="button" data-choose-system="${p.id}" aria-pressed="false">${p.system || 'Browser'}</button>`)
+        .join('');
+      let result = `<div class="systems needs-script" role="group" aria-label="Platform of the code">${buttons}</div>\n\n`;
+      const seen = new Set<string>();
+      for (const [, summary, body] of block.matchAll(/<details>\n<summary>(.+?)<\/summary>\n([\s\S]*?)<\/details>/g)) {
+        const name = summary!.split(',')[0]!;
+        const platform = platforms.find((p) => (p.system || 'Browser') === name);
+        if (!platform) throw new Error(`no platform is named ${summary}`);
+        seen.add(platform.id);
+        const { html, found } = blocks(body!);
+        const without = languages.filter((l) => !found.includes(l.id));
+        if (without.length && platform.id !== 'web') {
+          throw new Error(`${summary}: no code in ${without.map((l) => l.name).join(', ')}`);
+        }
+        const note = without.length
+          ? `<p class="in-language not-here" data-lang="${without.map((l) => l.id).join(' ')}">In a browser an application is written in Rust.</p>\n\n`
+          : '';
+        result += `<div class="on-platform" data-on="${platform.id}">\n\n<p class="platform-name">${summary}</p>\n\n${html}${note}</div>\n\n`;
       }
+      if (seen.size !== platforms.length) throw new Error(`a block has the platforms ${[...seen].join(', ')} only`);
       return result;
     },
   );

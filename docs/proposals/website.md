@@ -40,6 +40,8 @@ Beside the pages: `/skill.zip`, `/llms.txt`, which leads agents to the skill as 
 
 The bar at the top has the search and the choice of the language. The list at the side has all pages of the documentation in groups. The language that a reader has chosen stays chosen on all pages.
 
+**Guides with code for each platform** have a choice of the platform at each such block, which is remembered as that of the language is. It begins with the platform of the reader. `target/site-pictures/guides/<guide>/<platform>-light.png` and `-dark.png` are the pictures of its program. They are taken by hand and kept with the others in `site-media`.
+
 **Packages.** Nothing is released yet. `site/src/data/packages.json` has an entry for each language, and the page says at each "Not published yet". After a release, `published` becomes `true` there, and the page and `/capabilities.json` follow.
 
 ### What the site needs of the repository
@@ -69,7 +71,7 @@ axe-core (MPL 2.0) is a tool for the check and not part of the site.
 | | At most, as sent |
 |---|---|
 | A page of text (HTML and CSS) | 40 KB |
-| A whole document on one page: a reference, the architecture | 100 KB |
+| A whole document on one page: a reference, the architecture, a guide with code for each platform | 100 KB |
 | Fonts, all of the site, two families | 60 KB |
 | Scripts on any page | 15 KB |
 | Pictures of the front page | 200 KB before the reader scrolls, 1,000 KB in all, on a screen with one pixel for a point |
