@@ -20,6 +20,15 @@ mod stars;
 #[path = "stars_web.rs"]
 mod stars;
 // end: platforms
+/// Without a screen there is nothing to draw on, as in the tests of Nativane.
+#[cfg(not(any(
+    all(target_os = "linux", feature = "gtk"),
+    all(windows, feature = "win32"),
+    all(target_os = "macos", feature = "appkit"),
+    all(target_arch = "wasm32", feature = "web")
+)))]
+#[path = "stars_none.rs"]
+mod stars;
 
 fn main() -> Result<(), RunError> {
     App::new("dev.nativane.GuideOwnControl").run(build)
@@ -94,28 +103,4 @@ fn build(ui: Ui) {
                 .child(lock)
                 .child(clear.on_click(move || rating.set(0))),
         );
-}
-
-/// Without a screen there is nothing to draw on.
-#[cfg(not(any(
-    all(target_os = "linux", feature = "gtk"),
-    all(windows, feature = "win32"),
-    all(target_os = "macos", feature = "appkit"),
-    all(target_arch = "wasm32", feature = "web")
-)))]
-mod stars {
-    #[derive(Clone)]
-    pub struct Stars;
-
-    impl Stars {
-        pub fn new(_: &str, _: impl Fn(u32) + 'static) -> Stars {
-            Stars
-        }
-
-        pub fn put_into(&self, _: nativane::NativeHost) {}
-
-        pub fn show(&self, _: u32) {}
-
-        pub fn enable(&self, _: bool) {}
-    }
 }

@@ -27,6 +27,41 @@ pub struct Place {
     pub height: f64,
 }
 
+/// What a screen reader gets of a control.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Heard {
+    /// Whether its role is that of a slider.
+    pub is_slider: bool,
+    /// The value that it has as a number.
+    pub value: f64,
+    /// Whether it can be changed.
+    pub is_enabled: bool,
+}
+
+#[cfg(all(target_os = "linux", feature = "gtk"))]
+#[path = "gtk.rs"]
+mod reader;
+#[cfg(all(windows, feature = "win32"))]
+#[path = "win32.rs"]
+mod reader;
+/// On macOS as well a process hears another one only with a permission of the user.
+#[cfg(not(any(
+    all(target_os = "linux", feature = "gtk"),
+    all(windows, feature = "win32")
+)))]
+mod reader {
+    pub const LISTENS: [(&str, &str); 0] = [];
+
+    pub fn hears(_: u32, _: &str) -> Option<super::Heard> {
+        None
+    }
+
+    pub fn says(_: u32, _: &str, _: f64) -> bool {
+        false
+    }
+}
+pub use reader::{LISTENS, hears, says};
+
 /// Does it if there is a user here, and says whether there is. The program may lose what
 /// was done to another window that comes up at that moment, so repeat it until it has an
 /// effect.
@@ -116,20 +151,18 @@ pub fn acts(place: Place, does: Does) -> bool {
     true
 }
 
-/// With the messages that Windows sends to the control for a key or a click.
+/// The control of the program, a trackbar.
 #[cfg(all(windows, feature = "win32"))]
 #[allow(unsafe_code)]
-pub fn acts(place: Place, does: Does) -> bool {
-    use nativane::win32::windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-    use nativane::win32::windows::Win32::UI::HiDpi::GetDpiForWindow;
+fn control(process: u32) -> nativane::win32::windows::Win32::Foundation::HWND {
+    use nativane::win32::windows::Win32::Foundation::{HWND, LPARAM};
     use nativane::win32::windows::Win32::UI::WindowsAndMessaging::{
-        EnumChildWindows, GetClassNameW, GetWindowThreadProcessId, SendMessageW, WM_KEYDOWN,
-        WM_LBUTTONDOWN,
+        EnumChildWindows, GetClassNameW, GetWindowThreadProcessId,
     };
     use nativane::win32::windows::core::BOOL;
 
     unsafe extern "system" fn look(window: HWND, found: LPARAM) -> BOOL {
-        // SAFETY: `acts` gives the place, which lives until the search has ended.
+        // SAFETY: `control` gives the place, which lives until the search has ended.
         let found = unsafe { &mut *(found.0 as *mut (u32, HWND)) };
         let (mut process, mut name) = (0, [0; 64]);
         // SAFETY: takes a window and places that live until each call returns.
@@ -149,12 +182,26 @@ pub fn acts(place: Place, does: Does) -> bool {
         BOOL::from(found.1.is_invalid())
     }
 
-    let mut found = (place.process, HWND::default());
-    // SAFETY: the place lives until the search has ended, and the messages have numbers.
+    let mut found = (process, HWND::default());
+    // SAFETY: the place lives until the search has ended.
+    let _ = unsafe { EnumChildWindows(None, Some(look), LPARAM(&raw mut found as isize)) };
+    assert!(!found.1.is_invalid(), "the program has no such control");
+    found.1
+}
+
+/// With the messages that Windows sends to the control for a key or a click.
+#[cfg(all(windows, feature = "win32"))]
+#[allow(unsafe_code)]
+pub fn acts(place: Place, does: Does) -> bool {
+    use nativane::win32::windows::Win32::Foundation::{LPARAM, WPARAM};
+    use nativane::win32::windows::Win32::UI::HiDpi::GetDpiForWindow;
+    use nativane::win32::windows::Win32::UI::WindowsAndMessaging::{
+        SendMessageW, WM_KEYDOWN, WM_LBUTTONDOWN,
+    };
+
+    let control = control(place.process);
+    // SAFETY: the messages have numbers.
     unsafe {
-        let _ = EnumChildWindows(None, Some(look), LPARAM(&raw mut found as isize));
-        let control = found.1;
-        assert!(!control.is_invalid(), "the program has no such control");
         let send = |message, wparam, lparam| {
             SendMessageW(control, message, Some(WPARAM(wparam)), Some(LPARAM(lparam)));
         };

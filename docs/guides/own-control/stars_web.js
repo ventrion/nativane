@@ -1,25 +1,59 @@
 // The rating in a browser: a custom element with a canvas.
 
-// snippet: control
+// snippet: colors
+// These are names for the colours of the platform, light or dark. The browser knows which,
+// if the page has `color-scheme: light dark`, as that of Nativane has.
+const colors = `
+      :host { color: AccentColor; }
+      :host([aria-disabled="true"]) { color: GrayText; }
+      :host(:focus) { outline: none; }
+      :host(:focus-visible) { outline: 2px solid; outline-offset: 3px; border-radius: 4px; }`;
+// end: colors
+
+// snippet: widget
 class OwnStars extends HTMLElement {
   static observedAttributes = ['value', 'aria-disabled'];
 
   #canvas = document.createElement('canvas');
+  // How many stars are filled just now, while that changes.
+  #filled = 0;
+  #lastPicture;
   #dark = matchMedia('(prefers-color-scheme: dark)');
   // Told once when it gets a place in the page: before that it has no colours.
-  #placed = new ResizeObserver(() => this.#draw());
+  #placed = new ResizeObserver(() => {
+    this.#isSeen = true;
+    this.#draw();
+  });
+  #isSeen = false;
   #changes;
 
   constructor() {
     super();
     const style = document.createElement('style');
     style.textContent = `
-      :host { display: block; width: 136px; height: 24px; color: AccentColor; }
-      :host([aria-disabled="true"]) { color: GrayText; }
-      :host(:focus) { outline: none; }
-      :host(:focus-visible) { outline: 2px solid; outline-offset: 3px; border-radius: 4px; }
-      canvas { display: block; width: 136px; height: 24px; }`;
+      :host, canvas { display: block; width: 136px; height: 24px; }${colors}`;
     this.attachShadow({ mode: 'open' }).append(style, this.#canvas);
+    this.#takeInput();
+  }
+
+  connectedCallback() {
+    this.#setRole();
+    this.#changes = new AbortController();
+    const { signal } = this.#changes;
+    this.#dark.addEventListener('change', () => this.#draw(), { signal });
+    // Also when the user zooms, or takes the window to another screen.
+    window.addEventListener('resize', () => this.#draw(), { signal });
+    this.#placed.observe(this);
+  }
+
+  disconnectedCallback() {
+    this.#changes.abort();
+    this.#placed.disconnect();
+  }
+  // end: widget
+
+  // snippet: input
+  #takeInput() {
     this.addEventListener('pointerdown', (event) => {
       if (event.button === 0) this.#choose(Math.floor(event.offsetX / 28) + 1);
     });
@@ -36,6 +70,15 @@ class OwnStars extends HTMLElement {
       this.#choose(wanted);
     });
   }
+  // end: input
+
+  // snippet: value
+  // Called when an attribute has changed, which is how a value is shown.
+  attributeChangedCallback() {
+    this.ariaValueNow = this.value;
+    this.ariaValueText = `${this.value} of 5`;
+    this.#fill();
+  }
 
   get value() {
     return Number(this.getAttribute('value'));
@@ -48,31 +91,46 @@ class OwnStars extends HTMLElement {
     this.setAttribute('value', value);
     this.onChange(value);
   }
+  // end: value
 
-  connectedCallback() {
+  // snippet: names
+  // The name is set in `makeStars`, and the value in `attributeChangedCallback`.
+  #setRole() {
     this.tabIndex = 0;
     this.role = 'slider';
     this.ariaValueMin = 0;
     this.ariaValueMax = 5;
-    this.#changes = new AbortController();
-    const { signal } = this.#changes;
-    this.#dark.addEventListener('change', () => this.#draw(), { signal });
-    // Also when the user zooms, or takes the window to another screen.
-    window.addEventListener('resize', () => this.#draw(), { signal });
-    this.#placed.observe(this);
+  }
+  // end: names
+
+  // snippet: animation
+  #fill() {
+    // Not before it is seen, and not if the user wants less motion.
+    const isStill = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (isStill || !this.#isSeen) {
+      this.#filled = this.value;
+      this.#draw();
+    } else if (this.#lastPicture === undefined) {
+      this.#lastPicture = performance.now();
+      requestAnimationFrame((now) => this.#fillMore(now));
+    }
   }
 
-  disconnectedCallback() {
-    this.#changes.abort();
-    this.#placed.disconnect();
-  }
-
-  attributeChangedCallback() {
-    this.ariaValueNow = this.value;
-    this.ariaValueText = `${this.value} of 5`;
+  // Fills the stars one after the other, each in 40 ms. Each picture asks for the next one,
+  // and nothing runs once the value is reached.
+  #fillMore(now) {
+    const step = Math.max(now - this.#lastPicture, 0) / 40;
+    const rest = this.value - this.#filled;
+    // Exactly the value at the end, which a sum would miss by a hair.
+    this.#filled = this.value - (rest - Math.max(-step, Math.min(rest, step)));
+    this.#lastPicture = undefined;
+    if (Math.abs(rest) > step) {
+      this.#lastPicture = now;
+      requestAnimationFrame((next) => this.#fillMore(next));
+    }
     this.#draw();
   }
-  // end: control
+  // end: animation
 
   // snippet: drawing
   // Draws five stars of 24 by 24, 28 from one to the next, in pixels of CSS. A canvas has
@@ -101,7 +159,10 @@ class OwnStars extends HTMLElement {
         );
       }
       context.closePath();
-      if (star < this.value) context.fill();
+      // One that is just being filled is seen through.
+      context.globalAlpha = Math.min(Math.max(this.#filled - star, 0), 1);
+      context.fill();
+      context.globalAlpha = 1;
       context.stroke();
     }
   }
@@ -110,9 +171,11 @@ class OwnStars extends HTMLElement {
 
 customElements.define('own-stars', OwnStars);
 
+// snippet: widget
 export function makeStars(name, onChange) {
   const stars = document.createElement('own-stars');
   stars.ariaLabel = name;
   stars.onChange = onChange;
   return stars;
 }
+// end: widget

@@ -5,7 +5,7 @@ use nativane::web::HostContent;
 use nativane::web::web_sys::Element;
 use wasm_bindgen::prelude::*;
 
-// snippet: control
+// snippet: widget
 // The path counts from the directory of `Cargo.toml`.
 #[wasm_bindgen(module = "/../../docs/guides/own-control/stars_web.js")]
 extern "C" {
@@ -29,6 +29,9 @@ impl Stars {
         host.content(&self.0);
     }
 
+    // end: widget
+
+    // snippet: value
     /// Shows a value, without a call of `on_change`.
     pub fn show(&self, value: u32) {
         // Fails only for a name that is none.
@@ -39,5 +42,5 @@ impl Stars {
     pub fn enable(&self, on: bool) {
         let _ = self.0.set_attribute("aria-disabled", &(!on).to_string());
     }
+    // end: value
 }
-// end: control

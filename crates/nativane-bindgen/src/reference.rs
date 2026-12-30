@@ -510,6 +510,9 @@ pub(crate) fn fence(out: &mut String, path: &str, code: &str) {
         "ps1" => "powershell",
         "toml" => "toml",
         "json" => "json",
+        "c" | "h" => "c",
+        "m" => "objc",
+        "js" => "javascript",
         _ if path.ends_with("CMakeLists.txt") => "cmake",
         _ => "text",
     };
@@ -518,7 +521,8 @@ pub(crate) fn fence(out: &mut String, path: &str, code: &str) {
 
 /// The lines between `snippet: NAME` and `end: NAME` in a comment, or all of
 /// them without a name, in both cases without such marks and without the
-/// indentation that all of them have.
+/// indentation that all of them have. Where a name comes again, its lines follow
+/// after a blank one.
 pub(crate) fn snippet(text: &str, name: Option<&str>) -> Option<String> {
     let mark = |line: &str| {
         let line = line.trim_start();
@@ -529,11 +533,14 @@ pub(crate) fn snippet(text: &str, name: Option<&str>) -> Option<String> {
     };
     let mut inside = name.is_none();
     let mut is_ended = name.is_none();
-    let mut lines = Vec::new();
+    let mut lines: Vec<&str> = Vec::new();
     for line in text.lines() {
         match mark(line) {
             Some((kind, found)) if Some(found.as_str()) == name => {
                 inside = kind == "snippet";
+                if inside && lines.last().is_some_and(|line| !line.is_empty()) {
+                    lines.push("");
+                }
                 is_ended = kind == "end";
             }
             Some(_) => {}

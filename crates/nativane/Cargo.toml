@@ -88,6 +88,11 @@ path = "../../docs/guides/check/guide_check.rs"
 name = "guide_check_first"
 path = "../../docs/guides/check/guide_check_first.rs"
 
+# AppKit runs on the main thread only.
+[[test]]
+name = "own_control"
+harness = false
+
 [[example]]
 name = "guide_own_control"
 path = "../../docs/guides/own-control/guide_own_control.rs"
@@ -172,4 +177,5 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "NSBezierPath",
     "NSColor",
     "NSEvent",
+    "NSWorkspace",
 ] }

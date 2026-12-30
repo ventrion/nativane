@@ -1095,5 +1095,5 @@ In the Nativane repository, `cargo run -p nativane --example guide_thread` start
 
 ## Where to read on
 
-- The next guide: [Check an application](check.md).
+- The next guide: [A control of your own](own-control.md).
 - Other threads in the reference for [Rust](../../skills/nativane/reference/rust.md#other-threads), [C++](../../skills/nativane/reference/cpp.md#other-threads), [Python](../../skills/nativane/reference/python.md#other-threads) and [Go](../../skills/nativane/reference/go.md#other-goroutines).

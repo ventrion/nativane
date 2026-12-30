@@ -120,7 +120,7 @@ The application ends when its last window closes. `ui.Quit` closes all windows w
 
 ## Widgets of the platform
 
-What no kind of node offers, such as a drawing or a video, is a widget of the platform in a `NativeHost`.
+What no kind of node offers, such as a drawing or a video, is a widget of the platform in a `NativeHost`. The guide [A control of your own](https://github.com/ventrion/nativane/blob/main/docs/guides/own-control.md) shows how to write one that draws itself, with keys, focus, a name for screen readers, dark colours and animation.
 
 On Linux it is one of GTK, with the package `github.com/ventrion/nativane/bindings/go/gtk`. `gtk.Content(host, widget)` takes the address of a `GtkWidget`, so it works with any binding of GTK4 for Go and with cgo. The example is under [NativeHost](#nativehost).
 

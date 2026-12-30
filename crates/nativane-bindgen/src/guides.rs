@@ -14,6 +14,14 @@
 //! `<name>/NAME`, such as a transcript of the command `nativane`, which the
 //! checks compare with what it prints.
 //!
+//! What each platform has in a file of its own comes from `<!-- platforms: NAME
+//! from FILE -->` to `<!-- end platforms -->`: the lines `NAME` of the files
+//! `<name>/FILE_gtk.rs`, `FILE_gtk.c` and so on ([`PLATFORMS`]). There is one
+//! `<details>` for each platform, with the platform in its `<summary>`, so that
+//! the reader opens the one that matters. In it are the blocks, each under the
+//! names of the languages that it is for. C++ and Go share one in C, or in
+//! Objective-C on macOS.
+//!
 //! `README.md` is the table of contents: between `<!-- contents -->` and
 //! `<!-- end contents -->` the generator lists the guides in the order of
 //! [`ORDER`], each with its title and the sentence of its line
@@ -42,8 +50,44 @@ const LANGUAGES: [(&str, &str, &str); 4] = [
     ("Go", "go", "go"),
 ];
 
+/// A platform: its name, that in the names of files, and its languages, each with
+/// the extension of the file.
+type Platform = (
+    &'static str,
+    &'static str,
+    &'static [(&'static str, &'static str)],
+);
+
+/// The platforms in the order in which a guide shows them.
+const PLATFORMS: [Platform; 4] = [
+    (
+        "Linux, GTK4",
+        "gtk",
+        &[("Rust", "rs"), ("C++ and Go", "c"), ("Python", "py")],
+    ),
+    (
+        "Windows, Win32",
+        "win32",
+        &[("Rust", "rs"), ("C++ and Go", "c"), ("Python", "py")],
+    ),
+    (
+        "macOS, AppKit",
+        "appkit",
+        &[("Rust", "rs"), ("C++ and Go", "m"), ("Python", "py")],
+    ),
+    ("Browser", "web", &[("Rust", "rs"), ("JavaScript", "js")]),
+];
+
 /// The guides in the order in which the contents list them.
-pub const ORDER: [&str; 6] = ["form", "records", "list", "document", "thread", "check"];
+pub const ORDER: [&str; 7] = [
+    "form",
+    "records",
+    "list",
+    "document",
+    "thread",
+    "own-control",
+    "check",
+];
 
 /// The table of contents, which is no guide.
 pub const CONTENTS: &str = "README.md";
@@ -53,6 +97,9 @@ const END_CONTENTS: &str = "<!-- end contents -->";
 const SUMMARY: &str = "<!-- summary:";
 const BEGIN_FILE: &str = "<!-- file:";
 const END_FILE: &str = "<!-- end file -->";
+
+const BEGIN_PLATFORMS: &str = "<!-- platforms:";
+const END_PLATFORMS: &str = "<!-- end platforms -->";
 
 const BEGIN: &str = "<!-- code";
 const END: &str = "<!-- end code -->";
@@ -90,7 +137,8 @@ pub fn fill(
         LANGUAGES
             .iter()
             .map(|(language, extension, _)| {
-                let program = format!("{GUIDES}/{name}/guide_{name}{suffix}.{extension}");
+                let program = name.replace('-', "_");
+                let program = format!("{GUIDES}/{name}/guide_{program}{suffix}.{extension}");
                 let code = read(&program)
                     .map_err(|e| error(path, format!("it lacks {language}: {program}: {e}")))?;
                 Ok((program, code))
@@ -122,8 +170,20 @@ pub fn fill(
             out.push('\n');
             continue;
         }
+        if let Some(mark) = line.strip_prefix(BEGIN_PLATFORMS) {
+            let (part, file) = mark
+                .strip_suffix("-->")
+                .and_then(|mark| mark.split_once(" from "))
+                .ok_or_else(|| error(path, format!("unknown line `{line}`")))?;
+            let file = format!("{GUIDES}/{name}/{}", file.trim());
+            if !lines.by_ref().any(|line| line == END_PLATFORMS) {
+                return Err(error(path, format!("`{line}` has no `{END_PLATFORMS}`")));
+            }
+            platforms(&mut out, path, part.trim(), &file, read)?;
+            continue;
+        }
         let Some(mark) = line.strip_prefix(BEGIN) else {
-            if line == END || line == END_FILE {
+            if line == END || line == END_FILE || line == END_PLATFORMS {
                 return Err(error(
                     path,
                     format!("`{line}` without a line that begins it"),
@@ -184,6 +244,46 @@ pub fn fill(
     Ok(out)
 }
 
+/// The lines `part` of the files of each platform, `file` with the name of the
+/// platform and an extension.
+fn platforms(
+    out: &mut String,
+    path: &str,
+    part: &str,
+    file: &str,
+    read: &dyn Fn(&str) -> io::Result<String>,
+) -> Result<(), GuideError> {
+    for (platform, short, languages) in PLATFORMS {
+        out.push_str(&format!("\n<details>\n<summary>{platform}</summary>\n\n"));
+        let mut is_empty = true;
+        for (language, extension) in languages {
+            let file = format!("{file}_{short}.{extension}");
+            let code = read(&file).map_err(|e| error(path, format!("{file}: {e}")))?;
+            match snippet(&code, Some(part)) {
+                Some(code) => {
+                    out.push_str(&format!("**{language}**\n\n"));
+                    fence(out, &file, &code);
+                    out.push('\n');
+                    is_empty = false;
+                }
+                // In a browser Rust and JavaScript have a part each.
+                None if short == "web" => {}
+                None => {
+                    let message = format!("{file} has no `snippet: {part}` with its `end: {part}`");
+                    return Err(error(path, message));
+                }
+            }
+        }
+        if is_empty {
+            let message = format!("{file}_{short} has no `snippet: {part}`");
+            return Err(error(path, message));
+        }
+        out.push_str("</details>\n");
+    }
+    out.push_str(&format!("\n{END_PLATFORMS}\n"));
+    Ok(())
+}
+
 /// The table of contents at `path` with its list made anew from `guides`, each
 /// with its path and its text.
 pub fn contents(path: &str, text: &str, guides: &[(String, String)]) -> Result<String, GuideError> {
@@ -224,9 +324,9 @@ pub fn contents(path: &str, text: &str, guides: &[(String, String)]) -> Result<S
 fn check_code(path: &str, text: &str) -> Result<(), GuideError> {
     let mut inside = false;
     for line in text.lines() {
-        if line.starts_with(BEGIN) {
+        if line.starts_with(BEGIN) || line.starts_with(BEGIN_PLATFORMS) {
             inside = true;
-        } else if line == END {
+        } else if line == END || line == END_PLATFORMS {
             inside = false;
         } else if let Some(info) = line.trim_start().strip_prefix("```")
             && !inside
@@ -425,6 +525,45 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(message.contains("has no `<!-- end file -->`"), "{message}");
+    }
+
+    #[test]
+    fn a_mark_for_the_platforms_takes_the_files_of_each() {
+        let guide = "<!-- code -->\n<!-- end code -->\n<!-- platforms: a from stars -->\n\
+                     old\n<!-- end platforms -->\n";
+        // In a browser the part is in one of the two files.
+        let files = |path: &str| match path.ends_with("stars_web.rs") {
+            true => Ok("nothing\n".to_owned()),
+            false => program(path),
+        };
+        let filled = fill(PATH, guide, &files).unwrap();
+        assert!(!filled.contains("old"), "{filled}");
+        for part in [
+            "<details>\n<summary>Linux, GTK4</summary>\n\n**Rust**\n\n```rust\n\
+             x in docs/guides/form/stars_gtk.rs\n```\n\n**C++ and Go**\n\n```c\n",
+            "```objc\nx in docs/guides/form/stars_appkit.m\n```\n\n**Python**\n",
+            "<summary>Browser</summary>\n\n**JavaScript**\n\n```javascript\n\
+             x in docs/guides/form/stars_web.js\n```\n\n</details>\n\n<!-- end platforms -->\n",
+        ] {
+            assert!(filled.contains(part), "{part}\n--- is not in\n{filled}");
+        }
+        assert_eq!(fill(PATH, &filled, &files).unwrap(), filled);
+
+        let without_c = |path: &str| match path.ends_with(".c") {
+            true => Ok("nothing\n".to_owned()),
+            false => program(path),
+        };
+        let message = fill(PATH, guide, &without_c).unwrap_err().to_string();
+        assert!(
+            message.contains("stars_gtk.c has no `snippet: a`"),
+            "{message}"
+        );
+        let open = guide.replace("<!-- end platforms -->\n", "");
+        let message = fill(PATH, &open, &files).unwrap_err().to_string();
+        assert!(
+            message.contains("has no `<!-- end platforms -->`"),
+            "{message}"
+        );
     }
 
     #[test]

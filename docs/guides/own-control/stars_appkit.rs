@@ -2,35 +2,41 @@
 #![allow(unsafe_code)]
 
 use std::cell::Cell;
+use std::time::Instant;
 
 use nativane::NativeHost;
 use nativane::appkit::{HostContent, objc2, objc2_app_kit, objc2_foundation};
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAccessibilityLayoutChangedNotification, NSAccessibilityPostNotification,
     NSAccessibilitySliderRole, NSAccessibilityValueChangedNotification, NSBezierPath, NSColor,
-    NSEvent, NSLineJoinStyle, NSView,
+    NSEvent, NSLineJoinStyle, NSView, NSWorkspace,
 };
 use objc2_foundation::{
     NSInsetRect, NSNumber, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
 };
 
-// snippet: control
 /// What the rest of the application has of the control.
 #[derive(Clone)]
 pub struct Stars(Option<Retained<View>>);
 
+// snippet: widget
 pub struct Own {
     name: Retained<NSString>,
     value: Cell<u32>,
+    /// How many stars are filled just now, while that changes.
+    filled: Cell<f64>,
+    last_picture: Cell<Option<Instant>>,
     is_enabled: Cell<bool>,
     on_change: Box<dyn Fn(u32)>,
 }
+// end: widget
 
 impl Stars {
+    // snippet: widget
     /// `on_change` is called when the user has changed the value.
     pub fn new(name: &str, on_change: impl Fn(u32) + 'static) -> Stars {
         // The interface is on the main thread, the only one with views.
@@ -38,6 +44,8 @@ impl Stars {
             let view = View::alloc(main).set_ivars(Own {
                 name: NSString::from_str(name),
                 value: Cell::new(0),
+                filled: Cell::new(0.0),
+                last_picture: Cell::new(None),
                 is_enabled: Cell::new(true),
                 on_change: Box::new(on_change),
             });
@@ -46,6 +54,7 @@ impl Stars {
         });
         Stars(view)
     }
+    // end: widget
 
     pub fn put_into(&self, host: NativeHost) {
         if let Some(view) = &self.0 {
@@ -53,6 +62,7 @@ impl Stars {
         }
     }
 
+    // snippet: value
     /// Shows a value, without a call of `on_change`.
     pub fn show(&self, value: u32) {
         if let Some(view) = &self.0 {
@@ -71,9 +81,11 @@ impl Stars {
             }
         }
     }
+    // end: value
 }
 
 define_class!(
+    // snippet: widget
     // SAFETY: `NSView` has no requirements for these methods, and there is no `Drop`.
     #[unsafe(super = NSView)]
     #[thread_kind = MainThreadOnly]
@@ -96,6 +108,13 @@ define_class!(
             NSSize::new(136.0, 24.0)
         }
 
+        #[unsafe(method(drawRect:))]
+        fn draw_rect(&self, _: NSRect) {
+            draw(self.ivars().filled.get(), self.ivars().is_enabled.get());
+        }
+        // end: widget
+
+        // snippet: input
         #[unsafe(method(acceptsFirstResponder))]
         fn accepts_first_responder(&self) -> bool {
             self.ivars().is_enabled.get()
@@ -120,18 +139,15 @@ define_class!(
                 (124 | 126, _) => self.choose(now + 1),
                 (115, _) => self.choose(0),
                 (119, _) => self.choose(5),
-                (_, Some(digit)) => self.choose(digit),
+                (_, Some(digit @ 0..=5)) => self.choose(digit),
                 // Tab and the shortcuts are for others.
                 // SAFETY: with what this method was called with.
                 _ => unsafe { msg_send![super(self), keyDown: event] },
             }
         }
+        // end: input
 
-        #[unsafe(method(drawRect:))]
-        fn draw_rect(&self, _: NSRect) {
-            draw(self.ivars().value.get(), self.ivars().is_enabled.get());
-        }
-
+        // snippet: colors
         /// AppKit draws the ring around this, while the view has the focus.
         #[unsafe(method(drawFocusRingMask))]
         fn draw_focus_ring_mask(&self) {
@@ -143,7 +159,9 @@ define_class!(
         fn focus_ring_mask_bounds(&self) -> NSRect {
             NSInsetRect(self.bounds(), -3.0, -3.0)
         }
+        // end: colors
 
+        // snippet: names
         // For VoiceOver.
         #[unsafe(method(isAccessibilityElement))]
         fn is_accessibility_element(&self) -> bool {
@@ -187,13 +205,60 @@ define_class!(
             self.choose(i64::from(self.ivars().value.get()) - 1);
             true
         }
+        // end: names
+
+        // snippet: animation
+        #[unsafe(method(fillMore))]
+        fn next_picture(&self) {
+            self.fill_more();
+        }
+        // end: animation
     }
 );
 
 impl View {
+    // snippet: animation
+    fn fill(&self) {
+        let own = self.ivars();
+        let is_still = NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
+        // Not before it is seen, and not if the user wants less motion.
+        if is_still || !self.window().is_some_and(|window| window.isVisible()) {
+            own.filled.set(own.value.get().into());
+            self.setNeedsDisplay(true);
+        } else if own.last_picture.get().is_none() {
+            self.fill_more();
+        }
+    }
+
+    /// Fills the stars one after the other, each in 40 ms. Each picture asks for the next
+    /// one, and nothing runs once `value` is reached.
+    fn fill_more(&self) {
+        let own = self.ivars();
+        let now = Instant::now();
+        let last = own.last_picture.replace(Some(now)).unwrap_or(now);
+        let step = (now - last).as_secs_f64() / 0.04;
+        let rest = f64::from(own.value.get()) - own.filled.get();
+        // Exactly the value at the end, which a sum would miss by a hair.
+        own.filled
+            .set(f64::from(own.value.get()) - (rest - rest.clamp(-step, step)));
+        self.setNeedsDisplay(true);
+        if rest.abs() <= step {
+            own.last_picture.set(None);
+            return;
+        }
+        let (next, nothing) = (sel!(fillMore), None::<&AnyObject>);
+        // SAFETY: the method above, which takes nothing and returns nothing.
+        unsafe {
+            let () =
+                msg_send![self, performSelector: next, withObject: nothing, afterDelay: 1.0 / 60.0];
+        }
+    }
+    // end: animation
+
+    // snippet: value
     fn show(&self, value: u32) {
         self.ivars().value.set(value);
-        self.setNeedsDisplay(true);
+        self.fill();
         // SAFETY: a notification of AppKit about a view.
         unsafe { NSAccessibilityPostNotification(self, NSAccessibilityValueChangedNotification) };
     }
@@ -206,20 +271,26 @@ impl View {
             (self.ivars().on_change)(wanted);
         }
     }
+    // end: value
 }
-// end: control
+
+// snippet: colors
+/// These are as the window is, light or dark, and AppKit draws again when that changes.
+fn color(is_enabled: bool) -> Retained<NSColor> {
+    match is_enabled {
+        true => NSColor::controlAccentColor(),
+        // Not that of a disabled text: one sees through it, and where a line lies over what
+        // it goes around, it would be darker.
+        false => NSColor::systemGrayColor(),
+    }
+}
+// end: colors
 
 // snippet: drawing
 /// Draws five stars of 24 by 24, 28 from one to the next, in points: AppKit brings them to
-/// the scale of the screen. The colours are those of the window, light or dark, and AppKit
-/// draws again when they change.
-fn draw(value: u32, is_enabled: bool) {
-    match is_enabled {
-        true => NSColor::controlAccentColor().set(),
-        // Not that of a disabled text: one sees through it, and where a line lies over what
-        // it goes around, it would be darker.
-        false => NSColor::systemGrayColor().set(),
-    }
+/// the scale of the screen.
+fn draw(filled: f64, is_enabled: bool) {
+    let color = color(is_enabled);
     for star in 0..5 {
         let path = NSBezierPath::new();
         path.setLineWidth(1.5);
@@ -236,9 +307,11 @@ fn draw(value: u32, is_enabled: bool) {
             }
         }
         path.closePath();
-        if star < value {
-            path.fill();
-        }
+        // One that is just being filled is seen through.
+        let part = (filled - f64::from(star)).clamp(0.0, 1.0);
+        color.colorWithAlphaComponent(part).set();
+        path.fill();
+        color.set();
         path.stroke();
     }
 }
