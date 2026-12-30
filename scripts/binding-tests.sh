@@ -159,7 +159,16 @@ test_cpp() {
         # The compiler of Visual Studio leaves more there than the programs.
         [[ $is_windows && $program != *.exe ]] || run 60 "$program"
     done
-    examples "$build/examples"
+    if [[ -z $sanitizer ]]; then
+        examples "$build/examples"
+    else
+        examples "$build/examples" the_counter_counts \
+            the_form_greets_whoever_accepts_the_terms \
+            the_tasks_are_added_ticked_off_and_removed "${guide_tests[@]:0:2}"
+        # GTK's dialog for files may still be reading its folder when the program
+        # ends, and what it holds then counts as a leak. Other errors are still found.
+        ASAN_OPTIONS=detect_leaks=0 examples "$build/examples" "${guide_tests[2]}"
+    fi
     suite "$build/conformance/conformance"
 }
 
@@ -284,9 +293,10 @@ python_checks() (
     export RUFF_CACHE_DIR=$out/ruff MYPY_CACHE_DIR=$out/mypy
     python_tool ruff@0.17.8 format --check .
     python_tool ruff@0.17.8 check .
-    # The programs of the guides, with the same settings.
-    python_tool ruff@0.17.8 format --check --config pyproject.toml ../../docs/guides
-    python_tool ruff@0.17.8 check --config pyproject.toml ../../docs/guides
+    # The programs of the guides, with the same settings. Not the guides themselves,
+    # whose blocks are parts of these files.
+    python_tool ruff@0.17.8 format --check --config pyproject.toml ../../docs/guides/*/*.py
+    python_tool ruff@0.17.8 check --config pyproject.toml ../../docs/guides/*/*.py
     python_tool mypy@2.5.0
     python_tool mypy@2.5.0 --platform win32
     python_tool mypy@2.5.0 --platform darwin
