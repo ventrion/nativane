@@ -784,10 +784,16 @@ fn the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys() {
     film.act("rate-3", ActionKind::Click, None);
     film.act("locked", ActionKind::Toggle, None);
     assert!(!film.node("stars").enabled);
-    assert!(!has_screen || three != Some(film.picture("stars")));
+    let locked = has_screen.then(|| film.picture("stars"));
     film.act("locked", ActionKind::Toggle, None);
     assert_eq!(film.text("rating"), "3 stars");
-    assert!(!has_screen || three == Some(film.picture("stars")));
+    if has_screen {
+        // Both without the focus, which it has lost.
+        assert!(locked != Some(film.picture("stars")));
+        // Windows may draw a line around what has it.
+        film.act("stars", ActionKind::Focus, None);
+        assert!(three == Some(film.picture("stars")));
+    }
     // The button knows nothing of the control, which follows the state.
     film.act("rate-4", ActionKind::Click, None);
     let four = has_screen.then(|| film.picture("stars"));
