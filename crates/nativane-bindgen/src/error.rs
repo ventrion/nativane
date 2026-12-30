@@ -41,6 +41,14 @@ pub enum SpecError {
         /// The type it asks for.
         name: String,
     },
+    /// A type that exists, but not at this place.
+    #[error("{entry}: the type \"{name}\" cannot be used here")]
+    UnfitType {
+        /// The offending entry.
+        entry: String,
+        /// The type it asks for.
+        name: String,
+    },
     /// A referenced group, property or event is not defined.
     #[error("{entry}: unknown {what} \"{name}\"")]
     UnknownReference {

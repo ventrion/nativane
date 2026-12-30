@@ -226,6 +226,30 @@ _Avoid_: Builder, widget object
 A node whose content is a platform widget supplied by the application.
 _Avoid_: Embed, foreign view
 
+**Part**:
+A place in the widget of a native host that has a name and a frame, such as a bar of a chart. An agent sees it and can click it. It is no node.
+_Avoid_: Item, region, hotspot
+
+**Extension**:
+A library of its own that makes a widget and knows nothing of Nativane, with the bindings that are generated from its description.
+_Avoid_: Plugin, add-on, module
+
+**Description**:
+The file from which everything about an extension is generated, in the format of the API spec.
+_Avoid_: Manifest, schema, IDL
+
+**Instance**:
+What an extension makes for one node: the widget and what belongs to it. It ends with the node.
+_Avoid_: Object, context
+
+**Call**:
+Something that the application has the widget of an extension do, such as `reload`. It is no property, as it leaves no value behind.
+_Avoid_: Command, method, action (which is something the inspection performs)
+
+**Shape**:
+One entry of a drawing that an application gives to an extension at once, such as a circle with its place and size.
+_Avoid_: Op (see there), primitive
+
 **Clipboard**:
 Where the platform keeps what was copied, for all programs. On macOS it is called the pasteboard.
 _Avoid_: Pasteboard, selection

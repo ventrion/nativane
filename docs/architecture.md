@@ -1140,3 +1140,102 @@ In a browser, which has no threads, a future sends in the same way, for example 
 - `content` and `remove_content` are always there, and an error where the backend has no `native_host`. The module `nativane.gtk` has the `Gtk` of PyGObject in the right version. On Windows `content` takes the number of an `HWND`, and `nativane.win32` has the function `control`. On macOS it takes a view of PyObjC, or an address in a `ctypes.c_void_p`, but no plain number.
 
 A binding also gives access to the core's handles, for tests and tools. An application needs none of them, and no name of a property as a string.
+
+## 11. Extensions
+
+An extension is a library of its own that makes a widget, for one or more platforms, and knows nothing of Nativane. A file describes it. `nativane-bindgen` makes from that file the C header, the bindings, what a library in Rust needs, the reference and a page for coding agents. In an application its kinds are used like those of Nativane. The reasons, and how a browser view and a canvas fit, are in [ADR 0035](adr/0035-extensions-only-make-a-widget.md).
+
+### The description
+
+A TOML file in the format of the API spec: `[[property]]`, `[[event]]`, `[[enum]]` and `[[kind]]`, with these additions and limits.
+
+```toml
+[extension]
+name = "nativane-sample"                  # of the package, from which all other names follow
+doc = "A number with two buttons."
+version = { major = 0, minor = 1 }        # of the functions, as `[abi]` in the spec
+go = "github.com/ventrion/nativane/extensions/sample/go"    # the module; without it no Go
+
+[[call]]
+name = "reset"
+doc = "Goes back to the number that it began with."
+
+[[kind]]
+name = "Stepper"
+doc = "A number that the user changes with two buttons."
+focusable = true
+properties = ["amount"]
+events = [{ name = "change", property = "amount" }]
+calls = ["reset"]
+value = "amount"                          # the property that is the value for an agent
+parts = true                              # the library tells its parts
+```
+
+- **Types** of properties, of payloads and of what calls take: `bool`, `f64`, `string`, `strings`, `bytes` and the enums of the file. The layout is the business of the host, so `length` and `insets` are not among them. The names of the properties and methods that every host has are taken.
+- **A call** may have `parameters` and `returns`, each a list of a name, a type and a line of documentation. `returns` has only numbers and truth values.
+- **A `[[shape]]`** is an entry of a drawing: a name, a `code` and `fields`. A kind that lists `shapes` gets its drawing with one call, as a list of numbers and one text. An entry is its code and then its fields in their order: `f64`, `bool` and an enum are one number, `point` is two, `rect` four, `points` their count and two for each, `color` two (light and dark), and a `string` is the number of its bytes, which follow each other in the text.
+- **What the generator cannot do yet** it refuses by name: at present shapes, `returns`, and the types `strings` and `bytes`.
+
+### The library
+
+It has these functions, with the name of the package in `snake_case` as prefix, here `nativane_sample`, and the kind after it. The types are those of section 8.
+
+| Function | |
+|---|---|
+| `uint32_t nativane_sample_version(void)` | the version that it was built with, major part times 65536 plus minor |
+| `const char *nativane_sample_last_error(void)` | what was wrong with the last call that has failed on this thread |
+| `nativane_sample_stepper *nativane_sample_stepper_new(void)` | an instance, or NULL with an error |
+| `void *..._widget(stepper)` | its `GtkWidget`, `HWND` or `NSView`, always the same one |
+| `int32_t ..._set_amount(stepper, value)` | for each property |
+| `int32_t ..._on_change(stepper, function, user_data)` | for each event; the function gets `user_data` and the value |
+| `int32_t ..._reset(stepper)` | for each call; what it returns goes to pointers at the end |
+| `int32_t ..._enter(stepper, text, text_len)` | with `value`: does what the user does to choose this value |
+| `int32_t ..._parts(stepper, function, user_data)` | with `parts`: calls the function for each part, before it returns |
+| `int32_t ..._click_part(stepper, name, name_len)` | with `parts`: does what a click on this part does |
+| `void ..._free(stepper)` | the end |
+
+- **Errors.** A status is 0 or negative, with the numbers of `nva_status`: `value`, `state`, `platform`, `unsupported` and `internal` are what a library needs. A call that fails changes nothing. `new` works without the engine of the widget if that can be missing: the instance says so with an event.
+- **The widget** belongs to the instance, and whoever shows it may hold it too, as its platform counts that. With GTK the instance has a reference of its own, and no floating one is left. A window of Win32 is made as a child of `HWND_MESSAGE` with its natural size, in the pixels of the scale that it has there. It is a leaf with a natural size as any content of a NativeHost (section 6).
+- **`free`** may come at any time but while a function of the instance runs, also while the widget is shown or while something is loading. The instance gives up its widget, on Win32 it destroys the window, and calls nobody any more.
+- **Threads.** Everything happens on the thread that has called `new`, also the events. A library that works on other threads brings the result back itself.
+- **Events** are called at any time after the function was given, but never by a `set_...`: only what the user, the engine, `enter` or `click_part` causes is an event. An event that names a property tells of a change that the widget shows already. Whoever gets an event may not call the library before it has returned, and texts are valid until then. NULL takes a function away.
+- **`set_...`** with the value that is there already does nothing, as the handler of an edit usually sets it again.
+- **What the user has not done** the library does not do: it prints nothing, and it does not take the focus.
+- **Version.** A binding asks for it before anything else and refuses a library that does not serve it, by the rules of section 8: the same major version and at least the minor one, and before 1.0 the same of both.
+
+**In Rust** the author does not write these functions but implements the trait `Stepper` that is generated, with one method for each. The crate has the feature `c-abi`, which adds the exported functions made from the trait, and the feature `nativane`, on by default, which adds the binding for Rust and is off for the shared library.
+
+### In an application
+
+`stepper(ui)`, in Go `sample.NewStepper(ui)`, makes a node and returns a handle of the type of the extension. It can be a child wherever a node can. It has the properties, events and calls of the description, the properties that every host has (`id`, `visible`, `enabled`, `accessible_label`, `accessible_description`, those of the layout), `follow`, `focus`, `detach` and `destroy`, and a context menu. What is for the widget of a host alone, such as `content`, it does not have.
+
+- **A property** takes a value or a signal. A value goes to the widget at once. A signal is followed as with `follow`, so first in the next turn; a value or another signal that is given later takes its place.
+- **A handler** runs in the turn after the event, as if it had been posted. A second one replaces the first.
+- **A call** goes to the widget at once, and returns the handle if the description has no result for it.
+- **Errors** are collected or told like those of any other method: with the type of the extension, the method, and the line of the application, never one in the extension.
+- **The end.** The instance is freed when its node ends, whatever ends that.
+- **For an agent** the type of the node is shown as that of the extension, with its value and its parts, and `set_value` and `click` on a part are `enter` and `click_part` (section 7).
+
+### Names
+
+| | `nativane-sample` | of others: `acme-gauge` |
+|---|---|---|
+| shared library | `libnativane_sample.so`, `.dylib`, `nativane_sample.dll` | `libacme_gauge.so` |
+| C header, prefix | `nativane_sample.h`, `nativane_sample_` | `acme_gauge.h`, `acme_gauge_` |
+| Rust crate | `nativane-sample`, `nativane_sample::stepper` | `acme-gauge` |
+| C++ | `<nativane_sample.hpp>`, `nativane_sample::stepper`; CMake package and target `nativane-sample`, `nativane-sample::nativane-sample` | `<acme_gauge.hpp>` |
+| Python package | `nativane-sample`, imported as `nativane_sample` | `acme-gauge` |
+| Go | the module in the description, whose last part that is not `go` names the package | the same |
+| variable for a library elsewhere, in Python | `NATIVANE_SAMPLE_LIBRARY` | `ACME_GAUGE_LIBRARY` |
+
+Names that begin with `nativane` are for the extensions of this project. In Go, a kind that is called like its package is made by `New`.
+
+### What a third party does
+
+1. Write the description, and choose the platforms.
+2. Run `nativane-bindgen <description> <directory>`. It writes the files, and with `--check` it only says which are out of date.
+3. In Rust implement the trait for each platform; in C write the functions of the header.
+4. Build the shared library, and put it into the package of each language.
+5. Try it with a program of each language, and with `NATIVANE_INSPECT=1` look at it as an agent does.
+
+The generator writes nothing into a package but its own files, which nobody edits. What is written by hand lies next to them.

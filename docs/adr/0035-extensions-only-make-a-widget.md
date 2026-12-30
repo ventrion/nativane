@@ -1,0 +1,67 @@
+# An extension is a library that only makes a widget, and is described as data
+
+The contract is section 11 of the architecture document; what a NativeHost has for it is in sections 6 and 7. The owner has decided on [the proposal](../proposals/m5-extensions.md), section 1: a library of its own, bindings generated from a description, which others can use too. This says how, and why it bears the browser view and the canvas.
+
+## Decisions
+
+**The library knows nothing of Nativane.** C++, Python and Go have the core in one shared library, and Rust has it in the program, so a library that called the core would find a second one, or none. The binding puts the widget into a NativeHost, with functions that every application has. So a library can be tested, and used in C, without Nativane.
+
+**An instance is a handle of its own, not the widget.** The trial used the address of the widget for both. But a widget of GTK has references, a window of Win32 has none, and an engine may come later than the window that it is shown in, or never. With `new`, `widget` and `free` the end is the same everywhere: the binding calls `free` when the node is gone.
+
+**The binding learns the end of the node from a callback that belongs to it.** Every callback has a release function, which runs once when its node ends (ADR 0011). So `free` needs no new function in the C ABI, and it also comes if the application ends.
+
+**The library may not be called while it calls.** An event only hands a value over; the binding posts the handler, which then runs in a turn like every other. So nobody who writes a library has to think of a handler that destroys the widget in the middle of its click, which is where most libraries of widgets have their worst bugs. The price is one turn between the click and the handler, as with every control of ours.
+
+**Callbacks have no release function here.** The binding gives one function for each event, once, and keeps what it points to until `free` has returned. A release function would be one more thing to do right in every library, and only the binding calls it.
+
+**A status and a text for each error,** with the numbers of Nativane, so that the bindings report an error of an extension like their own: with the type, the method and the line of the application.
+
+**A trait for a library in Rust, functions for one in C.** From the description comes a trait. Who writes in Rust implements it for each platform, and the exported functions are generated from it, with what they need against a panic and a wrong pointer. The Rust binding uses the trait directly, so it needs no C, which matters in a browser, where a widget is an object of JavaScript and no address. For a library in C the implementation of the trait is generated too, and calls it.
+
+**The shared properties come from the binding of Nativane, not from the generator.** `width`, `grow`, `enabled` and the others are in each binding once more, as something that a kind of an extension takes over: a base class in Python, a template in C++, a type parameter in Go, a macro in Rust. If the generator wrote them, an extension would have those of the Nativane that its author had, and every extension would have to be made anew for a new one. So the generator needs nothing of the API spec but the names that are taken.
+
+**The value of a host is a property, its parts are a function.** The value follows a signal like every property, and the tree shows it without anybody being asked. Parts have frames, which change with the size, and a chart that moves may have thousands in each picture. Nobody needs them but the inspection, so it asks, and without it they cost nothing. The texts of a Table are asked for in the same way.
+
+**What an agent does to a host are events of their own,** `set_value` and `click_part`, and not `change` and `click`. `on_click` of a NativeHost would look as if it told of the clicks of the user, which go to the widget. The core does not store a value that was set: whether it is taken is up to the application, which says so by its own value. If that has neither changed nor is what was asked for, the action has `failed`. So a refusal needs no other way back.
+
+**Room for keys and the pointer.** `click` on a host names a part. A click, a drag or a key at a place, sent as the platform sends them, will be actions with names of their own, as they go to the widget and not to a function of the application. A host with parts but without `on_click_part` is `unsupported` until then, and may get a real click in the middle of the part later.
+
+**One name for everything.** The name of the package, such as `nativane-sample` or `acme-gauge`, is unique where it is published, so it is also the prefix of the C functions and the name of the library. Names that begin with `nativane` are ours.
+
+## The browser view fits
+
+| It needs | It has |
+|---|---|
+| `address`, `html`; `on_title`, `on_address`, `on_error`, `on_new_window`, `on_message`; `back`, `forward`, `reload`, `send` | properties, events with a text, calls with and without a parameter. All of it is generated, nothing by hand |
+| an address that the user changes by a link | `{ name = "address", property = "address" }`, as with an edit. It is also the `value`, so an agent reads it and sets another |
+| a widget that lives long | the instance ends with the node only, not when that is hidden, moved or in a hidden page |
+| an engine that comes later (WebView2), or is missing | `new` gives a window at once, and the library keeps what is set until the engine is there; a missing one is the event `error`. If the library itself cannot be loaded, making the node is an error that says why |
+| functions that an `<iframe>` lacks | the status `unsupported`, which is an error with the line of the application |
+
+## The canvas fits
+
+| It needs | It has |
+|---|---|
+| a drawing in one call | **shapes.** The description names each with its fields and a number. A kind with shapes has one function, `draw`, which takes a list of numbers and one text. The generated writer has a method for each shape |
+| `polyline`, `text`, `part` | fields of the types `points`, which has its length first, and `string`, which has its length in bytes among the numbers and its bytes in the text |
+| colours that follow light and dark | a field of the type `color`: two numbers, for light and dark, each `0xRRGGBBAA`, or the negative code of a role. The library looks them up when it paints, so nothing is drawn anew |
+| a call for each picture: size and time | an event without a value, and a call that `returns` width, height and time |
+| `measure` | a call that `returns` two numbers |
+| parts for each picture | they are in the drawing, so the library has those of the last one, and tells them when the inspection asks |
+| `glide`, and whether a part is chosen | nothing of the library: the pen in each language computes both |
+
+The pen, and the function `canvas(ui, months, draw)`, are written by hand in each language, about as much as in the trial. They are in the same package, next to what is generated.
+
+## Rejected
+
+- **Events with several values.** A handler gets one value everywhere. An event and a call that returns the rest do the same.
+- **One function for all properties, with a name as text.** Shorter for the library, but ADR 0006 holds here too: a wrong name should not compile.
+- **A refusal by the function for `set_value`.** It would be the first handler that returns something.
+- **The value and the parts of an extension as part of its events.** They would be sent for every picture although nobody looks.
+
+## Consequences
+
+- An event of an extension comes one turn after the click, also in C++ and Rust.
+- Two extensions with the same name cannot be in one program.
+- A library is found by each language in its own way, as that of Nativane, so there is a second file to give to others with every program.
+- The parts are for the inspection only. A screen reader sees what the widget itself tells the platform.
