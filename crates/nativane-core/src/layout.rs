@@ -1111,7 +1111,6 @@ impl Root {
     }
 }
 
-/// Whether a size is finite and not negative.
 /// The size that a Window or Dialog asks for. The properties of a root of another kind are
 /// those of its content.
 fn asked_size(root: &Node) -> [Option<f32>; 2] {
@@ -1122,6 +1121,7 @@ fn asked_size(root: &Node) -> [Option<f32>; 2] {
     [asked(size.width), asked(size.height)]
 }
 
+/// Whether a size is finite and not negative.
 fn is_valid(size: Size) -> bool {
     let is_valid = |number: f64| number >= 0.0 && number.is_finite();
     is_valid(size.width) && is_valid(size.height)
