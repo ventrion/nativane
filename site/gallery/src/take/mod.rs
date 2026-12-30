@@ -209,14 +209,22 @@ fn picture(
     let is_sheet = name == "appkit" && matches!(shot.kind, "Message" | "OpenDialog" | "SaveDialog");
     let mut app = App::start(command, &programs.nativane())?;
     let pid = app.pid();
-    let count = if is_sheet { 2 } else { 1 };
-    app.wait_for("its windows", |_| {
-        Ok((platform.windows(pid)?.len() >= count).then_some(()))
+    app.wait_for("a window", |_| {
+        Ok((!platform.windows(pid)?.is_empty()).then_some(()))
     })?;
     if !is_sheet {
         app.reach()?;
     }
     platform.arrange(pid)?;
+    // AppKit shows its own dialogs once the application is in front.
+    if is_sheet {
+        let mut seen = Vec::new();
+        let shown = app.wait_for("the dialog", |_| {
+            seen = platform.windows(pid)?;
+            Ok((seen.len() > 1).then_some(()))
+        });
+        shown.map_err(|error| format!("{error}, the windows are {seen:?}"))?;
+    }
     if shot.take == Take::Example {
         fill(&app, shot.state)?;
     }
