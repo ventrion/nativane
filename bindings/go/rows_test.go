@@ -197,8 +197,11 @@ func TestARowMayBeAnyNodeAndReadsItsRecord(t *testing.T) {
 
 func TestWhatARowMakesGoesWithIt(t *testing.T) {
 	var live atomic.Int32
-	token := func() *int {
-		made := new(int)
+	// Not a small one: Go puts several of these without pointers into one block, which goes
+	// only once nobody holds any of them.
+	type large [4]uint64
+	token := func() *large {
+		made := new(large)
 		live.Add(1)
 		runtime.AddCleanup(made, func(int) { live.Add(-1) }, 0)
 		return made

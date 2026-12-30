@@ -1157,7 +1157,7 @@ fn fill_more(&self) {
 }
 ```
 
-An animation that never ends, such as a game, also has to stop while nobody sees it. GTK and a browser ask for no pictures of a window that is hidden. On Windows and macOS, stop your timer yourself.
+An animation that never ends also has to stop while nobody sees it. [Show 3D](https://github.com/ventrion/nativane/blob/main/docs/guides/3d.md#5-turn-and-rest) says how on each platform.
 
 ## 9. For agents: a context menu
 
