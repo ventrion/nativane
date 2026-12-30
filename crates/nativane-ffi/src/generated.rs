@@ -377,6 +377,51 @@ unsafe extern "C" fn nva_node_scroll_to(node: u64, key: *const c_char, key_len: 
 }
 
 #[unsafe(no_mangle)]
+unsafe extern "C" fn nva_native_host_set_parts(
+    host: u64,
+    parts: Option<callback::PartsFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let parts = unsafe {
+        Callback::new(
+            parts,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_native_host_set_parts",
+                handle: host,
+            },
+        )
+    };
+    export(c"nva_native_host_set_parts", host, move || {
+        by_hand::native_host_set_parts(host, parts)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_value_add_part(
+    out: u64,
+    name: *const c_char,
+    name_len: usize,
+    text: *const c_char,
+    text_len: usize,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let name = unsafe { crate::text::Text::new(name, name_len) };
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let text = unsafe { crate::text::Text::new(text, text_len) };
+    export(c"nva_value_add_part", out, move || {
+        by_hand::value_add_part(out, name, text, x, y, width, height)
+    })
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn nva_source_new(app: u64) -> u64 {
     export(c"nva_source_new", app, move || by_hand::source_new(app))
 }

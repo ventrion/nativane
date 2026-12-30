@@ -24,6 +24,9 @@ const char *nva_test_describe(nva_node node);
    one without texts. Of a List, the place and the text of each: "3 rows, 0-2 in view,
    0=x, 1=?". */
 const char *nva_test_rows(nva_node table);
+/* The parts that a NativeHost tells, asked for now: "a=text 0,0,20,10; b=..." with the frame
+   of each, and then "wrong: ..." for each reason to leave one out. */
+const char *nva_test_parts(nva_node host);
 /* The capabilities of the platform as Rust shows them. */
 const char *nva_test_capabilities(nva_app app);
 nva_bool nva_test_is_focused(nva_node node);

@@ -1398,7 +1398,7 @@ list.records(tasks, [=](nativane::signal<task> item) {
 
 Hosts one platform widget supplied by the application.
 
-What no kind of node offers, such as a drawing, a video or a browser view, is a widget of the platform in a NativeHost. It is a leaf in the layout. Give it `grow`, or a `width` and a `height`, where the widget has no size of its own. The widget gets the wheel first. An agent sees only its type and frame, unless `kind_name` and `value` tell more, and can set a value only through `on_set_value`, which does what the user does to choose it.
+What no kind of node offers, such as a drawing, a video or a browser view, is a widget of the platform in a NativeHost. It is a leaf in the layout. Give it `grow`, or a `width` and a `height`, where the widget has no size of its own. The widget gets the wheel first. An agent sees only its type and frame, unless `kind_name`, `value` and `parts` tell more. It sets a value and clicks on a part only through `on_set_value` and `on_click_part`, which do what the user does there.
 
 `ui.native_host()` makes one, a `nativane::native_host`. It has no children.
 
@@ -1414,7 +1414,7 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 | `on_set_value(handler)` | `void(std::string)` | An agent asks for a value: do what the user does to choose it. Never sent for what the user does. The handler gets `value`: The value that the widget is to have. |
 | `on_click_part(handler)` | `void(std::string)` | An agent clicks on one of the `parts`: do what a click of the user there does. Never sent for one of the user. The handler gets `part`: The name of the part. |
 
-[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`, `content(widget)`, `remove_content()`, `follow(signal, function)`.
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`, `content(widget)`, `remove_content()`, `follow(signal, function)`, `parts(function)`.
 
 ```cpp
 // With <nativane/gtk.hpp>, and `nativane::gtk` to link in CMake.
@@ -1497,6 +1497,7 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 | `content(widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `remove_content()` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
 | `follow(signal, function)` | NativeHost | Has the widget in it follow a state or signal: the function gets the value and shows it in the widget. It runs once the interface is built, and again after each handler that has changed the signal, until the node is destroyed. It may do what a handler may. A second call adds a function. |
+| `parts(function)` | NativeHost | Has a function tell an agent the parts of the widget, such as the bars of a chart, each with a name, a text and a frame in the host. It is asked whenever an agent looks, reads states and sets none. |
 
 ## Enums
 

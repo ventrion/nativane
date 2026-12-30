@@ -562,6 +562,8 @@
     FUNCTION(nva_node_reset_records) \
     FUNCTION(nva_node_update_record) \
     FUNCTION(nva_node_scroll_to) \
+    FUNCTION(nva_native_host_set_parts) \
+    FUNCTION(nva_value_add_part) \
     FUNCTION(nva_source_new) \
     FUNCTION(nva_source_changed) \
     FUNCTION(nva_derived_new) \

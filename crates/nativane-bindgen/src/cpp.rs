@@ -31,8 +31,10 @@ const NAMES: &[&str] = &[
     "insets",
     "length",
     "nativane",
+    "part",
     "property",
     "records",
+    "rect",
     "run_error",
     "signal",
     "state",
@@ -41,7 +43,7 @@ const NAMES: &[&str] = &[
 
 /// Members of `ui` and of a typed handle that the binding for Rust does not
 /// have, whose names are taken already.
-const MEMBERS: &[&str] = &["handle", "make", "post", "change"];
+const MEMBERS: &[&str] = &["handle", "make", "parts", "post", "change"];
 
 /// The keywords of C++ in lower case, with the other spellings of operators.
 const KEYWORDS: &[&str] = &[
@@ -386,6 +388,7 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
     if kind.name == NATIVE_HOST {
         content(out, &class);
         follow(out, &class);
+        parts(out, &class);
     }
     if kind.name == TABLE {
         records(out, &class);
@@ -605,6 +608,35 @@ fn follow(out: &mut String, class: &Class) {
         &format!(
             "        signal.show_in(handle(), std::forward<F>(show), {});\n",
             class.call("follow")
+        ),
+    );
+}
+
+/// The method that has a NativeHost tell its parts.
+fn parts(out: &mut String, class: &Class) {
+    class.method(
+        out,
+        "Has a function tell the parts of the widget in it, such as the bars of a chart, for\n\
+         an agent that looks at the application. It returns a range of `nativane::part`.\n\n    \
+         host.kind_name(\"Rating\")\n        \
+         .value(rating.map([](int stars) { return std::to_string(stars); }))\n        \
+         .parts([] {\n            \
+         std::vector<nativane::part> parts;\n            \
+         for (int n = 1; n <= 5; ++n) {\n                \
+         const std::string name = std::to_string(n);\n                \
+         parts.push_back({name, name + \" stars\", {(n - 1) * 28.0, 0, 28, 26}});\n            \
+         }\n            \
+         return parts;\n        \
+         })\n        \
+         .on_click_part([=](std::string star) { rating.set(std::stoi(star)); });\n\n\
+         It is asked whenever somebody looks, and only then, so it tells what is there now\n\
+         and nothing has to be said when that changes. It may read states but not set any. A\n\
+         second call replaces it.",
+        "    template <class F>\n        requires detail::tells_parts<std::decay_t<F>>\n",
+        &format!("parts(F&& parts,\n        {WHERE})"),
+        &format!(
+            "        detail::set_parts(handle(), std::forward<F>(parts), {});\n",
+            class.call("parts")
         ),
     );
 }

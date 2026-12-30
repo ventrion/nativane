@@ -5,7 +5,7 @@ for each value of an enum."""
 
 from log import Log
 
-from nativane import Align, AlignSelf, ImageFit, Insets, Justify, Length, MenuRole, ScrollAxis, SortOrder, TextAlign, Ui
+from nativane import Align, AlignSelf, ImageFit, Insets, Justify, Length, MenuRole, Part, Rect, ScrollAxis, SortOrder, TextAlign, Ui
 
 
 def every(ui: Ui) -> None:
@@ -588,6 +588,7 @@ def every(ui: Ui) -> None:
         .on_click_part(
             lambda value: log.event_with("native_host", "click_part", value)
         )
+        .parts(lambda: [Part("part é🙂", "text", Rect(1, 2, 3, 4))])
     )
     (
         ui.window()

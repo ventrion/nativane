@@ -4,7 +4,9 @@
 use std::cell::RefCell;
 use std::ffi::{CStr, CString, c_char};
 
-use nativane_core::{Action, Answer, Application, NodeId, PropertyId, Strings, Value, WidgetKind};
+use nativane_core::{
+    Action, Answer, Application, NodeId, PropertyId, Rect, Strings, Value, WidgetKind,
+};
 
 use crate::error::{Failure, Outcome, export};
 use crate::generated::status;
@@ -38,6 +40,9 @@ unsafe extern "C" fn nva_test_perform(node: u64, action: *const c_char) -> i32 {
                     let keys = Action::SetValue(Value::Strings(Strings::from(keys)));
                     return perform(node, &keys);
                 }
+                if let Some(name) = text.strip_prefix("part ") {
+                    return perform(node, &Action::ClickPart(name.to_owned()));
+                }
                 if let Some(name) = text.strip_prefix("answer ")
                     && let Some(answer) = Answer::ALL.into_iter().find(|a| a.name() == name)
                 {
@@ -61,6 +66,31 @@ fn perform(node: u64, action: &Action) -> Outcome<()> {
         let result = app.core.perform(node, action);
         result.map_err(|error| Failure::new(status::STATE, error.to_string()))
     })
+}
+
+/// The parts that a NativeHost tells, asked for now, in the same way: the name, the text
+/// and the frame of each, and what is wrong with the others.
+#[unsafe(no_mangle)]
+extern "C" fn nva_test_parts(host: u64) -> *const c_char {
+    shown(with_node(host, |app, host| {
+        let Some(told) = app.core.parts(host)? else {
+            return Ok("nobody tells them".to_owned());
+        };
+        let parts = told.parts.iter().map(|part| {
+            let Rect {
+                x,
+                y,
+                width,
+                height,
+            } = part.frame;
+            format!("{}={} {x},{y},{width},{height}", part.name, part.text)
+        });
+        let wrong = told
+            .wrong
+            .into_iter()
+            .map(|wrong| format!("wrong: {wrong}"));
+        Ok(parts.chain(wrong).collect::<Vec<_>>().join("; "))
+    }))
 }
 
 /// The rows of a Table that have been sent to the platform, in the same way. Of a List,

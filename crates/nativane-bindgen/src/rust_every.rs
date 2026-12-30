@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use std::io;
 
 use crate::rust::{HEADER, pascal, rustfmt, snake};
-use crate::samples::{RECORD_KEYS, Sample, SampleEvent, SampleNode, every};
+use crate::samples::{PART, RECORD_KEYS, Sample, SampleEvent, SampleNode, every};
 use crate::{Spec, Type};
 
 /// Generates `every.rs` of the program, formatted by `rustfmt`.
@@ -23,7 +23,7 @@ fn source(spec: &Spec) -> String {
         "{HEADER}\n\
          //! The scenario `every`: a node of each kind with each property and event, and\n\
          //! one for each value of an enum.\n\n\
-         use nativane::{{{}, Insets, Length, Ui}};\n\
+         use nativane::{{{}, Insets, Length, Part, Rect, Ui}};\n\
          use nativane_conformance::Log;\n\n\
          pub(crate) fn every(ui: Ui) {{\n\
          let log = Log::new(ui);\n\
@@ -73,6 +73,13 @@ fn call_chain(node: &SampleNode) -> String {
             out,
             ".records(ui.records({RECORD_KEYS:?}.map(String::from), |key: &String| key.clone()), \
              move |key| ui.label().text(key))"
+        );
+    }
+    if node.has_a_part() {
+        let _ = write!(
+            out,
+            ".parts(|| vec![Part {{ name: {PART:?}.into(), text: \"text\".into(), \
+             frame: Rect {{ x: 1.0, y: 2.0, width: 3.0, height: 4.0 }} }}])"
         );
     }
     out

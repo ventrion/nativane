@@ -104,6 +104,9 @@ nativane_go_result nativane_go_on_strings_event(nativane_go_strings_event_fn fun
 nativane_go_result nativane_go_set_records(nva_node table, size_t count, uintptr_t callback);
 nativane_go_result nativane_go_set_list_records(nva_node list, size_t count, uintptr_t callback);
 nativane_go_result nativane_go_reset_records(nva_node table, size_t count);
+nativane_go_result nativane_go_set_parts(nva_node host, uintptr_t callback);
+nativane_go_result nativane_go_add_part(nva_value out, const char *name, size_t name_size,
+        const char *text, size_t text_size, double x, double y, double width, double height);
 nativane_go_result nativane_go_update_record(nva_node table, size_t index);
 
 nativane_go_result nativane_go_source_changed(nva_signal source);

@@ -422,7 +422,10 @@ func every(ui nativane.UI) error {
 		Value("value of NativeHost é🙂").
 		KindName("kind_name of NativeHost é🙂").
 		OnSetValue(func(value string) { log.eventWith("native_host", "set_value", value) }).
-		OnClickPart(func(value string) { log.eventWith("native_host", "click_part", value) }))
+		OnClickPart(func(value string) { log.eventWith("native_host", "click_part", value) }).
+		Parts(func() []nativane.Part {
+			return []nativane.Part{{Name: "part é🙂", Text: "text", Frame: nativane.Rect{X: 1, Y: 2, Width: 3, Height: 4}}}
+		}))
 	ui.Window().ID("window_visible").
 		Visible(false)
 	ui.Window().ID("window_closed").

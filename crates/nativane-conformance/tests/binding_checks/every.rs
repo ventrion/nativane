@@ -73,9 +73,12 @@ fn cause(ui: &mut Driver, node: &SampleNode, event: &SampleEvent) {
         ("set_value", Some("String")) => {
             ui.refuse_value(id, "asked é", &[&format!("{line}: asked é")]);
         }
-        // It would be `Unsupported` without a handler. This program tells no parts, so there
-        // is none to click; the scenario `told_host` does that.
-        ("click_part", Some("String")) => ui.refuse_part(id, "a part", Refusal::Failed),
+        ("click_part", Some("String")) => {
+            let part = samples::PART;
+            ui.expect_parts(id, &[(part, "text", 1.0)]);
+            ui.click_part(id, part, &[&format!("{line}: {part}")]);
+            ui.refuse_part(id, "another", Refusal::Failed);
+        }
         // The platform's dialog for files has no button for the inspection.
         ("cancel", None) if node.kind != "Message" => ui.close(id, &[&line]),
         ("confirm" | "reject" | "cancel", None) => ui.answer(id, name, &[&line]),

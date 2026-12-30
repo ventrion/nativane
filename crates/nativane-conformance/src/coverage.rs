@@ -164,6 +164,14 @@ const NO_EFFECT: &[(&str, &str)] = &[
         "it changes no size, and the inspection does not see the lines",
     ),
     (
+        "NativeHost.value",
+        "it is for the inspection, and the backend is not told of it",
+    ),
+    (
+        "NativeHost.kind_name",
+        "it is for the inspection, and the backend is not told of it",
+    ),
+    (
         "accessible_label",
         "missing_accessible_name goes by the value of the core",
     ),

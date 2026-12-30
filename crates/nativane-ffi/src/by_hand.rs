@@ -22,8 +22,8 @@ pub(crate) use crate::signal::{
 };
 use crate::text::Text;
 pub(crate) use crate::value::{
-    value_set_bool, value_set_bytes, value_set_enum, value_set_f64, value_set_insets,
-    value_set_length, value_set_string, value_set_strings,
+    native_host_set_parts, value_add_part, value_set_bool, value_set_bytes, value_set_enum,
+    value_set_f64, value_set_insets, value_set_length, value_set_string, value_set_strings,
 };
 
 pub(crate) fn last_error() -> i32 {

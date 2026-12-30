@@ -27,6 +27,8 @@ const NAMES: &[&str] = &[
     "BuildError",
     "Child",
     "Owner",
+    "Part",
+    "Rect",
     "Combine",
     "Error",
     "Follow",
@@ -47,7 +49,7 @@ const NAMES: &[&str] = &[
 
 /// Methods of `UI` and of a typed handle that the binding for Rust does not
 /// have, whose names are taken already.
-const METHODS: &[&str] = &["Handle", "Post", "ScrollTo"];
+const METHODS: &[&str] = &["Handle", "Parts", "Post", "ScrollTo"];
 
 /// Words that Go writes in capitals, as in `ID`.
 const INITIALISMS: &[&str] = &["id", "ui", "url"];

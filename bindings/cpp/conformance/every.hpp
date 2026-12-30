@@ -425,7 +425,8 @@ inline void every(nativane::ui ui)
         .value("value of NativeHost é🙂")
         .kind_name("kind_name of NativeHost é🙂")
         .on_set_value([=](const std::string& value) { log.event("native_host", "set_value", value); })
-        .on_click_part([=](const std::string& value) { log.event("native_host", "click_part", value); }));
+        .on_click_part([=](const std::string& value) { log.event("native_host", "click_part", value); })
+        .parts([] { return std::vector<nativane::part>{{"part é🙂", "text", {1, 2, 3, 4}}}; }));
     ui.window().id("window_visible")
         .visible(false);
     ui.window().id("window_closed")

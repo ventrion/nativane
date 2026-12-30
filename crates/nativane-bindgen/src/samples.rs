@@ -85,6 +85,9 @@ pub struct SampleNode {
 /// The keys of the records of a Table or a List, which are also the texts of their rows.
 pub const RECORD_KEYS: [&str; 2] = ["a", "b"];
 
+/// The name of the part of a NativeHost.
+pub const PART: &str = "part é🙂";
+
 impl SampleNode {
     /// The number of columns of a Table that needs records: a program gives it those
     /// of [`RECORD_KEYS`], each in a row that has its key in every column.
@@ -96,6 +99,12 @@ impl SampleNode {
     /// [`RECORD_KEYS`], each in a row that is a Label with its key.
     pub fn has_rows_of_records(&self) -> bool {
         self.kind == "List"
+    }
+
+    /// Whether it is the NativeHost with handlers, whose program tells one part: [`PART`], with the text
+    /// "text" and a frame with the numbers 1, 2, 3 and 4.
+    pub fn has_a_part(&self) -> bool {
+        self.kind == "NativeHost" && !self.events.is_empty()
     }
 }
 

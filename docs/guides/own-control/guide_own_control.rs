@@ -1,7 +1,7 @@
 //! The program of the guide "A control of your own": a rating with stars that the
 //! application draws itself. The control is in a file for each platform.
 
-use nativane::{Align, App, RunError, Ui};
+use nativane::{Align, App, Part, Rect, RunError, Ui};
 
 use stars::Stars;
 
@@ -50,32 +50,41 @@ fn build(ui: Ui) {
     let stars = Stars::new("Rating", move |value| rating.set(value));
     // end: rating
 
-    // snippet: menu
-    // What the user can do with the mouse and the keys, an agent does with these.
-    let menu = ui.menu();
-    for value in 0..=5 {
-        menu.child(
-            ui.menu_item()
-                .id(format!("rate-{value}"))
-                .text(in_words(value))
-                .on_click(move || rating.set(value)),
-        );
-    }
-    // end: menu
-
     // snippet: host
     let is_locked = ui.state(false);
     let host = ui
         .native_host()
         .id("stars")
-        .enabled(is_locked.map(|is_locked| !is_locked))
-        .context_menu(menu);
+        .enabled(is_locked.map(|is_locked| !is_locked));
     stars.put_into(host);
     // Every change gets to the control through these, wherever it comes from.
     let shown = stars.clone();
     host.follow(rating, move |value| shown.show(*value))
         .follow(is_locked, move |is_locked| stars.enable(!is_locked));
     // end: host
+
+    // snippet: agent
+    // What the user can do with the mouse and the keys, an agent does with these.
+    let star = |value: u32| Part {
+        name: value.to_string(),
+        text: in_words(value),
+        frame: Rect {
+            x: f64::from(value - 1) * 28.0,
+            y: 0.0,
+            width: 24.0,
+            height: 24.0,
+        },
+    };
+    host.kind_name("Rating")
+        .value(rating.map(|value| value.to_string()))
+        .on_set_value(move |value| {
+            if let Ok(value @ 0..=5) = value.parse() {
+                rating.set(value);
+            }
+        })
+        .parts(move || (1..=5).map(star).collect())
+        .on_click_part(move |star| rating.set(star.parse().unwrap_or_default()));
+    // end: agent
 
     let lock = ui
         .checkbox()

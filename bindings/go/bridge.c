@@ -13,6 +13,7 @@ extern void nativaneGoStringsEvent(uintptr_t callback, char **texts, size_t *len
 extern void nativaneGoCells(uintptr_t callback, size_t first, size_t count, size_t columns,
         nva_value out);
 extern void nativaneGoRow(uintptr_t callback, size_t index, nva_signal record, nva_node parent);
+extern void nativaneGoParts(uintptr_t callback, nva_value out);
 extern void nativaneGoKeys(uintptr_t callback, size_t first, size_t count, nva_value out);
 extern void nativaneGoFind(uintptr_t callback, char **keys, size_t *lengths, size_t count,
         int64_t *places);
@@ -113,6 +114,13 @@ static void on_cells(void *callback, size_t first, size_t count, size_t columns,
 {
     ++callbacks;
     nativaneGoCells((uintptr_t)callback, first, count, columns, out);
+    --callbacks;
+}
+
+static void on_parts(void *callback, nva_value out)
+{
+    ++callbacks;
+    nativaneGoParts((uintptr_t)callback, out);
     --callbacks;
 }
 
@@ -390,6 +398,19 @@ nativane_go_result nativane_go_reset_records(nva_node table, size_t count)
 nativane_go_result nativane_go_update_record(nva_node table, size_t index)
 {
     return finish(nva_node_update_record(table, index));
+}
+
+/* ---- Parts of a widget ---------------------------------------------------- */
+
+nativane_go_result nativane_go_set_parts(nva_node host, uintptr_t callback)
+{
+    return finish(nva_native_host_set_parts(host, on_parts, (void *)callback, release));
+}
+
+nativane_go_result nativane_go_add_part(nva_value out, const char *name, size_t name_size,
+        const char *text, size_t text_size, double x, double y, double width, double height)
+{
+    return finish(nva_value_add_part(out, name, name_size, text, text_size, x, y, width, height));
 }
 
 /* ---- Signals -------------------------------------------------------------- */

@@ -34,6 +34,8 @@ const TYPES: &[&str] = &[
     "HasContextMenu",
     "Openable",
     "HostContent",
+    "Part",
+    "Rect",
     "Insets",
     "Texts",
     "Data",

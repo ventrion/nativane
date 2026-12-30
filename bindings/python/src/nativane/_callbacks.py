@@ -324,6 +324,11 @@ def run_value(number: int, out: int) -> None:
     _held[number].run(out)
 
 
+@_callback("nva_parts_fn")
+def run_parts(number: int, out: int) -> None:
+    _held[number].run(out)
+
+
 @_callback("nva_recompute_fn")
 def run_recompute(number: int) -> object:
     return _held[number].run()

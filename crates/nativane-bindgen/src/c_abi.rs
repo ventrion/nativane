@@ -160,6 +160,8 @@ const STRINGS_EVENT: &str = "nva_strings_event_fn";
 const CELLS: &str = "nva_cells_fn";
 const KEYS: &str = "nva_keys_fn";
 const FIND: &str = "nva_find_fn";
+/// Tells the parts of the widget in a NativeHost.
+const PARTS: &str = "nva_parts_fn";
 /// Builds a row of a List.
 const LIST_ROW: &str = "nva_list_row_fn";
 
@@ -284,6 +286,13 @@ pub const FUNCTION_TYPES: &[FunctionType] = &[
             ("count", CType::Size),
             ("places", CType::Places),
         ],
+        returns: None,
+    },
+    FunctionType {
+        name: PARTS,
+        doc: "Tells the parts of the widget in a NativeHost, with one call of nva_value_add_part \
+              for each. Without one there are none.",
+        parameters: &[("out", CType::Value)],
         returns: None,
     },
     FunctionType {
@@ -945,6 +954,46 @@ fn by_hand() -> Vec<Section<'static>> {
                      changes made so far are shown. The last call before that counts. Without \
                      effect if there is no such record then, or the node is not shown. A \
                      platform that has not laid it out scrolls with its next picture.",
+                ),
+            ],
+        },
+        Section {
+            title: "Parts of a widget".to_owned(),
+            doc: "What is in the widget of a NativeHost only the program knows. An agent sees the \
+                  parts that it tells, such as the bars of a chart, and clicks on them with \
+                  nva_native_host_on_click_part."
+                .to_owned(),
+            functions: vec![
+                function(
+                    "native_host_set_parts",
+                    Status,
+                    [parameter("host", Node)]
+                        .into_iter()
+                        .chain(callback("parts", PARTS))
+                        .collect(),
+                    "Has a function tell the parts of the widget in a NativeHost, in place of the \
+                     one before; NULL takes that away. It is asked whenever the inspection shows \
+                     the node, and only then, so nothing has to be said when the parts change. It \
+                     only computes, like the functions of records. If it fails, there are none.",
+                ),
+                function(
+                    "value_add_part",
+                    Status,
+                    vec![
+                        parameter("out", Value),
+                        parameter("name", Text),
+                        parameter("name_len", Size),
+                        parameter("text", Text),
+                        parameter("text_len", Size),
+                        parameter("x", F64),
+                        parameter("y", F64),
+                        parameter("width", F64),
+                        parameter("height", F64),
+                    ],
+                    "Adds a part, with the `out` that the function got: a name that no other one \
+                     has, a text for people such as \"Jan: 40\", and where it is in the host, in \
+                     logical pixels. One with an empty name, one that is there already or a frame \
+                     that is none is left out, and the inspection says so.",
                 ),
             ],
         },

@@ -86,12 +86,12 @@ fn check_told(ui: &mut Driver) {
         ],
     );
     ui.expect_parts("silent", &[]);
-    ui.set_value("rating", "3", &["rating.set_value=3"]);
+    ui.set_value("rating", "3", &["rating.set_value: 3"]);
     ui.expect("rating", PropertyId::HostedValue, "3");
-    ui.click_part("rating", "2", &["rating.click_part=2"]);
+    ui.click_part("rating", "2", &["rating.click_part: 2"]);
     ui.expect("rating", PropertyId::HostedValue, "2");
     // What the application does not take, and what is not there.
-    ui.refuse_value("rating", "9", &["rating.set_value=9"]);
+    ui.refuse_value("rating", "9", &["rating.set_value: 9"]);
     ui.expect("rating", PropertyId::HostedValue, "2");
     ui.refuse_part("rating", "4", Refusal::Failed);
     ui.refuse_part("silent", "1", Refusal::Unsupported);

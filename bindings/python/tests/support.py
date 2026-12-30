@@ -79,6 +79,14 @@ def rows(table: Node) -> str:
     return text.decode()
 
 
+def parts(host: Node) -> str:
+    """The parts that a ``NativeHost`` tells, asked for now: "a=text 0,0,20,10; b=..."
+    with the frame of each."""
+    describe = _function("nva_test_parts", ctypes.c_char_p, ctypes.c_uint64)
+    text: bytes = describe(host.node_id)
+    return text.decode()
+
+
 def until(is_there: Callable[[], bool]) -> Iterator[None]:
     """For a step that looks at what the platform shows, which may be later than the
     turn does it: with GTK the rows in view may be known only with the next picture.

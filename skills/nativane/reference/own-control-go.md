@@ -32,8 +32,7 @@ stars := NewStars("Rating", rating.Set)
 isLocked := nativane.NewState(ui, false)
 host := ui.NativeHost().
 	ID("stars").
-	BindEnabled(nativane.Map(isLocked, func(isLocked bool) bool { return !isLocked })).
-	ContextMenu(menu)
+	BindEnabled(nativane.Map(isLocked, func(isLocked bool) bool { return !isLocked }))
 content(host, stars)
 // Every change gets to the control through these, wherever it comes from.
 nativane.Follow(host, rating, stars.Show)
@@ -884,31 +883,37 @@ static void fill(HWND window, struct own *own)
 
 An animation that never ends also has to stop while nobody sees it. [Show 3D](https://github.com/ventrion/nativane/blob/main/docs/guides/3d.md#5-turn-and-rest) says how on each platform.
 
-## 9. For agents: a context menu
+## 9. For agents
 
-An agent sees the host, not what is in it. The type of the widget is there, its place, whether it is enabled and whether it has the focus. The value is not there, and there is no action for a widget that Nativane does not know: an agent can give it the focus, and no more.
-
-So offer the same by nodes. A Label says the value, and a context menu has an item for each. The menu is good for people too. An agent clicks its items without opening it.
+An agent sees the host and the type of the widget, not what is in it. Tell it: `kind_name` says what the control is, `value` what it shows, and `parts` where the stars are. Nobody else sees these. With `on_set_value` and `on_click_part` an agent rates as the user does. A value that the program does not take is a failed action for the agent, as `value` stays what it was.
 
 ```go
 // What the user can do with the mouse and the keys, an agent does with these.
-menu := ui.Menu()
-for value := range 6 {
-	menu.Child(ui.MenuItem().
-		ID(fmt.Sprint("rate-", value)).
-		Text(inWords(value)).
-		OnClick(func() { rating.Set(value) }))
+choose := func(text string) {
+	if value, err := strconv.Atoi(text); err == nil && value >= 0 && value <= 5 {
+		rating.Set(value)
+	}
 }
+parts := func() []nativane.Part {
+	all := make([]nativane.Part, 5)
+	for i := range all {
+		frame := nativane.Rect{X: float64(i) * 28, Width: 24, Height: 24}
+		all[i] = nativane.Part{Name: strconv.Itoa(i + 1), Text: inWords(i + 1), Frame: frame}
+	}
+	return all
+}
+host.KindName("Rating").
+	BindValue(nativane.Map(rating, strconv.Itoa)).
+	OnSetValue(choose).
+	Parts(parts).
+	OnClickPart(choose)
 ```
 
 ```text
 $ nativane node stars
-stars  NativeHost  content="OwnStars"  0,0 136x24  focused
-  'main/column[0]/row[0]/native_host[0]/menu[0]'  Menu  (context menu, 6 items)
-$ nativane click rate-4
-rate-4  MenuItem  "4 stars"
+$ nativane click stars 4
+$ nativane set-value stars 2
 $ nativane node rating
-rating  Label  "4 stars"  148,3 51x18
 ```
 
 The picture that an agent takes shows the stars, as they are at that moment, also in the middle of an animation. It does not show what another part of the system draws into the window, such as a video or a page of the web on some platforms.
@@ -925,6 +930,7 @@ package main
 import (
 	"fmt"
 	"log"
+	"strconv"
 
 	nativane "github.com/ventrion/nativane/bindings/go"
 )
@@ -951,24 +957,34 @@ func build(ui nativane.UI) error {
 	// The control has changed by itself when it calls this.
 	stars := NewStars("Rating", rating.Set)
 
-	// What the user can do with the mouse and the keys, an agent does with these.
-	menu := ui.Menu()
-	for value := range 6 {
-		menu.Child(ui.MenuItem().
-			ID(fmt.Sprint("rate-", value)).
-			Text(inWords(value)).
-			OnClick(func() { rating.Set(value) }))
-	}
-
 	isLocked := nativane.NewState(ui, false)
 	host := ui.NativeHost().
 		ID("stars").
-		BindEnabled(nativane.Map(isLocked, func(isLocked bool) bool { return !isLocked })).
-		ContextMenu(menu)
+		BindEnabled(nativane.Map(isLocked, func(isLocked bool) bool { return !isLocked }))
 	content(host, stars)
 	// Every change gets to the control through these, wherever it comes from.
 	nativane.Follow(host, rating, stars.Show)
 	nativane.Follow(host, isLocked, func(isLocked bool) { stars.Enable(!isLocked) })
+
+	// What the user can do with the mouse and the keys, an agent does with these.
+	choose := func(text string) {
+		if value, err := strconv.Atoi(text); err == nil && value >= 0 && value <= 5 {
+			rating.Set(value)
+		}
+	}
+	parts := func() []nativane.Part {
+		all := make([]nativane.Part, 5)
+		for i := range all {
+			frame := nativane.Rect{X: float64(i) * 28, Width: 24, Height: 24}
+			all[i] = nativane.Part{Name: strconv.Itoa(i + 1), Text: inWords(i + 1), Frame: frame}
+		}
+		return all
+	}
+	host.KindName("Rating").
+		BindValue(nativane.Map(rating, strconv.Itoa)).
+		OnSetValue(choose).
+		Parts(parts).
+		OnClickPart(choose)
 
 	lock := ui.Checkbox().ID("locked").Text("Keep this rating").
 		BindChecked(isLocked).

@@ -5,12 +5,12 @@ use std::fmt::Write as _;
 
 use crate::Spec;
 use crate::python::{HEADER, method, string};
-use crate::samples::{OWNER, RECORD_KEYS, Sample, SampleEvent, SampleNode, WINDOW, every};
+use crate::samples::{OWNER, PART, RECORD_KEYS, Sample, SampleEvent, SampleNode, WINDOW, every};
 
 /// Generates `every.py` of the program.
 pub fn generate(spec: &Spec) -> String {
     let mut enums: Vec<&str> = spec.enums.iter().map(|e| e.name.as_str()).collect();
-    enums.extend(["Insets", "Length", "Ui"]);
+    enums.extend(["Insets", "Length", "Part", "Rect", "Ui"]);
     enums.sort_unstable();
     let mut out = format!(
         "{HEADER}\"\"\"The scenario `every`: a node of each kind with each property and event, and one\n\
@@ -72,6 +72,12 @@ fn methods(node: &SampleNode) -> Vec<String> {
         let keys = crate::samples::list(&RECORD_KEYS.map(String::from), string);
         calls.push(format!(
             ".records(\n            ui.records([{keys}], str), lambda key: ui.label().text(key)\n        )"
+        ));
+    }
+    if node.has_a_part() {
+        calls.push(format!(
+            ".parts(lambda: [Part({}, \"text\", Rect(1, 2, 3, 4))])",
+            string(PART)
         ));
     }
     calls

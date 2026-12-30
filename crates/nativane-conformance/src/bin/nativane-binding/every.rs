@@ -5,8 +5,8 @@
 //! one for each value of an enum.
 
 use nativane::{
-    Align, AlignSelf, ImageFit, Insets, Justify, Length, MenuRole, ScrollAxis, SortOrder,
-    TextAlign, Ui,
+    Align, AlignSelf, ImageFit, Insets, Justify, Length, MenuRole, Part, Rect, ScrollAxis,
+    SortOrder, TextAlign, Ui,
 };
 use nativane_conformance::Log;
 
@@ -526,7 +526,19 @@ pub(crate) fn every(ui: Ui) {
             .value("value of NativeHost é🙂")
             .kind_name("kind_name of NativeHost é🙂")
             .on_set_value(move |value| log.event_with("native_host", "set_value", value))
-            .on_click_part(move |value| log.event_with("native_host", "click_part", value)),
+            .on_click_part(move |value| log.event_with("native_host", "click_part", value))
+            .parts(|| {
+                vec![Part {
+                    name: "part é🙂".into(),
+                    text: "text".into(),
+                    frame: Rect {
+                        x: 1.0,
+                        y: 2.0,
+                        width: 3.0,
+                        height: 4.0,
+                    },
+                }]
+            }),
     );
     ui.window().id("window_visible").visible(false);
     ui.window()

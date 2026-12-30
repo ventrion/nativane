@@ -253,7 +253,12 @@ fn the_spec_holds_the_first_widget_set() {
             "click",
         ),
         ("List", &widget, "row_height", ""),
-        ("NativeHost", &widget, "", ""),
+        (
+            "NativeHost",
+            &widget,
+            "hosted_value kind_name",
+            "set_value click_part",
+        ),
     ];
     assert_eq!(spec.kinds.len(), expected.len());
     for (kind, (name, shared, own, events)) in spec.kinds.iter().zip(expected) {
@@ -309,6 +314,9 @@ fn the_spec_holds_the_first_widget_set() {
             yes("wrap"),
             ("primary", Default::Bool(false), None),
             text("value"),
+            // The value of a NativeHost, whose entry is `hosted_value`.
+            text("value"),
+            text("kind_name"),
             text("placeholder"),
             ("options", Default::Strings(Vec::new()), None),
             ("checked", Default::Bool(false), None),

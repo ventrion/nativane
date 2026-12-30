@@ -6930,6 +6930,33 @@ public:
         return *this;
     }
 
+    /// Has a function tell the parts of the widget in it, such as the bars of a chart, for
+    /// an agent that looks at the application. It returns a range of `nativane::part`.
+    ///
+    ///     host.kind_name("Rating")
+    ///         .value(rating.map([](int stars) { return std::to_string(stars); }))
+    ///         .parts([] {
+    ///             std::vector<nativane::part> parts;
+    ///             for (int n = 1; n <= 5; ++n) {
+    ///                 const std::string name = std::to_string(n);
+    ///                 parts.push_back({name, name + " stars", {(n - 1) * 28.0, 0, 28, 26}});
+    ///             }
+    ///             return parts;
+    ///         })
+    ///         .on_click_part([=](std::string star) { rating.set(std::stoi(star)); });
+    ///
+    /// It is asked whenever somebody looks, and only then, so it tells what is there now
+    /// and nothing has to be said when that changes. It may read states but not set any. A
+    /// second call replaces it.
+    template <class F>
+        requires detail::tells_parts<std::decay_t<F>>
+    nativane::native_host parts(F&& parts,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::set_parts(handle(), std::forward<F>(parts), {"native_host", "parts", where});
+        return *this;
+    }
+
     /// Takes it out of its parent. It keeps its state and can be a child again.
     ///
     /// Until then it is alive, with its handlers and what they hold: use `destroy` if

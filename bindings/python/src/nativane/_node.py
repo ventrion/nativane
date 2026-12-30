@@ -374,7 +374,7 @@ def set_handler(
     if not node._id or node._is_out_of_reach(method):
         return
     call = node._call(method)
-    if not _is_function(node._ui, call, handler):
+    if not is_function(node._ui, call, handler):
         return
     entry = _Handler(node._ui, call, handler)
     if set_function(node._id, run, hold(entry), release) != OK:
@@ -390,7 +390,7 @@ def follow(node: Node, method: str, signal: Signal[Any], function: Function) -> 
     if not isinstance(signal, Signal):
         ui._report(call.error(f"takes a signal, not {ui._shown(signal)}"))
         return
-    if not _is_function(ui, call, function):
+    if not is_function(ui, call, function):
         return
     entry = _Follower(_Handler(ui, call, function), signal._cell)
     # One that could not be made never changes, but may have a value.
@@ -401,7 +401,7 @@ def follow(node: Node, method: str, signal: Signal[Any], function: Function) -> 
         ui._refused(call)
 
 
-def _is_function(ui: UiBase, call: Call, function: object) -> bool:
+def is_function(ui: UiBase, call: Call, function: object) -> bool:
     if callable(function):
         return True
     message = f"takes a function, not {ui._shown(function)}"

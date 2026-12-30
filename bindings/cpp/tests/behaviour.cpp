@@ -819,6 +819,43 @@ void a_function_follows_a_signal_of_its_application_only()
     CHECK(error.errors().size() == 1);
 }
 
+/// The contract of `parts`, in section 6 of the architecture document.
+void a_widget_has_parts()
+{
+    auto live = std::make_shared<int>(0);
+    auto told = run([=](nativane::ui ui) {
+        auto wide = ui.state(20.0);
+        auto clicked = ui.state("");
+        auto host = ui.native_host().on_click_part([=](const std::string& part) { clicked.set(part); });
+        host.parts([=, held = token(live)] {
+            wide.set(1);
+            return std::vector<nativane::part>{
+                {"a", "text", {0, 0, wide.get(), 10}}, {"\xff", "", {}}, {"b", "", {20.5, 0, 20, 10}}};
+        });
+        ui.window().child(host);
+        const auto shown = [=] { return std::string(nva_test_parts(host.handle())); };
+        run_steps(ui,
+            {[=] {
+                 CHECK_EQUAL(shown(), "a=text 0,0,20,10; b= 20.5,0,20,10");
+                 wide.set(30);
+                 CHECK_EQUAL(shown(), "a=text 0,0,30,10; b= 20.5,0,20,10");
+                 perform(host.handle(), "part b");
+             },
+                [=] {
+                    CHECK_EQUAL(clicked.get(), "b");
+                    CHECK(*live == 1);
+                    // Any range of them will do.
+                    host.parts([] { return std::array{nativane::part{"c", "", {}}}; });
+                    CHECK(*live == 0);
+                    CHECK_EQUAL(shown(), "c= 0,0,0,0");
+                }});
+    });
+    CHECK(told->size() == 6);
+    CHECK_EQUAL((*told)[0].substr(0, 10), "state.set:");
+    CHECK_EQUAL((*told)[1], "native_host.parts: the string is not UTF-8: invalid utf-8 sequence of 1 "
+                            "bytes from index 0");
+}
+
 #ifdef __cpp_exceptions
 
 /// Also what goes wrong in the first turn is no error of the start.
@@ -1053,6 +1090,7 @@ int main(int count, char** arguments)
     RUN(signals_of_two_applications);
     RUN(a_function_follows_a_signal);
     RUN(a_function_follows_a_signal_of_its_application_only);
+    RUN(a_widget_has_parts);
 #ifdef __cpp_exceptions
     RUN(what_fails_in_a_function_that_follows_is_told);
     RUN(exceptions_reach_the_error_handler);

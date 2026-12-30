@@ -55,3 +55,51 @@ func Follow[T any](host NativeHost, signal Signal[T], show func(value T)) Native
 	host.app.check(C.nativane_go_effect_new(host.id, follows.id, handle), of, method)
 	return host
 }
+
+// A Rect is a place in the widget of a [NativeHost], in logical pixels from its corner at
+// the top left.
+type Rect struct {
+	X, Y, Width, Height float64
+}
+
+// A Part is a place in the widget of a [NativeHost] that has a name, such as a bar of a
+// chart.
+type Part struct {
+	// Name is the one by which it is clicked. No other part of the host has it.
+	Name string
+	// Text is what it shows or means, for people, such as "Jan: 40".
+	Text string
+	// Frame is where it is in the host.
+	Frame Rect
+}
+
+// Parts has a function tell the parts of the widget in it, such as the bars of a chart,
+// for an agent that looks at the application.
+//
+//	rating := nativane.NewState(ui, 3)
+//	host.KindName("Rating").
+//		BindValue(nativane.Map(rating, strconv.Itoa)).
+//		OnSetValue(func(value string) {
+//			if stars, err := strconv.Atoi(value); err == nil && stars >= 1 && stars <= 5 {
+//				rating.Set(stars)
+//			}
+//		}).
+//		Parts(func() []nativane.Part {
+//			parts := make([]nativane.Part, 5)
+//			for i := range parts {
+//				parts[i].Name = strconv.Itoa(i + 1)
+//				parts[i].Text = parts[i].Name + " stars"
+//				parts[i].Frame = nativane.Rect{X: float64(i) * 28, Width: 28, Height: 26}
+//			}
+//			return parts
+//		})
+//
+// It is asked whenever somebody looks, and only then, so it tells what is there now and
+// nothing has to be said when that changes. It may read states but not set any. A second
+// call replaces it.
+func (n NativeHost) Parts(parts func() []Part) NativeHost {
+	if c, isGiven := n.handler("NativeHost", "Parts", parts, parts == nil); isGiven {
+		n.app.check(C.nativane_go_set_parts(n.id, newHandle(c)), "NativeHost", "Parts")
+	}
+	return n
+}

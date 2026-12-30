@@ -80,6 +80,25 @@ func nativaneGoKeys(handle C.uintptr_t, first, count C.size_t, out C.nva_value) 
 	cgo.Handle(handle).Value().(rowSource).keys(int(first), int(count), out)
 }
 
+//export nativaneGoParts
+func nativaneGoParts(handle C.uintptr_t, out C.nva_value) {
+	c := callbackOf(handle)
+	c.app.whileComputed(func() {
+		c.guard(func() {
+			for _, part := range c.run.(func() []Part)() {
+				at := part.Frame
+				result := C.nativane_go_add_part(out,
+					stringData(part.Name), C.size_t(len(part.Name)),
+					stringData(part.Text), C.size_t(len(part.Text)),
+					C.double(at.X), C.double(at.Y), C.double(at.Width), C.double(at.Height))
+				if result.status < 0 {
+					c.app.reportResult(result, &c.call)
+				}
+			}
+		})
+	})
+}
+
 //export nativaneGoFind
 func nativaneGoFind(handle C.uintptr_t, starts **C.char, lengths *C.size_t, count C.size_t,
 	places *C.int64_t,

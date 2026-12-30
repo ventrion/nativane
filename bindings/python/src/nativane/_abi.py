@@ -41,6 +41,7 @@ CALLBACKS: Final[dict[str, str]] = {
     "nva_cells_fn": "None(UserData, Size, Size, Size, Value)",
     "nva_keys_fn": "None(UserData, Size, Size, Value)",
     "nva_find_fn": "None(UserData, TextList, Lengths, Size, Places)",
+    "nva_parts_fn": "None(UserData, Value)",
     "nva_list_row_fn": "None(UserData, Size, Signal, Node)",
 }
 
@@ -79,6 +80,8 @@ FUNCTIONS: Final[dict[str, str]] = {
     "nva_node_reset_records": "Status(Node, Size)",
     "nva_node_update_record": "Status(Node, Size)",
     "nva_node_scroll_to": "Status(Node, Text, Size)",
+    "nva_native_host_set_parts": "Status(Node, nva_parts_fn, UserData, nva_release_fn)",
+    "nva_value_add_part": "Status(Value, Text, Size, Text, Size, F64, F64, F64, F64)",
     "nva_source_new": "Signal(App)",
     "nva_source_changed": "Status(Signal)",
     "nva_derived_new": (

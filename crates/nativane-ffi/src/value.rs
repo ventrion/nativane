@@ -1,17 +1,17 @@
 //! How a value gets out of a callback: that of a bound property, or one for the texts
-//! of records. As in `by_hand`, the exported functions have the same names.
+//! of records, or the parts of a widget. As in `by_hand`, the exported functions have the same names.
 
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 
-use nativane_core::{Insets, PropertyId, Value, ValueType};
+use nativane_core::{Insets, Part, PropertyId, Rect, Value, ValueType, WidgetKind};
 
 use crate::application;
-use crate::callback::{Callback, ValueFn};
+use crate::callback::{Callback, PartsFn, ValueFn};
 use crate::error::{Failure, Outcome};
 use crate::generated::status;
 use crate::handle::{self, MAX_VALUE};
-use crate::node::{code, length};
+use crate::node::{code, length, with_kind};
 use crate::text::{Data, Text, Texts};
 
 /// What a callback is asked for.
@@ -20,13 +20,22 @@ enum Wanted {
     Of(PropertyId),
     /// So many texts of records.
     Texts(usize),
+    /// The parts of the widget in a NativeHost.
+    Parts,
+}
+
+/// What a callback has passed.
+#[derive(Default)]
+struct Passed {
+    value: Option<Value>,
+    parts: Vec<Part>,
 }
 
 /// Where a callback that is running puts its value.
 struct Slot {
     handle: u64,
     wanted: Wanted,
-    value: Option<Value>,
+    passed: Passed,
 }
 
 thread_local! {
@@ -45,7 +54,7 @@ pub(crate) fn compute(
 ) -> Option<Value> {
     // SAFETY: a function of this type takes these arguments.
     let call = |function: ValueFn, data, out| unsafe { function(data, out) };
-    ask(application, Wanted::Of(property), callback, call)
+    ask(application, Wanted::Of(property), callback, call)?.value
 }
 
 /// Asks the program for so many texts. Empty if it has passed none, or has failed,
@@ -56,7 +65,7 @@ pub(crate) fn texts<F: Copy>(
     callback: &Callback<F>,
     call: impl FnOnce(F, *mut c_void, u64),
 ) -> Vec<String> {
-    match ask(application, Wanted::Texts(count), callback, call) {
+    match ask(application, Wanted::Texts(count), callback, call).and_then(|all| all.value) {
         Some(Value::Strings(texts)) => texts.to_vec(),
         _ => Vec::new(),
     }
@@ -68,7 +77,7 @@ fn ask<F: Copy>(
     wanted: Wanted,
     callback: &Callback<F>,
     call: impl FnOnce(F, *mut c_void, u64),
-) -> Option<Value> {
+) -> Option<Passed> {
     // It starts again after 2^44, when nobody has the first ones any more.
     let count = COUNT.get() % MAX_VALUE + 1;
     COUNT.set(count);
@@ -76,7 +85,7 @@ fn ask<F: Copy>(
     let slot = Slot {
         handle,
         wanted,
-        value: None,
+        passed: Passed::default(),
     };
     SLOTS.with_borrow_mut(|slots| slots.push(slot));
     let result = callback.ask(|function, data| call(function, data, handle));
@@ -86,7 +95,71 @@ fn ask<F: Copy>(
         callback.tell(failure);
         return None;
     }
-    slot?.value
+    Some(slot?.passed)
+}
+
+pub(crate) fn native_host_set_parts(host: u64, parts: Callback<PartsFn>) -> Outcome<()> {
+    with_kind(WidgetKind::NativeHost, host, |app, node| {
+        let application = app.number;
+        let tell = (!parts.is_null()).then(|| {
+            Box::new(move || {
+                // SAFETY: a function of this type takes these arguments.
+                let call = |function: PartsFn, data, out| unsafe { function(data, out) };
+                let passed = ask(application, Wanted::Parts, &parts, call);
+                passed.map_or_else(Vec::new, |passed| passed.parts)
+            }) as Box<dyn FnMut() -> Vec<Part>>
+        });
+        Ok(app.core.set_parts(node, tell)?)
+    })
+}
+
+/// What the callback that was given `out` is asked for.
+fn wanted(out: u64) -> Outcome<Wanted> {
+    application::find(handle::to_value(out)?)?;
+    let wanted = SLOTS.with_borrow(|slots| {
+        let slot = slots.iter().find(|slot| slot.handle == out);
+        slot.map(|slot| slot.wanted)
+    });
+    wanted.ok_or_else(|| {
+        let message = "the callback that was given the value has returned";
+        Failure::new(status::HANDLE, message)
+    })
+}
+
+/// Puts something into the slot of `out`, which is there.
+fn pass(out: u64, put: impl FnOnce(&mut Passed)) {
+    SLOTS.with_borrow_mut(|slots| {
+        if let Some(slot) = slots.iter_mut().find(|slot| slot.handle == out) {
+            put(&mut slot.passed);
+        }
+    });
+}
+
+pub(crate) fn value_add_part(
+    out: u64,
+    name: Text,
+    text: Text,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Outcome<()> {
+    if !matches!(wanted(out)?, Wanted::Parts) {
+        let message = "only the callback for the parts of a NativeHost adds one";
+        return Err(Failure::new(status::KIND, message));
+    }
+    let part = Part {
+        name: name.read()?.to_owned(),
+        text: text.read()?.to_owned(),
+        frame: Rect {
+            x,
+            y,
+            width,
+            height,
+        },
+    };
+    pass(out, |passed| passed.parts.push(part));
+    Ok(())
 }
 
 /// Checks a value and puts it into its slot. `fits` says whether the function is
@@ -96,18 +169,14 @@ fn set(
     fits: impl FnOnce(ValueType) -> bool,
     make: impl FnOnce(Option<PropertyId>) -> Outcome<Value>,
 ) -> Outcome<()> {
-    application::find(handle::to_value(out)?)?;
-    let wanted = SLOTS.with_borrow(|slots| {
-        let slot = slots.iter().find(|slot| slot.handle == out);
-        slot.map(|slot| slot.wanted)
-    });
-    let wanted = wanted.ok_or_else(|| {
-        let message = "the callback that was given the value has returned";
-        Failure::new(status::HANDLE, message)
-    })?;
+    let wanted = wanted(out)?;
     let (property, ty) = match wanted {
         Wanted::Of(property) => (Some(property), property.value_type()),
         Wanted::Texts(_) => (None, ValueType::Strings),
+        Wanted::Parts => {
+            let message = "the callback for the parts of a NativeHost calls nva_value_add_part";
+            return Err(Failure::new(status::KIND, message));
+        }
     };
     if !fits(ty) {
         let name = property.map(|property| format!("property \"{}\" takes", property.name()));
@@ -122,13 +191,9 @@ fn set(
             let message = format!("{count} texts are asked for, not {}", texts.len());
             return Err(Failure::new(status::VALUE, message));
         }
-        (Wanted::Texts(_), _) => {}
+        (Wanted::Texts(_) | Wanted::Parts, _) => {}
     }
-    SLOTS.with_borrow_mut(|slots| {
-        if let Some(slot) = slots.iter_mut().find(|slot| slot.handle == out) {
-            slot.value = Some(value);
-        }
-    });
+    pass(out, |passed| passed.value = Some(value));
     Ok(())
 }
 
