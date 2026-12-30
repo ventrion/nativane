@@ -6,7 +6,9 @@ At the end you have a window that rates a film with stars. No kind of node has s
 
 <!-- picture: guide_own_control main -->
 
-The program is `guide_own_control`. It is in [docs/guides/own-control](own-control) in Rust, C++, Python and Go. All four do the same and use the same ids. If you have not used Nativane yet, read [A form](form.md) first.
+The program is `guide_own_control`. It is in [docs/guides/own-control](own-control) in Rust, C++, Python and Go. All four do the same and use the same ids. <!-- guide only -->
+
+If you have not used Nativane yet, read [A form](form.md) first. <!-- guide only -->
 
 ## 1. Two parts
 
@@ -14,14 +16,16 @@ The program has two parts. One is the interface, which is the same on every plat
 
 First ask whether you need one. A control of your own is 200 to 300 lines for each platform. Five Buttons in a Row, or a Slider, are ten lines for all.
 
-Which language can write the control?
+Which language can write the control? <!-- guide only -->
 
-- **Rust** can on every platform.
-- **C++** takes the widget from a file in C, or in Objective-C on macOS. GTK and Windows are C, so C++ gains nothing by a file of its own.
-- **Python** can on Linux with PyGObject, on macOS with PyObjC (`pip install pyobjc-framework-Cocoa`), and on Windows with `ctypes`.
-- **Go** is no reasonable choice for writing a widget: all that the platform calls would have to go through C. It uses the same files in C as C++. Go compiles them itself, as they are in the directory of the program.
+- **Rust** can on every platform. <!-- for: rust -->
+- **C++** takes the widget from a file in C, or in Objective-C on macOS. GTK and Windows are C, so C++ gains nothing by a file of its own. <!-- for: cpp -->
+- **Python** can on Linux with PyGObject, on macOS with PyObjC (`pip install pyobjc-framework-Cocoa`), and on Windows with `ctypes`. <!-- for: python -->
+- **Go** is no reasonable choice for writing a widget: all that the platform calls would have to go through C. It uses the same files in C as C++. Go compiles them itself, as they are in the directory of the program. <!-- for: go -->
 
-Below, open the platform that you need. Where it says "C++ and Go", the code is in C or Objective-C.
+Below, open the platform that you need. Where it says "C++ and Go", the code is in C or Objective-C. <!-- guide only -->
+
+Below, each part has the code of each platform. That of the control is in C, on macOS in Objective-C. <!-- for: cpp go -->
 
 ## 2. The value
 
@@ -1104,7 +1108,7 @@ export function makeStars(name, onChange) {
 
 <!-- end platforms -->
 
-C++ and Go need a few lines around the functions in C, so that a function of the language can be the handler: `make_stars` in the C++ program, and the file [stars.go](own-control/stars.go). The handler lives as long as the control, which says at its end that it is gone.
+C++ and Go need a few lines around the functions in C, so that a function of the language can be the handler: `make_stars` in the C++ program, and the file [stars.go](own-control/stars.go). The handler lives as long as the control, which says at its end that it is gone. <!-- for: cpp go -->
 
 ## 4. Mouse, keys and focus
 
@@ -1477,7 +1481,7 @@ A screen reader sees no stars. Tell it four things: what the control is (a slide
 
 On Windows the trackbar says its value in per cent: three stars are 60 %. On the other platforms the control gives a text, such as "3 of 5".
 
-Name the control and not the host. The focus is in the control, and its name is what is read out.
+Name the control and not the host. The focus is in the control, and its name is what is read out. Give the host no `accessible_label`: a screen reader would then meet the name twice.
 
 <!-- platforms: names from stars -->
 
@@ -2895,13 +2899,15 @@ rating  Label  "4 stars"  148,3 51x18
 
 <!-- end file -->
 
-A browser shows no menus. If the program runs there too, add Buttons.
+A browser shows no menus. If the program runs there too, add Buttons. <!-- for: rust -->
 
 The picture that an agent takes shows the stars, as they are at that moment, also in the middle of an animation. It does not show what another part of the system draws into the window, such as a video or a page of the web on some platforms.
 
 ## The whole program
 
-This is the interface. The controls are in [docs/guides/own-control](own-control), in the files `stars_gtk`, `stars_win32`, `stars_appkit` and `stars_web`.
+This is the interface.
+
+The controls are in [docs/guides/own-control](own-control), in the files `stars_gtk`, `stars_win32`, `stars_appkit` and `stars_web`. <!-- guide only -->
 
 <!-- code -->
 
@@ -3262,7 +3268,7 @@ func build(ui nativane.UI) error {
 
 <!-- end code -->
 
-In the Nativane repository, `cargo run -p nativane --example guide_own_control` starts the Rust program. The other languages are built as their bindings describe: [C++](../../bindings/cpp/README.md), [Python](../../bindings/python/README.md), [Go](../../bindings/go/README.md).
+In the Nativane repository, `cargo run -p nativane --example guide_own_control` starts the Rust program. The other languages are built as their bindings describe: [C++](../../bindings/cpp/README.md), [Python](../../bindings/python/README.md), [Go](../../bindings/go/README.md). <!-- guide only -->
 
 ## What to look out for
 
