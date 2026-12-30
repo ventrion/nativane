@@ -115,6 +115,14 @@ The application ends when its last window closes. `ui.quit()` closes all windows
 
 `window.close()` closes one window, without asking. To ask before the user closes a window, give it `on_close_requested`, as in the example of [Window](#window). A MenuItem with the role "quit" asks each window in the same way.
 
+## What a platform lacks
+
+A browser shows no Menus and no dialogs for files, and has one window. All of it can be described, and the same program runs there; a second Window is an error. To leave out what would do nothing, such as a button "Open…", ask for the capability:
+
+{{snippet crates/nativane/tests/reference.rs capabilities}}
+
+The others are `Menus`, `MultipleWindows`, `NativeHost` and `Screenshot`.
+
 ## Widgets of the platform
 
 What no kind of node offers, such as a drawing, a video or a browser view, is a widget of the platform in a `NativeHost`. The method `content` comes from a trait in the module of the platform, `nativane::gtk`, `nativane::win32`, `nativane::appkit` or `nativane::web`, and takes the widget type of that platform: a `gtk4` widget, an `HWND`, an `NSView` or a `web_sys::Element`. Use the `gtk4`, `windows`, `objc2_app_kit` and `web_sys` that these modules export, so that both sides have the same version. The example for GTK is under [NativeHost](#nativehost). In a browser:

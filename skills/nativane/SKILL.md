@@ -28,9 +28,9 @@ The kinds of node are `Window`, `Dialog`, `Message`, `OpenDialog`, `SaveDialog`,
 Do not search for these, they do not exist yet:
 
 - No tree view, password field, spin box, chooser of dates or colors, or field that both takes text and offers options, and no pictures in buttons, Menus or Tables.
-- No tooltips, timers, drag and drop or notifications, and only texts on the clipboard. No way to read or set how far a ScrollView is scrolled, only to scroll to a node. No way to ask whether the platform has menus or dialogs for files.
+- No tooltips, timers, drag and drop or notifications, and only texts on the clipboard. No way to read or set how far a ScrollView is scrolled, only to scroll to a node.
 - No drawing, and no styling: no fonts, colors or borders. Controls look as the platform draws them.
-- The browser has only Rust, and shows no Menus, also no context menus: the same program runs without them there, so give what matters a Button too.
+- The browser has only Rust, and shows no Menus, also no context menus, and no dialogs for files (Rust can ask for both): the same program runs without them there, so give what matters a Button too.
 - Nothing is published in a registry: depend on a checkout or the repository, `https://github.com/ventrion/nativane`.
 
 ## How an application is written
