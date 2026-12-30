@@ -315,6 +315,19 @@ default = ""
 doc = "What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF)."
 
 [[property]]
+name = "hosted_value"
+spelled = "value"
+type = "string"
+default = ""
+doc = "What the widget shows, as a text for an agent, such as \"3\" for a rating. The user does not see it."
+
+[[property]]
+name = "kind_name"
+type = "string"
+default = ""
+doc = "What kind of control the widget is, for an agent, such as \"Rating\". Shown in place of NativeHost."
+
+[[property]]
 name = "placeholder"
 type = "string"
 default = ""
@@ -505,6 +518,14 @@ doc = "The user activated the button, the header of a column or the item of a me
 [[event]]
 name = "change"
 doc = "The user changed the node's value."
+
+[[event]]
+name = "set_value"
+doc = "An agent asks for a value: do what the user does to choose it. Never sent for what the user does."
+
+[[event]]
+name = "click_part"
+doc = "An agent clicks on one of the `parts`: do what a click of the user there does. Never sent for one of the user."
 
 [[event]]
 name = "submit"
@@ -804,3 +825,8 @@ doc = "Hosts one platform widget supplied by the application."
 children = "none"
 focusable = true
 groups = ["common", "control", "item"]
+properties = ["hosted_value", "kind_name"]
+events = [
+  { name = "set_value", payload = { name = "value", type = "string", doc = "The value that the widget is to have." } },
+  { name = "click_part", payload = { name = "part", type = "string", doc = "The name of the part." } },
+]

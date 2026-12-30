@@ -84,6 +84,7 @@ const HANDLE_METHODS: &[&str] = &[
     "follow",
     "content",
     "remove_content",
+    "parts",
 ];
 const HANDLER: &str = "on_";
 

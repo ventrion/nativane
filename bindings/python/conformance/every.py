@@ -368,10 +368,10 @@ def every(ui: Ui) -> None:
         .shrink(14)
         .align_self(AlignSelf.START)
         .column_span(23)
-        .value(32)
-        .minimum(33)
-        .maximum(34)
-        .step(35)
+        .value(34)
+        .minimum(35)
+        .maximum(36)
+        .step(37)
         .on_change(
             lambda value: log.event_with("slider", "change", value)
         )
@@ -391,8 +391,8 @@ def every(ui: Ui) -> None:
         .shrink(14)
         .align_self(AlignSelf.START)
         .column_span(23)
-        .value(32)
-        .maximum(34)
+        .value(34)
+        .maximum(36)
         .indeterminate(True)
     )
     everything.child(
@@ -560,7 +560,7 @@ def every(ui: Ui) -> None:
         .shrink(14)
         .align_self(AlignSelf.START)
         .column_span(23)
-        .row_height(140)
+        .row_height(142)
         .records(
             ui.records(["a", "b"], str), lambda key: ui.label().text(key)
         )
@@ -580,6 +580,14 @@ def every(ui: Ui) -> None:
         .shrink(14)
         .align_self(AlignSelf.START)
         .column_span(23)
+        .value("value of NativeHost é🙂")
+        .kind_name("kind_name of NativeHost é🙂")
+        .on_set_value(
+            lambda value: log.event_with("native_host", "set_value", value)
+        )
+        .on_click_part(
+            lambda value: log.event_with("native_host", "click_part", value)
+        )
     )
     (
         ui.window()

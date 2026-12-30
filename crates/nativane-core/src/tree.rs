@@ -11,6 +11,7 @@ use std::rc::Rc;
 use crate::arena::Arena;
 use crate::event::Handler;
 use crate::list::{Building, ListState};
+use crate::parts::PartsSource;
 use crate::rows::RowState;
 use crate::{
     Answer, Children, EffectId, EnumValue, EventKind, MenuRole, NodeId, PropertyId, Shortcut,
@@ -70,6 +71,8 @@ pub(crate) struct Node {
     owner: Option<NodeId>,
     /// `close` was called, `closed` has not been handled yet.
     closing: bool,
+    /// Only of a NativeHost.
+    pub(crate) parts: Option<PartsSource>,
     /// Only of a Table.
     pub(crate) rows: Option<Box<RowState>>,
     /// Only of a List.
@@ -148,7 +151,7 @@ impl Tree {
         self.nodes.get(id).ok_or(UsageError::StaleNode(id))
     }
 
-    fn node_mut(&mut self, id: NodeId) -> Result<&mut Node, UsageError> {
+    pub(crate) fn node_mut(&mut self, id: NodeId) -> Result<&mut Node, UsageError> {
         self.nodes.get_mut(id).ok_or(UsageError::StaleNode(id))
     }
 
@@ -220,6 +223,7 @@ impl Tree {
             bound: Vec::new(),
             owner: None,
             closing: false,
+            parts: None,
             rows: (kind == WidgetKind::Table).then(Box::default),
             list: (kind == WidgetKind::List).then(Box::default),
             sent: Sent {
@@ -798,6 +802,10 @@ impl Tree {
             list.set_height(height.as_px());
         }
         node.store(property, value);
+        // For the inspection alone, which reads them from here.
+        if matches!(property, PropertyId::HostedValue | PropertyId::KindName) {
+            return Ok(());
+        }
         // The backend is told of positions instead.
         if matches!(property, PropertyId::Selection | PropertyId::Multiple)
             && let Some(rows) = &mut node.rows

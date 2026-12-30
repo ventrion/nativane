@@ -18300,6 +18300,148 @@ unsafe extern "C" fn nva_native_host_bind_column_span(
     })
 }
 
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_native_host_set_value(
+    node: u64,
+    value: *const c_char,
+    value_len: usize,
+) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let value = unsafe { crate::text::Text::new(value, value_len) };
+    export(c"nva_native_host_set_value", node, move || {
+        node::set_string(WidgetKind::NativeHost, PropertyId::HostedValue, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_native_host_bind_value(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_native_host_bind_value",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_native_host_bind_value", node, move || {
+        node::bind(
+            WidgetKind::NativeHost,
+            PropertyId::HostedValue,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_native_host_set_kind_name(
+    node: u64,
+    value: *const c_char,
+    value_len: usize,
+) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let value = unsafe { crate::text::Text::new(value, value_len) };
+    export(c"nva_native_host_set_kind_name", node, move || {
+        node::set_string(WidgetKind::NativeHost, PropertyId::KindName, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_native_host_bind_kind_name(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_native_host_bind_kind_name",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_native_host_bind_kind_name", node, move || {
+        node::bind(
+            WidgetKind::NativeHost,
+            PropertyId::KindName,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_native_host_on_set_value(
+    node: u64,
+    handler: Option<callback::StringEventFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let handler = unsafe {
+        Callback::new(
+            handler,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_native_host_on_set_value",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_native_host_on_set_value", node, move || {
+        node::on_string(WidgetKind::NativeHost, EventKind::SetValue, node, handler)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_native_host_on_click_part(
+    node: u64,
+    handler: Option<callback::StringEventFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let handler = unsafe {
+        Callback::new(
+            handler,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_native_host_on_click_part",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_native_host_on_click_part", node, move || {
+        node::on_string(WidgetKind::NativeHost, EventKind::ClickPart, node, handler)
+    })
+}
+
 #[cfg(all(target_os = "linux", feature = "gtk"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn nva_gtk_native_host_set_content(

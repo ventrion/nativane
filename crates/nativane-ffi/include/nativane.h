@@ -5023,6 +5023,38 @@ nva_status nva_native_host_bind_column_span(nva_node node,
         const nva_signal *signals, size_t count, nva_value_fn value,
         void *user_data, nva_release_fn release);
 
+/* What the widget shows, as a text for an agent, such as "3" for a rating. The
+   user does not see it. Default: "". */
+nva_status nva_native_host_set_value(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `value` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_native_host_bind_value(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* What kind of control the widget is, for an agent, such as "Rating". Shown in
+   place of NativeHost. Default: "". */
+nva_status nva_native_host_set_kind_name(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `kind_name` follow signals, through nva_value_set_string, until it is set
+   or bound again. */
+nva_status nva_native_host_bind_kind_name(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* An agent asks for a value: do what the user does to choose it. Never sent for
+   what the user does. Gets `value`: The value that the widget is to have. */
+nva_status nva_native_host_on_set_value(nva_node node,
+        nva_string_event_fn handler, void *user_data, nva_release_fn release);
+
+/* An agent clicks on one of the `parts`: do what a click of the user there
+   does. Never sent for one of the user. Gets `part`: The name of the part. */
+nva_status nva_native_host_on_click_part(nva_node node,
+        nva_string_event_fn handler, void *user_data, nva_release_fn release);
+
 #ifdef __cplusplus
 }
 #endif

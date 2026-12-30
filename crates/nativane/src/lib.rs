@@ -217,7 +217,8 @@ pub use app::{App, BuildResult, RunError};
 pub use error::Error;
 pub use generated::*;
 pub use nativane_core::{
-    ApplicationGone, Bytes, Insets, InvalidValue, Length, TurnError, UsageError, WidgetKind,
+    ApplicationGone, Bytes, Insets, InvalidValue, Length, Part, Rect, TurnError, UsageError,
+    WidgetKind,
 };
 pub use node::{Child, Owner};
 pub use property::{IntoProperty, IntoValue};

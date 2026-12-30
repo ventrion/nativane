@@ -1816,6 +1816,20 @@ FUNCTIONS: Final[dict[str, str]] = {
     "nva_native_host_bind_column_span": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
     ),
+    "nva_native_host_set_value": "Status(Node, Text, Size)",
+    "nva_native_host_bind_value": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_native_host_set_kind_name": "Status(Node, Text, Size)",
+    "nva_native_host_bind_kind_name": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
+    "nva_native_host_on_set_value": (
+        "Status(Node, nva_string_event_fn, UserData, nva_release_fn)"
+    ),
+    "nva_native_host_on_click_part": (
+        "Status(Node, nva_string_event_fn, UserData, nva_release_fn)"
+    ),
     "nva_gtk_native_host_set_content": "Status(Node, GtkWidget)",
     "nva_gtk_native_host_remove_content": "Status(Node)",
     "nva_win32_control": "Window(App, Text, Size, Text, Size, U32, F64, F64)",

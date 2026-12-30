@@ -246,6 +246,16 @@ pub(crate) fn subtree(out: &mut String, node: &Node, targets: &Targets, all_prop
             continue;
         }
         out.push('\n');
+        for part in &node.parts {
+            out.extend(std::iter::repeat_n("  ", depth + 1));
+            let [x, y, width, height]: [Pixels; 4] = part.frame.into();
+            let (name, text) = (quoted(&part.name), quoted(&part.text));
+            let _ = writeln!(out, "part {name}: {text}  {x},{y} {width}x{height}");
+        }
+        if node.more_parts > 0 {
+            out.extend(std::iter::repeat_n("  ", depth + 1));
+            let _ = writeln!(out, "{} more parts", node.more_parts);
+        }
         for row in node.rows.iter().flat_map(|rows| &rows.shown) {
             if let Some(path) = &row.node {
                 keys.insert(path.as_str(), row.key.as_str());
@@ -278,9 +288,26 @@ fn row(row: &Row) -> String {
 /// Target, kind, content of a NativeHost, text or value, frame as `x,y widthxheight`, and states; with
 /// `all_properties` also the other properties that differ from the default.
 pub(crate) fn line(node: &Node, targets: &Targets, all_properties: bool) -> String {
-    let mut parts = vec![targets.of(&node.id, &node.path), visible(&node.kind)];
-    if let Some(content) = &node.content {
+    let given = |name| match node.properties.get(name) {
+        Some(PropertyValue::String(text)) if !text.is_empty() => Some(text),
+        _ => None,
+    };
+    // What the application calls the widget says more than its class.
+    let kind_name = given("kind_name").filter(|_| node.kind == "NativeHost");
+    let mut parts = vec![targets.of(&node.id, &node.path)];
+    match kind_name.map(|name| visible(name)) {
+        // One word, or it would look like something else on the line.
+        Some(name) if !name.contains(' ') => parts.push(name),
+        Some(name) => parts.push(quoted(&name)),
+        None => parts.push(visible(&node.kind)),
+    }
+    if let Some(content) = &node.content
+        && kind_name.is_none()
+    {
         parts.push(format!("content={}", quoted(content)));
+    }
+    if kind_name.is_some() {
+        parts.extend(given("accessible_label").map(|label| quoted(label)));
     }
     let owner = node.owner.as_ref();
     parts.extend(owner.map(|owner| format!("owner={}", targets.of("", owner))));
@@ -335,7 +362,9 @@ pub(crate) fn line(node: &Node, targets: &Targets, all_properties: bool) -> Stri
         ];
         let others = node.properties.iter();
         let others = others.filter(|(name, _)| {
-            !shown.contains(&name.as_str()) && !of_question.contains(&name.as_str())
+            let is_told =
+                kind_name.is_some() && ["kind_name", "accessible_label"].contains(&&***name);
+            !shown.contains(&name.as_str()) && !of_question.contains(&name.as_str()) && !is_told
         });
         parts.extend(others.map(|(name, set)| format!("{}={}", visible(name), value(set))));
     }
@@ -415,6 +444,7 @@ pub(crate) fn issue(found: &FoundIssue, targets: &Targets) -> String {
         Defect::DuplicateId { .. } => "duplicate_id",
         Defect::DuplicateShortcut { .. } => "duplicate_shortcut",
         Defect::BrokenImage => "broken_image",
+        Defect::WrongParts => "wrong_parts",
         Defect::MissingAccessibleName => "missing_accessible_name",
         Defect::FrameMismatch { .. } => "frame_mismatch",
     };

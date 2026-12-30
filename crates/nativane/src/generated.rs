@@ -6467,6 +6467,48 @@ impl NativeHost {
         *self
     }
 
+    /// What the widget shows, as a text for an agent, such as "3" for a rating. The user does not see it.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn value(&self, value: impl IntoProperty<String>) -> NativeHost {
+        self.0.set(PropertyId::HostedValue, value.into_property());
+        *self
+    }
+
+    /// What kind of control the widget is, for an agent, such as "Rating". Shown in place of NativeHost.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn kind_name(&self, kind_name: impl IntoProperty<String>) -> NativeHost {
+        self.0.set(PropertyId::KindName, kind_name.into_property());
+        *self
+    }
+
+    /// An agent asks for a value: do what the user does to choose it. Never sent for what the user does.
+    ///
+    /// The handler gets `value`: The value that the widget is to have.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_set_value(&self, handler: impl FnMut(String) + 'static) -> NativeHost {
+        self.0
+            .on_value(EventKind::SetValue, "on_set_value", handler);
+        *self
+    }
+
+    /// An agent clicks on one of the `parts`: do what a click of the user there does. Never sent for one of the user.
+    ///
+    /// The handler gets `part`: The name of the part.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_click_part(&self, handler: impl FnMut(String) + 'static) -> NativeHost {
+        self.0
+            .on_value(EventKind::ClickPart, "on_click_part", handler);
+        *self
+    }
+
     /// Gives it the keyboard focus, when all changes made so far are shown. The last
     /// call before that counts. Without effect if it is not shown or not enabled by then.
     #[track_caller]

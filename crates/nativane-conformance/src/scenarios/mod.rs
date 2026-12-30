@@ -102,6 +102,7 @@ pub static SCENARIOS: &[Scenario] = &[
     native_host::EMPTY_HOST,
     native_host::HOSTED_WIDGET,
     native_host::FOCUSED_HOST,
+    native_host::TOLD_HOST,
     row::ROW,
     rows::ROWS,
     screenshot::SCREENSHOT,

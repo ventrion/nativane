@@ -1,6 +1,6 @@
 //! What a [`NativeHost`] has on every platform, besides what is generated.
 
-use nativane_core::UsageError;
+use nativane_core::{Part, UsageError};
 
 use crate::signal::{Signal, State};
 use crate::{Child, NativeHost};
@@ -24,6 +24,45 @@ impl<T> From<&State<T>> for Signal<T> {
 }
 
 impl NativeHost {
+    /// Has a function tell the parts of the widget in it, such as the bars of a chart,
+    /// for an agent that looks at the application. Each has a name of its own, a text for
+    /// people and a frame in the host, in logical pixels.
+    ///
+    /// ```
+    /// # use nativane::{Part, Rect};
+    /// # fn build(ui: nativane::Ui) {
+    /// let rating = ui.state(3);
+    /// ui.native_host() // With `.content(&stars)`, from the module of the platform.
+    ///     .kind_name("Rating")
+    ///     .value(rating.map(|stars| stars.to_string()))
+    ///     .on_set_value(move |value| {
+    ///         if let Ok(stars @ 1..=5) = value.parse() {
+    ///             rating.set(stars);
+    ///         }
+    ///     })
+    ///     .parts(|| {
+    ///         let star = |n: i32| Part {
+    ///             name: n.to_string(),
+    ///             text: format!("{n} stars"),
+    ///             frame: Rect { x: f64::from(n - 1) * 28.0, y: 0.0, width: 28.0, height: 26.0 },
+    ///         };
+    ///         (1..=5).map(star).collect()
+    ///     })
+    ///     .on_click_part(move |star| rating.set(star.parse().unwrap_or(0)));
+    /// # }
+    /// ```
+    ///
+    /// It is asked whenever somebody looks, and only then, so it tells what is there now
+    /// and nothing has to be said when that changes. It may read states but not set any. A
+    /// second call replaces it.
+    #[track_caller]
+    pub fn parts(&self, mut parts: impl FnMut() -> Vec<Part> + 'static) -> NativeHost {
+        self.node().change("parts", |app, node, _| {
+            app.set_parts(node, Some(Box::new(move || parts())))
+        });
+        *self
+    }
+
     /// Has the widget in it follow a state or a signal: `show` gets the value and shows
     /// it in the widget, whose properties Nativane does not know.
     ///

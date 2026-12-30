@@ -379,6 +379,8 @@ fn actions_for(
         EventKind::Confirm if kind.is_file_dialog() => &[ActionKind::SetValue],
         EventKind::Cancel if kind.is_file_dialog() => &[ActionKind::Close],
         EventKind::Click => &[ActionKind::Click],
+        EventKind::SetValue => &[ActionKind::SetValue],
+        EventKind::ClickPart => &[ActionKind::Click],
         EventKind::Submit => &[ActionKind::Submit],
         EventKind::CloseRequested => &[ActionKind::Close],
         EventKind::Closed => &[],

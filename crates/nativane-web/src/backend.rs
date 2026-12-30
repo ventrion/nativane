@@ -1105,6 +1105,8 @@ impl Page {
                 }
             }
             // The core sends the places of the selected rows, or the rows of a List, instead.
+            // For the inspection alone, and never sent.
+            PropertyId::HostedValue | PropertyId::KindName => {}
             PropertyId::Selection | PropertyId::RowHeight => {}
             // Of a TableColumn, which has taken it.
             PropertyId::TextAlign | PropertyId::Sort | PropertyId::Shortcut | PropertyId::Role => {}

@@ -454,7 +454,9 @@
     F64(native_host, grow, 0.0) \
     F64(native_host, shrink, 0.0) \
     ENUM(native_host, align_self, AlignSelf) \
-    F64(native_host, column_span, 1.0)
+    F64(native_host, column_span, 1.0) \
+    STRING(native_host, value) \
+    STRING(native_host, kind_name)
 
 /* PLAIN(kind, event, ""), or with a payload STRING, BOOL, F64 or STRINGS(kind, event, the property that the event has changed) */
 #define EVERY_EVENT(PLAIN, STRING, BOOL, F64, STRINGS) \
@@ -482,7 +484,9 @@
     STRINGS(table, change, "selection") \
     PLAIN(table, submit, "") \
     PLAIN(table_column, click, "") \
-    PLAIN(menu_item, click, "")
+    PLAIN(menu_item, click, "") \
+    STRING(native_host, set_value, "") \
+    STRING(native_host, click_part, "")
 
 /* CODE(enum or Capability, value in Rust, constant) */
 #define EVERY_CODE(CODE) \
@@ -1448,7 +1452,13 @@
     FUNCTION(nva_native_host_set_align_self) \
     FUNCTION(nva_native_host_bind_align_self) \
     FUNCTION(nva_native_host_set_column_span) \
-    FUNCTION(nva_native_host_bind_column_span)
+    FUNCTION(nva_native_host_bind_column_span) \
+    FUNCTION(nva_native_host_set_value) \
+    FUNCTION(nva_native_host_bind_value) \
+    FUNCTION(nva_native_host_set_kind_name) \
+    FUNCTION(nva_native_host_bind_kind_name) \
+    FUNCTION(nva_native_host_on_set_value) \
+    FUNCTION(nva_native_host_on_click_part)
 
 /* The same for those of nativane_gtk.h */
 #define EVERY_GTK_FUNCTION(GTK_FUNCTION) \

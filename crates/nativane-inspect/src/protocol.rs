@@ -374,6 +374,13 @@ pub struct Node {
     /// is none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
+    /// For a NativeHost whose application tells them, the parts of the widget, at most
+    /// 1000 of them. Left out if there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<Part>,
+    /// How many more parts there are. Left out if there are none.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub more_parts: usize,
     /// For a root that was opened over another one, such as a Dialog or a Message, the path of
     /// that one. Left out for any other node.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -451,6 +458,10 @@ pub struct Row {
 
 fn is_false(value: &bool) -> bool {
     !value
+}
+
+fn is_zero(value: &usize) -> bool {
+    *value == 0
 }
 
 /// A rectangle in logical pixels: x, y, width, height. Rounded to hundredths.
@@ -612,6 +623,8 @@ pub enum Defect {
         /// All these items.
         paths: Vec<String>,
     },
+    /// The application tells of parts of a NativeHost that cannot be used. The others can.
+    WrongParts,
     /// The `data` of an Image is no picture that the platform can show.
     BrokenImage,
     /// A control has neither a text nor an accessible label.
@@ -623,6 +636,20 @@ pub enum Defect {
         /// The frame that the platform shows.
         actual: Frame,
     },
+}
+
+/// A place in the widget of a NativeHost that has a name, such as a bar of a chart.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Part {
+    /// The `value` of a `click` on it.
+    pub name: String,
+    /// What it shows or means, such as `Jan: 40`.
+    pub text: String,
+    /// Where it is in the host.
+    pub frame: Frame,
+    /// The same relative to the content area of the window. Left out if the host is not
+    /// shown.
+    pub window_frame: Option<Frame>,
 }
 
 /// A side of a rectangle.
@@ -777,7 +804,7 @@ impl Request {
 }
 
 pub(crate) const VALUE_FOR_SET_VALUE: &str = "\"set_value\" and \"resize\" need a \"value\", \"scroll_to\" may have one for a Table or a List \
-     and \"click\" for a Message, and no other action takes one";
+     and \"click\" for a Message or a NativeHost, and no other action takes one";
 
 fn parse_call(message: &[u8], id: &mut Option<Id>) -> Result<Call, Error> {
     let invalid = |message: &str| Error::new(codes::INVALID_REQUEST, message);

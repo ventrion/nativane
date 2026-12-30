@@ -387,7 +387,7 @@ fn a_wrong_command_line_is_repeated_with_escapes() {
     let place = Place::new();
     // What clap repeats: an argument too many, an unknown one, a bad value.
     let cases: &[&[&str]] = &[
-        &["click", "a", "\u{1b}[31mX"],
+        &["click", "a", "b", "\u{1b}[31mX"],
         &["\u{1b}]0;title\u{7}"],
         &["--\u{1b}[31mX"],
         &["tree", "--pid", "\u{1b}[31mX\u{9b}"],
@@ -808,6 +808,45 @@ fn a_picture_does_not_replace_what_appeared_in_the_meantime() {
     assert!(!place.path().join("nowhere.png").exists());
     // The directory of the socket, the file and the link: nothing is left over.
     assert_eq!(std::fs::read_dir(place.path()).unwrap().count(), 3);
+}
+
+#[test]
+fn a_host_is_shown_as_what_the_application_calls_it() {
+    let place = Place::new();
+    let host = || {
+        let mut node = button("sales", "r/native_host[0]");
+        node["kind"] = json!("NativeHost");
+        node["content"] = json!("GtkDrawingArea");
+        node["properties"] = json!({
+            "accessible_label": "Sold in a month", "kind_name": "Canvas", "value": "Mar"
+        });
+        node["parts"] = json!([
+            { "name": "Jan", "text": "Jan: 40", "frame": [0, 50, 37, 40], "window_frame": null }
+        ]);
+        node["more_parts"] = json!(2);
+        node
+    };
+    let _app = FakeApp::start(&place, move |request| match request["method"].as_str() {
+        Some("node") => Ok(host()),
+        Some("action") => {
+            assert_eq!(request["params"]["action"], "click");
+            assert_eq!(request["params"]["value"], "Jan");
+            Ok(json!({ "node": host() }))
+        }
+        _ => Ok(json!({ "backend": "fake", "roots": [host()] })),
+    });
+    let output = place.run(&["node", "sales"]);
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    let out = String::from_utf8(output.stdout).unwrap();
+    let lines: Vec<_> = out.lines().collect();
+    let start = "sales  Canvas  \"Sold in a month\"  value=\"Mar\"  ";
+    assert!(lines[0].starts_with(start), "{out}");
+    assert!(!lines[0].contains("kind_name"), "{out}");
+    assert_eq!(lines[1], "  part \"Jan\": \"Jan: 40\"  0,50 37x40");
+    assert_eq!(lines[2], "  2 more parts");
+
+    let output = place.run(&["click", "sales", "Jan"]);
+    assert_eq!(code(&output), 0, "{}", err(&output));
 }
 
 #[test]

@@ -489,7 +489,7 @@ fn a_size_that_is_none_says_how_to_write_one() {
     assert_eq!(
         error.message,
         "\"set_value\" and \"resize\" need a \"value\", \"scroll_to\" may have one for a Table \
-         or a List and \"click\" for a Message, and no other action takes one"
+         or a List and \"click\" for a Message or a NativeHost, and no other action takes one"
     );
 }
 

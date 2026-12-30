@@ -6786,6 +6786,56 @@ public:
         return *this;
     }
 
+    /// What the widget shows, as a text for an agent, such as "3" for a rating. The user does not see it.
+    ///
+    /// Default: `""`.
+    nativane::native_host value(const property<std::string>& value,
+        std::source_location where = std::source_location::current()) const
+    {
+        value.apply(handle(), &nva_native_host_set_value, &nva_native_host_bind_value,
+            {"native_host", "value", where});
+        return *this;
+    }
+
+    /// What kind of control the widget is, for an agent, such as "Rating". Shown in place of NativeHost.
+    ///
+    /// Default: `""`.
+    nativane::native_host kind_name(const property<std::string>& kind_name,
+        std::source_location where = std::source_location::current()) const
+    {
+        kind_name.apply(handle(), &nva_native_host_set_kind_name, &nva_native_host_bind_kind_name,
+            {"native_host", "kind_name", where});
+        return *this;
+    }
+
+    /// An agent asks for a value: do what the user does to choose it. Never sent for what the user does.
+    ///
+    /// The handler gets `value`, a `std::string`: The value that the widget is to have.
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F, std::string>
+    nativane::native_host on_set_value(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_native_host_on_set_value, &detail::run_string_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"native_host", "on_set_value", where});
+        return *this;
+    }
+
+    /// An agent clicks on one of the `parts`: do what a click of the user there does. Never sent for one of the user.
+    ///
+    /// The handler gets `part`, a `std::string`: The name of the part.
+    /// It replaces the handler set before.
+    template <class F>
+        requires detail::handler_of<F, std::string>
+    nativane::native_host on_click_part(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::handle(handle(), &nva_native_host_on_click_part, &detail::run_string_event<std::decay_t<F>>,
+            std::forward<F>(handler), {"native_host", "on_click_part", where});
+        return *this;
+    }
+
     /// Gives it the keyboard focus, when all changes made so far are shown. The last
     /// call before that counts. Without effect if it is not shown or not enabled by
     /// then.

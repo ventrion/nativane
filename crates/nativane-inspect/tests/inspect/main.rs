@@ -7,6 +7,7 @@ mod drawing;
 mod format;
 mod issues;
 mod list;
+mod parts;
 mod rows;
 mod scrolling;
 mod settling;

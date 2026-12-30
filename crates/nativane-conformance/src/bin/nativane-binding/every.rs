@@ -298,10 +298,10 @@ pub(crate) fn every(ui: Ui) {
             .shrink(14)
             .align_self(AlignSelf::Start)
             .column_span(23)
-            .value(32)
-            .minimum(33)
-            .maximum(34)
-            .step(35)
+            .value(34)
+            .minimum(35)
+            .maximum(36)
+            .step(37)
             .on_change(move |value| log.event_with("slider", "change", value)),
     );
     all.child(
@@ -319,8 +319,8 @@ pub(crate) fn every(ui: Ui) {
             .shrink(14)
             .align_self(AlignSelf::Start)
             .column_span(23)
-            .value(32)
-            .maximum(34)
+            .value(34)
+            .maximum(36)
             .indeterminate(true),
     );
     all.child(
@@ -502,7 +502,7 @@ pub(crate) fn every(ui: Ui) {
             .shrink(14)
             .align_self(AlignSelf::Start)
             .column_span(23)
-            .row_height(140)
+            .row_height(142)
             .records(
                 ui.records(["a", "b"].map(String::from), |key: &String| key.clone()),
                 move |key| ui.label().text(key),
@@ -522,7 +522,11 @@ pub(crate) fn every(ui: Ui) {
             .grow(13)
             .shrink(14)
             .align_self(AlignSelf::Start)
-            .column_span(23),
+            .column_span(23)
+            .value("value of NativeHost é🙂")
+            .kind_name("kind_name of NativeHost é🙂")
+            .on_set_value(move |value| log.event_with("native_host", "set_value", value))
+            .on_click_part(move |value| log.event_with("native_host", "click_part", value)),
     );
     ui.window().id("window_visible").visible(false);
     ui.window()

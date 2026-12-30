@@ -8059,6 +8059,52 @@ func (n NativeHost) BindColumnSpan(value Signal[float64]) NativeHost {
 	return n
 }
 
+// Value sets a property: what the widget shows, as a text for an agent, such as "3" for a rating. The user does not see it.
+//
+// Default: "".
+func (n NativeHost) Value(value string) NativeHost {
+	n.setString(C.nativane_go_string_fn(C.nva_native_host_set_value), "NativeHost", "Value", value)
+	return n
+}
+
+// BindValue has the property of [NativeHost.Value] follow a signal, until that is called or
+// another signal is bound.
+func (n NativeHost) BindValue(value Signal[string]) NativeHost {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_native_host_bind_value), "NativeHost", "BindValue", value, passString)
+	return n
+}
+
+// KindName sets a property: what kind of control the widget is, for an agent, such as "Rating". Shown in place of NativeHost.
+//
+// Default: "".
+func (n NativeHost) KindName(value string) NativeHost {
+	n.setString(C.nativane_go_string_fn(C.nva_native_host_set_kind_name), "NativeHost", "KindName", value)
+	return n
+}
+
+// BindKindName has the property of [NativeHost.KindName] follow a signal, until that is called or
+// another signal is bound.
+func (n NativeHost) BindKindName(value Signal[string]) NativeHost {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_native_host_bind_kind_name), "NativeHost", "BindKindName", value, passString)
+	return n
+}
+
+// OnSetValue sets the handler of an event: an agent asks for a value: do what the user does to choose it. Never sent for what the user does. The handler gets value: the value that the widget is to have.
+//
+// It replaces the handler set before.
+func (n NativeHost) OnSetValue(handler func(value string)) NativeHost {
+	n.onStringEvent(C.nativane_go_string_event_fn(C.nva_native_host_on_set_value), "NativeHost", "OnSetValue", handler)
+	return n
+}
+
+// OnClickPart sets the handler of an event: an agent clicks on one of the `parts`: do what a click of the user there does. Never sent for one of the user. The handler gets part: the name of the part.
+//
+// It replaces the handler set before.
+func (n NativeHost) OnClickPart(handler func(part string)) NativeHost {
+	n.onStringEvent(C.nativane_go_string_event_fn(C.nva_native_host_on_click_part), "NativeHost", "OnClickPart", handler)
+	return n
+}
+
 // Focus gives it the keyboard focus, when all changes made so far are shown. The last
 // call before that counts. Without effect if it is not shown or not enabled by then.
 func (n NativeHost) Focus() NativeHost {

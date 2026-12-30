@@ -28,6 +28,15 @@ pub(crate) fn find(snapshot: &mut Snapshot) {
             found.extend(name(entry).map(|issue| (index, issue)));
         }
     }
+    for (index, entry) in snapshot.entries.iter().enumerate() {
+        if !entry.parts.wrong.is_empty() {
+            let message = format!(
+                "What the application tells of the parts is wrong: {}.",
+                entry.parts.wrong.join(", ")
+            );
+            found.push((index, issue(Defect::WrongParts, message)));
+        }
+    }
     shortcuts(snapshot, &mut found);
     for (id, nodes) in snapshot.duplicates() {
         let is_shown = |index: &&usize| {

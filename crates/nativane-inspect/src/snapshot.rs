@@ -14,8 +14,8 @@ use nativane_core::{
 
 use crate::issues;
 use crate::protocol::{
-    Error, ErrorData, FoundIssue, Frame, Issue, Issues, Node, Pixels, PropertyValue, Row, Rows,
-    codes,
+    Error, ErrorData, FoundIssue, Frame, Issue, Issues, Node, Part, Pixels, PropertyValue, Row,
+    Rows, codes,
 };
 
 pub(crate) struct Snapshot {
@@ -36,6 +36,8 @@ pub(crate) struct Entry {
     pub owner: Option<usize>,
     /// The type of the widget in a NativeHost, as the platform names it.
     pub content: Option<String>,
+    /// What the application tells of the widget in a NativeHost.
+    pub parts: nativane_core::Parts,
     pub children: Vec<usize>,
     context_menu: Option<usize>,
     /// `None` for what is in no context menu.
@@ -58,6 +60,9 @@ pub(crate) struct Entry {
     /// Those in view, for a Table or a List.
     rows: Option<Rows>,
 }
+
+/// The most parts of one node in an answer.
+const MAX_PARTS: usize = 1000;
 
 /// What a node gets from above.
 struct Above {
@@ -133,6 +138,9 @@ impl Snapshot {
     pub fn look(&mut self, app: &Application) {
         for entry in &mut self.entries {
             entry.content = app.content_type(entry.node).ok().flatten();
+            if entry.kind == WidgetKind::NativeHost {
+                entry.parts = app.parts(entry.node).ok().flatten().unwrap_or_default();
+            }
             entry.observed = app.observe(entry.node).ok().flatten();
             entry.image_error = app.image_error(entry.node).ok().flatten();
             entry.out_of_view = app.is_out_of_view(entry.node) == Ok(true);
@@ -239,6 +247,7 @@ impl Snapshot {
             node,
             kind,
             content: None,
+            parts: Default::default(),
             owner: None,
             children: Vec::new(),
             context_menu: None,
@@ -354,11 +363,26 @@ impl Snapshot {
     fn report_below(&self, index: usize) -> Node {
         let entry = &self.entries[index];
         let observed = entry.observed.as_ref();
+        let all = &entry.parts.parts;
+        let parts = all.iter().take(MAX_PARTS).map(|part| Part {
+            name: part.name.clone(),
+            text: part.text.clone(),
+            frame: frame(part.frame),
+            window_frame: observed.map(|observed| {
+                frame(Rect {
+                    x: observed.window_frame.x + part.frame.x,
+                    y: observed.window_frame.y + part.frame.y,
+                    ..part.frame
+                })
+            }),
+        });
         Node {
             id: entry.id.clone(),
             path: self.path(index),
             kind: entry.kind.name().into(),
             content: entry.content.clone(),
+            parts: parts.collect(),
+            more_parts: all.len().saturating_sub(MAX_PARTS),
             owner: entry.owner.map(|owner| self.path(owner)),
             visible: entry.visible,
             enabled: entry.enabled,

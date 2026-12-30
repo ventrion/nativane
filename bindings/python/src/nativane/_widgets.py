@@ -7037,6 +7037,70 @@ class NativeHost(HostContent, Focusable, HasContextMenu, Child):
         )
         return self
 
+    def value(self, value: str | Signal[str]) -> NativeHost:
+        """What the widget shows, as a text for an agent, such as "3" for a rating. The
+        user does not see it.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "value",
+            STRING,
+            library.nva_native_host_set_value,
+            library.nva_native_host_bind_value,
+            value,
+        )
+        return self
+
+    def kind_name(self, kind_name: str | Signal[str]) -> NativeHost:
+        """What kind of control the widget is, for an agent, such as "Rating". Shown in
+        place of NativeHost.
+
+        Default: ``""``.
+        """
+        set_property(
+            self,
+            "kind_name",
+            STRING,
+            library.nva_native_host_set_kind_name,
+            library.nva_native_host_bind_kind_name,
+            kind_name,
+        )
+        return self
+
+    def on_set_value(self, handler: Callable[[str], object]) -> NativeHost:
+        """An agent asks for a value: do what the user does to choose it. Never sent for
+        what the user does.
+
+        The handler gets ``value``: The value that the widget is to have. It replaces
+        the handler set before.
+        """
+        set_handler(
+            self,
+            "on_set_value",
+            run_string_event,
+            library.nva_native_host_on_set_value,
+            handler,
+        )
+        return self
+
+    def on_click_part(self, handler: Callable[[str], object]) -> NativeHost:
+        """An agent clicks on one of the ``parts``: do what a click of the user there
+        does. Never sent for one of the user.
+
+        The handler gets ``part``: The name of the part. It replaces the handler set
+        before.
+        """
+        set_handler(
+            self,
+            "on_click_part",
+            run_string_event,
+            library.nva_native_host_on_click_part,
+            handler,
+        )
+        return self
+
 
 class Ui(UiBase):
     """Makes the nodes and the states of an application. The function given to

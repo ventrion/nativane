@@ -18,6 +18,7 @@ pub mod grid;
 mod image_file;
 mod layout;
 mod list;
+mod parts;
 mod post;
 mod rows;
 mod scale;
@@ -42,6 +43,7 @@ pub use image_file::{
 };
 pub use layout::MAX_LENGTH;
 pub use list::{ListRows, RowSource};
+pub use parts::{Part, Parts};
 pub use post::{POST_BUDGET, Poster};
 pub use rows::{COLUMN_WIDTH, MAX_RECORDS, RecordSource, Row, TableRows, column_widths};
 pub use scale::{OutsideLimits, Scale, SliderMove, progress_shown};

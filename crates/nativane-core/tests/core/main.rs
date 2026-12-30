@@ -7,6 +7,7 @@ mod drops;
 mod grid;
 mod list;
 mod mirror;
+mod parts;
 mod post;
 mod recording;
 mod rules;

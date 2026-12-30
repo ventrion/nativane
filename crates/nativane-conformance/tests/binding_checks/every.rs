@@ -7,7 +7,7 @@ use nativane::untyped::{Insets, PropertyId, Value, ValueType, WidgetKind};
 use nativane_bindgen::Spec;
 use nativane_bindgen::samples::{self, Sample, SampleEvent, SampleNode, WINDOW};
 use nativane_conformance::Driver;
-use nativane_inspect::protocol::PropertyValue;
+use nativane_inspect::protocol::{PropertyValue, Refusal};
 
 fn nodes() -> Vec<SampleNode> {
     let spec = Spec::parse(include_str!("../../../../spec/nativane.toml"));
@@ -69,6 +69,13 @@ fn cause(ui: &mut Driver, node: &SampleNode, event: &SampleEvent) {
     match (name, payload.as_deref()) {
         ("click", None) => ui.click(id, &[&line]),
         ("submit", None) => ui.submit(id, &[&line]),
+        // The program hears it, but gives the host no other value.
+        ("set_value", Some("String")) => {
+            ui.refuse_value(id, "asked é", &[&format!("{line}: asked é")]);
+        }
+        // It would be `Unsupported` without a handler. This program tells no parts, so there
+        // is none to click; the scenario `told_host` does that.
+        ("click_part", Some("String")) => ui.refuse_part(id, "a part", Refusal::Failed),
         // The platform's dialog for files has no button for the inspection.
         ("cancel", None) if node.kind != "Message" => ui.close(id, &[&line]),
         ("confirm" | "reject" | "cancel", None) => ui.answer(id, name, &[&line]),

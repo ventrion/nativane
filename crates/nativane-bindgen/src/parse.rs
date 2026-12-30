@@ -49,6 +49,8 @@ const RESERVED: &[&str] = &[
     "DecodedFile",
     "FileShown",
     "FilesShown",
+    "Part",
+    "Parts",
     "Pictures",
     "ShownFile",
     "Shortcut",

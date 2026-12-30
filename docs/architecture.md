@@ -683,7 +683,11 @@ A NativeHost is a leaf in the layout and contains at most one platform widget. A
 - **Values:** what the widget shows is up to the application. `follow` of a binding has it follow a signal (section 10).
 - **Events:** events inside the hosted widget belong to the application, not to Nativane. A control of Win32 tells most of them to its parent, which is a window of the backend. That sends these messages back to the control, with `OCM__BASE` added to their number, as the containers of ActiveX controls do. Some controls, such as text fields and most of the common controls, tell the window that they were made in, not the one that they are in. `nativane_win32::control` makes them in one that passes this on. What such a control tells that the application has made with `HWND_MESSAGE` for its parent reaches nobody, and one made in a window of the application tells that window.
 - **Threads and scale:** UI thread only; the backend converts frames to the widget's units.
-- **Inspection:** the host appears in the tree with the platform type name of its content, which is the name of the class for a window of Win32 and a view of AppKit. An extension may add its own details.
+- **Inspection:** the host appears in the tree with the platform type name of its content, which is the name of the class for a window of Win32 and a view of AppKit. What the application tells of the widget is shown too, next.
+- **What the application tells of the widget,** for an agent, as nobody else knows it. All of it is optional, and the user sees none of it:
+  - `kind_name`, what kind of control it is, such as "Rating", and `value`, what it shows, as a text. Both are properties, so they take a signal. The backend is not told of them.
+  - `parts`, a function that returns the places in the widget that have a name, such as the bars of a chart: each with the name, a text for people and a frame in the host, in logical pixels. It is asked for each request of the inspection that shows the node, and never else, so nothing has to be said when the parts change, and they cost nothing while nobody looks. It only computes, like the functions of records (section 4). A part without a name, one with the name of another or with a frame that is none is left out and is an issue.
+  - the events `set_value`, with a text, and `click_part`, with the name of a part that there is. Only an agent causes them, and the application does what it does when the user chooses that value or clicks there. The core stores no value: the application sets its own, which `value` follows.
 
 The headless backend has no widgets. A test can give a host a stand-in with a type name, a minimum width, a natural size and whether it takes the focus; it does not report `native_host`.
 
@@ -717,7 +721,7 @@ Inspection is part of the core, not an add-on. The protocol is JSON-RPC 2.0, one
 
 In a ScrollView, `frame` does not change by scrolling, and `window_frame` is where the node really is, so it may lie outside the window. A Dialog that is open is one of the `roots`, after its owner, with the member `owner`: the path of that. A node of which nothing is in view has the member `out_of_view`: `true`; its `visible` stays `true`.
 
-A NativeHost with a widget also has `content`, the platform's name of its type, such as `GtkDrawingArea` or `my-element`.
+A NativeHost with a widget also has `content`, the platform's name of its type, such as `GtkDrawingArea` or `my-element`. If the application tells its parts (section 6), it has `parts`, each with `name`, `text`, `frame`, which is relative to the host, and `window_frame`; at most 1000, and `more_parts` is the number of the others. A part is no node and no target.
 
 `visible` and `enabled` include the ancestors. `properties` has the node's own values that differ from the default, and always the one the user edits. Of `bytes` they have only the number, as `{"bytes": 5120}`. Frames are those the platform really shows (`observe`), not those the core asked for, rounded to hundredths, and `null` for a node that is not shown, and for a Menu and what is in it.
 
@@ -740,6 +744,8 @@ A List has the same member, but its rows are nodes, so `shown` has the `key` of 
 `resize` does what a user does with the border of a window. Its `value` is the size of the content area in logical pixels: `400x300`, `400x`, which keeps the height, or `x300`, which keeps the width. A number is digits with or without a fraction and above 0; anything else is -32602. The platform decides what the window gets, never less than its content needs, and the frame in the answer says what that is. No property of the application changes, and a later change of `width` or `height` requests a size as before (section 5). Only a Window or Dialog that is visible can be resized: any other node, also a root made with `add_root`, is `unsupported`, and so is every one on the web, where the page decides the size of a Window and nothing can be dragged at a Dialog. A platform that rounds, such as GTK to whole pixels, or that has a largest size does so here too.
 
 Every action but `scroll_to` on a node in a window behind a Dialog or a Message is refused with the reason `covered`, and the message names the one in front.
+
+`set_value` on a NativeHost takes a string, and `click` on one needs a `value`, the name of a part. Both go to the application, as `set_value` and `click_part` (section 6), and are `unsupported` if it has no handler for them. A part that is not there is `failed`, and the message names those there are. A value is `failed` if the application has settled and `value` is neither another one than before nor the one asked for; a host that tells no `value` is not judged. Keys and the pointer at a place in the widget are to be actions of their own.
 
 `click` on a Message needs a `value`, the button: `confirm`, `reject` or `cancel`. Without it, or with one that is not there, the answer is -32602 and names those there are. The properties of a Message always have `confirm`, also with its default.
 
@@ -775,6 +781,7 @@ The errors also reach the platform's loop. It has those of the turns that it run
 | `zero_size` | a control (Button, TextInput, TextArea, Checkbox, Toggle, Slider, ProgressBar, Select, a RadioGroup with options, an Image with a picture), a Label with a text, a NativeHost or a ScrollView with something in it is less than one pixel wide or high; `text_clipped` is then left out. The message for a NativeHost says if nothing is attached |
 | `duplicate_shortcut` | several items of a Window that can be operated have the same `shortcut`; at the first one, with the paths of all |
 | `duplicate_id` | several nodes have the same id; at the first one shown, with the paths of all, also of invisible ones |
+| `wrong_parts` | the application tells of parts of a NativeHost without a name, with the name of another one, or with a frame that is none; the others are shown |
 | `broken_image` | the `data` of an Image is no picture that the platform can show, or there is no memory for it; the message says why |
 | `missing_accessible_name` | a control has neither `text` nor `accessible_label`; a placeholder or value is not a name |
 | `frame_mismatch` | with core layout, a number of the frame differs by more than one pixel from the one the core has computed |
@@ -813,6 +820,7 @@ The transport has a thread for each connection, which hands requests to the UI t
 - By default the output is one line for each node (target, kind, type of the hosted widget, text or value, frame as `x,y widthxheight`, states) or for each issue (target, type, message). `--json` prints the result of the method on one line.
 - A target is printed as the id if that names the node alone, and else as the path, quoted where a shell needs it, so that it can be pasted back. The quotes are those of a POSIX shell, also on Windows, where Git has one.
 - A node that is out of view has the state `out-of-view`.
+- A NativeHost with a `kind_name` has that in place of its kind and of the type of the widget, and its `accessible_label` behind it. Below its line is one for each part: `part "<name>": "<text>"  x,y widthxheight`, with the place in the host. `click <target> <part>` clicks on one.
 - Below the line of a Table is one for each row in view: `row "<key>": "<text>", "<text>"`, and `selected` if it is; the line of the Table tells how many rows there are and which are shown. `node <target> --rows <first>-<last>` prints others, at most 1000.
 - `set-value` on a Table takes the keys of the rows to select, one argument each; keys of which one starts with `-` go behind `--`.
 - A Window whose frame is not as wide or high as it asks for has the state `sized-by-platform` if the backend is without `multiple_windows`: the platform decides that size (section 5), and it is no defect.

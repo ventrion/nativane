@@ -1398,11 +1398,21 @@ list.records(tasks, [=](nativane::signal<task> item) {
 
 Hosts one platform widget supplied by the application.
 
-What no kind of node offers, such as a drawing, a video or a browser view, is a widget of the platform in a NativeHost. It is a leaf in the layout. Give it `grow`, or a `width` and a `height`, where the widget has no size of its own. The widget gets the wheel first.
+What no kind of node offers, such as a drawing, a video or a browser view, is a widget of the platform in a NativeHost. It is a leaf in the layout. Give it `grow`, or a `width` and a `height`, where the widget has no size of its own. The widget gets the wheel first. An agent sees only its type and frame, unless `kind_name` and `value` tell more, and can set a value only through `on_set_value`, which does what the user does to choose it.
 
 `ui.native_host()` makes one, a `nativane::native_host`. It has no children.
 
+| Property | Default | What it is |
+|---|---|---|
+| `value(const property<std::string>& value)` | `""` | What the widget shows, as a text for an agent, such as "3" for a rating. The user does not see it. |
+| `kind_name(const property<std::string>& kind_name)` | `""` | What kind of control the widget is, for an agent, such as "Rating". Shown in place of NativeHost. |
+
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
+
+| Event | The handler | When |
+|---|---|---|
+| `on_set_value(handler)` | `void(std::string)` | An agent asks for a value: do what the user does to choose it. Never sent for what the user does. The handler gets `value`: The value that the widget is to have. |
+| `on_click_part(handler)` | `void(std::string)` | An agent clicks on one of the `parts`: do what a click of the user there does. Never sent for one of the user. The handler gets `part`: The name of the part. |
 
 [Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`, `content(widget)`, `remove_content()`, `follow(signal, function)`.
 

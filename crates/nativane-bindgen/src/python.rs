@@ -83,6 +83,7 @@ const HANDLE_METHODS: &[&str] = &[
     "open",
     "records",
     "remove_content",
+    "parts",
     "remove_context_menu",
     "scroll_into_view",
     "scroll_to",
