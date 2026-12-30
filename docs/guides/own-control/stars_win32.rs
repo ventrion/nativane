@@ -10,78 +10,66 @@ use nativane::win32::{HostContent, control, windows};
 
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    COLOR_GRAYTEXT, COLOR_HOTLIGHT, COLOR_WINDOWTEXT, DrawFocusRect, FillRect, GetSysColor,
-    GetTextColor, HBRUSH, HDC, InvalidateRect,
+    BeginPaint, COLOR_GRAYTEXT, COLOR_HOTLIGHT, COLOR_WINDOWTEXT, DrawFocusRect, EndPaint,
+    FillRect, GetSysColor, GetTextColor, HBRUSH, HDC, InvalidateRect, PAINTSTRUCT,
 };
 use windows::Win32::Graphics::GdiPlus as gdi;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::UI::Accessibility::{CAccPropServices, IAccPropServices, PROPID_ACC_NAME};
 use windows::Win32::UI::Controls::{
-    CDDS_PREPAINT, CDRF_SKIPDEFAULT, NM_CUSTOMDRAW, NMCUSTOMDRAW, TBS_DOWNISLEFT, TBS_NOTICKS,
+    BPBF_COMPATIBLEBITMAP, BeginBufferedPaint, EndBufferedPaint, TBS_DOWNISLEFT, TBS_NOTICKS,
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    EnableWindow, GetFocus, IsWindowEnabled, SetFocus,
+    EnableWindow, GetFocus, GetKeyState, IsWindowEnabled, SetFocus, VK_CONTROL,
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CHILDID_SELF, DefWindowProcW, GetClientRect, GetParent, OBJID_CLIENT, SendMessageW,
-    UISF_HIDEFOCUS, WINDOW_STYLE, WM_CTLCOLORSTATIC, WM_HSCROLL, WM_KEYDOWN, WM_LBUTTONDOWN,
-    WM_MOUSEWHEEL, WM_NCDESTROY, WM_NOTIFY, WM_QUERYUISTATE, WM_USER, WS_TABSTOP,
+    CHILDID_SELF, DefWindowProcW, GetClientRect, GetParent, IsWindowVisible, KillTimer,
+    OBJID_CLIENT, SPI_GETCLIENTAREAANIMATION, SendMessageW, SetTimer, SystemParametersInfoW,
+    UISF_HIDEFOCUS, WINDOW_STYLE, WM_CTLCOLORSTATIC, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDBLCLK,
+    WM_LBUTTONDOWN, WM_MOUSEWHEEL, WM_NCDESTROY, WM_PAINT, WM_PRINTCLIENT, WM_QUERYUISTATE,
+    WM_TIMER, WM_USER, WS_TABSTOP,
 };
-use windows::core::PCWSTR;
+use windows::core::{BOOL, PCWSTR};
 
-// snippet: control
 /// Messages of a trackbar.
 const TBM_GETPOS: u32 = WM_USER;
 const TBM_SETPOS: u32 = WM_USER + 5;
 const TBM_SETRANGE: u32 = WM_USER + 6;
 const TBM_SETPAGESIZE: u32 = WM_USER + 21;
-/// What a control tells its parent comes back to it, with this added.
-const OCM_BASE: u32 = 0x2000;
 
 /// What the rest of the application has of the control.
 #[derive(Clone)]
 pub struct Stars(Option<HWND>);
 
-/// What belongs to the window, and goes with it.
-struct Own {
-    /// What `on_change` has been told, or `show` has set.
-    value: u32,
-    on_change: Rc<dyn Fn(u32)>,
-}
-
 impl Stars {
+    // snippet: widget
     /// `on_change` is called when the user has changed the value.
     pub fn new(name: &str, on_change: impl Fn(u32) + 'static) -> Stars {
         let styles = WS_TABSTOP | WINDOW_STYLE(TBS_NOTICKS | TBS_DOWNISLEFT);
-        let Ok(window) = control("msctls_trackbar32", "", styles, 136.0, 24.0) else {
+        // In logical pixels. The application sees an error of this among its others.
+        let Ok(window) = control("msctls_trackbar32", "", styles, 5.0 * 28.0 - 4.0, 24.0) else {
             return Stars(None);
         };
         send(window, TBM_SETRANGE, 0, 5 << 16);
         send(window, TBM_SETPAGESIZE, 0, 1);
-        let on_change = Rc::new(on_change);
         let own = Box::into_raw(Box::new(Own {
             value: 0,
-            on_change,
+            filled: 0.0,
+            is_filling: false,
+            last_picture: 0,
+            on_change: Rc::new(on_change),
         }));
-        let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
-        // SAFETY: the procedure frees `own` with the last message of the window. The name
-        // ends with a zero and lives until the call returns.
+        // SAFETY: the procedure frees `own` with the last message of the window.
         unsafe {
             let _ = SetWindowSubclass(window, Some(procedure), 1, own as usize);
-            if let Ok(names) = CoCreateInstance::<_, IAccPropServices>(
-                &CAccPropServices,
-                None,
-                CLSCTX_INPROC_SERVER,
-            ) {
-                let object = OBJID_CLIENT.0 as u32;
-                let name = PCWSTR(name.as_ptr());
-                let _ = names.SetHwndPropStr(window, object, CHILDID_SELF, PROPID_ACC_NAME, name);
-            }
         }
+        set_name(window, name);
         Stars(Some(window))
     }
+    // end: widget
 
     pub fn put_into(&self, host: NativeHost) {
         if let Some(window) = self.0 {
@@ -89,6 +77,7 @@ impl Stars {
         }
     }
 
+    // snippet: value
     /// Shows a value, without a call of `on_change`.
     pub fn show(&self, value: u32) {
         if let Some(window) = self.0 {
@@ -106,15 +95,28 @@ impl Stars {
             }
         }
     }
+    // end: value
 }
-
-/// A message of our own, beyond those of a trackbar.
-const SHOW: u32 = WM_USER + 0x200;
 
 fn send(window: HWND, message: u32, wparam: usize, lparam: isize) -> isize {
     // SAFETY: takes numbers, and a handle, valid or not.
     unsafe { SendMessageW(window, message, Some(WPARAM(wparam)), Some(LPARAM(lparam))).0 }
 }
+
+// snippet: widget
+/// What belongs to the window, and goes with it.
+struct Own {
+    value: u32,
+    /// How many stars are filled just now, while that changes.
+    filled: f64,
+    is_filling: bool,
+    last_picture: u64,
+    on_change: Rc<dyn Fn(u32)>,
+}
+
+/// A message and a timer of our own, beyond those of a trackbar.
+const SHOW: u32 = WM_USER + 0x200;
+const FILLING: usize = 0x51;
 
 unsafe extern "system" fn procedure(
     window: HWND,
@@ -124,68 +126,208 @@ unsafe extern "system" fn procedure(
     _: usize,
     own: usize,
 ) -> LRESULT {
-    const NOTIFY: u32 = OCM_BASE + WM_NOTIFY;
-    const SCROLL: u32 = OCM_BASE + WM_HSCROLL;
     let own = own as *mut Own;
     // SAFETY: the calls get what this function was called with. `Stars::new` has made
     // `own`, only this thread uses it, and no reference to it is held over a call.
     unsafe {
+        if take_input(window, own, message, wparam, lparam) {
+            return LRESULT(0);
+        }
         match message {
-            SHOW => {
-                (*own).value = wparam.0 as u32;
-                send(window, TBM_SETPOS, 1, wparam.0 as isize);
+            SHOW => show(window, own, wparam.0 as u32),
+            WM_PAINT => {
+                let mut paint = PAINTSTRUCT::default();
+                draw(window, BeginPaint(window, &mut paint), (*own).filled);
+                let _ = EndPaint(window, &paint);
             }
-            WM_LBUTTONDOWN => {
-                let _ = SetFocus(Some(window));
-                let x = i32::from(lparam.0 as i16) * 96 / GetDpiForWindow(window) as i32;
-                choose(window, own, (x / 28 + 1).clamp(0, 5) as u32);
-            }
-            // '0' to '5'. The trackbar has the arrows, and Home and End.
-            WM_KEYDOWN if (0x30..=0x35).contains(&wparam.0) => {
-                choose(window, own, wparam.0 as u32 - 0x30);
-            }
-            // The trackbar has moved, by a key or a screen reader.
-            SCROLL => choose(window, own, send(window, TBM_GETPOS, 0, 0) as u32),
-            // The wheel scrolls what is around the control and does not change it.
-            WM_MOUSEWHEEL => return DefWindowProcW(window, message, wparam, lparam),
-            NOTIFY => {
-                let draws = &*(lparam.0 as *const NMCUSTOMDRAW);
-                if draws.hdr.code != NM_CUSTOMDRAW || draws.dwDrawStage != CDDS_PREPAINT {
-                    return DefSubclassProc(window, message, wparam, lparam);
-                }
-                draw(window, draws.hdc, (*own).value);
-                return LRESULT(CDRF_SKIPDEFAULT as isize);
-            }
+            // For a picture of the window.
+            WM_PRINTCLIENT => draw(window, HDC(wparam.0 as *mut _), (*own).filled),
+            WM_ERASEBKGND => return LRESULT(1),
+            WM_TIMER if wparam.0 == FILLING => fill_more(window, own),
             WM_NCDESTROY => {
                 drop(Box::from_raw(own));
                 return DefSubclassProc(window, message, wparam, lparam);
             }
-            _ => return DefSubclassProc(window, message, wparam, lparam),
+            _ => {
+                let result = DefSubclassProc(window, message, wparam, lparam);
+                // The trackbar may have moved, by a key or a screen reader.
+                let place = DefSubclassProc(window, TBM_GETPOS, WPARAM(0), LPARAM(0));
+                choose(window, own, place.0 as i32);
+                return result;
+            }
         }
     }
     LRESULT(0)
 }
+// end: widget
+
+// snippet: value
+/// # Safety
+/// `own` is that of the window, here and below.
+unsafe fn show(window: HWND, own: *mut Own, value: u32) {
+    // SAFETY: the caller sees to it.
+    unsafe {
+        (*own).value = value;
+        DefSubclassProc(window, TBM_SETPOS, WPARAM(1), LPARAM(value as isize));
+        fill(window, own);
+    }
+}
 
 /// The user wants this value.
-///
-/// # Safety
-/// `own` is that of the window.
-unsafe fn choose(window: HWND, own: *mut Own, wanted: u32) {
+unsafe fn choose(window: HWND, own: *mut Own, wanted: i32) {
+    let wanted = wanted.clamp(0, 5) as u32;
     // SAFETY: the caller sees to it. The function lives on if it destroys the window.
     unsafe {
         if wanted != (*own).value {
             let on_change = Rc::clone(&(*own).on_change);
-            send(window, SHOW, wanted as usize, 0);
+            show(window, own, wanted);
             on_change(wanted);
         }
     }
 }
-// end: control
+// end: value
+
+// snippet: input
+/// Whether the message was for the control and not for the trackbar.
+unsafe fn take_input(
+    window: HWND,
+    own: *mut Own,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> bool {
+    // SAFETY: the caller sees to it.
+    unsafe {
+        match message {
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
+                let _ = SetFocus(Some(window));
+                let x = i32::from(lparam.0 as i16) * 96 / GetDpiForWindow(window) as i32;
+                choose(window, own, x / 28 + 1);
+            }
+            // '0' to '5'. The trackbar has the arrows, and Home and End.
+            WM_KEYDOWN
+                if (0x30..=0x35).contains(&wparam.0) && GetKeyState(VK_CONTROL.0.into()) >= 0 =>
+            {
+                choose(window, own, wparam.0 as i32 - 0x30);
+            }
+            // The wheel scrolls what is around the control and does not change it.
+            WM_MOUSEWHEEL => {
+                DefWindowProcW(window, message, wparam, lparam);
+            }
+            _ => return false,
+        }
+    }
+    true
+}
+// end: input
+
+// snippet: names
+/// That it is a slider, and its value, a screen reader gets from the trackbar.
+fn set_name(window: HWND, name: &str) {
+    let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
+    // SAFETY: the name ends with a zero and lives until the call returns.
+    unsafe {
+        if let Ok(names) =
+            CoCreateInstance::<_, IAccPropServices>(&CAccPropServices, None, CLSCTX_INPROC_SERVER)
+        {
+            let (object, name) = (OBJID_CLIENT.0 as u32, PCWSTR(name.as_ptr()));
+            let _ = names.SetHwndPropStr(window, object, CHILDID_SELF, PROPID_ACC_NAME, name);
+        }
+    }
+}
+// end: names
+
+// snippet: animation
+/// Fills the stars one after the other, each in 40 ms. The timer ends once `value` is
+/// reached.
+unsafe fn fill_more(window: HWND, own: *mut Own) {
+    // SAFETY: the caller sees to it.
+    unsafe {
+        let now = GetTickCount64();
+        let step = (now - (*own).last_picture) as f64 / 40.0;
+        let rest = f64::from((*own).value) - (*own).filled;
+        (*own).last_picture = now;
+        (*own).filled += rest.clamp(-step, step);
+        (*own).is_filling = rest.abs() > step;
+        if !(*own).is_filling {
+            let _ = KillTimer(Some(window), FILLING);
+        }
+        let _ = InvalidateRect(Some(window), None, false);
+    }
+}
+
+unsafe fn fill(window: HWND, own: *mut Own) {
+    let mut is_animated = BOOL(0);
+    // SAFETY: the caller sees to it, and the answer goes to a place of its type.
+    unsafe {
+        let place = Some((&raw mut is_animated).cast());
+        let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, place, Default::default());
+        // Not before it is seen, and not if the user has switched animations off.
+        if !is_animated.as_bool() || !IsWindowVisible(window).as_bool() {
+            (*own).filled = (*own).value.into();
+            let _ = InvalidateRect(Some(window), None, false);
+        } else if !(*own).is_filling {
+            (*own).is_filling = true;
+            (*own).last_picture = GetTickCount64();
+            SetTimer(Some(window), FILLING, 15, None);
+        }
+    }
+}
+// end: animation
+
+// snippet: colors
+/// The colour for the stars, once the window has set those of `context`: red, green and blue.
+fn color_of(window: HWND, context: HDC) -> [u8; 3] {
+    // SAFETY: takes handles that are valid.
+    unsafe {
+        let is_enabled = IsWindowEnabled(window).as_bool();
+        // Two that are right with a contrast theme as well.
+        let color = match is_enabled {
+            true => COLOR_HOTLIGHT,
+            false => COLOR_GRAYTEXT,
+        };
+        let [red, green, blue, _] = GetSysColor(color).to_le_bytes();
+        // Windows has no colours for a dark application: there the text has another one
+        // than elsewhere, and the stars are half as far from white.
+        if is_enabled && GetTextColor(context) != COLORREF(GetSysColor(COLOR_WINDOWTEXT)) {
+            return [red, green, blue].map(|part| part / 2 + 128);
+        }
+        [red, green, blue]
+    }
+}
+// end: colors
 
 // snippet: drawing
+fn draw(window: HWND, context: HDC, filled: f64) {
+    // SAFETY: takes handles that are valid, and places that live until each call returns.
+    unsafe {
+        let (mut area, mut picture) = (RECT::default(), HDC::default());
+        let _ = GetClientRect(window, &mut area);
+        // First beside the screen, or it would flicker.
+        let buffer = BeginBufferedPaint(context, &area, BPBF_COMPATIBLEBITMAP, None, &mut picture);
+        // The background of the window around it, also if that is dark.
+        if let Ok(host) = GetParent(window) {
+            let background = send(
+                host,
+                WM_CTLCOLORSTATIC,
+                picture.0 as usize,
+                window.0 as isize,
+            );
+            FillRect(picture, &area, HBRUSH(background as *mut _));
+        }
+        draw_stars(window, picture, filled);
+        // Windows hides it until the user takes the keyboard.
+        let hides = send(window, WM_QUERYUISTATE, 0, 0) as u32 & UISF_HIDEFOCUS != 0;
+        if GetFocus() == window && !hides {
+            let _ = DrawFocusRect(picture, &area);
+        }
+        let _ = EndBufferedPaint(buffer, true);
+    }
+}
+
 /// Draws five stars of 24 by 24, 28 from one to the next, in logical pixels, with GDI+,
 /// as GDI has no smooth edges.
-fn draw(window: HWND, context: HDC, value: u32) {
+fn draw_stars(window: HWND, context: HDC, filled: f64) {
     static STARTED: OnceLock<()> = OnceLock::new();
     STARTED.get_or_init(|| {
         let input = gdi::GdiplusStartupInput {
@@ -196,40 +338,17 @@ fn draw(window: HWND, context: HDC, value: u32) {
         // SAFETY: both live until the call returns. It stays started until the program ends.
         unsafe { gdi::GdiplusStartup(&mut token, &input, std::ptr::null_mut()) };
     });
+    let [red, green, blue] = color_of(window, context);
+    let color = |alpha: u8| u32::from_be_bytes([alpha, red, green, blue]);
     // SAFETY: takes handles that are valid, and places that live until each call returns.
     // What GDI+ makes is deleted once. What it cannot make is null, which it refuses.
     unsafe {
-        let mut area = RECT::default();
-        let _ = GetClientRect(window, &mut area);
-        // The background of the window around it, also if that is dark.
-        if let Ok(host) = GetParent(window) {
-            let (own, on) = (LPARAM(window.0 as isize), WPARAM(context.0 as usize));
-            let background = SendMessageW(host, WM_CTLCOLORSTATIC, Some(on), Some(own));
-            FillRect(context, &area, HBRUSH(background.0 as *mut _));
-        }
-        // Two colours that are right with a contrast theme as well.
-        let color = match IsWindowEnabled(window).as_bool() {
-            true => COLOR_HOTLIGHT,
-            false => COLOR_GRAYTEXT,
-        };
-        let [mut red, mut green, mut blue, _] = GetSysColor(color).to_le_bytes();
-        // Windows has no colours for a dark application: there the text has another one
-        // than elsewhere, and the stars are half as far from white.
-        if IsWindowEnabled(window).as_bool()
-            && GetTextColor(context) != COLORREF(GetSysColor(COLOR_WINDOWTEXT))
-        {
-            [red, green, blue] = [red, green, blue].map(|part| part / 2 + 128);
-        }
-        let color = u32::from_be_bytes([255, red, green, blue]);
         let scale = GetDpiForWindow(window) as f32 / 96.0;
-
         let (mut graphics, mut pen) = (std::ptr::null_mut(), std::ptr::null_mut());
-        let mut brush = std::ptr::null_mut();
         gdi::GdipCreateFromHDC(context, &mut graphics);
         gdi::GdipSetSmoothingMode(graphics, gdi::SmoothingModeAntiAlias);
-        gdi::GdipCreatePen1(color, 1.5 * scale, gdi::UnitPixel, &mut pen);
+        gdi::GdipCreatePen1(color(255), 1.5 * scale, gdi::UnitPixel, &mut pen);
         gdi::GdipSetPenLineJoin(pen, gdi::LineJoinRound);
-        gdi::GdipCreateSolidFill(color, &mut brush);
         for star in 0..5 {
             let corners: [gdi::PointF; 10] = std::array::from_fn(|corner| {
                 // The first one is at the top, and each second one further inside.
@@ -240,21 +359,17 @@ fn draw(window: HWND, context: HDC, value: u32) {
                     Y: scale * (12.6 + radius * angle.sin()),
                 }
             });
-            if star < value {
-                let (corners, winding) = (corners.as_ptr(), gdi::FillModeWinding);
-                gdi::GdipFillPolygon(graphics, brush.cast(), corners, 10, winding);
-            }
+            // One that is just being filled is seen through.
+            let inside = color((255.0 * (filled - f64::from(star)).clamp(0.0, 1.0)) as u8);
+            let mut brush = std::ptr::null_mut();
+            gdi::GdipCreateSolidFill(inside, &mut brush);
+            let winding = gdi::FillModeWinding;
+            gdi::GdipFillPolygon(graphics, brush.cast(), corners.as_ptr(), 10, winding);
             gdi::GdipDrawPolygon(graphics, pen, corners.as_ptr(), 10);
+            gdi::GdipDeleteBrush(brush.cast());
         }
-        gdi::GdipDeleteBrush(brush.cast());
         gdi::GdipDeletePen(pen);
         gdi::GdipDeleteGraphics(graphics);
-
-        // Windows hides it until the user takes the keyboard.
-        let hides = send(window, WM_QUERYUISTATE, 0, 0) as u32 & UISF_HIDEFOCUS != 0;
-        if GetFocus() == window && !hides {
-            let _ = DrawFocusRect(context, &area);
-        }
     }
 }
 // end: drawing

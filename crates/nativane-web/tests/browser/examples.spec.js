@@ -206,13 +206,14 @@ test('the stars of the guide are rated with the mouse and the keys', async ({ pa
   await stars.click({ position: { x: 100, y: 12 } });
   await expect(page.getByText('4 stars')).toBeVisible();
   await expect(stars).toBeFocused();
-  expect(await look()).not.toBe(three);
+  await expect.poll(look).not.toBe(three);
   for (const [key, text] of [['ArrowRight', '5 stars'], ['ArrowRight', '5 stars'],
     ['Home', 'No stars'], ['1', '1 star'], ['End', '5 stars'], ['3', '3 stars']]) {
     await page.keyboard.press(key);
     await expect(page.getByText(text)).toBeVisible();
   }
-  expect(await look()).toBe(three);
+  // A star is filled little by little, and is then as if it had always been.
+  await expect.poll(look).toBe(three);
   // The keys that it has no use for go on.
   await page.keyboard.press('Tab');
   await expect(lock).toBeFocused();
@@ -231,6 +232,48 @@ test('the stars of the guide are rated with the mouse and the keys', async ({ pa
   await clear.click();
   await expect(page.getByText('No stars')).toBeVisible();
   await expect(stars).toHaveAttribute('aria-valuenow', '0');
+});
+
+test('the stars of the guide are filled one after the other, and then nothing runs', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.asked = 0;
+    const ask = window.requestAnimationFrame;
+    window.requestAnimationFrame = (next) => { window.asked += 1; return ask.call(window, next); };
+  });
+  await page.goto('/');
+  await start(page, 'guide_own_control');
+  const stars = page.getByRole('slider', { name: 'Rating' });
+  await expect(page.getByText('3 stars')).toBeVisible();
+  // How much of the last star is filled in each picture until `count` have been taken.
+  const press = (key, count) => stars.evaluate(async (element, [pressed, wanted]) => {
+    const context = element.shadowRoot.querySelector('canvas').getContext('2d');
+    element.focus();
+    const before = window.asked;
+    element.dispatchEvent(new KeyboardEvent('keydown', { key: pressed }));
+    const alphas = [];
+    for (let at = 0; at < wanted; at += 1) {
+      const { promise, resolve } = Promise.withResolvers();
+      setTimeout(resolve, 5);
+      await promise;
+      alphas.push(context.getImageData(4 * 28 + 12, 12, 1, 1).data[3]);
+      if (alphas.at(-1) === 255) break;
+    }
+    return { alphas, asked: window.asked - before };
+  }, [key, count]);
+
+  const filled = await press('End', 1000);
+  expect(filled.alphas.at(-1)).toBe(255);
+  expect(filled.alphas[0]).toBeLessThan(255);
+  expect(filled.asked).toBeGreaterThan(1);
+  // At the end it asks for no more pictures.
+  expect((await press('End', 1)).asked).toBe(0);
+
+  await stars.press('3');
+  await expect(page.getByText('3 stars')).toBeVisible();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect.poll(async () => (await press('3', 1)).alphas[0]).toBe(0);
+  const atOnce = await press('End', 1);
+  expect(atOnce).toEqual({ alphas: [255], asked: 0 });
 });
 
 test('the stars of the guide have the pixels of the screen', async ({ browser }) => {

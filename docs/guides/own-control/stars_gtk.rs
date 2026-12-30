@@ -8,7 +8,6 @@ use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use gtk4::{accessible, gdk, glib, gsk};
 
-// snippet: control
 /// What the rest of the application has of the control.
 #[derive(Clone)]
 pub struct Stars(Widget);
@@ -24,11 +23,14 @@ impl Stars {
     pub fn new(name: &str, on_change: impl Fn(u32) + 'static) -> Stars {
         let widget: Widget = glib::Object::new();
         widget.imp().on_change.replace(Some(Box::new(on_change)));
+        // snippet: names
+        // The role is in `class_init`. The value follows in `show`.
         widget.update_property(&[
             accessible::Property::Label(name),
             accessible::Property::ValueMin(0.0),
             accessible::Property::ValueMax(5.0),
         ]);
+        // end: names
         Stars(widget)
     }
 
@@ -36,6 +38,7 @@ impl Stars {
         host.content(&self.0);
     }
 
+    // snippet: value
     /// Shows a value, without a call of `on_change`.
     pub fn show(&self, value: u32) {
         self.0.imp().value.set(value);
@@ -43,11 +46,15 @@ impl Stars {
             accessible::Property::ValueNow(value.into()),
             accessible::Property::ValueText(&format!("{value} of 5")),
         ]);
-        self.0.queue_draw();
+        fill(&self.0);
     }
 
-    /// GTK disables what is in a host that is disabled, and draws it again.
-    pub fn enable(&self, _: bool) {}
+    /// GTK takes the input from what is in a host that is disabled, but tells screen
+    /// readers only of the widget itself.
+    pub fn enable(&self, on: bool) {
+        self.0.set_sensitive(on);
+    }
+    // end: value
 }
 
 mod imp {
@@ -57,9 +64,13 @@ mod imp {
 
     type OnChange = Box<dyn Fn(u32)>;
 
+    // snippet: widget
     #[derive(Default)]
     pub struct Widget {
         pub value: Cell<u32>,
+        /// How many stars are filled just now, while that changes.
+        pub filled: Cell<f64>,
+        pub is_filling: Cell<bool>,
         pub on_change: RefCell<Option<OnChange>>,
     }
 
@@ -76,13 +87,29 @@ mod imp {
         }
     }
 
+    impl WidgetImpl for Widget {
+        fn measure(&self, orientation: gtk4::Orientation, _: i32) -> (i32, i32, i32, i32) {
+            let size = match orientation {
+                gtk4::Orientation::Horizontal => 5 * 28 - 4,
+                _ => 24,
+            };
+            (size, size, -1, -1)
+        }
+
+        fn snapshot(&self, snapshot: &gtk4::Snapshot) {
+            draw(snapshot, &self.obj().color(), self.filled.get());
+        }
+    }
+    // end: widget
+
     impl ObjectImpl for Widget {
         fn constructed(&self) {
             self.parent_constructed();
             let widget = self.obj();
-            widget.set_focusable(true);
             follow_the_theme(&widget.display());
 
+            // snippet: input
+            widget.set_focusable(true);
             let click = gtk4::GestureClick::new();
             click.connect_pressed(|click, _, x, _| {
                 if let Some(widget) = click.widget().and_downcast::<super::Widget>() {
@@ -93,19 +120,26 @@ mod imp {
             widget.add_controller(click);
 
             let keys = gtk4::EventControllerKey::new();
-            keys.connect_key_pressed(|keys, key, _, _| {
+            keys.connect_key_pressed(|keys, key, _, held| {
                 let Some(widget) = keys.widget().and_downcast::<super::Widget>() else {
                     return glib::Propagation::Proceed;
                 };
                 let now = i64::from(widget.imp().value.get());
                 let wanted = match key {
+                    // The shortcuts are for others.
+                    _ if held.intersects(
+                        gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK,
+                    ) =>
+                    {
+                        return glib::Propagation::Proceed;
+                    }
                     gdk::Key::Left | gdk::Key::Down => now - 1,
                     gdk::Key::Right | gdk::Key::Up => now + 1,
                     gdk::Key::Home => 0,
                     gdk::Key::End => 5,
-                    _ => match key.to_unicode().and_then(|digit| digit.to_digit(10)) {
+                    _ => match key.to_unicode().and_then(|digit| digit.to_digit(6)) {
                         Some(digit) => digit.into(),
-                        // Tab and the shortcuts are for others.
+                        // And so is Tab.
                         None => return glib::Propagation::Proceed,
                     },
                 };
@@ -113,10 +147,12 @@ mod imp {
                 glib::Propagation::Stop
             });
             widget.add_controller(keys);
+            // end: input
         }
     }
 
     impl Widget {
+        // snippet: value
         /// The user wants this value.
         fn choose(&self, wanted: i64) {
             let wanted = wanted.clamp(0, 5) as u32;
@@ -128,10 +164,12 @@ mod imp {
                 on_change(wanted);
             }
         }
+        // end: value
     }
 
     impl AccessibleImpl for Widget {}
 
+    // snippet: names
     /// A screen reader can set the value, too.
     impl AccessibleRangeImpl for Widget {
         fn set_current_value(&self, value: f64) -> bool {
@@ -139,27 +177,38 @@ mod imp {
             true
         }
     }
+    // end: names
+}
 
-    impl WidgetImpl for Widget {
-        fn measure(&self, orientation: gtk4::Orientation, _: i32) -> (i32, i32, i32, i32) {
-            let size = match orientation {
-                gtk4::Orientation::Horizontal => 5 * 28 - 4,
-                _ => 24,
-            };
-            (size, size, -1, -1)
-        }
-
-        fn snapshot(&self, snapshot: &gtk4::Snapshot) {
-            draw(snapshot, &self.obj().color(), self.value.get());
-        }
+// snippet: animation
+/// Fills the stars one after the other, each in 40 ms. The time is that of the picture, so
+/// it takes as long on every screen, and nothing runs once `value` is reached.
+fn fill(widget: &Widget) {
+    let own = widget.imp();
+    // Not before it is seen, and not if the user has switched animations off.
+    if !widget.is_mapped() || !widget.settings().is_gtk_enable_animations() {
+        own.filled.set(own.value.get().into());
+        widget.queue_draw();
+    } else if !own.is_filling.replace(true) {
+        let last = std::cell::Cell::new(None);
+        widget.add_tick_callback(move |widget, clock| {
+            let own = widget.imp();
+            let now = clock.frame_time();
+            let step = (now - last.replace(Some(now)).unwrap_or(now)) as f64 / 40_000.0;
+            let rest = f64::from(own.value.get()) - own.filled.get();
+            own.filled.set(own.filled.get() + rest.clamp(-step, step));
+            widget.queue_draw();
+            own.is_filling.set(rest.abs() > step);
+            glib::ControlFlow::from(rest.abs() > step)
+        });
     }
 }
-// end: control
+// end: animation
 
 // snippet: drawing
 /// Draws five stars of 24 by 24, 28 from one to the next, in logical pixels: GTK
 /// brings them to the scale of the screen.
-fn draw(snapshot: &gtk4::Snapshot, color: &gdk::RGBA, value: u32) {
+fn draw(snapshot: &gtk4::Snapshot, color: &gdk::RGBA, filled: f64) {
     let line = gsk::Stroke::new(1.5);
     line.set_line_join(gsk::LineJoin::Round);
     for star in 0..5 {
@@ -177,20 +226,24 @@ fn draw(snapshot: &gtk4::Snapshot, color: &gdk::RGBA, value: u32) {
         }
         path.close();
         let path = path.to_path();
-        if star < value {
-            snapshot.append_fill(&path, gsk::FillRule::Winding, color);
-        }
+        // One that is just being filled is seen through.
+        let part = (filled as f32 - star as f32).clamp(0.0, 1.0);
+        let inside = color.with_alpha(color.alpha() * part);
+        snapshot.append_fill(&path, gsk::FillRule::Winding, &inside);
         snapshot.append_stroke(&path, &line, color);
     }
 }
+// end: drawing
 
+// snippet: colors
 /// The colours are those of the theme, also when it changes, because GTK gives them to
 /// the widget by its name in CSS. It draws the outline by itself.
 fn follow_the_theme(display: &gdk::Display) {
     thread_local!(static STYLE: gtk4::CssProvider = {
         let style = gtk4::CssProvider::new();
         style.load_from_string(
-            "own-stars { color: @theme_selected_bg_color; }
+            // Nearer to the text, so that it is light enough where the theme is dark.
+            "own-stars { color: mix(@theme_selected_bg_color, @theme_fg_color, 0.3); }
              own-stars:disabled { color: @insensitive_fg_color; }
              own-stars:focus-visible { outline: 2px solid alpha(currentColor, 0.5);
                  outline-offset: 3px; border-radius: 4px; }",
@@ -201,4 +254,4 @@ fn follow_the_theme(display: &gdk::Display) {
     // Without effect for one that is there already.
     STYLE.with(|style| gtk4::style_context_add_provider_for_display(display, style, priority));
 }
-// end: drawing
+// end: colors

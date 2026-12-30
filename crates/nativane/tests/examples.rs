@@ -59,6 +59,8 @@ impl Example {
             .env(PLACE, directory)
             // Whoever runs the tests goes on with their work meanwhile.
             .env("NATIVANE_BACKGROUND", "1")
+            // Where the tests know what screen readers get, they ask for it.
+            .envs(user::LISTENS)
             .spawn()
             .unwrap();
         let deadline = Instant::now() + Duration::from_secs(30);
@@ -186,6 +188,29 @@ impl Example {
                 }
             }
             assert!(Instant::now() < deadline, "{does:?} has no effect");
+        }
+    }
+
+    /// Asks until a node looks like this, which an animation brings about.
+    fn wait_for_picture(&mut self, target: &str, expected: &[u8]) {
+        first_drawn(|| self.picture(target), |picture| picture == expected);
+    }
+
+    /// Asks until a screen reader gets this of the control that is called "Rating", if one
+    /// can be asked here.
+    fn wait_until_heard(&mut self, value: f64, is_enabled: bool) {
+        let expected = user::Heard {
+            is_slider: true,
+            value,
+            is_enabled,
+        };
+        let process = self.process.id();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while let Some(heard) = user::hears(process, "Rating") {
+            if heard == expected {
+                return;
+            }
+            assert!(Instant::now() < deadline, "it is heard as {heard:?}");
         }
     }
 
@@ -764,7 +789,19 @@ fn the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys() {
     assert_eq!(film.text("rating"), "5 stars");
     assert!(!has_screen || three != Some(film.picture("stars")));
     film.act("rate-3", ActionKind::Click, None);
-    assert!(!has_screen || three == Some(film.picture("stars")));
+    if let Some(three) = &three {
+        // A star is filled little by little, and is then as if it had always been.
+        film.wait_for_picture("stars", three);
+    }
+
+    // A screen reader says what it is and what is chosen, and can choose.
+    if has_screen {
+        film.wait_until_heard(3.0, true);
+        if user::says(film.process.id(), "Rating", 4.0) {
+            film.wait_for_text("rating", |text| text == "4 stars");
+            film.wait_until_heard(4.0, true);
+        }
+    }
 
     // The user has a mouse and keys, and the application hears of it.
     use user::Does;
@@ -785,22 +822,27 @@ fn the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys() {
     film.act("locked", ActionKind::Toggle, None);
     assert!(!film.node("stars").enabled);
     let locked = has_screen.then(|| film.picture("stars"));
+    if has_screen {
+        film.wait_until_heard(3.0, false);
+    }
     film.act("locked", ActionKind::Toggle, None);
     assert_eq!(film.text("rating"), "3 stars");
-    if has_screen {
+    if let Some(three) = &three {
         // Both without the focus, which it has lost.
         assert!(locked != Some(film.picture("stars")));
         // Windows may draw a line around what has it.
         film.act("stars", ActionKind::Focus, None);
-        assert!(three == Some(film.picture("stars")));
+        film.wait_for_picture("stars", three);
     }
     // The button knows nothing of the control, which follows the state.
-    film.act("rate-4", ActionKind::Click, None);
-    let four = has_screen.then(|| film.picture("stars"));
     film.act("clear", ActionKind::Click, None);
     assert_eq!(film.text("rating"), "No stars");
-    let none = has_screen.then(|| film.picture("stars"));
-    assert!(!has_screen || none != four && none != three);
+    if let Some(three) = &three {
+        assert!(*three != film.picture("stars"));
+        film.wait_until_heard(0.0, true);
+        film.act("rate-3", ActionKind::Click, None);
+        film.wait_for_picture("stars", three);
+    }
     film.close();
 }
 

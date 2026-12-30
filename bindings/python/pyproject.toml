@@ -36,21 +36,37 @@ packages = ["src/nativane"]
 [tool.mypy]
 strict = true
 python_version = "3.11"
-mypy_path = ["src", "tests", "conformance"]
+mypy_path = ["src", "tests", "conformance", "../../docs/guides/own-control"]
 files = ["src", "tests", "conformance", "examples", "../../docs/guides"]
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
 # PyGObject and PyObjC have no types of their own.
-module = ["gi.*", "AppKit.*"]
+module = ["gi.*", "AppKit.*", "objc.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# So a class of theirs is anything, and so is one that is derived from it.
+module = ["stars_gtk", "stars_win32", "stars_appkit"]
+disallow_subclassing_any = false
+warn_return_any = false
 
 [tool.pyright]
 pythonVersion = "3.11"
 typeCheckingMode = "standard"
-strict = ["conformance", "examples", "../../docs/guides"]
+strict = [
+    "conformance",
+    "examples",
+    # All but `own-control`, whose controls are of libraries without types.
+    "../../docs/guides/check",
+    "../../docs/guides/document",
+    "../../docs/guides/form",
+    "../../docs/guides/list",
+    "../../docs/guides/records",
+    "../../docs/guides/thread",
+]
 include = ["src", "conformance", "examples", "../../docs/guides", "tests/types_rejected.py"]
-extraPaths = ["src", "conformance"]
+extraPaths = ["src", "conformance", "../../docs/guides/own-control"]
 # PyGObject and PyObjC have no types of their own. Any other import is found by mypy.
 reportMissingImports = false
 # Its own comments only, so that each checker has to find every error.
