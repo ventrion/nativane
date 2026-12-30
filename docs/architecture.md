@@ -339,7 +339,7 @@ pub enum InputEvent {
 }
 ```
 
-`Application::new` builds the backend and gives it an `InputSink` with these functions: `push(InputEvent)`, `run_turn()`, `is_finished()`, for core layout `resize(root, size)`, `invalidate_measurements()` and `invalidate_measurement(node)` (section 5), for native hosting `check_host(node)` and `belongs_to(application)` (section 6), `drawn()` for a platform that draws later, `rows_in_view(table, rows)` (see [Rows](#rows)), and `shortcuts(root, of_role)`: the items of a window that can be operated now, with their shortcuts, for a key that was pressed, and `context_menu_at(node)`: which context menu opens at a node, and whose it is (see [Menus](#menus)). The documentation of these types in `nativane-core` is part of the contract and has the details.
+`Application::new` builds the backend and gives it an `InputSink` with these functions: `push(InputEvent)`, `run_turn()`, `is_finished()`, for core layout `resize(root, size)`, `invalidate_measurements()` and `invalidate_measurement(node)` (section 5), for native hosting `check_host(node)` and `belongs_to(application)`, for an embedded Window `measure_root(root, width)` and `close(root)` (section 6), `drawn()` for a platform that draws later, `rows_in_view(table, rows)` (see [Rows](#rows)), and `shortcuts(root, of_role)`: the items of a window that can be operated now, with their shortcuts, for a key that was pressed, and `context_menu_at(node)`: which context menu opens at a node, and whose it is (see [Menus](#menus)). The documentation of these types in `nativane-core` is part of the contract and has the details.
 
 1. **Order.** A node is created before it is used, children are destroyed before their parent, and ops in a batch apply in order. After `Create`, the backend assumes the spec defaults; only differing values are sent.
 2. **Input goes through a queue.** Platform callbacks push an `InputEvent` into the sink the backend received at construction, which requests a turn. They never call into application code directly.
@@ -381,7 +381,7 @@ An input event whose value the property does not allow, or that does not fit the
 
 ### Tree
 
-A Window is a root from its creation, a Dialog from `open`, and neither is ever a child. A backend without the capability `multiple_windows` holds at most one: creating a second one while the first exists is an error. Any other node without a parent becomes a root through `add_root`; that is for a tree inside a foreign application (section 6). A node that is neither a root nor below one is detached: it is alive and the backend has its control, but it is not shown.
+A Window is a root from its creation, a Dialog from `open`, and neither is ever a child. A backend without the capability `multiple_windows` holds at most one: creating a second one while the first exists is an error. Any other node without a parent becomes a root through `add_root`, for tools and tests; no platform shows such a root, and what is embedded in a foreign application is a Window (section 6). A node that is neither a root nor below one is detached: it is alive and the backend has its control, but it is not shown.
 
 A tree has at most 128 levels, the topmost node included (`MAX_DEPTH` in `nativane-core`), of which a Grid counts as five (`GRID_DEPTH`), as its layout needs that much more stack; an insertion that would exceed them returns an error, because layout and platforms work through a tree recursively.
 
@@ -646,7 +646,9 @@ The `width` and `height` of a Window are the initial content size; `auto` means 
 
 All this holds for a Dialog as well, whose size does not depend on that of its owner: it may be larger. The platform keeps it on the screen as it does a Window.
 
-On the web an application is an element in the page, and that element decides the size: the backend ignores `width` and `height` of a Window. A page switches an application off with `inert` on a container of it; the user can then not operate it, and `perform` refuses as for a node that is not shown. The `disabled` attribute of a `<fieldset>` around it does nothing, as the browser does not carry it into the backend's shadow root.
+On the web an application is an element in the page, and that element decides the size: the backend ignores `width` and `height` of a Window. That holds for an embedded Window on every platform, but for its natural size (section 6).
+
+A page switches an application off with `inert` on a container of it; the user can then not operate it, and `perform` refuses as for a node that is not shown. The `disabled` attribute of a `<fieldset>` around it does nothing, as the browser does not carry it into the backend's shadow root.
 
 ### Core layout
 
@@ -687,7 +689,25 @@ A NativeHost is a leaf in the layout and contains at most one platform widget. A
 
 The headless backend has no widgets. A test can give a host a stand-in with a type name, a minimum width, a natural size and whether it takes the focus; it does not report `native_host`.
 
-The other direction, a Nativane tree inside a foreign application, uses a root kind other than Window. The core therefore must not assume that every root is a Window. It is not built yet.
+### The other direction
+
+An application that exists already, with windows and a loop of its own, can take a part of its interface from Nativane ([ADR 0033](adr/0033-embedded-windows.md)). What it shows there is an **embedded Window**: a Window like any other, whose content is in a widget that the application puts into its own window. An application of the web in an element of a page has always been one, and `mount` takes that element. With GTK4 the application gets a `gtk::Widget`. Win32 and AppKit do not have it yet; what they need is in the ADR.
+
+- **Starting:** `start` builds the interface as `run` does, with the same errors, starts the inspection, and returns. The loop of the application around it runs the turns, so posted work, Senders and `follow` go on as always; Nativane never runs a loop there. The end of the last root, or `quit`, ends the Nativane application alone.
+- **The widget:** `nativane_gtk::widget(application, window)` makes the Window an embedded one and returns its widget, the same one each time. It has to be called before the turn that would show the Window, so while the interface is built, or in the handler that makes the Window. Later it is an error, as is any other kind, and a Window whose widget is gone. One application can have several embedded Windows, and Windows of its own next to them; and a process several applications.
+- **Ownership:** the widget belongs to the application around it, which puts it where it likes, moves it to another window, hides it and lets it go. The backend holds no reference to it. What is in it belongs to Nativane.
+- **The end, from either side:** when nobody holds the widget any more, as after its window was destroyed, the Window closes in the next turn: `closed` runs, `close_requested` does not. When the Window goes first, or the application, the widget stays where it is, empty and with the size zero, from the next iteration of the main loop on. The handle that `start` returns has `quit`, which also runs the turn, so the handlers of `closed` have run when it returns, unless it is called inside a turn. An application that ends its loop calls it before that.
+- **Size:** the application around it decides. The widget asks for the least and the natural size of its content, as a control does, for any width, and asks again when the content changes, in both directions. `width` and `height` of the Window replace the natural size, so they are what it opens with where there is room. In less than the least size the content overflows (section 5) and is cut off at the edge of the widget.
+- **Focus:** Tab goes from the window around it into the tree at the place of the widget, through it in the order of the tree, and out again, in both directions. A Window that is embedded does not take the focus when it is shown. `focus` works, and takes it from a control outside.
+- **Keys** go to the tree while the focus is in it. Enter does there what it does in a Window: it presses the primary button, and never the default button of the window around. Escape that no control takes, and every shortcut of the window around, get there.
+- **Look:** the background is that of the window around it. Fonts, colours, dark and scale are those that the widget has at its place, and the tree is measured again when they change or the widget moves.
+- **Dialogs** and Messages opened over an embedded Window, and dialogs for files, are over the window that its widget is in, and block all of it. While the widget is in no window, or on a page that is not shown, neither are they; they come back with it.
+- **Menus** of an embedded Window are not shown and their shortcuts do nothing, as without the capability `menus`: the menu bar belongs to the window around it. Context menus work.
+- **`enabled` and visibility of what is around it:** in a widget that the application has disabled, the user can operate nothing, and `perform` refuses as for a node that is `Disabled`. Where it is not shown, `observe` gives nothing, and `perform` refuses as for a node that is `Hidden`. No property changes. `visible` of the Window hides its content, and the widget then asks for no room.
+- **Closing:** nobody can ask an embedded Window to close but the application itself, with `close`. `title` names it for screen readers, if it has no `accessible_label`.
+- **Inspection:** it is a root like others, with its frames relative to itself. The rest of the window around it is not in the tree, nor in a picture, which has no background. `resize` and `close` are `unsupported`: the application around it does both.
+
+The headless backend has no widgets, and embeds nothing.
 
 ## 7. Inspection
 
@@ -737,7 +757,7 @@ A List has the same member, but its rows are nodes, so `shown` has the `key` of 
 
 `scroll_to` scrolls the ScrollViews around a node as `scroll_into_view` does; for a node that is in none it is `unsupported`. With a `value`, a key, it scrolls a Table or a List until the row of that record is in view; a key that no record has is `failed`. Any other action on a node that is out of view scrolls there first, as a user would have to, but not one that its kind does not have. Only the platform knows whether something in a NativeHost takes the focus, so `focus` scrolls to one also if it is then refused. `screenshot` of a node that is partly in view shows that part, and refuses one that is out of view: a picture must not change what is shown.
 
-`resize` does what a user does with the border of a window. Its `value` is the size of the content area in logical pixels: `400x300`, `400x`, which keeps the height, or `x300`, which keeps the width. A number is digits with or without a fraction and above 0; anything else is -32602. The platform decides what the window gets, never less than its content needs, and the frame in the answer says what that is. No property of the application changes, and a later change of `width` or `height` requests a size as before (section 5). Only a Window or Dialog that is visible can be resized: any other node, also a root made with `add_root`, is `unsupported`, and so is every one on the web, where the page decides the size of a Window and nothing can be dragged at a Dialog. A platform that rounds, such as GTK to whole pixels, or that has a largest size does so here too.
+`resize` does what a user does with the border of a window. Its `value` is the size of the content area in logical pixels: `400x300`, `400x`, which keeps the height, or `x300`, which keeps the width. A number is digits with or without a fraction and above 0; anything else is -32602. The platform decides what the window gets, never less than its content needs, and the frame in the answer says what that is. No property of the application changes, and a later change of `width` or `height` requests a size as before (section 5). Only a Window or Dialog that is visible can be resized: any other node, also a root made with `add_root` and an embedded Window (section 6), is `unsupported`, and so is every one on the web, where the page decides the size of a Window and nothing can be dragged at a Dialog. A platform that rounds, such as GTK to whole pixels, or that has a largest size does so here too.
 
 Every action but `scroll_to` on a node in a window behind a Dialog or a Message is refused with the reason `covered`, and the message names the one in front.
 
@@ -1076,6 +1096,8 @@ A binding is the API of one host language. All have the same shape, so that who 
 | `focus` | kinds that are `focusable` |
 | `close` | kinds with the event `closed` |
 | `detach`, `destroy` | kinds of the group `item`; only these can be a child. `destroy` also a Message, an OpenDialog and a SaveDialog, which have no `close` |
+
+`run` shows the interface and runs the loop. `start` is for a program that has a loop of its own: it returns once the interface is built, with a handle that can `quit` (section 6). Rust has it; what the C ABI needs for it is a function `nva_app_start` next to `nva_app_run`.
 
 `ui.quit()` ends the application (section 3), for a "Quit" in a menu. In all languages it takes effect after the handler or function that is running and the handlers for what the user has done before, and what was sent or posted before and has not run does not run any more. Who wants that done first posts a function that quits. Outside Rust it works on every thread; in Rust, where `ui` does not leave its thread, the handler of a sender calls it, and so after what was sent before.
 
