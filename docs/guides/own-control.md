@@ -1465,6 +1465,8 @@ def keyDown_(self, event: NSEvent) -> None:
 
 A screen reader sees no stars. Tell it four things: what the control is (a slider), what it is called ("Rating"), its value, and that it is disabled. A slider can also be set from there, so the control takes a value from the screen reader as it takes one from the keys.
 
+On Windows the trackbar says its value in per cent: three stars are 60 %. On the other platforms the control gives a text, such as "3 of 5".
+
 Name the control and not the host. The focus is in the control, and its name is what is read out.
 
 <!-- platforms: names from stars -->

@@ -29,6 +29,10 @@ fn find(process: u32, name: &str) -> Option<IUIAutomationElement> {
     }
 }
 
+/// Windows tells the value of every trackbar in per cent, and takes it so. The stars have
+/// five steps.
+const PER_CENT: f64 = 100.0 / 5.0;
+
 fn range(control: &IUIAutomationElement) -> IUIAutomationRangeValuePattern {
     // SAFETY: asks for an interface that sliders have.
     let pattern = unsafe { control.GetCurrentPattern(UIA_RangeValuePatternId) };
@@ -47,7 +51,7 @@ pub fn hears(process: u32, name: &str) -> Option<Heard> {
     unsafe {
         Some(Heard {
             is_slider: control.CurrentControlType().unwrap() == UIA_SliderControlTypeId,
-            value: range(&control).CurrentValue().unwrap(),
+            value: range(&control).CurrentValue().unwrap() / PER_CENT,
             is_enabled: control.CurrentIsEnabled().unwrap().as_bool(),
         })
     }
@@ -57,6 +61,6 @@ pub fn hears(process: u32, name: &str) -> Option<Heard> {
 pub fn says(process: u32, name: &str, value: f64) -> bool {
     let control = find(process, name).unwrap();
     // SAFETY: takes a number.
-    unsafe { range(&control).SetValue(value).unwrap() };
+    unsafe { range(&control).SetValue(value * PER_CENT).unwrap() };
     true
 }
