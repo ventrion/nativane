@@ -28,9 +28,9 @@ use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, DefWindowProcW, GetClientRect, GetParent, IsWindowVisible, KillTimer,
     OBJID_CLIENT, SPI_GETCLIENTAREAANIMATION, SendMessageW, SetTimer, SystemParametersInfoW,
-    UISF_HIDEFOCUS, WINDOW_STYLE, WM_CTLCOLORSTATIC, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDBLCLK,
-    WM_LBUTTONDOWN, WM_MOUSEWHEEL, WM_NCDESTROY, WM_PAINT, WM_PRINTCLIENT, WM_QUERYUISTATE,
-    WM_TIMER, WM_USER, WS_TABSTOP,
+    UISF_HIDEFOCUS, WINDOW_STYLE, WM_CTLCOLORSTATIC, WM_ERASEBKGND, WM_KEYDOWN, WM_KILLFOCUS,
+    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MOUSEWHEEL, WM_NCDESTROY, WM_PAINT, WM_PRINTCLIENT,
+    WM_QUERYUISTATE, WM_SETFOCUS, WM_TIMER, WM_UPDATEUISTATE, WM_USER, WS_TABSTOP,
 };
 use windows::core::{BOOL, PCWSTR};
 
@@ -150,6 +150,10 @@ unsafe extern "system" fn procedure(
             }
             _ => {
                 let result = DefSubclassProc(window, message, wparam, lparam);
+                // The line around it comes or goes.
+                if matches!(message, WM_SETFOCUS | WM_KILLFOCUS | WM_UPDATEUISTATE) {
+                    let _ = InvalidateRect(Some(window), None, false);
+                }
                 // The trackbar may have moved, by a key or a screen reader.
                 let place = DefSubclassProc(window, TBM_GETPOS, WPARAM(0), LPARAM(0));
                 choose(window, own, place.0 as i32);

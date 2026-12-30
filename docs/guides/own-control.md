@@ -703,6 +703,10 @@ unsafe extern "system" fn procedure(
             }
             _ => {
                 let result = DefSubclassProc(window, message, wparam, lparam);
+                // The line around it comes or goes.
+                if matches!(message, WM_SETFOCUS | WM_KILLFOCUS | WM_UPDATEUISTATE) {
+                    let _ = InvalidateRect(Some(window), None, false);
+                }
                 // The trackbar may have moved, by a key or a screen reader.
                 let place = DefSubclassProc(window, TBM_GETPOS, WPARAM(0), LPARAM(0));
                 choose(window, own, place.0 as i32);
@@ -773,6 +777,9 @@ static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM wparam, LPAR
         return DefSubclassProc(window, message, wparam, lparam);
     }
     result = DefSubclassProc(window, message, wparam, lparam);
+    // The line around it comes or goes.
+    if (message == WM_SETFOCUS || message == WM_KILLFOCUS || message == WM_UPDATEUISTATE)
+        InvalidateRect(window, NULL, FALSE);
     // The trackbar may have moved, by a key or a screen reader.
     choose(window, own, (int)DefSubclassProc(window, TBM_GETPOS, 0, 0));
     return result;
@@ -857,9 +864,12 @@ class Stars:
         result: int = comctl32.DefSubclassProc(self.widget, message, wparam, lparam)
         if message == WM_NCDESTROY:
             del _ALL[self.widget]
-        else:
-            # The trackbar may have moved, by a key or a screen reader.
-            self._choose(comctl32.DefSubclassProc(self.widget, TBM_GETPOS, 0, 0))
+            return result
+        # The line around it comes or goes.
+        if message in (WM_SETFOCUS, WM_KILLFOCUS, WM_UPDATEUISTATE):
+            user32.InvalidateRect(self.widget, None, False)
+        # The trackbar may have moved, by a key or a screen reader.
+        self._choose(comctl32.DefSubclassProc(self.widget, TBM_GETPOS, 0, 0))
         return result
 ```
 
@@ -2196,7 +2206,7 @@ def _draw(filled: float, is_enabled: bool) -> None:
 
 Do not write down a colour. Ask the platform for one of its own, each time you draw. Then the control is right in a dark window, with a contrast theme, and in the accent colour that the user has chosen.
 
-The control also needs a look for "disabled", and a ring for the focus. Take that of the platform. On Windows and in GTK it shows only once the user works with the keys.
+The control also needs a look for "disabled", and a ring for the focus. Take that of the platform. On Windows and in GTK it shows only once the user works with the keys. On Windows ask for a new picture when the focus comes or goes.
 
 <!-- platforms: colors from stars -->
 

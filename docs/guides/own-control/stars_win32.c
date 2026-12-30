@@ -75,6 +75,9 @@ static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM wparam, LPAR
         return DefSubclassProc(window, message, wparam, lparam);
     }
     result = DefSubclassProc(window, message, wparam, lparam);
+    // The line around it comes or goes.
+    if (message == WM_SETFOCUS || message == WM_KILLFOCUS || message == WM_UPDATEUISTATE)
+        InvalidateRect(window, NULL, FALSE);
     // The trackbar may have moved, by a key or a screen reader.
     choose(window, own, (int)DefSubclassProc(window, TBM_GETPOS, 0, 0));
     return result;

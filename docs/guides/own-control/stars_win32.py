@@ -94,6 +94,7 @@ TBS_NOTICKS, TBS_DOWNISLEFT = 0x10, 0x400
 WS_CHILD, WS_VISIBLE, WS_TABSTOP = 0x40000000, 0x10000000, 0x10000
 WM_PAINT, WM_ERASEBKGND, WM_NCDESTROY, WM_PRINTCLIENT = 0xF, 0x14, 0x82, 0x318
 WM_KEYDOWN, WM_TIMER, WM_QUERYUISTATE, WM_CTLCOLORSTATIC = 0x100, 0x113, 0x129, 0x138
+WM_SETFOCUS, WM_KILLFOCUS, WM_UPDATEUISTATE = 0x7, 0x8, 0x128
 WM_LBUTTONDOWN, WM_LBUTTONDBLCLK, WM_MOUSEWHEEL = 0x201, 0x203, 0x20A
 # The timer that fills the stars.
 FILLING = 0x51
@@ -151,9 +152,12 @@ class Stars:
         result: int = comctl32.DefSubclassProc(self.widget, message, wparam, lparam)
         if message == WM_NCDESTROY:
             del _ALL[self.widget]
-        else:
-            # The trackbar may have moved, by a key or a screen reader.
-            self._choose(comctl32.DefSubclassProc(self.widget, TBM_GETPOS, 0, 0))
+            return result
+        # The line around it comes or goes.
+        if message in (WM_SETFOCUS, WM_KILLFOCUS, WM_UPDATEUISTATE):
+            user32.InvalidateRect(self.widget, None, False)
+        # The trackbar may have moved, by a key or a screen reader.
+        self._choose(comctl32.DefSubclassProc(self.widget, TBM_GETPOS, 0, 0))
         return result
 
     # end: widget
