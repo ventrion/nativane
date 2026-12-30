@@ -248,6 +248,13 @@ impl Example {
         first_drawn(|| self.picture(target), |picture| picture == expected);
     }
 
+    /// Asks until a node looks other than this. The first picture after a change can
+    /// still be the one before it, where an animation has yet to take its first step.
+    #[track_caller]
+    fn wait_for_another_picture(&mut self, target: &str, before: &[u8]) {
+        first_drawn(|| self.picture(target), |picture| picture != before);
+    }
+
     /// Asks until a screen reader gets this of the control that is called "Rating", if one
     /// can be asked here.
     #[track_caller]
@@ -848,7 +855,9 @@ fn the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys() {
     let three = has_screen.then(|| film.picture("stars"));
     film.act("rate-5", ActionKind::Click, None);
     assert_eq!(film.text("rating"), "5 stars");
-    assert!(!has_screen || three != Some(film.picture("stars")));
+    if let Some(three) = &three {
+        film.wait_for_another_picture("stars", three);
+    }
     film.act("rate-3", ActionKind::Click, None);
     if let Some(three) = &three {
         // A star is filled little by little, and is then as if it had always been.
@@ -892,9 +901,9 @@ fn the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys() {
     }
     film.act("locked", ActionKind::Toggle, None);
     assert_eq!(film.text("rating"), "3 stars");
-    if let Some(three) = &three {
+    if let (Some(three), Some(locked)) = (&three, &locked) {
         // The stars have lost the focus as they were disabled.
-        assert!(locked != Some(film.picture("stars")));
+        film.wait_for_another_picture("stars", locked);
         film.act(holds_focus, ActionKind::Focus, None);
         film.wait_for_picture("stars", three);
     }
@@ -902,7 +911,7 @@ fn the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys() {
     film.act("clear", ActionKind::Click, None);
     assert_eq!(film.text("rating"), "No stars");
     if let Some(three) = &three {
-        assert!(*three != film.picture("stars"));
+        film.wait_for_another_picture("stars", three);
         film.wait_until_heard(0.0, true);
         film.act("rate-3", ActionKind::Click, None);
         film.wait_for_picture("stars", three);
