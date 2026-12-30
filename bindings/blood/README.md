@@ -35,7 +35,7 @@ pub fn main() -> u8 {
 
 An application has a **state**, a struct of its own, and **messages**, an enum of its own. `build` makes the interface once. An event sends a message, `on` gets it and changes the state, and what is bound with `bind_...` follows.
 
-That is another shape than in the other languages, whose handlers are functions that remember what they need. Blood cannot keep such a function yet; [ADR 0034](../../docs/adr/0034-blood-binding.md) has the reasons.
+That is another shape than in the other languages, whose handlers are functions that remember what they need. Blood cannot keep such a function yet; [ADR 0033](../../docs/adr/0033-blood-binding.md) has the reasons.
 
 | For | Write |
 |---|---|

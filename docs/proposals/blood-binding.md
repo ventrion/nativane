@@ -1,6 +1,6 @@
 # A binding for Blood
 
-Accepted by the owner on 2026-12-30: experimental, now, and with messages. [ADR 0034](../adr/0034-blood-binding.md) says what was built, and section 10 of [architecture.md](../architecture.md) what it does. This stays as the reason, and for the conditions at its end. Written on 2026-12-30 against Blood 0.0.28 (`blood 0.0.28 (#cfa97bf2)`) and its repository at `0c8d0b4c`. Blood changes weekly, so check the facts again before acting on them. Terms are those of [CONTEXT.md](../../CONTEXT.md).
+Accepted by the owner on 2026-12-30: experimental, now, and with messages. [ADR 0033](../adr/0033-blood-binding.md) says what was built, and section 10 of [architecture.md](../architecture.md) what it does. This stays as the reason, and for the conditions at its end. Written on 2026-12-30 against Blood 0.0.28 (`blood 0.0.28 (#cfa97bf2)`) and its repository at `0c8d0b4c`. Blood changes weekly, so check the facts again before acting on them. Terms are those of [CONTEXT.md](../../CONTEXT.md).
 
 [Blood](https://github.com/anomalyco/blood) is a compiled language with ownership, typed effects and no garbage collector, by Anomaly, who also make OpenCode. The research compiler `jkindrix/blood` is another project with the same name.
 

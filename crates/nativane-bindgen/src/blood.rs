@@ -4,7 +4,7 @@
 //!
 //! In Blood a closure that captures cannot be kept, and a function that is kept cannot
 //! call the library. So an event becomes a message, and a property follows a function of
-//! the state of the application. See ADR 0034.
+//! the state of the application. See ADR 0033.
 
 use std::fmt::Write as _;
 
