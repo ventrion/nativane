@@ -346,9 +346,8 @@ mod tests {
                 &library["bytes_stripped"],
                 &data["python_package_bytes"],
             ] {
-                let written = sentence
-                    .split([' ', '.'])
-                    .any(|word| word == size.to_string());
+                let number = size.to_string();
+                let written = sentence.split([' ', '.']).any(|word| word == number);
                 assert!(size.is_null() || written, "{platform}: {size}");
             }
         }
