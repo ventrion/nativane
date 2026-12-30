@@ -3,7 +3,7 @@
 
 The API of Nativane for applications in Rust, on Linux with GTK4, on Windows and macOS with their own controls, and in a browser as WebAssembly. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application. `nativane skill install` puts this skill into your project; the command is in the checkout: `cargo install --locked --path crates/nativane-cli`.
 
-Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [In an application that you have](#in-an-application-that-you-have), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Depend on it
 
@@ -446,6 +446,22 @@ let host = ui.native_host().accessible_label("Date").content(&picker);
 ```
 
 A class of AppKit that `objc2_app_kit` lacks there has a feature with its name. For it, add `objc2-app-kit` in the same version to the dependencies of the application, with that feature.
+
+## In an application that you have
+
+A GTK4 application with windows and a loop of its own takes one page or panel from Nativane: `start` in place of `run` builds the interface and returns, and the `widget` of a `Window` goes where any `gtk4::Widget` goes. It asks for the size of its content, and has the background and the fonts of its place; Tab goes in and out.
+
+```rust
+/// Adds the page that Nativane shows.
+fn add_appearance(pages: &Stack) -> Result<Running, RunError> {
+    App::new("dev.nativane.Embedded").start(|ui| {
+        let page = appearance(ui);
+        pages.add_titled(&page.widget(), Some("appearance"), "Appearance");
+    })
+}
+```
+
+The window closes, with `on_closed`, when nobody holds the widget any more. An application that keeps it in a variable, or that ends its loop itself, calls `quit` on what `start` has returned: `on_closed` has run when it returns, and the widget stays, empty. Dialogs open over the window around the widget. Menus of the `Window` are not shown, but context menus are. On Windows and macOS there is no `start` yet. In a page of the web an application is always in an element.
 
 ## Node kinds
 

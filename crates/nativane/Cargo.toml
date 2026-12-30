@@ -59,6 +59,11 @@ required-features = ["headless"]
 name = "examples"
 required-features = ["inspect"]
 
+[[example]]
+name = "embedded"
+path = "examples/embedded/main.rs"
+required-features = ["gtk"]
+
 # The programs of the guides in docs/guides.
 [[example]]
 name = "guide_form"

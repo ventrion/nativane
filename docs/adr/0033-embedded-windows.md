@@ -18,7 +18,7 @@ An application that exists already takes one part of its interface from Nativane
 
 **Enter stays in the tree, Escape and shortcuts leave it.** Enter presses the primary button of the Window that the focus is in, as everywhere, and it would surprise if it pressed one outside. Escape never closes a Window, so what no control has taken belongs to the window around, which may be a dialog.
 
-**The loop needs a second way to start.** `run` checks the interface, starts the inspection and runs the loop. `start` does the first two and returns. It is portable, so it stands next to `run` and not in the module of a platform.
+**The loop needs a second way to start.** `run` checks the interface, starts the inspection and runs the loop. `start` does the first two, runs one turn and returns. Without that turn the shell would have the size zero until the loop goes on, and a window that is shown right after `start` takes its size from it and keeps it. It is portable, so it stands next to `run` and not in the module of a platform.
 
 ## What Windows and macOS need
 
@@ -43,5 +43,5 @@ An application that exists already takes one part of its interface from Nativane
 ## Consequences
 
 - An application that ends its loop itself and wants its `closed` handlers to run calls `quit` before that. If the last window ends the loop, GTK still runs what is waiting.
-- What holds a reference to the shell keeps the Window open after its window is gone. In Rust, Python or Go that is any variable with the widget in it.
+- What holds a reference to the shell, or to a widget around it, keeps the Window open. In Rust, Python or Go that is any variable with such a widget in it, and `gtk_window_destroy` does not empty a window that a variable still holds. An application with such variables calls `quit`.
 - The picture that the inspection takes of an embedded Window has no background, as that belongs to the window around it.
