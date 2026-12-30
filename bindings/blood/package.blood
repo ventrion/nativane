@@ -1,0 +1,13 @@
+/// Native user interfaces from code: one API for the controls of each platform.
+Package {
+    name: "nativane"
+    caps: []
+    ffi: Ffi {
+        symbols: ["nva_*", "nativane_blood_*"]
+        common: Link {
+            c_sources: ["bridge.c"]
+            include_dirs: ["."]
+            libs: ["nativane_ffi"]
+        }
+    }
+}

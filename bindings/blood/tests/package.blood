@@ -1,0 +1,6 @@
+/// What the suite for bindings does not see. The library needs the feature `test-support`.
+Package {
+    name: "nativane_tests"
+    deps: [Dep { name: "nativane", source: .Path { path: ".." }, allow_ffi: true }]
+    ffi: Ffi { symbols: ["nva_test_*"], common: Link { libs: ["nativane_ffi"] } }
+}

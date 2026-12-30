@@ -1,0 +1,399 @@
+/// Native user interfaces from code: one API for the controls of each platform.
+///
+/// This binding is experimental. An application is made of
+///
+/// - a **state**, a struct of its own, which is `ui.state`;
+/// - **messages**, an enum of its own: what can happen;
+/// - `build`, which makes the interface once. A node sends a message for an event, as with
+///   `on_click`, and a property follows the state, as with `bind_text`;
+/// - `on`, which gets each message and changes the state or the nodes.
+///
+/// `examples/counter` is the smallest one. Functions that use nodes say
+/// `needs { nativane.Lib }`, which `main` provides.
+///
+/// The methods of nodes return no errors. What was wrong while the interface is built is
+/// printed, and nothing is shown. Later errors are printed too, or become messages with
+/// `Options.on_error`. A trap, such as an index out of range, ends the program.
+namespace nativane
+
+/// What was wrong: in a call, in the value of a property that follows the state, or what the
+/// application has said with `Ui.report`.
+@derive(Eq) pub struct Error {
+    /// The method, such as `Row.gap`. Empty for what the application has reported, and for what
+    /// has failed without a call.
+    pub method: str
+    pub message: str
+}
+
+impl Show for Error {
+    fn show(error: Error, mut out: str) {
+        if !error.method.is_empty() {
+            out.push(error.method)
+            out.push(": ")
+        }
+        out.push(error.message)
+    }
+}
+
+/// A distance for each side of a container.
+@derive(Copy, Eq) pub struct Insets {
+    pub top: f64 = 0.0
+    pub right: f64 = 0.0
+    pub bottom: f64 = 0.0
+    pub left: f64 = 0.0
+}
+
+/// The same distance on all sides.
+pub fn Insets.all(value: f64) -> Insets { Insets { top: value, right: value, bottom: value, left: value } }
+
+/// A node of any kind that can be in another one.
+@derive(Copy) pub struct Child { priv id: u64 }
+
+/// The kinds of nodes that can be in another one.
+pub trait Item { fn as_child(item: Self) -> Child }
+
+impl Item for Child { fn as_child(item: Child) -> Child { item } }
+
+/// A Window or a Dialog.
+@derive(Copy) pub struct AnyWindow { priv id: u64 }
+
+/// The kinds of nodes over which others can be opened.
+pub trait Owner { fn as_window(owner: Self) -> AnyWindow }
+
+/// Makes the nodes of an application, and has its state.
+pub struct Ui<S, Msg> {
+    /// What the application knows. Change it in `on`: properties that follow it are up to
+    /// date when the window is drawn again.
+    pub state: S
+    priv app: u64
+    /// The signal that stands for the state.
+    priv changed: u64
+    /// What a property that is bound now follows: `changed`, or the signal of the row that is
+    /// built, as nothing of a row runs once its record is gone.
+    priv follows: u64
+    /// What the numbers stand for that the library has as user data.
+    priv slots: Vec<Slot<S, Msg>>
+    priv free: Vec<u64>
+}
+
+/// What a number in the user data stands for.
+priv enum Slot<S, Msg> {
+    Free
+    Send { msg: Msg }
+    Bool { make: fn(bool) -> Msg }
+    BoolFor { key: str, make: fn(move str, bool) -> Msg }
+    F64 { make: fn(f64) -> Msg }
+    F64For { key: str, make: fn(move str, f64) -> Msg }
+    Text { make: fn(move str) -> Msg }
+    TextFor { key: str, make: fn(move str, move str) -> Msg }
+    Texts { make: fn(move Vec<str>) -> Msg }
+    TextsFor { key: str, make: fn(move str, move Vec<str>) -> Msg }
+    Value { method: str, of: Value<S> }
+    ValueFor { method: str, key: str, of: ValueFor<S> }
+    Table { node: u64, count: fn(S) -> u64, key: fn(S, u64) -> str, cells: fn(S, u64) -> Vec<str> }
+    List { node: u64, count: fn(S) -> u64, key: fn(S, u64) -> str, row: fn(move NewRow) -> Msg }
+}
+
+/// How an application starts, besides its interface.
+pub struct Options<Msg: std.Portable> {
+    /// Makes a message of each error that comes while the application runs. What is wrong in
+    /// the handling of that message is printed.
+    pub on_error: Option<fn(move Error) -> Msg> = .None
+    /// Through which other threads send messages, with `send`.
+    pub inbox: Option<view std.sync.Channel<Msg>> = .None
+}
+
+/// Builds an interface, shows it, and runs until its last window has closed. Returns what
+/// `main` returns: 0, or 1 if the interface could not be shown, which it says on stderr.
+///
+/// `id` is one such as `org.example.Notes`. On macOS it works on the first thread only.
+pub fn run<S: std.Storable, Msg: std.Clone + std.Storable + std.Portable>(
+    id: str,
+    move state: S,
+    build: (mut Ui<S, Msg>) -> (),
+    on: (mut Ui<S, Msg>, move Msg) -> (),
+) -> u8 from {} needs { Lib } {
+    run_with(id, state, Options<Msg> {}, build, on)
+}
+
+/// What the closure of `run_with` is called for. The numbers are those in bridge.c.
+priv const EVENT: u32 = 0
+priv const ERRORS: u32 = 1
+priv const VALUE: u32 = 2
+priv const KEYS: u32 = 3
+priv const CELLS: u32 = 4
+priv const ROW: u32 = 5
+priv const WAKE: u32 = 6
+
+/// `run` with options.
+pub fn run_with<S: std.Storable, Msg: std.Clone + std.Storable + std.Portable>(
+    id: str,
+    move state: S,
+    options: Options<Msg>,
+    build: (mut Ui<S, Msg>) -> (),
+    on: (mut Ui<S, Msg>, move Msg) -> (),
+) -> u8 from {} needs { Lib } {
+    let app = Lib.begin(id)
+    if app == 0 { return 1 }
+    defer Lib.end()
+    let changed = Lib.source_new(app)
+    let ui = Ui<S, Msg> { state, app, changed, follows: changed, slots: [], free: [] }
+    build(mut ui)
+    if Lib.errors() > 0 {
+        let _ = Lib.app_destroy(app)
+        return 1
+    }
+    Lib.keep_errors(flag(options.on_error is .Some(_)))
+    if options.inbox is .Some(inbox) && !open_inbox(inbox) {
+        Lib.report("another application of this process has an inbox")
+        let _ = Lib.app_destroy(app)
+        return 1
+    }
+    let has_run = Lib.run({ about, token, number, text, lengths, a, b, _context =>
+        // The first three only compute, and must not say that the state has changed.
+        if about == VALUE {
+            pass_value(ui, token, a)
+        } else if about == KEYS {
+            pass_keys(ui, token, a, lengths[0], b)
+        } else if about == CELLS {
+            pass_cells(ui, token, a, lengths[0], lengths[1], b)
+        } else if about == ROW {
+            // Scrolling alone is no message, so nothing settles between the rows.
+            reclaim(mut ui)
+            ui.follows = a
+            if new_row(ui, token, lengths[0], b) is .Some(m) { on(mut ui, m.clone()) }
+            ui.follows = ui.changed
+        } else {
+            if about == EVENT && message(ui, token, number, text, lengths) is .Some(m) { on(mut ui, m.clone()) }
+            if about == WAKE && options.inbox is .Some(inbox) && received(inbox) is .Some(m) { on(mut ui, m.clone()) }
+            if options.on_error is .Some(make) {
+                Lib.keep_errors(0)
+                for index in 0..Lib.errors() {
+                    let error = Error { method: owned(Lib.error_method(index)), message: owned(Lib.error_message(index)) }
+                    on(mut ui, make(move error))
+                }
+                Lib.clear_errors()
+                Lib.keep_errors(1)
+            }
+            settle(mut ui)
+        }
+    }, std.ffi.Ctx.null())
+    if options.inbox is .Some(_) { Lib.close_inbox() }
+    if has_run == 0 { 1 } else { 0 }
+}
+
+/// Ends the application: all its windows close after this message, and `run` returns.
+pub fn Ui.quit<S, Msg>(ui: Ui<S, Msg>) needs { Lib } { done(Lib.app_quit(ui.app), "Ui.quit") }
+
+/// Sends a message to the application itself. It comes after this one, and after what was
+/// sent before.
+pub fn Ui.send<S, Msg>(mut ui: Ui<S, Msg>, move msg: Msg) needs { Lib } {
+    let token = keep(mut ui, .Send { msg })
+    done(Lib.app_post(ui.app, Lib.on_task(), token, Lib.on_release()), "Ui.send")
+}
+
+/// Puts a text on the clipboard, when this message is done.
+pub fn Ui.copy_text<S, Msg>(ui: Ui<S, Msg>, text: str) needs { Lib } {
+    done(Lib.app_copy_text(ui.app, text), "Ui.copy_text")
+}
+
+/// Reads the text on the clipboard, and sends the message that the function makes of it.
+pub fn Ui.paste_text<S, Msg>(mut ui: Ui<S, Msg>, make: fn(move str) -> Msg) needs { Lib } {
+    let token = keep(mut ui, .Text { make })
+    done(Lib.app_paste_text(ui.app, Lib.on_text(), token, Lib.on_release()), "Ui.paste_text")
+}
+
+/// Tells of an error of the application, such as one that it has caught. In `build` nothing is
+/// shown then, and `run` returns 1. Later it goes where all errors go.
+pub fn Ui.report<S, Msg>(_ui: Ui<S, Msg>, message: str) needs { Lib } { Lib.report(message) }
+
+/// The place of a new row in a List.
+pub struct NewRow {
+    /// The key of its record.
+    pub key: str
+    priv list: u64
+}
+
+/// Shows a node as the row. A row without one stays empty.
+pub fn NewRow.show<C: Item>(row: NewRow, child: C) needs { Lib } {
+    done(Lib.node_append(row.list, child.as_child().id), "List.records")
+}
+
+/// Shows records of the state, of which there are `count`, each with a `key` that no other one
+/// has, and with a text for every column. They are asked for by their place, those in view and
+/// some around them, after each message.
+pub fn Table.records<S, Msg>(
+    node: Table,
+    mut ui: Ui<S, Msg>,
+    count: fn(S) -> u64,
+    key: fn(S, u64) -> str,
+    cells: fn(S, u64) -> Vec<str>,
+) -> Table needs { Lib } {
+    let records = count(ui.state)
+    let token = keep(mut ui, .Table { node: node.id, count, key, cells })
+    done(Lib.table_set_records(node.id, records, Lib.on_cells(), Lib.on_keys(), .None, token, Lib.on_release()), "Table.records")
+    node
+}
+
+/// Shows records of the state, of which there are `count`, each with a `key` that no other one
+/// has. For each in view, and some around them, comes the message that `row` makes: build its
+/// nodes then, with `bind_..._for` and `row.key`, and call `row.show` with the outermost. The
+/// state must not change there.
+pub fn List.records<S, Msg>(
+    node: List,
+    mut ui: Ui<S, Msg>,
+    count: fn(S) -> u64,
+    key: fn(S, u64) -> str,
+    row: fn(move NewRow) -> Msg,
+) -> List needs { Lib } {
+    let records = count(ui.state)
+    let token = keep(mut ui, .List { node: node.id, count, key, row })
+    done(Lib.list_set_records(node.id, records, Lib.on_row(), Lib.on_keys(), .None, token, Lib.on_release()), "List.records")
+    node
+}
+
+// ---- What the methods share
+
+/// Notes the error of a call that has failed.
+priv fn done(status: i32, method: str) needs { Lib } { if status < 0 { Lib.failed(method) } }
+
+/// The same for a call that is made again after each message, whose error is told of once.
+priv fn done_again(status: i32, method: str) needs { Lib } { if status < 0 { Lib.failed_again(method) } }
+
+/// The handle of a new node. That of one that could not be made is 0.
+priv fn made(id: u64, method: str) -> u64 needs { Lib } {
+    if id == 0 { Lib.failed(method) }
+    id
+}
+
+/// The status of a value that is not allowed.
+priv const ERROR_VALUE: i32 = -9
+
+/// The same as `done`, and whether the property can follow the state: a value that is not
+/// allowed may be followed by others, but a node that is gone has none.
+priv fn can_follow(status: i32, method: str) -> bool needs { Lib } {
+    done(status, method)
+    status >= 0 || status == ERROR_VALUE
+}
+
+priv fn flag(value: bool) -> i32 { if value { 1 } else { 0 } }
+
+/// Texts as the library takes them, until the next call of this function.
+priv fn pointers(texts: [str]) -> u64 needs { Lib } {
+    let letters: Vec<u8> = []
+    let lengths: Vec<u64> = []
+    for text in texts {
+        letters.push_str(text)
+        lengths.push(text.len())
+    }
+    Lib.texts(letters, lengths)
+}
+
+priv fn owned(text: std.ffi.CStr) -> str { text.to_str() ?? "" }
+
+/// A number for what the library is to call back for.
+priv fn keep<S, Msg>(mut ui: Ui<S, Msg>, move slot: Slot<S, Msg>) -> u64 {
+    if ui.free.len() == 0 {
+        ui.slots.push(slot)
+        return ui.slots.len() - 1
+    }
+    let token = ui.free[ui.free.len() - 1]
+    ui.free.truncate(ui.free.len() - 1)
+    ui.slots[token] = move slot
+    token
+}
+
+/// Forgets what the library has released.
+priv fn reclaim<S, Msg>(mut ui: Ui<S, Msg>) needs { Lib } {
+    let token = Lib.released()
+    while token != std.u64.MAX {
+        ui.slots[token] = .Free
+        ui.free.push(token)
+        token = Lib.released()
+    }
+}
+
+/// Has the interface follow the state.
+priv fn settle<S, Msg>(mut ui: Ui<S, Msg>) needs { Lib } {
+    reclaim(mut ui)
+    for slot in ui.slots {
+        if slot is .Table { node, count, .. } {
+            done_again(Lib.node_reset_records(node, count(ui.state)), "Table.records")
+        } else if slot is .List { node, count, .. } {
+            done_again(Lib.node_reset_records(node, count(ui.state)), "List.records")
+        }
+    }
+    done_again(Lib.source_changed(ui.changed), "run")
+}
+
+/// The message that an event stands for.
+priv fn message<S, Msg: std.Clone + std.Storable>(
+    ui: Ui<S, Msg>, token: u64, number: f64, text: [u8], lengths: [u64],
+) -> Option<Msg> {
+    match ui.slots[token] {
+        .Send { msg } => .Some(msg.clone())
+        .Bool { make } => .Some(make(number != 0.0))
+        .BoolFor { key, make } => .Some(make(key.clone(), number != 0.0))
+        .F64 { make } => .Some(make(number))
+        .F64For { key, make } => .Some(make(key.clone(), number))
+        .Text { make } => .Some(make(std.text.from_utf8_lossy(text)))
+        .TextFor { key, make } => .Some(make(key.clone(), std.text.from_utf8_lossy(text)))
+        .Texts { make } => .Some(make(split(text, lengths)))
+        .TextsFor { key, make } => .Some(make(key.clone(), split(text, lengths)))
+        .Free | .Value { .. } | .ValueFor { .. } | .Table { .. } | .List { .. } => .None
+    }
+}
+
+// For Blood, what a function that is kept returns may be a part of the state that it got. So a
+// text that outlives the call is copied, here and below.
+
+/// The message that asks for a row.
+priv fn new_row<S, Msg: std.Clone + std.Storable>(ui: Ui<S, Msg>, token: u64, index: u64, list: u64) -> Option<Msg> {
+    match ui.slots[token] {
+        .List { key, row, .. } => .Some(row(NewRow { key: key(ui.state, index).clone(), list }))
+        _ => .None
+    }
+}
+
+/// The texts that are one after the other in `text`.
+priv fn split(text: [u8], lengths: [u64]) -> Vec<str> {
+    let texts: Vec<str> = []
+    let start = 0u64
+    for length in lengths {
+        texts.push(std.text.from_utf8_lossy(text[start..start + length]))
+        start += length
+    }
+    texts
+}
+
+priv fn pass_value<S, Msg>(ui: Ui<S, Msg>, token: u64, out: u64) needs { Lib } {
+    match ui.slots[token] {
+        .Value { method, of } => done_again(pass(of, ui.state, out), method)
+        .ValueFor { method, key, of } => done_again(pass_for(of, ui.state, key, out), method)
+        _ => ()
+    }
+}
+
+priv fn pass_keys<S, Msg>(ui: Ui<S, Msg>, token: u64, first: u64, count: u64, out: u64) needs { Lib } {
+    let keys: Vec<str> = []
+    match ui.slots[token] {
+        .Table { key, .. } | .List { key, .. } => { for index in first..first + count { keys.push(key(ui.state, index).clone()) } }
+        _ => ()
+    }
+    done_again(Lib.value_set_strings(out, pointers(keys), Lib.lengths(), keys.len()), "records")
+}
+
+priv fn pass_cells<S, Msg>(ui: Ui<S, Msg>, token: u64, first: u64, count: u64, columns: u64, out: u64) needs { Lib } {
+    let texts: Vec<str> = []
+    if ui.slots[token] is .Table { cells, .. } {
+        for index in first..first + count {
+            let row = cells(ui.state, index)
+            if row.len() != columns {
+                Lib.report_again("Table.records", "a record has texts for ${row.len()} columns, and there are $columns")
+                return
+            }
+            for text in row { texts.push(text.clone()) }
+        }
+    }
+    done_again(Lib.value_set_strings(out, pointers(texts), Lib.lengths(), texts.len()), "Table.records")
+}

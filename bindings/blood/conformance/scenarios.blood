@@ -1,0 +1,393 @@
+/// The interfaces of the scenarios, each with what its buttons do.
+namespace conformance
+
+/// A button with its id as text. Its click is in the log.
+fn button(mut ui: nativane.Ui<State, Msg>, id: str) -> nativane.Button needs { nativane.Lib } {
+    ui.button().id(id).text(id).on_click(mut ui, .Click { id: id.clone() })
+}
+
+/// What the handlers have been told, for the suite to see. It has to be somewhere in a window.
+fn log(mut ui: nativane.Ui<State, Msg>) -> nativane.Label needs { nativane.Lib } {
+    ui.label().id("log").visible(false).bind_text(mut ui, { s => s.log.clone() })
+}
+
+// ---- signals
+
+fn signals(mut ui: nativane.Ui<State, Msg>) needs { nativane.Lib } {
+    // Its text follows the state, until the button `fix` sets one.
+    let counted = ui.label().id("counted").bind_text(mut ui, { s => "${s.count} clicks" })
+    let copied = ui.label().id("copy")
+    ui.state.nodes.labels = [counted, copied]
+    let _ = ui.window().id("main").child(
+        ui.column()
+            .child(counted)
+            .child(ui.label().id("summary").bind_text(mut ui, { s => "${s.name}: ${s.count}" }))
+            // A number, insets, a length and an enum that follow.
+            .child(
+                ui.column().id("bound")
+                    .bind_gap(mut ui, { s => s.count.to_f64() })
+                    .bind_padding(mut ui, { s => nativane.Insets.all(s.count.to_f64()) })
+                    .bind_width(mut ui, { s => 200.0 + s.count.to_f64() })
+                    .bind_align(mut ui, { s => if s.is_on { nativane.Align.Center } else { nativane.Align.Start } })
+            )
+            // The message of this one takes what was entered over into the state.
+            .child(
+                ui.text_input().id("name")
+                    .bind_value(mut ui, { s => s.name.clone() })
+                    .on_change(mut ui, { move text => Msg.Named { text } })
+            )
+            // And that of this one corrects it.
+            .child(
+                ui.text_input().id("code")
+                    .bind_value(mut ui, { s => s.code.clone() })
+                    .on_change(mut ui, { move text => Msg.Coded { text } })
+            )
+            .child(
+                ui.checkbox().id("on").text("On")
+                    .bind_checked(mut ui, { s => s.is_on })
+                    .on_change(mut ui, { is_on => Msg.Turned { is_on } })
+            )
+            // A truth value that follows.
+            .child(ui.label().id("hint").text("On").bind_visible(mut ui, { s => s.is_on }))
+            .child(ui.button().id("off").text("Off").bind_enabled(mut ui, { s => !s.is_on }))
+            .child(button(mut ui, "more"))
+            .child(button(mut ui, "reset"))
+            .child(button(mut ui, "fix"))
+            .child(button(mut ui, "take"))
+            .child(copied)
+            .child(log(mut ui))
+    )
+}
+
+fn signals_click(mut ui: nativane.Ui<State, Msg>, id: str) needs { nativane.Lib } {
+    match id {
+        "more" => ui.state.count += 1
+        "reset" => ui.state.count = 0
+        // A value ends the binding.
+        "fix" => { let _ = ui.state.nodes.labels[0].text("fixed") }
+        "take" => { let _ = ui.state.nodes.labels[1].text(ui.state.name) }
+        _ => ()
+    }
+}
+
+// ---- children
+
+fn children(mut ui: nativane.Ui<State, Msg>) needs { nativane.Lib } {
+    let labels: Vec<nativane.Label> = []
+    for id in ["a", "b", "c", "d", "e"] { labels.push(ui.label().id(id).text(id)) }
+    let list = ui.column().id("list").children([labels[0].as_child(), labels[1].as_child()]).child(labels[2])
+    let other = ui.row().id("other").child(labels[4])
+    let own = ui.button().id("own").text("own").on_click(mut ui, .Click { id: "own" })
+    let _ = ui.window().id("main").child(
+        ui.column()
+            .child(list)
+            .child(other)
+            .child(button(mut ui, "insert"))
+            .child(button(mut ui, "move"))
+            .child(button(mut ui, "last"))
+            .child(button(mut ui, "detach"))
+            .child(button(mut ui, "attach"))
+            .child(button(mut ui, "destroy"))
+            .child(button(mut ui, "clear"))
+            .child(own)
+            .child(log(mut ui))
+    )
+    ui.state.nodes = Nodes { labels, column: .Some(list), other: .Some(other), own: .Some(own) }
+}
+
+fn children_click(mut ui: nativane.Ui<State, Msg>, id: str) needs { nativane.Lib } {
+    let .Some(list) = ui.state.nodes.column else { return }
+    let .Some(other) = ui.state.nodes.other else { return }
+    let labels = ui.state.nodes.labels.clone()
+    match id {
+        "insert" => { let _ = list.insert(1, labels[3]) }
+        // To another parent, and to the end of the same one.
+        "move" => { let _ = other.child(labels[0]) }
+        "last" => { let _ = list.child(labels[3]) }
+        // What is taken out keeps its state, and can be a child again.
+        "detach" => labels[2].detach()
+        "attach" => { let _ = other.insert(0, labels[2]) }
+        "destroy" => labels[1].destroy()
+        "clear" => { let _ = list.clear() }
+        "own" => if ui.state.nodes.own is .Some(own) { own.destroy() }
+        _ => ()
+    }
+}
+
+// ---- records and list
+
+fn sort(mut files: Vec<File>, by: str) {
+    if by == "size" { files.sort_by { a, b => a.size.cmp(b.size) } } else { files.sort_by { a, b => a.name.cmp(b.name) } }
+}
+
+fn records(mut ui: nativane.Ui<State, Msg>) needs { nativane.Lib } {
+    let table = ui.table().id("files").accessible_label("Files").multiple(true).height(200.0).width(300.0)
+        .child(ui.table_column().id("name").text("Name").grow(1.0).on_click(mut ui, .Sort { by: "name" }))
+        .child(ui.table_column().id("size").text("Size").width(90.0).on_click(mut ui, .Sort { by: "size" }))
+        .records(
+            mut ui,
+            { s => s.files.len() },
+            { s, index => s.files[index].name.clone() },
+            { s, index => [s.files[index].name.clone(), "${s.files[index].size} kB"] },
+        )
+        .bind_selection(mut ui, { s => s.chosen.clone() })
+        .on_change(mut ui, { move keys => Msg.Chosen { keys } })
+        .on_submit(mut ui, .Log { line: "files.submit" })
+    let _ = ui.window().child(
+        ui.column()
+            .child(table)
+            .child(ui.label().id("count").bind_text(mut ui, { s => "${s.files.len()} files" }))
+            .child(button(mut ui, "change"))
+            .child(button(mut ui, "add"))
+            .child(button(mut ui, "remove"))
+            .child(log(mut ui))
+    )
+}
+
+fn list(mut ui: nativane.Ui<State, Msg>) needs { nativane.Lib } {
+    let files = ui.list().id("files").accessible_label("Files").row_height(30.0).height(200.0).width(300.0)
+        .records(
+            mut ui,
+            { s => s.files.len() },
+            { s, index => s.files[index].name.clone() },
+            { move row => Msg.FileRow { row } },
+        )
+    let _ = ui.window().child(
+        ui.column()
+            .child(files)
+            .child(ui.label().id("count").bind_text(mut ui, { s => "${s.files.len()} files" }))
+            .child(button(mut ui, "sort"))
+            .child(button(mut ui, "add"))
+            .child(button(mut ui, "remove"))
+            .child(log(mut ui))
+    )
+}
+
+fn State.size_of(s: State, name: str) -> i64 {
+    for file in s.files { if file.name == name { return file.size } }
+    0
+}
+
+/// The row of a file: two Labels, and a Button that doubles the size.
+fn file_row(mut ui: nativane.Ui<State, Msg>, row: nativane.NewRow) needs { nativane.Lib } {
+    let name = row.key.clone()
+    row.show(
+        ui.row()
+            .child(ui.label().id("name-$name").bind_text_for(mut ui, name, { _s, key => key.clone() }))
+            .child(ui.label().id("size-$name").bind_text_for(mut ui, name, { s, key => "${s.size_of(key)} kB" }))
+            .child(ui.button().id("double-$name").text("Double").on_click(mut ui, .Double { name }))
+    )
+}
+
+fn records_click(mut ui: nativane.Ui<State, Msg>, id: str) {
+    match id {
+        "change" => { for file in mut ui.state.files { if file.name == "b" { file.size = 5 } } }
+        "add" => ui.state.files.push(File { name: "d", size: 0 })
+        "remove" => ui.state.files.retain { file => file.name != "a" }
+        "sort" => sort(mut ui.state.files, "name")
+        _ => ()
+    }
+}
+
+// ---- windows, scrolling, context_menu, clipboard, quit
+
+fn windows(mut ui: nativane.Ui<State, Msg>) needs { nativane.Lib } {
+    let input = ui.text_input().id("input").accessible_label("Input")
+    let window = ui.window().id("main").title("Main")
+        .on_close_requested(mut ui, .Log { line: "main.close_requested" })
+        .child(
+            ui.column()
+                .child(button(mut ui, "open"))
+                .child(button(mut ui, "shut"))
+                .child(button(mut ui, "focus"))
+                .child(button(mut ui, "end"))
+                .child(input)
+                .child(log(mut ui))
+        )
+    ui.state.nodes = Nodes { window: .Some(window), input: .Some(input) }
+}
+
+fn windows_click(mut ui: nativane.Ui<State, Msg>, id: str) needs { nativane.Lib } {
+    match id {
+        "open" => {
+            // With the first message it stays when the user asks to close it.
+            let second = ui.window().id("second").title("Second")
+                .on_close_requested(mut ui, .Log { line: "second.close_requested" })
+                .on_closed(mut ui, .Closed { line: "second.closed" })
+                .child(ui.label().id("inside").text("Inside"))
+            ui.state.nodes.second = .Some(second)
+        }
+        "shut" => if ui.state.nodes.second is .Some(second) { second.close() }
+        "focus" => if ui.state.nodes.input is .Some(input) { let _ = input.focus() }
+        // Closing the last window ends the application, without asking.
+        "end" => if ui.state.nodes.window is .Some(window) { window.close() }
+        _ => ()
+    }
+}
+
+fn scrolling(mut ui: nativane.Ui<State, Msg>) needs { nativane.Lib } {
+    let lines = ui.column()
+    for index in 0..20 {
+        let line = ui.label().id("line$index").height(50.0)
+        let _ = lines.child(line)
+        ui.state.nodes.labels.push(line)
+    }
+    let _ = ui.window().id("main").child(
+        ui.column()
+            .child(button(mut ui, "end"))
+            .child(button(mut ui, "start"))
+            .child(ui.scroll_view().id("view").height(100.0).child(lines))
+            .child(log(mut ui))
+    )
+}
+
+fn scrolling_click(mut ui: nativane.Ui<State, Msg>, id: str) needs { nativane.Lib } {
+    let index = if id == "end" { 19u64 } else { 0u64 }
+    let _ = ui.state.nodes.labels[index].scroll_into_view()
+}
+
+fn menu(mut ui: nativane.Ui<State, Msg>, id: str) -> nativane.Menu needs { nativane.Lib } {
+    ui.menu().child(ui.menu_item().id(id).text(id).on_click(mut ui, .Click { id: id.clone() }))
+}
+
+fn context_menu(mut ui: nativane.Ui<State, Msg>) needs { nativane.Lib } {
+    let label = ui.label().id("label").text("Label").context_menu(menu(mut ui, "old"))
+    ui.state.nodes.labels = [label]
+    let _ = ui.window().id("main").child(
+        ui.column().child(label).child(button(mut ui, "replace")).child(button(mut ui, "remove")).child(log(mut ui))
+    )
+}
+
+fn context_menu_click(mut ui: nativane.Ui<State, Msg>, id: str) needs { nativane.Lib } {
+    let label = ui.state.nodes.labels[0]
+    match id {
+        "replace" => { let _ = label.context_menu(menu(mut ui, "new")) }
+        "remove" => { let _ = label.remove_context_menu() }
+        _ => ()
+    }
+}
+
+fn clipboard(mut ui: nativane.Ui<State, Msg>) needs { nativane.Lib } {
+    let _ = ui.window().id("main").title("Main").child(
+        ui.column()
+            .child(
+                ui.text_area().id("text").accessible_label("Text")
+                    .bind_value(mut ui, { s => s.text.clone() })
+                    .on_change(mut ui, { move text => Msg.Typed { text } })
+            )
+            .child(
+                ui.checkbox().id("both").text("Both")
+                    .bind_checked(mut ui, { s => s.is_on })
+                    .on_change(mut ui, { is_on => Msg.Both { is_on } })
+            )
+            .child(button(mut ui, "copy"))
+            .child(button(mut ui, "paste"))
+            .child(ui.label().id("found").bind_text(mut ui, { s => s.found.clone() }))
+            .child(log(mut ui))
+    )
+}
+
+fn clipboard_click(mut ui: nativane.Ui<State, Msg>, id: str) needs { nativane.Lib } {
+    if id == "copy" { ui.copy_text(ui.state.text) }
+    if id == "paste" || ui.state.is_on { ui.paste_text({ move text => Msg.Pasted { text } }) }
+}
+
+fn quit(mut ui: nativane.Ui<State, Msg>) needs { nativane.Lib } {
+    let _ = ui.window().id("main").title("Main").child(
+        ui.column().child(button(mut ui, "open")).child(button(mut ui, "quit")).child(log(mut ui))
+    )
+}
+
+fn quit_click(mut ui: nativane.Ui<State, Msg>, id: str) needs { nativane.Lib } {
+    if id == "open" {
+        let _ = ui.window().id("second").title("Second").on_close_requested(mut ui, .Log { line: "second.close_requested" })
+    } else {
+        // It would end the program with a failure.
+        ui.send(.Never)
+        ui.quit()
+    }
+}
+
+// ---- errors
+
+/// Each in a line of its own and in this order. A function that computes gets the state only to
+/// read it, so the mistake to set another one there does not compile.
+fn mistakes(mut ui: nativane.Ui<State, Msg>) needs { nativane.Lib } {
+    let column = ui.column()
+    let window = ui.window().child(column)
+    let gone = ui.button()
+    gone.destroy()
+    let _ = ui.checkbox().width(-4.0)
+    let _ = ui.text_input().height(-3.0)
+    let _ = ui.label().min_width(-2.0)
+    let _ = ui.row().gap(-8.0)
+    let _ = column.padding(-1.0)
+    let _ = gone.text("too late")
+    let _ = window.child(ui.label())
+    ui.report("the application's own error")
+}
+
+/// Mistakes that are made while the application runs.
+fn later_errors(mut ui: nativane.Ui<State, Msg>) needs { nativane.Lib } {
+    let column = ui.column()
+    let gone = ui.button()
+    gone.destroy()
+    let status = ui.label().id("status").text("started")
+    let _ = ui.window().id("main").child(
+        column
+            .child(button(mut ui, "wrong"))
+            .child(button(mut ui, "gone"))
+            .child(button(mut ui, "signal"))
+            .child(button(mut ui, "inner"))
+            .child(button(mut ui, "more"))
+            // The mistake of a later value.
+            .child(ui.row().bind_gap(mut ui, { s => if s.is_on { -1.0 } else { 2.0 } }))
+            .child(status)
+            .child(ui.label().id("errors").bind_text(mut ui, { s => s.errors.clone() }))
+            .child(log(mut ui))
+    )
+    ui.state.nodes = Nodes { column: .Some(column), own: .Some(gone), labels: [status] }
+}
+
+fn later_errors_click(mut ui: nativane.Ui<State, Msg>, id: str) needs { nativane.Lib } {
+    match id {
+        "wrong" => if ui.state.nodes.column is .Some(column) { let _ = column.gap(-1.0) }
+        "gone" => if ui.state.nodes.own is .Some(gone) { let _ = gone.text("x") }
+        "signal" => ui.state.is_on = true
+        "inner" => { let _ = ui.state.nodes.labels[0].width(-1.0) }
+        "more" => { let _ = ui.state.nodes.labels[0].text("still here") }
+        _ => ()
+    }
+}
+
+fn failing_handler(mut ui: nativane.Ui<State, Msg>) needs { nativane.Lib } {
+    let did = ui.label().id("did")
+    let status = ui.label().id("status").text("started")
+    ui.state.nodes.labels = [did, status]
+    let _ = ui.window().id("main").child(
+        ui.column()
+            .child(button(mut ui, "fail"))
+            .child(button(mut ui, "more"))
+            .child(did)
+            .child(status)
+            .child(ui.label().id("errors").bind_text(mut ui, { s => s.errors.clone() }))
+            .child(log(mut ui))
+    )
+}
+
+struct Broken { why: str }
+
+fn fail_after(did: nativane.Label) needs { nativane.Lib } fails { Broken } {
+    let _ = did.text("before")
+    fail Broken { why: "the handler fails" }
+}
+
+/// What a message fails with is caught and reported, as a function that is given to `run`
+/// cannot fail.
+fn failing_handler_click(mut ui: nativane.Ui<State, Msg>, id: str) needs { nativane.Lib } {
+    if id == "fail" {
+        try { fail_after(ui.state.nodes.labels[0])? } catch { Broken { why } => ui.report(why) }
+    } else {
+        let _ = ui.state.nodes.labels[1].text("still here")
+    }
+}

@@ -352,7 +352,12 @@ const AT_START: [&str; 8] = [
 
 fn errors(status: ExitStatus, printed: &str) {
     assert!(!status.success(), "the program should end with a failure");
-    let lines = expect_reported(printed, &AT_START);
+    // Where a function that computes cannot get at a state, its mistake does not compile.
+    let is_possible = std::env::var_os("NATIVANE_BINDING_WITHOUT_STATES").is_none();
+    let expected = AT_START
+        .iter()
+        .filter(|name| is_possible || **name != "State.set");
+    let lines = expect_reported(printed, &expected.copied().collect::<Vec<_>>());
     // Each call has a line of its own, so the places tell that they are those
     // of the calls and not some in the binding.
     let places: Vec<_> = lines.iter().filter_map(|r| r.place.as_ref()).collect();
