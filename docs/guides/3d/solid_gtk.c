@@ -155,7 +155,7 @@ static void draw(Own *own, int width, int height)
 }
 // end: drawing
 
-// snippet: size
+// snippet: drawing
 // GTK asks for a picture also when the size or the scale of the screen is another one.
 static gboolean render(GtkGLArea *area, GdkGLContext *context, Own *own)
 {
@@ -183,7 +183,7 @@ static gboolean render(GtkGLArea *area, GdkGLContext *context, Own *own)
     glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)target);
     return TRUE;
 }
-// end: size
+// end: drawing
 
 // snippet: frames
 static gboolean tick(GtkWidget *area, GdkFrameClock *clock, gpointer data)

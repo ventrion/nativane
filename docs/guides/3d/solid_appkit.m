@@ -107,6 +107,9 @@ typedef struct {
     // The size of the picture follows the view and the scale of the screen by itself.
     CGSize size = self.drawableSize;
     float smaller = (float)MIN(size.width, size.height);
+    // Before the first turn it has no size yet.
+    if (smaller < 1)
+        return;
     // None while nothing of the window is to be seen.
     MTLRenderPassDescriptor *pass = self.currentRenderPassDescriptor;
     if (pass == nil || self.currentDrawable == nil)

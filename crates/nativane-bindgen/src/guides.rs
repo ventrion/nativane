@@ -334,9 +334,12 @@ pub fn contents(path: &str, text: &str, guides: &[(String, String)]) -> Result<S
 fn check_code(path: &str, text: &str) -> Result<(), GuideError> {
     let mut inside = false;
     for line in text.lines() {
-        if line.starts_with(BEGIN) || line.starts_with(BEGIN_PLATFORMS) {
+        if [BEGIN, BEGIN_PLATFORMS, BEGIN_FILE]
+            .iter()
+            .any(|mark| line.starts_with(mark))
+        {
             inside = true;
-        } else if line == END || line == END_PLATFORMS {
+        } else if [END, END_PLATFORMS, END_FILE].contains(&line) {
             inside = false;
         } else if let Some(info) = line.trim_start().strip_prefix("```")
             && !inside
@@ -521,7 +524,8 @@ mod tests {
     #[test]
     fn a_mark_takes_a_second_program_or_a_whole_file() {
         let guide = "<!-- code -->\n<!-- end code -->\n<!-- code: a from first -->\n\
-                     <!-- end code -->\n<!-- file: run.txt -->\nold\n<!-- end file -->\n";
+                     <!-- end code -->\n<!-- file: run.txt -->\nold\n<!-- end file -->\n\
+                     <!-- file: more.rs -->\n<!-- end file -->\n";
         let filled = fill(PATH, guide, &program).unwrap();
         assert!(
             filled.contains("x in docs/guides/form/guide_form_first.py"),
@@ -529,6 +533,7 @@ mod tests {
         );
         assert!(filled.contains("```text\n// snippet: a\n"), "{filled}");
         assert!(filled.contains("x in docs/guides/form/run.txt"), "{filled}");
+        assert!(filled.contains("```rust\n// snippet: a\nx in docs/guides/form/more.rs"));
         assert_eq!(fill(PATH, &filled, &program).unwrap(), filled);
 
         let message = fill(PATH, "<!-- file: a.txt -->\n", &program)

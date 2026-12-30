@@ -296,6 +296,10 @@ impl View {
         // The size of the picture follows the view and the scale of the screen by itself.
         let size = self.drawableSize();
         let smaller = size.width.min(size.height);
+        // Before the first turn it has no size yet.
+        if smaller < 1.0 {
+            return None;
+        }
         // None while nothing of the window is to be seen.
         let pass = self.currentRenderPassDescriptor()?;
         let drawable = self.currentDrawable()?;

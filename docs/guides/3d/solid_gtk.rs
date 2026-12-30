@@ -127,7 +127,7 @@ impl Own {
         });
     }
 
-    // snippet: size
+    // snippet: drawing
     /// GTK asks for a picture also when the size or the scale of the screen is another one.
     fn draw(&self) {
         let painter = self.painter.borrow();
@@ -141,7 +141,7 @@ impl Own {
             painter.draw(size, self.angle.get(), self.color.get());
         });
     }
-    // end: size
+    // end: drawing
 
     // snippet: frames
     /// Asks GTK for its clock while the crystal turns and is seen.
@@ -212,7 +212,7 @@ impl Own {
     }
 }
 
-// snippet: smooth
+// snippet: drawing
 /// A picture with four samples for each pixel, for smooth edges. That of GTK has one.
 struct Smooth {
     frame: glow::Framebuffer,
@@ -262,7 +262,7 @@ impl Smooth {
         }
     }
 }
-// end: smooth
+// end: drawing
 
 /// The functions of OpenGL have no fixed place. The library EGL knows it, also for a context
 /// that GTK has made with GLX.

@@ -157,7 +157,7 @@ static void go_on(Own *own)
         (object) = NULL;                                                                           \
     } while (0)
 
-// snippet: release
+// snippet: device
 static void release(Own *own)
 {
     Gpu *gpu = &own->gpu;
@@ -186,15 +186,15 @@ static void end(Own *own)
     own->free_data(own->data);
     free(own);
 }
-// end: release
+// end: device
 
 // snippet: device
 // Goes on only after what has worked.
 #define TRY(call)                                                                                  \
     do {                                                                                           \
-        HRESULT result = (call);                                                                   \
-        if (FAILED(result))                                                                        \
-            return result;                                                                         \
+        HRESULT tried = (call);                                                                    \
+        if (FAILED(tried))                                                                         \
+            return tried;                                                                          \
     } while (0)
 
 static HRESULT make_chain(Own *own, IDXGIDevice1 *device)
@@ -281,7 +281,7 @@ static HRESULT make(Own *own)
 }
 // end: device
 
-// snippet: size
+// snippet: drawing
 // The picture with four samples, as large as the window is now.
 static HRESULT fit(Gpu *gpu, LONG width, LONG height)
 {
@@ -307,9 +307,9 @@ static HRESULT fit(Gpu *gpu, LONG width, LONG height)
     return ID3D11Device_CreateRenderTargetView(
         gpu->device, (ID3D11Resource *)gpu->smooth, NULL, &gpu->target);
 }
-// end: size
+// end: drawing
 
-// snippet: background
+// snippet: drawing
 // That of the window around it, also if that is dark. A chain of a window cannot be seen
 // through.
 static void get_background(HWND window, float color[4])
@@ -322,7 +322,7 @@ static void get_background(HWND window, float color[4])
     color[2] = (float)GetBValue(brush.lbColor) / 255;
     color[3] = 1;
 }
-// end: background
+// end: drawing
 
 // A line around it for whoever works with the keys. GDI could not draw it: what comes from a
 // chain lies above that.

@@ -2815,7 +2815,7 @@ def fillMore(self) -> None:
 
 <!-- end platforms -->
 
-An animation that never ends, such as a game, also has to stop while nobody sees it. GTK and a browser ask for no pictures of a window that is hidden. On Windows and macOS, stop your timer yourself.
+An animation that never ends also has to stop while nobody sees it. [Show 3D](3d.md#5-turn-and-rest) says how on each platform.
 
 ## 9. For agents: a context menu
 
@@ -3277,6 +3277,6 @@ In the Nativane repository, `cargo run -p nativane --example guide_own_control` 
 
 ## Where to read on
 
-- The next guide: [Check an application](check.md).
+- The next guide: [Show 3D](3d.md), which has the graphics card draw what is in the host.
 - Widgets of the platform in the reference for [Rust](../../skills/nativane/reference/rust.md#widgets-of-the-platform), [C++](../../skills/nativane/reference/cpp.md#widgets-of-the-platform), [Python](../../skills/nativane/reference/python.md#widgets-of-the-platform) and [Go](../../skills/nativane/reference/go.md#widgets-of-the-platform).
 - What holds for a `NativeHost` on each platform: [section 6 of the architecture document](../architecture.md#6-native-hosting).

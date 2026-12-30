@@ -129,7 +129,7 @@ class Solid:
 
     # end: device
 
-    # snippet: size
+    # snippet: drawing
     def _render(self, area: Gtk.GLArea, _context: Gdk.GLContext) -> bool:
         """GTK asks for a picture also when the size or the scale of the screen is another
         one."""
@@ -156,7 +156,7 @@ class Solid:
         GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, target)
         return True
 
-    # end: size
+    # end: drawing
 
     # snippet: drawing
     def _draw(self, width: int, height: int) -> None:

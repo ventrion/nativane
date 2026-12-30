@@ -141,7 +141,7 @@ impl Own {
     }
     // end: device
 
-    // snippet: size
+    // snippet: drawing
     fn draw_when_asked(self: &Rc<Self>) {
         self.survive_a_loss();
         let own = Rc::downgrade(self);
@@ -174,7 +174,7 @@ impl Own {
         [self.canvas.client_width(), self.canvas.client_height()]
             .map(|side| (f64::from(side) * scale).round() as i32)
     }
-    // end: size
+    // end: drawing
 
     // snippet: frames
     /// Has the browser call `draw` with its next picture. It does not while the page is
@@ -248,7 +248,7 @@ impl Own {
     }
 }
 
-// snippet: release
+// snippet: device
 /// The canvas goes with its node, and its context with it. The page itself stays.
 impl Drop for Own {
     fn drop(&mut self) {
@@ -257,4 +257,4 @@ impl Drop for Own {
         }
     }
 }
-// end: release
+// end: device

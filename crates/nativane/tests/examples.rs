@@ -955,7 +955,8 @@ fn the_guide_3d_is_turned_by_nodes_by_the_user_and_by_itself() {
             crystal.wait_until_idle();
             let rests = (crystal.text("degrees"), crystal.picture("solid"));
             crystal.wait_until_idle();
-            assert!(rests == (crystal.text("degrees"), crystal.picture("solid")));
+            assert_eq!(rests.0, crystal.text("degrees"));
+            assert!(rests.1 == crystal.picture("solid"), "it looks different");
         }
     }
 

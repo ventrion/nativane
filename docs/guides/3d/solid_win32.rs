@@ -422,7 +422,7 @@ impl Own {
         }
     }
 
-    // snippet: background
+    // snippet: drawing
     /// That of the window around it, also if that is dark. A chain of a window cannot be
     /// seen through.
     unsafe fn background(&self) -> [f32; 4] {
@@ -438,9 +438,9 @@ impl Own {
         let [red, green, blue, _] = brush.lbColor.0.to_le_bytes();
         [red, green, blue, 255].map(|part| f32::from(part) / 255.0)
     }
-    // end: background
+    // end: drawing
 
-    // snippet: release
+    // snippet: device
     /// With the last message of the window. What is on the graphics card goes with `gpu`.
     fn end(&self) {
         // SAFETY: nobody uses it after this, and the thread has left `can_draw`.
@@ -451,7 +451,7 @@ impl Own {
         }
         self.gpu.take();
     }
-    // end: release
+    // end: device
 }
 
 impl Gpu {
@@ -532,7 +532,7 @@ impl Gpu {
     }
     // end: device
 
-    // snippet: size
+    // snippet: drawing
     /// The picture with four samples, as large as the window is now.
     fn fit(&mut self, size: [u32; 2]) -> Result<Smooth> {
         if let Some(smooth) = &self.smooth
@@ -570,7 +570,7 @@ impl Gpu {
             Ok(smooth)
         }
     }
-    // end: size
+    // end: drawing
 }
 
 impl Drop for Gpu {
