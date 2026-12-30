@@ -488,7 +488,9 @@ test_blood() {
     done
     blood build conformance.main ${flags[@]+"${flags[@]}"} -o "$out/conformance"
     cd "$root"
-    examples "$out/examples"
+    # The guides have no programs in Blood.
+    examples "$out/examples" the_counter_counts the_form_greets_whoever_accepts_the_terms \
+        the_tasks_are_added_ticked_off_and_removed
     export NATIVANE_BINDING_WITHOUT_LINES=1 NATIVANE_BINDING_WITHOUT_STATES=1
     # It has no function for a widget of the platform yet. Without a screen there are none.
     [[ $backend == headless ]] || left_out=(--skip content)

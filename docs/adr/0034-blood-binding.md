@@ -32,5 +32,6 @@ The contract is section 10 of the architecture document; the documentation for a
 - `ui.state` in a message that builds a row must not change. Nothing checks that; the change shows after the next message.
 - A message has to be `Clone`, as a node may send it many times, and `Portable`, as it may come from another thread.
 - The suite for bindings passes without a screen and with GTK, there without the scenario `content`, which needs functions of one platform. `NATIVANE_BINDING_WITHOUT_STATES=1` lets it leave out one mistake, to set a state in a function that computes: that does not compile here.
+- The guides in `docs/guides`, the skill and the website do not have it, as an application should not be begun with it yet.
 - `blood check` does not find everything in generic code, so the tests build each program.
 - It becomes a binding like the others when the conditions in the proposal are met.

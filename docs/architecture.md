@@ -1150,6 +1150,6 @@ In a browser, which has no threads, a future sends in the same way, for example 
 - `run` returns the status for `main`, and prints what was wrong. `Options.on_error` makes a message of each later error, which comes when the present one is done. `ui.report(text)` tells of an error of the application, and while the interface is built it prevents the start. Errors have no line.
 - An error of a value or of records that are computed again after each message is told of once, until it has been gone.
 - A trap in a function of the application ends the process.
-- There is no `content` yet.
+- There is no `content` and no `follow` yet, so no widget of the platform can be in a NativeHost.
 
 A binding also gives access to the core's handles, for tests and tools. An application needs none of them, and no name of a property as a string.
