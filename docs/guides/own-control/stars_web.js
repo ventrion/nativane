@@ -6,6 +6,8 @@ class OwnStars extends HTMLElement {
 
   #canvas = document.createElement('canvas');
   #dark = matchMedia('(prefers-color-scheme: dark)');
+  // Told once when it gets a place in the page: before that it has no colours.
+  #placed = new ResizeObserver(() => this.#draw());
   #changes;
 
   constructor() {
@@ -57,11 +59,12 @@ class OwnStars extends HTMLElement {
     this.#dark.addEventListener('change', () => this.#draw(), { signal });
     // Also when the user zooms, or takes the window to another screen.
     window.addEventListener('resize', () => this.#draw(), { signal });
-    this.#draw();
+    this.#placed.observe(this);
   }
 
   disconnectedCallback() {
     this.#changes.abort();
+    this.#placed.disconnect();
   }
 
   attributeChangedCallback() {

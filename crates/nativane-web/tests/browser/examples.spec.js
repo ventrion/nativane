@@ -190,6 +190,16 @@ test('the stars of the guide are rated with the mouse and the keys', async ({ pa
   await expect(page.getByText('3 stars')).toBeVisible();
   await expect(stars).toHaveAttribute('aria-valuetext', '3 of 5');
   expect(await stars.boundingBox()).toMatchObject({ width: 136, height: 24 });
+  // In the colour of its style, which it does not have before it is in its place.
+  const colors = () => stars.evaluate((element) => {
+    const context = element.shadowRoot.querySelector('canvas').getContext('2d');
+    const [red, green, blue] = context.getImageData(12, 12, 1, 1).data;
+    return [`rgb(${red}, ${green}, ${blue})`, getComputedStyle(element).color];
+  });
+  await expect.poll(async () => {
+    const [drawn, wanted] = await colors();
+    return drawn === wanted;
+  }).toBe(true);
   const three = await look();
   await page.screenshot({ path: info.outputPath('light.png') });
 

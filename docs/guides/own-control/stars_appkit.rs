@@ -14,7 +14,9 @@ use objc2_app_kit::{
     NSAccessibilitySliderRole, NSAccessibilityValueChangedNotification, NSBezierPath, NSColor,
     NSEvent, NSLineJoinStyle, NSView,
 };
-use objc2_foundation::{NSNumber, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{
+    NSInsetRect, NSNumber, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
+};
 
 // snippet: control
 /// What the rest of the application has of the control.
@@ -133,13 +135,13 @@ define_class!(
         /// AppKit draws the ring around this, while the view has the focus.
         #[unsafe(method(drawFocusRingMask))]
         fn draw_focus_ring_mask(&self) {
-            let area = self.bounds();
+            let area = self.focusRingMaskBounds();
             NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(area, 4.0, 4.0).fill();
         }
 
         #[unsafe(method(focusRingMaskBounds))]
         fn focus_ring_mask_bounds(&self) -> NSRect {
-            self.bounds()
+            NSInsetRect(self.bounds(), -3.0, -3.0)
         }
 
         // For VoiceOver.
@@ -214,7 +216,9 @@ impl View {
 fn draw(value: u32, is_enabled: bool) {
     match is_enabled {
         true => NSColor::controlAccentColor().set(),
-        false => NSColor::disabledControlTextColor().set(),
+        // Not that of a disabled text: one sees through it, and where a line lies over what
+        // it goes around, it would be darker.
+        false => NSColor::systemGrayColor().set(),
     }
     for star in 0..5 {
         let path = NSBezierPath::new();
