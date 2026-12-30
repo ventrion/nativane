@@ -3,15 +3,17 @@
 //! with `GDK_SCALE=2` the screen has two.
 
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
-    AtomEnum, BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, ConfigureWindowAux, ConnectionExt,
-    ImageFormat, InputFocus, KEY_PRESS_EVENT, KEY_RELEASE_EVENT, MOTION_NOTIFY_EVENT, MapState,
-    Window,
+    AtomEnum, BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, ChangeWindowAttributesAux,
+    ConfigureWindowAux, ConnectionExt, CreateGCAux, ImageFormat, InputFocus, KEY_PRESS_EVENT,
+    KEY_RELEASE_EVENT, MOTION_NOTIFY_EVENT, MapState, Pixmap, PropMode, Rectangle, Window,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
+use x11rb::wrapper::ConnectionExt as _;
 
 use super::image::{Picture, Rect};
 use super::{Key, Platform, Result};
@@ -20,6 +22,8 @@ pub struct Gtk {
     server: RustConnection,
     root: Window,
     size: (u16, u16),
+    /// Of the root window, black and white, one pixel each.
+    backgrounds: [Pixmap; 2],
 }
 
 impl Gtk {
@@ -30,7 +34,79 @@ impl Gtk {
             screen.root,
             (screen.width_in_pixels, screen.height_in_pixels),
         );
-        Ok(Gtk { server, root, size })
+        let (depth, pixels) = (screen.root_depth, [screen.black_pixel, screen.white_pixel]);
+        let mut backgrounds = [0; 2];
+        for (background, pixel) in backgrounds.iter_mut().zip(pixels) {
+            *background = server.generate_id()?;
+            server.create_pixmap(depth, *background, root, 1, 1)?;
+            let colour = server.generate_id()?;
+            server.create_gc(colour, root, &CreateGCAux::new().foreground(pixel))?;
+            let all = Rectangle {
+                x: 0,
+                y: 0,
+                width: 1,
+                height: 1,
+            };
+            server.poly_fill_rectangle(*background, colour, &[all])?;
+            server.free_gc(colour)?;
+        }
+        Ok(Gtk {
+            server,
+            root,
+            size,
+            backgrounds,
+        })
+    }
+
+    /// The screen with a black or a white background behind the windows.
+    fn in_front_of(&self, colour: usize) -> Result<Picture> {
+        let background = self.backgrounds[colour];
+        // Where the compositor looks for the background, as for a wallpaper.
+        let name = self.server.intern_atom(false, b"_XROOTPMAP_ID")?;
+        let name = name.reply()?.atom;
+        self.server.change_property32(
+            PropMode::REPLACE,
+            self.root,
+            name,
+            AtomEnum::PIXMAP,
+            &[background],
+        )?;
+        let shown = ChangeWindowAttributesAux::new().background_pixmap(background);
+        self.server.change_window_attributes(self.root, &shown)?;
+        self.server.clear_area(false, self.root, 0, 0, 0, 0)?;
+        self.server.flush()?;
+        // The compositor paints the whole screen at once, and no window reaches
+        // its right lower corner.
+        let wanted = if colour == 0 { 0 } else { 255 };
+        let end = Instant::now() + Duration::from_secs(10);
+        loop {
+            let picture = self.read()?;
+            if picture.rgba[picture.rgba.len() - 4..][..3] == [wanted; 3] {
+                return Ok(picture);
+            }
+            if Instant::now() > end {
+                return Err("the screen does not show its new background".into());
+            }
+            std::thread::yield_now();
+        }
+    }
+
+    fn read(&self) -> Result<Picture> {
+        let (width, height) = self.size;
+        let image = self
+            .server
+            .get_image(ImageFormat::Z_PIXMAP, self.root, 0, 0, width, height, !0)?
+            .reply()?;
+        let mut rgba = image.data;
+        for pixel in rgba.as_chunks_mut::<4>().0 {
+            pixel.swap(0, 2);
+            pixel[3] = 255;
+        }
+        Ok(Picture {
+            width: width.into(),
+            height: height.into(),
+            rgba,
+        })
     }
 
     /// The visible windows of the X server, with their places: there is only
@@ -117,23 +193,12 @@ impl Platform for Gtk {
         Ok(Some(2.0))
     }
 
+    /// The screen twice, in front of black and of white: what differs is the
+    /// background, so black text and black windows stay.
     fn screen(&mut self, _: u32) -> Result<Picture> {
-        let (width, height) = self.size;
-        let image = self
-            .server
-            .get_image(ImageFormat::Z_PIXMAP, self.root, 0, 0, width, height, !0)?
-            .reply()?;
-        let mut rgba = image.data;
-        for pixel in rgba.as_chunks_mut::<4>().0 {
-            pixel.swap(0, 2);
-            // The root window, where no window of the application is.
-            pixel[3] = if pixel[..3] == [0, 0, 0] { 0 } else { 255 };
-        }
-        Ok(Picture {
-            width: width.into(),
-            height: height.into(),
-            rgba,
-        })
+        let white = self.in_front_of(1)?;
+        let black = self.in_front_of(0)?;
+        Ok(Picture::against(black, &white))
     }
 
     /// Without a window manager nothing places a dialog over its window or

@@ -78,6 +78,36 @@ impl Picture {
         cut
     }
 
+    /// What two pictures of the same screen show, in front of black and in
+    /// front of white: how opaque each pixel is, and its colour. Black text is
+    /// black in both, what is not there is black in one and white in the other.
+    /// A background adds the same to red, green and blue. What differs otherwise
+    /// has moved between the two, as the bar of a ProgressBar without an end, and
+    /// is as in front of black.
+    pub fn against(mut black: Picture, white: &Picture) -> Picture {
+        let pixels = black.rgba.as_chunks_mut::<4>().0.iter_mut();
+        for (dark, light) in pixels.zip(white.rgba.as_chunks::<4>().0) {
+            // How much of the background comes through.
+            let added =
+                [0, 1, 2].map(|channel| i32::from(light[channel]) - i32::from(dark[channel]));
+            let (least, most) = (added.into_iter().min(), added.into_iter().max());
+            let (least, most) = (least.unwrap_or(0), most.unwrap_or(0));
+            // A compositor rounds.
+            let through = if most - least > 3 {
+                0
+            } else {
+                added.into_iter().sum()
+            };
+            let alpha = (255 - (through + 1) / 3).clamp(0, 255);
+            for channel in &mut dark[..3] {
+                let colour = (i32::from(*channel) * 255 + alpha / 2) / alpha.max(1);
+                *channel = colour.min(255) as u8;
+            }
+            dark[3] = alpha as u8;
+        }
+        black
+    }
+
     /// Puts `top` on this picture, with its left upper corner at `x` and `y`.
     pub fn put(&mut self, top: &Picture, x: i64, y: i64) {
         for (from_x, from_y) in
@@ -180,5 +210,39 @@ impl Picture {
         encoder.set_filter(png::Filter::Adaptive);
         encoder.write_header()?.write_image_data(&data)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Picture;
+
+    fn row(pixels: &[[u8; 3]]) -> Picture {
+        let rgba = pixels.iter().flat_map(|&[r, g, b]| [r, g, b, 255]);
+        Picture {
+            width: pixels.len() as i64,
+            height: 1,
+            rgba: rgba.collect(),
+        }
+    }
+
+    #[test]
+    fn black_is_not_taken_for_what_is_not_there() {
+        // Black text, the screen behind everything, half a shadow and a grey.
+        // The last one is a blue bar that has moved on.
+        let black = row(&[[0; 3], [0; 3], [0; 3], [30, 60, 90], [53, 132, 228]]);
+        let white = row(&[[0; 3], [255; 3], [127; 3], [30, 60, 90], [222, 222, 218]]);
+        let seen = Picture::against(black, &white);
+        assert_eq!(
+            seen.rgba,
+            [
+                [0, 0, 0, 255],
+                [0, 0, 0, 0],
+                [0, 0, 0, 128],
+                [30, 60, 90, 255],
+                [53, 132, 228, 255]
+            ]
+            .concat()
+        );
     }
 }
