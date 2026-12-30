@@ -1,13 +1,66 @@
 <!-- Generated from the API of Nativane. Do not edit. -->
 # Nativane in Go
 
-The API of Nativane for applications in Go, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application. `nativane skill install` puts this skill into your project; the command is in the checkout: `cargo install --locked --path crates/nativane-cli`.
+The API of Nativane for applications in Go, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application. `nativane skill install` puts this skill into your project; `cargo install --locked nativane-cli` installs the command.
 
 Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other goroutines](#other-goroutines), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Depend on it
 
-No version of the module is published. It is in a checkout of the repository, on a shared library that is built from it with Rust 1.92 or later. It needs Go 1.24 or later with cgo (a C compiler), and on Linux the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian). On Windows cgo needs a GCC such as MinGW-w64, and Rust the build tools of Visual Studio. On macOS both use the command line tools of Xcode (`xcode-select --install`). With the checkout in `../nativane`:
+The module stands on a shared library, which each release has in an archive. It needs Go 1.24 or later with cgo, so a C compiler: on Windows a GCC such as MinGW-w64, on macOS the command line tools of Xcode (`xcode-select --install`). On Linux it needs GTK 4.14 or later and glibc 2.39 or later, as in Ubuntu 24.04, Debian 13 and Fedora 40. In the directory of the application, get the library first.
+
+On Linux, for an ARM processor with `aarch64` in place of `x86_64`:
+
+```sh
+curl -L https://github.com/ventrion/nativane/releases/download/v0.1.0/nativane-0.1.0-linux-x86_64.tar.gz | tar xz
+```
+
+On macOS, for both processors:
+
+```sh
+curl -L https://github.com/ventrion/nativane/releases/download/v0.1.0/nativane-0.1.0-macos-universal.tar.gz | tar xz
+```
+
+On Windows, in PowerShell:
+
+```powershell
+curl.exe -LO https://github.com/ventrion/nativane/releases/download/v0.1.0/nativane-0.1.0-windows-x86_64.zip
+Expand-Archive nativane-0.1.0-windows-x86_64.zip .
+```
+
+Then the module of the same version, and say where the library is, here for Linux:
+
+```sh
+go get github.com/ventrion/nativane/bindings/go@v0.1.0
+lib=$PWD/nativane-0.1.0-linux-x86_64/lib
+export CGO_LDFLAGS="'-L$lib' '-Wl,-rpath,$lib'"
+```
+
+On macOS only the name of the directory differs. On Windows, where the program finds the library through `PATH`:
+
+```powershell
+go get github.com/ventrion/nativane/bindings/go@v0.1.0
+$lib = "$PWD\nativane-0.1.0-windows-x86_64\bin"
+$env:CGO_LDFLAGS = "`"-L$lib`""
+$env:PATH = "$lib;$env:PATH"
+```
+
+This is an alpha: a new version may break an application.
+
+The import is `nativane "github.com/ventrion/nativane/bindings/go"`. Start the application, here with the inspection switched on, which the library has by default:
+
+```sh
+NATIVANE_INSPECT=1 go run .
+```
+
+```powershell
+$env:NATIVANE_INSPECT = 1
+go run .
+```
+
+For a program that you give to others, put the library next to it, with `-Wl,-rpath,\$ORIGIN` in `CGO_LDFLAGS`, on macOS with `-Wl,-rpath,@executable_path`; Windows needs neither. `-ldflags -H=windowsgui` makes a program for Windows without a console, where printed errors are lost.
+
+For what is not released yet, use a checkout of the repository, here in `../nativane`, and build the library with Rust 1.92 or later. That needs on Linux the development files of GTK (`libgtk-4-dev` on Debian), and on Windows the build tools of Visual Studio:
 
 ```sh
 (cd ../nativane && cargo build -p nativane-ffi)
@@ -34,19 +87,6 @@ $env:CGO_LDFLAGS = "`"-L$PWD\lib`""
 # Windows looks for the library here, or next to the program.
 $env:PATH = "$PWD\lib;$env:PATH"
 ```
-
-The import is `nativane "github.com/ventrion/nativane/bindings/go"`. Start the application, here with the inspection switched on, which the library has by default:
-
-```sh
-NATIVANE_INSPECT=1 go run .
-```
-
-```powershell
-$env:NATIVANE_INSPECT = 1
-go run .
-```
-
-For a program that you give to others, build the library with `cargo build --release -p nativane-ffi` and put it next to the program, with `-Wl,-rpath,\$ORIGIN` in `CGO_LDFLAGS`, on macOS with `-Wl,-rpath,@executable_path`; Windows needs neither. `-ldflags -H=windowsgui` makes a program for Windows without a console, where printed errors are lost.
 
 On macOS, call `Run` from `main`: only the first thread of the process may have windows, which importing the package keeps for the goroutine of `main`. On another goroutine `Run` returns an error, also in a test, which hands the call to `TestMain`. Command and Q asks every window to close, as the user does with its button. `NATIVANE_BACKGROUND=1` keeps the windows behind those of others and gives the application a clipboard of its own, so that it neither reads nor changes that of the user, for tests.
 

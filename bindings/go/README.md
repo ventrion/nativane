@@ -38,7 +38,7 @@ func main() {
 
 [The documentation of the package](nativane.go) says how it works, and the methods in [generated.go](generated.go) what each kind of node has; `go doc -all` in this directory shows both. [examples/form](examples/form/main.go) has text fields and checks what the user enters. The reasons for its shape are in [ADR 0015](../../docs/adr/0015-go-binding.md).
 
-It needs Go 1.24 or later with cgo, so a C compiler, and the shared library of Nativane. It uses no other module. Nothing is published yet. From a checkout, on Linux with Rust and the development files of GTK 4.14 or later:
+It needs Go 1.24 or later with cgo, so a C compiler, and the shared library of Nativane. It uses no other module. [The reference for Go](../../skills/nativane/reference/go.md#depend-on-it) says how to take both from a release. From a checkout, on Linux with Rust and the development files of GTK 4.14 or later:
 
 ```sh
 cargo build --release -p nativane-ffi
@@ -49,7 +49,7 @@ go run ./examples/counter
 
 `-L` is for the linker, and `-rpath` lets the program find the library when it runs. **The quotes inside the value** keep a directory with a space together: Go splits the value at spaces. If the library is where the system looks, such as `/usr/lib`, neither is needed. A program for others has the library next to it, with `-Wl,-rpath,\$ORIGIN`, or in it: if the directory of `-L` has `libnativane_ffi.a` and not the shared library, that is linked, and `CGO_LDFLAGS` then also needs `$(pkg-config --libs gtk4)`.
 
-Another module names the checkout until there is a version:
+Another module can name the checkout in place of a version:
 
 ```sh
 go mod edit -require github.com/ventrion/nativane/bindings/go@v0.0.0 \

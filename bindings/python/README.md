@@ -48,7 +48,7 @@ if __name__ == "__main__":
 
 - On macOS nothing else. PyObjC is needed only for views of your own in a `NativeHost`, which `content` takes as they are.
 
-Nothing is published yet. To build a wheel, with Rust and the development files of GTK:
+`pip install nativane` installs it. To build a wheel yourself, with Rust and the development files of GTK:
 
 ```sh
 cargo build --release -p nativane-ffi

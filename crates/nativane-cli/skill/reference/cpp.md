@@ -1,13 +1,13 @@
 <!-- Generated from the API of Nativane. Do not edit. -->
 # Nativane in C++
 
-The API of Nativane for applications in C++20, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application. `nativane skill install` puts this skill into your project; the command is in the checkout: `cargo install --locked --path crates/nativane-cli`.
+The API of Nativane for applications in C++20, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application. `nativane skill install` puts this skill into your project; `cargo install --locked nativane-cli` installs the command.
 
 Contents: [Build with it](#build-with-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Build with it
 
-Nothing is published. The binding is headers on a shared library, which is built from a checkout of the repository with Rust 1.92 or later. It needs C++20 and CMake 3.21, and on Linux the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian), on Windows Visual Studio 2022 or later with "Desktop development with C++", whose CMake is on `PATH` only in the "Developer PowerShell for VS" (in another shell, use a CMake of its own), on macOS the command line tools of Xcode (`xcode-select --install`).
+The binding is headers on a shared library, and each release has both in an archive. It needs C++20 and CMake 3.21, and on Linux the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian), on Windows Visual Studio 2022 or later with "Desktop development with C++", whose CMake is on `PATH` only in the "Developer PowerShell for VS" (in another shell, use a CMake of its own), on macOS the command line tools of Xcode (`xcode-select --install`).
 
 The `CMakeLists.txt` of the application, next to its `main.cpp`:
 
@@ -26,7 +26,48 @@ if(WIN32)
 endif()
 ```
 
-With the checkout in `../nativane`, install the library once and build:
+Get the archive.
+
+On Linux, for an ARM processor with `aarch64` in place of `x86_64`:
+
+```sh
+curl -L https://github.com/ventrion/nativane/releases/download/v0.1.0/nativane-0.1.0-linux-x86_64.tar.gz | tar xz
+```
+
+On macOS, for both processors:
+
+```sh
+curl -L https://github.com/ventrion/nativane/releases/download/v0.1.0/nativane-0.1.0-macos-universal.tar.gz | tar xz
+```
+
+On Windows, in PowerShell:
+
+```powershell
+curl.exe -LO https://github.com/ventrion/nativane/releases/download/v0.1.0/nativane-0.1.0-windows-x86_64.zip
+Expand-Archive nativane-0.1.0-windows-x86_64.zip .
+```
+
+Then build with it, on macOS and Windows with the name of the directory there. The archive for Linux needs glibc 2.39 or later, as in Ubuntu 24.04, Debian 13 and Fedora 40.
+
+```sh
+cmake -B build -DCMAKE_PREFIX_PATH=$PWD/nativane-0.1.0-linux-x86_64
+cmake --build build
+```
+
+This is an alpha: a new version may break an application.
+
+Start the application, here with the inspection switched on, which the library has by default:
+
+```sh
+NATIVANE_INSPECT=1 ./build/notes
+```
+
+```powershell
+$env:NATIVANE_INSPECT = 1
+.\build\Release\notes.exe
+```
+
+For what is not released yet, use a checkout of the repository, here in `../nativane`. Install the library from it once, with Rust 1.92 or later, and build:
 
 ```sh
 # The library of Nativane, installed from the checkout into a directory.
@@ -61,17 +102,6 @@ cmake --install build-nativane --prefix "$PWD\nativane-installed"
 # The application, which finds it there.
 cmake -B build "-DCMAKE_PREFIX_PATH=$PWD\nativane-installed"
 cmake --build build --config Release
-```
-
-For a library that you give to others, build it with `cargo build --release -p nativane-ffi` and take it from `target/release`. Start the application, here with the inspection switched on, which the library has by default:
-
-```sh
-NATIVANE_INSPECT=1 ./build/notes
-```
-
-```powershell
-$env:NATIVANE_INSPECT = 1
-.\build\Release\notes.exe
 ```
 
 On Linux, pkg-config finds an installed library as `nativane`, and `nativane-gtk` with the header for widgets of GTK.

@@ -62,7 +62,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        os: [ubuntu-24.04, macos-15-intel, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -83,7 +83,7 @@ jobs:
         include:
           - { os: ubuntu-24.04, name: linux-x86_64 }
           - { os: ubuntu-24.04-arm, name: linux-aarch64 }
-          - { os: macos-15, name: macos }
+          - { os: macos-15-intel, name: macos }
           - { os: windows-2025, name: windows }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -93,7 +93,7 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
       - if: runner.os == 'macOS'
-        run: rustup target add x86_64-apple-darwin
+        run: rustup target add aarch64-apple-darwin
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
@@ -106,7 +106,8 @@ jobs:
           path: target/dist
           if-no-files-found: error
 
-  # An application in C++, Go and Python with these files, started and operated.
+  # An application in C++, Go and Python with these files, started and operated. GitHub
+  # has few Macs with an ARM processor, so only what is about that processor uses one.
   try:
     needs: library
     strategy:
@@ -118,7 +119,7 @@ jobs:
           - { os: ubuntu-24.04-arm, name: linux-aarch64 }
           - { os: macos-15, name: macos }
           - { os: macos-15-intel, name: macos }
-          - { os: macos-26, name: macos }
+          - { os: macos-26-intel, name: macos }
           - { os: windows-2025, name: windows }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30

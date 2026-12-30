@@ -38,6 +38,7 @@ What takes time, a download for example, runs in a thread of its own and sends i
 - The same in C++20, Python 3.11 and Go 1.24 or later, on Linux with GTK4, on Windows and on macOS: [bindings/cpp](bindings/cpp/README.md), [bindings/python](bindings/python/README.md), [bindings/go](bindings/go/README.md). They stand on a C ABI, which other languages and programs in C can use too.
 - Windows, dialogs, questions to the user and the platform's dialogs for files; columns, rows, grids, scroll views and tabs; labels, buttons, one-line and multi-line text fields, check boxes, switches, radio buttons, selects, sliders and progress bars; images from PNG and JPEG files; tables and lists of 100,000 records; menus, context menus and shortcuts; copying and pasting texts. A NativeHost takes a widget of the platform, such as a browser view. [examples/contacts.rs](crates/nativane/examples/contacts.rs) is an address book that uses most of them.
 - One command, `nativane skill install`, puts the skill for coding agents into the project of an application, and `nativane skill` says when that one is older than the command.
+- Packages: [crates.io](https://crates.io/crates/nativane), [PyPI](https://pypi.org/project/nativane/), a module for Go, and with each [release](https://github.com/ventrion/nativane/releases) an archive for C, C++ and Go.
 
 **Not there:**
 
@@ -45,7 +46,7 @@ What takes time, a download for example, runs in a thread of its own and sends i
 - No tooltips, timers, drag and drop or notifications, and only texts on the clipboard. No way to read or set how far a ScrollView is scrolled, only to scroll to a node.
 - No drawing, and no styling: no fonts, colors or borders. Controls look as the platform draws them.
 - The browser has only Rust, and shows no Menus, context menus or dialogs for files (Rust can ask for both): it runs without them, so give what matters a Button too.
-- Nothing is published in a registry: depend on a checkout or the repository, `https://github.com/ventrion/nativane`.
+- No packages for C++ in vcpkg or Conan: each release has an archive for it.
 
 **Next:**
 
@@ -58,9 +59,20 @@ This is an alpha: the API still changes, and a new version may break an applicat
 
 <!-- state: end -->
 
-## Try it
+## Use it
 
-With Rust 1.92 or later and the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian):
+| | |
+|---|---|
+| Rust | `cargo add nativane` |
+| Python | `pip install nativane` |
+| Go | `go get github.com/ventrion/nativane/bindings/go`, and the library from the archive of the [release](https://github.com/ventrion/nativane/releases) |
+| C++ and C | the same archive, with `find_package(nativane)` |
+
+[Setting up an application](https://nativane.dev/docs/) has the steps for each language and platform.
+
+## Try the examples
+
+In a checkout of this repository, with Rust 1.92 or later and the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian):
 
 ```sh
 NATIVANE_INSPECT=1 cargo run -p nativane --features inspect --example form
@@ -76,7 +88,7 @@ cargo run -p nativane-cli -- issues    # clipped text, controls without a name, 
 cargo run -p nativane-cli -- --help
 ```
 
-For a coding agent that speaks the Model Context Protocol, `nativane mcp` offers the same as tools. With the command on the `PATH` (`cargo install --path crates/nativane-cli`), add it to the agent's configuration:
+For a coding agent that speaks the Model Context Protocol, `nativane mcp` offers the same as tools. With the command on the `PATH` (`cargo install --locked nativane-cli`), add it to the agent's configuration:
 
 ```json
 { "mcpServers": { "nativane": { "command": "nativane", "args": ["mcp"] } } }
@@ -86,7 +98,7 @@ Without GTK4 on the machine, `scripts/run-example.sh gtk form` runs it in a cont
 
 ## Read on
 
-- [skills/nativane/](skills/nativane/SKILL.md): a skill for coding agents, with an API reference for [Rust](skills/nativane/reference/rust.md), [C++](skills/nativane/reference/cpp.md), [Python](skills/nativane/reference/python.md) and [Go](skills/nativane/reference/go.md). People can read it as it is. With the command installed (`cargo install --locked --path crates/nativane-cli`), `nativane skill install` puts it into the project of your application, where coding agents look for it ([ADR 0032](docs/adr/0032-the-command-installs-the-skill.md)). Claude Code can also take it from this repository as a plugin: `/plugin marketplace add ventrion/nativane`, then `/plugin install nativane@nativane`.
+- [skills/nativane/](skills/nativane/SKILL.md): a skill for coding agents, with an API reference for [Rust](skills/nativane/reference/rust.md), [C++](skills/nativane/reference/cpp.md), [Python](skills/nativane/reference/python.md) and [Go](skills/nativane/reference/go.md). People can read it as it is. With the command installed (`cargo install --locked nativane-cli`), `nativane skill install` puts it into the project of your application, where coding agents look for it ([ADR 0032](docs/adr/0032-the-command-installs-the-skill.md)). Claude Code can also take it from this repository as a plugin: `/plugin marketplace add ventrion/nativane`, then `/plugin install nativane@nativane`.
 - [CONTEXT.md](CONTEXT.md): the terms
 - [docs/architecture.md](docs/architecture.md): how it works, and what each part promises
 - [docs/adr/](docs/adr/): why it is built like this

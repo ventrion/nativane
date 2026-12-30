@@ -31,7 +31,7 @@ Do not search for these, they do not exist yet:
 - No tooltips, timers, drag and drop or notifications, and only texts on the clipboard. No way to read or set how far a ScrollView is scrolled, only to scroll to a node.
 - No drawing, and no styling: no fonts, colors or borders. Controls look as the platform draws them.
 - The browser has only Rust, and shows no Menus, context menus or dialogs for files (Rust can ask for both): it runs without them, so give what matters a Button too.
-- Nothing is published in a registry: depend on a checkout or the repository, `https://github.com/ventrion/nativane`.
+- No packages for C++ in vcpkg or Conan: each release has an archive for it.
 
 ## How an application is written
 
@@ -82,7 +82,7 @@ Layout is CSS flexbox. A Column places its children from top to bottom, a Row fr
 
 ## The loop: start, look, operate, correct
 
-The command `nativane` looks at a running application and operates it as a user would. Install it from a checkout in `../nativane`:
+The command `nativane` looks at a running application and operates it as a user would. `cargo install --locked nativane-cli` installs it. For what is not released yet, take it from a checkout in `../nativane`:
 
 ```sh
 cargo install --locked --path ../nativane/crates/nativane-cli

@@ -35,7 +35,7 @@ int main()
 
 [include/nativane.hpp](include/nativane.hpp) says how it works, and the methods of [include/nativane/generated.hpp](include/nativane/generated.hpp) what each kind of node has. [examples/form.cpp](examples/form.cpp) has text fields and checks what the user enters. The reasons for its shape are in [ADR 0013](../../docs/adr/0013-cpp-binding.md).
 
-It needs C++20 and consists of headers only, with the shared library of Nativane below them. From a checkout, on Linux with Rust and the development files of GTK 4.14 or later:
+It needs C++20 and consists of headers only, with the shared library of Nativane below them. Each [release](https://github.com/ventrion/nativane/releases) has both in an archive, and [the reference for C++](../../skills/nativane/reference/cpp.md#build-with-it) says how to build with it. From a checkout, on Linux with Rust and the development files of GTK 4.14 or later:
 
 ```sh
 cargo build --release -p nativane-ffi
