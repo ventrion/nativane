@@ -20,6 +20,8 @@
 //! `{{kind_names}}` is replaced anywhere in a line. Under each kind, the
 //! references have the notes of [`crate::notes`].
 
+pub mod site;
+
 use std::fmt::Write as _;
 use std::io;
 
