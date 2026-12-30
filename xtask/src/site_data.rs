@@ -271,6 +271,89 @@ mod tests {
         assert_eq!(api["versions"]["python"], "3.11");
     }
 
+    /// A cell of a table of the report, as a number, or none if it is empty.
+    fn number(cell: &str) -> Option<f64> {
+        let cell = cell.split(' ').next().unwrap_or_default().replace(',', "");
+        (!cell.is_empty()).then(|| cell.parse().unwrap())
+    }
+
+    /// The numbers that the site shows are those of the report of the milestone.
+    #[test]
+    fn the_measurements_are_those_of_the_report() {
+        let report = file(&root(), "docs/acceptance-m4.md").unwrap();
+        let data = file(&root(), "docs/acceptance-m4/measurements.json").unwrap();
+        let data: Value = serde_json::from_str(&data).unwrap();
+        assert!(report.contains(data["revision"].as_str().unwrap()));
+        let measurements = &report[report.find("## Measurements").unwrap()..];
+        for (heading, platform, memory) in [
+            (
+                "Windows",
+                "windows",
+                &["private_working_set", "private_bytes"][..],
+            ),
+            ("macOS", "macos", &["physical_footprint"]),
+            ("Linux", "linux", &["pss", "private"]),
+        ] {
+            let section = measurements
+                .split(&format!("### {heading}\n"))
+                .nth(1)
+                .unwrap();
+            let section = section.split("\n### ").next().unwrap();
+            let rows: Vec<Vec<&str>> = section
+                .lines()
+                .filter_map(|line| line.strip_prefix('|')?.strip_suffix('|'))
+                .map(|line| line.split('|').map(str::trim).collect())
+                .filter(|cells: &Vec<_>| cells[0] != "Program" && !cells[0].starts_with('-'))
+                .collect();
+            let data = entry(&data["platforms"], "platform", platform);
+            let programs = data["programs"].as_array().unwrap();
+            assert_eq!(programs.len(), rows.len(), "{platform}");
+            for (program, cells) in programs.iter().zip(rows) {
+                let name = match program["language"].as_str() {
+                    None => "empty".to_owned(),
+                    Some(language) => {
+                        let language = match language {
+                            "rust" => "Rust",
+                            "cpp" => "C++",
+                            "python" => "Python",
+                            _ => "Go",
+                        };
+                        format!("`{}`, {language}", program["program"].as_str().unwrap())
+                    }
+                };
+                assert!(cells[0].starts_with(&name), "{platform}: {name}");
+                let times = &program["startup_ms"];
+                let times = format!("{} ({}–{})", times["median"], times["min"], times["max"]);
+                assert_eq!(cells[1], times, "{platform}: {name}");
+                let mut numbers: Vec<_> = memory
+                    .iter()
+                    .map(|kind| program["memory_mib"][kind].as_f64())
+                    .collect();
+                numbers.push(program["program_bytes"].as_f64());
+                numbers.push(program["program_bytes_stripped"].as_f64());
+                let cells: Vec<_> = cells[2..].iter().map(|cell| number(cell)).collect();
+                assert_eq!(numbers, cells, "{platform}: {name}");
+            }
+            // The sizes of the library and the package are in a sentence.
+            let sentence = section
+                .lines()
+                .find(|line| line.contains("the Python package"));
+            let sentence = sentence.unwrap().replace(',', "");
+            let library = &data["library"];
+            assert!(sentence.contains(library["file"].as_str().unwrap()));
+            for size in [
+                &library["bytes"],
+                &library["bytes_stripped"],
+                &data["python_package_bytes"],
+            ] {
+                let written = sentence
+                    .split([' ', '.'])
+                    .any(|word| word == size.to_string());
+                assert!(size.is_null() || written, "{platform}: {size}");
+            }
+        }
+    }
+
     /// The notes are short: what holds for all is two to six sentences.
     #[test]
     fn the_notes_on_each_kind_are_two_to_six_sentences() {
