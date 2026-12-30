@@ -62,6 +62,10 @@ template <class F, class T>
 concept key_of = std::is_invocable_v<std::decay_t<F>&, const T&>
     && transfer<std::string>::accepts<std::decay_t<std::invoke_result_t<std::decay_t<F>&, const T&>>>;
 
+/// A function of a record, or a member of it, that gives something else than a key.
+template <class F, class T>
+concept key_of_no_text = std::is_invocable_v<std::decay_t<F>&, const T&> && !key_of<F, T>;
+
 /// What makes the texts of a record: a range of texts, such as a `std::vector` or a
 /// `std::array` of `std::string`.
 template <class F, class T>

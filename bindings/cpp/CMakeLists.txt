@@ -131,6 +131,7 @@ if(NATIVANE_TESTS)
     add_executable(conformance conformance/main.cpp)
     set_target_properties(conformance PROPERTIES RUNTIME_OUTPUT_DIRECTORY conformance)
 
+    add_library(wrong_key OBJECT EXCLUDE_FROM_ALL tests/wrong_key.cpp)
     add_executable(behaviour tests/behaviour.cpp tests/types.cpp)
     add_executable(behaviour-without-exceptions tests/behaviour.cpp)
     target_compile_options(behaviour-without-exceptions PRIVATE ${without_exceptions})

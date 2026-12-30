@@ -4,6 +4,7 @@
 #define NATIVANE_NODE_HPP
 
 #include <cstddef>
+#include <exception>
 #include <initializer_list>
 #include <memory>
 #include <ranges>
@@ -231,6 +232,29 @@ public:
         std::source_location where = std::source_location::current()) const
     {
         return new_records<T>(std::vector<T>(all), std::move(key), where);
+    }
+
+    /// Only for a key that is no text: the compiler says so in one sentence.
+    template <std::ranges::input_range R, class K>
+        requires detail::record<std::ranges::range_value_t<R>>
+        && detail::key_of_no_text<K, std::ranges::range_value_t<R>>
+    nativane::records<std::ranges::range_value_t<R>> records(
+        R&&, K, std::source_location = std::source_location::current()) const
+    {
+        static_assert(detail::key_of<K, std::ranges::range_value_t<R>>,
+            "the key of a record is a text: return a std::string, such as "
+            "std::to_string(number), or name a member that is one");
+        std::terminate();
+    }
+
+    template <detail::record T, detail::key_of_no_text<T> K>
+    nativane::records<T> records(std::initializer_list<T>, K,
+        std::source_location = std::source_location::current()) const
+    {
+        static_assert(detail::key_of<K, T>,
+            "the key of a record is a text: return a std::string, such as "
+            "std::to_string(number), or name a member that is one");
+        std::terminate();
     }
 
     /// Runs a function on the thread of the application, in its next turn. This
