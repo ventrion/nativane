@@ -139,7 +139,8 @@ typedef struct {
 // at most (`preferredFramesPerSecond`). Else it draws when it is asked to.
 - (void)changePace
 {
-    BOOL isSeen = !self.isHiddenOrHasHiddenAncestor
+    // In the Dock, macOS 26 still calls a window visible.
+    BOOL isSeen = !self.isHiddenOrHasHiddenAncestor && !self.window.isMiniaturized
         && (self.window.occlusionState & NSWindowOcclusionStateVisible);
     BOOL isRunning = self.turns && isSeen;
     self.lastPicture = 0;
@@ -177,16 +178,22 @@ typedef struct {
     [self changePace];
 }
 
-// Another window may cover all of this one, or the user puts it into the Dock.
 - (void)viewDidMoveToWindow
 {
-    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
-    NSNotificationName name = NSWindowDidChangeOcclusionStateNotification;
     [super viewDidMoveToWindow];
-    [center removeObserver:self name:name object:nil];
-    if (self.window != nil)
-        [center addObserver:self selector:@selector(changePace) name:name object:self.window];
     [self changePace];
+}
+
+// Another window may cover all of this one, or the user puts it into the Dock. AppKit tells it
+// of every window, which costs nothing, and forgets it when it goes.
+- (void)followWindows
+{
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    for (NSNotificationName name in @[
+             NSWindowDidChangeOcclusionStateNotification, NSWindowDidMiniaturizeNotification,
+             NSWindowDidDeminiaturizeNotification
+         ])
+        [center addObserver:self selector:@selector(changePace) name:name object:nil];
 }
 // end: frames
 
@@ -248,6 +255,7 @@ void *solid_new(const char *name, void (*on_turn)(void *data, double angle), voi
     solid.accessibilityElement = YES;
     solid.accessibilityRole = NSAccessibilityImageRole;
     solid.accessibilityLabel = @(name);
+    [solid followWindows];
     [solid changePace];
     return kept(solid);
 }

@@ -14,7 +14,8 @@ use objc2::runtime::ProtocolObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAccessibility as _, NSAccessibilityImageRole, NSEvent, NSRectFill, NSTextField,
-    NSWindowDidChangeOcclusionStateNotification, NSWindowOcclusionState,
+    NSWindowDidChangeOcclusionStateNotification, NSWindowDidDeminiaturizeNotification,
+    NSWindowDidMiniaturizeNotification, NSWindowOcclusionState,
 };
 use objc2_foundation::{NSNotificationCenter, NSObjectProtocol, NSRect, NSString};
 use objc2_metal::{
@@ -113,6 +114,7 @@ impl Solid {
             // SAFETY: a constant of AppKit.
             view.setAccessibilityRole(Some(unsafe { NSAccessibilityImageRole }));
             view.setAccessibilityLabel(Some(&NSString::from_str(name)));
+            view.follow_windows();
             view.change_pace();
             Ok(view)
         };
@@ -188,23 +190,10 @@ define_class!(
             self.change_pace();
         }
 
-        /// Another window may cover all of this one, or the user puts it into the Dock.
         #[unsafe(method(viewDidMoveToWindow))]
         fn view_did_move_to_window(&self) {
             // SAFETY: as above.
             let () = unsafe { msg_send![super(self), viewDidMoveToWindow] };
-            let center = NSNotificationCenter::defaultCenter();
-            // SAFETY: the method is below, and takes nothing.
-            unsafe {
-                let name = NSWindowDidChangeOcclusionStateNotification;
-                center.removeObserver_name_object(self, Some(name), None);
-                if let Some(window) = self.window() {
-                    let method = sel!(changePace);
-                    center.addObserver_selector_name_object(
-                        self, method, Some(name), Some(&window),
-                    );
-                }
-            }
             self.change_pace();
         }
 
@@ -334,6 +323,23 @@ impl View {
     // end: drawing
 
     // snippet: frames
+    /// Another window may cover all of this one, or the user puts it into the Dock. AppKit
+    /// tells it of every window, which costs nothing, and forgets it when it goes.
+    fn follow_windows(&self) {
+        let center = NSNotificationCenter::defaultCenter();
+        // SAFETY: constants of AppKit, and the method is above and takes nothing.
+        unsafe {
+            for name in [
+                NSWindowDidChangeOcclusionStateNotification,
+                NSWindowDidMiniaturizeNotification,
+                NSWindowDidDeminiaturizeNotification,
+            ] {
+                let method = sel!(changePace);
+                center.addObserver_selector_name_object(self, method, Some(name), None);
+            }
+        }
+    }
+
     fn show(&self, angle: f64) {
         self.ivars().angle.set(angle);
         self.setNeedsDisplay(true);
@@ -345,7 +351,8 @@ impl View {
         let is_seen = !self.isHiddenOrHasHiddenAncestor()
             && self.window().is_some_and(|window| {
                 let state = window.occlusionState();
-                state.contains(NSWindowOcclusionState::Visible)
+                // In the Dock, macOS 26 still calls a window visible.
+                state.contains(NSWindowOcclusionState::Visible) && !window.isMiniaturized()
             });
         let is_running = self.ivars().turns.get() && is_seen;
         self.ivars().last_picture.set(None);
