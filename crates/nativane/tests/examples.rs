@@ -953,7 +953,14 @@ fn the_guide_3d_is_turned_by_nodes_by_the_user_and_by_itself() {
             crystal.wait_for_text("degrees", |text| text != before);
             crystal.act("turns", ActionKind::Toggle, None);
             crystal.wait_until_idle();
-            let rests = (crystal.text("degrees"), crystal.picture("solid"));
+            // On Windows the first one may still be that before the last (ADR 0017).
+            let mut last = crystal.picture("solid");
+            let looks = || {
+                let next = crystal.picture("solid");
+                (std::mem::replace(&mut last, next.clone()) == next).then_some(next)
+            };
+            let picture = first_drawn(looks, Option::is_some).unwrap();
+            let rests = (crystal.text("degrees"), picture);
             crystal.wait_until_idle();
             assert_eq!(rests.0, crystal.text("degrees"));
             assert!(rests.1 == crystal.picture("solid"), "it looks different");
