@@ -437,6 +437,127 @@ fn the_contacts_are_edited_saved_and_opened_again() {
     assert!(std::fs::read_to_string(file).unwrap().contains("Turin"));
 }
 
+/// The programs of the guides in `docs/guides`, which have the same ids and
+/// texts in every language.
+#[test]
+fn the_guide_form_refuses_what_is_missing_and_says_where() {
+    let place = tempfile::tempdir().unwrap();
+    let mut form = Example::start("guide_form", place.path());
+    let text = |value: &str| Some(Argument::String(value.into()));
+    assert_eq!(form.issues(), []);
+    assert!(form.node("name").focused);
+    let hints = ["name-hint", "email-hint", "course-hint"];
+    assert!(hints.iter().all(|hint| !form.node(hint).visible));
+
+    // Enter in a field presses the primary button.
+    form.act("name", ActionKind::Submit, None);
+    assert!(hints.iter().all(|hint| form.node(hint).visible));
+    assert_eq!(form.text("result"), "");
+
+    form.act("name", ActionKind::SetValue, text(" Ada "));
+    assert!(!form.node("name-hint").visible);
+    form.act("send", ActionKind::Click, None);
+    assert!(form.node("email").focused);
+    form.act("email", ActionKind::SetValue, text("ada"));
+    assert!(form.node("email-hint").visible);
+    form.act("email", ActionKind::SetValue, text("ada@example.org"));
+    assert!(!form.node("email-hint").visible);
+    form.act("send", ActionKind::Click, None);
+    assert!(form.node("course").focused);
+    assert!(form.node("course-hint").visible);
+    assert_eq!(form.text("result"), "");
+
+    form.act("course", ActionKind::SetValue, text("Drawing"));
+    form.act("send", ActionKind::Click, None);
+    assert!(hints.iter().all(|hint| !form.node(hint).visible));
+    assert_eq!(form.text("result"), "Thank you, Ada. Your course: Drawing.");
+    assert_eq!(form.issues(), []);
+    form.close();
+}
+
+#[test]
+fn the_guide_records_are_sorted_selected_and_read() {
+    let place = tempfile::tempdir().unwrap();
+    let mut stock = Example::start("guide_records", place.path());
+    assert_eq!(stock.issues(), []);
+    let total = "10000 items, 2495000 pieces";
+    assert_eq!(stock.text("total"), total);
+    assert!(!stock.node("restock").enabled);
+    stock.act("report", ActionKind::Click, None);
+    assert_eq!(stock.text("ends"), "From Bolt 00000 to Hinge 09999");
+
+    stock.act("by-count", ActionKind::Click, None);
+    assert_eq!(stock.column("stock", 1)[..3], ["0", "0", "0"]);
+    stock.act("by-name", ActionKind::Click, None);
+    let names = stock.column("stock", 0);
+    assert_eq!(names[..2], ["Bolt 00000", "Bolt 00005"]);
+
+    let keys = Argument::Strings(vec!["5".into(), "10".into()]);
+    stock.act("stock", ActionKind::SetValue, Some(keys));
+    assert_eq!(stock.text("chosen"), "2 chosen");
+    stock.act("restock", ActionKind::Click, None);
+    assert_eq!(stock.text("total"), "10000 items, 2495200 pieces");
+    assert_eq!(stock.column("stock", 1)[1], "285");
+
+    // By count, the two are far from the top, and still chosen.
+    stock.act("by-count", ActionKind::Click, None);
+    assert_eq!(stock.text("chosen"), "2 chosen");
+    stock.act("restock", ActionKind::Click, None);
+    assert_eq!(stock.text("total"), "10000 items, 2495400 pieces");
+    stock.act("report", ActionKind::Click, None);
+    assert_eq!(stock.text("ends"), "From Bolt 00000 to Washer 09527");
+    stock.close();
+}
+
+#[test]
+fn the_guide_document_is_saved_opened_and_not_lost() {
+    let place = tempfile::tempdir().unwrap();
+    let mut editor = Example::start("guide_document", place.path());
+    let text = |value: &str| Some(Argument::String(value.into()));
+    assert_eq!(editor.issues(), []);
+    assert_eq!(editor.title(), "Untitled");
+    let written = "Dear reader,\nthe second line: \u{e4}\u{20ac}.";
+    editor.act("text", ActionKind::SetValue, text(written));
+    assert_eq!(editor.title(), "Untitled (changed)");
+
+    // Neither the window nor "Quit" or "New" loses the text without asking.
+    for ask in ["menu-quit", "menu-new"] {
+        editor.act(ask, ActionKind::Click, None);
+        editor.act("unsaved", ActionKind::Click, text("cancel"));
+    }
+    editor.act("main", ActionKind::Close, None);
+    editor.act("unsaved", ActionKind::Click, text("cancel"));
+    assert_eq!(editor.value("text"), written);
+
+    // "Save" in the question writes the file, and then goes on.
+    let file = place.path().join("l\u{e4}ngere notiz.txt");
+    let path = file.to_str().unwrap();
+    editor.act("menu-new", ActionKind::Click, None);
+    editor.act("unsaved", ActionKind::Click, text("confirm"));
+    editor.act("save-dialog", ActionKind::SetValue, text(path));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), written);
+    assert_eq!(editor.value("text"), "");
+    assert_eq!(editor.title(), "Untitled");
+
+    editor.act("menu-open", ActionKind::Click, None);
+    editor.act("open-dialog", ActionKind::SetValue, text(path));
+    assert_eq!(editor.value("text"), written);
+    assert_eq!(editor.title(), "l\u{e4}ngere notiz.txt");
+
+    // With a file, "Save" asks for no path.
+    editor.act("text", ActionKind::SetValue, text("Shorter."));
+    editor.act("menu-save", ActionKind::Click, None);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "Shorter.");
+    assert_eq!(editor.title(), "l\u{e4}ngere notiz.txt");
+
+    // What is thrown away is not written, and the window closes.
+    editor.act("text", ActionKind::SetValue, text("Not this."));
+    editor.act("main", ActionKind::Close, None);
+    editor.act("unsaved", ActionKind::Click, text("reject"));
+    assert!(editor.process.wait().unwrap().success());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "Shorter.");
+}
+
 /// What the skill for coding agents shows of the command `nativane` is what it
 /// prints with GTK4. With the variable `UPDATE_SESSION` the output in the files
 /// is written anew. Without that backend this checks nothing.

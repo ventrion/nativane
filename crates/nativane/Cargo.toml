@@ -59,6 +59,19 @@ required-features = ["headless"]
 name = "examples"
 required-features = ["inspect"]
 
+# The programs of the guides in docs/guides.
+[[example]]
+name = "guide_form"
+path = "../../docs/guides/form/guide_form.rs"
+
+[[example]]
+name = "guide_records"
+path = "../../docs/guides/records/guide_records.rs"
+
+[[example]]
+name = "guide_document"
+path = "../../docs/guides/document/guide_document.rs"
+
 [[example]]
 name = "measure-records"
 path = "../../scripts/measure/records.rs"

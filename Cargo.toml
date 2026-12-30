@@ -13,6 +13,7 @@ publish = false
 imagesize = { version = "0.15", default-features = false, features = ["jpeg", "png"] }
 kamadak-exif = "0.6"
 indexmap = "2.15"
+pulldown-cmark = { version = "0.13", default-features = false }
 proptest = { version = "1.7", default-features = false, features = ["std"] }
 serde = { version = "1.0.230", features = ["derive"] }
 syn = { version = "3.0.10", features = ["full"] }

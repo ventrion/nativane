@@ -11,6 +11,7 @@ pub mod cpp_every;
 mod error;
 pub mod go;
 pub mod go_every;
+pub mod guides;
 mod model;
 pub mod notes;
 mod parse;

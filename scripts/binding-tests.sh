@@ -94,15 +94,21 @@ run() {
     return "$status"
 }
 
+# The programs of the guides in docs/guides, and the test of each.
+guides=(form records document)
+guide_tests=(the_guide_form_refuses_what_is_missing_and_says_where
+    the_guide_records_are_sorted_selected_and_read
+    the_guide_document_is_saved_opened_and_not_lost)
+
 # examples <directory> [test...]: operates the programs `counter`, `form` and `tasks` in a
-# directory as their user would. The test is that of the examples in Rust, which
+# directory, and those of the guides, as their user would. The test is that of the examples in Rust, which
 # have the same ids and texts. With NATIVANE_PYTHON it runs `counter.py` and so on.
 examples() {
     local directory=$1
     shift
     local names=("$@")
     ((${#names[@]})) || names=(the_counter_counts the_form_greets_whoever_accepts_the_terms
-        the_tasks_are_added_ticked_off_and_removed)
+        the_tasks_are_added_ticked_off_and_removed "${guide_tests[@]}")
     NATIVANE_EXAMPLES=$directory timeout --kill-after=10 120 \
         cargo test --locked -p nativane ${features[@]+"${features[@]}"} --features inspect \
         --test examples -- --exact "${names[@]}" | tee "$out/examples.log"
@@ -230,7 +236,13 @@ test_python() {
         python=$(command -v python3)
         python_tests
     fi
-    NATIVANE_PYTHON=$python examples "$root/$files/examples"
+    NATIVANE_PYTHON=$python examples "$root/$files/examples" the_counter_counts \
+        the_form_greets_whoever_accepts_the_terms the_tasks_are_added_ticked_off_and_removed
+    # Each guide has its programs in a directory of its own.
+    local i
+    for i in "${!guides[@]}"; do
+        NATIVANE_PYTHON=$python examples "$root/docs/guides/${guides[i]}" "${guide_tests[i]}"
+    done
     # Without a console, so with neither stdout nor stderr.
     [[ ! $is_windows ]] || NATIVANE_PYTHON=${python%.exe}w.exe examples \
         "$root/$files/examples" the_counter_counts
@@ -272,6 +284,9 @@ python_checks() (
     export RUFF_CACHE_DIR=$out/ruff MYPY_CACHE_DIR=$out/mypy
     python_tool ruff@0.17.8 format --check .
     python_tool ruff@0.17.8 check .
+    # The programs of the guides, with the same settings.
+    python_tool ruff@0.17.8 format --check --config pyproject.toml ../../docs/guides
+    python_tool ruff@0.17.8 check --config pyproject.toml ../../docs/guides
     python_tool mypy@2.5.0
     python_tool mypy@2.5.0 --platform win32
     python_tool mypy@2.5.0 --platform darwin
@@ -317,7 +332,7 @@ test_go() {
     diff <(sed -n '/^```go$/,/^```$/p' bindings/go/README.md | sed '1d;$d') \
         <(sed 1d bindings/go/examples/counter/main.go)
     local unformatted
-    unformatted=$(gofmt -l bindings/go)
+    unformatted=$(gofmt -l bindings/go docs/guides)
     [[ -z $unformatted ]] || { echo "not as gofmt wants it: $unformatted" >&2; return 1; }
     if [[ -z $sanitizer ]]; then
         go -C bindings/go vet ${flags[@]+"${flags[@]}"} ./...
@@ -330,6 +345,14 @@ test_go() {
     go -C bindings/go test -timeout 60s -count=1 ${flags[@]+"${flags[@]}"} \
         ${flags_of_tests[@]+"${flags_of_tests[@]}"} "${packages[@]}"
     go -C bindings/go build ${flags[@]+"${flags[@]}"} -o "$programs/" ./examples/... ./conformance
+    # The guides are outside the module, so each is built as its files.
+    local guide suffix=""
+    [[ ! $is_windows ]] || suffix=.exe
+    for guide in "${guides[@]}"; do
+        go -C bindings/go vet ${flags[@]+"${flags[@]}"} "$root/docs/guides/$guide/guide_$guide.go"
+        go -C bindings/go build ${flags[@]+"${flags[@]}"} -o "$programs/guide_$guide$suffix" \
+            "$root/docs/guides/$guide/guide_$guide.go"
+    done
     examples "$programs"
     suite "$programs/conformance"
 }

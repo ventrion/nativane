@@ -113,6 +113,11 @@ if(NATIVANE_TESTS)
         add_executable(${example} examples/${example}.cpp)
         set_target_properties(${example} PROPERTIES RUNTIME_OUTPUT_DIRECTORY examples)
     endforeach()
+    # The programs of the guides in docs/guides, beside the examples.
+    foreach(guide form records document)
+        add_executable(guide_${guide} ../../docs/guides/${guide}/guide_${guide}.cpp)
+        set_target_properties(guide_${guide} PROPERTIES RUNTIME_OUTPUT_DIRECTORY examples)
+    endforeach()
     add_executable(conformance conformance/main.cpp)
     set_target_properties(conformance PROPERTIES RUNTIME_OUTPUT_DIRECTORY conformance)
 
