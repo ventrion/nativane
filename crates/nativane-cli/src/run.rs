@@ -43,6 +43,7 @@ pub(super) fn run(cli: &Cli) -> Result<Done, Failure> {
             output,
             force,
         } => screenshot(cli, target.clone(), output.as_deref(), *force),
+        Command::Skill { .. } => Err(Failure::usage("`skill` is not about an application")),
         // `main` serves the tools itself.
         #[cfg(feature = "mcp")]
         Command::Mcp => Err(Failure::usage("`mcp` is not a tool")),

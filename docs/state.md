@@ -7,6 +7,7 @@ What works, what is not there, what was not tried and what comes next. The READM
 - Applications in Rust, on Linux with GTK4, on Windows with the controls of Win32, on macOS with those of AppKit, and as WebAssembly in the browser, where the controls are HTML elements.
 - The same in C++20, Python 3.11 and Go 1.24 or later, on Linux with GTK4, on Windows and on macOS: [bindings/cpp](../bindings/cpp/README.md), [bindings/python](../bindings/python/README.md), [bindings/go](../bindings/go/README.md). They stand on a C ABI, which other languages and programs in C can use too.
 - Windows, dialogs, questions to the user and the platform's dialogs for files; columns, rows, grids, scroll views and tabs; labels, buttons, one-line and multi-line text fields, check boxes, switches, radio buttons, selects, sliders and progress bars; images from PNG and JPEG files; tables and lists of 100,000 records; menus, context menus and shortcuts; copying and pasting texts. A NativeHost takes a widget of the platform, such as a browser view. [examples/contacts.rs](../crates/nativane/examples/contacts.rs) is an address book that uses most of them.
+- One command, `nativane skill install`, puts the skill for coding agents into the project of an application, and `nativane skill` says when that one is older than the command.
 
 ## Not there
 
@@ -26,4 +27,3 @@ This is an early version: the API still changes. It is tested with GTK 4.18 on a
 - A guide for controls and drawing of your own.
 - A small canvas.
 - Nativane inside other applications.
-- One command that installs the skill.

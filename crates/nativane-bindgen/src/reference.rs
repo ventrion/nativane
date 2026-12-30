@@ -17,7 +17,8 @@
 //! | `{{enums}}` | every enum with its values |
 //! | `{{state SECTION}}` | that section of `docs/state.md` |
 //!
-//! `{{kind_names}}` is replaced anywhere in a line. Under each kind, the
+//! `{{kind_names}}` and `{{version}}`, that of the framework, are replaced
+//! anywhere in a line. Under each kind, the
 //! references have the notes of [`crate::notes`].
 
 pub mod site;
@@ -210,6 +211,7 @@ impl Page<'_> {
                 Some(["state", name]) => self.state(&mut out, name)?,
                 Some(_) => return Err(self.error(format!("unknown line `{line}`"))),
                 None => {
+                    let line = line.replace("{{version}}", env!("CARGO_PKG_VERSION"));
                     out.push_str(&line.replace("{{kind_names}}", &names.join(", ")));
                     out.push('\n');
                 }

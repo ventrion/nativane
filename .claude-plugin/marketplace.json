@@ -1,0 +1,12 @@
+{
+  "name": "nativane",
+  "description": "The skill of Nativane for Claude Code",
+  "owner": { "name": "Ventrion" },
+  "plugins": [
+    {
+      "name": "nativane",
+      "description": "Writing and debugging native applications with Nativane",
+      "source": "./skills/nativane"
+    }
+  ]
+}
