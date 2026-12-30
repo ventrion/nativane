@@ -30,6 +30,10 @@ const MAX_REPETITIONS: u8 = 2;
 /// GTK has lost it. It takes some milliseconds; a user takes longer to drag a border.
 const LOST_WITHIN: Duration = Duration::from_secs(1);
 
+/// How many overtaken sizes are remembered. A window that is not shown has none of what
+/// it is asked for, however often an application changes its size.
+const MAX_OVERTAKEN: usize = 16;
+
 /// A size of the content area that GTK was asked for.
 #[derive(Clone, Copy, PartialEq)]
 struct Asked {
@@ -118,6 +122,9 @@ impl Shared {
                 _ => drawing.overtaken.clear(),
             }
             drawing.overtaken.retain(|&old| old != size);
+            if drawing.overtaken.len() > MAX_OVERTAKEN {
+                drawing.overtaken.remove(0);
+            }
             drawing.asked_at = Some(Instant::now());
             drawing.asked = Some(Asked { size, default });
             drawing.confirmations = 0;
