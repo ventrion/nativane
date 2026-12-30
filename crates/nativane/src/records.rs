@@ -16,8 +16,8 @@ use nativane_core::{
 use crate::error::Call;
 use crate::generated::{List, Table};
 use crate::node::Child;
-use crate::signal::{Signal, derive};
-use crate::ui::{Ui, computing};
+use crate::signal::{Signal, derive, derive_with, store, store_records};
+use crate::ui::{Ui, computing, reads};
 
 /// Many items of the application, each with a key, which a [`Table`] shows.
 /// [`Ui::records`] makes them.
@@ -224,7 +224,26 @@ impl<T: 'static> Records<T> {
     }
 
     /// A copy of the record with this key.
+    ///
+    /// An error in a closure that computes a signal, which would not follow the record:
+    /// [`selected`](Self::selected) gives a signal of it. So is [`all`](Self::all), for
+    /// which there is [`map`](Self::map).
     pub fn get(&self, key: &str) -> Option<T>
+    where
+        T: Clone,
+    {
+        self.is_read();
+        self.copy(key)
+    }
+
+    /// Reports it if the function of a signal does not follow them.
+    fn is_read(&self) {
+        if let Some(id) = self.0.id {
+            reads(self.0.ui, id, || UsageError::UnnamedRecords);
+        }
+    }
+
+    fn copy(&self, key: &str) -> Option<T>
     where
         T: Clone,
     {
@@ -251,6 +270,7 @@ impl<T: 'static> Records<T> {
     where
         T: Clone,
     {
+        self.is_read();
         self.compute(|| self.0.items.borrow().all.clone())
     }
 
@@ -269,9 +289,54 @@ impl<T: 'static> Records<T> {
     pub fn map<U: PartialEq + 'static>(&self, mut f: impl FnMut(&[T]) -> U + 'static) -> Signal<U> {
         let call = self.0.ui.call("Records", "map");
         let items = Rc::clone(&self.0.items);
-        derive(&self.0.ui, call, &[self.0.id], move || {
-            Some(f(&items.borrow().all))
-        })
+        let compute = move || Some(f(&items.borrow().all));
+        derive(self.0.ui, call, &[self.0.id], compute, store)
+    }
+
+    /// A signal of the records with these keys, such as those that are selected in a
+    /// [`Table`]. They are in the order of the records, and a key that no record has, as
+    /// that of one that was removed, is left out. The signal follows both, and copies only
+    /// these records:
+    ///
+    /// ```
+    /// # #[derive(Clone)]
+    /// # struct Task { title: String }
+    /// # fn build(ui: nativane::Ui, tasks: nativane::Records<Task>) {
+    /// let chosen = ui.state(Vec::new());
+    /// ui.table()
+    ///     .child(ui.table_column().text("Task"))
+    ///     .records(tasks, |task| [task.title.clone()])
+    ///     .selection(chosen)
+    ///     .on_change(move |keys| chosen.set(keys));
+    /// let title = tasks.selected(&chosen).map(|found| match &found[..] {
+    ///     [] => String::from("Nothing is selected"),
+    ///     [task] => task.title.clone(),
+    ///     several => format!("{} tasks", several.len()),
+    /// });
+    /// ui.label().text(title);
+    /// # }
+    /// ```
+    ///
+    /// Records are not compared, so it counts as changed with every change of a record,
+    /// unless none is selected.
+    #[must_use = "a signal that nothing follows has no effect"]
+    #[track_caller]
+    pub fn selected(&self, keys: &Signal<Vec<String>>) -> Signal<Vec<T>>
+    where
+        T: Clone,
+    {
+        let call = self.0.ui.call("Records", "selected");
+        let items = Rc::clone(&self.0.items);
+        let compute = keys.reader(move |keys| {
+            let items = items.borrow();
+            let places = keys.iter().filter_map(|key| items.keys.get_index_of(key));
+            let mut places: Vec<usize> = places.collect();
+            places.sort_unstable();
+            places.dedup();
+            let records = places.into_iter().map(|place| items.all[place].clone());
+            records.collect()
+        });
+        derive_with(self.0.ui, call, self.0.id, keys, compute, store_records)
     }
 
     /// Puts a record in the place of the one with the same key, or after all others
@@ -334,7 +399,7 @@ impl<T: 'static> Records<T> {
     {
         let was_there = self.place(key).0.is_some();
         self.change("update", |app| {
-            let Some(mut record) = self.get(key) else {
+            let Some(mut record) = self.copy(key) else {
                 return Ok(());
             };
             let watch = Watch::new(&self.0.updating, key);
