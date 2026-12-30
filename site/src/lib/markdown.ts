@@ -9,6 +9,7 @@ import { resolve } from './routes.ts';
 type Node = {
   type: string;
   tagName?: string;
+  value?: string;
   properties?: Record<string, unknown>;
   children?: Node[];
 };
@@ -21,10 +22,43 @@ function walk(node: Node, visit: (node: Node, parent: Node, index: number) => vo
   }
 }
 
+/** "ADR 0011 and 0012" as "decisions 11 and 12", each with a link. */
+function decisions(node: Node, parent: Node, index: number) {
+  const pattern = /\bADR(s?)\s(\d{4}(?:(?:,|\sand)\s\d{4})*)/g;
+  if (node.type !== 'text') return;
+  // The number is a link in the text itself.
+  if (parent.tagName !== 'a' && parent.children![index + 1]?.tagName === 'a') {
+    node.value = node.value!.replace(/\bADR(s?) $/, 'decision$1 ');
+  }
+  if (node.value!.search(pattern) < 0) return;
+  if (['code', 'pre'].includes(parent.tagName ?? '')) return;
+  const isLink = parent.tagName === 'a';
+  const text = (value: string): Node => ({ type: 'text', value });
+  const parts: Node[] = [];
+  let end = 0;
+  for (const found of node.value!.matchAll(pattern)) {
+    const before = node.value!.slice(0, found.index);
+    const isStart = /(^|[.:]\s)$/.test(before) && (before !== '' || index === 0);
+    const many = found[1] || /[\s,]/.test(found[2]!) ? 's' : '';
+    parts.push(text(`${node.value!.slice(end, found.index)}${isStart ? 'Decision' : 'decision'}${many} `));
+    for (const piece of found[2]!.split(/(\d{4})/).filter(Boolean)) {
+      const number = Number(piece);
+      parts.push(
+        number && !isLink
+          ? { type: 'element', tagName: 'a', properties: { href: `/docs/how/decisions/${number}/` }, children: [text(String(number))] }
+          : text(number ? String(number) : piece),
+      );
+    }
+    end = found.index + found[0].length;
+  }
+  parent.children!.splice(index, 1, ...parts, text(node.value!.slice(end)));
+}
+
 function rewrite() {
   return (tree: Node, file: { data: { astro?: { frontmatter?: Record<string, string> } } }) => {
     const { from, whole } = file.data.astro?.frontmatter ?? {};
     const tables: [Node, number][] = [];
+    walk(tree, decisions);
     walk(tree, (node, parent, index) => {
       if (from && node.tagName === 'a' && typeof node.properties?.href === 'string') {
         node.properties.href = resolve(from, node.properties.href, whole);

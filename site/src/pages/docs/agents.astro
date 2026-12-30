@@ -2,13 +2,11 @@
 import Page from '../../layouts/Page.astro';
 import Contents from '../../components/Contents.astro';
 import Markdown from '../../components/Markdown.astro';
-import { document, section } from '../../lib/repo.ts';
+import { document } from '../../lib/repo.ts';
 
 const skill = document('skills/nativane/SKILL.md');
 // The front matter says when an agent takes the skill up.
 const body = skill.body;
-const report = document('docs/acceptance-m4.md');
-const trial = ['What was asked', 'How the runs were kept apart', 'Results', 'What they show and what not'];
 ---
 
 <Page title="For coding agents">
@@ -22,7 +20,6 @@ const trial = ['What was asked', 'How the runs were kept apart', 'Results', 'Wha
     entries={[
       { url: '#get', text: 'How an agent gets it' },
       { url: '#skill', text: 'The skill' },
-      { url: '#trial', text: 'What the trial showed' },
     ]}
   />
   <section>
@@ -42,16 +39,5 @@ const trial = ['What was asked', 'How the runs were kept apart', 'Results', 'Wha
   <section>
     <h2 id="skill">The skill</h2>
     <Markdown text={body} from={skill.file} shift={1} />
-  </section>
-  <section>
-    <h2 id="trial">What the trial showed</h2>
-    {
-      trial.map((heading) => (
-        <>
-          <h3 id={heading.toLowerCase().replaceAll(' ', '-')}>{heading}</h3>
-          <Markdown text={section(report.body, heading, report.file)} from={report.file} shift={1} />
-        </>
-      ))
-    }
   </section>
 </Page>

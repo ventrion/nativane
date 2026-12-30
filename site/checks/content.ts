@@ -6,7 +6,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import * as repo from '../src/lib/repo.ts';
 import { SHOWCASE } from '../src/lib/showcase.ts';
-import { has, html, report } from './pages.ts';
+import { has, html, pages, report } from './pages.ts';
 
 // `scripts/site-media.sh fetch` brings them. Without them the pictures are marked
 // places, which is good enough to work on a text: NATIVANE_SITE_PICTURES=optional.
@@ -207,6 +207,14 @@ page('/docs/state/', 'docs/state.md');
 const parts = repo.sections(repo.document('docs/state.md').body).filter((s) => s.text).map((s) => s.heading);
 for (const part of ['Works', 'Not there', 'Not tried', 'Next']) {
   if (!parts.includes(part)) find('/docs/state/', 'docs/state.md', `no part "${part}"`);
+}
+
+// ---- a word that runs into the next, as Astro drops the end of some lines ----
+for (const url of pages().filter((u) => !u.startsWith('/programs/'))) {
+  const text = html(url).replace(/<(script|style|pre)[\s\S]*?<\/\1>/g, '');
+  for (const [found] of text.matchAll(/[^<>]{0,30}[a-z][.,;:]?<(?:code|a |time|strong)[^>]*>[^<]*/g)) {
+    find(url, 'site/src/pages', `no space in "${found.replace(/<[^>]*>/g, '|')}"`);
+  }
 }
 
 // ---- licences and the rest ----

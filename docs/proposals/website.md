@@ -26,7 +26,7 @@ What pages the site has, where each of them gets its content, which check fails 
 | `/docs/reference/<language>/` (4) | The whole API of one language on one page, to search with the browser | the same data as `skills/nativane/reference/<language>.md` | it differs from the reference |
 | `/docs/inspect/` | What a running program can be asked, with a program that runs in the page | `docs/reference/session/*.txt`, the help of the command, `docs/reference/mcp.json` | a command or a type of issue that the page does not name |
 | `/docs/inspect/protocol/` | The format of the messages | `docs/inspection.schema.json` | |
-| `/docs/agents/` | The skill: what it is, how an agent gets it, what the trial showed | `skills/nativane/SKILL.md`, `docs/acceptance-m4.md` | |
+| `/docs/agents/` | The skill: what it is, and how an agent gets it | `skills/nativane/SKILL.md` | |
 | `/docs/examples/<name>/` | The larger examples: pictures, source, and live in the browser where that is possible | `crates/nativane/examples/` | an example without a line about it |
 | `/docs/how/` | How it is built, for people who want to know before they trust it | sections 1 and 2 of `docs/architecture.md` | |
 | `/docs/how/architecture/` | The whole document | `docs/architecture.md` | |
