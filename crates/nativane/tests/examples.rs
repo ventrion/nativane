@@ -445,6 +445,19 @@ fn the_contacts_are_edited_saved_and_opened_again() {
     assert!(std::fs::read_to_string(file).unwrap().contains("Turin"));
 }
 
+/// The accessible description of a node, "" if it has none.
+fn description(example: &mut Example, target: &str) -> String {
+    match example
+        .node(target)
+        .properties
+        .get("accessible_description")
+    {
+        Some(PropertyValue::String(text)) => text.clone(),
+        None => String::new(),
+        Some(other) => panic!("{other:?}"),
+    }
+}
+
 /// The programs of the guides in `docs/guides`, which have the same ids and
 /// texts in every language.
 #[test]
@@ -460,10 +473,17 @@ fn the_guide_form_refuses_what_is_missing_and_says_where() {
     // Enter in a field presses the primary button.
     form.act("name", ActionKind::Submit, None);
     assert!(hints.iter().all(|hint| form.node(hint).visible));
+    // A screen reader reads the line with its field.
+    let fields = ["name", "email", "course"];
+    for (field, hint) in fields.into_iter().zip(hints) {
+        let line = form.text(hint);
+        assert_eq!(description(&mut form, field), line);
+    }
     assert_eq!(form.text("result"), "");
 
     form.act("name", ActionKind::SetValue, text(" Ada "));
     assert!(!form.node("name-hint").visible);
+    assert_eq!(description(&mut form, "name"), "");
     form.act("send", ActionKind::Click, None);
     assert!(form.node("email").focused);
     form.act("email", ActionKind::SetValue, text("ada"));
@@ -478,6 +498,9 @@ fn the_guide_form_refuses_what_is_missing_and_says_where() {
     form.act("course", ActionKind::SetValue, text("Drawing"));
     form.act("send", ActionKind::Click, None);
     assert!(hints.iter().all(|hint| !form.node(hint).visible));
+    for field in ["name", "email", "course"] {
+        assert_eq!(description(&mut form, field), "");
+    }
     assert_eq!(form.text("result"), "Thank you, Ada. Your course: Drawing.");
     assert_eq!(form.issues(), []);
     form.close();
