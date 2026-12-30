@@ -40,6 +40,11 @@ impl Programs {
         Command::new(self.directory.join("examples").join(file))
     }
 
+    /// An application of `site/showcase`.
+    pub fn showcase(&self, name: &str) -> Command {
+        Command::new(self.program(name))
+    }
+
     pub fn nativane(&self) -> PathBuf {
         self.program("nativane")
     }

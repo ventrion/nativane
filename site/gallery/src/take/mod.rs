@@ -5,6 +5,7 @@ mod app;
 mod gtk;
 mod helper;
 mod image;
+mod showcase;
 
 use std::path::Path;
 use std::process::Command;
@@ -62,6 +63,9 @@ pub fn run(arguments: &[String]) -> Result<()> {
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     match arguments.as_slice() {
         ["take", platform, directory, only @ ..] => take(platform, Path::new(directory), only),
+        ["showcase", platform, directory, only @ ..] => {
+            showcase::take(platform, Path::new(directory), only)
+        }
         ["catalogue"] => {
             println!("{}", catalogue()?);
             Ok(())
@@ -69,7 +73,7 @@ pub fn run(arguments: &[String]) -> Result<()> {
         ["merge", directory] => merge(Path::new(directory)),
         _ => Err(
             "usage: nativane-gallery take <platform> <directory> [<id>...] \
-                  | catalogue | merge <directory>"
+                  | showcase <platform> <directory> [<id>...] | catalogue | merge <directory>"
                 .into(),
         ),
     }
