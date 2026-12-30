@@ -67,7 +67,9 @@ pub fn acts(place: Place, does: Does) -> bool {
     });
     // The others are of no size and are not seen.
     let window = own.max_by_key(|(_, area)| u32::from(area.width) * u32::from(area.height));
-    let (window, area) = window.expect("the program has a window");
+    let Some((window, area)) = window else {
+        panic!("the program has no window");
+    };
     // Around a window is its shadow, if the screen can show one.
     let shadow = property(window, "_GTK_FRAME_EXTENTS");
     let [left, bottom] = [0, 3].map(|side| shadow.get(side).copied().unwrap_or(0));

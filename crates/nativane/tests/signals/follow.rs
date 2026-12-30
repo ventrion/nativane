@@ -70,6 +70,7 @@ fn it_runs_once_for_a_handler_however_often_that_sets_the_state() {
 }
 
 #[test]
+#[allow(clippy::needless_borrows_for_generic_args)] // Both forms are to work.
 fn it_takes_states_and_signals_and_an_equal_value_is_no_change() {
     let harness = Harness::new();
     let level = harness.ui.state(1);
