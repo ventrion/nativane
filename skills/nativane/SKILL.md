@@ -166,7 +166,7 @@ What is not obvious about the actions:
 | `missing_accessible_name` | Set `text`, or `accessible_label`. |
 | `frame_mismatch` | The platform did not give a node the frame of the layout: report it. |
 
-`issues` finds defects of form, not wrong behaviour: operate the interface and compare what it shows with what you expect. A `screenshot` shows what a tree does not say (not in a browser).
+`issues` finds defects of form, not wrong behaviour: operate the interface and compare what it shows with what you expect. A `screenshot` shows what a tree does not say (not in a browser). On macOS it is what the screen shows; of a window that is minimized or hidden, or with a locked screen, the controls draw it themselves, with heavier text and possibly without the rows of a Table, the bar of a ProgressBar without an end, or what a view of the application has the graphics card draw.
 
 In a browser there is no socket: the same protocol is the function `window.__nativane__(message)` of the page, for whoever controls the page, such as Playwright. It exists only in a build with the feature `inspect`, if `window.NATIVANE_INSPECT = "1"` is set before the application starts.
 

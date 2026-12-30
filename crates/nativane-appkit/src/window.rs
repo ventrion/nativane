@@ -529,43 +529,17 @@ impl Shared {
         if place.size.width <= 0.0 || place.size.height <= 0.0 {
             return Err(failed("the node has no size, or is outside its window"));
         }
-        let elsewhere = self.drawn_elsewhere(window, place);
-        let png = draw(&native, &content, place, &elsewhere);
+        let png = draw(&native, &content, place);
         let png = png.ok_or_else(|| failed("AppKit gives no picture of the window"))?;
         Ok(Image { png })
     }
-
-    /// The parts of an area of a window with views of the application that do not draw
-    /// themselves into a picture.
-    fn drawn_elsewhere(&self, window: NodeId, area: NSRect) -> Vec<NSRect> {
-        let views = self
-            .controls_of(window)
-            .map_or_else(Vec::new, |found| found.1);
-        let views = views.into_iter().filter(|(node, view)| {
-            let content = self.content(*node);
-            content.is_some_and(|content| sys::is_drawn_elsewhere(&content))
-                && !view.isHiddenOrHasHiddenAncestor()
-        });
-        let areas = views.filter_map(|(node, _)| {
-            let place = self.place(node)?;
-            Some(self.part_in_view(node, place))
-        });
-        areas
-            .map(|place| NSIntersectionRect(place, area))
-            .filter(|place| place.size.width > 0.0 && place.size.height > 0.0)
-            .collect()
-    }
 }
 
-/// A part of the content of a window, as a PNG file. Its views draw themselves into
-/// the picture, so it does not matter whether the user sees the window. What is drawn
-/// `elsewhere` comes from the screen, if the window is there.
-fn draw(
-    window: &NSWindow,
-    content: &NSView,
-    area: NSRect,
-    elsewhere: &[NSRect],
-) -> Option<Vec<u8>> {
+/// A part of the content of a window, as a PNG file: what the window server has composed
+/// of the window, which is what the screen shows, also where other windows cover it. Where
+/// it has nothing, as of a window that is minimized or hidden or with a locked screen, the
+/// views draw themselves into the picture, which leaves out what only the server draws.
+fn draw(window: &NSWindow, content: &NSView, area: NSRect) -> Option<Vec<u8>> {
     // The background belongs to the view around it.
     let around = sys::around(content)?;
     let area = content.convertRect_toView(area, Some(&around));
@@ -581,18 +555,15 @@ fn draw(
     let look = window.effectiveAppearance();
     look.performAsCurrentDrawingAppearance(&fill);
     NSGraphicsContext::restoreGraphicsState_class();
-    around.cacheDisplayInRect_toBitmapImageRep(area, &picture);
-    let composed = (!elsewhere.is_empty()).then(|| sys::composed(window));
-    if let Some(composed) = composed.flatten() {
+    if let Some(composed) = sys::composed(window) {
         NSGraphicsContext::saveGraphicsState_class();
         NSGraphicsContext::setCurrentContext(Some(&context));
-        for place in elsewhere {
-            let to = content.convertRect_toView(*place, Some(&around));
-            let corner = NSPoint::new(to.origin.x - area.origin.x, to.origin.y - area.origin.y);
-            let from = content.convertRect_toView(*place, None);
-            sys::draw_part(&composed, from, NSRect::new(corner, from.size));
-        }
+        let from =
+            content.convertRect_toView(content.convertRect_fromView(area, Some(&around)), None);
+        sys::draw_over(&composed, from, NSRect::new(NSPoint::ZERO, area.size));
         NSGraphicsContext::restoreGraphicsState_class();
+    } else {
+        around.cacheDisplayInRect_toBitmapImageRep(area, &picture);
     }
     sys::png(&picture)
 }

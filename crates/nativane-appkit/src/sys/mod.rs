@@ -57,7 +57,7 @@ pub(crate) use menu::{
 };
 pub(crate) use radio::{RadioView, new_radio};
 pub(crate) use run_loop::{LAST, Observer, TURNS, is_outermost, later, pass_once, stop, wake};
-pub(crate) use screen::{composed, draw_part, is_drawn_elsewhere};
+pub(crate) use screen::{composed, draw_over};
 pub(crate) use select::{choose, chosen, close_menu, fill as fill_menu, new_select};
 pub(crate) use slider::SliderView;
 pub(crate) use table::{Heading, TableFrame};
