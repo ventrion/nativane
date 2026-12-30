@@ -91,6 +91,16 @@ func (i *recordItems[T]) find(key string) (place int, isThere bool) {
 	return place, isThere
 }
 
+// placeOf is find without a change of the places after the end, as other goroutines may read
+// then too.
+func (i *recordItems[T]) placeOf(key string, hasEnded bool) (place int, isThere bool) {
+	if !hasEnded {
+		return i.find(key)
+	}
+	place = slices.Index(i.keys, key)
+	return place, place >= 0
+}
+
 func (i *recordItems[T]) settle() {
 	for ; i.settled < len(i.keys); i.settled++ {
 		i.places[i.keys[i.settled]] = i.settled
@@ -189,13 +199,16 @@ func MapRecords[T, R any](records *Records[T], function func(records []T) R) Sig
 // Get returns the record with this key, and whether there is one. On another goroutine
 // than that of the application this is an error, and there is none. Once [App.Run] has
 // returned, every goroutine may call it.
+//
+// In a function that computes a signal it is an error, as that would not follow the record:
+// [Records.Selected] gives a signal of it. So is [Records.All], for which there is
+// [MapRecords].
 func (r *Records[T]) Get(key string) (record T, isThere bool) {
 	if !r.isMade("Get") || r.id == 0 {
 		return record, false
 	}
 	if r.app.hasEnded.Load() {
-		// Without a change of the places, as other goroutines may read too.
-		if place := slices.Index(r.items.keys, key); place >= 0 {
+		if place, isThere := r.items.placeOf(key, true); isThere {
 			return r.items.all[place], true
 		}
 		return record, false
@@ -203,6 +216,7 @@ func (r *Records[T]) Get(key string) (record T, isThere bool) {
 	if !r.app.check(C.nativane_go_refresh(r.id), "Records", "Get") {
 		return record, false
 	}
+	r.app.reads(r.id, noInput)
 	if place, isThere := r.items.find(key); isThere {
 		return r.items.all[place], true
 	}
@@ -216,10 +230,58 @@ func (r *Records[T]) All() []T {
 	if !r.isMade("All") || r.id == 0 {
 		return nil
 	}
-	if !r.app.hasEnded.Load() && !r.app.check(C.nativane_go_refresh(r.id), "Records", "All") {
-		return nil
+	if !r.app.hasEnded.Load() {
+		if !r.app.check(C.nativane_go_refresh(r.id), "Records", "All") {
+			return nil
+		}
+		r.app.reads(r.id, noInput)
 	}
 	return slices.Clone(r.items.all)
+}
+
+const noInput = "these records are read but are no input: name what Selected or MapRecords " +
+	"makes of them with nativane.Combine"
+
+// Selected returns a signal of the records with these keys, such as those that are selected
+// in a [Table]. They are in the order of the records, and a key that no record has, as that
+// of one that was removed, is left out. The signal follows both, and copies only these
+// records:
+//
+//	title := nativane.Map(tasks.Selected(chosen), func(found []Task) string {
+//		if len(found) == 0 {
+//			return "Nothing is selected"
+//		}
+//		return found[0].Title
+//	})
+//
+// Records are not compared, so it counts as changed with every change of a record, unless
+// none is selected.
+func (r *Records[T]) Selected(keys Signal[[]string]) Signal[[]T] {
+	from := call{"Records", "Selected", here()}
+	if r == nil || r.app == nil {
+		return without[[]T](nil, &from, noRecords)
+	}
+	chosen := coreOf(keys)
+	if chosen == nil {
+		return without[[]T](r.app, &from, nilSignal)
+	}
+	app, items, wanted := r.app, r.items, chosen.cell
+	return deriveComparing(app, from, [2]C.nva_signal{r.id, chosen.id}, func(out *cell[[]T]) {
+		if !wanted.isThere {
+			return
+		}
+		var places []int
+		for _, key := range wanted.value {
+			if place, isThere := items.placeOf(key, app.hasEnded.Load()); isThere {
+				places = append(places, place)
+			}
+		}
+		slices.Sort(places)
+		for _, place := range slices.Compact(places) {
+			out.value = append(out.value, items.all[place])
+		}
+		out.isThere = true
+	}, func(old, next []T) bool { return len(old) == 0 && len(next) == 0 })
 }
 
 // Put puts a record in the place of the one with the same key, or after all others if

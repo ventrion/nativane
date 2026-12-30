@@ -662,7 +662,7 @@ func TestUnusedSignalsAreReleased(t *testing.T) {
 				state := nativane.NewState(ui, 0)
 				unused = state.Handle()
 				// Nobody has the result, which the library would compute each time.
-				nativane.Map(count, func(int) int { computed++; return state.Get() })
+				nativane.Map(count, func(int) uint64 { computed++; return state.Handle() })
 			}()
 			// The library keeps what a property needs.
 			label := ui.Label().BindWidth(nativane.Map(count, func(n int) nativane.Length {
