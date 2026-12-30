@@ -153,7 +153,7 @@ test('the dots are drawn in a field that follows the layout', async ({ page }, i
   await page.setViewportSize({ width: 460, height: 400 });
   expect(await field.boundingBox()).toEqual({ ...box, width: box.width + 100, height: box.height + 100 });
   await help.click();
-  expect((await field.boundingBox()).height).toBeLessThan(box.height + 100 - 10);
+  await expect.poll(async () => (await field.boundingBox()).height).toBeLessThan(box.height + 100 - 10);
 
   // It is between the Checkbox and the Button in the tab order.
   await page.keyboard.press('Tab');
@@ -177,7 +177,7 @@ test('the dots are drawn in a field that follows the layout', async ({ page }, i
   await expect(field).toBeFocused();
   await clear.click();
   await expect(page.getByText('Dots: 0')).toBeVisible();
-  expect(await field.getAttribute('dots')).toBe('0');
+  await expect(field).toHaveAttribute('dots', '0');
 });
 
 test('the stars of the guide are rated with the mouse and the keys', async ({ page }, info) => {
@@ -222,7 +222,7 @@ test('the stars of the guide are rated with the mouse and the keys', async ({ pa
 
   // It has other colours when it is disabled, and when the page is dark.
   await lock.click();
-  expect(await look()).not.toBe(three);
+  await expect.poll(look).not.toBe(three);
   await page.screenshot({ path: info.outputPath('locked.png') });
   await page.mouse.click(30, 60);
   await expect(page.getByText('3 stars')).toBeVisible();
