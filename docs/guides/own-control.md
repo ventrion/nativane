@@ -6,7 +6,7 @@ At the end you have a window that rates a film with stars. No kind of node has s
 
 <!-- picture: guide_own_control main -->
 
-The program is `guide_own_control`. It is in [docs/guides/own-control](own-control) in Rust, C++, Python and Go. All four do the same and use the same ids. <!-- guide only --> <!-- guide only -->
+The program is `guide_own_control`. It is in [docs/guides/own-control](own-control) in Rust, C++, Python and Go. All four do the same and use the same ids. <!-- guide only -->
 
 If you have not used Nativane yet, read [A form](form.md) first. <!-- guide only -->
 
