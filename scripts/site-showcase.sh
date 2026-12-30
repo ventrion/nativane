@@ -3,6 +3,8 @@
 # target/site-showcase/, with the container of scripts/site-pictures.sh.
 #
 #   scripts/site-showcase.sh [<program>-<scene>...]     all without an argument
+#   scripts/site-showcase.sh --record                   the recording of Tremor, and the controls
+#                                                       that the front page shows
 #
 # NATIVANE_GTK_CACHE_DIR names the build cache, as for scripts/check.sh.
 
@@ -27,11 +29,27 @@ podman run --rm --init --security-opt label=disable \
     "$pictures" bash -euo pipefail -c '
         cargo build --quiet --locked -p nativane-cli
         cargo build --quiet --locked -p nativane-gallery --features native
-        cargo build --quiet --locked -p nativane-showcase --features inspect
+        # Optimised where Tremor draws its map, for each letter that is typed.
+        cargo build --quiet --locked -p nativane-showcase --features inspect \
+            --config profile.dev.package.nativane-showcase.opt-level=2 \
+            --config profile.dev.package.fdeflate.opt-level=2 \
+            --config profile.dev.package.png.opt-level=2
+        if [[ ${1:-} == --record ]]; then
+            what=record && shift
+            cargo build --quiet --locked -p nativane --features inspect --example counter
+        else
+            what=showcase
+        fi
+        export what
         export XDG_RUNTIME_DIR=/tmp/run
         mkdir -m 700 "$XDG_RUNTIME_DIR"
         exec dbus-run-session -- xvfb-run --auto-servernum \
             --server-args="-screen 0 2800x1900x24 -noreset" \
             sh -c '\''picom --config /dev/null --backend xrender --no-use-damage --daemon &&
-                exec /target/debug/nativane-gallery showcase gtk /work/target/site-showcase "$@"'\'' sh "$@"
+                /target/debug/nativane-gallery "$what" gtk /work/target/site-showcase "$@" &&
+                if [ "$what" = record ]; then
+                    exec /target/debug/nativane-gallery take gtk /work/target/site-showcase/controls \
+                        Application-counter Button-primary Toggle-on Slider-normal \
+                        RadioGroup-chosen Select-closed ProgressBar-part TextInput-focused
+                fi'\'' sh "$@"
     ' bash "$@"

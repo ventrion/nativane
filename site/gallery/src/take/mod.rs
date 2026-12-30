@@ -66,6 +66,7 @@ pub fn run(arguments: &[String]) -> Result<()> {
         ["showcase", platform, directory, only @ ..] => {
             showcase::take(platform, Path::new(directory), only)
         }
+        ["record", platform, directory] => showcase::record(platform, Path::new(directory)),
         ["catalogue"] => {
             println!("{}", catalogue()?);
             Ok(())
@@ -73,7 +74,8 @@ pub fn run(arguments: &[String]) -> Result<()> {
         ["merge", directory] => merge(Path::new(directory)),
         _ => Err(
             "usage: nativane-gallery take <platform> <directory> [<id>...] \
-                  | showcase <platform> <directory> [<id>...] | catalogue | merge <directory>"
+                  | showcase <platform> <directory> [<id>...] \
+                  | record <platform> <directory> | catalogue | merge <directory>"
                 .into(),
         ),
     }

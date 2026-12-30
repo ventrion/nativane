@@ -25,6 +25,10 @@ public static class Screen {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern bool SystemParametersInfo(uint action, uint value, string data, uint flags);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string kind, string title);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int how);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
@@ -68,7 +72,7 @@ public static class Screen {
     [DllImport("user32.dll")] static extern int DisplayConfigGetDeviceInfo(ref GetScale info);
     [DllImport("user32.dll")] static extern int DisplayConfigSetDeviceInfo(ref SetScale info);
 
-    public static string Double() {
+    public static string Scale(int percent) {
         uint paths, modes;
         if (GetDisplayConfigBufferSizes(2, out paths, out modes) != 0) return "no screen";
         var path = new byte[72 * paths];
@@ -81,7 +85,7 @@ public static class Screen {
         if (error != 0) return "no scale: error " + error;
         int[] steps = { 100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500 };
         int recommended = -get.Lowest;
-        int wanted = Math.Min(Array.IndexOf(steps, 200) - recommended, get.Highest);
+        int wanted = Math.Min(Array.IndexOf(steps, percent) - recommended, get.Highest);
         var set = new SetScale();
         set.Header = get.Header; set.Header.Type = -4; set.Header.Size = Marshal.SizeOf(set);
         set.Wanted = wanted;
@@ -122,8 +126,15 @@ switch ($verb) {
         foreach ($size in @(@(1920, 1080), @(2560, 1440))) {
             try { Set-DisplayResolution -Width $size[0] -Height $size[1] -Force | Out-Null } catch { "resolution: $_" }
         }
-        [Screen]::Double()
+        [Screen]::Scale(200)
         "screen $([Screen]::GetSystemMetrics(0)) x $([Screen]::GetSystemMetrics(1))"
+    }
+    'stage' {
+        # A large application needs all of the screen: a smaller scale, and no
+        # task bar over it.
+        if (-not $env:CI) { throw 'this changes the session: run it on a runner' }
+        [Screen]::Scale(150)
+        [void][Screen]::ShowWindow([Screen]::FindWindow('Shell_TrayWnd', $null), 0)
     }
     'scheme' {
         $light = [int]($args[1] -eq 'light')
@@ -152,6 +163,14 @@ switch ($verb) {
         [void][Screen]::SetCursorPos([Screen]::GetSystemMetrics(0) - 1, [Screen]::GetSystemMetrics(1) - 1)
         $windows = [Screen]::Windows([uint32]$args[1])
         if ($windows.Count -gt 0) {
+            # The one at the back is the main one. It may reach over the screen.
+            $main = $windows[$windows.Count - 1]
+            if ($main.Value.Right -gt [Screen]::GetSystemMetrics(0) -or $main.Value.Bottom -gt [Screen]::GetSystemMetrics(1)) {
+                [void][Screen]::SetWindowPos($main.Key, [IntPtr]::Zero, 40, 12, 0, 0, 0x15)
+            }
+        }
+        # In front of its own window the key would open the menu bar.
+        if ($windows.Count -gt 0 -and [Screen]::GetForegroundWindow() -ne $windows[0].Key) {
             # Windows lets a program in the background bring a window to the front
             # after a key of its own.
             Press @(0x12)

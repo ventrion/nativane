@@ -94,8 +94,8 @@ fn build(ui: Ui) {
     ui.window()
         .id("main")
         .title("Tremor")
-        .width(1160)
-        .height(760)
+        .width(1120)
+        .height(616)
         .child(file)
         .child(edit)
         .child(view)
@@ -116,8 +116,8 @@ fn build(ui: Ui) {
                                 .accessible_label("Map of the earthquakes in the table")
                                 .fit(ImageFit::Cover)
                                 .data(desk.map)
-                                .width(912)
-                                .height(404),
+                                .width(872)
+                                .height(336),
                         )
                         .child(table(desk)),
                 ),
