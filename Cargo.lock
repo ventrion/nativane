@@ -1039,12 +1039,14 @@ dependencies = [
  "nativane-inspect",
  "nativane-web",
  "nativane-win32",
+ "objc2-app-kit",
  "proptest",
  "tempfile",
  "thiserror",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+ "windows",
  "x11rb",
 ]
 

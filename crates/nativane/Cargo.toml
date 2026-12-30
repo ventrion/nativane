@@ -89,6 +89,10 @@ name = "guide_check_first"
 path = "../../docs/guides/check/guide_check_first.rs"
 
 [[example]]
+name = "guide_own_control"
+path = "../../docs/guides/own-control/guide_own_control.rs"
+
+[[example]]
 name = "measure-records"
 path = "../../scripts/measure/records.rs"
 required-features = ["headless"]
@@ -155,3 +159,17 @@ tempfile.workspace = true
 # `measure-table` types and scrolls like a user, as the tests of `nativane-gtk` do.
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 x11rb = { version = "0.13", features = ["xtest"] }
+
+# The guide "A control of your own" draws and names one. What it takes from the
+# platform is off in the backends, which do not need it.
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.101", features = ["Win32_Graphics_GdiPlus"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "NSAccessibility",
+    "NSAccessibilityConstants",
+    "NSBezierPath",
+    "NSColor",
+    "NSEvent",
+] }
