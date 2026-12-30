@@ -89,6 +89,12 @@ jobs:
         run: |
           export GALLERY_REVISION=${GITHUB_SHA:0:12}
           export GALLERY_SCREEN_HELPER=$PWD/target/screen-helper
+          # The dialogs for files show a folder: one with invented documents.
+          rm -rf "$HOME"/Documents/* || true
+          mkdir -p "$HOME/Documents/Archive"
+          for name in budget meeting-notes travel-plan; do
+              echo "Invented for a picture." > "$HOME/Documents/$name.txt"
+          done
           # Two pixels for a point, if the runner gives such a screen.
           target/virtual-screen &
           screen=$!

@@ -36,7 +36,8 @@ impl Programs {
     }
 
     pub fn example(&self, name: &str) -> Command {
-        Command::new(self.program("examples").join(name))
+        let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+        Command::new(self.directory.join("examples").join(file))
     }
 
     pub fn nativane(&self) -> PathBuf {

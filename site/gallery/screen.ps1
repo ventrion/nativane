@@ -50,7 +50,7 @@ public static class Screen {
     // no documented function for this: the number is a step from the scale that
     // is recommended.
     [StructLayout(LayoutKind.Sequential)]
-    struct Header { public int Type; public int Size; public long Adapter; public uint Id; }
+    struct Header { public int Type; public int Size; public uint Adapter; public int AdapterHigh; public uint Id; }
     [StructLayout(LayoutKind.Sequential)]
     struct GetScale { public Header Header; public int Lowest; public int Current; public int Highest; }
     [StructLayout(LayoutKind.Sequential)]
@@ -68,8 +68,9 @@ public static class Screen {
         if (QueryDisplayConfig(2, ref paths, path, ref modes, mode, IntPtr.Zero) != 0) return "no paths";
         var get = new GetScale();
         get.Header.Type = -3; get.Header.Size = Marshal.SizeOf(get);
-        get.Header.Adapter = BitConverter.ToInt64(path, 0); get.Header.Id = BitConverter.ToUInt32(path, 8);
-        if (DisplayConfigGetDeviceInfo(ref get) != 0) return "no scale";
+        get.Header.Adapter = BitConverter.ToUInt32(path, 0); get.Header.AdapterHigh = BitConverter.ToInt32(path, 4); get.Header.Id = BitConverter.ToUInt32(path, 8);
+        int error = DisplayConfigGetDeviceInfo(ref get);
+        if (error != 0) return "no scale: error " + error;
         int[] steps = { 100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500 };
         int recommended = -get.Lowest;
         int wanted = Math.Min(Array.IndexOf(steps, 200) - recommended, get.Highest);
@@ -95,6 +96,16 @@ function Press([byte[]]$keys) {
 $verb = $args[0]
 switch ($verb) {
     'setup' {
+        if (-not $env:CI) { throw 'this changes the session and the folder of documents: run it on a runner' }
+        # Nothing of others behind the edges of a window.
+        (New-Object -ComObject Shell.Application).MinimizeAll()
+        # The dialogs for files start here, with the folder of the runner.
+        $documents = [Environment]::GetFolderPath('MyDocuments')
+        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "$documents\*"
+        New-Item -ItemType Directory -Force "$documents\Archive" | Out-Null
+        foreach ($name in 'budget.txt', 'meeting-notes.txt', 'travel-plan.txt') {
+            Set-Content "$documents\$name" 'Invented for a picture.'
+        }
         try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch { "resolution: $_" }
         [Screen]::Double()
     }
