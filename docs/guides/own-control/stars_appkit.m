@@ -117,6 +117,8 @@ static void draw(double filled, BOOL is_enabled);
     self.accessibilityElement = YES;
     self.accessibilityRole = NSAccessibilitySliderRole;
     self.accessibilityLabel = @(name);
+    // A view that is no control of AppKit is disabled for VoiceOver until it says otherwise.
+    self.accessibilityEnabled = YES;
 }
 
 - (BOOL)accessibilityPerformIncrement

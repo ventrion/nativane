@@ -118,6 +118,9 @@ class OwnStars(NSView):
         self.setAccessibilityElement_(True)
         self.setAccessibilityRole_(NSAccessibilitySliderRole)
         self.setAccessibilityLabel_(name)
+        # A view that is no control of AppKit is disabled for VoiceOver until it says
+        # otherwise.
+        self.setAccessibilityEnabled_(True)
 
     def accessibilityPerformIncrement(self) -> bool:
         self.choose_(self._value + 1)

@@ -105,23 +105,32 @@ fn main() -> Result<(), nativane::RunError> {
                 let mut contents = windows.iter().filter_map(|window| window.contentView());
                 contents.find_map(|content| find(&content)).unwrap()
             };
-            // The control follows after each of these. The first may come before the interface.
-            let sender = ui.sender(move |step| match step {
-                1 => {
-                    check(&view(), || rating.get());
-                    is_locked.set(true);
-                }
-                0 => {}
-                _ => {
-                    // SAFETY: a method of `NSAccessibility`, with its type.
-                    assert!(!unsafe { msg_send![&view(), isAccessibilityEnabled] });
-                    checked.set(true);
-                    ui.quit();
+            // Each step sends the next, so that a turn is between them, in which the view gets
+            // to its place and follows the states. The first may come before the interface.
+            let next = std::rc::Rc::new(std::cell::OnceCell::new());
+            let steps = next.clone();
+            let sender = ui.sender(move |step: u32| {
+                let go_on = |step| {
+                    let sender: Option<&nativane::Sender<u32>> = steps.get();
+                    assert!(sender.unwrap().send(step).is_ok());
+                };
+                match step {
+                    0 => go_on(1),
+                    1 => {
+                        check(&view(), || rating.get());
+                        is_locked.set(true);
+                        go_on(2);
+                    }
+                    _ => {
+                        // SAFETY: a method of `NSAccessibility`, with its type.
+                        assert!(!unsafe { msg_send![&view(), isAccessibilityEnabled] });
+                        checked.set(true);
+                        ui.quit();
+                    }
                 }
             });
-            for step in 0..3 {
-                assert!(sender.send(step).is_ok());
-            }
+            assert!(sender.send(0).is_ok());
+            assert!(next.set(sender).is_ok());
         })?;
     assert!(is_checked.get());
     Ok(())

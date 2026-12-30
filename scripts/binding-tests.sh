@@ -406,16 +406,24 @@ test_go() {
 }
 
 # go_own_control <program> [flag...]: the guide with files in C. Go compiles these only as a
-# part of a package, which is one of the module here, as if they were in it.
+# part of a package, so it is one here, in a module of its own like that of an application.
 go_own_control() {
-    local program=$1 file files=() package=$root/bindings/go/own-control
+    local program=$1 module=$out/own-control binding=github.com/ventrion/nativane/bindings/go
     shift
-    for file in "$root"/docs/guides/own-control/*.{go,h,c,m}; do
-        files+=("\"$package/${file##*/}\": \"$file\"")
-    done
-    (IFS=, && echo "{\"Replace\": {${files[*]}}}") > "$out/overlay.json"
-    go -C bindings/go vet -overlay "$out/overlay.json" "$@" ./own-control
-    go -C bindings/go build -overlay "$out/overlay.json" "$@" -o "$program" ./own-control
+    rm -rf "$module"
+    mkdir -p "$module"
+    cp "$root"/docs/guides/own-control/*.{go,h,c,m} "$module"
+    cat > "$module/go.mod" << END
+module own-control
+
+go 1.24
+
+require $binding v0.0.0
+
+replace $binding => "$root/bindings/go"
+END
+    go -C "$module" vet "$@" .
+    go -C "$module" build "$@" -o "$program" .
 }
 
 [[ -n $language && $(type -t "test_$language") == function ]] || usage

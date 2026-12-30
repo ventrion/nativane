@@ -1669,6 +1669,8 @@ fn accessibility_perform_decrement(&self) -> bool {
     self.accessibilityElement = YES;
     self.accessibilityRole = NSAccessibilitySliderRole;
     self.accessibilityLabel = @(name);
+    // A view that is no control of AppKit is disabled for VoiceOver until it says otherwise.
+    self.accessibilityEnabled = YES;
 }
 
 - (BOOL)accessibilityPerformIncrement
@@ -1692,6 +1694,9 @@ def setName_(self, name: str) -> None:
     self.setAccessibilityElement_(True)
     self.setAccessibilityRole_(NSAccessibilitySliderRole)
     self.setAccessibilityLabel_(name)
+    # A view that is no control of AppKit is disabled for VoiceOver until it says
+    # otherwise.
+    self.setAccessibilityEnabled_(True)
 
 def accessibilityPerformIncrement(self) -> bool:
     self.choose_(self._value + 1)
