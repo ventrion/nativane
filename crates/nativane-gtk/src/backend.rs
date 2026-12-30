@@ -59,6 +59,9 @@ const MEASURE_SETTINGS: [&str; 7] = [
     "gtk-xft-antialias",
 ];
 
+/// Work that an application that has ended leaves to the main loop.
+type Left = Box<dyn FnOnce()>;
+
 thread_local! {
     // An application may be dropped by another thread-local, when the thread ends and in
     // any order, and its `Drop` uses these. So they are never torn down, which would
@@ -69,8 +72,7 @@ thread_local! {
         ManuallyDrop::new(RefCell::default());
     /// What takes the controls apart of applications that have ended. What is still
     /// there when the thread ends is forgotten: no loop comes for it any more.
-    static LEFT: ManuallyDrop<RefCell<Vec<Box<dyn FnOnce()>>>> =
-        ManuallyDrop::new(RefCell::default());
+    static LEFT: ManuallyDrop<RefCell<Vec<Left>>> = ManuallyDrop::new(RefCell::default());
     /// Whether the last loop that has run a turn here was one of
     /// [`run_application`](crate::run_application) and has ended, so that none
     /// may come any more.

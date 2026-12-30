@@ -28,12 +28,14 @@ use crate::select::Select;
 use crate::text_area::TextArea;
 use crate::toggle::Toggle;
 
+/// A window with the group that it was lent.
+type Lent = (glib::WeakRef<gtk4::Window>, gtk4::WindowGroup);
+
 thread_local! {
     /// The windows that have a group from [`group_of`], with it. Of all applications of
     /// the thread, as two may have something over one window. Never torn down, see
     /// `BACKENDS`.
-    static LENT: ManuallyDrop<RefCell<Vec<(glib::WeakRef<gtk4::Window>, gtk4::WindowGroup)>>> =
-        ManuallyDrop::new(RefCell::default());
+    static LENT: ManuallyDrop<RefCell<Vec<Lent>>> = ManuallyDrop::new(RefCell::default());
 }
 
 /// The group of a window that something is over. Without one, GTK would keep the user from
