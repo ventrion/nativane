@@ -180,13 +180,16 @@ if(NATIVANE_TESTS)
     add_executable(records tests/records.cpp)
     add_executable(records-without-exceptions tests/records.cpp)
     target_compile_options(records-without-exceptions PRIVATE ${without_exceptions})
+    add_executable(inputs tests/inputs.cpp)
+    add_executable(inputs-without-exceptions tests/inputs.cpp)
+    target_compile_options(inputs-without-exceptions PRIVATE ${without_exceptions})
     add_executable(rows tests/rows.cpp)
     add_executable(rows-without-exceptions tests/rows.cpp)
     target_compile_options(rows-without-exceptions PRIVATE ${without_exceptions})
     # The code of the skill for coding agents.
     add_executable(reference tests/reference.cpp)
-    set(tests behaviour behaviour-without-exceptions records records-without-exceptions rows
-        rows-without-exceptions reference)
+    set(tests behaviour behaviour-without-exceptions records records-without-exceptions inputs
+        inputs-without-exceptions rows rows-without-exceptions reference)
     if(NATIVANE_GTK)
         target_compile_definitions(conformance PRIVATE GTK)
         target_link_libraries(conformance PRIVATE nativane::gtk)

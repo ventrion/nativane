@@ -38,6 +38,7 @@ from ._callbacks import (
 from ._errors import (
     ONLY_COMPUTES,
     OTHER_APPLICATION,
+    READ_RECORDS,
     Call,
     Error,
     Given,
@@ -47,7 +48,7 @@ from ._errors import (
 from ._library import last_error, library
 from ._node import Child, Node
 from ._signal import Cell, Signal, derive, takes
-from ._values import STRINGS, Refused, Texts, text_list, utf8
+from ._values import STRINGS, Refused, Texts, all_utf8, text_list, utf8
 
 if TYPE_CHECKING:
     from _typeshed import SupportsRichComparison
@@ -248,9 +249,15 @@ class Records(Generic[T]):
 
     def get(self, key: str) -> T | None:
         """The record with this key, or ``None`` if there is none. On another thread
-        than that of the application it is an error, and ``None``."""
+        than that of the application it is an error, and ``None``.
+
+        In a function that computes a signal it is an error, as that would not follow
+        the record: ``selected`` gives a signal of it. So is ``all``, for which there
+        is ``map``."""
         if self._ui._ended is None and self._is_out_of_reach("get"):
             return None
+        if self._ui._functions:
+            self._ui._reads(self._source._id, READ_RECORDS)
         place = self._find("get", key)
         return None if place is None else self._items.records[place]
 
@@ -259,6 +266,8 @@ class Records(Generic[T]):
         the application it is an error, and the list is empty."""
         if self._ui._ended is None and self._is_out_of_reach("all"):
             return []
+        if self._ui._functions:
+            self._ui._reads(self._source._id, READ_RECORDS)
         return list(self._items.records)
 
     def map(self, function: Callable[[Sequence[T]], U]) -> Signal[U]:
@@ -271,6 +280,42 @@ class Records(Generic[T]):
         of what is to stay. ``all`` reads them without a signal.
         """
         return derive(self._ui, "Records", "map", function, self._source)
+
+    def selected(self, keys: Signal[Texts]) -> Signal[list[T]]:
+        """A signal of the records with these keys, such as those that are selected in
+        a Table. They are in the order of the records, and a key that no record has,
+        as that of one that was removed, is left out. The signal follows both, and
+        looks only at these records::
+
+            title = tasks.selected(chosen).map(
+                lambda found: found[0].title if found else "Nothing is selected"
+            )
+
+        A record may be changed in place, so it counts as changed with every change of
+        a record, unless none is selected.
+        """
+        ui, items = self._ui, self._items
+        call = Call("Records", "selected")
+        if not isinstance(keys, Signal):
+            if not self._is_out_of_reach("selected"):
+                ui._report(call.error(f"takes a signal of keys, not {ui._shown(keys)}"))
+            return Signal(ui, 0, Cell())
+
+        def select(_: object, keys: object) -> list[T]:
+            try:
+                wanted = all_utf8(keys)
+            except Refused as refused:
+                message = f"takes keys in {refused}, not {ui._shown(keys)}"
+                ui._report(call.error(message))
+                return []
+            places = {items.place(key) for key in wanted}
+            return [
+                items.records[p] for p in sorted(p for p in places if p is not None)
+            ]
+
+        return derive(
+            ui, "Records", "selected", select, self._source, keys, is_same=_are_none
+        )
 
     def put(self, record: T) -> None:
         """Puts a record in the place of the one with the same key, or after all others
@@ -566,6 +611,10 @@ class Records(Generic[T]):
                 status = library.nva_node_update_record(one.node, place)
             if status != OK:
                 self._ui._refused(Call("Records", method))
+
+
+def _are_none(old: list[object], new: list[object]) -> bool:
+    return not old and not new
 
 
 def _key(ui: UiBase, key: object) -> bytes:

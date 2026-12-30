@@ -369,7 +369,7 @@ private:
         if (id == 0)
             report(nva_last_error(), {"ui", "state", where});
         return nativane::state<T>(
-            std::make_shared<const signal_handle<T>>(handle_, id, std::move(place)));
+            std::make_shared<const signal_handle<T>>(handle_, id, std::move(place), true));
     }
 
     template <class T, class K>

@@ -433,7 +433,9 @@ struct list_rows : record_source<T> {
                 return nullptr;
             return std::make_shared<const T>(items->list.all()[*found]);
         };
-        auto follows = derive<T>(this->app, {record, 0}, std::move(compute), this->from, true);
+        // A record that was put again, or changed where `==` does not look, is a change.
+        auto follows = derive<T>(this->app, {record, 0}, std::move(compute), this->from,
+            [](const T&, const T&) { return false; });
         const auto made = std::invoke(function, std::move(follows));
         if (made.handle() != 0 && nva_node_append(list, made.handle()) < 0) {
             // Said once, after this function, and what it has made goes at once.
@@ -553,11 +555,15 @@ public:
 
     /// A copy of the record with this key, or nothing if there is none. On another
     /// thread than that of the application it is an error, and nothing.
+    ///
+    /// In a function that computes a signal it is an error, as that would not follow the
+    /// record: `selected` gives a signal of it. So is `all`, for which there is `map`.
     std::optional<T> get(const detail::listed_text& key,
         std::source_location where = std::source_location::current()) const
         requires std::copy_constructible<T>
     {
         const detail::call from{"records", "get", where};
+        detail::reads(handle_->app, handle_->id, no_input);
         if (handle_->id != 0 && nva_signal_refresh(handle_->id) == NVA_ERROR_THREAD) {
             detail::report(NVA_ERROR_THREAD, from);
             return std::nullopt;
@@ -576,6 +582,7 @@ public:
         requires std::copy_constructible<T>
     {
         const detail::call from{"records", "all", where};
+        detail::reads(handle_->app, handle_->id, no_input);
         if (handle_->id != 0 && nva_signal_refresh(handle_->id) == NVA_ERROR_THREAD) {
             detail::report(NVA_ERROR_THREAD, from);
             return {};
@@ -604,6 +611,45 @@ public:
         };
         return detail::derive<U>(
             handle_->app, {handle_->id, 0}, std::move(compute), {"records", "map", where});
+    }
+
+    /// A signal of the records with these keys, such as those that are selected in a
+    /// Table. They are in the order of the records, and a key that no record has, as that
+    /// of one that was removed, is left out. The signal follows both, and copies only
+    /// these records:
+    ///
+    ///     auto title = tasks.selected(chosen).map([](const std::vector<task>& found) {
+    ///         return found.empty() ? std::string("Nothing is selected") : found.front().title;
+    ///     });
+    ///
+    /// Records are not compared, so it counts as changed with every change of a record,
+    /// unless none is selected.
+    [[nodiscard]] signal<std::vector<T>> selected(const signal<std::vector<std::string>>& keys,
+        std::source_location where = std::source_location::current()) const
+        requires std::copy_constructible<T>
+    {
+        using found = std::vector<T>;
+        auto compute = [items = handle_->items, chosen = keys.handle_->value](
+                           bool&) -> std::shared_ptr<const found> {
+            const std::shared_ptr<const std::vector<std::string>> wanted = chosen->value;
+            if (wanted == nullptr)
+                return nullptr;
+            std::vector<std::size_t> places;
+            for (const std::string& key : *wanted)
+                if (const auto place = items->list.find(key))
+                    places.push_back(*place);
+            std::ranges::sort(places);
+            const auto twice = std::ranges::unique(places);
+            places.erase(twice.begin(), twice.end());
+            found copies;
+            copies.reserve(places.size());
+            for (const std::size_t place : places)
+                copies.push_back(items->list.all()[place]);
+            return std::make_shared<const found>(std::move(copies));
+        };
+        return detail::derive<found>(handle_->app, {handle_->id, keys.handle_->id},
+            std::move(compute), {"records", "selected", where},
+            [](const found& a, const found& b) { return a.empty() && b.empty(); });
     }
 
     /// Puts a record in the place of the one with the same key, or after all others if
@@ -820,6 +866,10 @@ private:
         detail::record_items<T>& items_;
         detail::update_frame frame_;
     };
+
+    static constexpr const char* no_input
+        = "these records are read but are no input: name what `selected` or `map` makes of "
+          "them with `combine`";
 
     detail::record_list<T>& list() const noexcept { return handle_->items->list; }
 

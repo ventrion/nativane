@@ -113,6 +113,11 @@ def _text(value: object) -> tuple[object, ...]:
 
 
 def _texts(value: object) -> tuple[object, ...]:
+    return text_list(all_utf8(value))
+
+
+def all_utf8(value: object) -> list[bytes]:
+    """The texts of a list or another sequence."""
     if isinstance(value, (str, bytes, bytearray)) or not isinstance(value, Sequence):
         raise Refused("a list of str")
     # Once, as another sequence may make its elements anew.
@@ -129,7 +134,7 @@ def _texts(value: object) -> tuple[object, ...]:
                     f"a list, each {refused}, which {number} is not"
                 ) from None
             raise
-    return text_list(texts)
+    return texts
 
 
 def text_list(texts: list[bytes]) -> tuple[object, ...]:
