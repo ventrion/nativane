@@ -106,6 +106,7 @@ impl Example {
 
     /// Asks until the text of a node is as expected, which work in a thread
     /// brings about.
+    #[track_caller]
     fn wait_for_text(&mut self, target: &str, is_expected: impl Fn(&str) -> bool) {
         first_drawn(|| self.text(target), |text| is_expected(text));
     }
@@ -160,6 +161,7 @@ impl Example {
     }
 
     /// What a node looks like, as a file in PNG.
+    #[track_caller]
     fn picture(&mut self, target: &str) -> Vec<u8> {
         let ask = || {
             let target = Some(target.into());
@@ -192,12 +194,14 @@ impl Example {
     }
 
     /// Asks until a node looks like this, which an animation brings about.
+    #[track_caller]
     fn wait_for_picture(&mut self, target: &str, expected: &[u8]) {
         first_drawn(|| self.picture(target), |picture| picture == expected);
     }
 
     /// Asks until a screen reader gets this of the control that is called "Rating", if one
     /// can be asked here.
+    #[track_caller]
     fn wait_until_heard(&mut self, value: f64, is_enabled: bool) {
         let expected = user::Heard {
             is_slider: true,
@@ -222,6 +226,7 @@ impl Example {
 
 /// The first answer that is not `outdated`: on a busy machine a picture may take
 /// longer than an answer waits for it.
+#[track_caller]
 fn first_drawn<T>(mut ask: impl FnMut() -> T, is_drawn: impl Fn(&T) -> bool) -> T {
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
