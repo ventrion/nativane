@@ -260,8 +260,23 @@ steps_gtk() {
     exit "$status"
 }
 
+# GTK watches the folders of a dialog for files with inotify, and ends a test with
+# "invalid (NULL) pointer instance" if the user has no instance left.
+inotify_instance_left() {
+    python3 - <<'PYTHON'
+import ctypes, os, sys
+libc = ctypes.CDLL(None, use_errno=True)
+if libc.inotify_init1(0) < 0:
+    error = os.strerror(ctypes.get_errno())
+    sys.exit(f"""no inotify instance is left for this user ({error}), and the tests
+of the dialogs for files need them. End programs that watch files, or raise the limit
+of the host: sudo sysctl fs.inotify.max_user_instances=512""")
+PYTHON
+}
+
 # Runs in the container, under the virtual display.
 steps_gtk_inside() {
+    step inotify inotify_instance_left
     step lock-file check_lock_file
     step format cargo fmt -p nativane-gtk --check
     step clippy cargo clippy --locked -p nativane-gtk --all-targets -- -D warnings
