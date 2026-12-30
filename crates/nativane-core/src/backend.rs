@@ -745,7 +745,10 @@ mod site {
     #[test]
     fn the_website_names_the_actions_of_each_kind() {
         let actions: [(&str, Vec<Action>); 8] = [
-            ("click", vec![Action::Click, Action::Answer(Answer::Confirm)]),
+            (
+                "click",
+                vec![Action::Click, Action::Answer(Answer::Confirm)],
+            ),
             ("set-value", vec![Action::SetValue(Value::Bool(false))]),
             ("toggle", vec![Action::Toggle]),
             ("submit", vec![Action::Submit]),
