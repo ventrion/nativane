@@ -65,6 +65,17 @@ func front(_ pid: Int32) {
 }
 
 switch arguments.first {
+case "icon":
+    // A Mac whose IconServices do not answer holds up every program that asks
+    // for its icon, as the dialogs of AppKit do.
+    let done = DispatchSemaphore(value: 0)
+    Thread.detachNewThread {
+        _ = NSImage(named: NSImage.applicationIconName)?.tiffRepresentation
+        done.signal()
+    }
+    let answered = done.wait(timeout: .now() + 60) == .success
+    print(answered ? "answered" : "silent")
+    exit(0)
 case "scheme":
     let dark = arguments[1] == "dark"
     script("tell application \"System Events\" to tell appearance preferences to set dark mode to \(dark)")

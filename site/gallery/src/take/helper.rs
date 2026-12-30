@@ -84,6 +84,16 @@ impl Platform for Helper {
         self.rects(&["windows", &pid.to_string()])
     }
 
+    fn no_own_dialogs(&mut self) -> Result<Option<&'static str>> {
+        if !self.has_layers || self.run(&["icon"])?.trim() == "answered" {
+            return Ok(None);
+        }
+        Ok(Some(
+            "the IconServices of this Mac do not answer, and AppKit waits for the icon \
+             of the application before it shows such a dialog",
+        ))
+    }
+
     fn screen_scale(&mut self) -> Result<Option<f64>> {
         if !self.has_layers {
             return Ok(None);

@@ -46,6 +46,11 @@ pub trait Platform {
     /// Brings the application to the front and puts the pointer aside.
     fn arrange(&mut self, pid: u32) -> Result<()>;
     fn key(&mut self, pid: u32, key: Key) -> Result<()>;
+    /// Why this machine shows no Message and no dialog for files, if it
+    /// shows none.
+    fn no_own_dialogs(&mut self) -> Result<Option<&'static str>> {
+        Ok(None)
+    }
     fn context_click(&mut self, x: i64, y: i64) -> Result<()>;
     /// Opens the list of the Select that has the focus and its middle there.
     fn open_list(&mut self, pid: u32, _x: i64, _y: i64) -> Result<()> {
@@ -114,12 +119,18 @@ fn take(name: &str, directory: &Path, only: &[&str]) -> Result<()> {
     let programs = Programs::beside_this_one()?;
     let mut platform = platform(name, directory)?;
     let (mut pictures, mut absent, mut failed) = (Vec::new(), Vec::new(), Vec::new());
+    let no_dialogs = platform.no_own_dialogs()?;
     for scheme in SCHEMES {
         for shot in SHOTS {
             if !only.is_empty() && !only.contains(&shot.id().as_str()) {
                 continue;
             }
-            if let Some(reason) = missing(&spec, shot, name) {
+            let reason = missing(&spec, shot, name).or_else(|| {
+                no_dialogs
+                    .filter(|_| is_own_dialog(shot.kind))
+                    .map(Into::into)
+            });
+            if let Some(reason) = reason {
                 if scheme == SCHEMES[0] {
                     absent.push(json!({
                         "kind": shot.kind, "state": shot.state,
@@ -166,6 +177,11 @@ fn take(name: &str, directory: &Path, only: &[&str]) -> Result<()> {
     }
 }
 
+/// The dialogs that the platform draws itself.
+fn is_own_dialog(kind: &str) -> bool {
+    matches!(kind, "Message" | "OpenDialog" | "SaveDialog")
+}
+
 /// A home with a folder of documents, for the dialogs of files to show.
 fn invented_home() -> Result<std::path::PathBuf> {
     let home = std::env::temp_dir().join("nativane-gallery-home");
@@ -206,7 +222,7 @@ fn picture(
     }
     // While AppKit shows a dialog of its own, the application may be too busy
     // to answer the inspection, so it is not asked.
-    let is_sheet = name == "appkit" && matches!(shot.kind, "Message" | "OpenDialog" | "SaveDialog");
+    let is_sheet = name == "appkit" && is_own_dialog(shot.kind);
     let mut app = App::start(command, &programs.nativane())?;
     let pid = app.pid();
     if is_sheet {
