@@ -2,7 +2,9 @@
 # The crates of Nativane on crates.io.
 #
 #   scripts/release/crates.sh check [crate...]   packs them, and builds each from what
-#                                                is in its package and nothing else
+#                                                is in its package and nothing else; where
+#                                                there is no GTK, an application with them
+#                                                and the command
 #   scripts/release/crates.sh publish            publishes those that are not there yet
 #
 # `publish` can be started again after a failure: it leaves out what is there. It needs
@@ -29,7 +31,7 @@ check_list() {
         | python3 -c 'import json, sys
 for package in json.load(sys.stdin)["packages"]:
     if package["publish"] is None:
-        print(package["name"])' | sort)
+        print(package["name"])' | tr -d '\r' | sort)
     [[ $listed == "$marked" ]] && return
     echo "the crates without \`publish = false\` are not those of this script:" >&2
     diff <(echo "$listed") <(echo "$marked") >&2
@@ -39,7 +41,40 @@ check() {
     local crate packages=()
     for crate in "$@"; do packages+=(-p "$crate"); done
     # The state of Git does not matter here: the workflow has a fresh checkout.
-    cargo package --locked --allow-dirty "${packages[@]}"
+    if [[ $(uname) == Linux ]]; then
+        cargo package --locked --allow-dirty "${packages[@]}"
+    else
+        # Cargo would build nativane-gtk too, which needs GTK.
+        cargo package --locked --allow-dirty --no-verify "${packages[@]}"
+        use_packages "$@"
+    fi
+}
+
+# Builds an application and the command with the packages, outside of the checkout. The
+# packages stand in for those of crates.io.
+use_packages() {
+    local version place target=$PWD/target crate
+    version=$(cargo --quiet --locked xtask version | tr -d '\r')
+    place=$(mktemp -d)
+    mkdir -p "$place/.cargo" "$place/application/src"
+    echo '[patch.crates-io]' > "$place/.cargo/config.toml"
+    for crate in "$@"; do
+        tar -C "$place" -xzf "target/package/$crate-$version.crate"
+        # Relative to the directory that has `.cargo`.
+        echo "$crate = { path = \"$crate-$version\" }" >> "$place/.cargo/config.toml"
+    done
+    cp crates/nativane/examples/counter.rs "$place/application/src/main.rs"
+    printf '%s\n' '[package]' 'name = "application"' 'edition = "2024"' '[dependencies]' \
+        "nativane = { version = \"$version\", features = [\"inspect\"] }" \
+        > "$place/application/Cargo.toml"
+    [[ ${OS:-} != Windows_NT ]] || target=$(cygpath -m "$target")
+    for crate in application "nativane-cli-$version"; do
+        # Only what was packed.
+        [[ $crate != application || -d $place/nativane-$version ]] || continue
+        [[ -d $place/$crate ]] || continue
+        (cd "$place/$crate" && CARGO_TARGET_DIR=$target/release-work/packages cargo build)
+    done
+    rm -rf "$place"
 }
 
 # is_published <crate> <version>: whether the index has it. An answer other than yes or no

@@ -94,8 +94,10 @@ wheel() {
         cp "${built[0]}" "$dist"
     else
         # PyPI takes no wheel for "linux" but only one for a version of the C library.
-        # auditwheel reads from the library which one it needs. GTK is that of the system.
-        uvx auditwheel@6.8.2 repair --exclude '*' --wheel-dir "$dist" "${built[0]}"
+        # The library would do with 2.34, but systems before 2.39 have no GTK 4.14: there
+        # pip had better say that it has no wheel. auditwheel refuses if 2.39 is too old.
+        uvx auditwheel@6.8.2 repair --plat "manylinux_2_39_$(uname -m)" --only-plat \
+            --exclude '*' --wheel-dir "$dist" "${built[0]}"
     fi
 }
 
