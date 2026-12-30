@@ -2,10 +2,12 @@
 interface Props {
   label: string;
   columns: string[];
+  /** Its cells are short enough for the width of a phone. */
+  short?: boolean;
 }
 ---
 
-<div class="table" tabindex="0" role="region" aria-label={Astro.props.label}>
+<div class:list={['table', { short: Astro.props.short }]} tabindex="0" role="region" aria-label={Astro.props.label}>
   <table>
     <thead>
       <tr>{Astro.props.columns.map((column) => <th scope="col">{column}</th>)}</tr>

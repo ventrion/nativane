@@ -12,7 +12,7 @@ const rows = packages.map((entry) => ({
 const isAny = packages.some((entry) => entry.published);
 ---
 
-<Table label="Packages" columns={['Language', 'Where', 'Install']}>
+<Table short label="Packages" columns={['Language', 'Where', 'Install']}>
   {
     rows.map((entry) => (
       <tr>

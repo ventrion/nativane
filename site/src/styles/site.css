@@ -295,6 +295,10 @@ h2 code,
 h3 code {
   font-size: 0.93em;
 }
+h1 + .prose,
+h1 + .contents {
+  margin-top: 14px;
+}
 h1 + p {
   font-size: 1.15rem;
   color: var(--soft);
@@ -386,8 +390,16 @@ th[scope='row'] {
   font-weight: 600;
 }
 /* On a phone a table of several columns scrolls before its words break apart. */
-table:has(th:nth-child(3)) {
+table:not(.short *):has(th:nth-child(3)) {
   min-width: 40rem;
+}
+@media (max-width: 600px) {
+  .short :is(th, td) {
+    padding-right: 10px;
+  }
+  .short tr > :last-child {
+    padding-right: 0;
+  }
 }
 /* Short links in a cell are still large enough to hit. */
 td a {
@@ -576,8 +588,8 @@ main button:disabled {
 /* The first page */
 .ways {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr));
-  gap: 40px 56px;
+  grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr));
+  gap: 48px 56px;
   margin-top: 40px;
 }
 .ways h2 {
