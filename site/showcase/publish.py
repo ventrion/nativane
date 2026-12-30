@@ -58,13 +58,15 @@ def film(source: pathlib.Path, target: pathlib.Path) -> None:
     script = json.loads((source / "film.json").read_text())
     with av.open(str(target), "w", options={"movflags": "faststart"}) as output:
         stream = output.add_stream("libx264", rate=30, options={"crf": "21", "preset": "slow", "tune": "stillimage"})
-        stream.width, stream.height, stream.pix_fmt = 1680, 1020, "yuv420p"
+        size = 1680, 1020
+        stream.codec_context.width, stream.codec_context.height = size
+        stream.codec_context.pix_fmt = "yuv420p"
         stream.time_base = stream.codec_context.time_base = Fraction(1, 1000)
         frames = script["frames"]
         # The last one again at the end, so that it stays until then.
         shown = [(entry["file"], entry["ms"]) for entry in frames] + [(frames[-1]["file"], script["end"])]
         for name, time in shown:
-            picture = Image.open(source / name).convert("RGB").resize((stream.width, stream.height), Image.LANCZOS)
+            picture = Image.open(source / name).convert("RGB").resize(size, Image.LANCZOS)
             frame = av.VideoFrame.from_image(picture)
             frame.pts, frame.time_base = time, Fraction(1, 1000)
             output.mux(stream.encode(frame))

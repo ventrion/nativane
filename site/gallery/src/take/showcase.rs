@@ -210,10 +210,13 @@ const RECORDING: &[(&[&str], u64)] = &[
 
 /// Records Tremor from the screen as it runs: each picture that differs from the
 /// one before, and when it came. `publish.py` makes a film of them.
-pub fn record(name: &str, directory: &Path) -> Result<()> {
+pub fn record(name: &str, directory: &Path, only: &[&str]) -> Result<()> {
     let programs = Programs::beside_this_one()?;
     let mut platform = platform(name, directory)?;
     for scheme in SCHEMES {
+        if !only.is_empty() && !only.contains(&scheme) {
+            continue;
+        }
         let mut command = programs.showcase("tremor");
         platform.scheme(scheme, &mut command)?;
         let mut app = App::start(command, &programs.nativane())?;
@@ -231,10 +234,16 @@ pub fn record(name: &str, directory: &Path) -> Result<()> {
         let mut until = Duration::ZERO;
         for (step, pause) in RECORDING {
             until += Duration::from_millis(*pause);
+            let asked = start.elapsed();
             app.call(step)?;
+            println!(
+                "{}: {} ms",
+                step.join(" "),
+                (start.elapsed() - asked).as_millis()
+            );
             loop {
                 let time = start.elapsed();
-                let picture = platform.screen(pid)?.cut(window, &[window]);
+                let picture = platform.glance(pid, window)?;
                 if frames.last().is_none_or(|(_, last)| *last != picture) {
                     frames.push((time, picture));
                 }
@@ -245,15 +254,18 @@ pub fn record(name: &str, directory: &Path) -> Result<()> {
                 }
             }
         }
+        let end = start.elapsed().as_millis() as u64;
         let to = directory.join(format!("{name}/{scheme}/tremor"));
+        // Those of an earlier recording may be more.
+        let _ = std::fs::remove_dir_all(&to);
         std::fs::create_dir_all(&to)?;
         let mut times = Vec::new();
         for (index, (time, picture)) in frames.iter().enumerate() {
             let file = format!("{index:03}.png");
-            picture.write(&to.join(&file))?;
+            picture.write_quickly(&to.join(&file))?;
             times.push(json!({ "file": file, "ms": time.as_millis() as u64 }));
         }
-        let film = json!({ "frames": times, "end": start.elapsed().as_millis() as u64 });
+        let film = json!({ "frames": times, "end": end });
         std::fs::write(to.join("film.json"), serde_json::to_string(&film)?)?;
         println!("{}: {} pictures", to.display(), frames.len());
     }

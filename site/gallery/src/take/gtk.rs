@@ -195,6 +195,31 @@ impl Platform for Gtk {
 
     /// The screen twice, in front of black and of white: what differs is the
     /// background, so black text and black windows stay.
+    fn glance(&mut self, _: u32, area: Rect) -> Result<Picture> {
+        let image = self
+            .server
+            .get_image(
+                ImageFormat::Z_PIXMAP,
+                self.root,
+                area.x as i16,
+                area.y as i16,
+                area.w as u16,
+                area.h as u16,
+                !0,
+            )?
+            .reply()?;
+        let mut rgba = image.data;
+        for pixel in rgba.as_chunks_mut::<4>().0 {
+            pixel.swap(0, 2);
+            pixel[3] = 255;
+        }
+        Ok(Picture {
+            width: area.w,
+            height: area.h,
+            rgba,
+        })
+    }
+
     fn screen(&mut self, _: u32) -> Result<Picture> {
         let white = self.in_front_of(1)?;
         let black = self.in_front_of(0)?;

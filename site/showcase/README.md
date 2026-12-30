@@ -12,6 +12,8 @@ cargo run --release -p nativane-showcase --bin tremor
 
 `scripts/site-showcase.sh` takes their pictures on GTK4 and records Tremor, `.github/workflows/site-pictures.yml` takes those of Windows and macOS, and `publish.py` makes the files of the website of them.
 
+Each letter that is typed into Tremor goes through all earthquakes, fills the table and draws the map again. On Linux (4 cores of an Ampere Neoverse-N1, GTK 4.18 on a virtual display that draws in software) that took 65 to 90 ms, from the command `nativane set-value` to its answer, on 2026-12-30: `scripts/site-showcase.sh --record` prints it for each step.
+
 ## Where the data and pictures are from
 
 - **The plates** are by the brothers Magnus, Wilhelm and Ferdinand von Wright (1805 to 1906), from *Svenska fåglar*. They are in the public domain and come from Wikimedia Commons, each marked as such there; the list is below. `plates.py` puts them on paper of one colour.

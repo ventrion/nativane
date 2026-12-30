@@ -182,6 +182,20 @@ impl Picture {
 
     /// Writes the file as small as this encoder can, without loss.
     pub fn write(&self, path: &Path) -> Result<()> {
+        self.write_with(path, png::Compression::High, png::Filter::Adaptive)
+    }
+
+    /// The same in a larger file, for the many of a recording.
+    pub fn write_quickly(&self, path: &Path) -> Result<()> {
+        self.write_with(path, png::Compression::Fastest, png::Filter::Up)
+    }
+
+    fn write_with(
+        &self,
+        path: &Path,
+        compression: png::Compression,
+        filter: png::Filter,
+    ) -> Result<()> {
         if let Some(directory) = path.parent() {
             std::fs::create_dir_all(directory)?;
         }
@@ -207,8 +221,8 @@ impl Picture {
             self.rgba.clone()
         };
         encoder.set_depth(png::BitDepth::Eight);
-        encoder.set_compression(png::Compression::High);
-        encoder.set_filter(png::Filter::Adaptive);
+        encoder.set_compression(compression);
+        encoder.set_filter(filter);
         encoder.write_header()?.write_image_data(&data)?;
         Ok(())
     }

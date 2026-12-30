@@ -3,7 +3,7 @@
 # target/site-showcase/, with the container of scripts/site-pictures.sh.
 #
 #   scripts/site-showcase.sh [<program>-<scene>...]     all without an argument
-#   scripts/site-showcase.sh --record                   the recording of Tremor, and the controls
+#   scripts/site-showcase.sh --record [light|dark]      the recording of Tremor, and the controls
 #                                                       that the front page shows
 #
 # NATIVANE_GTK_CACHE_DIR names the build cache, as for scripts/check.sh.
@@ -28,7 +28,14 @@ podman run --rm --init --security-opt label=disable \
     --env GALLERY_REVISION \
     "$pictures" bash -euo pipefail -c '
         cargo build --quiet --locked -p nativane-cli
-        cargo build --quiet --locked -p nativane-gallery --features native
+        # Optimised, or it is slower at looking than the application at drawing.
+        cargo build --quiet --locked -p nativane-gallery --features native \
+            --config profile.dev.package.nativane-gallery.opt-level=3 \
+            --config profile.dev.package.x11rb.opt-level=3 \
+            --config profile.dev.package.x11rb-protocol.opt-level=3 \
+            --config profile.dev.package.fdeflate.opt-level=2 \
+            --config profile.dev.package.flate2.opt-level=2 \
+            --config profile.dev.package.png.opt-level=2
         # Optimised where Tremor draws its map, for each letter that is typed.
         cargo build --quiet --locked -p nativane-showcase --features inspect \
             --config profile.dev.package.nativane-showcase.opt-level=2 \
@@ -47,7 +54,7 @@ podman run --rm --init --security-opt label=disable \
             --server-args="-screen 0 2800x1900x24 -noreset" \
             sh -c '\''picom --config /dev/null --backend xrender --no-use-damage --daemon &&
                 /target/debug/nativane-gallery "$what" gtk /work/target/site-showcase "$@" &&
-                if [ "$what" = record ]; then
+                if [ "$what" = record ] && [ $# = 0 ]; then
                     exec /target/debug/nativane-gallery take gtk /work/target/site-showcase/controls \
                         Application-counter Button-primary Toggle-on Slider-normal \
                         RadioGroup-chosen Select-closed ProgressBar-part TextInput-focused

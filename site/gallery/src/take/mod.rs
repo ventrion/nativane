@@ -35,6 +35,10 @@ pub trait Platform {
     /// The screen, with what the application shows. Where it can be told
     /// apart, the rest is transparent.
     fn screen(&mut self, pid: u32) -> Result<Picture>;
+    /// A part of the screen as it is at this moment, for a recording.
+    fn glance(&mut self, pid: u32, area: Rect) -> Result<Picture> {
+        Ok(self.screen(pid)?.cut(area, &[area]))
+    }
     /// The menu bar of the screen, where the platform has one there.
     fn menu_bar(&mut self) -> Result<Option<Rect>> {
         Ok(None)
@@ -66,7 +70,9 @@ pub fn run(arguments: &[String]) -> Result<()> {
         ["showcase", platform, directory, only @ ..] => {
             showcase::take(platform, Path::new(directory), only)
         }
-        ["record", platform, directory] => showcase::record(platform, Path::new(directory)),
+        ["record", platform, directory, only @ ..] => {
+            showcase::record(platform, Path::new(directory), only)
+        }
         ["catalogue"] => {
             println!("{}", catalogue()?);
             Ok(())
@@ -75,7 +81,7 @@ pub fn run(arguments: &[String]) -> Result<()> {
         _ => Err(
             "usage: nativane-gallery take <platform> <directory> [<id>...] \
                   | showcase <platform> <directory> [<id>...] \
-                  | record <platform> <directory> | catalogue | merge <directory>"
+                  | record <platform> <directory> [light|dark] | catalogue | merge <directory>"
                 .into(),
         ),
     }
