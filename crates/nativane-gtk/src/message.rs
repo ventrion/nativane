@@ -69,6 +69,9 @@ pub(crate) fn create(shared: &Weak<Shared>, node: NodeId) -> Message {
         label
     };
     let (title, text) = (label(Some("title")), label(None));
+    // The title has a larger font: with as many characters as the text it would
+    // make the window half as wide again as a long text does.
+    title.set_max_width_chars(36);
     title.set_visible(false);
     text.set_visible(false);
     let said = gtk4::Box::new(gtk4::Orientation::Vertical, 10);
@@ -79,6 +82,8 @@ pub(crate) fn create(shared: &Weak<Shared>, node: NodeId) -> Message {
     let scrolled = gtk4::ScrolledWindow::new();
     scrolled.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
     scrolled.set_propagate_natural_height(true);
+    // Or the window is as wide as the longest word, or as the buttons.
+    scrolled.set_propagate_natural_width(true);
     scrolled.set_max_content_height(MAX_SAID);
     scrolled.set_focusable(false);
     scrolled.set_child(Some(&said));

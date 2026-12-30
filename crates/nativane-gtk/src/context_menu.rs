@@ -35,6 +35,21 @@ pub(crate) struct Open {
     had_focus: Cell<bool>,
 }
 
+/// Gives the popover of a context menu its size once GTK has put in what it adds
+/// only after it has asked for that size, such as the line above a section. GTK
+/// gives a popover a new size when its parent is allocated, which a widget with a
+/// layout manager does, but not a label or a field, the parents of many of these.
+fn fit(popover: &gtk4::PopoverMenu) {
+    let popover = popover.downgrade();
+    // GTK shows those lines in an idle that it has asked for before this one.
+    glib::idle_add_local_once(move || {
+        if let Some(popover) = popover.upgrade().filter(|popover| popover.is_mapped()) {
+            popover.queue_resize();
+            popover.present();
+        }
+    });
+}
+
 impl Open {
     /// Whether the focus of its window is there because of it. As it closes, GTK gives it
     /// to what is around it.
@@ -346,6 +361,7 @@ impl Shared {
         }
         self.name_entries(&popover, root.unwrap_or(owner), menu);
         popover.popup();
+        fit(&popover);
     }
 
     /// Closes the context menu that is open in a node that these ops take out of its
@@ -411,6 +427,7 @@ impl Shared {
             open.map(|open| (open.popover.clone(), open.root))
         };
         if let Some((popover, root)) = open {
+            fit(&popover);
             self.name_entries(&popover, root.unwrap_or(menu), menu);
             // The entry that had it may be gone, and the keys would go past the menu.
             let focus = popover.root().and_then(|root| root.focus());
