@@ -39,27 +39,17 @@ fn build(ui: Ui) {
     let rating = ui.state(3);
     // The control has changed by itself when it calls this.
     let stars = Stars::new("Rating", move |value| rating.set(value));
-    stars.show(rating.get());
-    // Every other change goes through this, as nothing tells the control of it.
-    let rate = {
-        let stars = stars.clone();
-        move |value| {
-            rating.set(value);
-            stars.show(value);
-        }
-    };
     // end: rating
 
     // snippet: menu
     // What the user can do with the mouse and the keys, an agent does with these.
     let menu = ui.menu();
     for value in 0..=5 {
-        let rate = rate.clone();
         menu.child(
             ui.menu_item()
                 .id(format!("rate-{value}"))
                 .text(in_words(value))
-                .on_click(move || rate(value)),
+                .on_click(move || rating.set(value)),
         );
     }
     // end: menu
@@ -72,6 +62,10 @@ fn build(ui: Ui) {
         .enabled(is_locked.map(|is_locked| !is_locked))
         .context_menu(menu);
     stars.put_into(host);
+    // Every change gets to the control through these, wherever it comes from.
+    let shown = stars.clone();
+    host.follow(rating, move |value| shown.show(*value))
+        .follow(is_locked, move |is_locked| stars.enable(!is_locked));
     // end: host
 
     let lock = ui
@@ -79,10 +73,7 @@ fn build(ui: Ui) {
         .id("locked")
         .text("Keep this rating")
         .checked(is_locked)
-        .on_change(move |on| {
-            is_locked.set(on);
-            stars.enable(!on);
-        });
+        .on_change(move |on| is_locked.set(on));
     let clear = ui.button().id("clear").text("Clear");
     ui.window()
         .id("main")
@@ -101,7 +92,7 @@ fn build(ui: Ui) {
                     ),
                 )
                 .child(lock)
-                .child(clear.on_click(move || rate(0))),
+                .child(clear.on_click(move || rating.set(0))),
         );
 }
 

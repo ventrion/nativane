@@ -1,0 +1,57 @@
+package nativane
+
+/*
+#include "bridge.h"
+*/
+import "C"
+
+// Follow has the widget in a [NativeHost] follow a state or a signal, and returns the
+// host: show gets the value and shows it in the widget, whose properties Nativane does
+// not know. Content of the package for the platform puts the widget in.
+//
+//	level := nativane.NewState(ui, 0.5)
+//	nativane.Follow(gtk.Content(ui.NativeHost(), bar), level, func(level float64) {
+//		C.gtk_level_bar_set_value(bar, C.double(level))
+//	})
+//
+// It never runs inside this call: first after the function or handler that makes it, in
+// the turn that shows the interface or the change. Then it runs after each handler that
+// has changed the signal, once, with the value of that moment.
+//
+// The function may do whatever a handler may. Nothing but the signal is followed, so
+// [Combine] several, or call this for each: a second call adds a function and replaces
+// none.
+//
+// It ends with the node. Until then it also runs while the host is hidden, is in no
+// window or has no widget. So who takes the widget out, or puts another one in, with GTK
+// or on macOS keeps a reference to the one that the function uses.
+//
+// It is a function and not a method of [NativeHost], because a method in Go has no type
+// parameters of its own before Go 1.27.
+func Follow[T any](host NativeHost, signal Signal[T], show func(value T)) NativeHost {
+	const of, method = "nativane", "Follow"
+	if !host.isUsable("NativeHost", method) {
+		return host
+	}
+	from := call{of, method, here()}
+	follows := coreOf(signal)
+	if follows == nil {
+		host.app.complain(&from, nilSignal)
+		return host
+	}
+	if show == nil {
+		host.app.complain(&from, nilFunction)
+		return host
+	}
+	// It holds the place with the value and not the signal, so that the signal can be
+	// released.
+	cell := follows.cell
+	run := func() {
+		if cell.isThere {
+			show(cell.value)
+		}
+	}
+	handle := newHandle(&callback{call: from, app: host.app, run: run})
+	host.app.check(C.nativane_go_effect_new(host.id, follows.id, handle), of, method)
+	return host
+}

@@ -784,8 +784,13 @@ fn the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys() {
     assert!(!has_screen || three != Some(film.picture("stars")));
     film.act("locked", ActionKind::Toggle, None);
     assert!(!has_screen || three == Some(film.picture("stars")));
+    // The button knows nothing of the control, which follows the state.
+    film.user_acts("stars", Does::Click(100.0), "4 stars");
+    let four = has_screen.then(|| film.picture("stars"));
     film.act("clear", ActionKind::Click, None);
     assert_eq!(film.text("rating"), "No stars");
+    let none = has_screen.then(|| film.picture("stars"));
+    assert!(!has_screen || none != four && none != three);
     film.close();
 }
 

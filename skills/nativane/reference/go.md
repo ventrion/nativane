@@ -1400,16 +1400,19 @@ What no kind of node offers, such as a drawing, a video or a browser view, is a 
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `Focus()`, `ScrollIntoView()`, `ContextMenu(menu)`, `RemoveContextMenu()`, `Detach()`, `Destroy()`, `gtk.Content(host, widget)`, `gtk.RemoveContent(host)`.
+[Other methods](#other-methods): `Focus()`, `ScrollIntoView()`, `ContextMenu(menu)`, `RemoveContextMenu()`, `Detach()`, `Destroy()`, `gtk.Content(host, widget)`, `gtk.RemoveContent(host)`, `nativane.Follow(host, signal, function)`.
 
 ```go
 // showWidget puts a widget of GTK into the interface, with the package
 // bindings/go/gtk. The pointer is that of a GtkWidget, from any binding of GTK4
 // or from cgo: what gotk4 returns from Native, for example.
-func showWidget(ui nativane.UI, widget unsafe.Pointer) nativane.NativeHost {
+// It follows a state: show gives it the value.
+func showWidget(ui nativane.UI, widget unsafe.Pointer, level *nativane.State[float64],
+	show func(level float64),
+) nativane.NativeHost {
 	// A widget asks for little space, so say what it gets.
 	host := ui.NativeHost().ID("chart").AccessibleLabel("Chart").Width(200).Height(100)
-	return gtk.Content(host, widget)
+	return nativane.Follow(gtk.Content(host, widget), level, show)
 }
 ```
 
@@ -1472,6 +1475,7 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 | `Destroy()` | Message, OpenDialog, SaveDialog, Column, Row, Grid, ScrollView, Tabs, Tab, Label, Button, TextInput, TextArea, Checkbox, Toggle, Slider, ProgressBar, Image, Select, RadioGroup, Table, TableColumn, Separator, Menu, MenuItem, List, NativeHost | Destroys it with all that is in it. Its handlers are dropped, and using it again is an error. |
 | `gtk.Content(host, widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `gtk.RemoveContent(host)` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
+| `nativane.Follow(host, signal, function)` | NativeHost | Has the widget in it follow a state or signal: the function gets the value and shows it in the widget. It runs once the interface is built, and again after each handler that has changed the signal, until the node is destroyed. It may do what a handler may. A second call adds a function. |
 
 ## Enums
 

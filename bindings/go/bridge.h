@@ -111,6 +111,8 @@ nativane_go_result nativane_go_refresh(nva_signal signal);
 /* Inputs that are 0 are left out. */
 nativane_go_result nativane_go_derived_new(nva_app app, nva_signal first, nva_signal second,
         uintptr_t callback);
+/* A signal that is 0 never changes. */
+nativane_go_result nativane_go_effect_new(nva_node node, nva_signal signal, uintptr_t callback);
 
 nativane_go_result nativane_go_pass_bool(nva_value out, nva_bool value);
 nativane_go_result nativane_go_pass_f64(nva_value out, double value);

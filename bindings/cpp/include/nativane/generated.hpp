@@ -6852,6 +6852,34 @@ public:
         change(&Platform::remove_content, {"native_host", "remove_content", where});
     }
 
+    /// Has the widget in it follow a state or a signal: `show` gets the value and shows it
+    /// in the widget, whose properties Nativane does not know.
+    ///
+    ///     auto level = ui.state(0.5);
+    ///     ui.native_host().content(bar).follow(level, [=](double level) {
+    ///         gtk_level_bar_set_value(GTK_LEVEL_BAR(bar), level);
+    ///     });
+    ///
+    /// It never runs inside this call: first after the function or handler that makes it,
+    /// in the turn that shows the interface or the change. Then it runs after each handler
+    /// that has changed the signal, once, with the value of that moment.
+    ///
+    /// `show` may do whatever a handler may. Nothing but the signal is followed, so
+    /// `combine` several, or call this for each: a second call adds a function and
+    /// replaces none.
+    ///
+    /// It ends with the node. Until then it also runs while the host is hidden, is in no
+    /// window or has no widget. So who takes the widget out, or puts another one in, with
+    /// GTK or on macOS keeps a reference to the one that `show` uses.
+    template <class T, class F>
+        requires detail::handler_of<F, const T&>
+    nativane::native_host follow(const nativane::signal<T>& signal, F&& show,
+        std::source_location where = std::source_location::current()) const
+    {
+        signal.show_in(handle(), std::forward<F>(show), {"native_host", "follow", where});
+        return *this;
+    }
+
     /// Takes it out of its parent. It keeps its state and can be a child again.
     ///
     /// Until then it is alive, with its handlers and what they hold: use `destroy` if
