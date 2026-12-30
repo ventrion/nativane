@@ -74,6 +74,7 @@ impl From<UsageError> for Failure {
             | UsageError::SignalOfRow(_) => status::KIND,
             UsageError::InvalidValue(_)
             | UsageError::InvalidContent(_)
+            | UsageError::NotEmbeddable(_)
             | UsageError::NoSuchRecord { .. }
             // Of the binding for Rust, which has the records.
             | UsageError::EqualKeys(_)
