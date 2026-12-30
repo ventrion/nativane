@@ -1,0 +1,17 @@
+---
+import Page from '../../layouts/Page.astro';
+import { all } from '../../lib/data.ts';
+import { inline } from '../../lib/markdown.ts';
+
+const examples = await Promise.all(
+  (await all('examples')).map(async (example) => ({ ...example, html: await inline(example.about) })),
+);
+---
+
+<Page title="Examples">
+  <h1>Examples</h1>
+  <p>Programs of the repository, which the checks build and operate.</p>
+  <ul>
+    {examples.map((e) => <li><a href={`/examples/${e.name}/`}><code>{e.name}</code></a>: <span set:html={e.html} /></li>)}
+  </ul>
+</Page>

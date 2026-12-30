@@ -734,3 +734,61 @@ impl BackendError {
         BackendError(message.into())
     }
 }
+
+#[cfg(test)]
+mod site {
+    use std::collections::BTreeMap;
+
+    use super::*;
+
+    /// The website says which commands of the inspection each kind takes.
+    #[test]
+    fn the_website_names_the_actions_of_each_kind() {
+        let actions: [(&str, Vec<Action>); 8] = [
+            (
+                "click",
+                vec![Action::Click, Action::Answer(Answer::Confirm)],
+            ),
+            ("set-value", vec![Action::SetValue(Value::Bool(false))]),
+            ("toggle", vec![Action::Toggle]),
+            ("submit", vec![Action::Submit]),
+            ("focus", vec![Action::Focus]),
+            (
+                "scroll-to",
+                vec![Action::ScrollTo, Action::ScrollToKey(String::new())],
+            ),
+            ("close", vec![Action::Close]),
+            (
+                "resize",
+                vec![Action::Resize {
+                    width: None,
+                    height: None,
+                }],
+            ),
+        ];
+        // One line for each command: its name and the kinds.
+        let written: BTreeMap<&str, Vec<&str>> = include_str!("../../../site/src/data/actions.txt")
+            .lines()
+            .filter_map(|line| {
+                let mut words = line.split_whitespace();
+                Some((words.next()?, words.collect()))
+            })
+            .collect();
+        assert_eq!(written.len(), actions.len());
+        for (command, actions) in actions {
+            let mut kinds: Vec<String> = WidgetKind::ALL
+                .iter()
+                .filter(|&&kind| {
+                    actions
+                        .iter()
+                        .any(|action| action.check(kind) != Err(ActionError::Unsupported))
+                })
+                .map(|kind| format!("{kind:?}"))
+                .collect();
+            let mut listed = written[command].to_vec();
+            kinds.sort();
+            listed.sort();
+            assert_eq!(listed, kinds, "{command} in site/src/data/actions.txt");
+        }
+    }
+}

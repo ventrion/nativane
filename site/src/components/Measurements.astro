@@ -1,0 +1,91 @@
+---
+// The numbers of the measuring program, one table for each system.
+import Table from './Table.astro';
+import languages from '../data/languages.json';
+import platforms from '../data/platforms.json';
+import { all } from '../lib/data.ts';
+import { exists, section, document } from '../lib/repo.ts';
+import Markdown from './Markdown.astro';
+
+interface Props {
+  /** The counter in each language and the empty window, without the notes. */
+  brief?: boolean;
+  level?: 'h2' | 'h3';
+}
+const { brief, level: Name = 'h2' } = Astro.props;
+const [found] = await all('measurements');
+const report = exists(found.report) ? document(found.report) : null;
+const measured = report ? section(report.body, 'Measurements', found.report) : '';
+const names: Record<string, string> = { windows: 'Windows', macos: 'macOS', linux: 'Linux' };
+const label = (name: string) =>
+  name
+    .split('_')
+    .join(' ')
+    .replace(/^./, (c) => c.toUpperCase())
+    .replace('Pss', 'PSS');
+const size = (bytes: number) =>
+  bytes < 10_000 ? `${bytes} B` : `${Math.round(bytes / 1024).toLocaleString('en')} KiB`;
+const tables = found.platforms.map((platform: any) => {
+  const system = names[platform.platform] ?? platform.platform;
+  const programs = platform.programs.filter(
+    (p: any) => !brief || p.program === 'counter' || p.language === null,
+  );
+  // What the report says about this system beside its table.
+  const own = measured.split(/^### /m).find((part) => part.startsWith(`${system}\n`));
+  return {
+    ...platform,
+    system,
+    programs,
+    memory: Object.keys(platform.programs[0].memory_mib),
+    name: platforms.find((p) => p.system === system)?.name ?? system,
+    notes: (own ?? '')
+      .split('\n')
+      .slice(1)
+      .filter((line) => !line.startsWith('|'))
+      .join('\n')
+      .trim(),
+  };
+});
+---
+
+{
+  tables.map((table: any) => (
+    <section>
+      <Name id={table.platform}>{table.system}</Name>
+      {!brief && (
+        <p>
+          {table.machine}. {table.toolchain}.
+        </p>
+      )}
+      <Table
+        label={`Measurements on ${table.system}`}
+        columns={[
+          'Program',
+          'Start in ms, median (least to most)',
+          ...table.memory.map((key: string) => `${label(key)}, MiB`),
+          'Program file',
+        ]}
+      >
+        {table.programs.map((program: any) => (
+          <tr>
+            <th scope="row">
+              {program.language ? (
+                <>
+                  <code>{program.program}</code>, {languages.find((l) => l.id === program.language)?.name}
+                </>
+              ) : (
+                program.program
+              )}
+            </th>
+            <td>
+              {program.startup_ms.median} ({program.startup_ms.min} to {program.startup_ms.max})
+            </td>
+            {table.memory.map((key: string) => <td>{program.memory_mib[key]}</td>)}
+            <td>{size(program.program_bytes_stripped ?? program.program_bytes)}</td>
+          </tr>
+        ))}
+      </Table>
+      {!brief && table.notes && <Markdown text={table.notes} from={found.report} />}
+    </section>
+  ))
+}

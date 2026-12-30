@@ -1,0 +1,48 @@
+---
+import languages from '../data/languages.json';
+
+const places = [
+  ['/start/', 'Start'],
+  ['/controls/', 'Controls'],
+  ['/guides/', 'Guides'],
+  ['/reference/', 'Reference'],
+  ['/inspect/', 'Inspection'],
+  ['/state/', 'State'],
+];
+const here = Astro.url.pathname;
+---
+
+<header class="top">
+  <a class="name" href="/">Nativane</a>
+  <nav aria-label="Main">
+    <ul>
+      {
+        places.map(([url, name]) => (
+          <li>
+            <a href={url} aria-current={here.startsWith(url!) ? 'true' : undefined}>{name}</a>
+          </li>
+        ))
+      }
+    </ul>
+  </nav>
+  <div class="tools">
+    <form class="search needs-script" role="search">
+      <label for="search" class="hidden">Search</label>
+      <input id="search" type="search" placeholder="Search" autocomplete="off" />
+      <div class="results" hidden>
+        <p class="status" role="status"></p>
+        <ol></ol>
+      </div>
+    </form>
+    <fieldset class="languages needs-script">
+      <legend class="hidden">Language of the code</legend>
+      {
+        [...languages, { id: 'all', name: 'All' }].map((language) => (
+          <button type="button" data-choose={language.id} aria-pressed="false">
+            {language.name}
+          </button>
+        ))
+      }
+    </fieldset>
+  </div>
+</header>

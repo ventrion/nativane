@@ -1,0 +1,15 @@
+---
+import Page from '../../layouts/Page.astro';
+import Contents from '../../components/Contents.astro';
+import { all } from '../../lib/data.ts';
+import { markdown } from '../../lib/markdown.ts';
+
+const [found] = await all('architecture');
+const { html, headings } = await markdown(found.body, { from: found.file });
+---
+
+<Page title={found.title} weight={0.2}>
+  <h1>{found.title}</h1>
+  <Contents entries={headings.filter((h) => h.depth === 2).map((h) => ({ url: `#${h.slug}`, text: h.text }))} />
+  <div class="prose" set:html={html} />
+</Page>

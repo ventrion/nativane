@@ -1,0 +1,25 @@
+---
+import Page from '../../layouts/Page.astro';
+import Markdown from '../../components/Markdown.astro';
+import { document, sections } from '../../lib/repo.ts';
+
+const architecture = document('docs/architecture.md');
+const parts = sections(architecture.body).filter((part) => /^[12]\. /.test(part.heading));
+---
+
+<Page title="How it is built">
+  <h1>How it is built</h1>
+  <p>
+    For those who want to know before they trust it. <a href="/how/architecture/">The whole
+    architecture</a>, <a href="/how/decisions/">the decisions</a> and what{' '}
+    <a href="/state/#not-there">is not there</a>.
+  </p>
+  {
+    parts.map((part) => (
+      <section>
+        <h2 id={part.heading.toLowerCase().replace(/[^a-z0-9 ]/g, '').replaceAll(' ', '-')}>{part.heading}</h2>
+        <Markdown text={part.text} from={architecture.file} whole="/how/architecture/" />
+      </section>
+    ))
+  }
+</Page>

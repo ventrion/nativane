@@ -1,0 +1,6 @@
+[
+  { "id": "gtk", "name": "GTK4 on Linux", "system": "Linux" },
+  { "id": "win32", "name": "Win32 on Windows", "system": "Windows" },
+  { "id": "appkit", "name": "AppKit on macOS", "system": "macOS" },
+  { "id": "web", "name": "In a browser", "system": "" }
+]

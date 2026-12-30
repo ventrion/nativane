@@ -1,0 +1,79 @@
+# The website: builds it, checks it (scripts/check.sh site) and keeps the
+# finished files. docs/proposals/website.md says what it has to hold.
+name: site
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  # What the site shows: its data, its programs, its build and its check.
+  pull_request:
+    paths:
+      - site/**
+      - spec/**
+      - docs/**
+      - skills/**
+      - crates/**
+      - xtask/**
+      - bindings/*/examples/**
+      - README.md
+      - LICENSE
+      - Cargo.lock
+      - scripts/check.sh
+      - scripts/site-programs.sh
+      - scripts/reference-setup.sh
+      - .github/workflows/site.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  site:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NATIVANE_PLAYWRIGHT_WITH_DEPS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.98 --profile minimal --target wasm32-unknown-unknown
+          rustup default 1.98
+      # As the job web of check.yml, whose build of the tools it can start from.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cache/ms-playwright
+            target
+          key: site-${{ runner.os }}-${{ hashFiles('**/Cargo.lock', 'site/package-lock.json') }}
+          restore-keys: |
+            site-${{ runner.os }}-
+            web-${{ runner.os }}-
+      - run: scripts/check.sh site
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site
+          path: target/site
+          include-hidden-files: true
+          if-no-files-found: error
+
+      # Publication goes here, for a push to main only: hand target/site to
+      # GitHub Pages (actions/upload-pages-artifact and actions/deploy-pages in
+      # a job of its own, with the permissions pages: write and id-token:
+      # write), or push it to the branch gh-pages with its CNAME. The owner has
+      # not chosen yet; see docs/proposals/website.md, "Publication".

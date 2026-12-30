@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /programs/
+
+Sitemap: https://nativane.dev/sitemap.xml
