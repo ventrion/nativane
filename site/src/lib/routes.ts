@@ -9,7 +9,7 @@ const routes: [RegExp, (found: RegExpExecArray) => string][] = [
   [/^docs\/adr\/0*(\d+)-.*\.md$/, (m) => `/docs/how/decisions/${m[1]}/`],
   [/^docs\/adr\/?$/, () => '/docs/how/decisions/'],
   [/^docs\/guides\/README\.md$/, () => '/docs/guides/'],
-  [/^docs\/guides\/([a-z-]+)\.md$/, (m) => `/docs/guides/${m[1]}/`],
+  [/^docs\/guides\/([a-z0-9-]+)\.md$/, (m) => `/docs/guides/${m[1]}/`],
   [/^docs\/state\.md$/, () => '/docs/state/'],
   [/^docs\/inspection\.schema\.json$/, () => '/docs/inspect/protocol/'],
   [/^skills\/nativane\/SKILL\.md$/, () => '/docs/agents/'],

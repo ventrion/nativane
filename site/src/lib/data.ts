@@ -14,17 +14,31 @@ export const api = async (): Promise<any> => (await all('api'))[0];
 let pictures: Promise<any> | undefined;
 export const gallery = (): Promise<any> => (pictures ??= all('gallery').then(([found]) => found));
 
+/** The guides, in the order in which their README tells of them. */
+export async function guides(): Promise<any[]> {
+  const found = await all('guides');
+  const readme = found.find((guide) => guide.file.endsWith('README.md')).body;
+  const place = (guide: any) => {
+    const at = readme.indexOf(`](${guide.file.split('/').at(-1)})`);
+    if (at < 0) throw new Error(`docs/guides/README.md does not name ${guide.file}`);
+    return at;
+  };
+  return found
+    .filter((guide) => !guide.file.endsWith('README.md'))
+    .sort((a, b) => place(a) - place(b));
+}
+
 // The programs of the guides, one picture for each platform and look. They are
 // not of the gallery, whose list each run writes anew.
-const guides = join(dirname(GALLERY), 'guides');
-export const guideFiles: string[] = existsSync(guides)
-  ? readdirSync(guides, { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.png'))
+const guidesTaken = join(dirname(GALLERY), 'guides');
+export const guideFiles: string[] = existsSync(guidesTaken)
+  ? readdirSync(guidesTaken, { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.png'))
   : [];
 export function guidePictures(name: string) {
   const picture = (id: string, scheme: string) => {
     const file = `${name}/${id}-${scheme}.png`;
     if (!guideFiles.includes(file)) return undefined;
-    const header = readFileSync(join(guides, file)).subarray(16, 24);
+    const header = readFileSync(join(guidesTaken, file)).subarray(16, 24);
     return { file: `guides/${file}`, width: header.readUInt32BE(0), height: header.readUInt32BE(4) };
   };
   return platforms.flatMap((platform) => {

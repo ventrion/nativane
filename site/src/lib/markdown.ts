@@ -99,6 +99,24 @@ function named(label: string): string[] {
   });
 }
 
+const list = (names: string[]) => names.join(', ').replace(/, ([^,]*)$/, ' and $1');
+
+/**
+ * A paragraph that holds for some languages only, with the mark `for: cpp go`
+ * at its end. An item of a list stays: it is read next to the others.
+ */
+export function forLanguages(text: string): string {
+  return text.replace(/^(?![-*] )(.+?) <!-- for: ([a-z ]+) -->$/gm, (_, line: string, ids: string) => {
+    const names = list(ids.split(' ').map((id) => {
+      const language = languages.find((l) => l.id === id);
+      if (!language) throw new Error(`no language has the id ${id}`);
+      return language.name;
+    }));
+    const label = line.startsWith(names) ? '' : `<span class="label">${names}: </span>`;
+    return `<div class="in-language" data-lang="${ids}">\n\n${label}${line}\n\n</div>`;
+  });
+}
+
 /** Blocks with the name of their languages above, and the languages found. */
 function blocks(text: string): { html: string; found: string[] } {
   const parts = text.split(/^\*\*(.+?)\*\*$/m);
@@ -143,12 +161,16 @@ export function byPlatform(text: string): string {
         seen.add(platform.id);
         const { html, found } = blocks(body!);
         const without = languages.filter((l) => !found.includes(l.id));
-        if (without.length && platform.id !== 'web') {
-          throw new Error(`${summary}: no code in ${without.map((l) => l.name).join(', ')}`);
-        }
-        const note = without.length
-          ? `<p class="in-language not-here" data-lang="${without.map((l) => l.id).join(' ')}">In a browser an application is written in Rust.</p>\n\n`
-          : '';
+        const there = [...new Set(found)].map((id) => languages.find((l) => l.id === id)!.name);
+        const note = without
+          .map((l) => {
+            const text =
+              platform.id === 'web'
+                ? 'In a browser an application is written in Rust.'
+                : `The guide has no code in ${l.name} for this. It has some in ${list(there)}.`;
+            return `<p class="in-language not-here" data-lang="${l.id}">${text}</p>\n\n`;
+          })
+          .join('');
         result += `<div class="on-platform" data-on="${platform.id}">\n\n<p class="platform-name">${summary}</p>\n\n${html}${note}</div>\n\n`;
       }
       if (seen.size !== platforms.length) throw new Error(`a block has the platforms ${[...seen].join(', ')} only`);

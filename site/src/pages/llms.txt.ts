@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import languages from '../data/languages.json';
-import { all } from '../lib/data.ts';
+import { all, guides as allGuides } from '../lib/data.ts';
 import { sections } from '../lib/repo.ts';
 
 // Links of the document lead to files of the repository: only their text stays.
@@ -9,7 +9,7 @@ const plain = (text: string) => text.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
 export const GET: APIRoute = async ({ site }) => {
   const at = (path: string) => new URL(path, site).href;
   const [state] = await all('state');
-  const guides = (await all('guides')).filter((guide) => !guide.file.endsWith('README.md'));
+  const guides = await allGuides();
   const parts = sections(state.body);
   const part = (heading: string) => plain(parts.find((p) => p.heading === heading)!.text);
   return new Response(

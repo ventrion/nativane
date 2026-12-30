@@ -2,10 +2,9 @@
 // The whole of the documentation, with the place where the reader is.
 import groups from '../data/groups.json';
 import languages from '../data/languages.json';
-import { all, kindUrl } from '../lib/data.ts';
+import { guides as allGuides, kindUrl } from '../lib/data.ts';
 
-const guides = (await all('guides'))
-  .filter((guide) => !guide.file.endsWith('README.md'))
+const guides = (await allGuides())
   .map((guide) => [`/docs/guides/${guide.file.split('/').at(-1).replace('.md', '')}/`, guide.title]);
 const spaced = (kind: string) => kind.replace(/(?<=[a-z])(?=[A-Z])/g, ' ');
 const parts: { name: string; url?: string; links: string[][] }[] = [

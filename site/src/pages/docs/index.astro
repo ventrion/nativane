@@ -1,9 +1,9 @@
 ---
 import Page from '../../layouts/Page.astro';
 import languages from '../../data/languages.json';
-import { all, kindUrl } from '../../lib/data.ts';
+import { guides as allGuides, kindUrl } from '../../lib/data.ts';
 
-const guides = (await all('guides')).filter((guide) => !guide.file.endsWith('README.md'));
+const guides = await allGuides();
 const often = ['Window', 'Button', 'TextInput', 'Table', 'Menu', 'Dialog'];
 ---
 

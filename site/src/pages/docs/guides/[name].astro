@@ -1,18 +1,17 @@
 ---
 import Page from '../../../layouts/Page.astro';
 import Contents from '../../../components/Contents.astro';
-import { all, guidePictures } from '../../../lib/data.ts';
-import { byLanguage, byPlatform, markdown } from '../../../lib/markdown.ts';
+import { guidePictures, guides as allGuides } from '../../../lib/data.ts';
+import { byLanguage, byPlatform, forLanguages, markdown } from '../../../lib/markdown.ts';
 
 export async function getStaticPaths() {
-  return (await all('guides'))
-    .filter((guide) => !guide.file.endsWith('README.md'))
+  return (await allGuides())
     .map((guide) => ({ params: { name: guide.file.split('/').at(-1).replace('.md', '') }, props: { guide } }));
 }
 const { guide } = Astro.props;
 const pictures = guidePictures(guide.file.split('/').at(-1).replace('.md', ''));
 // What is left of the comments are marks for other readers of the guide.
-const { html, headings } = await markdown(byLanguage(byPlatform(guide.body)).replace(/<!--[\s\S]*?-->/g, ''), {
+const { html, headings } = await markdown(forLanguages(byLanguage(byPlatform(guide.body))).replace(/<!--[\s\S]*?-->/g, ''), {
   from: guide.file,
 });
 ---
@@ -29,7 +28,7 @@ const { html, headings } = await markdown(byLanguage(byPlatform(guide.body)).rep
               {dark && <source media="(prefers-color-scheme: dark)" srcset={`/pictures/${dark.file}`} />}
               <img
                 src={`/pictures/${light.file}`}
-                alt={`The program of this guide on ${platform.system}`}
+                alt={`The program of this guide ${platform.system ? `on ${platform.system}` : 'in a browser'}`}
                 width={light.width}
                 height={light.height}
               />
