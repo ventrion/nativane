@@ -104,10 +104,13 @@ wheel() {
 # operate <directory>: starts the program `counter` there, or with NATIVANE_PYTHON the
 # script, and operates it as its user would.
 operate() {
+    local status=0
+    # Into a file and not a pipe, which a program that is left over would hold open.
     NATIVANE_EXAMPLES=$1 timeout --kill-after=10 120 \
         cargo test --locked -p nativane --features inspect --test examples \
-        -- --exact the_counter_counts | tee "$work/operate.log"
-    grep -q '^test result: ok. 1 passed' "$work/operate.log"
+        -- --exact the_counter_counts > "$work/operate.log" 2>&1 || status=$?
+    cat "$work/operate.log"
+    ((status == 0)) && grep -q '^test result: ok. 1 passed' "$work/operate.log"
 }
 
 test_archive() {
@@ -156,6 +159,8 @@ test_wheel() {
 case ${1:-} in
     build) build ;;
     test)
+        # Before the first `operate`, whose limit is for the program alone.
+        cargo test --locked -p nativane --features inspect --test examples --no-run
         test_archive
         test_wheel
         ;;
