@@ -111,7 +111,7 @@ gtk_tests_ran() {
 
 # The crates that need no backend for the target but their own.
 others=(--workspace --exclude nativane --exclude nativane-gtk --exclude nativane-web
-    --exclude nativane-conformance --exclude nativane-ffi)
+    --exclude nativane-conformance --exclude nativane-ffi --exclude nativane-showcase)
 # Without a screen: by default the binding needs the backend of the target.
 binding=(-p nativane --no-default-features --features "headless inspect")
 ffi=(-p nativane-ffi --no-default-features --features "headless inspect test-support")
@@ -149,6 +149,8 @@ steps_core() {
     step test cargo test --locked "${others[@]}"
     step tests-ran some_tests_ran "$logs/core/test.log"
     step binding-clippy cargo clippy --locked "${binding[@]}" --all-targets -- -D warnings
+    step showcase-clippy cargo clippy --locked -p nativane-showcase --no-default-features \
+        --all-targets -- -D warnings
     step binding-test cargo test --locked "${binding[@]}"
     step binding-tests-built all_tests_built "$logs/core/binding-test.log" crates/nativane
     step ffi-clippy cargo clippy --locked "${ffi[@]}" --all-targets -- -D warnings
