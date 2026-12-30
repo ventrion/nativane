@@ -445,6 +445,59 @@ fn find(widget: &gtk4::Widget, name: &str, found: &mut Vec<gtk4::Widget>) -> Vec
     found.clone()
 }
 
+/// The last entry of an open menu lies in the part of it that is shown.
+#[track_caller]
+fn assert_all_entries_shown(popover: &gtk4::PopoverMenu) {
+    let entries = find(popover.upcast_ref(), "ModelButton", &mut Vec::new());
+    let scrolled = find(popover.upcast_ref(), "ScrolledWindow", &mut Vec::new());
+    let view = &scrolled[0];
+    let bounds = entries.last().unwrap().compute_bounds(view).unwrap();
+    let (bottom, height) = (bounds.y() + bounds.height(), view.height());
+    assert!(
+        bottom <= height as f32,
+        "the last entry ends at {bottom} of {height}"
+    );
+}
+
+/// A label and a field have no layout manager, which would give the popover the size
+/// that GTK asks for once it has added the line above a section.
+#[test]
+fn a_menu_is_as_high_as_its_entries() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let label = scene
+            .ui
+            .add(scene.column, WidgetKind::Label, &[titled("Right-click here")]);
+        for node in [label, scene.input, scene.button] {
+            let (menu, open) = scene.give(node, "Open");
+            scene.ui.add(menu, WidgetKind::Separator, &[]);
+            let delete = scene
+                .ui
+                .add(menu, WidgetKind::MenuItem, &[titled("Delete")]);
+            let user = scene.user();
+            scene.right_click(&user, node);
+            scene.wait_for_menu(node);
+            let popover = scene.open_at(node).unwrap();
+            assert_all_entries_shown(&popover);
+
+            // Also with what comes while it is open.
+            scene.ui.add(menu, WidgetKind::Separator, &[]);
+            scene
+                .ui
+                .add(menu, WidgetKind::MenuItem, &[titled("Properties")]);
+            scene.ui.settle();
+            assert_all_entries_shown(&popover);
+            scene.ui.set(delete, PropertyId::Visible, false);
+            scene.ui.set(open, PropertyId::Visible, false);
+            scene.ui.settle();
+            assert_all_entries_shown(&popover);
+
+            user.press(ESCAPE);
+            scene.wait_for_no_menu(node);
+        }
+    });
+}
+
 #[test]
 fn a_widget_in_a_native_host_keeps_the_clicks_that_it_uses() {
     gtk_test(|| {
