@@ -196,7 +196,9 @@ fn fill(widget: &Widget) {
             let now = clock.frame_time();
             let step = (now - last.replace(Some(now)).unwrap_or(now)) as f64 / 40_000.0;
             let rest = f64::from(own.value.get()) - own.filled.get();
-            own.filled.set(own.filled.get() + rest.clamp(-step, step));
+            // Exactly the value at the end, which a sum would miss by a hair.
+            own.filled
+                .set(f64::from(own.value.get()) - (rest - rest.clamp(-step, step)));
             widget.queue_draw();
             own.is_filling.set(rest.abs() > step);
             glib::ControlFlow::from(rest.abs() > step)

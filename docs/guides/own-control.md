@@ -2467,7 +2467,9 @@ fn fill(widget: &Widget) {
             let now = clock.frame_time();
             let step = (now - last.replace(Some(now)).unwrap_or(now)) as f64 / 40_000.0;
             let rest = f64::from(own.value.get()) - own.filled.get();
-            own.filled.set(own.filled.get() + rest.clamp(-step, step));
+            // Exactly the value at the end, which a sum would miss by a hair.
+            own.filled
+                .set(f64::from(own.value.get()) - (rest - rest.clamp(-step, step)));
             widget.queue_draw();
             own.is_filling.set(rest.abs() > step);
             glib::ControlFlow::from(rest.abs() > step)
@@ -2489,7 +2491,8 @@ static gboolean fill_more(GtkWidget *widget, GdkFrameClock *clock, gpointer data
     double step = self->last_picture ? (double)(now - self->last_picture) / 40000.0 : 0;
     double rest = self->value - self->filled;
     self->last_picture = now;
-    self->filled += CLAMP(rest, -step, step);
+    // Exactly the value at the end, which a sum would miss by a hair.
+    self->filled = self->value - (rest - CLAMP(rest, -step, step));
     self->is_filling = fabs(rest) > step;
     gtk_widget_queue_draw(widget);
     return self->is_filling ? G_SOURCE_CONTINUE : G_SOURCE_REMOVE;
@@ -2536,7 +2539,8 @@ def _fill_more(self, clock: Gdk.FrameClock) -> bool:
         step = (now - self._last_picture) / 40_000
     self._last_picture = now
     rest = self._value - self._filled
-    self._filled += min(max(rest, -step), step)
+    # Exactly the value at the end, which a sum would miss by a hair.
+    self._filled = self._value - (rest - min(max(rest, -step), step))
     self.queue_draw()
     self._is_filling = abs(rest) > step
     return GLib.SOURCE_CONTINUE if self._is_filling else GLib.SOURCE_REMOVE
@@ -2559,7 +2563,8 @@ unsafe fn fill_more(window: HWND, own: *mut Own) {
         let step = (now - (*own).last_picture) as f64 / 40.0;
         let rest = f64::from((*own).value) - (*own).filled;
         (*own).last_picture = now;
-        (*own).filled += rest.clamp(-step, step);
+        // Exactly the value at the end, which a sum would miss by a hair.
+        (*own).filled = f64::from((*own).value) - (rest - rest.clamp(-step, step));
         (*own).is_filling = rest.abs() > step;
         if !(*own).is_filling {
             let _ = KillTimer(Some(window), FILLING);
@@ -2596,7 +2601,8 @@ static void fill_more(HWND window, struct own *own)
     ULONGLONG now = GetTickCount64();
     double step = (double)(now - own->last_picture) / 40, rest = own->value - own->filled;
     own->last_picture = now;
-    own->filled += max(-step, min(rest, step));
+    // Exactly the value at the end, which a sum would miss by a hair.
+    own->filled = own->value - (rest - max(-step, min(rest, step)));
     own->is_filling = fabs(rest) > step;
     if (!own->is_filling)
         KillTimer(window, FILLING);
@@ -2641,7 +2647,8 @@ def _fill_more(self) -> None:
     now = time.monotonic()
     step = (now - self._last_picture) / 0.04
     rest = self._value - self._filled
-    self._filled += min(max(rest, -step), step)
+    # Exactly the value at the end, which a sum would miss by a hair.
+    self._filled = self._value - (rest - min(max(rest, -step), step))
     self._last_picture = now
     if abs(rest) <= step:
         self._last_picture = None
@@ -2682,7 +2689,9 @@ fn fill_more(&self) {
     let last = own.last_picture.replace(Some(now)).unwrap_or(now);
     let step = (now - last).as_secs_f64() / 0.04;
     let rest = f64::from(own.value.get()) - own.filled.get();
-    own.filled.set(own.filled.get() + rest.clamp(-step, step));
+    // Exactly the value at the end, which a sum would miss by a hair.
+    own.filled
+        .set(f64::from(own.value.get()) - (rest - rest.clamp(-step, step)));
     self.setNeedsDisplay(true);
     if rest.abs() <= step {
         own.last_picture.set(None);
@@ -2718,7 +2727,8 @@ fn fill_more(&self) {
     NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
     double step = self.lastPicture == 0 ? 0 : (now - self.lastPicture) / 0.04;
     double rest = self.value - self.filled;
-    self.filled += MAX(-step, MIN(rest, step));
+    // Exactly the value at the end, which a sum would miss by a hair.
+    self.filled = self.value - (rest - MAX(-step, MIN(rest, step)));
     self.needsDisplay = YES;
     self.lastPicture = fabs(rest) > step ? now : 0;
     if (self.lastPicture != 0)
@@ -2747,7 +2757,8 @@ def fillMore(self) -> None:
     now = time.monotonic()
     step = 0.0 if self._last_picture is None else (now - self._last_picture) / 0.04
     rest = self._value - self._filled
-    self._filled += min(max(rest, -step), step)
+    # Exactly the value at the end, which a sum would miss by a hair.
+    self._filled = self._value - (rest - min(max(rest, -step), step))
     self.setNeedsDisplay_(True)
     self._last_picture = now if abs(rest) > step else None
     if self._last_picture is not None:
@@ -2779,7 +2790,8 @@ def fillMore(self) -> None:
 #fillMore(now) {
   const step = Math.max(now - this.#lastPicture, 0) / 40;
   const rest = this.value - this.#filled;
-  this.#filled += Math.max(-step, Math.min(rest, step));
+  // Exactly the value at the end, which a sum would miss by a hair.
+  this.#filled = this.value - (rest - Math.max(-step, Math.min(rest, step)));
   this.#lastPicture = undefined;
   if (Math.abs(rest) > step) {
     this.#lastPicture = now;

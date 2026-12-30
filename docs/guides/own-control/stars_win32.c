@@ -115,7 +115,8 @@ static void fill_more(HWND window, struct own *own)
     ULONGLONG now = GetTickCount64();
     double step = (double)(now - own->last_picture) / 40, rest = own->value - own->filled;
     own->last_picture = now;
-    own->filled += max(-step, min(rest, step));
+    // Exactly the value at the end, which a sum would miss by a hair.
+    own->filled = own->value - (rest - max(-step, min(rest, step)));
     own->is_filling = fabs(rest) > step;
     if (!own->is_filling)
         KillTimer(window, FILLING);

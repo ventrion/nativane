@@ -250,7 +250,8 @@ class Stars:
         now = time.monotonic()
         step = (now - self._last_picture) / 0.04
         rest = self._value - self._filled
-        self._filled += min(max(rest, -step), step)
+        # Exactly the value at the end, which a sum would miss by a hair.
+        self._filled = self._value - (rest - min(max(rest, -step), step))
         self._last_picture = now
         if abs(rest) <= step:
             self._last_picture = None

@@ -174,7 +174,8 @@ class Stars(Gtk.Widget, Gtk.AccessibleRange):
             step = (now - self._last_picture) / 40_000
         self._last_picture = now
         rest = self._value - self._filled
-        self._filled += min(max(rest, -step), step)
+        # Exactly the value at the end, which a sum would miss by a hair.
+        self._filled = self._value - (rest - min(max(rest, -step), step))
         self.queue_draw()
         self._is_filling = abs(rest) > step
         return GLib.SOURCE_CONTINUE if self._is_filling else GLib.SOURCE_REMOVE

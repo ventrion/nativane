@@ -121,7 +121,8 @@ class OwnStars extends HTMLElement {
   #fillMore(now) {
     const step = Math.max(now - this.#lastPicture, 0) / 40;
     const rest = this.value - this.#filled;
-    this.#filled += Math.max(-step, Math.min(rest, step));
+    // Exactly the value at the end, which a sum would miss by a hair.
+    this.#filled = this.value - (rest - Math.max(-step, Math.min(rest, step)));
     this.#lastPicture = undefined;
     if (Math.abs(rest) > step) {
       this.#lastPicture = now;

@@ -162,7 +162,8 @@ class OwnStars(NSView):
         now = time.monotonic()
         step = 0.0 if self._last_picture is None else (now - self._last_picture) / 0.04
         rest = self._value - self._filled
-        self._filled += min(max(rest, -step), step)
+        # Exactly the value at the end, which a sum would miss by a hair.
+        self._filled = self._value - (rest - min(max(rest, -step), step))
         self.setNeedsDisplay_(True)
         self._last_picture = now if abs(rest) > step else None
         if self._last_picture is not None:

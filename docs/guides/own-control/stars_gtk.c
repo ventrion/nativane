@@ -71,7 +71,8 @@ static gboolean fill_more(GtkWidget *widget, GdkFrameClock *clock, gpointer data
     double step = self->last_picture ? (double)(now - self->last_picture) / 40000.0 : 0;
     double rest = self->value - self->filled;
     self->last_picture = now;
-    self->filled += CLAMP(rest, -step, step);
+    // Exactly the value at the end, which a sum would miss by a hair.
+    self->filled = self->value - (rest - CLAMP(rest, -step, step));
     self->is_filling = fabs(rest) > step;
     gtk_widget_queue_draw(widget);
     return self->is_filling ? G_SOURCE_CONTINUE : G_SOURCE_REMOVE;

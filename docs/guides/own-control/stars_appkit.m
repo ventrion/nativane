@@ -166,7 +166,8 @@ static void draw(double filled, BOOL is_enabled);
     NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
     double step = self.lastPicture == 0 ? 0 : (now - self.lastPicture) / 0.04;
     double rest = self.value - self.filled;
-    self.filled += MAX(-step, MIN(rest, step));
+    // Exactly the value at the end, which a sum would miss by a hair.
+    self.filled = self.value - (rest - MAX(-step, MIN(rest, step)));
     self.needsDisplay = YES;
     self.lastPicture = fabs(rest) > step ? now : 0;
     if (self.lastPicture != 0)

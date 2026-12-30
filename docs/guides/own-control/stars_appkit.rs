@@ -238,7 +238,9 @@ impl View {
         let last = own.last_picture.replace(Some(now)).unwrap_or(now);
         let step = (now - last).as_secs_f64() / 0.04;
         let rest = f64::from(own.value.get()) - own.filled.get();
-        own.filled.set(own.filled.get() + rest.clamp(-step, step));
+        // Exactly the value at the end, which a sum would miss by a hair.
+        own.filled
+            .set(f64::from(own.value.get()) - (rest - rest.clamp(-step, step)));
         self.setNeedsDisplay(true);
         if rest.abs() <= step {
             own.last_picture.set(None);

@@ -247,7 +247,8 @@ unsafe fn fill_more(window: HWND, own: *mut Own) {
         let step = (now - (*own).last_picture) as f64 / 40.0;
         let rest = f64::from((*own).value) - (*own).filled;
         (*own).last_picture = now;
-        (*own).filled += rest.clamp(-step, step);
+        // Exactly the value at the end, which a sum would miss by a hair.
+        (*own).filled = f64::from((*own).value) - (rest - rest.clamp(-step, step));
         (*own).is_filling = rest.abs() > step;
         if !(*own).is_filling {
             let _ = KillTimer(Some(window), FILLING);
