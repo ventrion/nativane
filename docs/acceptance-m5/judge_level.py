@@ -226,15 +226,17 @@ def judge():
     key("Left", "Down")
     becomes("it stops at 0", level, "Level: 0")
     seen = []
-    for share in (0.22, 0.48, 0.77):
+    places = ((0.22, (1, 2, 3)), (0.48, (4, 5, 6)), (0.77, (7, 8, 9)))
+    for share, near in places:
         drag(share)
-        time.sleep(0.2)
+        until(lambda: number() in near)
         seen.append(number())
     check("a press sets the level where the pointer is",
-          None not in seen and 1 <= seen[0] <= 3 and 4 <= seen[1] <= 6 and 7 <= seen[2] <= 9,
-          "about 2, 5, 8", seen)
-    drag(0.2, 0.5, 0.75)
-    check("dragging follows the pointer", number() in (7, 8, 9), "about 8", number())
+          all(one in near for one, (_, near) in zip(seen, places)), "about 2, 5, 8", seen)
+    # It ends far from where it was, so an answer that comes too early cannot pass.
+    drag(0.8, 0.5, 0.25)
+    until(lambda: number() in (2, 3, 4))
+    check("dragging follows the pointer", number() in (2, 3, 4), "about 3", number())
 
     command("click", "reset")
     becomes("Reset gives 3", level, "Level: 3")
@@ -253,7 +255,7 @@ def judge():
           "not sensitive", heard)
     drag(0.5, 1.3)
     key("Right", "Up")
-    time.sleep(0.3)
+    until(lambda: level() != "Level: 3", 1)
     equal("neither mouse nor keys change it then", level(), "Level: 3")
     command("toggle", "lock")
     becomes("unlocked again", lambda: nodes().get("level", {}).get("enabled"), True)
