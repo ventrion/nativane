@@ -1133,6 +1133,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "nativane-gallery"
+version = "0.0.0"
+dependencies = [
+ "js-sys",
+ "nativane",
+ "nativane-bindgen",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "png",
+ "serde_json",
+ "web-sys",
+ "x11rb",
+]
+
+[[package]]
 name = "nativane-gtk"
 version = "0.0.0"
 dependencies = [

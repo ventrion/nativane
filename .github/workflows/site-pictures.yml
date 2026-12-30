@@ -1,0 +1,105 @@
+# The pictures of Windows and macOS for the website, taken by site/gallery.
+# Those of GTK4 and the web are taken by scripts/site-pictures.sh. Each job
+# uploads what it has, also after a failure, and neither waits for the other.
+name: site-pictures
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.98 --profile minimal
+          rustup default 1.98
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: pictures-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: pictures-${{ runner.os }}-
+      - name: Build
+        run: |
+          cargo build --locked -p nativane-cli
+          cargo build --locked -p nativane-gallery --features native
+          cargo build --locked -p nativane --features inspect --example contacts --example tasks --example counter
+      - name: Set the screen
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File site/gallery/screen.ps1 setup
+      - name: Take the pictures
+        timeout-minutes: 25
+        run: |
+          export GALLERY_REVISION=${GITHUB_SHA:0:12}
+          target/debug/nativane-gallery take win32 target/site-pictures
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: "!cancelled()"
+        with:
+          name: site-pictures-win32
+          path: target/site-pictures
+          if-no-files-found: error
+
+  # The newest macOS that GitHub offers.
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.98 --profile minimal
+          rustup default 1.98
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: pictures-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: pictures-${{ runner.os }}-
+      - name: Build
+        run: |
+          cargo build --locked -p nativane-cli
+          cargo build --locked -p nativane-gallery --features native
+          cargo build --locked -p nativane --features inspect --example contacts --example tasks --example counter
+          swiftc -O site/gallery/screen.swift -o target/screen-helper
+          clang -fobjc-arc -framework AppKit -framework CoreGraphics \
+            site/gallery/virtual-screen.m -o target/virtual-screen
+      - name: Take the pictures
+        timeout-minutes: 25
+        run: |
+          export GALLERY_REVISION=${GITHUB_SHA:0:12}
+          export GALLERY_SCREEN_HELPER=$PWD/target/screen-helper
+          # Two pixels for a point, if the runner gives such a screen.
+          target/virtual-screen &
+          screen=$!
+          sleep 5
+          status=0
+          target/debug/nativane-gallery take appkit target/site-pictures || status=$?
+          kill "$screen" 2> /dev/null || true
+          exit "$status"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: "!cancelled()"
+        with:
+          name: site-pictures-appkit
+          path: target/site-pictures
+          if-no-files-found: error

@@ -1,0 +1,8 @@
+# The container of scripts/check.sh with a compositor, without which GTK draws
+# no shadows and menus stand on black. scripts/site-pictures.sh builds it.
+ARG BASE
+FROM ${BASE}
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends picom \
+ && rm -rf /var/lib/apt/lists/*

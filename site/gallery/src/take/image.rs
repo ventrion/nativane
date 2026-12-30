@@ -1,0 +1,159 @@
+//! Pictures in memory, as PNG files.
+
+use std::fs::File;
+use std::io::{BufWriter, Read};
+use std::path::Path;
+
+use super::Result;
+
+/// A rectangle in pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rect {
+    pub x: i64,
+    pub y: i64,
+    pub w: i64,
+    pub h: i64,
+}
+
+impl Rect {
+    pub fn right(self) -> i64 {
+        self.x + self.w
+    }
+
+    pub fn bottom(self) -> i64 {
+        self.y + self.h
+    }
+
+    fn contains(self, x: i64, y: i64) -> bool {
+        x >= self.x && x < self.right() && y >= self.y && y < self.bottom()
+    }
+
+    pub fn union(self, other: Rect) -> Rect {
+        let (x, y) = (self.x.min(other.x), self.y.min(other.y));
+        Rect {
+            x,
+            y,
+            w: self.right().max(other.right()) - x,
+            h: self.bottom().max(other.bottom()) - y,
+        }
+    }
+}
+
+/// RGBA, row by row.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Picture {
+    pub width: i64,
+    pub height: i64,
+    pub rgba: Vec<u8>,
+}
+
+impl Picture {
+    pub fn empty(width: i64, height: i64) -> Picture {
+        Picture {
+            width,
+            height,
+            rgba: vec![0; (width.max(0) * height.max(0) * 4) as usize],
+        }
+    }
+
+    fn at(&self, x: i64, y: i64) -> usize {
+        ((y * self.width + x) * 4) as usize
+    }
+
+    /// `area` of this picture, transparent where `keep` has no rectangle or
+    /// the picture ends.
+    pub fn cut(&self, area: Rect, keep: &[Rect]) -> Picture {
+        let mut cut = Picture::empty(area.w, area.h);
+        for y in 0..area.h {
+            for x in 0..area.w {
+                let (from_x, from_y) = (area.x + x, area.y + y);
+                let is_inside =
+                    from_x >= 0 && from_y >= 0 && from_x < self.width && from_y < self.height;
+                if is_inside && keep.iter().any(|rect| rect.contains(from_x, from_y)) {
+                    let (from, to) = (self.at(from_x, from_y), cut.at(x, y));
+                    cut.rgba[to..to + 4].copy_from_slice(&self.rgba[from..from + 4]);
+                }
+            }
+        }
+        cut
+    }
+
+    /// `top` above `bottom`, both at the left.
+    pub fn stack(top: &Picture, bottom: &Picture) -> Picture {
+        let width = top.width.max(bottom.width);
+        let mut both = Picture::empty(width, top.height + bottom.height);
+        for (picture, first) in [(top, 0), (bottom, top.height)] {
+            for y in 0..picture.height {
+                let (from, to) = (picture.at(0, y), both.at(0, first + y));
+                let length = (picture.width * 4) as usize;
+                both.rgba[to..to + length].copy_from_slice(&picture.rgba[from..from + length]);
+            }
+        }
+        both
+    }
+
+    pub fn read(source: impl Read) -> Result<Picture> {
+        let mut bytes = Vec::new();
+        let mut source = source;
+        source.read_to_end(&mut bytes)?;
+        let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+        decoder.set_transformations(
+            png::Transformations::normalize_to_color8() | png::Transformations::ALPHA,
+        );
+        let mut reader = decoder.read_info()?;
+        let size = reader
+            .output_buffer_size()
+            .ok_or("the picture is too large")?;
+        let mut data = vec![0; size];
+        let info = reader.next_frame(&mut data)?;
+        data.truncate(info.buffer_size());
+        let rgba = match info.color_type {
+            png::ColorType::Rgba => data,
+            png::ColorType::GrayscaleAlpha => data
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .flat_map(|pixel| [pixel[0], pixel[0], pixel[0], pixel[1]])
+                .collect(),
+            other => return Err(format!("a picture of the type {other:?}").into()),
+        };
+        Ok(Picture {
+            width: info.width.into(),
+            height: info.height.into(),
+            rgba,
+        })
+    }
+
+    /// Writes the file as small as this encoder can, without loss.
+    pub fn write(&self, path: &Path) -> Result<()> {
+        if let Some(directory) = path.parent() {
+            std::fs::create_dir_all(directory)?;
+        }
+        let file = BufWriter::new(File::create(path)?);
+        let mut encoder = png::Encoder::new(file, self.width as u32, self.height as u32);
+        let is_opaque = self
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|pixel| pixel[3] == 255);
+        let data: Vec<u8> = if is_opaque {
+            encoder.set_color(png::ColorType::Rgb);
+            self.rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .flat_map(|pixel| &pixel[..3])
+                .copied()
+                .collect()
+        } else {
+            encoder.set_color(png::ColorType::Rgba);
+            self.rgba.clone()
+        };
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.set_compression(png::Compression::High);
+        encoder.set_filter(png::Filter::Adaptive);
+        encoder.write_header()?.write_image_data(&data)?;
+        Ok(())
+    }
+}
