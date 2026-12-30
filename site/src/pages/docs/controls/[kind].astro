@@ -64,7 +64,7 @@ const rows = async (text: string) => await inline(text);
 
   <section>
     <h2 id="code">Code</h2>
-    <p>Made with <Spelled values={Object.fromEntries(Object.entries(kind.languages).map(([l, s]: any) => [l, s.constructor]))} /></p>
+    <p class="made">Made with <Spelled values={Object.fromEntries(Object.entries(kind.languages).map(([l, s]: any) => [l, s.constructor]))} /></p>
     <Code
       samples={Object.fromEntries(Object.entries(kind.languages).map(([l, s]: any) => [l, s.sample]))}
       heading="h3"

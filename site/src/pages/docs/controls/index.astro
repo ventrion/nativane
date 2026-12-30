@@ -13,8 +13,8 @@ import { slug } from '../../../lib/repo.ts';
 
 const data = await api();
 const found = await gallery();
-const thumbnail = (kind: string) =>
-  found?.pictures.find((p: any) => p.kind === kind && p.scheme === 'light');
+const thumbnail = (kind: string, scheme: string) =>
+  found?.pictures.find((p: any) => p.kind === kind && p.scheme === scheme);
 const shared = data.properties.filter((property: any) =>
   data.groups.some((group: any) => group.properties.includes(property.key)),
 );
@@ -49,17 +49,21 @@ const methods = await Promise.all(
         <ul class="kinds">
           {group.kinds.map((name) => {
             const kind = data.kinds.find((k: any) => k.name === name);
-            const picture = thumbnail(name);
+            const picture = thumbnail(name, 'light');
+            const dark = thumbnail(name, 'dark');
             return (
               <li>
                 {picture && (
-                  <img
-                    src={`/pictures/${picture.file}`}
-                    alt=""
-                    width={Math.round(picture.width / picture.scale)}
-                    height={Math.round(picture.height / picture.scale)}
-                    loading="lazy"
-                  />
+                  <picture>
+                    {dark && <source media="(prefers-color-scheme: dark)" srcset={`/pictures/${dark.file}`} />}
+                    <img
+                      src={`/pictures/${picture.file}`}
+                      alt=""
+                      width={Math.round(picture.width / picture.scale)}
+                      height={Math.round(picture.height / picture.scale)}
+                      loading="lazy"
+                    />
+                  </picture>
                 )}
                 <a href={kindUrl(name)}>{name}</a>
                 <span>{kind?.doc}</span>

@@ -411,6 +411,10 @@ td a {
 .spelled code {
   display: block;
 }
+/* One language is chosen: its name goes on in the line. */
+:where([data-language]:not([data-language='all'])) .made :is(.spelled, .spelled code) {
+  display: inline;
+}
 .spelled code {
   overflow-wrap: anywhere;
 }
@@ -488,6 +492,9 @@ td a {
 .no-picture {
   color: var(--soft);
 }
+.no-picture::first-letter {
+  text-transform: uppercase;
+}
 .picture-missing {
   border: 2px dashed var(--line);
   padding: 24px 8px;
@@ -517,6 +524,9 @@ main .kinds {
 }
 .kinds li:hover {
   border-color: var(--link);
+}
+.kinds picture {
+  display: contents;
 }
 .kinds img {
   align-self: flex-start;
