@@ -61,15 +61,16 @@ pub fn acts(place: Place, does: Does) -> bool {
     };
     // Without a window manager, windows are children of the root.
     let windows = x.query_tree(root).unwrap().reply().unwrap().children;
-    let window = windows.into_iter().find(|window| {
-        let shadow = property(*window, "_GTK_FRAME_EXTENTS");
-        shadow.len() == 4 && property(*window, "_NET_WM_PID") == [place.process]
+    let own = windows.into_iter().filter_map(|window| {
+        let area = x.get_geometry(window).unwrap().reply().ok()?;
+        (property(window, "_NET_WM_PID") == [place.process]).then_some((window, area))
     });
-    let window = window.expect("the program has a window");
-    let area = x.get_geometry(window).unwrap().reply().unwrap();
-    let [left, _, _, bottom] = property(window, "_GTK_FRAME_EXTENTS")[..] else {
-        unreachable!("it has four")
-    };
+    // The others are of no size and are not seen.
+    let window = own.max_by_key(|(_, area)| u32::from(area.width) * u32::from(area.height));
+    let (window, area) = window.expect("the program has a window");
+    // Around a window is its shadow, if the screen can show one.
+    let shadow = property(window, "_GTK_FRAME_EXTENTS");
+    let [left, bottom] = [0, 3].map(|side| shadow.get(side).copied().unwrap_or(0));
 
     // Nobody else comes between.
     x.grab_server().unwrap();
@@ -137,6 +138,11 @@ pub fn acts(place: Place, does: Does) -> bool {
         let is_trackbar = String::from_utf16_lossy(&name[..length as usize]) == "msctls_trackbar32";
         if process == found.0 && is_trackbar {
             found.1 = window;
+        } else if process == found.0 {
+            // At first it is told of the windows of the desktop only.
+            let place = LPARAM(&raw mut *found as isize);
+            // SAFETY: the same place, which nobody else uses meanwhile.
+            let _ = unsafe { EnumChildWindows(Some(window), Some(look), place) };
         }
         BOOL::from(found.1.is_invalid())
     }

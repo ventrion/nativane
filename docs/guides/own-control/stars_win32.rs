@@ -10,8 +10,8 @@ use nativane::win32::{HostContent, control, windows};
 
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    COLOR_GRAYTEXT, COLOR_HOTLIGHT, DrawFocusRect, FillRect, GetSysColor, HBRUSH, HDC,
-    InvalidateRect,
+    COLOR_GRAYTEXT, COLOR_HOTLIGHT, COLOR_WINDOWTEXT, DrawFocusRect, FillRect, GetSysColor,
+    GetTextColor, HBRUSH, HDC, InvalidateRect,
 };
 use windows::Win32::Graphics::GdiPlus as gdi;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
@@ -212,7 +212,14 @@ fn draw(window: HWND, context: HDC, value: u32) {
             true => COLOR_HOTLIGHT,
             false => COLOR_GRAYTEXT,
         };
-        let [red, green, blue, _] = COLORREF(GetSysColor(color)).0.to_le_bytes();
+        let [mut red, mut green, mut blue, _] = GetSysColor(color).to_le_bytes();
+        // Windows has no colours for a dark application: there the text has another one
+        // than elsewhere, and the stars are half as far from white.
+        if IsWindowEnabled(window).as_bool()
+            && GetTextColor(context) != COLORREF(GetSysColor(COLOR_WINDOWTEXT))
+        {
+            [red, green, blue] = [red, green, blue].map(|part| part / 2 + 128);
+        }
         let color = u32::from_be_bytes([255, red, green, blue]);
         let scale = GetDpiForWindow(window) as f32 / 96.0;
 
