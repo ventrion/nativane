@@ -93,14 +93,15 @@ impl Scale {
     /// equally near: what the control shows.
     pub fn shown(self, value: f64) -> f64 {
         let value = value.max(self.minimum).min(self.maximum);
-        let Some(steps) = self.steps_to(value) else {
-            return value;
+        let step = match self.steps_to(value) {
+            Some(steps) => self.nth(steps.round()),
+            None if self.step > 0.0 => self.near(value),
+            None => return value,
         };
-        let step = self.nth(steps.round());
         if self.maximum - value <= (value - step).abs() {
             self.maximum
         } else {
-            step
+            step.max(self.minimum).min(self.maximum)
         }
     }
 
@@ -168,7 +169,7 @@ impl Scale {
     }
 
     /// How many steps `value` is above the minimum, with a fraction. `None`
-    /// without steps, and where they are finer than the numbers themselves.
+    /// without steps, and where they are too many to count: from 2^53 on.
     fn steps_to(self, value: f64) -> Option<f64> {
         if self.step <= 0.0 {
             return None;
@@ -184,11 +185,53 @@ impl Scale {
         rounded(value, places).max(self.minimum).min(self.maximum)
     }
 
+    /// The step nearest to `value` where the steps cannot be counted, which may
+    /// be beside the limits. Where they are finer than the numbers there, each
+    /// number is one. A minimum far from the value can also make them
+    /// uncountable, and then they are as wide as ever.
+    fn near(self, value: f64) -> f64 {
+        let step = self.step;
+        if step < 2.0 * (value.next_up() - value) {
+            return value;
+        }
+        // Remainders are exact, unlike the difference of two numbers that are
+        // far apart.
+        let above = (value.rem_euclid(step) - self.minimum.rem_euclid(step)).rem_euclid(step);
+        let nearest = if above < step - above {
+            value - above
+        } else {
+            value + (step - above)
+        };
+        rounded(nearest, places(self.minimum).max(places(step)))
+    }
+
     /// The next allowed value from `from`, which is one, in the direction of
-    /// `unit`; without steps, `from` moved by `unit`.
+    /// `unit`; without steps, `from` moved by `unit`. Where `unit` is lost in
+    /// the number, the next number.
     fn neighbour(self, from: f64, unit: f64) -> f64 {
+        let forward = unit.is_sign_positive();
+        // Never short of the next number, nor beyond a limit.
+        let onwards = |to: f64| {
+            if forward {
+                to.max(from.next_up()).min(self.maximum)
+            } else {
+                to.min(from.next_down()).max(self.minimum)
+            }
+        };
         let Some(steps) = self.steps_to(from) else {
-            return sum(from, unit).max(self.minimum).min(self.maximum);
+            if self.step <= 0.0 {
+                return onwards(sum(from, unit));
+            }
+            // The maximum need not be a step, and the nearest one may be the one
+            // that is asked for.
+            let here = self.near(from);
+            let is_beyond = if forward { here > from } else { here < from };
+            let by = if forward { self.step } else { -self.step };
+            return onwards(if is_beyond {
+                here
+            } else {
+                self.near(sum(from, by))
+            });
         };
         // Dividing leaves a step a little beside its number.
         let whole = steps.round();
@@ -197,15 +240,12 @@ impl Scale {
         let steps = if is_step { whole } else { steps };
         // Where the steps are finer than the numbers, several are one number,
         // and the next number is the next step.
-        if unit > 0.0 {
-            let next = self.nth(steps.floor() + 1.0);
-            next.max(from.next_up()).min(self.maximum)
-        } else if unit < 0.0 {
-            let next = self.nth((steps.ceil() - 1.0).max(0.0));
-            next.min(from.next_down()).max(self.minimum)
+        let next = if forward {
+            steps.floor() + 1.0
         } else {
-            from
-        }
+            (steps.ceil() - 1.0).max(0.0)
+        };
+        onwards(self.nth(next))
     }
 }
 
