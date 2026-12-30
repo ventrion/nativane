@@ -185,8 +185,10 @@ for (const [kind, sandbox] of kinds) {
       addEventListener('pointermove', () => moved++, true);
     });
     await set(page, 'host', 'enabled', false);
-    // The browser gives the pointer to the iframe, in a process of its own, until it has
-    // drawn the page without it. The page sees it then.
+    // The browser gives the pointer and the wheel to the iframe by what it has drawn last,
+    // so the pointer must not come before that. One in a process of its own has it even a
+    // little longer: the page sees the pointer once it is out.
+    await drawn(page);
     let x = 5;
     await expect.poll(async () => {
       await page.mouse.move(at.x + (x = 11 - x), at.y + 5);

@@ -138,9 +138,11 @@ for (const align of ['center', 'start']) {
     expect(await focused(page)).toBe('Tasks');
     expect(await position(page)).toBe(100 * 14);
     // Nor does the row itself scroll what sticks out of it.
-    const inside = await list(page).evaluate((list) =>
-      [...list.querySelectorAll('[role=listitem]')].map((row) => row.scrollTop));
-    expect(new Set(inside)).toEqual(new Set([0]));
+    // Where the browser has scrolled one to show what has the focus, it is put back when
+    // the browser says so, with its next picture.
+    const inside = () => list(page).evaluate((list) =>
+      [...new Set([...list.querySelectorAll('[role=listitem]')].map((row) => row.scrollTop))]);
+    await expect.poll(inside).toEqual([0]);
     // The same for the core, which scrolls no further than the row.
     expect(await call(page, 'perform', '@button110', 'scroll_to')).toBe('ok');
     expect(await position(page)).toBe(101 * 14);
