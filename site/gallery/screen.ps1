@@ -21,6 +21,8 @@ public static class Screen {
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, int what, out Rect rect, int size);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, int what, out int value, int size);
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern bool SystemParametersInfo(uint action, uint value, string data, uint flags);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
@@ -97,8 +99,12 @@ $verb = $args[0]
 switch ($verb) {
     'setup' {
         if (-not $env:CI) { throw 'this changes the session and the folder of documents: run it on a runner' }
-        # Nothing of others behind the edges of a window.
+        # The runner starts with a warning about its paging file on the screen.
+        Get-Process | Where-Object { $_.MainWindowTitle -like 'System Properties*' } | Stop-Process -Force
+        # Nothing of others behind the edges and corners of a window.
         (New-Object -ComObject Shell.Application).MinimizeAll()
+        [void][Screen]::SystemParametersInfo(0x14, 0, '', 2)
+        Get-Process | Where-Object MainWindowTitle | ForEach-Object { "open: $($_.ProcessName): $($_.MainWindowTitle)" }
         # The dialogs for files start here, with the folder of the runner.
         $documents = [Environment]::GetFolderPath('MyDocuments')
         Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "$documents\*"
@@ -106,8 +112,12 @@ switch ($verb) {
         foreach ($name in 'budget.txt', 'meeting-notes.txt', 'travel-plan.txt') {
             Set-Content "$documents\$name" 'Invented for a picture.'
         }
-        try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch { "resolution: $_" }
+        # 200% needs a large screen, which not every runner offers.
+        foreach ($size in @(@(1920, 1080), @(2560, 1440))) {
+            try { Set-DisplayResolution -Width $size[0] -Height $size[1] -Force | Out-Null } catch { "resolution: $_" }
+        }
         [Screen]::Double()
+        "screen $([Screen]::GetSystemMetrics(0)) x $([Screen]::GetSystemMetrics(1))"
     }
     'scheme' {
         $light = [int]($args[1] -eq 'light')
@@ -135,7 +145,12 @@ switch ($verb) {
         # The pointer is in no picture, and the window has the keyboard.
         [void][Screen]::SetCursorPos([Screen]::GetSystemMetrics(0) - 1, [Screen]::GetSystemMetrics(1) - 1)
         $windows = [Screen]::Windows([uint32]$args[1])
-        if ($windows.Count -gt 0) { [void][Screen]::SetForegroundWindow($windows[0].Key) }
+        if ($windows.Count -gt 0) {
+            # Windows lets a program in the background bring a window to the front
+            # after a key of its own.
+            Press @(0x12)
+            [void][Screen]::SetForegroundWindow($windows[0].Key)
+        }
     }
     'key' {
         # F10 goes to the menu bar, Down opens its menu; F4 opens a list.
