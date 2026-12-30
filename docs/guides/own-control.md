@@ -12,7 +12,7 @@ The program is `guide_own_control`. It is in [docs/guides/own-control](own-contr
 
 The program has two parts. One is the interface, which is the same on every platform. The other is the control, a widget of the platform in a `NativeHost`. It is in a file of its own for each platform, because GTK, Windows, AppKit and a browser have nothing in common here.
 
-First ask whether you need one. A control of your own is some 200 lines for each platform. Five Buttons in a Row, or a Slider, are ten lines for all.
+First ask whether you need one. A control of your own is 200 to 300 lines for each platform. Five Buttons in a Row, or a Slider, are ten lines for all.
 
 Which language can write the control?
 
@@ -1360,7 +1360,7 @@ fn key_down(&self, event: &NSEvent) {
         (124 | 126, _) => self.choose(now + 1),
         (115, _) => self.choose(0),
         (119, _) => self.choose(5),
-        (_, Some(digit)) => self.choose(digit),
+        (_, Some(digit @ 0..=5)) => self.choose(digit),
         // Tab and the shortcuts are for others.
         // SAFETY: with what this method was called with.
         _ => unsafe { msg_send![super(self), keyDown: event] },

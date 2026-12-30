@@ -139,7 +139,7 @@ define_class!(
                 (124 | 126, _) => self.choose(now + 1),
                 (115, _) => self.choose(0),
                 (119, _) => self.choose(5),
-                (_, Some(digit)) => self.choose(digit),
+                (_, Some(digit @ 0..=5)) => self.choose(digit),
                 // Tab and the shortcuts are for others.
                 // SAFETY: with what this method was called with.
                 _ => unsafe { msg_send![super(self), keyDown: event] },

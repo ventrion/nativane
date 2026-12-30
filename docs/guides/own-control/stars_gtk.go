@@ -5,6 +5,7 @@ package main
 // Go compiles stars_gtk.c itself, as it is in the same directory.
 
 // #cgo pkg-config: gtk4
+// #cgo LDFLAGS: -lm
 import "C"
 
 import (
