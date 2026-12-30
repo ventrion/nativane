@@ -263,8 +263,8 @@ pub fn processor_time(process: u32) -> std::time::Duration {
 #[cfg(windows)]
 #[allow(unsafe_code)]
 pub fn processor_time(process: u32) -> std::time::Duration {
-    use nativane::win32::windows::Win32::Foundation::{CloseHandle, FILETIME};
-    use nativane::win32::windows::Win32::System::Threading::{
+    use windows::Win32::Foundation::{CloseHandle, FILETIME};
+    use windows::Win32::System::Threading::{
         GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
     };
 
