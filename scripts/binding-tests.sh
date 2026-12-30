@@ -95,10 +95,13 @@ run() {
 }
 
 # The programs of the guides in docs/guides, and the test of each.
-guides=(form records document)
+guides=(form records document list thread check)
 guide_tests=(the_guide_form_refuses_what_is_missing_and_says_where
     the_guide_records_are_sorted_selected_and_read
-    the_guide_document_is_saved_opened_and_not_lost)
+    the_guide_document_is_saved_opened_and_not_lost
+    the_guide_list_adds_removes_and_focuses_the_new_row
+    the_guide_work_is_cancelled_fails_ends_and_stops_with_the_window
+    the_guide_check_has_two_faults_and_then_none)
 
 # examples <directory> [test...]: operates the programs `counter`, `form` and `tasks` in a
 # directory, and those of the guides, as their user would. The test is that of the examples in Rust, which
@@ -164,7 +167,7 @@ test_cpp() {
     else
         examples "$build/examples" the_counter_counts \
             the_form_greets_whoever_accepts_the_terms \
-            the_tasks_are_added_ticked_off_and_removed "${guide_tests[@]:0:2}"
+            the_tasks_are_added_ticked_off_and_removed "${guide_tests[@]:0:2}" "${guide_tests[@]:3}"
         # GTK's dialog for files may still be reading its folder when the program
         # ends, and what it holds then counts as a leak. Other errors are still found.
         ASAN_OPTIONS=detect_leaks=0 examples "$build/examples" "${guide_tests[2]}"
@@ -358,10 +361,14 @@ test_go() {
     # The guides are outside the module, so each is built as its files.
     local guide suffix=""
     [[ ! $is_windows ]] || suffix=.exe
+    local program
     for guide in "${guides[@]}"; do
-        go -C bindings/go vet ${flags[@]+"${flags[@]}"} "$root/docs/guides/$guide/guide_$guide.go"
-        go -C bindings/go build ${flags[@]+"${flags[@]}"} -o "$programs/guide_$guide$suffix" \
-            "$root/docs/guides/$guide/guide_$guide.go"
+        # Each file is a program of its own.
+        for program in "$root/docs/guides/$guide"/*.go; do
+            go -C bindings/go vet ${flags[@]+"${flags[@]}"} "$program"
+            go -C bindings/go build ${flags[@]+"${flags[@]}"} \
+                -o "$programs/$(basename "$program" .go)$suffix" "$program"
+        done
     done
     examples "$programs"
     suite "$programs/conformance"

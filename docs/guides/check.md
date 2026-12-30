@@ -1,0 +1,659 @@
+# Check an application
+
+<!-- summary: Find and repair faults with the command `nativane`, in a test and with a coding agent. -->
+
+At the end you have checked a small program that splits a bill, found two faults in it and repaired them. You have a test that would find them again. And you know what the command does not find.
+
+<!-- picture: guide_check main -->
+
+The first try is `guide_check_first`, the repaired program is `guide_check`. Both are in [docs/guides/check](check) in Rust, C++, Python and Go. If you have not used Nativane yet, read [A form](form.md) first.
+
+## 1. The first try
+
+The program has a field for the amount, a choice of how many people pay, a check box for a tip of 10% and a line that says what each pays. It looks right. It has two faults, which were put there on purpose.
+
+## 2. Start it so that it can be looked at
+
+The command `nativane` looks at a running application and operates it as a user does. Install it from a checkout of Nativane with `cargo install --path crates/nativane-cli`.
+
+An application can only be looked at if you ask for it:
+
+- Build it with the inspection. In Rust, turn on the feature `inspect`. In the Nativane repository, `cargo run -p nativane --features inspect --example guide_check_first` does it. For the other languages, the library must have it: see [C++](../../skills/nativane/reference/cpp.md#build-with-it), [Python](../../skills/nativane/reference/python.md#install-it) and [Go](../../skills/nativane/reference/go.md#depend-on-it).
+- Start it with the variable `NATIVANE_INSPECT=1`.
+
+It needs a display. On a machine without one, run it under `xvfb-run`.
+
+## 3. Read the tree and the issues
+
+In a second terminal, ask for the tree of the nodes. Then ask for the issues: defects that Nativane can find by itself, such as text that does not fit or a control without a name. The outputs below are those of the first try with GTK4. The checks compare them with what the command prints.
+
+<!-- file: first.txt -->
+
+```text
+$ nativane tree
+$ nativane issues
+$ nativane set-value amount 50
+$ nativane toggle tip
+$ nativane node share
+$ nativane set-value people 4
+$ nativane node share
+```
+
+<!-- end file -->
+
+A line of the tree is the id (or a path, if there is no id), the kind, the text or value, the position and size, and states such as `focused` or `disabled`.
+
+`issues` found one thing: the field has no name. The label "Amount" stands beside it, but it does not name it. A screen reader would only say "edit text". This is the first fault.
+
+The other commands show the second. With the amount 50 and the tip on, each of two people should pay 27.50. The line says 25.00. It changes only when something else changes: with four people it says 13.75, which has the tip in it.
+
+The cause is this code. The signal is computed from the amount and the people. The tip is only read inside the function, so a change of it does not compute the signal again.
+
+<!-- code: share from first -->
+
+**Rust**
+
+```rust
+// A fault: the tip is only read here, so a click on it computes nothing.
+let share = amount.combine(&people, move |amount, people| {
+    let amount: f64 = amount.trim().parse().unwrap_or(0.0);
+    let tip = if has_tip.get() { 1.1 } else { 1.0 };
+    let share = amount * tip / people.parse().unwrap_or(1.0);
+    format!("Each pays {share:.2}")
+});
+```
+
+**C++**
+
+```cpp
+// A fault: the tip is only read here, so a click on it computes nothing.
+auto share = amount.combine(people,
+    [=](const std::string& total, const std::string& count) {
+        const double tip = has_tip.get() ? 1.1 : 1.0;
+        return money(number(total) * tip / number(count));
+    });
+```
+
+**Python**
+
+```python
+# A fault: the tip is only read here, so a click on it computes nothing.
+def pays(amount: str, people: str) -> str:
+    tip = 1.1 if has_tip.get() else 1.0
+    return f"Each pays {number(amount) * tip / number(people):.2f}"
+
+share = amount.combine(people, pays)
+```
+
+**Go**
+
+```go
+// A fault: the tip is only read here, so a click on it computes nothing.
+share := nativane.Combine(amount, people, func(amount, people string) string {
+	share := number(amount) / number(people)
+	if hasTip.Get() {
+		share *= 1.1
+	}
+	return fmt.Sprintf("Each pays %.2f", share)
+})
+```
+
+<!-- end code -->
+
+<!-- code: amount from first -->
+
+**Rust**
+
+```rust
+// A fault: the label beside the field does not name it.
+let amount_field = ui
+    .text_input()
+    .id("amount")
+    .grow(1)
+    .value(amount)
+    .on_change(move |text| amount.set(text));
+```
+
+**C++**
+
+```cpp
+// A fault: the label beside the field does not name it.
+auto amount_field = ui.text_input()
+                        .id("amount")
+                        .grow(1)
+                        .value(amount)
+                        .on_change([=](const std::string& text) { amount.set(text); });
+```
+
+**Python**
+
+```python
+# A fault: the label beside the field does not name it.
+amount_field = (
+    ui.text_input().id("amount").grow(1).value(amount).on_change(amount.set)
+)
+```
+
+**Go**
+
+```go
+// A fault: the label beside the field does not name it.
+amountField := ui.TextInput().
+	ID("amount").
+	Grow(1).
+	BindValue(amount).
+	OnChange(amount.Set)
+```
+
+<!-- end code -->
+
+## 4. Repair and check again
+
+Give the field an accessible label. Make the tip an input of the signal. Each input of a signal must be named; what a function only reads does not count.
+
+<!-- code: share -->
+
+**Rust**
+
+```rust
+// The tip is an input of the signal, so a click on it computes anew.
+let share = amount
+    .combine(&people, |amount, people| {
+        let amount: f64 = amount.trim().parse().unwrap_or(0.0);
+        amount / people.parse().unwrap_or(1.0)
+    })
+    .combine(&has_tip, |share, has_tip| {
+        let tip = if *has_tip { 1.1 } else { 1.0 };
+        format!("Each pays {:.2}", share * tip)
+    });
+```
+
+**C++**
+
+```cpp
+// The tip is an input of the signal, so a click on it computes anew.
+auto share = amount
+                 .combine(people,
+                     [](const std::string& total, const std::string& count) {
+                         return number(total) / number(count);
+                     })
+                 .combine(has_tip, [](double each, bool with_tip) {
+                     return money(each * (with_tip ? 1.1 : 1.0));
+                 });
+```
+
+**Python**
+
+```python
+# The tip is an input of the signal, so a click on it computes anew.
+share = amount.combine(
+    people, lambda amount, people: number(amount) / number(people)
+).combine(
+    has_tip,
+    lambda share, has_tip: f"Each pays {share * (1.1 if has_tip else 1.0):.2f}",
+)
+```
+
+**Go**
+
+```go
+// The tip is an input of the signal, so a click on it computes anew.
+each := nativane.Combine(amount, people, func(amount, people string) float64 {
+	return number(amount) / number(people)
+})
+share := nativane.Combine(each, hasTip, func(share float64, hasTip bool) string {
+	if hasTip {
+		share *= 1.1
+	}
+	return fmt.Sprintf("Each pays %.2f", share)
+})
+```
+
+<!-- end code -->
+
+<!-- code: amount -->
+
+**Rust**
+
+```rust
+let amount_field = ui
+    .text_input()
+    .id("amount")
+    .accessible_label("Amount")
+    .grow(1)
+    .value(amount)
+    .on_change(move |text| amount.set(text));
+```
+
+**C++**
+
+```cpp
+auto amount_field = ui.text_input()
+                        .id("amount")
+                        .accessible_label("Amount")
+                        .grow(1)
+                        .value(amount)
+                        .on_change([=](const std::string& text) { amount.set(text); });
+```
+
+**Python**
+
+```python
+amount_field = (
+    ui.text_input()
+    .id("amount")
+    .accessible_label("Amount")
+    .grow(1)
+    .value(amount)
+    .on_change(amount.set)
+)
+```
+
+**Go**
+
+```go
+amountField := ui.TextInput().
+	ID("amount").
+	AccessibleLabel("Amount").
+	Grow(1).
+	BindValue(amount).
+	OnChange(amount.Set)
+```
+
+<!-- end code -->
+
+Start the program again and run the same commands.
+
+<!-- file: repaired.txt -->
+
+```text
+$ nativane issues
+$ nativane set-value amount 50
+$ nativane toggle tip
+$ nativane node share
+```
+
+<!-- end file -->
+
+No issues, and the sum is right. Also try a narrow and a wide window, because most faults of a layout show only there: `nativane resize main 250x400`, then `nativane tree` and `nativane issues`. `nativane screenshot --output window.png` takes a picture.
+
+## 5. The same in a test of your project
+
+A test does what you did by hand: it starts the program, operates it and looks at the answer. This script does it with the command, so it works with all four languages. Give it the program to start, for example `sh test.sh ./guide_check`.
+
+<!-- file: test.sh -->
+
+```sh
+# usage: sh test.sh <program> [argument...]
+# Starts the program, operates it and fails if it is not as it should be.
+set -eu
+NATIVANE_INSPECT=1 "$@" &
+app=$!
+trap 'kill "$app" 2> /dev/null || true' EXIT
+# Wait until the program answers, at most about 30 seconds.
+tries=0
+until nativane --pid "$app" tree > /dev/null 2>&1; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 300 ] || exit 1
+    sleep 0.1
+done
+nativane --pid "$app" issues
+nativane --pid "$app" set-value amount 50
+nativane --pid "$app" toggle tip
+nativane --pid "$app" node share | grep -F '"Each pays 27.50"'
+nativane --pid "$app" close main
+wait "$app"
+```
+
+<!-- end file -->
+
+The script fails when `issues` finds something, because the command then ends with 1, and when the line is not as expected. It runs on Linux and macOS. A test server has no screen. Build the program there with the headless backend, which lays out and reacts like a platform but draws nothing: in Rust with the features `headless inspect`, and for C++, Python and Go with a headless library. What only a platform does, such as a picture or the exact size of a text, is then not checked.
+
+## 6. With a coding agent
+
+A coding agent can do the same work: change the code, start the program, read tree and issues, operate, correct. The skill in [skills/nativane](../../skills/nativane/SKILL.md) tells it how. For agents that speak the Model Context Protocol, `nativane mcp` offers the commands as tools. The configuration is in the skill.
+
+## What the command does not find
+
+- Wrong behaviour. `issues` found the missing name, but not the tip. You must say what you expect and compare.
+- Whether it looks good: colours, spacing and order are yours to judge. Look at a picture.
+- What the user does with keys: no action presses them, so no shortcut is checked.
+- The clipboard. To check a copy, paste in the application and look.
+- Texts that are only too long with other data. Try long names, large numbers and empty fields.
+- What differs between platforms. Check on each one that you care about.
+
+## The whole program
+
+<!-- code -->
+
+**Rust**
+
+```rust
+//! The program of the guide "Check an application": it splits a bill. This is
+//! how it is after the guide has repaired `guide_check_first`.
+
+use nativane::{Align, App, RunError, Ui};
+
+fn main() -> Result<(), RunError> {
+    App::new("dev.nativane.GuideCheck").run(build)
+}
+
+fn build(ui: Ui) {
+    let amount = ui.state("40".to_owned());
+    let people = ui.state("2".to_owned());
+    let has_tip = ui.state(false);
+
+    // The tip is an input of the signal, so a click on it computes anew.
+    let share = amount
+        .combine(&people, |amount, people| {
+            let amount: f64 = amount.trim().parse().unwrap_or(0.0);
+            amount / people.parse().unwrap_or(1.0)
+        })
+        .combine(&has_tip, |share, has_tip| {
+            let tip = if *has_tip { 1.1 } else { 1.0 };
+            format!("Each pays {:.2}", share * tip)
+        });
+
+    let amount_field = ui
+        .text_input()
+        .id("amount")
+        .accessible_label("Amount")
+        .grow(1)
+        .value(amount)
+        .on_change(move |text| amount.set(text));
+    let people_field = ui
+        .select()
+        .id("people")
+        .accessible_label("People")
+        .options(["1", "2", "3", "4"])
+        .value(people)
+        .on_change(move |chosen| people.set(chosen));
+    let tip = ui
+        .checkbox()
+        .id("tip")
+        .text("Add 10% tip")
+        .checked(has_tip)
+        .on_change(move |is_on| has_tip.set(is_on));
+
+    ui.window()
+        .id("main")
+        .title("Split the bill")
+        .width(360)
+        .child(
+            ui.column()
+                .padding(16)
+                .gap(12)
+                .align(Align::Stretch)
+                .child(
+                    ui.row()
+                        .gap(8)
+                        .align(Align::Center)
+                        .child(ui.label().text("Amount"))
+                        .child(amount_field),
+                )
+                .child(
+                    ui.row()
+                        .gap(8)
+                        .align(Align::Center)
+                        .child(ui.label().text("People"))
+                        .child(people_field),
+                )
+                .child(tip)
+                .child(ui.label().id("share").text(share)),
+        );
+}
+```
+
+**C++**
+
+```cpp
+// The program of the guide "Check an application": it splits a bill. This is how
+// it is after the guide has repaired `guide_check_first`.
+
+#include <nativane.hpp>
+
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+
+namespace {
+
+double number(const std::string& text)
+{
+    return std::strtod(text.c_str(), nullptr);
+}
+
+std::string money(double amount)
+{
+    char text[64];
+    std::snprintf(text, sizeof text, "Each pays %.2f", amount);
+    return text;
+}
+
+void build(nativane::ui ui)
+{
+    auto amount = ui.state("40");
+    auto people = ui.state("2");
+    auto has_tip = ui.state(false);
+
+    // The tip is an input of the signal, so a click on it computes anew.
+    auto share = amount
+                     .combine(people,
+                         [](const std::string& total, const std::string& count) {
+                             return number(total) / number(count);
+                         })
+                     .combine(has_tip, [](double each, bool with_tip) {
+                         return money(each * (with_tip ? 1.1 : 1.0));
+                     });
+
+    auto amount_field = ui.text_input()
+                            .id("amount")
+                            .accessible_label("Amount")
+                            .grow(1)
+                            .value(amount)
+                            .on_change([=](const std::string& text) { amount.set(text); });
+    auto people_field = ui.select()
+                            .id("people")
+                            .accessible_label("People")
+                            .options({"1", "2", "3", "4"})
+                            .value(people)
+                            .on_change([=](const std::string& chosen) { people.set(chosen); });
+    auto tip = ui.checkbox()
+                   .id("tip")
+                   .text("Add 10% tip")
+                   .checked(has_tip)
+                   .on_change([=](bool is_on) { has_tip.set(is_on); });
+
+    ui.window().id("main").title("Split the bill").width(360).child(
+        ui.column()
+            .padding(16)
+            .gap(12)
+            .align(nativane::align::stretch)
+            .child(ui.row()
+                    .gap(8)
+                    .align(nativane::align::center)
+                    .child(ui.label().text("Amount"))
+                    .child(amount_field))
+            .child(ui.row()
+                    .gap(8)
+                    .align(nativane::align::center)
+                    .child(ui.label().text("People"))
+                    .child(people_field))
+            .child(tip)
+            .child(ui.label().id("share").text(share)));
+}
+
+} // namespace
+
+int main()
+{
+    return nativane::app("dev.nativane.GuideCheck").run(build);
+}
+```
+
+**Python**
+
+```python
+"""The program of the guide "Check an application": it splits a bill.
+
+This is how it is after the guide has repaired `guide_check_first`.
+"""
+
+from nativane import Align, App, Ui
+
+
+def number(text: str) -> float:
+    try:
+        return float(text)
+    except ValueError:
+        return 0.0
+
+
+def build(ui: Ui) -> None:
+    amount = ui.state("40")
+    people = ui.state("2")
+    has_tip = ui.state(False)
+
+    # The tip is an input of the signal, so a click on it computes anew.
+    share = amount.combine(
+        people, lambda amount, people: number(amount) / number(people)
+    ).combine(
+        has_tip,
+        lambda share, has_tip: f"Each pays {share * (1.1 if has_tip else 1.0):.2f}",
+    )
+
+    amount_field = (
+        ui.text_input()
+        .id("amount")
+        .accessible_label("Amount")
+        .grow(1)
+        .value(amount)
+        .on_change(amount.set)
+    )
+    people_field = (
+        ui.select()
+        .id("people")
+        .accessible_label("People")
+        .options(["1", "2", "3", "4"])
+        .value(people)
+        .on_change(people.set)
+    )
+    tip = (
+        ui.checkbox()
+        .id("tip")
+        .text("Add 10% tip")
+        .checked(has_tip)
+        .on_change(has_tip.set)
+    )
+
+    ui.window().id("main").title("Split the bill").width(360).child(
+        ui.column()
+        .padding(16)
+        .gap(12)
+        .align(Align.STRETCH)
+        .child(
+            ui.row()
+            .gap(8)
+            .align(Align.CENTER)
+            .child(ui.label().text("Amount"))
+            .child(amount_field)
+        )
+        .child(
+            ui.row()
+            .gap(8)
+            .align(Align.CENTER)
+            .child(ui.label().text("People"))
+            .child(people_field)
+        )
+        .child(tip)
+        .child(ui.label().id("share").text(share))
+    )
+
+
+if __name__ == "__main__":
+    App("dev.nativane.GuideCheck").run(build)
+```
+
+**Go**
+
+```go
+// The program of the guide "Check an application": it splits a bill. This is how
+// it is after the guide has repaired guide_check_first.
+package main
+
+import (
+	"fmt"
+	"log"
+	"strconv"
+
+	nativane "github.com/ventrion/nativane/bindings/go"
+)
+
+// number is 0 for a text that is not one.
+func number(text string) float64 {
+	value, _ := strconv.ParseFloat(text, 64)
+	return value
+}
+
+func main() {
+	if err := nativane.NewApp("dev.nativane.GuideCheck").Run(build); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func build(ui nativane.UI) error {
+	amount := nativane.NewState(ui, "40")
+	people := nativane.NewState(ui, "2")
+	hasTip := nativane.NewState(ui, false)
+
+	// The tip is an input of the signal, so a click on it computes anew.
+	each := nativane.Combine(amount, people, func(amount, people string) float64 {
+		return number(amount) / number(people)
+	})
+	share := nativane.Combine(each, hasTip, func(share float64, hasTip bool) string {
+		if hasTip {
+			share *= 1.1
+		}
+		return fmt.Sprintf("Each pays %.2f", share)
+	})
+
+	amountField := ui.TextInput().
+		ID("amount").
+		AccessibleLabel("Amount").
+		Grow(1).
+		BindValue(amount).
+		OnChange(amount.Set)
+	peopleField := ui.Select().
+		ID("people").
+		AccessibleLabel("People").
+		Options("1", "2", "3", "4").
+		BindValue(people).
+		OnChange(people.Set)
+	tip := ui.Checkbox().
+		ID("tip").
+		Text("Add 10% tip").
+		BindChecked(hasTip).
+		OnChange(hasTip.Set)
+
+	ui.Window().ID("main").Title("Split the bill").Width(360).Child(
+		ui.Column().Padding(16).Gap(12).Align(nativane.AlignStretch).Children(
+			ui.Row().Gap(8).Align(nativane.AlignCenter).Children(
+				ui.Label().Text("Amount"), amountField,
+			),
+			ui.Row().Gap(8).Align(nativane.AlignCenter).Children(
+				ui.Label().Text("People"), peopleField,
+			),
+			tip,
+			ui.Label().ID("share").BindText(share),
+		),
+	)
+	return nil
+}
+```
+
+<!-- end code -->
+
+## Where to read on
+
+- The skill has all commands, their exit codes and what to do for each issue: [skills/nativane](../../skills/nativane/SKILL.md).
+- The reference for [Rust](../../skills/nativane/reference/rust.md), [C++](../../skills/nativane/reference/cpp.md), [Python](../../skills/nativane/reference/python.md) and [Go](../../skills/nativane/reference/go.md).

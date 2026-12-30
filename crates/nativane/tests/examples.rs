@@ -113,6 +113,14 @@ impl Example {
         }
     }
 
+    /// The value of a ProgressBar.
+    fn number(&mut self, target: &str) -> f64 {
+        match self.node(target).properties.get("value") {
+            Some(PropertyValue::Number(value)) => *value,
+            _ => 0.0,
+        }
+    }
+
     /// What the user has entered or chosen in a control.
     fn value(&mut self, target: &str) -> String {
         match self.node(target).properties.get("value") {
@@ -558,6 +566,103 @@ fn the_guide_document_is_saved_opened_and_not_lost() {
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "Shorter.");
 }
 
+#[test]
+fn the_guide_list_adds_removes_and_focuses_the_new_row() {
+    let place = tempfile::tempdir().unwrap();
+    let mut shop = Example::start("guide_list", place.path());
+    let text = |value: &str| Some(Argument::String(value.into()));
+    assert_eq!(shop.issues(), []);
+    assert_eq!(shop.keys("items"), ["1", "2", "3"]);
+    assert_eq!(shop.text("left"), "3 to buy");
+    shop.act("bought-2", ActionKind::Toggle, None);
+    assert_eq!(shop.text("left"), "2 to buy");
+    shop.act("name-1", ActionKind::SetValue, text("Rye bread"));
+    shop.act("remove-3", ActionKind::Click, None);
+    assert_eq!(shop.keys("items"), ["1", "2"]);
+
+    shop.act("add", ActionKind::Click, None);
+    assert!(shop.node("name-4").focused);
+    shop.act("name-4", ActionKind::SetValue, text("Eggs"));
+    assert_eq!(shop.text("left"), "2 to buy");
+
+    // So many rows that the first ones are far out of view, and are gone.
+    for number in 5..=64 {
+        shop.act("add", ActionKind::Click, None);
+        assert!(shop.node(&format!("name-{number}")).focused, "{number}");
+    }
+    assert!(!shop.keys("items").contains(&"1".to_owned()));
+    shop.act("items", ActionKind::ScrollTo, text("1"));
+    assert_eq!(shop.value("name-1"), "Rye bread");
+    shop.act("items", ActionKind::ScrollTo, text("4"));
+    assert_eq!(shop.value("name-4"), "Eggs");
+    assert_eq!(shop.text("left"), "62 to buy");
+    assert_eq!(shop.issues(), []);
+    shop.close();
+}
+
+#[test]
+fn the_guide_work_is_cancelled_fails_ends_and_stops_with_the_window() {
+    let place = tempfile::tempdir().unwrap();
+    let mut parcels = Example::start("guide_thread", place.path());
+    assert_eq!(parcels.issues(), []);
+    assert_eq!(parcels.text("status"), "Ready");
+    assert!(!parcels.node("cancel").enabled);
+
+    parcels.act("start", ActionKind::Click, None);
+    assert!(!parcels.node("start").enabled);
+    first_drawn(|| parcels.number("progress"), |sent| *sent > 0.0);
+    parcels.act("cancel", ActionKind::Click, None);
+    parcels.wait_for_text("status", |status| status == "Cancelled");
+    assert!(parcels.node("start").enabled);
+    assert!(parcels.number("progress") < 100.0);
+
+    parcels.act("broken", ActionKind::Toggle, None);
+    parcels.act("start", ActionKind::Click, None);
+    parcels.wait_for_text("status", |status| {
+        status == "Failed: parcel 30 has no address"
+    });
+
+    parcels.act("broken", ActionKind::Toggle, None);
+    parcels.act("start", ActionKind::Click, None);
+    parcels.wait_for_text("status", |status| status == "All parcels are sent");
+    assert_eq!(parcels.number("progress"), 100.0);
+    assert!(parcels.node("start").enabled);
+    assert!(!parcels.node("cancel").enabled);
+
+    // The window closes while the thread is at work, and the program ends.
+    parcels.act("start", ActionKind::Click, None);
+    first_drawn(|| parcels.number("progress"), |sent| *sent < 100.0);
+    parcels.close();
+}
+
+#[test]
+fn the_guide_check_has_two_faults_and_then_none() {
+    let place = tempfile::tempdir().unwrap();
+    let text = |value: &str| Some(Argument::String(value.into()));
+
+    let mut first = Example::start("guide_check_first", place.path());
+    let found = first.issues();
+    let [found] = &found[..] else {
+        panic!("{found:?}");
+    };
+    assert_eq!(found.issue.defect, Defect::MissingAccessibleName);
+    assert_eq!(found.id, "amount");
+    first.act("amount", ActionKind::SetValue, text("50"));
+    first.act("tip", ActionKind::Toggle, None);
+    assert_eq!(first.text("share"), "Each pays 25.00");
+    // The tip turns up only when something else changes.
+    first.act("people", ActionKind::SetValue, text("4"));
+    assert_eq!(first.text("share"), "Each pays 13.75");
+    first.close();
+
+    let mut repaired = Example::start("guide_check", place.path());
+    assert_eq!(repaired.issues(), []);
+    repaired.act("amount", ActionKind::SetValue, text("50"));
+    repaired.act("tip", ActionKind::Toggle, None);
+    assert_eq!(repaired.text("share"), "Each pays 27.50");
+    repaired.close();
+}
+
 /// What the skill for coding agents shows of the command `nativane` is what it
 /// prints with GTK4. With the variable `UPDATE_SESSION` the output in the files
 /// is written anew. Without that backend this checks nothing.
@@ -565,7 +670,20 @@ fn the_guide_document_is_saved_opened_and_not_lost() {
 fn the_sessions_of_the_skill_are_what_the_command_prints() {
     #[cfg(all(target_os = "linux", feature = "gtk"))]
     for (example, session) in [("draft", "find.txt"), ("tasks", "operate.txt")] {
-        session::check(example, session);
+        session::check(example, &format!("docs/reference/session/{session}"));
+    }
+}
+
+/// What the guide "Check an application" shows of the command is what it prints,
+/// and its test script passes for the repaired program. As above, only with
+/// GTK4.
+#[test]
+fn the_sessions_and_the_script_of_the_guide_are_right() {
+    #[cfg(all(target_os = "linux", feature = "gtk"))]
+    {
+        session::check("guide_check_first", "docs/guides/check/first.txt");
+        session::check("guide_check", "docs/guides/check/repaired.txt");
+        session::script("guide_check", "docs/guides/check/test.sh");
     }
 }
 
@@ -581,13 +699,12 @@ mod session {
     /// prints, to stdout or, if that is nothing, to stderr.
     pub fn check(example: &str, session: &str) {
         let file = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../docs/reference/session")
+            .join("../..")
             .join(session);
         let expected = std::fs::read_to_string(&file).unwrap();
         let update = std::env::var_os("UPDATE_SESSION").is_some();
         // Built before this test, by cargo build -p nativane-cli.
-        let tests = std::env::current_exe().unwrap();
-        let nativane = tests.ancestors().nth(2).unwrap().join("nativane");
+        let nativane = built().join("nativane");
         let place = tempfile::tempdir().unwrap();
         let _app = Example::start(example, place.path());
 
@@ -627,6 +744,34 @@ mod session {
         } else {
             assert_eq!(printed, expected, "{session}: run with UPDATE_SESSION=1");
         }
+    }
+
+    /// Where cargo puts the programs.
+    fn built() -> std::path::PathBuf {
+        let tests = std::env::current_exe().unwrap();
+        tests.ancestors().nth(2).unwrap().to_owned()
+    }
+
+    /// Runs a script that tests the program it is given, with `nativane` on
+    /// the PATH.
+    pub fn script(example: &str, script: &str) {
+        let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(script);
+        let place = tempfile::tempdir().unwrap();
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let path =
+            std::env::join_paths(std::iter::once(built()).chain(std::env::split_paths(&path)));
+        let status = Command::new("timeout")
+            .args(["--kill-after=5", "60", "sh"])
+            .arg(file)
+            .arg(built().join("examples").join(example))
+            .env("PATH", path.unwrap())
+            .env(PLACE, place.path())
+            .env("NATIVANE_BACKGROUND", "1")
+            .status()
+            .unwrap();
+        assert!(status.success(), "{script}: {status}");
     }
 
     /// The arguments as a shell reads them, with double quotes only.

@@ -1,0 +1,7 @@
+$ nativane tree
+$ nativane issues
+$ nativane set-value amount 50
+$ nativane toggle tip
+$ nativane node share
+$ nativane set-value people 4
+$ nativane node share

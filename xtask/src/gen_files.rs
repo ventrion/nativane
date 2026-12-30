@@ -114,7 +114,7 @@ fn guides(
     let mut names = Vec::new();
     for entry in entries {
         let name = entry?.file_name().to_string_lossy().into_owned();
-        if name.ends_with(".md") {
+        if name.ends_with(".md") && name != guides::CONTENTS {
             names.push(format!("{}/{name}", guides::GUIDES));
         }
     }
@@ -128,6 +128,19 @@ fn guides(
         };
         guides::check_links(&path, &content, &read, &exists)?;
         filled.push((path, content));
+    }
+    let path = format!("{}/{}", guides::GUIDES, guides::CONTENTS);
+    match read(&path) {
+        Ok(text) => {
+            let content = guides::contents(&path, &text, &filled)?;
+            let exists = |target: &str| {
+                generated.iter().any(|(name, _)| name == target) || root.join(target).exists()
+            };
+            guides::check_links(&path, &content, &read, &exists)?;
+            filled.push((path, content));
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("{path}: {e}").into()),
     }
     Ok(filled)
 }
@@ -184,14 +197,14 @@ mod tests {
             copy(&format!("{}/{}.md", notes::NOTES, kind.name));
         }
         // The guides with their programs, and what they link to.
-        for name in ["form", "records", "document"] {
+        copy(&format!("{}/{}", guides::GUIDES, guides::CONTENTS));
+        for name in guides::ORDER {
             let guide = format!("{}/{name}.md", guides::GUIDES);
             copy(&guide);
-            for extension in ["rs", "cpp", "py", "go"] {
-                copy(&format!(
-                    "{}/{name}/guide_{name}.{extension}",
-                    guides::GUIDES
-                ));
+            // The programs, and the other files that the guide takes in.
+            for file in fs::read_dir(repository.join(guides::GUIDES).join(name)).unwrap() {
+                let file = file.unwrap().file_name().into_string().unwrap();
+                copy(&format!("{}/{name}/{file}", guides::GUIDES));
             }
             let text = fs::read_to_string(repository.join(&guide)).unwrap();
             for link in guides::links(&text) {
