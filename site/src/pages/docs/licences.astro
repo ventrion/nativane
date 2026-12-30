@@ -1,0 +1,36 @@
+---
+import Page from '../../layouts/Page.astro';
+import Table from '../../components/Table.astro';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { PROGRAMS, read } from '../../lib/repo.ts';
+
+const list = join(PROGRAMS, 'crates.json');
+const crates = existsSync(list) ? JSON.parse(readFileSync(list, 'utf8')) : [];
+---
+
+<Page title="Licences" weight={0.3}>
+  <h1>Licences</h1>
+  <h2 id="nativane">Nativane</h2>
+  <p>Apache License 2.0: <a href="/docs/licences/nativane.txt">its text</a>.</p>
+  <h2 id="fonts">Fonts</h2>
+  <p>The site brings no fonts: it uses those of your system.</p>
+  <h2 id="programs">The programs that run in the pages</h2>
+  <p>They are built of Nativane and these crates.</p>
+  <Table label="Crates" columns={['Crate', 'Version', 'Licence', 'Texts']}>
+    {
+      crates.map((crate: any) => (
+        <tr>
+          <th scope="row"><a href={`https://crates.io/crates/${crate.name}`}>{crate.name}</a></th>
+          <td>{crate.version}</td>
+          <td>{crate.license}</td>
+          <td>
+            {crate.files.map((file: string) => (
+              <a href={`/docs/licences/${crate.name}-${crate.version}-${file}.txt`}>{file}</a>
+            ))}
+          </td>
+        </tr>
+      ))
+    }
+  </Table>
+</Page>

@@ -2,6 +2,7 @@
 // API spec, as the pages do.
 import type { APIRoute } from 'astro';
 import languages from '../data/languages.json';
+import packages from '../data/packages.json';
 import platforms from '../data/platforms.json';
 import { api } from '../lib/data.ts';
 import { GITHUB, REVISION } from '../lib/repo.ts';
@@ -16,7 +17,9 @@ export const GET: APIRoute = async ({ site }) => {
     revision: REVISION,
     license: 'Apache-2.0',
     status: 'pre-release, the API still changes',
-    distribution: 'source',
+    distribution: packages.some((entry) => entry.published) ? 'packages and source' : 'source',
+    // Without `published`, a package of this name is not from this project.
+    packages: packages.map(({ language, registry, name, published }) => ({ language, registry, name, published })),
     platforms: platforms.map(({ id, name, system }) => ({
       backend: id,
       name,
@@ -31,7 +34,7 @@ export const GET: APIRoute = async ({ site }) => {
       protocol: at('/inspection.schema.json'),
     },
     skill: { install: 'nativane skill install', archive: at('/skill.zip') },
-    limits: at('/state/'),
+    limits: at('/docs/state/'),
     documentation: at('/llms.txt'),
   };
   return new Response(`${JSON.stringify(capabilities, null, 2)}\n`, {

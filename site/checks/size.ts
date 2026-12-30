@@ -20,7 +20,7 @@ const LIMITS = {
   pagePictures: 250,
   program: 450,
 };
-const isDocument = (url: string) => /^\/(reference\/.+|how\/architecture)\/$/.test(url);
+const isDocument = (url: string) => /^\/docs\/(reference\/.+|how\/architecture)\/$/.test(url);
 
 const findings: string[] = [];
 const sizes = new Map<string, number>();
@@ -58,7 +58,7 @@ for (const url of pages()) {
     const largestWindow = Math.max(0, ...windows.map((found) => statSync(fileOf(found[1]!)).size));
     limit('firstPictures', largestWindow + statSync(fileOf('/showcase/quakes.webp')).size, url);
   }
-  else if (/^\/controls\/.+/.test(url)) limit('pagePictures', pictures, url);
+  else if (/^\/docs\/controls\/.+/.test(url)) limit('pagePictures', pictures, url);
 }
 
 const walk = (directory: string): string[] =>

@@ -20,6 +20,7 @@ on:
       - LICENSE
       - Cargo.lock
       - scripts/check.sh
+      - scripts/site-media.sh
       - scripts/site-programs.sh
       - scripts/reference-setup.sh
       - .github/workflows/site.yml
@@ -64,6 +65,8 @@ jobs:
           restore-keys: |
             site-${{ runner.os }}-
             web-${{ runner.os }}-
+      - name: Fetch the pictures
+        run: scripts/site-media.sh fetch
       - run: scripts/check.sh site
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -1,0 +1,24 @@
+---
+import Page from '../../../layouts/Page.astro';
+import Contents from '../../../components/Contents.astro';
+import { all } from '../../../lib/data.ts';
+import { byLanguage, markdown } from '../../../lib/markdown.ts';
+
+export async function getStaticPaths() {
+  return (await all('guides'))
+    .filter((guide) => !guide.file.endsWith('README.md'))
+    .map((guide) => ({ params: { name: guide.file.split('/').at(-1).replace('.md', '') }, props: { guide } }));
+}
+const { guide } = Astro.props;
+// What is left of the comments marks pictures that the site does not have.
+const { html, headings } = await markdown(byLanguage(guide.body).replace(/<!--[\s\S]*?-->/g, ''), {
+  from: guide.file,
+});
+---
+
+<Page title={guide.title}>
+  <h1>{guide.title}</h1>
+  <Contents entries={headings.filter((h) => h.depth === 2).map((h) => ({ url: `#${h.slug}`, text: h.text }))} />
+  <div class="prose" set:html={html} />
+  <p><a href="/docs/guides/">All guides</a></p>
+</Page>

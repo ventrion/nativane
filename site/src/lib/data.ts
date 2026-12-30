@@ -11,7 +11,7 @@ export const api = async (): Promise<any> => (await all('api'))[0];
 let pictures: Promise<any> | undefined;
 export const gallery = (): Promise<any> => (pictures ??= all('gallery').then(([found]) => found));
 
-export const kindUrl = (name: string) => `/controls/${slug(name)}/`;
+export const kindUrl = (name: string) => `/docs/controls/${slug(name)}/`;
 
 /** The commands of the inspection that act on a kind. */
 export const commandsOf = (kind: string): string[] =>

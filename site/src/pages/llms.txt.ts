@@ -28,17 +28,17 @@ They are plain Markdown and always those of the published revision.
 - [The skill](${at('/skill/SKILL.md')})
 ${languages.map((l) => `- [Reference for ${l.name}](${at(`/skill/reference/${l.id}.md`)})`).join('\n')}
 - [All of the skill as one archive](${at('/skill.zip')})
-${languages.map((l) => `- [Install and start with ${l.name}](${at(`/start/${l.id}/`)})`).join('\n')}
+${languages.map((l) => `- [Install and start with ${l.name}](${at(`/docs/start/${l.id}/`)})`).join('\n')}
 
 ## Guides
 
-${guides.map((g) => `- [${g.title}](${at(`/guides/${g.file.split('/').at(-1).replace('.md', '')}/`)})`).join('\n')}
+${guides.map((g) => `- [${g.title}](${at(`/docs/guides/${g.file.split('/').at(-1).replace('.md', '')}/`)})`).join('\n')}
 
 ## For choosing a toolkit
 
 - [What it can do, as JSON](${at('/capabilities.json')})
-- [Every kind of control](${at('/controls/')})
-- [Measurements](${at('/measurements/')})
+- [Every kind of control](${at('/docs/controls/')})
+- [Measurements](${at('/docs/measurements/')})
 
 ### What works
 

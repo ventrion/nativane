@@ -3,17 +3,6 @@ import { DATE, GITHUB, REVISION } from '../lib/repo.ts';
 ---
 
 <footer class="foot">
-  <nav aria-label="More">
-    <ul>
-      <li><a href="/how/">How it is built</a></li>
-      <li><a href="/how/decisions/">Decisions</a></li>
-      <li><a href="/examples/">Examples</a></li>
-      <li><a href="/measurements/">Measurements</a></li>
-      <li><a href="/agents/">For coding agents</a></li>
-      <li><a href="/licences/">Licences</a></li>
-      <li><a href={GITHUB}>Repository</a></li>
-    </ul>
-  </nav>
   <p>
     Built from revision <a href={`${GITHUB}/commit/${REVISION}`}>{REVISION.slice(0, 8)}</a> of
     <time datetime={DATE}>{DATE}</time>. This site sends nothing about you anywhere.

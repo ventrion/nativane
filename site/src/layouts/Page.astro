@@ -1,6 +1,7 @@
 ---
 import '../styles/site.css';
 import Nav from '../components/Nav.astro';
+import Side from '../components/Side.astro';
 import Foot from '../components/Foot.astro';
 import languages from '../data/languages.json';
 
@@ -25,6 +26,7 @@ const rules = languages
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#090e15" />
     <title>{title === 'Nativane' ? title : `${title} - Nativane`}</title>
     <meta name="description" content={description} />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -46,10 +48,13 @@ const rules = languages
   <body>
     <a class="skip" href="#content">Skip to the content</a>
     <Nav />
-    <main id="content" data-pagefind-body={indexed || undefined} data-pagefind-weight={weight}>
-      <slot />
-    </main>
-    <Foot />
+    <div class="shell">
+      <Side />
+      <main id="content" data-pagefind-body={indexed || undefined} data-pagefind-weight={weight}>
+        <slot />
+        <Foot />
+      </main>
+    </div>
     <script>
       import '../scripts/site.ts';
     </script>

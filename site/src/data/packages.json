@@ -1,0 +1,6 @@
+[
+  { "language": "rust", "registry": "crates.io", "name": "nativane", "install": "cargo add nativane", "published": false },
+  { "language": "python", "registry": "PyPI", "name": "nativane", "install": "pip install nativane", "published": false },
+  { "language": "go", "registry": "pkg.go.dev", "name": "nativane", "install": null, "published": false },
+  { "language": "cpp", "registry": "vcpkg and Conan", "name": "nativane", "install": null, "published": false }
+]

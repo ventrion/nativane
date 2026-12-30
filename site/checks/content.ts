@@ -8,9 +8,9 @@ import * as repo from '../src/lib/repo.ts';
 import { SHOWCASE } from '../src/lib/showcase.ts';
 import { has, html, report } from './pages.ts';
 
-// Without `target/site-pictures/gallery.json` the pictures are marked places.
-// Make this `true` as soon as the pictures are part of the build.
-const PICTURES_REQUIRED = false;
+// `scripts/site-media.sh fetch` brings them. Without them the pictures are marked
+// places, which is good enough to work on a text: NATIVANE_SITE_PICTURES=optional.
+const PICTURES_REQUIRED = process.env.NATIVANE_SITE_PICTURES !== 'optional';
 
 const json = (path: string) => JSON.parse(readFileSync(path, 'utf8'));
 const data = (name: string) => json(join(repo.ROOT, 'site/src/data', name));
@@ -50,37 +50,37 @@ function pictures(url: string, kind: string, state?: string) {
   }
 }
 if (PICTURES_REQUIRED && !gallery) {
-  find('/controls/', 'target/site-pictures/gallery.json', 'there are no pictures: run scripts/site-pictures.sh');
+  find('/docs/controls/', 'target/site-pictures/gallery.json', 'there are no pictures: run scripts/site-pictures.sh');
 }
 
 // The languages of the data are those of the site.
 for (const kind of api.kinds) {
   for (const id of Object.keys(kind.languages)) {
     if (!languages.some((l) => l.id === id)) {
-      find('/start/', 'site/src/data/languages.json', `the language ${id} is not listed`);
+      find('/docs/start/', 'site/src/data/languages.json', `the language ${id} is not listed`);
     }
   }
 }
 
 // ---- the controls ----
-const overview = page('/controls/', 'site/src/pages/controls/index.astro');
+const overview = page('/docs/controls/', 'site/src/pages/docs/controls/index.astro');
 for (const kind of api.kinds) {
-  const url = `/controls/${repo.slug(kind.name)}/`;
+  const url = `/docs/controls/${repo.slug(kind.name)}/`;
   const notes = `docs/reference/kinds/${kind.name}.md`;
   if (!repo.exists(notes) || !kind.notes.length) find(url, notes, 'the notes are not there');
   if (!groups.some((group) => group.kinds.includes(kind.name))) {
-    find('/controls/', 'site/src/data/groups.json', `${kind.name} is in no group`);
+    find('/docs/controls/', 'site/src/data/groups.json', `${kind.name} is in no group`);
   }
   inEveryLanguage(url, 'crates/nativane-bindgen/src/samples.rs', (id) => kind.languages[id]?.sample?.code, `a sample of ${kind.name}`);
   const text = page(url, 'spec/nativane.toml');
   if (text) inEveryLanguage(url, notes, (id) => text.includes(`data-lang="${id}"`), 'the page');
-  if (overview && !overview.includes(`href="${url}"`)) find('/controls/', 'site/src/data/groups.json', `no link to ${kind.name}`);
+  if (overview && !overview.includes(`href="${url}"`)) find('/docs/controls/', 'site/src/data/groups.json', `no link to ${kind.name}`);
   pictures(url, kind.name);
 }
 for (const group of groups) {
   for (const name of group.kinds) {
     if (!api.kinds.some((k: any) => k.name === name)) {
-      find('/controls/', 'site/src/data/groups.json', `${name} is no kind`);
+      find('/docs/controls/', 'site/src/data/groups.json', `${name} is no kind`);
     }
   }
 }
@@ -107,9 +107,9 @@ if (showcase || PICTURES_REQUIRED) {
 }
 
 // ---- start ----
-page('/start/', 'site/src/pages/start/index.astro');
+page('/docs/start/', 'site/src/pages/docs/start/index.astro');
 for (const language of languages) {
-  const url = `/start/${language.id}/`;
+  const url = `/docs/start/${language.id}/`;
   const file = `skills/nativane/reference/${language.id}.md`;
   page(url, file);
   const setup = repo.sections(repo.document(file).body).find((s) => s.heading === language.setup);
@@ -120,9 +120,9 @@ for (const language of languages) {
 }
 
 // ---- guides ----
-page('/guides/', 'docs/guides/README.md');
+page('/docs/guides/', 'docs/guides/README.md');
 for (const file of repo.files('docs/guides', '.md').filter((f) => !f.endsWith('README.md'))) {
-  const url = `/guides/${file.split('/').at(-1)!.replace('.md', '')}/`;
+  const url = `/docs/guides/${file.split('/').at(-1)!.replace('.md', '')}/`;
   page(url, file);
   for (const [, block] of repo.read(file).matchAll(/<!-- code: ([^>]*)-->[\s\S]*?<!-- end code -->/g).map((m) => [m, m[0]] as const)) {
     const name = /<!-- code: (.*?) -->/.exec(block)![1];
@@ -131,9 +131,9 @@ for (const file of repo.files('docs/guides', '.md').filter((f) => !f.endsWith('R
 }
 
 // ---- reference: the same entries as that of the skill ----
-page('/reference/', 'site/src/pages/reference/index.astro');
+page('/docs/reference/', 'site/src/pages/docs/reference/index.astro');
 for (const language of languages) {
-  const url = `/reference/${language.id}/`;
+  const url = `/docs/reference/${language.id}/`;
   const file = `skills/nativane/reference/${language.id}.md`;
   const text = page(url, file);
   if (!text) continue;
@@ -154,41 +154,41 @@ function headings(text: string, level: number): string[] {
 }
 
 // ---- inspection ----
-const inspect = page('/inspect/', 'site/src/pages/inspect/index.astro');
+const inspect = page('/docs/inspect/', 'site/src/pages/docs/inspect/index.astro');
 for (const command of api.commands) {
-  if (inspect && !inspect.includes(`id="command-${command.name}"`)) find('/inspect/', 'crates/nativane-cli', `the command ${command.name} is not named`);
+  if (inspect && !inspect.includes(`id="command-${command.name}"`)) find('/docs/inspect/', 'crates/nativane-cli', `the command ${command.name} is not named`);
 }
 for (const issue of api.issues) {
-  if (inspect && !inspect.includes(`id="issue-${issue.type}"`)) find('/inspect/', 'docs/inspection.schema.json', `the issue ${issue.type} is not named`);
+  if (inspect && !inspect.includes(`id="issue-${issue.type}"`)) find('/docs/inspect/', 'docs/inspection.schema.json', `the issue ${issue.type} is not named`);
 }
-if (!repo.files('docs/reference/session', '.txt').length) find('/inspect/', 'docs/reference/session/', 'no session');
+if (!repo.files('docs/reference/session', '.txt').length) find('/docs/inspect/', 'docs/reference/session/', 'no session');
 for (const line of repo.read('site/src/data/actions.txt').trim().split('\n')) {
   const [command] = line.split(' ');
-  if (!api.commands.some((c: any) => c.name === command)) find('/controls/', 'site/src/data/actions.txt', `${command} is no command`);
+  if (!api.commands.some((c: any) => c.name === command)) find('/docs/controls/', 'site/src/data/actions.txt', `${command} is no command`);
 }
-page('/inspect/protocol/', 'docs/inspection.schema.json');
+page('/docs/inspect/protocol/', 'docs/inspection.schema.json');
 
 // ---- agents, examples, how ----
-page('/agents/', 'skills/nativane/SKILL.md');
-page('/examples/', 'crates/nativane/examples/');
+page('/docs/agents/', 'skills/nativane/SKILL.md');
+page('/docs/examples/', 'crates/nativane/examples/');
 for (const e of repo.examples()) {
   const file = `crates/nativane/examples/${e.name}.rs`;
-  if (!e.about) find(`/examples/${e.name}/`, file, 'no line about it: a comment with //! at its top');
-  page(`/examples/${e.name}/`, file);
+  if (!e.about) find(`/docs/examples/${e.name}/`, file, 'no line about it: a comment with //! at its top');
+  page(`/docs/examples/${e.name}/`, file);
 }
-page('/how/', 'docs/architecture.md');
-page('/how/architecture/', 'docs/architecture.md');
-page('/how/decisions/', 'docs/adr/');
+page('/docs/how/', 'docs/architecture.md');
+page('/docs/how/architecture/', 'docs/architecture.md');
+page('/docs/how/decisions/', 'docs/adr/');
 const numbers = repo.files('docs/adr', '.md').map((f) => Number(f.split('/').at(-1)!.split('-')[0]));
 for (let number = 1; number <= Math.max(...numbers); number++) {
   const times = numbers.filter((n) => n === number).length;
-  const url = `/how/decisions/${number}/`;
+  const url = `/docs/how/decisions/${number}/`;
   if (times !== 1) find(url, 'docs/adr/', `the number ${number} is there ${times} times`);
   else page(url, 'docs/adr/');
 }
 
 // ---- measurements ----
-page('/measurements/', 'docs/acceptance-m4/measurements.json');
+page('/docs/measurements/', 'docs/acceptance-m4/measurements.json');
 const measurements = 'docs/acceptance-m4/measurements.json';
 const measured = json(join(repo.ROOT, measurements)).platforms;
 const programs = new Set<string>(measured.flatMap((p: any) => p.programs.map((q: any) => `${q.program}, ${q.language}`)));
@@ -197,31 +197,31 @@ for (const platform of platforms.filter((p) => p.system)) {
   for (const program of programs) {
     const entry = found?.programs.find((q: any) => `${q.program}, ${q.language}` === program);
     if (!entry?.startup_ms?.median || !Object.keys(entry.memory_mib ?? {}).length) {
-      find('/measurements/', measurements, `no numbers of ${program} on ${platform.system}`);
+      find('/docs/measurements/', measurements, `no numbers of ${program} on ${platform.system}`);
     }
   }
 }
 
 // ---- state ----
-page('/state/', 'docs/state.md');
+page('/docs/state/', 'docs/state.md');
 const parts = repo.sections(repo.document('docs/state.md').body).filter((s) => s.text).map((s) => s.heading);
 for (const part of ['Works', 'Not there', 'Not tried', 'Next']) {
-  if (!parts.includes(part)) find('/state/', 'docs/state.md', `no part "${part}"`);
+  if (!parts.includes(part)) find('/docs/state/', 'docs/state.md', `no part "${part}"`);
 }
 
 // ---- licences and the rest ----
-page('/licences/', 'LICENSE');
+page('/docs/licences/', 'LICENSE');
 const fonts = (directory: string): string[] =>
   readdirSync(join(repo.ROOT, directory), { withFileTypes: true }).flatMap((entry) =>
     entry.isDirectory() ? fonts(`${directory}/${entry.name}`) : /\.(woff2?|ttf|otf)$/.test(entry.name) ? [`${directory}/${entry.name}`] : [],
   );
 for (const font of [...fonts('site/public'), ...fonts('site/src')]) {
   const licence = font.replace(/\.\w+$/, '.txt');
-  if (!repo.exists(licence)) find('/licences/', licence, `the licence of ${font} is not there`);
+  if (!repo.exists(licence)) find('/docs/licences/', licence, `the licence of ${font} is not there`);
 }
 const list = join(repo.PROGRAMS, 'crates.json');
 for (const crate of json(list)) {
-  if (!crate.license) find('/licences/', 'Cargo.lock', `${crate.name} names no licence`);
+  if (!crate.license) find('/docs/licences/', 'Cargo.lock', `${crate.name} names no licence`);
 }
 for (const url of ['/404.html', '/skill.zip', '/llms.txt', '/sitemap.xml', '/robots.txt', '/favicon.svg']) {
   page(url, 'site/');

@@ -1,0 +1,39 @@
+---
+// The packages of the registries. One that is not published yet is a marked
+// place: `published` in packages.json turns it into a command to copy.
+import Table from './Table.astro';
+import languages from '../data/languages.json';
+import packages from '../data/packages.json';
+
+const rows = packages.map((entry) => ({
+  ...entry,
+  language: languages.find((language) => language.id === entry.language)!.name,
+}));
+const isAny = packages.some((entry) => entry.published);
+---
+
+<Table label="Packages" columns={['Language', 'Where', 'Install']}>
+  {
+    rows.map((entry) => (
+      <tr>
+        <th scope="row">{entry.language}</th>
+        <td>{entry.registry}</td>
+        <td>
+          {entry.published && entry.install ? (
+            <code>{entry.install}</code>
+          ) : (
+            <span class="planned">Not published yet</span>
+          )}
+        </td>
+      </tr>
+    ))
+  }
+</Table>
+{
+  !isAny && (
+    <p>
+      Packages are on their way. Until they are there, a package named nativane in one of these
+      registries is not from this project: build from source, as the pages above say.
+    </p>
+  )
+}

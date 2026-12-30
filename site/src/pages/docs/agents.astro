@@ -1,0 +1,57 @@
+---
+import Page from '../../layouts/Page.astro';
+import Contents from '../../components/Contents.astro';
+import Markdown from '../../components/Markdown.astro';
+import { document, section } from '../../lib/repo.ts';
+
+const skill = document('skills/nativane/SKILL.md');
+// The front matter says when an agent takes the skill up.
+const body = skill.body;
+const report = document('docs/acceptance-m4.md');
+const trial = ['What was asked', 'How the runs were kept apart', 'Results', 'What they show and what not'];
+---
+
+<Page title="For coding agents">
+  <h1>For coding agents</h1>
+  <p>
+    The skill is what a coding agent reads before it writes or repairs an application with
+    Nativane: how to set up each language, the whole API, and how to look at and operate the
+    running program.
+  </p>
+  <Contents
+    entries={[
+      { url: '#get', text: 'How an agent gets it' },
+      { url: '#skill', text: 'The skill' },
+      { url: '#trial', text: 'What the trial showed' },
+    ]}
+  />
+  <section>
+    <h2 id="get">How an agent gets it</h2>
+    <p>With the command <code>nativane</code> on your computer, in the folder of your project:</p>
+    <pre class="astro-code" tabindex="0" role="region" aria-label="Install the skill"><code>nativane skill install</code></pre>
+    <p>Without it:</p>
+    <ul>
+      <li>
+        Download <a href="/skill.zip">skill.zip</a> and unpack it where your agent looks for skills,
+        such as <code>.claude/skills/</code> of a project.
+      </li>
+      <li>Or give the agent the address of <a href="/llms.txt">llms.txt</a>, which leads to the same as plain text.</li>
+      <li>It is <code>skills/nativane</code> in the repository.</li>
+    </ul>
+  </section>
+  <section>
+    <h2 id="skill">The skill</h2>
+    <Markdown text={body} from={skill.file} shift={1} />
+  </section>
+  <section>
+    <h2 id="trial">What the trial showed</h2>
+    {
+      trial.map((heading) => (
+        <>
+          <h3 id={heading.toLowerCase().replaceAll(' ', '-')}>{heading}</h3>
+          <Markdown text={section(report.body, heading, report.file)} from={report.file} shift={1} />
+        </>
+      ))
+    }
+  </section>
+</Page>

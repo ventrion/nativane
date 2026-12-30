@@ -1,0 +1,23 @@
+---
+import Page from '../../layouts/Page.astro';
+import Markdown from '../../components/Markdown.astro';
+import Measurements from '../../components/Measurements.astro';
+import { all } from '../../lib/data.ts';
+import { GITHUB } from '../../lib/repo.ts';
+import { document, section } from '../../lib/repo.ts';
+
+const [found] = await all('measurements');
+const report = document(found.report);
+const method = section(report.body, 'Measurements', found.report).split(/^### /m)[0]!;
+---
+
+<Page title="Measurements">
+  <h1>Start, memory and size</h1>
+  <p>
+    Taken with revision <a href={`${GITHUB}/commit/${found.revision}`}><code>{found.revision}</code></a>,
+    which may be older than the revision of this site.
+  </p>
+  <h2 id="method">Method</h2>
+  <Markdown text={method} from={found.report} />
+  <Measurements />
+</Page>

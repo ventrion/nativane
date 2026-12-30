@@ -31,6 +31,14 @@ addEventListener('pageshow', () => {
   show();
 });
 
+// ---- the pages ----
+// The place where the reader is, in the middle of the list.
+const side = document.querySelector<HTMLElement>('.side');
+const current = side?.querySelector<HTMLElement>('[aria-current]');
+if (side && current && side.scrollHeight > side.clientHeight) {
+  side.scrollTop = current.getBoundingClientRect().top - side.getBoundingClientRect().top - side.clientHeight / 2;
+}
+
 // ---- the search ----
 type Result = { url: string; title: string };
 type Name = Result & { names: string[] };
@@ -41,7 +49,11 @@ const load = () =>
   (loaded ??= Promise.all([
     fetch('/search-names.json').then((answer) => answer.json()),
     // Made by Pagefind after the build.
-    import(/* @vite-ignore */ `${location.origin}/pagefind/pagefind.js`),
+    // The index is small enough to be searched without a worker, which would be
+    // one more file to load.
+    import(/* @vite-ignore */ `${location.origin}/pagefind/pagefind.js`).then((pagefind) =>
+      pagefind.createInstance({ noWorker: true }),
+    ),
   ]));
 
 /** What is named so comes first, then what Pagefind finds in the text. */
