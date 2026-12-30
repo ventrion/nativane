@@ -11,10 +11,11 @@ from nativane.gtk import Gtk
 
 # GTK makes its context with EGL, and PyOpenGL would look for one of GLX on X11.
 os.environ.setdefault("PYOPENGL_PLATFORM", "egl")
-from gi.repository import Gdk, GLib  # noqa: E402
-from OpenGL import GL  # noqa: E402
+from gi.repository import Gdk, GLib
+from OpenGL import GL
 
-# The crystal has no file: the graphics card computes its 36 corners, three for each side.
+# The crystal has no file: the graphics card computes its 36 corners, three for each
+# side.
 VERTEX = """
 uniform vec2 fit;
 uniform float angle;
@@ -30,16 +31,18 @@ vec3 turned(vec3 point) {
     vec2 a = vec2(cos(radians(angle)), sin(radians(angle)));
     point.xz = vec2(a.x * point.x + a.y * point.z, a.x * point.z - a.y * point.x);
     // It leans to us, so that one sees it from above.
-    return vec3(point.x, 0.94 * point.y - 0.34 * point.z, 0.34 * point.y + 0.94 * point.z);
+    return vec3(point.x, 0.94 * point.y - 0.34 * point.z,
+        0.34 * point.y + 0.94 * point.z);
 }
 
 void main() {
     int side = gl_VertexID / 3;
     int upper = side < 6 ? 1 : 0;
     // Against the clock, seen from outside.
-    vec3 points[3] = vec3[3](vec3(0.0, upper == 1 ? 1.1 : -1.1, 0.0), corner(side + upper),
-        corner(side + 1 - upper));
-    normal = turned(normalize(cross(points[1] - points[0], points[2] - points[0])));
+    vec3 points[3] = vec3[3](vec3(0.0, upper == 1 ? 1.1 : -1.1, 0.0),
+        corner(side + upper), corner(side + 1 - upper));
+    normal = cross(points[1] - points[0], points[2] - points[0]);
+    normal = turned(normalize(normal));
     place = turned(points[gl_VertexID % 3]) - vec3(0.0, 0.0, 4.0);
     gl_Position = vec4(fit * 3.0 * place.xy, -0.5 * place.z, -place.z);
 }"""
@@ -56,6 +59,12 @@ void main() {
     float shine = pow(max(dot(reflect(-light, normal), normalize(-place)), 0.0), 12.0);
     pixel = vec4(min(color * shade + 0.35 * shine, 1.0), 1.0);
 }"""
+
+_STYLE = Gtk.CssProvider()
+_STYLE.load_from_string(
+    """.crystal:focus-visible { outline: 2px solid alpha(currentColor, 0.5);
+    outline-offset: 3px; }"""
+)
 
 
 class Solid:
@@ -77,6 +86,11 @@ class Solid:
         self.widget.connect("render", self._render)
         self.widget.connect("map", lambda _: self._go_on())
         self._take_input()
+        # GTK draws the line around it, as the guide on controls of one's own explains.
+        self.widget.add_css_class("crystal")
+        Gtk.StyleContext.add_provider_for_display(
+            self.widget.get_display(), _STYLE, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
 
     def show(self, angle: float) -> None:
         self._angle = angle
@@ -103,7 +117,10 @@ class Solid:
         if area.get_api() == Gdk.GLAPI.GLES:
             header = "#version 300 es\nprecision highp float;"
         self._program = GL.glCreateProgram()
-        for kind, code in ((GL.GL_VERTEX_SHADER, VERTEX), (GL.GL_FRAGMENT_SHADER, FRAGMENT)):
+        for kind, code in (
+            (GL.GL_VERTEX_SHADER, VERTEX),
+            (GL.GL_FRAGMENT_SHADER, FRAGMENT),
+        ):
             shader = GL.glCreateShader(kind)
             GL.glShaderSource(shader, header + code)
             GL.glCompileShader(shader)
@@ -131,13 +148,13 @@ class Solid:
 
     # snippet: drawing
     def _render(self, area: Gtk.GLArea, _context: Gdk.GLContext) -> bool:
-        """GTK asks for a picture also when the size or the scale of the screen is another
-        one."""
+        """GTK asks for a picture also when the size or the scale of the screen is
+        another one."""
         # The size of the widget is in logical pixels.
         scale = area.get_scale_factor()
         size = (area.get_width() * scale, area.get_height() * scale)
-        # The picture of GTK has one sample for each pixel. For smooth edges this goes into
-        # another one first, which has four.
+        # The picture of GTK has one sample for each pixel. For smooth edges this goes
+        # into another one first, which has four.
         target = GL.glGetIntegerv(GL.GL_DRAW_FRAMEBUFFER_BINDING)
         GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, self._frame)
         if self._size != size:

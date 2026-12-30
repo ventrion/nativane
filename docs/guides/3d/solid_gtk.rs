@@ -48,6 +48,7 @@ impl Solid {
             is_ticking: Cell::default(),
             on_turn: Box::new(on_turn),
         });
+        show_the_focus(&own.area);
         own.take_input();
         own.draw_when_asked();
         Solid(own)
@@ -263,6 +264,23 @@ impl Smooth {
     }
 }
 // end: drawing
+
+/// GTK draws the line around it, as the guide on controls of one's own explains.
+fn show_the_focus(area: &gtk4::GLArea) {
+    thread_local!(static STYLE: gtk4::CssProvider = {
+        let style = gtk4::CssProvider::new();
+        style.load_from_string(
+            ".crystal:focus-visible { outline: 2px solid alpha(currentColor, 0.5);
+                 outline-offset: 3px; }",
+        );
+        style
+    });
+    area.add_css_class("crystal");
+    let priority = gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION;
+    STYLE.with(|style| {
+        gtk4::style_context_add_provider_for_display(&area.display(), style, priority);
+    });
+}
 
 /// The functions of OpenGL have no fixed place. The library EGL knows it, also for a context
 /// that GTK has made with GLX.

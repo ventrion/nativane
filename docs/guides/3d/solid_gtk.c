@@ -236,6 +236,21 @@ static gboolean press_key(
     return TRUE;
 }
 
+// GTK draws the line around it, as the guide on controls of one's own explains.
+static void show_the_focus(GtkWidget *area)
+{
+    static GtkCssProvider *style;
+    if (style == NULL) {
+        style = gtk_css_provider_new();
+        gtk_css_provider_load_from_string(style,
+            ".crystal:focus-visible { outline: 2px solid alpha(currentColor, 0.5);"
+            " outline-offset: 3px; }");
+    }
+    gtk_widget_add_css_class(area, "crystal");
+    gtk_style_context_add_provider_for_display(gtk_widget_get_display(area),
+        GTK_STYLE_PROVIDER(style), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+}
+
 static void free_own(gpointer data)
 {
     Own *own = data;
@@ -255,6 +270,7 @@ void *solid_new(const char *name, void (*on_turn)(void *data, double angle), voi
     own->on_turn = on_turn, own->data = data, own->free_data = free_data;
     g_object_set_data_full(G_OBJECT(area), "own", own, free_own);
     gtk_widget_set_focusable(area, TRUE);
+    show_the_focus(area);
     gtk_accessible_update_property(
         GTK_ACCESSIBLE(area), GTK_ACCESSIBLE_PROPERTY_LABEL, name, -1);
     g_signal_connect(area, "realize", G_CALLBACK(realize), own);

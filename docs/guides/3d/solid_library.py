@@ -31,20 +31,21 @@ _LIBRARY.solid_show.argtypes = [ctypes.c_void_p, ctypes.c_double]
 _LIBRARY.solid_paint.argtypes = [ctypes.c_void_p, *[ctypes.c_float] * 3]
 _LIBRARY.solid_turn.argtypes = [ctypes.c_void_p, ctypes.c_int]
 
-# ctypes keeps no function that C has got. So there is one of each for all crystals, which
-# are told apart by a number.
+# ctypes keeps no function that C has got. So there is one of each for all crystals,
+# which are told apart by a number.
 _HANDLERS: dict[int, Callable[[float], None]] = {}
 _NUMBERS = itertools.count(1)
 
 
-@_TURNED
 def _turned(number: int, angle: float) -> None:
     _HANDLERS[number](angle)
 
 
-@_GONE
 def _gone(number: int) -> None:
     del _HANDLERS[number]
+
+
+_ON_TURNED, _ON_GONE = _TURNED(_turned), _GONE(_gone)
 
 
 class Solid:
@@ -53,7 +54,7 @@ class Solid:
     def __init__(self, name: str, on_turn: Callable[[float], None]) -> None:
         number = next(_NUMBERS)
         _HANDLERS[number] = on_turn
-        made = _LIBRARY.solid_new(name.encode(), _turned, number, _gone)
+        made = _LIBRARY.solid_new(name.encode(), _ON_TURNED, number, _ON_GONE)
         self.widget = ctypes.c_void_p(made)
 
     def show(self, angle: float) -> None:

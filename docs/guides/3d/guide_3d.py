@@ -1,5 +1,5 @@
-"""The program of the guide "Show 3D": a crystal that the graphics card draws, and nodes that
-turn and paint it. What draws it is in a file for each platform."""
+"""The program of the guide "Show 3D": a crystal that the graphics card draws, and nodes
+that turn and paint it. What draws it is in a file for each platform."""
 
 import sys
 
@@ -12,7 +12,11 @@ else:
     from solid_gtk import Solid
 # end: platforms
 
-COLORS = {"Amber": (1.0, 0.62, 0.16), "Sea": (0.13, 0.62, 0.8), "Rose": (0.9, 0.3, 0.45)}
+COLORS = {
+    "Amber": (1.0, 0.62, 0.16),
+    "Sea": (0.13, 0.62, 0.8),
+    "Rose": (0.9, 0.3, 0.45),
+}
 
 
 def build(ui: Ui) -> None:
@@ -43,7 +47,9 @@ def build(ui: Ui) -> None:
         .gap(12)
         .width(180)
         .child(
-            ui.label().id("degrees").text(angle.map(lambda degrees: f"Turned by {degrees:.0f}°"))
+            ui.label()
+            .id("degrees")
+            .text(angle.map(lambda degrees: f"Turned by {degrees:.0f}°"))
         )
         .child(
             ui.slider()
@@ -54,7 +60,11 @@ def build(ui: Ui) -> None:
             .on_change(angle.set)
         )
         .child(
-            ui.checkbox().id("turns").text("Turn by itself").checked(turns).on_change(turns.set)
+            ui.checkbox()
+            .id("turns")
+            .text("Turn by itself")
+            .checked(turns)
+            .on_change(turns.set)
         )
         .child(
             ui.select()
