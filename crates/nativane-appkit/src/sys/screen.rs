@@ -9,8 +9,8 @@ use objc2::encode::{Encoding, RefEncode};
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyClass, AnyObject};
 use objc2::{AnyThread, msg_send};
-use objc2_app_kit::{NSBitmapImageRep, NSCompositingOperation, NSWindow};
-use objc2_foundation::{NSPoint, NSRect, NSSize};
+use objc2_app_kit::{NSBitmapImageRep, NSCompositingOperation, NSView, NSWindow};
+use objc2_foundation::{NSArray, NSPoint, NSRect, NSSize};
 
 /// An opaque type of Core Graphics.
 #[repr(C)]
@@ -27,6 +27,40 @@ type CreateImage = unsafe extern "C" fn(NSRect, u32, u32, u32) -> *mut CGImage;
 
 unsafe extern "C" {
     fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
+}
+
+/// Whether something in a view is drawn elsewhere, as far as that can be told: with
+/// Metal or OpenGL, by a player for videos, or by WebKit.
+pub(crate) fn is_drawn_elsewhere(view: &NSView) -> bool {
+    // By their names, as the libraries that they are in may not even be loaded.
+    let classes = [
+        c"CAMetalLayer",
+        c"CAOpenGLLayer",
+        c"AVPlayerLayer",
+        c"AVSampleBufferDisplayLayer",
+        c"NSOpenGLView",
+        c"WKWebView",
+    ];
+    let classes: Vec<_> = classes.into_iter().filter_map(AnyClass::get).collect();
+    let mut waiting: Vec<Retained<AnyObject>> = vec![view.into()];
+    while let Some(object) = waiting.pop() {
+        // SAFETY: a method of every object.
+        let is_one = |class: &&AnyClass| unsafe { msg_send![&*object, isKindOfClass: *class] };
+        if classes.iter().any(is_one) {
+            return true;
+        }
+        if let Some(view) = object.downcast_ref::<NSView>() {
+            waiting.extend(view.subviews().to_vec().into_iter().map(Into::into));
+            // SAFETY: a view has this method.
+            let layer: Option<Retained<AnyObject>> = unsafe { msg_send![view, layer] };
+            waiting.extend(layer);
+        } else {
+            // SAFETY: anything else here is a layer, which has this method.
+            let inside: Option<Retained<NSArray>> = unsafe { msg_send![&*object, sublayers] };
+            waiting.extend(inside.into_iter().flat_map(|layers| layers.to_vec()));
+        }
+    }
+    false
 }
 
 /// The picture that the window server has of a window, with its frame. It needs no

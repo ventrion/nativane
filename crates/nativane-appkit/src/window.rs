@@ -6,7 +6,8 @@ use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{
     NSAccessibility, NSAppearanceCustomization, NSBezierPath, NSColor, NSFont, NSGraphicsContext,
-    NSLineBreakMode, NSTextField, NSView, NSWindow, NSWindowStyleMask, NSWindowTabbingMode,
+    NSLineBreakMode, NSProgressIndicator, NSTextField, NSView, NSWindow, NSWindowStyleMask,
+    NSWindowTabbingMode,
 };
 use objc2_foundation::{NSCopying, NSIntersectionRect, NSPoint, NSRect, NSSize, NSString};
 
@@ -529,17 +530,49 @@ impl Shared {
         if place.size.width <= 0.0 || place.size.height <= 0.0 {
             return Err(failed("the node has no size, or is outside its window"));
         }
-        let png = draw(&native, &content, place);
+        let missing = self.missing_from_views(window, place);
+        let png = draw(&native, &content, place, &missing);
         let png = png.ok_or_else(|| failed("AppKit gives no picture of the window"))?;
         Ok(Image { png })
     }
+
+    /// The parts of an area of a window that are missing where the views draw themselves
+    /// into a picture.
+    fn missing_from_views(&self, window: NodeId, area: NSRect) -> Vec<NSRect> {
+        let views = self
+            .controls_of(window)
+            .map_or_else(Vec::new, |found| found.1);
+        let mut missing = Vec::new();
+        for (node, view) in views {
+            if view.isHiddenOrHasHiddenAncestor() {
+                continue;
+            }
+            // On macOS 26 a Table costs the whole picture its rows, and also what is
+            // around them.
+            if self.with_node(node, |entry| entry.kind) == Some(WidgetKind::Table) {
+                return vec![area];
+            }
+            let bar = view.downcast_ref::<NSProgressIndicator>();
+            let content = self.content(node);
+            let is_missing = bar.is_some_and(|bar| bar.isIndeterminate())
+                || content.is_some_and(|content| sys::is_drawn_elsewhere(&content));
+            let Some(place) = self.place(node).filter(|_| is_missing) else {
+                continue;
+            };
+            let place = NSIntersectionRect(self.part_in_view(node, place), area);
+            if place.size.width > 0.0 && place.size.height > 0.0 {
+                missing.push(place);
+            }
+        }
+        missing
+    }
 }
 
-/// A part of the content of a window, as a PNG file. The views draw themselves into the
-/// picture, and over that comes what the window server has composed of the window, which
-/// is what the screen shows, also where other windows cover it. It has nothing of a window
-/// that is minimized or hidden or with a locked screen, and nothing in the round corners.
-fn draw(window: &NSWindow, content: &NSView, area: NSRect) -> Option<Vec<u8>> {
+/// A part of the content of a window, as a PNG file. Its views draw themselves into
+/// the picture, so it does not matter whether the user sees the window. Over what is
+/// `missing` then comes what the window server has composed, if the window is on the
+/// screen.
+fn draw(window: &NSWindow, content: &NSView, area: NSRect, missing: &[NSRect]) -> Option<Vec<u8>> {
     // The background belongs to the view around it.
     let around = sys::around(content)?;
     let area = content.convertRect_toView(area, Some(&around));
@@ -556,11 +589,16 @@ fn draw(window: &NSWindow, content: &NSView, area: NSRect) -> Option<Vec<u8>> {
     look.performAsCurrentDrawingAppearance(&fill);
     NSGraphicsContext::restoreGraphicsState_class();
     around.cacheDisplayInRect_toBitmapImageRep(area, &picture);
-    if let Some(composed) = sys::composed(window) {
+    let composed = (!missing.is_empty()).then(|| sys::composed(window));
+    if let Some(composed) = composed.flatten() {
         NSGraphicsContext::saveGraphicsState_class();
         NSGraphicsContext::setCurrentContext(Some(&context));
-        let from = around.convertRect_toView(area, None);
-        sys::draw_over(&composed, from, NSRect::new(NSPoint::ZERO, area.size));
+        for place in missing {
+            let to = content.convertRect_toView(*place, Some(&around));
+            let corner = NSPoint::new(to.origin.x - area.origin.x, to.origin.y - area.origin.y);
+            let from = content.convertRect_toView(*place, None);
+            sys::draw_over(&composed, from, NSRect::new(corner, from.size));
+        }
         NSGraphicsContext::restoreGraphicsState_class();
     }
     sys::png(&picture)
