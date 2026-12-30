@@ -470,3 +470,5 @@
 {"id":"01MB37Z0T5FTSG1SRKM1JXJHCC","ts":"2026-12-30T10:29:35.173Z","ticket":"f1v1y2","op":"set","actor":"runner/claude@web","set":{"status":"in_progress","assignee":"runner/claude@web"}}
 {"id":"01MB37Z0TH2FGCRJSF8AM6VJ0N","ts":"2026-12-30T10:29:35.185Z","ticket":"f1v1y2","op":"comment","actor":"runner/claude@web","text":"In work in the session \"Nativane website\"."}
 {"id":"01MB37Z0TX0SDG7R3DNR8166Q2","ts":"2026-12-30T10:29:35.197Z","ticket":"q88gbv","op":"comment","actor":"runner/claude@web","text":"The owner agreed on 2026-12-30: GitHub Pages of ventrion/nativane may be switched from the branch gh-pages to GitHub Actions, for direct deployment, when the new site is ready. The orchestrating session does it."}
+{"id":"01MB38E9FP1S839MCZ6FQK9R0S","ts":"2026-12-30T10:37:55.574Z","ticket":"ean69q","op":"set","actor":"runner/claude@m5","set":{"status":"in_progress","assignee":"runner/claude@m5"}}
+{"id":"01MB38E9G2N3ZP01HZMRJ9F0YJ","ts":"2026-12-30T10:37:55.586Z","ticket":"bs7spf","op":"set","actor":"runner/claude@m5","set":{"status":"in_progress","assignee":"runner/claude@m5"}}
