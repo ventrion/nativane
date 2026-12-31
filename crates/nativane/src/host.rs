@@ -56,9 +56,9 @@ impl NativeHost {
     /// and nothing has to be said when that changes. It may read states but not set any. A
     /// second call replaces it.
     #[track_caller]
-    pub fn parts(&self, mut parts: impl FnMut() -> Vec<Part> + 'static) -> NativeHost {
+    pub fn parts(&self, parts: impl FnMut() -> Vec<Part> + 'static) -> NativeHost {
         self.node().change("parts", |app, node, _| {
-            app.set_parts(node, Some(Box::new(move || parts())))
+            app.set_parts(node, Some(Box::new(parts)))
         });
         *self
     }
