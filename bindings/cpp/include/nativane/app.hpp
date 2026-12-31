@@ -24,7 +24,7 @@ public:
         none,
         /// The platform cannot run the application, for lack of a display for
         /// example, or has failed, or the id of the application is not valid, or
-        /// `run` was called in a callback.
+        /// `run` was called in a callback, or `start` with the library without a screen.
         start,
         /// The function that builds the interface has made wrong calls, which
         /// `errors` has, or has thrown an exception, or both.
@@ -36,7 +36,7 @@ public:
         turn,
     };
 
-    /// No error, for `app::run` to change.
+    /// No error, for `app::run` and `app::start` to change.
     run_error() = default;
 
     explicit operator bool() const noexcept { return why_ != reason::none; }
@@ -58,8 +58,53 @@ private:
     std::exception_ptr thrown_;
 };
 
+/// An application that `app::start` has started within a program that has the loop.
+/// The end of this handle ends the application, as `quit` does, so the program keeps
+/// it for as long as the page is to be there. It can be moved, but not copied.
+class running {
+public:
+    /// None.
+    running() noexcept = default;
+    running(running&& other) noexcept : handle_(std::exchange(other.handle_, 0)) {}
+    running& operator=(running&& other) noexcept
+    {
+        if (this != &other) {
+            quit();
+            handle_ = std::exchange(other.handle_, 0);
+        }
+        return *this;
+    }
+    ~running() { quit(); }
+
+    /// Whether it has not ended yet, which it also does when its last window has
+    /// closed. Only the thread of the application is told.
+    bool is_running() const noexcept { return detail::reporter::of(handle_) != nullptr; }
+    explicit operator bool() const noexcept { return is_running(); }
+
+    /// Ends the application as `ui::quit` does, and at once: the handlers of
+    /// `on_closed` have run when this returns. In a handler of the application, or on
+    /// another thread, that happens a little later. A program that ends its loop itself
+    /// calls it before that, or lets go of the handle, as nothing runs after the loop.
+    /// Does nothing after the end.
+    void quit() noexcept
+    {
+        if (handle_ != 0 && nva_app_quit_now(handle_) == NVA_ERROR_THREAD)
+            nva_app_quit(handle_);
+    }
+
+    /// Lets the application go on without this handle, until its last window has
+    /// closed, as after the end of the window around it.
+    void detach() noexcept { handle_ = 0; }
+
+private:
+    friend class app;
+    explicit running(nva_app handle) noexcept : handle_(handle) {}
+
+    nva_app handle_ = 0;
+};
+
 /// An application: its id, and what it does with errors. `run` shows its
-/// interface.
+/// interface, and `start` does so within a program that has the loop.
 class app {
 public:
     /// An application with an id such as "org.example.Notes", by which the
@@ -127,8 +172,60 @@ public:
             return fail(error, run_error::reason::start,
                 "run was called in a callback, such as a handler or a posted function");
         const nva_app handle = nva_app_new(NVA_ABI_VERSION, id_.data(), id_.size());
-        if (handle == 0)
-            return fail(error, run_error::reason::start, nva_last_error_message());
+        return is_built(handle, build, error) ? show(handle, &nva_app_run, error) : EXIT_FAILURE;
+    }
+
+    /// Builds the interface within a program that has windows and a loop of its own,
+    /// and returns. The program gets the widget of a window with `window::widget`, for
+    /// which it includes the header of the platform, such as <nativane/gtk.hpp>, and puts
+    /// it where it likes:
+    ///
+    ///     auto settings = nativane::app("org.example.Files").start([=](nativane::ui ui) {
+    ///         auto window = ui.window().child(ui.checkbox().text("Show hidden files"));
+    ///         gtk_stack_add_child(stack, window.widget());
+    ///     });
+    ///
+    /// The loop of the program runs the application, until its last window has closed, as
+    /// after the end of the window around it, or until the handle that this returns
+    /// ends. So keep that, or call its `detach`.
+    ///
+    /// The errors are those of `run`, and are written to stderr. The handle is empty
+    /// then. Those of turns go to the handler for errors alone. It may be called in a
+    /// handler of another application.
+    template <class F>
+        requires detail::callable<F, ui>
+    [[nodiscard]] running start(F&& build)
+    {
+        run_error error;
+        running started = start(std::forward<F>(build), error);
+        if (error)
+            detail::print(error.what());
+        return started;
+    }
+
+    /// The same, but instead of writing to stderr it gives the error to a program
+    /// that shows it in another way.
+    template <class F>
+        requires detail::callable<F, ui>
+    [[nodiscard]] running start(F&& build, run_error& error)
+    {
+        error = {};
+        const nva_app handle = nva_app_new_within(NVA_ABI_VERSION, id_.data(), id_.size());
+        if (is_built(handle, build, error) && show(handle, &nva_app_start, error) == EXIT_SUCCESS)
+            return running(handle);
+        return running();
+    }
+
+private:
+    /// Whether `build` has built the interface of a new application, which else has
+    /// ended.
+    template <class F>
+    bool is_built(nva_app handle, F& build, run_error& error)
+    {
+        if (handle == 0) {
+            fail(error, run_error::reason::start, nva_last_error_message());
+            return false;
+        }
         // The library owns it from here on.
         auto* const reporter = new detail::reporter(handle, on_error_);
         nva_app_on_error(handle, &detail::on_error, reporter, &detail::release<detail::reporter>);
@@ -141,10 +238,19 @@ public:
             error.thrown_ = std::current_exception();
             error.text_ = "\n  " + detail::message_of_exception();
         }
-        return finish(handle, reporter->finish(), error);
+        std::vector<nativane::error> errors = reporter->finish();
+        if (errors.empty() && error.thrown_ == nullptr)
+            return true;
+        nva_app_destroy(handle);
+        std::string lines;
+        for (const auto& one : errors)
+            lines.append("\n  ").append(one.what());
+        lines += error.text_;
+        error.errors_ = std::move(errors);
+        fail(error, run_error::reason::build, lines.c_str());
+        return false;
     }
 
-private:
     static int fail(run_error& error, run_error::reason why, const char* message)
     {
         error.why_ = why;
@@ -162,18 +268,9 @@ private:
         return EXIT_FAILURE;
     }
 
-    static int finish(nva_app handle, std::vector<nativane::error> errors, run_error& error)
+    static int show(nva_app handle, nva_status (*function)(nva_app), run_error& error)
     {
-        if (!errors.empty() || error.thrown_ != nullptr) {
-            nva_app_destroy(handle);
-            std::string lines;
-            for (const auto& one : errors)
-                lines.append("\n  ").append(one.what());
-            lines += error.text_;
-            error.errors_ = std::move(errors);
-            return fail(error, run_error::reason::build, lines.c_str());
-        }
-        switch (nva_app_run(handle)) {
+        switch (function(handle)) {
         case NVA_OK:
             return EXIT_SUCCESS;
         case NVA_ERROR_INTERFACE:

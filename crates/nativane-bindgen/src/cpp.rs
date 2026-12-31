@@ -16,6 +16,8 @@ pub(crate) const HEADER: &str = "\
 
 /// The kind whose content is a widget of the platform.
 const NATIVE_HOST: &str = "NativeHost";
+/// The kind that can be embedded.
+const WINDOW: &str = "Window";
 /// The kind that shows records.
 const TABLE: &str = "Table";
 const LIST: &str = "List";
@@ -357,6 +359,9 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
         follow(out, &class);
         parts(out, &class);
     }
+    if kind.name == WINDOW {
+        widget(out, &class);
+    }
     if kind.name == TABLE {
         records(out, &class);
         scroll_to(out, &class, "table");
@@ -641,6 +646,36 @@ fn content(out: &mut String, class: &Class) {
          void remove_content({WHERE}) const\n    {{\n        \
          change(&Platform::remove_content, {});\n    }}\n",
         class.call("remove_content")
+    );
+}
+
+/// The method that gives the widget of an embedded Window, whose type the header of the
+/// platform adds.
+fn widget(out: &mut String, class: &Class) {
+    let template = "    template <class Platform = detail::include_the_header_of_the_platform>\n";
+    let doc = "The widget that shows the content of this window, in place of a window that Nativane\n\
+               makes, for a program that has windows of its own and calls `app::start`: with GTK a\n\
+               `GtkWidget *`, on Windows an `HWND`, on macOS an `NSView *`. This needs the header of\n\
+               the platform, <nativane/gtk.hpp>, <nativane/win32.hpp> or <nativane/appkit.hpp>,\n\
+               which says how the program puts it into its own window. Every call returns the same\n\
+               one.\n\n\
+               This window closes, with `on_closed`, when the one around the widget is destroyed.\n\
+               When this one goes first, the widget stays, empty.\n\n\
+               It is an error to ask for it once the window is shown in one of its own; null comes\n\
+               back then.";
+    for line in doc.lines() {
+        let _ = writeln!(out, "{}", format!("    /// {line}").trim_end());
+    }
+    let _ = writeln!(
+        out,
+        "{template}    [[nodiscard]] typename Platform::widget* widget(\n        {WHERE}) const\n    \
+         {{\n        \
+         typename Platform::widget* const made =\n            \
+         handle() == 0 ? nullptr : Platform::widget_of(handle());\n        \
+         if (handle() != 0 && made == nullptr)\n            \
+         detail::report(nva_last_error(), {});\n        \
+         return made;\n    }}\n",
+        class.call("widget")
     );
 }
 

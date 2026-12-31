@@ -310,10 +310,6 @@ fn the_counter_counts() {
 /// Elsewhere the same page is a program of its own.
 #[test]
 fn the_embedded_page_works_in_the_window_of_another_application() {
-    if std::env::var_os("NATIVANE_EXAMPLES").is_some() {
-        // Only in Rust so far.
-        return;
-    }
     let place = tempfile::tempdir().unwrap();
     let mut page = Example::start("embedded", place.path());
     // The program around it shows its window after the page is built.

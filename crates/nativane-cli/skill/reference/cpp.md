@@ -3,7 +3,7 @@
 
 The API of Nativane for applications in C++20, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application. `nativane skill install` puts this skill into your project; `cargo install --locked nativane-cli` installs the command.
 
-Contents: [Build with it](#build-with-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+Contents: [Build with it](#build-with-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [In an application that you have](#in-an-application-that-you-have), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Build with it
 
@@ -478,6 +478,72 @@ auto host = ui.native_host().accessible_label("Calendar").content(calendar);
 ```
 
 Any `NSView` that is in no other view will do. The host retains it, so compile with `-fobjc-arc` and there is nothing to release. Its natural size is what AppKit knows of it, and otherwise the size that it has when it comes, so a view that only draws is made with a frame, or the node gets a width and a height. Its target and action are Objective-C: a target that holds a `nativane::state` brings a value into the interface.
+
+## In an application that you have
+
+A program with windows and a loop of its own takes one page or panel from Nativane: `start` in place of `run` builds the interface and returns, and `widget` of a `window` goes where any widget of the platform goes. With GTK4 it is a `GtkWidget *`, from `<nativane/gtk.hpp>`:
+
+```cpp
+/// Adds the page that Nativane shows.
+nativane::running add_appearance(GtkStack* pages)
+{
+    return nativane::app("dev.nativane.Embedded").start([=](nativane::ui ui) {
+        auto window = appearance(ui);
+        gtk_stack_add_titled(pages, window.widget(), "appearance", "Appearance");
+    });
+}
+```
+
+`start` returns a `nativane::running`, which can be moved. **Its end ends the page**, so keep it for as long as the page is to be there, or call `detach`. The page also ends with the window around it: `on_closed` runs in both cases. A program that ends its loop itself calls `quit` before, or lets go of the handle. If the interface could not be built, the handle is empty, and the error is on stderr, or in the `run_error` that `start` was given.
+
+You get no reference to the widget: it is held by the container that you put it into. If you keep one, the page stays when its window goes. The widget asks for the size of its content, and has the background and the fonts of its place; Tab goes in and out. Dialogs open over the window around it. Menus of the `window` are not shown, but context menus are.
+
+On Windows it is an `HWND` for `SetParent`, from `<nativane/win32.hpp>`. The program gives it its place, and asks `nativane::win32::sizes` what the content needs, as Windows asks no window for its size:
+
+```cpp
+/// Adds the page that Nativane shows.
+nativane::running add_appearance(HWND window)
+{
+    return nativane::app("dev.nativane.Embedded").start([=](nativane::ui ui) {
+        page = appearance(ui).widget();
+        SetParent(page, window);
+    });
+}
+
+/// Gives the list its place, and the pages theirs: in `WM_SIZE`, and in a `WM_NOTIFY` with
+/// `NVA_WIN32_SIZE_CHANGED`, when the page needs another size than before.
+void arrange(HWND window)
+{
+    RECT area{};
+    GetClientRect(window, &area);
+    const int side = 160 * static_cast<int>(GetDpiForWindow(window)) / 96;
+    MoveWindow(list, 0, 0, side, area.bottom, TRUE);
+    // What does not fit is cut off, so the page is never lower than it has to be.
+    const int width = area.right - side;
+    const int height =
+        std::max<int>(area.bottom, nativane::win32::sizes(page, width).least_height);
+    for (const HWND one : {general, page})
+        MoveWindow(one, side, 0, width, height, TRUE);
+}
+```
+
+A window has no references: the page closes with the window around it, or with `DestroyWindow`. Tab goes in and out if the loop calls `IsDialogMessage` for the window around, and has the page at its place in the Z order, which is the first after `SetParent`; without that call it goes around in the page. The background is the colour with which the window around erases its own, and where that is dark the page is, too. The font is that of the user. Call `start` with the awareness of the scale that the window around was made with, or `SetParent` fails.
+
+On macOS it is an `NSView *`, from `<nativane/appkit.hpp>`, for constraints or a frame, here in Objective-C++:
+
+```objc++
+/// Adds the page that Nativane shows, to the right of the list.
+nativane::running add_appearance(NSView* content, NSView* list)
+{
+    return nativane::app("dev.nativane.Embedded").start([=](nativane::ui ui) {
+        NSView* const view = appearance(ui).widget();
+        [content addSubview:view];
+        arrange(content, list, view);
+    });
+}
+```
+
+With constraints the page is as high as its width needs, and the window gets no smaller than the page needs. With frames the program asks `intrinsicContentSize`. Tab goes in and out by `nextKeyView`, or by the places if the window finds its order itself. The page also closes when `NSApplication` terminates; a program that ends its loop with `stop` calls `quit` before. Dialogs are sheets, of which a window shows one at a time. Create your own subclass of `NSApplication`, if you have one, before you call `start`.
 
 ## Node kinds
 
