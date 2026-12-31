@@ -54,8 +54,8 @@
 extern "C" {
 #endif
 
-/* The version of this header, 0.6: the major part in the upper 16 bits. */
-#define NVA_ABI_VERSION 0x00000006
+/* The version of this header, 0.7: the major part in the upper 16 bits. */
+#define NVA_ABI_VERSION 0x00000007
 
 /* An application, or 0. */
 typedef uint64_t nva_app;

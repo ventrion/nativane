@@ -5,7 +5,7 @@
 
 from typing import Final
 
-ABI_VERSION: Final = 0x00000006
+ABI_VERSION: Final = 0x00000007
 AUTO: Final = -1e300
 
 OK: Final = 0

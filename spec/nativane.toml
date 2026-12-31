@@ -30,7 +30,7 @@
 # which part.
 [abi]
 major = 0
-minor = 6
+minor = 7
 
 # Which backends do not open context menus yet. It goes like `unfinished` at a kind.
 [context_menu]
