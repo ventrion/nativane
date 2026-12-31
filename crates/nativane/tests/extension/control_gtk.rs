@@ -14,8 +14,10 @@ use super::stepper::Tone;
 #[derive(Default)]
 struct Unshown<T> {
     value: RefCell<T>,
-    tell: RefCell<Option<Box<dyn Fn(T)>>>,
+    tell: Tell<T>,
 }
+
+type Tell<T> = RefCell<Option<Box<dyn Fn(T)>>>;
 
 impl<T: Clone + PartialEq> Unshown<T> {
     fn set(&self, value: T) -> Result<(), String> {

@@ -212,10 +212,10 @@ void properties_events_and_calls_have_every_type_of_value()
             look.set(now);
         });
         ui.window().child(number);
-        const auto expect = [](bool wraps, const std::string& unit, tone look) {
-            CHECK(nativane_sample_test_wraps() == (wraps ? 1 : 0));
-            CHECK_EQUAL(std::string(nativane_sample_test_unit()), unit);
-            CHECK(nativane_sample_test_tone() == static_cast<std::int32_t>(look));
+        const auto expect = [](bool is_wrapping, const std::string& with, tone in) {
+            CHECK(nativane_sample_test_wraps() == (is_wrapping ? 1 : 0));
+            CHECK_EQUAL(std::string(nativane_sample_test_unit()), with);
+            CHECK(nativane_sample_test_tone() == static_cast<std::int32_t>(in));
         };
         run_steps(ui, {
             [=, &log] {

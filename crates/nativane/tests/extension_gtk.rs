@@ -16,6 +16,7 @@ fn main() -> Result<(), nativane::RunError> {
 
     use nativane::gtk::gtk4::prelude::*;
     use nativane::{App, Sender};
+    use stepper::Tone;
 
     let is_done = Rc::new(Cell::new(false));
     let done = Rc::clone(&is_done);
@@ -25,6 +26,15 @@ fn main() -> Result<(), nativane::RunError> {
             let amount = ui.state(3.0);
             let number = stepper::stepper(ui).amount(amount).width(150);
             number.on_change(move |now| amount.set(now));
+            // What the widget does not show, of every type of value.
+            let wraps = ui.state(false);
+            let unit = ui.state(String::from("m"));
+            let look = ui.state(Tone::Plain);
+            number.wraps(wraps).unit(unit).tone(look);
+            number
+                .on_wraps_change(move |now| wraps.set(now))
+                .on_unit_change(move |now| unit.set(now))
+                .on_tone_change(move |now| look.set(now));
             ui.window().child(ui.column().child(number));
 
             // Each step sends the next, so that a turn is between them.
@@ -46,9 +56,14 @@ fn main() -> Result<(), nativane::RunError> {
                         // What the user does reaches the state in a later turn.
                         button.into_iter().for_each(|b| b.set_value(7.0));
                         assert_eq!(amount.get(), 3.0);
+                        number.wrap(true).rename("km").paint(Tone::Strong);
                     }
                     2 => {
                         assert_eq!(amount.get(), 7.0);
+                        assert_eq!(
+                            (wraps.get(), unit.get(), look.get()),
+                            (true, "km".to_string(), Tone::Strong)
+                        );
                         number.reset().amount(4);
                         // Not before the event of `reset` was handled.
                         assert_eq!(button.map(|b| b.value()), Some(0.0));
