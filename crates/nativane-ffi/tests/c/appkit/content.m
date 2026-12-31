@@ -313,6 +313,8 @@ static void no_function_is_left_out(void)
     static const char *const tested[] = {
         "nva_appkit_native_host_set_content",
         "nva_appkit_native_host_remove_content",
+        /* In embedded.m. */
+        "nva_appkit_window_widget",
     };
 #define APPKIT_FUNCTION(name)                                          \
     do {                                                               \

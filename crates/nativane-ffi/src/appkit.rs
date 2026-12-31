@@ -1,14 +1,15 @@
-//! Views of the program in a NativeHost: the functions of `nativane_appkit.h`.
+//! Views of the program in a NativeHost, and those of embedded Windows: the functions of
+//! `nativane_appkit.h`.
 
 use std::ffi::c_void;
 
-use nativane_appkit::objc2::rc::autoreleasepool;
+use nativane_appkit::objc2::rc::{Retained, autoreleasepool};
 use nativane_appkit::objc2::runtime::AnyObject;
 use nativane_appkit::objc2_app_kit::NSView;
 use nativane_core::{NodeId, WidgetKind};
 
-use crate::application::App;
-use crate::error::{Failure, Outcome};
+use crate::application::{self, App};
+use crate::error::{Failure, Outcome, Returned};
 use crate::generated::status;
 use crate::node::with_kind;
 
@@ -52,5 +53,25 @@ pub(crate) fn native_host_remove_content(node: u64) -> Outcome<()> {
     with_host(node, |app, node| {
         nativane_appkit::detach(&app.core, node)?;
         Ok(())
+    })
+}
+
+/// A view for the caller, who gets no reference, or NULL.
+impl Returned for *mut c_void {
+    type Raw = *mut c_void;
+    fn succeeded(self) -> *mut c_void {
+        self
+    }
+    fn failed(_: i32) -> *mut c_void {
+        std::ptr::null_mut()
+    }
+}
+
+pub(crate) fn window_widget(node: u64) -> Outcome<*mut c_void> {
+    autoreleasepool(|_| {
+        let (app, node) = application::of_node(node)?;
+        let view = nativane_appkit::widget_to_place(&app.core, node)?;
+        // Whoever keeps it goes on to do so when the reference of `view` is given up.
+        Ok(Retained::as_ptr(&view).cast_mut().cast())
     })
 }

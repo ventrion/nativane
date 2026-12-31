@@ -156,9 +156,9 @@ pub fn generate_abi(spec: &Spec) -> String {
     }
     out.push_str("}\n\nFUNCTIONS: Final[dict[str, str]] = {\n");
     let mut sections = c_abi::sections(spec);
-    sections.push(c_abi::gtk_section());
-    sections.push(c_abi::win32_section());
-    sections.push(c_abi::appkit_section());
+    sections.extend(c_abi::gtk_sections());
+    sections.extend(c_abi::win32_sections());
+    sections.extend(c_abi::appkit_sections());
     for function in sections.iter().flat_map(|section| &section.functions) {
         let parameters = function.parameters.iter().map(|parameter| &parameter.ty);
         let returns = signature_type(&function.returns);
@@ -203,6 +203,7 @@ fn signature_type(ty: &CType) -> &'static str {
         CType::Data => "Data",
         CType::Lengths => "Lengths",
         CType::Places => "Places",
+        CType::Number => "Number",
         CType::GtkWidget => "GtkWidget",
         CType::Window => "Window",
         CType::NsView => "NSView",
@@ -319,7 +320,7 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind, functions: &[&Function<'_>
         Children::Any => bases.push("TakesChildren"),
     }
     // The functions written by hand for each platform are in a section of that name.
-    let is_host = c_abi::gtk_section().title == *name;
+    let is_host = c_abi::gtk_sections()[0].title == *name;
     if is_host {
         bases.push("HostContent");
         bases.push("HostProperties");

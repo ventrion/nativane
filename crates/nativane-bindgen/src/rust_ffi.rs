@@ -6,7 +6,7 @@
 use std::fmt::Write as _;
 use std::io;
 
-use crate::c_abi::{self, Body, CType, Constant, Function, Parameter};
+use crate::c_abi::{self, Body, CType, Constant, Function, Parameter, Section};
 use crate::rust::{HEADER, pascal, rustfmt};
 use crate::{Payload, Spec, Type};
 
@@ -64,19 +64,23 @@ fn source(spec: &Spec) -> String {
     for section in c_abi::sections(spec) {
         section.functions.iter().for_each(|f| function(&mut out, f));
     }
-    for gtk in c_abi::gtk_section().functions {
+    for gtk in functions(c_abi::gtk_sections()) {
         out.push_str("#[cfg(all(target_os = \"linux\", feature = \"gtk\"))]\n");
         function(&mut out, &gtk);
     }
-    for win32 in c_abi::win32_section().functions {
+    for win32 in functions(c_abi::win32_sections()) {
         out.push_str("#[cfg(all(windows, feature = \"win32\"))]\n");
         function(&mut out, &win32);
     }
-    for appkit in c_abi::appkit_section().functions {
+    for appkit in functions(c_abi::appkit_sections()) {
         out.push_str("#[cfg(all(target_os = \"macos\", feature = \"appkit\"))]\n");
         function(&mut out, &appkit);
     }
     out
+}
+
+fn functions(sections: Vec<Section<'static>>) -> impl Iterator<Item = Function<'static>> {
+    sections.into_iter().flat_map(|section| section.functions)
 }
 
 fn function(out: &mut String, function: &Function) {
@@ -197,6 +201,13 @@ fn arguments(function: &Function, handle: &str) -> (String, String, bool) {
                      let {name} = unsafe {{ crate::gtk::Widget::new({name}) }};"
                 );
             }
+            CType::Number => {
+                let _ = writeln!(
+                    prepared,
+                    "// SAFETY: the caller passes the place of a number, or NULL.\n\
+                     let {name} = unsafe {{ {name}.as_mut() }};"
+                );
+            }
             CType::NsView => {
                 let _ = writeln!(
                     prepared,
@@ -289,6 +300,7 @@ fn rust_type(ty: &CType) -> String {
         CType::Data => "*const c_void",
         CType::Lengths => "*const usize",
         CType::Places => "*mut i64",
+        CType::Number => "*mut i32",
         CType::GtkWidget => "*mut crate::gtk::GtkWidget",
         CType::Window => "crate::win32::Window",
         CType::NsView => "*mut c_void",

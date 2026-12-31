@@ -143,9 +143,8 @@ mod tabs;
 mod text;
 mod window;
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::Rc;
 
 use nativane_core::{Application, BackendError, NodeId, TurnError, UsageError};
 use objc2::MainThreadMarker;
@@ -298,6 +297,13 @@ pub fn widget(app: &Application, window: NodeId) -> Result<Retained<NSView>, Usa
     embedded::widget(app, window)
 }
 
+/// The same for a caller that does not own a reference from the first moment, as one that gets
+/// a bare pointer: the view keeps itself until it is in another view for the first time, or the
+/// Window has gone.
+pub fn widget_to_place(app: &Application, window: NodeId) -> Result<Retained<NSView>, UsageError> {
+    embedded::widget_to_place(app, window)
+}
+
 thread_local! {
     /// What [`start`] has started. This is what keeps it.
     static STARTED: RefCell<HashMap<u64, Started>> = RefCell::default();
@@ -307,15 +313,17 @@ thread_local! {
 struct Started {
     /// Before the application, which they may still use.
     at_end: Vec<Box<dyn FnOnce()>>,
-    /// Until the end.
-    app: Option<Application>,
+    /// Drops the application. Until the end.
+    end: Option<Box<dyn FnOnce()>>,
 }
 
 impl Started {
     fn end(mut self) {
         let at_end = std::mem::take(&mut self.at_end);
         at_end.into_iter().for_each(|work| work());
-        drop(self.app.take());
+        if let Some(end) = self.end.take() {
+            end();
+        }
     }
 }
 
@@ -323,8 +331,8 @@ impl Started {
 /// then.
 impl Drop for Started {
     fn drop(&mut self) {
-        if let Some(app) = self.app.take() {
-            std::mem::forget((app, std::mem::take(&mut self.at_end)));
+        if let Some(end) = self.end.take() {
+            std::mem::forget((end, std::mem::take(&mut self.at_end)));
         }
     }
 }
@@ -352,55 +360,57 @@ pub fn start(
 ) -> Result<Running, RunError> {
     // The pool of the program may not be emptied before it ends, and views that were let go
     // would be held by it.
-    autoreleasepool(|_| start_in_pool(build))
+    autoreleasepool(|_| {
+        let (app, appkit) = application_within()?;
+        build(&app).map_err(RunError::Build)?;
+        Ok(start_application(&appkit, move || drop(app)))
+    })
 }
 
-fn start_in_pool(
-    build: impl FnOnce(&Application) -> Result<(), Box<dyn std::error::Error + Send + Sync>>,
-) -> Result<Running, RunError> {
+/// Makes an application like [`application`] for [`start_application`]: the loop is that of
+/// the program, and the end of `NSApplication` ends it.
+pub fn application_within() -> Result<(Application, AppKit), BackendError> {
     let (app, appkit) = application()?;
-    let number = Rc::new(Cell::new(None));
-    let id = appkit.be_guest({
-        let number = Rc::clone(&number);
-        move |has_failed| number.get().is_some_and(|id| end_if_over(id, has_failed))
-    })?;
-    build(&app).map_err(RunError::Build)?;
-    number.set(Some(id));
+    appkit.be_guest();
+    Ok((app, appkit))
+}
+
+/// What [`start`] does for an application that [`application_within`] has made and that has
+/// its user interface already. `end` drops the application, and is called when that is
+/// finished, which may be before this returns. The caller keeps it until then.
+pub fn start_application(appkit: &AppKit, end: impl FnOnce() + 'static) -> Running {
     let started = Started {
         at_end: Vec::new(),
-        app: Some(app),
+        end: Some(Box::new(end)),
     };
-    STARTED.with_borrow_mut(|all| all.insert(id, started));
+    let id = appkit.after_turns(|id, is_over| {
+        if is_over {
+            end_started(id);
+        }
+    });
+    if let Some(id) = id {
+        STARTED.with_borrow_mut(|all| all.insert(id, started));
+    }
     // So the views know what size they need.
-    appkit.run_turns_now();
-    Ok(Running { appkit, id })
+    autoreleasepool(|_| appkit.run_turns_now());
+    let appkit = appkit.clone();
+    Running { appkit, id }
 }
 
-/// Ends an application that has nothing more to do. Returns whether it is over.
-fn end_if_over(id: u64, has_failed: bool) -> bool {
-    let started = STARTED.try_with(|all| {
-        let mut all = all.borrow_mut();
-        let Some(started) = all.get(&id) else {
-            return (None, true);
-        };
-        let is_finished = started.app.as_ref().is_none_or(Application::is_finished);
-        let is_over = has_failed || is_finished;
-        (is_over.then(|| all.remove(&id)).flatten(), is_over)
-    });
-    // Fails only while the thread ends.
-    let (started, is_over) = started.unwrap_or((None, true));
+/// Ends what was started, if that has not happened yet.
+fn end_started(id: u64) {
     // No borrow is held while anything of the application runs.
-    if let Some(started) = started {
+    let started = STARTED.try_with(|all| all.borrow_mut().remove(&id));
+    if let Some(started) = started.ok().flatten() {
         started.end();
     }
-    is_over
 }
 
 /// An application that [`start`] has started. Clones refer to the same one.
 #[derive(Clone)]
 pub struct Running {
     appkit: AppKit,
-    id: u64,
+    id: Option<u64>,
 }
 
 impl Running {
@@ -411,8 +421,8 @@ impl Running {
 
     /// Whether it has not ended yet.
     pub fn is_running(&self) -> bool {
-        let has = STARTED.try_with(|all| all.borrow().contains_key(&self.id));
-        has.unwrap_or(false)
+        let has = |id| STARTED.try_with(|all| all.borrow().contains_key(&id));
+        self.id.is_some_and(|id| has(id).unwrap_or(false))
     }
 
     /// Calls `work` when the application ends, after the handlers of `closed`. Of one that
@@ -420,7 +430,8 @@ impl Running {
     pub fn at_end(&self, work: impl FnOnce() + 'static) {
         // Fails only while the thread ends, and `work` is dropped, as after the end.
         let _ = STARTED.try_with(|all| {
-            if let Some(started) = all.borrow_mut().get_mut(&self.id) {
+            let mut all = all.borrow_mut();
+            if let Some(started) = self.id.and_then(|id| all.get_mut(&id)) {
                 started.at_end.push(Box::new(work));
             }
         });
@@ -431,6 +442,12 @@ impl Running {
     /// that. Does nothing the second time.
     pub fn quit(&self) {
         self.appkit.quit_now();
+    }
+
+    /// Ends the application without another turn, so no handler of `closed` runs. Not within
+    /// a turn.
+    pub fn abandon(&self) {
+        self.id.into_iter().for_each(end_started);
     }
 }
 

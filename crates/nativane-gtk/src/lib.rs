@@ -280,6 +280,13 @@ pub fn widget(app: &Application, window: NodeId) -> Result<gtk4::Widget, UsageEr
     embedded::widget(app, window)
 }
 
+/// The same for a caller that does not own a reference from the first moment, as one that gets
+/// a bare pointer: the widget keeps itself until it gets a parent for the first time, or the
+/// Window has gone.
+pub fn widget_to_place(app: &Application, window: NodeId) -> Result<gtk4::Widget, UsageError> {
+    embedded::widget_to_place(app, window)
+}
+
 thread_local! {
     /// What [`start`] has started. This is what keeps it. It is torn down when the thread
     /// ends, with what still runs, so nothing may fail that asks for it then.
@@ -289,7 +296,18 @@ thread_local! {
 struct Started {
     /// Before the application, which they may still use.
     at_end: Vec<Box<dyn FnOnce()>>,
-    app: Application,
+    /// Drops the application.
+    end: Box<dyn FnOnce()>,
+}
+
+/// Ends what was started, if that has not happened yet.
+fn end_started(id: u64) {
+    // No borrow is held while anything of the application runs.
+    let started = STARTED.try_with(|all| all.borrow_mut().remove(&id));
+    if let Some(Started { at_end, end }) = started.ok().flatten() {
+        at_end.into_iter().for_each(|work| work());
+        end();
+    }
 }
 
 /// Builds an application within a program that runs the default main context itself, on
@@ -301,22 +319,25 @@ pub fn start(
 ) -> Result<Running, RunError> {
     let (app, gtk) = application()?;
     build(&app).map_err(RunError::Build)?;
-    let id = gtk.on_end(|id| {
-        // No borrow is held while anything of the application runs.
-        let started = STARTED.try_with(|all| all.borrow_mut().remove(&id));
-        let started = started.ok().flatten();
-        if let Some(Started { at_end, app }) = started {
-            at_end.into_iter().for_each(|work| work());
-            drop(app);
-        }
-    });
+    Ok(start_application(&gtk, move || drop(app)))
+}
+
+/// The same for an application that [`application`] has made and that has its user interface
+/// already. `end` drops the application, and is called when that is finished, which may be
+/// before this returns. The caller keeps it until then.
+pub fn start_application(gtk: &Gtk, end: impl FnOnce() + 'static) -> Running {
+    let started = Started {
+        at_end: Vec::new(),
+        end: Box::new(end),
+    };
+    let id = gtk.on_end(end_started);
     if let Some(id) = id {
-        let at_end = Vec::new();
-        STARTED.with_borrow_mut(|all| all.insert(id, Started { at_end, app }));
+        STARTED.with_borrow_mut(|all| all.insert(id, started));
     }
     // So the widgets know what size they need when the program shows its window.
     gtk.run_turn_now();
-    Ok(Running { gtk, id })
+    let gtk = gtk.clone();
+    Running { gtk, id }
 }
 
 /// An application that [`start`] has started. Clones refer to the same one.
@@ -357,6 +378,12 @@ impl Running {
     /// time.
     pub fn quit(&self) {
         self.gtk.quit_now();
+    }
+
+    /// Ends the application without another turn, so no handler of `closed` runs. Not within
+    /// a turn.
+    pub fn abandon(&self) {
+        self.id.into_iter().for_each(end_started);
     }
 }
 

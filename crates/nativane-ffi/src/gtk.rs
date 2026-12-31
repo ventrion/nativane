@@ -1,4 +1,5 @@
-//! Widgets of the program in a NativeHost: the functions of `nativane_gtk.h`.
+//! Widgets of the program in a NativeHost, and those of embedded Windows: the functions of
+//! `nativane_gtk.h`.
 
 use nativane_core::{NodeId, WidgetKind};
 pub(crate) use nativane_gtk::gtk4::ffi::GtkWidget;
@@ -6,11 +7,11 @@ use nativane_gtk::gtk4::glib::gobject_ffi::{
     GObject, GTypeInstance, g_object_is_floating, g_object_ref_sink, g_object_unref,
     g_type_check_instance_is_a,
 };
-use nativane_gtk::gtk4::glib::translate::{Borrowed, from_glib, from_glib_borrow};
+use nativane_gtk::gtk4::glib::translate::{Borrowed, ToGlibPtr, from_glib, from_glib_borrow};
 use nativane_gtk::gtk4::{self, ffi::gtk_widget_get_type};
 
-use crate::application::App;
-use crate::error::{Failure, Outcome};
+use crate::application::{self, App};
+use crate::error::{Failure, Outcome, Returned};
 use crate::generated::status;
 use crate::node::with_kind;
 
@@ -65,6 +66,17 @@ impl Widget {
     }
 }
 
+/// A widget for the caller, who gets no reference, or NULL.
+impl Returned for *mut GtkWidget {
+    type Raw = *mut GtkWidget;
+    fn succeeded(self) -> *mut GtkWidget {
+        self
+    }
+    fn failed(_: i32) -> *mut GtkWidget {
+        std::ptr::null_mut()
+    }
+}
+
 fn with_host(node: u64, call: impl FnOnce(&App, NodeId) -> Outcome<()>) -> Outcome<()> {
     with_kind(WidgetKind::NativeHost, node, call)
 }
@@ -80,4 +92,11 @@ pub(crate) fn native_host_remove_content(node: u64) -> Outcome<()> {
         nativane_gtk::detach(&app.core, node)?;
         Ok(())
     })
+}
+
+pub(crate) fn window_widget(node: u64) -> Outcome<*mut GtkWidget> {
+    let (app, node) = application::of_node(node)?;
+    let widget = nativane_gtk::widget_to_place(&app.core, node)?;
+    // Whoever keeps it goes on to do so when the reference of `widget` is given up.
+    Ok(widget.to_glib_none().0)
 }

@@ -43,6 +43,9 @@ mod imp {
         /// The clock of that window, by which it is known what is drawn.
         clock: RefCell<Option<(gdk::FrameClock, Vec<glib::SignalHandlerId>)>>,
         is_map_noted: Cell<bool>,
+        /// Itself, until it has a parent, if nobody else may hold it before.
+        kept: RefCell<Option<super::Shell>>,
+        was_kept: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -148,6 +151,26 @@ mod imp {
     }
 
     impl Shell {
+        /// Once, as from then on it is held like any other widget.
+        pub(super) fn keep_until_placed(&self) {
+            let shell = self.obj();
+            if self.was_kept.replace(true) || shell.parent().is_some() {
+                return;
+            }
+            self.kept.replace(Some(shell.clone()));
+            shell.connect_parent_notify(|shell| {
+                if shell.parent().is_some() {
+                    shell.imp().let_go();
+                }
+            });
+        }
+
+        pub(super) fn let_go(&self) {
+            // Not borrowed any more, as it may end with this.
+            let kept = self.kept.take();
+            drop(kept);
+        }
+
         /// GTK does not bear changes of widgets in these functions.
         fn later(&self, work: impl FnOnce(&Shared, NodeId) + 'static) {
             if let Some((shared, node)) = self.node.get()
@@ -214,6 +237,18 @@ pub(crate) fn widget(app: &Application, window: NodeId) -> Result<gtk4::Widget, 
     Ok(shell.upcast())
 }
 
+/// See [`widget_to_place`](crate::widget_to_place).
+pub(crate) fn widget_to_place(
+    app: &Application,
+    window: NodeId,
+) -> Result<gtk4::Widget, UsageError> {
+    let widget = widget(app, window)?;
+    if let Some(shell) = widget.downcast_ref::<Shell>() {
+        shell.imp().keep_until_placed();
+    }
+    Ok(widget)
+}
+
 impl Embedded {
     /// Takes the content out of the shell. GTK does not bear that inside some of its
     /// signals, and the application may end in one, so the loop does it.
@@ -222,6 +257,9 @@ impl Embedded {
             controls::take_focus_from(self.content.upcast_ref());
             if self.content.parent().is_some() {
                 self.content.unparent();
+            }
+            if let Some(shell) = self.shell.upgrade() {
+                shell.imp().let_go();
             }
         });
     }

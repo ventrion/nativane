@@ -133,8 +133,27 @@ unsafe extern "C" fn nva_app_new(abi_version: u32, id: *const c_char, id_len: us
 }
 
 #[unsafe(no_mangle)]
+unsafe extern "C" fn nva_app_new_within(abi_version: u32, id: *const c_char, id_len: usize) -> u64 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let id = unsafe { crate::text::Text::new(id, id_len) };
+    export(c"nva_app_new_within", 0, move || {
+        by_hand::app_new_within(abi_version, id)
+    })
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn nva_app_run(app: u64) -> i32 {
     export(c"nva_app_run", app, move || by_hand::app_run(app))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_app_start(app: u64) -> i32 {
+    export(c"nva_app_start", app, move || by_hand::app_start(app))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_app_quit_now(app: u64) -> i32 {
+    export(c"nva_app_quit_now", app, move || by_hand::app_quit_now(app))
 }
 
 #[unsafe(no_mangle)]
@@ -18553,6 +18572,14 @@ extern "C" fn nva_gtk_native_host_remove_content(node: u64) -> i32 {
     })
 }
 
+#[cfg(all(target_os = "linux", feature = "gtk"))]
+#[unsafe(no_mangle)]
+extern "C" fn nva_gtk_window_widget(node: u64) -> *mut crate::gtk::GtkWidget {
+    export(c"nva_gtk_window_widget", node, move || {
+        crate::gtk::window_widget(node)
+    })
+}
+
 #[cfg(all(windows, feature = "win32"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn nva_win32_control(
@@ -18590,6 +18617,44 @@ extern "C" fn nva_win32_native_host_remove_content(node: u64) -> i32 {
     })
 }
 
+#[cfg(all(windows, feature = "win32"))]
+#[unsafe(no_mangle)]
+extern "C" fn nva_win32_window_widget(node: u64) -> crate::win32::Window {
+    export(c"nva_win32_window_widget", node, move || {
+        crate::win32::window_widget(node)
+    })
+}
+
+#[cfg(all(windows, feature = "win32"))]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_win32_sizes(
+    widget: crate::win32::Window,
+    width: i32,
+    least_width: *mut i32,
+    least_height: *mut i32,
+    natural_width: *mut i32,
+    natural_height: *mut i32,
+) -> i32 {
+    // SAFETY: the caller passes the place of a number, or NULL.
+    let least_width = unsafe { least_width.as_mut() };
+    // SAFETY: the caller passes the place of a number, or NULL.
+    let least_height = unsafe { least_height.as_mut() };
+    // SAFETY: the caller passes the place of a number, or NULL.
+    let natural_width = unsafe { natural_width.as_mut() };
+    // SAFETY: the caller passes the place of a number, or NULL.
+    let natural_height = unsafe { natural_height.as_mut() };
+    export(c"nva_win32_sizes", 0, move || {
+        crate::win32::sizes(
+            widget,
+            width,
+            least_width,
+            least_height,
+            natural_width,
+            natural_height,
+        )
+    })
+}
+
 #[cfg(all(target_os = "macos", feature = "appkit"))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn nva_appkit_native_host_set_content(node: u64, view: *mut c_void) -> i32 {
@@ -18605,5 +18670,13 @@ unsafe extern "C" fn nva_appkit_native_host_set_content(node: u64, view: *mut c_
 extern "C" fn nva_appkit_native_host_remove_content(node: u64) -> i32 {
     export(c"nva_appkit_native_host_remove_content", node, move || {
         crate::appkit::native_host_remove_content(node)
+    })
+}
+
+#[cfg(all(target_os = "macos", feature = "appkit"))]
+#[unsafe(no_mangle)]
+extern "C" fn nva_appkit_window_widget(node: u64) -> *mut c_void {
+    export(c"nva_appkit_window_widget", node, move || {
+        crate::appkit::window_widget(node)
     })
 }

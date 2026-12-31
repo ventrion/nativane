@@ -297,23 +297,29 @@ impl AppKit {
         }
     }
 
-    /// Has the loop of a program run the turns. `after` is called after each, with whether the
-    /// backend has failed, until it returns that the application is over.
-    pub(crate) fn be_guest(
-        &self,
-        after: impl Fn(bool) -> bool + 'static,
-    ) -> Result<u64, BackendError> {
-        let shared = self.0.upgrade();
-        let shared = shared.ok_or_else(|| BackendError::new("the application has ended"))?;
-        shared.is_guest.set(true);
+    /// Has the loop of a program run the turns.
+    pub(crate) fn be_guest(&self) {
+        if let Some(shared) = self.0.upgrade() {
+            shared.is_guest.set(true);
+        }
+    }
+
+    /// Has `after` called after each turn, with the number of the backend, which this returns,
+    /// and whether the application is over. That is the last call then.
+    pub(crate) fn after_turns(&self, after: impl Fn(u64, bool) + 'static) -> Option<u64> {
+        let shared = self.0.upgrade()?;
+        let id = shared.id;
         let weak = Rc::downgrade(&shared);
         let after = move || {
             // Not kept, as the backend may end.
-            let has_failed = weak.upgrade().map(|shared| shared.has_failed.get());
-            has_failed.is_none_or(&after)
+            let shared = weak.upgrade();
+            let is_over =
+                shared.is_none_or(|shared| shared.has_failed.get() || shared.sink.is_finished());
+            after(id, is_over);
+            is_over
         };
         shared.after_turn.replace(Some(Rc::new(after)));
-        Ok(shared.id)
+        Some(id)
     }
 
     /// Runs the turns that are asked for without waiting for the loop. Within a turn that is

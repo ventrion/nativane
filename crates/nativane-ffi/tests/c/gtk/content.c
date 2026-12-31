@@ -305,6 +305,8 @@ static void no_function_is_left_out(void)
     static const char *const tested[] = {
         "nva_gtk_native_host_set_content",
         "nva_gtk_native_host_remove_content",
+        /* In embedded.c. */
+        "nva_gtk_window_widget",
     };
 #define GTK_FUNCTION(name)                                             \
     do {                                                               \
