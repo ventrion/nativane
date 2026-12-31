@@ -1537,13 +1537,23 @@ list.records(tasks, move |task| {
 
 Hosts one platform widget supplied by the application.
 
-What no kind of node offers, such as a drawing, a video or a browser view, is a widget of the platform in a NativeHost. It is a leaf in the layout. Give it `grow`, or a `width` and a `height`, where the widget has no size of its own. The widget gets the wheel first.
+What no kind of node offers, such as a drawing, a video or a browser view, is a widget of the platform in a NativeHost. It is a leaf in the layout. Give it `grow`, or a `width` and a `height`, where the widget has no size of its own. The widget gets the wheel first. An agent sees only its type and frame, unless `kind_name`, `value` and `parts` tell more. It sets a value and clicks on a part only through `on_set_value` and `on_click_part`, which do what the user does there.
 
 `ui.native_host()` makes one, a `NativeHost`. It has no children.
 
+| Property | Default | What it is |
+|---|---|---|
+| `value(value: impl IntoProperty<String>)` | `""` | What the widget shows, as a text for an agent, such as "3" for a rating. The user does not see it. |
+| `kind_name(kind_name: impl IntoProperty<String>)` | `""` | What kind of control the widget is, for an agent, such as "Rating". Shown in place of NativeHost. |
+
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`, `content(&widget)`, `remove_content()`, `follow(signal, |value| ...)`.
+| Event | The handler | When |
+|---|---|---|
+| `on_set_value(handler)` | `FnMut(String) + 'static` | An agent asks for a value: do what the user does to choose it. Never sent for what the user does. The handler gets `value`: The value that the widget is to have. |
+| `on_click_part(handler)` | `FnMut(String) + 'static` | An agent clicks on one of the `parts`: do what a click of the user there does. Never sent for one of the user. The handler gets `part`: The name of the part. |
+
+[Other methods](#other-methods): `focus()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`, `content(&widget)`, `remove_content()`, `follow(signal, |value| ...)`, `parts(|| vec![Part { name, text, frame }])`.
 
 ```rust
 use nativane::gtk::HostContent;
@@ -1626,6 +1636,7 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 | `content(&widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `remove_content()` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
 | `follow(signal, \|value\| ...)` | NativeHost | Has the widget in it follow a state or signal: the function gets the value and shows it in the widget. It runs once the interface is built, and again after each handler that has changed the signal, until the node is destroyed. It may do what a handler may. A second call adds a function. |
+| `parts(\|\| vec![Part { name, text, frame }])` | NativeHost | Has a function tell an agent the parts of the widget, such as the bars of a chart, each with a name, a text and a frame in the host. It is asked whenever an agent looks, reads states and sets none. |
 
 ## Enums
 

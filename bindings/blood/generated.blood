@@ -957,6 +957,12 @@ pub extern service Lib {
     fn native_host_bind_align_self(p0: u64, p1: [u64], p2: std.ffi.CFn<fn(u64, u64)>, p3: u64, p4: std.ffi.CFn<fn(u64)>) -> i32 = "nva_native_host_bind_align_self"
     fn native_host_set_column_span(p0: u64, p1: f64) -> i32 = "nva_native_host_set_column_span"
     fn native_host_bind_column_span(p0: u64, p1: [u64], p2: std.ffi.CFn<fn(u64, u64)>, p3: u64, p4: std.ffi.CFn<fn(u64)>) -> i32 = "nva_native_host_bind_column_span"
+    fn native_host_set_value(p0: u64, p1: [u8]) -> i32 = "nva_native_host_set_value"
+    fn native_host_bind_value(p0: u64, p1: [u64], p2: std.ffi.CFn<fn(u64, u64)>, p3: u64, p4: std.ffi.CFn<fn(u64)>) -> i32 = "nva_native_host_bind_value"
+    fn native_host_set_kind_name(p0: u64, p1: [u8]) -> i32 = "nva_native_host_set_kind_name"
+    fn native_host_bind_kind_name(p0: u64, p1: [u64], p2: std.ffi.CFn<fn(u64, u64)>, p3: u64, p4: std.ffi.CFn<fn(u64)>) -> i32 = "nva_native_host_bind_kind_name"
+    fn native_host_on_set_value(p0: u64, p1: std.ffi.CFn<fn(u64, u64, [u8])>, p2: u64, p3: std.ffi.CFn<fn(u64)>) -> i32 = "nva_native_host_on_set_value"
+    fn native_host_on_click_part(p0: u64, p1: std.ffi.CFn<fn(u64, u64, [u8])>, p2: u64, p3: std.ffi.CFn<fn(u64)>) -> i32 = "nva_native_host_on_click_part"
 }
 
 /// How a container places its children on the cross axis.
@@ -16099,6 +16105,106 @@ pub fn NativeHost.bind_column_span_for<S, Msg>(node: NativeHost, mut ui: Ui<S, M
         let token = keep(mut ui, .ValueFor { method, key: key.clone(), of: .F64 { of } })
         done(Lib.native_host_bind_column_span(node.id, [ui.follows], Lib.on_value(), token, Lib.on_release()), "NativeHost.bind_column_span_for")
     }
+    node
+}
+
+/// What the widget shows, as a text for an agent, such as "3" for a rating. The user does not see it.
+///
+/// Default: "".
+pub fn NativeHost.value(node: NativeHost, value: str) -> NativeHost needs { Lib } {
+    done(Lib.native_host_set_value(node.id, value), "NativeHost.value")
+    node
+}
+
+/// Has `value` follow the state, until it is set or bound again. The function is called
+/// after each message.
+pub fn NativeHost.bind_value<S, Msg>(node: NativeHost, mut ui: Ui<S, Msg>, of: fn(S) -> str) -> NativeHost needs { Lib } {
+    let method = "NativeHost.value"
+    let value = of(ui.state)
+    if can_follow(Lib.native_host_set_value(node.id, value), method) {
+        let token = keep(mut ui, .Value { method, of: .Text { of } })
+        done(Lib.native_host_bind_value(node.id, [ui.follows], Lib.on_value(), token, Lib.on_release()), "NativeHost.bind_value")
+    }
+    node
+}
+
+/// The same for one of many nodes: the function gets this `key`, as a function that
+/// is kept cannot remember one.
+pub fn NativeHost.bind_value_for<S, Msg>(node: NativeHost, mut ui: Ui<S, Msg>, key: str, of: fn(S, str) -> str) -> NativeHost needs { Lib } {
+    let method = "NativeHost.value"
+    let value = of(ui.state, key)
+    if can_follow(Lib.native_host_set_value(node.id, value), method) {
+        let token = keep(mut ui, .ValueFor { method, key: key.clone(), of: .Text { of } })
+        done(Lib.native_host_bind_value(node.id, [ui.follows], Lib.on_value(), token, Lib.on_release()), "NativeHost.bind_value_for")
+    }
+    node
+}
+
+/// What kind of control the widget is, for an agent, such as "Rating". Shown in place of NativeHost.
+///
+/// Default: "".
+pub fn NativeHost.kind_name(node: NativeHost, value: str) -> NativeHost needs { Lib } {
+    done(Lib.native_host_set_kind_name(node.id, value), "NativeHost.kind_name")
+    node
+}
+
+/// Has `kind_name` follow the state, until it is set or bound again. The function is called
+/// after each message.
+pub fn NativeHost.bind_kind_name<S, Msg>(node: NativeHost, mut ui: Ui<S, Msg>, of: fn(S) -> str) -> NativeHost needs { Lib } {
+    let method = "NativeHost.kind_name"
+    let value = of(ui.state)
+    if can_follow(Lib.native_host_set_kind_name(node.id, value), method) {
+        let token = keep(mut ui, .Value { method, of: .Text { of } })
+        done(Lib.native_host_bind_kind_name(node.id, [ui.follows], Lib.on_value(), token, Lib.on_release()), "NativeHost.bind_kind_name")
+    }
+    node
+}
+
+/// The same for one of many nodes: the function gets this `key`, as a function that
+/// is kept cannot remember one.
+pub fn NativeHost.bind_kind_name_for<S, Msg>(node: NativeHost, mut ui: Ui<S, Msg>, key: str, of: fn(S, str) -> str) -> NativeHost needs { Lib } {
+    let method = "NativeHost.kind_name"
+    let value = of(ui.state, key)
+    if can_follow(Lib.native_host_set_kind_name(node.id, value), method) {
+        let token = keep(mut ui, .ValueFor { method, key: key.clone(), of: .Text { of } })
+        done(Lib.native_host_bind_kind_name(node.id, [ui.follows], Lib.on_value(), token, Lib.on_release()), "NativeHost.bind_kind_name_for")
+    }
+    node
+}
+
+/// An agent asks for a value: do what the user does to choose it. Never sent for what the user does.
+///
+/// Sends the message that the function makes of `value`: the value that the widget is to have.
+/// It replaces the one set before.
+pub fn NativeHost.on_set_value<S, Msg>(node: NativeHost, mut ui: Ui<S, Msg>, make: fn(move str) -> Msg) -> NativeHost needs { Lib } {
+    let token = keep(mut ui, .Text { make })
+    done(Lib.native_host_on_set_value(node.id, Lib.on_string(), token, Lib.on_release()), "NativeHost.on_set_value")
+    node
+}
+
+/// The same for one of many nodes: the function also gets this `key`, as a function that
+/// is kept cannot remember one.
+pub fn NativeHost.on_set_value_for<S, Msg>(node: NativeHost, mut ui: Ui<S, Msg>, key: str, make: fn(move str, move str) -> Msg) -> NativeHost needs { Lib } {
+    let token = keep(mut ui, .TextFor { key: key.clone(), make })
+    done(Lib.native_host_on_set_value(node.id, Lib.on_string(), token, Lib.on_release()), "NativeHost.on_set_value_for")
+    node
+}
+
+/// An agent clicks on one of the `parts`: do what a click of the user there does. Never sent for one of the user.
+///
+/// Sends the message that the function makes of `part`: the name of the part.
+/// It replaces the one set before.
+pub fn NativeHost.on_click_part<S, Msg>(node: NativeHost, mut ui: Ui<S, Msg>, make: fn(move str) -> Msg) -> NativeHost needs { Lib } {
+    let token = keep(mut ui, .Text { make })
+    done(Lib.native_host_on_click_part(node.id, Lib.on_string(), token, Lib.on_release()), "NativeHost.on_click_part")
+    node
+}
+
+/// The same for one of many nodes: the function also gets this `key`, as a function that
+/// is kept cannot remember one.
+pub fn NativeHost.on_click_part_for<S, Msg>(node: NativeHost, mut ui: Ui<S, Msg>, key: str, make: fn(move str, move str) -> Msg) -> NativeHost needs { Lib } {
+    let token = keep(mut ui, .TextFor { key: key.clone(), make })
+    done(Lib.native_host_on_click_part(node.id, Lib.on_string(), token, Lib.on_release()), "NativeHost.on_click_part_for")
     node
 }
 
