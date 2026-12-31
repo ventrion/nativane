@@ -2,7 +2,7 @@
 
 use std::io;
 
-use super::{Extension, c_header, cpp, python, rust};
+use super::{Extension, c_header, cpp, go, python, rust};
 use crate::Type;
 
 /// Why there are no files for a description that is valid.
@@ -28,14 +28,20 @@ impl Extension {
         self.can_be_generated()?;
         let prefix = self.prefix();
         let package = format!("python/src/{prefix}");
-        Ok(vec![
+        let mut files = vec![
             (format!("include/{prefix}.h"), c_header::generate(self)),
             (format!("include/{prefix}.hpp"), cpp::generate(self)),
             ("src/generated.rs".to_owned(), rust::generate(self)?),
             (format!("{package}/_generated.py"), python::generate(self)),
             // Says to those who check types that the package has some.
             (format!("{package}/py.typed"), String::new()),
-        ])
+        ];
+        if let Some(module) = &self.go {
+            files.push(("go/generated.go".to_owned(), go::generate(self, module)));
+            // A module of Go has only what is in its own directory, so it has a copy.
+            files.push((format!("go/{prefix}.h"), c_header::generate(self)));
+        }
+        Ok(files)
     }
 
     fn can_be_generated(&self) -> Result<(), GenerateError> {

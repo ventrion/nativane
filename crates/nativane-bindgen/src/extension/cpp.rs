@@ -41,7 +41,7 @@ pub(super) fn generate(extension: &Extension) -> String {
         }
         let _ = write!(
             out,
-            "}};\n\n/// What an agent reads for it.\n\
+            "}};\n\n/// Its name for an agent, and null for a value that it does not have.\n\
              inline const char* name_of({own} value)\n{{\n    switch (value) {{\n"
         );
         for value in &one.values {
@@ -52,7 +52,7 @@ pub(super) fn generate(extension: &Extension) -> String {
                 value.name
             );
         }
-        out.push_str("    }\n    return \"\";\n}\n\n");
+        out.push_str("    }\n    return nullptr;\n}\n\n");
     }
     for kind in &extension.kinds {
         class(&mut out, extension, kind);
@@ -94,13 +94,15 @@ fn class(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
          \x20   static constexpr nva_status (*show)(nva_node, void*) = nullptr;\n\
          #endif\n}};\n\n}} // namespace detail\n\n\
          /// {}\nclass {own} : public nativane::extension<{own}, detail::{library}> {{\npublic:\n\
-         \x20   static constexpr const char* kind_name = \"{own}\";\n\n\
+         \x20   static constexpr const char* kind_name = \"{own}\";\n\
+         \x20   static constexpr const char* described_name = \"{}\";\n\n\
          \x20   explicit {own}(const nativane::ui& ui,\n        {WHERE})\n\
          \x20       : extension(ui, where)\n    {{\n",
         function("new"),
         function("widget"),
         function("free"),
-        kind.doc
+        kind.doc,
+        kind.name
     );
     // Each function of the frame is called as one of `extension`, as a property may have its name.
     if let Some(value) = kind.value.as_ref().and_then(|key| extension.property(key)) {

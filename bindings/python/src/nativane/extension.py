@@ -25,6 +25,7 @@ description.
 
 from __future__ import annotations
 
+import copy
 import ctypes
 import enum
 import os
@@ -207,12 +208,20 @@ def _foreign(of: type) -> _Foreign:
     if found is None:
         assert issubclass(of, enum.Enum)
         values: type[enum.Enum] = of
+
+        def name(arguments: tuple[Any, ...]) -> str:
+            # A newer library may tell of a value that the binding does not know.
+            try:
+                return values(arguments[0]).name.lower()
+            except ValueError:
+                return str(arguments[0])
+
         found = _TYPES[of] = _Foreign(
             enum_type(values),
             (ctypes.c_int32,),
             run_foreign_i32,
             lambda arguments: values(arguments[0]),
-            lambda arguments: values(arguments[0]).name.lower(),
+            name,
         )
     return found
 
@@ -269,10 +278,12 @@ class _Effect:
 class _Slot:
     """One event, whose function the library of the extension is given once."""
 
-    __slots__ = ("handler", "instance", "property", "type")
+    __slots__ = ("handler", "instance", "name", "property", "type")
 
-    def __init__(self, instance: _Instance, type_: _Foreign | None) -> None:
+    def __init__(self, instance: _Instance, name: str, type_: _Foreign | None) -> None:
         self.instance = instance
+        # The method that sets the handler.
+        self.name = name
         self.type = type_
         # The property that the event tells of.
         self.property: _Tracked | None = None
@@ -285,28 +296,51 @@ class _Slot:
         event = _Effect(
             self.instance.ui, self.instance.made, lambda: self._run(arguments)
         )
-        library.nva_app_post(self.instance.app, run_effect, hold(event), release)
+        # Among what `ui.post` is given, in the order of both.
+        self.instance.ui._posted.post(event)
 
     def _run(self, arguments: tuple[Any, ...]) -> None:
-        instance, tracked, handler = self.instance, self.property, self.handler
+        instance, tracked = self.instance, self.property
         if instance.has_ended:
             return
         if tracked is not None:
             tracked.queued -= 1
             tracked.is_handled = True
-            tracked.has = arguments
-            instance.tell_value(tracked, self.type, arguments)
+        try:
+            if tracked is not None:
+                tracked.has = arguments
+                instance.tell_value(tracked, self.type, arguments)
+            self._tell(arguments)
+        finally:
+            if tracked is not None:
+                tracked.is_handled = False
+                if tracked.queued == 0 and not instance.has_ended:
+                    instance.compare(tracked)
+
+    def _tell(self, arguments: tuple[Any, ...]) -> None:
         # That of now, also if it sets another one while it runs.
         handler = self.handler
+        value: tuple[Any, ...] = ()
+        if self.type is not None:
+            try:
+                value = (self.type.value(arguments),)
+            except ValueError:
+                self._unknown(arguments[0], handler)
+                return
         if handler is not None:
-            if self.type is None:
-                handler.run()
-            else:
-                handler.run(self.type.value(arguments))
-        if tracked is not None:
-            tracked.is_handled = False
-            if tracked.queued == 0 and not instance.has_ended:
-                instance.compare(tracked)
+            handler.run(*value)
+
+    def _unknown(self, number: object, handler: _Handler | None) -> None:
+        """A newer library has told of a value of an enum that there is none of. The
+        error is one of the handler that would have heard it, or else of the line
+        that has made the node."""
+        if handler is not None:
+            call = handler._given.call
+        else:
+            call = copy.copy(self.instance.made)
+            call.method = self.name
+        message = f"the library tells the value {number}, which this binding does not "
+        self.instance.ui._report(call.error(message + "know"))
 
 
 class _Instance:
@@ -669,7 +703,7 @@ class Extension(HostProperties, Focusable, HasContextMenu, Child):
         found = instance.slots.get(event)
         if found is not None:
             return found
-        slot = _Slot(instance, type_)
+        slot = _Slot(instance, event, type_)
         tell = run_foreign if type_ is None else type_.event
         give = instance.function(
             event, ctypes.c_int32, ctypes.c_void_p, type(tell), ctypes.c_void_p

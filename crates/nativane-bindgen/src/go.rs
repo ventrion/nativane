@@ -204,7 +204,7 @@ fn enums(out: &mut String, spec: &Spec) {
 }
 
 /// "A push button." after a colon or an article.
-fn lower_first(doc: &str) -> String {
+pub(crate) fn lower_first(doc: &str) -> String {
     let mut chars = doc.chars();
     let first = chars.next().map(|c| c.to_ascii_lowercase());
     first.into_iter().chain(chars).collect()

@@ -5,6 +5,7 @@
 mod c_header;
 mod cpp;
 mod files;
+mod go;
 mod python;
 mod rust;
 
@@ -20,7 +21,7 @@ use crate::parse::{
 
 use crate::rust::snake;
 use crate::{AbiVersion, Enum, Event, KindEvent, Property, SpecError, Type};
-use crate::{cpp as in_cpp, go, python as in_python, rust_binding};
+use crate::{cpp as in_cpp, go as in_go, python as in_python, rust_binding};
 
 /// The description of an extension. All lists keep the order of the file.
 #[derive(Clone, Debug, PartialEq)]
@@ -306,7 +307,7 @@ impl Extension {
                         .then_some("one that the generated code does not use itself")
                         .or_else(|| rust_binding::expected_parameter(&one.name))
                         .or_else(|| in_python::expected_parameter(&one.name))
-                        .or_else(|| go::expected_parameter(&one.name));
+                        .or_else(|| in_go::expected_parameter(&one.name));
                     check_name(&format!("{entry}, parameter \"{}\"", one.name), expected)?;
                 }
                 let returns = fields(&entry, "result", c.returns, &enums)?;
@@ -408,7 +409,7 @@ impl Extension {
                 .or_else(|| rust_binding::expected_type(&raw.name))
                 .or_else(|| in_cpp::expected_type(&raw.name))
                 .or_else(|| in_python::expected_type(&raw.name))
-                .or_else(|| go::expected_type(&raw.name)),
+                .or_else(|| in_go::expected_type(&raw.name)),
         )?;
         unlike_generated(entry, &raw.name)?;
         // It is a function in Rust and Python.
@@ -531,7 +532,7 @@ fn method(entry: &str, name: &str) -> Result<(), SpecError> {
         .or_else(|| rust_binding::expected_property(name))
         .or_else(|| in_cpp::expected_property(name))
         .or_else(|| in_python::expected_property(name))
-        .or_else(|| go::expected_property(name));
+        .or_else(|| in_go::expected_property(name));
     check_name(entry, expected)
 }
 

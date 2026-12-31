@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used)]
 
 use std::cell::{Cell, RefCell};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
 use nativane::headless::Headless;
@@ -117,6 +118,20 @@ fn a_property_takes_a_value_at_once_and_follows_a_signal_until_the_next_one() {
     running.turn();
     assert_eq!(widget.given.take(), [2.0, 3.0, 4.0, 5.5]);
     assert_eq!(running.value(stepper), "5.5");
+    // A number for an agent is written as C writes it, in every language.
+    for (amount, text) in [
+        (0.000_000_1, "1e-07"),
+        (0.0001, "0.0001"),
+        (100.0, "100"),
+        (1.0 / 3.0, "0.3333333333333333"),
+        (1e15, "1e+15"),
+        (123_456.789, "123456.789"),
+        (1.5e300, "1.5e+300"),
+        (f64::INFINITY, "inf"),
+    ] {
+        stepper.amount(amount);
+        assert_eq!(running.value(stepper), text);
+    }
     assert_eq!(running.errors(), [""; 0]);
 }
 
@@ -261,6 +276,38 @@ fn a_handler_runs_in_the_turn_after_the_event_and_replaces_the_one_before() {
     assert_eq!(widget.functions_given.get(), 4, "each is given once");
     assert!(is_held.upgrade().is_none());
     assert_eq!(running.errors(), [""; 0]);
+}
+
+#[test]
+fn an_event_takes_its_turn_among_what_is_posted() {
+    let log: Rc<RefCell<Vec<&str>>> = Rc::default();
+    let (heard, posted) = (Rc::clone(&log), Rc::clone(&log));
+    let (running, sender) = start(|ui| {
+        let new = stepper(ui).on_change(move |_| heard.borrow_mut().push("heard"));
+        ui.window().child(new);
+        ui.sender(move |text| posted.borrow_mut().push(text))
+    });
+    let widget = made().remove(0);
+    sender.send("before").unwrap();
+    widget.step(1.0);
+    sender.send("after").unwrap();
+    running.turn();
+    assert_eq!(*log.borrow(), ["before", "heard", "after"]);
+}
+
+#[test]
+fn a_handler_that_panics_leaves_nothing_behind() {
+    let (running, stepper, state, widget) = following(1.0);
+    stepper.on_change(|_| panic!("no"));
+    widget.step(1.0);
+    assert!(catch_unwind(AssertUnwindSafe(|| running.turn())).is_err());
+    running.turn();
+    // The edit that nobody has taken over is undone, and the signal is still followed.
+    assert_eq!(widget.amount.get(), 1.0);
+    stepper.amount(3);
+    state.set(4.0);
+    running.turn();
+    assert_eq!(widget.amount.get(), 3.0);
 }
 
 #[test]

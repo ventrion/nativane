@@ -30,7 +30,7 @@ enum class tone : std::int32_t {
     strong = 2,
 };
 
-/// What an agent reads for it.
+/// Its name for an agent, and null for a value that it does not have.
 inline const char* name_of(tone value)
 {
     switch (value) {
@@ -39,7 +39,7 @@ inline const char* name_of(tone value)
     case tone::strong:
         return "strong";
     }
-    return "";
+    return nullptr;
 }
 
 namespace detail {
@@ -64,6 +64,7 @@ struct stepper_library {
 class stepper : public nativane::extension<stepper, detail::stepper_library> {
 public:
     static constexpr const char* kind_name = "stepper";
+    static constexpr const char* described_name = "Stepper";
 
     explicit stepper(const nativane::ui& ui,
         std::source_location where = std::source_location::current())

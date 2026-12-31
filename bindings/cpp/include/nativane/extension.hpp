@@ -19,6 +19,7 @@
 //     class gauge : public nativane::extension<gauge, gauge_library> {
 //     public:
 //         static constexpr const char* kind_name = "gauge";
+//         static constexpr const char* described_name = "Gauge";
 //
 //         explicit gauge(const nativane::ui& ui,
 //             std::source_location where = std::source_location::current())
@@ -108,7 +109,8 @@ struct foreign<bool> {
     static std::string text(bool value) { return value ? "true" : "false"; }
 };
 
-/// The generated code has a function `name_of` for each enum.
+/// The generated code has a function `name_of` for each enum, which returns the name in the
+/// description, and null for a value that the enum does not have.
 template <class T>
     requires std::is_enum_v<T>
 struct foreign<T> {
@@ -119,7 +121,13 @@ struct foreign<T> {
     {
         return to(instance, static_cast<std::int32_t>(value));
     }
-    static std::string text(T value) { return name_of(value); }
+    /// The number of a value that the binding does not know, which a newer library may
+    /// tell of.
+    static std::string text(T value)
+    {
+        const char* const name = name_of(value);
+        return name != nullptr ? name : std::to_string(static_cast<std::int32_t>(value));
+    }
 };
 
 template <>
@@ -175,6 +183,8 @@ template <class T>
 struct handler_base {
     virtual ~handler_base() = default;
     virtual void run(const T& value) noexcept = 0;
+    /// The call that has set it.
+    virtual const call& from() const noexcept = 0;
 };
 
 template <class T, class F>
@@ -189,6 +199,7 @@ struct handler_with final : handler_base<T> {
                 handler.function(value);
         });
     }
+    const call& from() const noexcept override { return handler.from; }
     kept<F> handler;
 };
 
@@ -302,7 +313,23 @@ struct instance_of : std::enable_shared_from_this<instance_of<Library>> {
                 }
             }
             // Kept while it runs, as it may set another one.
-            if (const std::shared_ptr<handler_base<T>> now = handler; now != nullptr)
+            const std::shared_ptr<handler_base<T>> now = handler;
+            bool is_known = true;
+            if constexpr (std::is_enum_v<T>) {
+                is_known = name_of(told) != nullptr;
+                if (!is_known) {
+                    // As the handler that would have heard of it, or else the one who made
+                    // the node.
+                    const detail::call at = now != nullptr
+                        ? now->from()
+                        : detail::call{of.from.type, name, of.from.where};
+                    const std::string message = "the library tells the value "
+                        + std::to_string(static_cast<std::int32_t>(told))
+                        + ", which this binding does not know";
+                    complain(of.app, at, message.c_str());
+                }
+            }
+            if (is_known && now != nullptr)
                 now->run(told);
             if (property != nullptr)
                 property->is_handled = false;
@@ -313,9 +340,13 @@ struct instance_of : std::enable_shared_from_this<instance_of<Library>> {
 
         void post(T value)
         {
+            const std::weak_ptr<instance_of> held = owner->weak_from_this();
+            // Within `free`, which the contract forbids: there is nothing left to tell.
+            if (held.expired())
+                return;
             if (property != nullptr)
                 ++property->queued;
-            auto run = [instance = std::weak_ptr(owner->shared_from_this()), this,
+            auto run = [instance = held, this,
                            told = std::move(value)] {
                 if (const auto alive = instance.lock(); alive != nullptr && !alive->has_ended)
                     this->run(*alive, told);
@@ -380,8 +411,10 @@ struct instance_of : std::enable_shared_from_this<instance_of<Library>> {
 
 } // namespace detail
 
-/// The base of the handle `Self` of an extension, whose functions are in `Library`. It has
-/// what every `native_host` has. The instance is freed when its node ends, whatever ends
+/// The base of the handle `Self` of an extension, whose functions are in `Library`. `Self`
+/// has `kind_name`, its spelling in errors, and `described_name`, that of the description,
+/// which an agent sees. It has what every `native_host` has. The instance is freed when its
+/// node ends, whatever ends
 /// that.
 ///
 /// The methods report an error with the name that they are given and the place `where`,
@@ -533,7 +566,7 @@ private:
         // It has the name already, so this only asks.
         if (this->handle() == 0
             || !detail::check(nva_native_host_set_kind_name(
-                                  this->handle(), Self::kind_name, NVA_STRLEN),
+                                  this->handle(), Self::described_name, NVA_STRLEN),
                 from))
             return nullptr;
         return held_.lock();
@@ -590,13 +623,14 @@ private:
         const auto owned = std::make_shared<keeps>(app, node, from, widget);
         // A stand-in without a screen has none.
         void* const content = Library::widget(widget);
-        if (content != nullptr && Library::show == nullptr) {
+        nva_status (*show)(nva_node, void*) = Library::show;
+        if (content != nullptr && show == nullptr) {
             detail::complain(app, from,
                 "include the header of the platform, such as <nativane/gtk.hpp>, before that of "
                 "the extension");
             return false;
         }
-        const nva_status shown = content == nullptr ? NVA_OK : Library::show(node, content);
+        const nva_status shown = content == nullptr ? NVA_OK : show(node, content);
         if (shown == NVA_ERROR_CAPABILITY)
             // There is no screen, so the widget is not shown.
             detail::this_thread.told = nullptr;
@@ -605,7 +639,7 @@ private:
         known = owned;
         // Runs once and does nothing. It ends with the node, and the instance with it.
         return detail::check(
-                   nva_native_host_set_kind_name(node, Self::kind_name, NVA_STRLEN), from)
+                   nva_native_host_set_kind_name(node, Self::described_name, NVA_STRLEN), from)
             && detail::make_effect(node, 0, from, owner{owned}) != 0;
     }
 
