@@ -59,6 +59,10 @@ The contract is section 11 of the architecture document; what a NativeHost has f
 
 The pen, and the function `canvas(ui, months, draw)`, are written by hand in each language, about as much as in the trial. They are in the same package, next to what is generated. The calls and the event that only they need are listed as `internal`, so that an application sees neither them nor a function `canvas(ui)` that draws nothing.
 
+**On Windows the canvas is one window, drawn in the memory.** Direct2D draws into a bitmap without the graphics card, and GDI copies it. So `PrintWindow` and `WM_PRINT`, with which the inspection takes its pictures (ADR 0017), get the same as the screen, there is no picture to bring back from the card, and nothing flickers. A window for each part would have given the keys and the screen reader for nothing, but not two parts that overlap or lie between pixels, nor a thousand of them.
+
+**What a screen reader gets there is written by hand,** about 500 lines with UI Automation, and not with AccessKit (`accesskit_windows` 0.35, MIT or Apache-2.0). It would hang its tree below the window of the canvas as well, whose parent has one of its own. But it needs `windows` 0.62 next to our 0.101, `accesskit`, `accesskit_consumer` and `parking_lot`, all of them in each shared library, and a tree of its own to be kept in step with the parts. What we need is one level of radio buttons, and `nativane-win32` has the same kind of code already, so nobody has to learn anything new for it.
+
 ## Rejected
 
 - **Events with several values.** A handler gets one value everywhere. An event and a call that returns the rest do the same.
