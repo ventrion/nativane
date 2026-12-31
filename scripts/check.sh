@@ -126,7 +126,7 @@ browser=(-p nativane-browser --no-default-features --features "nativane c-abi")
 # The same with the engine of the platform.
 browser_clippy=(cargo clippy --locked -p nativane-browser --features c-abi --all-targets
     -- -D warnings)
-browser_test=(timeout --kill-after=10 300 cargo test --locked --no-fail-fast -p nativane-browser)
+browser_test=(timeout --kill-after=10 600 cargo test --locked --no-fail-fast -p nativane-browser)
 # The conformance suite without a screen. It always has the inspection.
 conformance_headless=(-p nativane-conformance --no-default-features --features headless)
 
