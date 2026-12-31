@@ -74,14 +74,50 @@ nativane = ["dep:nativane"]
 # The functions for the other languages.
 c-abi = []
 # The controls of the platform, and without it the stand-in for tests.
-widget = ["dep:gtk4"]
+widget = ["dep:gtk4", "dep:windows", "dep:objc2", "dep:objc2-app-kit", "dep:objc2-foundation"]
 
 [dependencies]
 nativane = { path = "../nativane/crates/nativane", optional = true }
 
-# In the version that Nativane has, so that both have the same type of widget.
+# In the versions that Nativane has, so that both have the same type of widget. A platform that
+# you leave out needs none.
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk4 = { version = "0.11", features = ["v4_14"], optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.101", features = [
+    "Win32_Graphics_Gdi",
+    "Win32_System_ApplicationInstallationAndServicing",
+    "Win32_System_LibraryLoader",
+    "Win32_System_SystemServices",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+], optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "0.6.5", optional = true }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSButton",
+    "NSControl",
+    "NSLayoutAnchor",
+    "NSLayoutConstraint",
+    "NSResponder",
+    "NSStackView",
+    "NSText",
+    "NSTextField",
+    "NSView",
+    "objc2-core-foundation",
+], optional = true }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSArray",
+    "NSGeometry",
+    "NSString",
+    "objc2-core-foundation",
+], optional = true }
 
 [dev-dependencies]
 # So that `nativane` can look at the program.
@@ -107,7 +143,16 @@ mod platform;
 #[cfg(all(feature = "widget", target_os = "linux"))]
 #[path = "gtk.rs"]
 mod view;
-#[cfg(not(all(feature = "widget", target_os = "linux")))]
+#[cfg(all(feature = "widget", windows))]
+#[path = "win32.rs"]
+mod view;
+#[cfg(all(feature = "widget", target_os = "macos"))]
+#[path = "appkit.rs"]
+mod view;
+#[cfg(not(all(
+    feature = "widget",
+    any(target_os = "linux", windows, target_os = "macos")
+)))]
 #[path = "stand_in.rs"]
 mod view;
 ```
@@ -348,6 +393,11 @@ impl View {
 
 `frames` are in logical pixels from the top left corner of the widget. `gtk4::init` comes first: the shared library has a copy of `gtk4` of its own, which otherwise takes GTK for not started.
 
+The others have the same functions with other controls:
+
+- [src/win32.rs](../extensions/sample/src/win32.rs) for Windows. The buttons are in a window of their own, a child of `HWND_MESSAGE` that has its natural size from the start. Its procedure hears of the clicks, passes the font on to what is in it, and asks the window around it for the colours. The buttons are made with `Styles`, or they look like those of Windows 95. All calls of Win32 are `unsafe`: say above each why it holds.
+- [src/appkit.rs](../extensions/sample/src/appkit.rs) for macOS. A class of Objective-C, defined with `define_class!`, is what the buttons call. AppKit counts from the bottom, so `frames` turns the places around.
+
 `src/stand_in.rs` is for tests without a screen, and for a platform that you leave out: [copy it](../extensions/sample/src/stand_in.rs).
 
 ## 4. Show it in Rust
@@ -414,7 +464,7 @@ cargo build --release --lib --no-default-features --features "c-abi widget"
 (cd ../nativane && cargo build -p nativane-ffi)
 ```
 
-On macOS the libraries end in `.dylib` instead of `.so`. On Windows they are `nativane_sample.dll` and `nativane_ffi.dll`.
+On macOS the commands of this page are the same, but the libraries end in `.dylib` instead of `.so`. On Windows they are `nativane_sample.dll` and `nativane_ffi.dll`, and [the script of the checks](../scripts/binding-tests.sh) has the commands.
 
 ## 6. Show it in C++
 

@@ -403,5 +403,8 @@ fn one_page_has_what_an_agent_needs_in_every_language() {
         .map(|line| format!("{line}\n"))
         .collect();
     let (_, text) = page(&without_go);
-    assert!(!text.contains("| Go |") && !text.contains("n Go "), "{text}");
+    assert!(
+        !text.contains("| Go |") && !text.contains("n Go "),
+        "{text}"
+    );
 }

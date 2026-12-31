@@ -1280,7 +1280,11 @@ dependencies = [
  "gtk4",
  "nativane",
  "nativane-inspect",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
  "tempfile",
+ "windows",
 ]
 
 [[package]]

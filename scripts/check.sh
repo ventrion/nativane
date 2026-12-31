@@ -180,9 +180,11 @@ steps_core() {
     step windows-check check_target x86_64-pc-windows-msvc
     # On this host these crates are empty, so here is where their code is looked at.
     step windows-clippy cargo clippy --locked -p nativane-win32 -p nativane-ffi \
-        -p nativane-conformance --all-targets --target x86_64-pc-windows-msvc -- -D warnings
+        -p nativane-conformance -p nativane-sample --all-targets \
+        --target x86_64-pc-windows-msvc -- -D warnings
     step macos-clippy cargo clippy --locked -p nativane-appkit -p nativane-ffi \
-        -p nativane-conformance --all-targets --target aarch64-apple-darwin -- -D warnings
+        -p nativane-conformance -p nativane-sample --all-targets \
+        --target aarch64-apple-darwin -- -D warnings
     # The command line tool must not depend on the core.
     step inspect-client cargo check --locked -p nativane-inspect --no-default-features
     # Alone and without its tests, the command gets no more of that crate than
@@ -609,6 +611,11 @@ steps_macos() {
     step appkit-headless-test timeout --kill-after=10 300 \
         cargo test --locked --no-fail-fast -p nativane --features "headless inspect" \
         --test off_the_main_thread
+    # The sample of an extension, and its program in Rust.
+    $lint sample-clippy cargo clippy --locked -p nativane-sample --features c-abi \
+        --all-targets -- -D warnings
+    step sample-test timeout --kill-after=10 300 \
+        cargo test --locked --no-fail-fast -p nativane-sample
 
     step test cargo test --locked --no-fail-fast "${others[@]}" --exclude nativane-appkit
     step binding-test cargo test --locked --no-fail-fast "${binding[@]}"

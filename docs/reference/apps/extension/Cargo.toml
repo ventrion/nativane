@@ -14,14 +14,50 @@ nativane = ["dep:nativane"]
 # The functions for the other languages.
 c-abi = []
 # The controls of the platform, and without it the stand-in for tests.
-widget = ["dep:gtk4"]
+widget = ["dep:gtk4", "dep:windows", "dep:objc2", "dep:objc2-app-kit", "dep:objc2-foundation"]
 
 [dependencies]
 nativane = { path = "../nativane/crates/nativane", optional = true }
 
-# In the version that Nativane has, so that both have the same type of widget.
+# In the versions that Nativane has, so that both have the same type of widget. A platform that
+# you leave out needs none.
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk4 = { version = "0.11", features = ["v4_14"], optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.101", features = [
+    "Win32_Graphics_Gdi",
+    "Win32_System_ApplicationInstallationAndServicing",
+    "Win32_System_LibraryLoader",
+    "Win32_System_SystemServices",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+], optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "0.6.5", optional = true }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSButton",
+    "NSControl",
+    "NSLayoutAnchor",
+    "NSLayoutConstraint",
+    "NSResponder",
+    "NSStackView",
+    "NSText",
+    "NSTextField",
+    "NSView",
+    "objc2-core-foundation",
+], optional = true }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSArray",
+    "NSGeometry",
+    "NSString",
+    "objc2-core-foundation",
+], optional = true }
 
 [dev-dependencies]
 # So that `nativane` can look at the program.

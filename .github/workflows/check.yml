@@ -112,7 +112,7 @@ jobs:
       OTHERS: >-
         --workspace --exclude nativane --exclude nativane-gtk --exclude nativane-web
         --exclude nativane-conformance --exclude nativane-ffi --exclude nativane-showcase
-        --features nativane-extension-test/c-abi
+        --exclude nativane-sample --features nativane-extension-test/c-abi
       BINDING: -p nativane --no-default-features --features headless,inspect
       CONFORMANCE: -p nativane-conformance --no-default-features --features headless
       FFI: -p nativane-ffi --no-default-features --features headless,inspect,test-support
@@ -148,6 +148,7 @@ jobs:
           # With the backend of the target.
           cargo clippy --locked -p nativane --features inspect --all-targets -- -D warnings
           cargo clippy --locked -p nativane-conformance --all-targets -- -D warnings
+          cargo clippy --locked -p nativane-sample --features c-abi --all-targets -- -D warnings
       # A window that never closes ends here, long before the limit of the job.
       - name: Test nativane-win32
         if: "!cancelled()"
@@ -161,6 +162,11 @@ jobs:
         if: "!cancelled()"
         timeout-minutes: 5
         run: cargo test --locked --no-fail-fast -p nativane --features inspect
+      # Its program in Rust, too. Those in the other languages are in the job for bindings.
+      - name: Test the sample of an extension
+        if: "!cancelled()"
+        timeout-minutes: 5
+        run: cargo test --locked --no-fail-fast -p nativane-sample
       - name: Test the portable crates
         if: "!cancelled()"
         run: cargo test --locked --no-fail-fast $OTHERS --exclude nativane-win32

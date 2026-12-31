@@ -131,12 +131,15 @@ build_sample() {
 # sample_program <word...>: operates the program of the sample with this command line, as an
 # agent does it.
 sample_program() {
-    local program features=()
+    local program features=(--features c-abi)
     program=$(IFS='|' && echo "$*")
-    [[ $backend != headless ]] || features=(--no-default-features --features nativane)
+    [[ $backend != headless ]] || features=(--no-default-features --features "nativane c-abi")
+    # Cargo puts another library of the sample where `build_shared` takes one from.
+    [[ ! $is_macos ]] || lock_builds "$target"
     NATIVANE_SAMPLE_PROGRAM=$program timeout --kill-after=10 120 \
-        cargo test --locked -p nativane-sample ${features[@]+"${features[@]}"} --test programs \
+        cargo test --locked -p nativane-sample "${features[@]}" --test programs \
         | tee "$out/sample.log"
+    [[ ! $is_macos ]] || unlock_builds
     grep -q "^test result: ok. 1 passed" "$out/sample.log"
 }
 

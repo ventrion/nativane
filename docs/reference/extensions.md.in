@@ -47,6 +47,11 @@ The rules that this file keeps, and yours has to keep too:
 
 `frames` are in logical pixels from the top left corner of the widget. `gtk4::init` comes first: the shared library has a copy of `gtk4` of its own, which otherwise takes GTK for not started.
 
+The others have the same functions with other controls:
+
+- [src/win32.rs](../extensions/sample/src/win32.rs) for Windows. The buttons are in a window of their own, a child of `HWND_MESSAGE` that has its natural size from the start. Its procedure hears of the clicks, passes the font on to what is in it, and asks the window around it for the colours. The buttons are made with `Styles`, or they look like those of Windows 95. All calls of Win32 are `unsafe`: say above each why it holds.
+- [src/appkit.rs](../extensions/sample/src/appkit.rs) for macOS. A class of Objective-C, defined with `define_class!`, is what the buttons call. AppKit counts from the bottom, so `frames` turns the places around.
+
 `src/stand_in.rs` is for tests without a screen, and for a platform that you leave out: [copy it](../extensions/sample/src/stand_in.rs).
 
 ## 4. Show it in Rust
@@ -71,7 +76,7 @@ C++, Python and Go load your extension as a shared library, next to that of Nati
 
 {{snippet scripts/extension-setup.sh libraries}}
 
-On macOS the libraries end in `.dylib` instead of `.so`. On Windows they are `nativane_sample.dll` and `nativane_ffi.dll`.
+On macOS the commands of this page are the same, but the libraries end in `.dylib` instead of `.so`. On Windows they are `nativane_sample.dll` and `nativane_ffi.dll`, and [the script of the checks](../scripts/binding-tests.sh) has the commands.
 
 ## 6. Show it in C++
 
