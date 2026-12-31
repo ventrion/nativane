@@ -418,12 +418,12 @@ void an_internal_event_is_heard_at_once_and_only_computes()
         nativane_extension_test_test_ask();
         CHECK(asked_times == 1 && nativane_extension_test_test_amount() == 1);
         run_steps(ui, {
-            [&, ui] {
+            [&] {
                 // Its error comes in the next turn, in which a handler may set a state.
                 nativane_extension_test_test_ask();
                 CHECK(asked_times == 2);
             },
-            [&, number, state] {
+            [=] {
                 CHECK(state.get() == 0);
 #ifdef __cpp_exceptions
                 number.on_ask([] { throw std::runtime_error("no"); });
