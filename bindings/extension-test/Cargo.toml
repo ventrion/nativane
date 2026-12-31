@@ -1,0 +1,37 @@
+[package]
+name = "nativane-extension-test"
+description = "The extension with which the bindings are tested, as a library in Rust"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["nativane"]
+# The binding for Rust.
+nativane = ["dep:nativane"]
+# The exported functions, as a library in Rust has them for the other languages.
+c-abi = []
+# A widget of GTK4 instead of the stand-in without a screen.
+gtk = ["nativane?/gtk"]
+
+[dependencies]
+nativane = { workspace = true, optional = true, features = ["headless"] }
+
+[[test]]
+name = "extension"
+required-features = ["nativane"]
+
+# GTK runs on the main thread only.
+[[test]]
+name = "extension_gtk"
+harness = false
+required-features = ["gtk", "nativane"]
+
+[[test]]
+name = "c_abi"
+required-features = ["c-abi"]

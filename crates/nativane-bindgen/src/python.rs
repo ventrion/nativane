@@ -15,7 +15,7 @@ pub(crate) const HEADER: &str = "\
 ";
 
 /// The width of a line, as formatters of Python have it.
-const WIDTH: usize = 88;
+pub(crate) const WIDTH: usize = 88;
 
 /// The kinds that show records: each as texts, or each as a row of nodes.
 const TABLE: &str = "Table";
@@ -130,6 +130,12 @@ pub(crate) fn expected_property(name: &str) -> Option<&'static str> {
     HANDLE_METHODS
         .contains(&name)
         .then_some("one that no other method of a typed handle has")
+}
+
+/// What the name of a parameter or a function must be instead.
+pub(crate) fn expected_parameter(name: &str) -> Option<&'static str> {
+    let expected = "one that is not a keyword of Python";
+    KEYWORDS.contains(&name).then_some(expected)
 }
 
 /// Generates `_abi.py`: the numbers and the functions of the C ABI.
@@ -566,7 +572,7 @@ fn rst(doc: &str) -> String {
 }
 
 /// A docstring of these paragraphs.
-fn docstring(out: &mut String, indent: usize, paragraphs: &[&str]) {
+pub(crate) fn docstring(out: &mut String, indent: usize, paragraphs: &[&str]) {
     let space = " ".repeat(indent);
     let only = paragraphs.len() == 1;
     for (index, paragraph) in paragraphs.iter().enumerate() {

@@ -1,7 +1,7 @@
 /* The library of the extension `nativane-sample` for the tests of the bindings: with
  * SAMPLE_GTK a spin button of GTK4, and else a stand-in without a widget. It keeps the
  * contract of section 11 of the architecture document as a real one does. */
-#include "nativane_sample.h"
+#include "nativane_sample_test.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,8 +11,11 @@
 #include <gtk/gtk.h>
 #endif
 
+/* The number that the buttons go to. */
+#define LIMIT 100
+
 enum { most_waiting = 16, most_of_unit = 15 };
-enum event { amount_event, wraps_event, unit_event, tone_event, events };
+enum event { amount_event, wraps_event, unit_event, tone_event, limit_event, events };
 
 /* What has happened before the function for it was given. */
 struct told {
@@ -29,6 +32,7 @@ struct nativane_sample_stepper {
     nativane_sample_f64_fn on_change;
     nativane_sample_i32_fn on_wraps_change, on_tone_change;
     nativane_sample_string_fn on_unit_change;
+    nativane_sample_fn on_limit;
     void *user_data[events];
     struct told waiting[most_waiting];
     int count;
@@ -47,7 +51,7 @@ static double begins_with = -1;
 static int32_t refuse(const char *why, const char *text, size_t length)
 {
     snprintf(message, sizeof message, why, (int)(length < 50 ? length : 50), text);
-    return -9;
+    return NATIVANE_SAMPLE_ERROR_VALUE;
 }
 
 uint32_t nativane_sample_version(void) { return NATIVANE_SAMPLE_VERSION; }
@@ -67,6 +71,8 @@ static void tell(nativane_sample_stepper *stepper)
             stepper->on_unit_change(to, one->unit, strlen(one->unit));
         else if (one->of == tone_event && stepper->on_tone_change != NULL)
             stepper->on_tone_change(to, one->number);
+        else if (one->of == limit_event && stepper->on_limit != NULL)
+            stepper->on_limit(to);
         else
             stepper->waiting[kept++] = *one;
     }
@@ -102,6 +108,8 @@ static void value_changed(GtkSpinButton *button, gpointer data)
         return;
     stepper->amount = gtk_spin_button_get_value(button);
     changed(stepper, amount_event);
+    if (stepper->amount == LIMIT)
+        changed(stepper, limit_event);
     tell(stepper);
 }
 #endif
@@ -114,6 +122,8 @@ static void choose(nativane_sample_stepper *stepper, double amount)
 #else
     stepper->amount = amount;
     changed(stepper, amount_event);
+    if (amount == LIMIT)
+        changed(stepper, limit_event);
     tell(stepper);
 #endif
 }
@@ -131,8 +141,9 @@ nativane_sample_stepper *nativane_sample_stepper_new(void)
         refuse("there is no memory%.*s", "", 0);
         return NULL;
     }
+    stepper->tone = NATIVANE_SAMPLE_TONE_PLAIN;
 #ifdef SAMPLE_GTK
-    stepper->button = gtk_spin_button_new_with_range(0, 100, 1);
+    stepper->button = gtk_spin_button_new_with_range(0, 200, 1);
     g_object_ref_sink(stepper->button);
     g_signal_connect(stepper->button, "value-changed", G_CALLBACK(value_changed), stepper);
     stepper->idle = g_idle_add(back_in_loop, stepper);
@@ -233,6 +244,16 @@ int32_t nativane_sample_stepper_on_tone_change(
     return 0;
 }
 
+int32_t nativane_sample_stepper_on_limit(
+        nativane_sample_stepper *stepper, nativane_sample_fn function, void *user_data)
+{
+    if (function != NULL && stepper->on_limit != NULL)
+        return given_already();
+    stepper->on_limit = function;
+    stepper->user_data[limit_event] = user_data;
+    return 0;
+}
+
 int32_t nativane_sample_stepper_set_wraps(nativane_sample_stepper *stepper, int32_t wraps)
 {
     if (stepper->wraps != (wraps != 0)) {
@@ -319,6 +340,13 @@ int32_t nativane_sample_stepper_reset(nativane_sample_stepper *stepper)
     return 0;
 }
 
+int32_t nativane_sample_stepper_step(nativane_sample_stepper *stepper, double by, double times)
+{
+    for (; times >= 1; times -= 1)
+        choose(stepper, stepper->amount + by);
+    return 0;
+}
+
 int32_t nativane_sample_stepper_enter(
         nativane_sample_stepper *stepper, const char *text, size_t text_len)
 {
@@ -350,15 +378,6 @@ int32_t nativane_sample_stepper_click_part(
         return refuse("there is no part \"%.*s\"", name, name_len);
     choose(stepper, stepper->amount + (is_less ? -1 : 1));
     return 0;
-}
-
-int32_t nativane_sample_test_has_widget(void)
-{
-#ifdef SAMPLE_GTK
-    return 1;
-#else
-    return 0;
-#endif
 }
 
 void nativane_sample_test_begin(double amount, int32_t is_to_fail)

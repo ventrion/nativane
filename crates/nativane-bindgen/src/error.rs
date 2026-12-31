@@ -3,7 +3,7 @@
 #[derive(Debug, thiserror::Error)]
 pub enum SpecError {
     /// The text is not TOML, or does not have the shape of a spec.
-    #[error("cannot read the spec: {0}")]
+    #[error("cannot read it: {0}")]
     Syntax(#[from] toml::de::Error),
     /// A name has the wrong case, or is reserved.
     #[error("{entry}: the name must be {expected}")]

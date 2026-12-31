@@ -2,21 +2,14 @@
 //! user does with it arrives, and that it goes with its node. GTK runs on the main thread
 //! only, so this is a program of its own.
 
-#[cfg(all(target_os = "linux", feature = "gtk"))]
-#[path = "extension/control_gtk.rs"]
-mod control;
-#[cfg(all(target_os = "linux", feature = "gtk"))]
-#[path = "extension/stepper.rs"]
-mod stepper;
-
-#[cfg(all(target_os = "linux", feature = "gtk"))]
+#[cfg(target_os = "linux")]
 fn main() -> Result<(), nativane::RunError> {
     use std::cell::{Cell, OnceCell};
     use std::rc::Rc;
 
     use nativane::gtk::gtk4::prelude::*;
     use nativane::{App, Sender};
-    use stepper::Tone;
+    use nativane_extension_test::{Tone, platform, stepper};
 
     let is_done = Rc::new(Cell::new(false));
     let done = Rc::clone(&is_done);
@@ -24,7 +17,7 @@ fn main() -> Result<(), nativane::RunError> {
         .on_error(|error| panic!("{error}"))
         .run(move |ui| {
             let amount = ui.state(3.0);
-            let number = stepper::stepper(ui).amount(amount).width(150);
+            let number = stepper(ui).amount(amount).width(150);
             number.on_change(move |now| amount.set(now));
             // What the widget does not show, of every type of value.
             let wraps = ui.state(false);
@@ -41,7 +34,7 @@ fn main() -> Result<(), nativane::RunError> {
             let next: Rc<OnceCell<Sender<u32>>> = Rc::default();
             let steps = Rc::clone(&next);
             let sender = ui.sender(move |step| {
-                let button = control::MADE.with_borrow(|made| made.upgrade());
+                let button = platform::MADE.with_borrow(|made| made.upgrade());
                 match step {
                     // The interface may not be shown yet.
                     0 if button.as_ref().is_some_and(|b| !b.is_mapped()) => {
@@ -92,5 +85,5 @@ fn main() -> Result<(), nativane::RunError> {
     Ok(())
 }
 
-#[cfg(not(all(target_os = "linux", feature = "gtk")))]
+#[cfg(not(target_os = "linux"))]
 fn main() {}

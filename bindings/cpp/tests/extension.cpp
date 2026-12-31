@@ -1,8 +1,14 @@
 // The handle of an extension: a type of its own, which is used like those of Nativane. The
-// tests of the binding for Rust are the model: crates/nativane/tests/extension.rs. Without
+// tests of the binding for Rust are the model: bindings/extension-test/tests/extension.rs. Without
 // a screen the library is a stand-in, and with GTK it shows a widget.
 
-#include "nativane_sample.hpp"
+#ifdef SAMPLE_GTK
+#include <nativane.hpp>
+#include <nativane/gtk.hpp>
+#endif
+#include <nativane_sample.hpp>
+
+#include "nativane_sample_test.h"
 
 #include <memory>
 #include <stdexcept>
@@ -243,6 +249,29 @@ void properties_events_and_calls_have_every_type_of_value()
     CHECK_EQUAL(told->at(1), "stepper.tone: there is no such tone");
 }
 
+void an_event_may_have_no_value_and_a_call_several()
+{
+    const auto told = run([](nativane::ui ui) {
+        const auto log = std::make_shared<std::string>();
+        const auto state = ui.state(96.0);
+        const stepper number = stepper(ui).amount(state);
+        number.on_change([=](double now) {
+            *log += std::to_string(static_cast<int>(now)) + " ";
+            state.set(now);
+        });
+        number.on_limit([=] { *log += "limit "; });
+        ui.window().child(number);
+        run_steps(ui, {
+            [=] {
+                number.step(2, 3);
+                CHECK(nativane_sample_test_amount() == 102);
+            },
+            [=] { CHECK_EQUAL(*log, "98 100 limit 102 "); },
+        });
+    });
+    CHECK(told->empty());
+}
+
 void a_value_that_waited_and_is_refused_changes_nothing()
 {
     const auto told = run([](nativane::ui ui) {
@@ -383,6 +412,7 @@ int main()
     RUN(a_handler_runs_in_the_turn_after_the_event_and_replaces_the_one_before);
     RUN(what_the_user_does_is_not_overwritten_by_what_the_application_has_heard_before);
     RUN(properties_events_and_calls_have_every_type_of_value);
+    RUN(an_event_may_have_no_value_and_a_call_several);
     RUN(a_value_that_waited_and_is_refused_changes_nothing);
     RUN(the_instance_is_freed_when_its_node_ends_whatever_ends_that);
     RUN(an_error_names_the_line_of_the_application);

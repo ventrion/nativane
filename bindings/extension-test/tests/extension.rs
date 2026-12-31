@@ -10,13 +10,8 @@ use nativane::headless::Headless;
 use nativane::untyped::{Action, Application, PropertyId, Value};
 use nativane::{App, Error, RunError, State, Ui};
 
-#[path = "extension/control.rs"]
-mod control;
-#[path = "extension/stepper.rs"]
-mod stepper;
-
-use control::{Widget, made};
-use stepper::{Stepper, Tone, stepper};
+use nativane_extension_test::platform::{self, LIMIT, Widget, made};
+use nativane_extension_test::{Stepper, Tone, stepper};
 
 struct Running {
     app: Application,
@@ -213,11 +208,29 @@ fn properties_events_and_calls_have_every_type_of_value() {
 }
 
 #[test]
+fn an_event_may_have_no_value_and_a_call_several() {
+    let log: Rc<RefCell<Vec<String>>> = Rc::default();
+    let handled = Rc::clone(&log);
+    let (running, number, state, widget) = following(LIMIT - 4.0);
+    let first = Rc::clone(&log);
+    number.on_change(move |now| {
+        first.borrow_mut().push(now.to_string());
+        state.set(now);
+    });
+    number.on_limit(move || handled.borrow_mut().push("limit".into()));
+    number.step(2.0, 3.0);
+    assert_eq!(widget.amount.get(), LIMIT + 2.0);
+    running.turn();
+    assert_eq!(log.take(), ["98", "100", "limit", "102"]);
+    assert_eq!(running.errors(), [""; 0]);
+}
+
+#[test]
 fn a_handler_runs_in_the_turn_after_the_event_and_replaces_the_one_before() {
     let log: Rc<RefCell<Vec<String>>> = Rc::default();
     let handled = Rc::clone(&log);
     let (running, stepper) = start(|ui| {
-        control::BEGINS_WITH.set(Some(7.0));
+        platform::BEGINS_WITH.set(Some(7.0));
         let new = stepper(ui).on_change(|_| panic!("it was replaced"));
         new.on_change(move |now| handled.borrow_mut().push(format!("first {now}")));
         ui.window().child(new);
@@ -245,6 +258,7 @@ fn a_handler_runs_in_the_turn_after_the_event_and_replaces_the_one_before() {
     widget.step(1.0);
     running.turn();
     assert_eq!(log.take(), ["held 1", "next 10"]);
+    assert_eq!(widget.functions_given.get(), 4, "each is given once");
     assert!(is_held.upgrade().is_none());
     assert_eq!(running.errors(), [""; 0]);
 }
@@ -318,12 +332,12 @@ fn what_the_user_does_is_not_overwritten_by_what_the_application_has_heard_befor
 #[test]
 fn the_instance_is_freed_when_its_node_ends_whatever_ends_that() {
     // By `destroy`, also in its own handler, with an event that waits.
-    let (running, stepper, _, widget) = following(1.0);
+    let (running, number, _, widget) = following(1.0);
     let calls = Rc::new(Cell::new(0));
     let counted = Rc::clone(&calls);
-    stepper.on_change(move |_| {
+    number.on_change(move |_| {
         counted.set(counted.get() + 1);
-        stepper.destroy();
+        number.destroy();
     });
     widget.step(1.0);
     widget.step(1.0);
@@ -334,7 +348,7 @@ fn the_instance_is_freed_when_its_node_ends_whatever_ends_that() {
     assert_eq!(Rc::strong_count(&calls), 1, "the handler is dropped");
     assert_eq!(running.errors(), [""; 0]);
     let line = line!() + 1;
-    stepper.amount(2).on_change(|_| {}).reset().width(1);
+    number.amount(2).on_change(|_| {}).reset().width(1);
     let errors = running.errors();
     assert_eq!(errors.len(), 4, "{errors:?}");
     for error in errors {
@@ -346,7 +360,7 @@ fn the_instance_is_freed_when_its_node_ends_whatever_ends_that() {
     // By its window.
     let (running, window) = start(|ui| {
         ui.window().child(ui.label());
-        ui.window().child(stepper::stepper(ui))
+        ui.window().child(stepper(ui))
     });
     let widget = made().pop().unwrap();
     window.close();
@@ -362,7 +376,7 @@ fn the_instance_is_freed_when_its_node_ends_whatever_ends_that() {
 
     // By an error while the interface is built, also of one that is in no window.
     let error = App::new("dev.nativane.Test").start_headless(|ui| {
-        stepper::stepper(ui).amount(-1);
+        stepper(ui).amount(-1);
         ui.window();
     });
     assert!(matches!(error, Err(RunError::Interface { .. })));
@@ -381,7 +395,7 @@ fn an_error_names_the_line_of_the_application() {
         new.amount(-1);
         new.width(-1);
         new.follow(ui.state(1), |_| {}).amount(-2);
-        control::IS_MISSING.set(true);
+        platform::IS_MISSING.set(true);
         let missing = stepper(ui).amount(-3).on_change(|_| {}).reset().width(-3);
         ui.column().child(missing);
     });
@@ -402,7 +416,7 @@ fn an_error_names_the_line_of_the_application() {
     assert_eq!(told.collect::<Vec<_>>(), expected);
 
     // In a later value of a signal, that of the call which was given the signal.
-    control::IS_MISSING.set(false);
+    platform::IS_MISSING.set(false);
     let (running, (amount, line)) = start(|ui| {
         let amount = ui.state(1);
         ui.window().child(stepper(ui).amount(amount));

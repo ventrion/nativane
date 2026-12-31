@@ -5,9 +5,11 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
+use nativane_bindgen::extension::Extension;
 use nativane_bindgen::{
     Spec, blood, blood_every, c_header, c_tests, cpp, cpp_every, go, go_every, guides, notes,
     own_control, python, python_every, reference, rust_binding, rust_core, rust_every, rust_ffi,
+    update,
 };
 
 const SPEC: &str = "spec/nativane.toml";
@@ -38,6 +40,17 @@ const BLOOD_EVERY: &str = "bindings/blood/conformance/every.blood";
 /// of Cargo has only what is in its own directory.
 const SKILL: &str = "skills/nativane/";
 const CLI_SKILL: &str = "crates/nativane-cli/skill/";
+
+type Place = fn(&str) -> String;
+
+/// Our own extensions: the description of each, and where its files are.
+const EXTENSIONS: &[(&str, Place)] = &[("bindings/extension-test/extension.toml", |path| {
+    // A package of Go is only seen by the tests of the binding if it is within that.
+    match path.strip_prefix("go/") {
+        Some(file) => format!("bindings/go/internal/sample/{file}"),
+        None => format!("bindings/extension-test/{path}"),
+    }
+})];
 
 /// The API spec.
 pub fn spec(root: &Path) -> Result<Spec, String> {
@@ -110,23 +123,28 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<String>, Box<dyn Error>> {
         .collect();
     outputs.extend(copies);
 
-    let mut stale = Vec::new();
-    for (path, content) in outputs {
-        let file = root.join(&path);
-        match fs::read_to_string(&file) {
-            Ok(current) if current == content => continue,
-            Ok(_) => {}
-            Err(e) if e.kind() == ErrorKind::NotFound => {}
-            Err(e) => return Err(format!("{path}: {e}").into()),
-        }
-        if !check {
-            let directory = file.parent().unwrap_or(root);
-            fs::create_dir_all(directory).map_err(|e| format!("{path}: {e}"))?;
-            fs::write(&file, content).map_err(|e| format!("{path}: {e}"))?;
-        }
-        stale.push(path);
+    for (description, place) in EXTENSIONS {
+        outputs.extend(extension(root, description, *place)?);
     }
-    Ok(stale)
+    Ok(update(root, outputs, check)?)
+}
+
+/// The files of our own extension with this description. `place` says where each is.
+fn extension(
+    root: &Path,
+    description: &str,
+    place: fn(&str) -> String,
+) -> Result<Vec<(String, String)>, Box<dyn Error>> {
+    let text = fs::read_to_string(root.join(description));
+    let text = text.map_err(|e| format!("{description}: {e}"))?;
+    let files = Extension::parse(&text)
+        .map_err(|e| format!("{description}: {e}"))?
+        .files()
+        .map_err(|e| format!("{description}: {e}"))?;
+    let files = files.into_iter();
+    Ok(files
+        .map(|(path, content)| (place(&path), content))
+        .collect())
 }
 
 /// The guides with their code, each with its path. Their links may lead to
@@ -224,6 +242,20 @@ mod tests {
         "crates/nativane-cli/skill/reference/own-control-go.md",
     ];
 
+    /// Those, and the files of our extensions.
+    fn all() -> Vec<String> {
+        let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let of = |(description, place): &(&str, Place)| {
+            let files = extension(&repository, description, *place).unwrap();
+            files.into_iter().map(|(path, _)| path)
+        };
+        let extensions = EXTENSIONS.iter().flat_map(of);
+        ALL.iter()
+            .map(|&path| path.into())
+            .chain(extensions)
+            .collect()
+    }
+
     fn workspace() -> tempfile::TempDir {
         let root = tempfile::tempdir().unwrap();
         fs::create_dir_all(root.path().join("spec")).unwrap();
@@ -237,6 +269,9 @@ mod tests {
             fs::copy(repository.join(file), to).unwrap();
         };
         copy(SPEC);
+        EXTENSIONS
+            .iter()
+            .for_each(|(description, _)| copy(description));
         for (template, _) in reference::FILES {
             copy(template);
             let text = fs::read_to_string(repository.join(template)).unwrap();
@@ -281,18 +316,18 @@ mod tests {
         let root = workspace();
         let file = root.path().join(CORE);
 
-        assert_eq!(run(root.path(), true).unwrap(), ALL);
+        assert_eq!(run(root.path(), true).unwrap(), all());
         assert!(!file.exists());
 
         fs::write(&file, "old").unwrap();
-        assert_eq!(run(root.path(), true).unwrap(), ALL);
+        assert_eq!(run(root.path(), true).unwrap(), all());
         assert_eq!(fs::read_to_string(&file).unwrap(), "old");
     }
 
     #[test]
     fn gen_writes_files_that_then_pass_the_check() {
         let root = workspace();
-        assert_eq!(run(root.path(), false).unwrap(), ALL);
+        assert_eq!(run(root.path(), false).unwrap(), all());
         assert!(run(root.path(), true).unwrap().is_empty());
         assert!(run(root.path(), false).unwrap().is_empty());
     }

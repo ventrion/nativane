@@ -2,16 +2,25 @@
 //! architecture document has the format, which is that of the API spec with calls and
 //! shapes.
 
+mod c_header;
+mod cpp;
+mod files;
+mod python;
+mod rust;
+
 use std::collections::HashSet;
 
 use serde::Deserialize;
 
+pub use self::files::GenerateError;
 use crate::parse::{
     self, Case, Names, RawEnum, RawKindEvent, RawNamed, RawProperty, check_code, check_name,
     references, value_type,
 };
+
+use crate::rust::snake;
 use crate::{AbiVersion, Enum, Event, KindEvent, Property, SpecError, Type};
-use crate::{cpp, go, python, rust_binding};
+use crate::{cpp as in_cpp, go, python as in_python, rust_binding};
 
 /// The description of an extension. All lists keep the order of the file.
 #[derive(Clone, Debug, PartialEq)]
@@ -146,6 +155,25 @@ pub const SHARED_PROPERTIES: &[&str] = &[
     "column_span",
 ];
 
+/// What the generated code calls itself, in snake_case, and so no enum or kind: types and
+/// modules in Rust, functions of a package in C.
+const NAMES: &[&str] = &[
+    "error",
+    "part",
+    "library",
+    "platform",
+    "binding",
+    "c_abi",
+    "generated",
+    "version",
+    "last_error",
+];
+
+/// What generated functions call something else than what the call is given.
+const PARAMETERS: &[&str] = &[
+    "self", "ui", "where", "control", "handler", "bool", "float", "str", "string",
+];
+
 /// The functions of an instance that are there without being described.
 const FUNCTIONS: &[&str] = &[
     "new",
@@ -256,6 +284,9 @@ impl Extension {
             method(&entry, &property.name)?;
             allowed(&entry, &property.ty)?;
         }
+        for one in &enums {
+            unlike_generated(&format!("enum \"{}\"", one.name), &one.name)?;
+        }
         let events = parse::events(raw.events)?;
 
         let mut names = Names::new("call", Case::Snake);
@@ -266,6 +297,18 @@ impl Extension {
                 let entry = names.add(&c.name, &c.doc)?;
                 method(&entry, &c.name)?;
                 let parameters = fields(&entry, "parameter", c.parameters, &enums)?;
+                for one in &parameters {
+                    // A text has its length next to it in C.
+                    let length = one.name.strip_suffix("_len");
+                    let is_taken = PARAMETERS.contains(&one.name.as_str())
+                        || parameters.iter().any(|p| Some(p.name.as_str()) == length);
+                    let expected = is_taken
+                        .then_some("one that the generated code does not use itself")
+                        .or_else(|| rust_binding::expected_parameter(&one.name))
+                        .or_else(|| in_python::expected_parameter(&one.name))
+                        .or_else(|| go::expected_parameter(&one.name));
+                    check_name(&format!("{entry}, parameter \"{}\"", one.name), expected)?;
+                }
                 let returns = fields(&entry, "result", c.returns, &enums)?;
                 for result in &returns {
                     let entry = format!("{entry}, result \"{}\"", result.name);
@@ -331,6 +374,31 @@ impl Extension {
         self.name.replace('-', "_")
     }
 
+    /// The enum of this name.
+    pub fn enum_named(&self, name: &str) -> Option<&Enum> {
+        self.enums.iter().find(|one| one.name == name)
+    }
+
+    /// The properties of a kind, in its order.
+    pub fn kind_properties<'a>(
+        &'a self,
+        kind: &'a ExtensionKind,
+    ) -> impl Iterator<Item = &'a Property> {
+        kind.properties.iter().filter_map(|key| self.property(key))
+    }
+
+    /// The calls of a kind, in its order.
+    pub fn kind_calls<'a>(&'a self, kind: &'a ExtensionKind) -> impl Iterator<Item = &'a Call> {
+        let named = |name: &String| self.calls.iter().find(|call| call.name == *name);
+        kind.calls.iter().filter_map(named)
+    }
+
+    /// The documentation of an event.
+    pub fn event_doc(&self, name: &str) -> &str {
+        let event = self.events.iter().find(|event| event.name == name);
+        event.map_or("", |event| &event.doc)
+    }
+
     fn kind(&self, entry: &str, raw: RawKind) -> Result<ExtensionKind, SpecError> {
         let of_enum = self.enums.iter().any(|e| e.name == raw.name);
         let expected = of_enum.then_some("one that no enum has");
@@ -338,9 +406,16 @@ impl Extension {
             entry,
             expected
                 .or_else(|| rust_binding::expected_type(&raw.name))
-                .or_else(|| cpp::expected_type(&raw.name))
-                .or_else(|| python::expected_type(&raw.name))
+                .or_else(|| in_cpp::expected_type(&raw.name))
+                .or_else(|| in_python::expected_type(&raw.name))
                 .or_else(|| go::expected_type(&raw.name)),
+        )?;
+        unlike_generated(entry, &raw.name)?;
+        // It is a function in Rust and Python.
+        let own = snake(&raw.name);
+        check_name(
+            entry,
+            rust_binding::expected_parameter(&own).or_else(|| in_python::expected_parameter(&own)),
         )?;
         let known = self.properties.iter().map(|p| p.key.as_str()).collect();
         references(entry, "property", &raw.properties, &known)?;
@@ -358,6 +433,21 @@ impl Extension {
                     entry: format!("{entry}, method \"{name}\""),
                 });
             }
+        }
+        // What a class of C++ and a parameter in C cannot be called.
+        let called = self
+            .calls
+            .iter()
+            .filter(|call| raw.calls.contains(&call.name));
+        let parameters = called.flat_map(|call| call.parameters.iter().map(|p| &p.name));
+        if methods
+            .iter()
+            .copied()
+            .chain(parameters)
+            .any(|name| *name == own)
+        {
+            let expected = "one that none of its properties, calls and their parameters has";
+            check_name(entry, Some(expected))?;
         }
         let own: HashSet<&str> = raw.properties.iter().map(String::as_str).collect();
         let (all, enums) = (&self.properties, &self.enums);
@@ -433,14 +523,23 @@ pub fn go_package(path: &str) -> &str {
 fn method(entry: &str, name: &str) -> Result<(), SpecError> {
     let is_shared = SHARED_PROPERTIES.contains(&name);
     let is_function = FUNCTIONS.contains(&name) || name.starts_with("set_");
+    let is_used = PARAMETERS.contains(&name) || name == "extension";
     let expected = is_shared
         .then_some("one that no property of every host has")
         .or_else(|| is_function.then_some("one that no other function of an instance has"))
+        .or_else(|| is_used.then_some("one that the generated code does not use itself"))
         .or_else(|| rust_binding::expected_property(name))
-        .or_else(|| cpp::expected_property(name))
-        .or_else(|| python::expected_property(name))
+        .or_else(|| in_cpp::expected_property(name))
+        .or_else(|| in_python::expected_property(name))
         .or_else(|| go::expected_property(name));
     check_name(entry, expected)
+}
+
+/// Refuses the name of a type that the generated code has already.
+fn unlike_generated(entry: &str, name: &str) -> Result<(), SpecError> {
+    let is_taken = NAMES.contains(&snake(name).as_str());
+    let expected = "one that the generated code does not use itself";
+    check_name(entry, is_taken.then_some(expected))
 }
 
 /// Refuses the types that only make sense in the layout.

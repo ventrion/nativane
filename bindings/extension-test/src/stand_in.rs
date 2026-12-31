@@ -3,11 +3,14 @@
 //! of its own runs, and keeps an event until the function for it is given.
 
 use std::cell::{Cell, RefCell};
+use std::ffi::c_void;
 use std::rc::Rc;
 
-use nativane::{Part, Rect};
+use crate::Tone;
+use crate::library::{self, Error, Part};
 
-use super::stepper::Tone;
+/// The number that the buttons go to.
+pub const LIMIT: f64 = 100.0;
 
 type Tell<T> = RefCell<Option<Box<dyn Fn(T)>>>;
 
@@ -17,9 +20,11 @@ enum Told {
     Wraps(bool),
     Unit(String),
     Tone(Tone),
+    Limit,
 }
 
-pub struct Control(Rc<Widget>);
+/// The library.
+pub struct Stepper(Rc<Widget>);
 
 /// What a test sees of an instance.
 #[derive(Default)]
@@ -33,17 +38,22 @@ pub struct Widget {
     /// How often it was given another value of the other properties.
     pub others_given: Cell<usize>,
     pub is_freed: Cell<bool>,
+    /// How often it was given a function for an event.
+    pub functions_given: Cell<usize>,
     waits: RefCell<Vec<Told>>,
     on_amount: Tell<f64>,
     on_wraps: Tell<bool>,
     on_unit: Tell<String>,
     on_tone: Tell<Tone>,
+    on_limit: Tell<()>,
 }
 
 thread_local! {
     static MADE: RefCell<Vec<Rc<Widget>>> = RefCell::default();
     /// The library cannot be loaded.
     pub static IS_MISSING: Cell<bool> = const { Cell::new(false) };
+    /// It has a fault, which `reset` finds.
+    pub static IS_BROKEN: Cell<bool> = const { Cell::new(false) };
     /// It finds out something within `new`.
     pub static BEGINS_WITH: Cell<Option<f64>> = const { Cell::new(None) };
 }
@@ -54,6 +64,12 @@ pub fn made() -> Vec<Rc<Widget>> {
 }
 
 impl Widget {
+    fn hear<T>(&self, tell: &Tell<T>, given: Box<dyn Fn(T)>) -> Result<(), Error> {
+        tell.replace(Some(given));
+        self.functions_given.set(self.functions_given.get() + 1);
+        Ok(())
+    }
+
     fn change(&self, amount: f64) {
         self.amount.set(amount);
         self.waits.borrow_mut().push(Told::Amount(amount));
@@ -76,6 +92,7 @@ impl Widget {
                 Told::Wraps(v) => give(&self.on_wraps, v).map(Told::Wraps),
                 Told::Unit(v) => give(&self.on_unit, v).map(Told::Unit),
                 Told::Tone(v) => give(&self.on_tone, v).map(Told::Tone),
+                Told::Limit => give(&self.on_limit, ()).map(|()| Told::Limit),
             };
             self.waits.borrow_mut().extend(kept);
         }
@@ -85,44 +102,58 @@ impl Widget {
     pub fn step(&self, by: f64) {
         assert!(!self.is_freed.get());
         self.change(self.amount.get() + by);
+        if self.amount.get() == LIMIT {
+            self.waits.borrow_mut().push(Told::Limit);
+        }
         self.idle();
     }
 }
 
-fn once<T>(tell: &Tell<T>, given: Box<dyn Fn(T)>) -> Result<(), String> {
-    let before = tell.replace(Some(given));
-    assert!(before.is_none(), "the function is given once");
-    Ok(())
-}
-
-impl Drop for Control {
+impl Drop for Stepper {
     fn drop(&mut self) {
         self.0.is_freed.set(true);
         self.0.on_amount.take();
         self.0.on_wraps.take();
         self.0.on_unit.take();
         self.0.on_tone.take();
+        self.0.on_limit.take();
     }
 }
 
-impl Control {
-    pub fn new() -> Result<Control, String> {
+impl Stepper {
+    /// Whether it is another unit, which is taken then.
+    fn take_unit(&self, unit: &str) -> Result<bool, Error> {
+        if unit.len() > 15 {
+            return Err(Error::Value(format!("the unit {unit:?} is too long")));
+        }
+        Ok(self.0.unit.replace(unit.into()) != unit)
+    }
+}
+
+impl library::Stepper for Stepper {
+    type Widget = ();
+
+    fn new() -> Result<Stepper, Error> {
         if IS_MISSING.get() {
-            return Err("the library was not found".into());
+            return Err(Error::Platform("the library was not found".into()));
         }
         let widget = Rc::<Widget>::default();
         if let Some(amount) = BEGINS_WITH.take() {
             widget.change(amount);
         }
         MADE.with_borrow_mut(|made| made.push(widget.clone()));
-        Ok(Control(widget))
+        Ok(Stepper(widget))
     }
 
-    pub fn widget(&self) {}
+    fn widget(&self) {}
 
-    pub fn set_amount(&self, amount: f64) -> Result<(), String> {
+    fn address(&self) -> *mut c_void {
+        std::ptr::null_mut()
+    }
+
+    fn set_amount(&self, amount: f64) -> Result<(), Error> {
         if amount < 0.0 {
-            return Err(format!("the amount cannot be {amount}"));
+            return Err(Error::Value(format!("the amount cannot be {amount}")));
         }
         if self.0.amount.replace(amount) != amount {
             self.0.given.borrow_mut().push(amount);
@@ -130,22 +161,22 @@ impl Control {
         Ok(())
     }
 
-    pub fn on_change(&self, tell: Box<dyn Fn(f64)>) -> Result<(), String> {
-        once(&self.0.on_amount, tell)
+    fn on_change(&self, tell: Box<dyn Fn(f64)>) -> Result<(), Error> {
+        self.0.hear(&self.0.on_amount, tell)
     }
 
-    pub fn set_wraps(&self, wraps: bool) -> Result<(), String> {
+    fn set_wraps(&self, wraps: bool) -> Result<(), Error> {
         if self.0.wraps.replace(wraps) != wraps {
             self.0.others_given.set(self.0.others_given.get() + 1);
         }
         Ok(())
     }
 
-    pub fn on_wraps_change(&self, tell: Box<dyn Fn(bool)>) -> Result<(), String> {
-        once(&self.0.on_wraps, tell)
+    fn on_wraps_change(&self, tell: Box<dyn Fn(bool)>) -> Result<(), Error> {
+        self.0.hear(&self.0.on_wraps, tell)
     }
 
-    pub fn wrap(&self, wraps: bool) -> Result<(), String> {
+    fn wrap(&self, wraps: bool) -> Result<(), Error> {
         if self.0.wraps.replace(wraps) != wraps {
             self.0.waits.borrow_mut().push(Told::Wraps(wraps));
             self.0.idle();
@@ -153,26 +184,18 @@ impl Control {
         Ok(())
     }
 
-    /// Whether it is another unit, which is taken then.
-    fn take_unit(&self, unit: &str) -> Result<bool, String> {
-        if unit.len() > 15 {
-            return Err(format!("the unit {unit:?} is too long"));
-        }
-        Ok(self.0.unit.replace(unit.into()) != unit)
-    }
-
-    pub fn set_unit(&self, unit: String) -> Result<(), String> {
-        if self.take_unit(&unit)? {
+    fn set_unit(&self, unit: &str) -> Result<(), Error> {
+        if self.take_unit(unit)? {
             self.0.others_given.set(self.0.others_given.get() + 1);
         }
         Ok(())
     }
 
-    pub fn on_unit_change(&self, tell: Box<dyn Fn(String)>) -> Result<(), String> {
-        once(&self.0.on_unit, tell)
+    fn on_unit_change(&self, tell: Box<dyn Fn(String)>) -> Result<(), Error> {
+        self.0.hear(&self.0.on_unit, tell)
     }
 
-    pub fn rename(&self, unit: &str) -> Result<(), String> {
+    fn rename(&self, unit: &str) -> Result<(), Error> {
         if self.take_unit(unit)? {
             self.0.waits.borrow_mut().push(Told::Unit(unit.into()));
             self.0.idle();
@@ -180,18 +203,18 @@ impl Control {
         Ok(())
     }
 
-    pub fn set_tone(&self, tone: Tone) -> Result<(), String> {
+    fn set_tone(&self, tone: Tone) -> Result<(), Error> {
         if self.0.tone.replace(tone) != tone {
             self.0.others_given.set(self.0.others_given.get() + 1);
         }
         Ok(())
     }
 
-    pub fn on_tone_change(&self, tell: Box<dyn Fn(Tone)>) -> Result<(), String> {
-        once(&self.0.on_tone, tell)
+    fn on_tone_change(&self, tell: Box<dyn Fn(Tone)>) -> Result<(), Error> {
+        self.0.hear(&self.0.on_tone, tell)
     }
 
-    pub fn paint(&self, tone: Tone) -> Result<(), String> {
+    fn paint(&self, tone: Tone) -> Result<(), Error> {
         if self.0.tone.replace(tone) != tone {
             self.0.waits.borrow_mut().push(Told::Tone(tone));
             self.0.idle();
@@ -199,37 +222,49 @@ impl Control {
         Ok(())
     }
 
-    pub fn reset(&self) -> Result<(), String> {
+    fn reset(&self) -> Result<(), Error> {
+        assert!(!IS_BROKEN.get(), "a fault of the library");
         // The event comes as if the user had done it.
         self.0.step(-self.0.amount.get());
         Ok(())
     }
 
-    pub fn enter(&self, text: &str) -> Result<(), String> {
-        let amount: f64 = text.parse().map_err(|_| format!("{text:?} is no number"))?;
+    fn step(&self, by: f64, times: f64) -> Result<(), Error> {
+        for _ in 0..times as u32 {
+            self.0.step(by);
+        }
+        Ok(())
+    }
+
+    fn on_limit(&self, tell: Box<dyn Fn()>) -> Result<(), Error> {
+        self.0.hear(&self.0.on_limit, Box::new(move |()| tell()))
+    }
+
+    fn enter(&self, text: &str) -> Result<(), Error> {
+        let amount: f64 = text
+            .parse()
+            .map_err(|_| Error::Value(format!("{text:?} is no number")))?;
         self.0.step(amount - self.0.amount.get());
         Ok(())
     }
 
-    pub fn parts(&self) -> Vec<Part> {
+    fn parts(&self) -> Vec<Part> {
         let part = |name: &str, x| Part {
             name: name.into(),
             text: String::new(),
-            frame: Rect {
-                x,
-                y: 0.0,
-                width: 20.0,
-                height: 20.0,
-            },
+            x,
+            y: 0.0,
+            width: 20.0,
+            height: 20.0,
         };
         vec![part("less", 0.0), part("more", 20.0)]
     }
 
-    pub fn click_part(&self, name: &str) -> Result<(), String> {
+    fn click_part(&self, name: &str) -> Result<(), Error> {
         match name {
             "less" => self.0.step(-1.0),
             "more" => self.0.step(1.0),
-            _ => return Err(format!("there is no part {name:?}")),
+            _ => return Err(Error::Value(format!("there is no part {name:?}"))),
         }
         Ok(())
     }

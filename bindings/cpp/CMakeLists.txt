@@ -192,7 +192,7 @@ if(NATIVANE_TESTS)
     # The handle of an extension. Its library is in C, and with GTK it has a widget.
     enable_language(C)
     add_library(nativane_sample OBJECT ../extension-test/nativane_sample.c)
-    target_include_directories(nativane_sample PUBLIC ../extension-test)
+    target_include_directories(nativane_sample PUBLIC ../extension-test ../extension-test/include)
     if(NATIVANE_GTK)
         target_compile_definitions(nativane_sample PUBLIC SAMPLE_GTK)
         target_link_libraries(nativane_sample PUBLIC nativane::gtk)

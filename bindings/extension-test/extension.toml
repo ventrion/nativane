@@ -1,0 +1,102 @@
+# The extension with which the bindings are tested: every type of value as a property, as an
+# event and in a call. `cargo xtask gen` makes the files from it.
+[extension]
+name = "nativane-sample"
+doc = "A number with two buttons, for the tests of the bindings."
+version = { major = 0, minor = 1 }
+go = "github.com/ventrion/nativane/bindings/go/internal/sample"
+
+[[enum]]
+name = "Tone"
+doc = "How the number looks."
+values = [
+  { name = "plain", code = 1, doc = "As other text." },
+  { name = "strong", code = 2, doc = "In bold." },
+]
+
+[[property]]
+name = "amount"
+type = "f64"
+default = 0
+doc = "The number."
+
+[[property]]
+name = "wraps"
+type = "bool"
+default = false
+doc = "Whether it goes on from the other end."
+
+[[property]]
+name = "unit"
+type = "string"
+default = ""
+doc = "What stands behind the number, of 15 bytes at most."
+
+[[property]]
+name = "tone"
+type = "Tone"
+default = "plain"
+doc = "How the number looks."
+
+[[event]]
+name = "change"
+doc = "The user has changed the number."
+
+[[event]]
+name = "wraps_change"
+doc = "It goes on from the other end now, or no longer."
+
+[[event]]
+name = "unit_change"
+doc = "The user has chosen another unit."
+
+[[event]]
+name = "tone_change"
+doc = "The user has chosen another look."
+
+[[event]]
+name = "limit"
+doc = "The number cannot go on in this direction."
+
+[[call]]
+name = "reset"
+doc = "Goes back to the number that it began with."
+
+[[call]]
+name = "wrap"
+doc = "Does what the user does to have it go on from the other end."
+parameters = [{ name = "wraps", type = "bool", doc = "Whether it does." }]
+
+[[call]]
+name = "rename"
+doc = "Does what the user does to choose another unit."
+parameters = [{ name = "unit", type = "string", doc = "The unit." }]
+
+[[call]]
+name = "paint"
+doc = "Does what the user does to choose another look."
+parameters = [{ name = "tone", type = "Tone", doc = "The look." }]
+
+[[call]]
+name = "step"
+doc = "Does what the user does with the buttons, several times."
+parameters = [
+  { name = "by", type = "f64", doc = "How far each time." },
+  { name = "times", type = "f64", doc = "How often." },
+]
+
+[[kind]]
+name = "Stepper"
+doc = "A number that the user changes with two buttons."
+focusable = true
+properties = ["amount", "wraps", "unit", "tone"]
+events = [
+  { name = "change", property = "amount" },
+  { name = "wraps_change", property = "wraps" },
+  { name = "unit_change", property = "unit" },
+  { name = "tone_change", property = "tone" },
+  { name = "limit" },
+]
+calls = ["reset", "wrap", "rename", "paint", "step"]
+value = "amount"
+parts = true

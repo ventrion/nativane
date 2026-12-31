@@ -7,6 +7,8 @@ use nativane_bindgen::{Spec, Type};
 
 const BROWSER: &str = include_str!("extensions/browser.toml");
 const CANVAS: &str = include_str!("extensions/canvas.toml");
+/// That of the tests of the bindings.
+const TRIAL: &str = include_str!("../../../bindings/extension-test/extension.toml");
 
 fn error(text: &str) -> String {
     Extension::parse(text).unwrap_err().to_string()
@@ -117,4 +119,103 @@ fn references_and_codes_are_checked() {
     assert!(error(&value).starts_with("kind \"BrowserView\", value"));
     let code = with(CANVAS, "code = 2", "code = 1");
     assert!(error(&code).starts_with("shape \"stroke\""));
+}
+
+#[test]
+fn a_name_of_the_generated_code_is_refused() {
+    for name in ["Error", "Part", "Library", "Match", "Lambda"] {
+        let kind = with(TRIAL, "name = \"Stepper\"", &format!("name = \"{name}\""));
+        assert!(
+            error(&kind).starts_with(&format!("kind \"{name}\"")),
+            "{name}"
+        );
+    }
+    // The members of a class of C++, and a parameter next to the instance in C.
+    for name in ["Amount", "Reset", "By"] {
+        let kind = with(TRIAL, "name = \"Stepper\"", &format!("name = \"{name}\""));
+        assert!(error(&kind).contains("none of its properties"), "{name}");
+    }
+    for name in ["func", "from", "type", "where", "times_len"] {
+        let text = with(TRIAL, "name = \"by\"", &format!("name = \"{name}\""));
+        let text = with(
+            &text,
+            "\"times\", type = \"f64\"",
+            "\"times\", type = \"string\"",
+        );
+        assert!(
+            error(&text).contains(&format!("parameter \"{name}\"")),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn what_cannot_be_generated_yet_is_refused_by_name() {
+    let refused = |text: &str| {
+        let description = Extension::parse(text).unwrap();
+        description.files().unwrap_err().to_string()
+    };
+    assert_eq!(
+        refused(CANVAS),
+        "shape \"fill\": a `[[shape]]` cannot be generated yet"
+    );
+    let returns = with(
+        TRIAL,
+        "name = \"reset\"",
+        "name = \"reset\"\nreturns = [{ name = \"was\", type = \"f64\", doc = \"The last.\" }]",
+    );
+    assert_eq!(
+        refused(&returns),
+        "call \"reset\": `returns` cannot be generated yet"
+    );
+    for (name, default) in [("strings", "[]"), ("bytes", "[]")] {
+        let property = with(TRIAL, "type = \"string\"", &format!("type = \"{name}\""));
+        let property = with(&property, "default = \"\"", &format!("default = {default}"));
+        assert_eq!(
+            refused(&property),
+            format!("property \"unit\": the type `{name}` cannot be generated yet")
+        );
+    }
+}
+
+#[test]
+fn the_command_writes_the_files_and_says_which_are_out_of_date() {
+    let place = tempfile::tempdir().unwrap();
+    let description = place.path().join("gauge.toml");
+    let text = with(TRIAL, "nativane-sample", "acme-gauge");
+    std::fs::write(&description, text).unwrap();
+    let run = |arguments: &[&str]| {
+        let command = env!("CARGO_BIN_EXE_nativane-bindgen");
+        let output = std::process::Command::new(command)
+            .args(arguments)
+            .arg(&description)
+            .arg(place.path().join("made"))
+            .output()
+            .unwrap();
+        let text = [output.stdout, output.stderr].concat();
+        (output.status.code(), String::from_utf8(text).unwrap())
+    };
+    let (status, told) = run(&["--check"]);
+    assert_eq!(status, Some(1));
+    assert!(
+        told.contains("out of date: include/acme_gauge.h\n"),
+        "{told}"
+    );
+    assert!(!place.path().join("made").exists());
+
+    let (status, told) = run(&[]);
+    assert_eq!(status, Some(0), "{told}");
+    assert!(told.contains("wrote src/generated.rs\n"), "{told}");
+    assert_eq!(run(&["--check"]), (Some(0), String::new()));
+
+    let header = place.path().join("made/include/acme_gauge.h");
+    std::fs::write(&header, "").unwrap();
+    let stale = "out of date: include/acme_gauge.h\n";
+    assert_eq!(run(&["--check"]), (Some(1), stale.to_owned()));
+
+    std::fs::write(&description, "[extension]").unwrap();
+    let (status, told) = run(&[]);
+    assert_eq!(status, Some(1));
+    assert!(told.contains("gauge.toml: "), "{told}");
+    assert_eq!(run(&["--nonsense"]).0, Some(2));
 }

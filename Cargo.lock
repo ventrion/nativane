@@ -1135,6 +1135,7 @@ dependencies = [
  "pulldown-cmark",
  "serde",
  "syn 3.0.10",
+ "tempfile",
  "thiserror",
  "toml",
 ]
@@ -1183,6 +1184,13 @@ dependencies = [
  "proptest",
  "taffy",
  "thiserror",
+]
+
+[[package]]
+name = "nativane-extension-test"
+version = "0.1.0"
+dependencies = [
+ "nativane",
 ]
 
 [[package]]

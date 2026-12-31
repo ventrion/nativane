@@ -18,3 +18,4 @@ toml.workspace = true
 
 [dev-dependencies]
 syn.workspace = true
+tempfile.workspace = true

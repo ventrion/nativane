@@ -135,6 +135,12 @@ pub(crate) fn expected_property(name: &str) -> Option<&'static str> {
         .then_some("one that no other method of a typed handle has, nor one that begins with `on_`")
 }
 
+/// What the name of a parameter or a function must be instead.
+pub(crate) fn expected_parameter(name: &str) -> Option<&'static str> {
+    let expected = "one that is not a keyword of Rust";
+    KEYWORDS.contains(&name).then_some(expected)
+}
+
 /// Generates the Rust source of the binding's generated module, formatted by
 /// `rustfmt`.
 pub fn generate(spec: &Spec) -> io::Result<String> {

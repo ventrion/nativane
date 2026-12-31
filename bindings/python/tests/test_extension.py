@@ -281,9 +281,9 @@ class Extensions(unittest.TestCase):
                 self.assertEqual(found, expected)
 
             yield
-            library_has(1, b"m", 1)
+            library_has(1, b"m", 2)
             number.wrap(False).rename("km").paint(Tone.PLAIN)
-            library_has(0, b"km", 0)
+            library_has(0, b"km", 1)
             self.assertEqual(log, [])
             yield
             self.assertEqual(log, [False, "km", Tone.PLAIN])
@@ -293,16 +293,39 @@ class Extensions(unittest.TestCase):
             self.assertEqual(sample.given(), 3)
             number.wraps(True).unit("s").tone(Tone.STRONG)
             yield
-            library_has(1, b"s", 1)
+            library_has(1, b"s", 2)
             number.unit("a unit that is too long")
             yield
-            library_has(1, b"s", 1)
+            library_has(1, b"s", 2)
 
         run(interface, told.append)
         self.assertEqual(
             told_of(told),
             ['Stepper.unit: the unit "a unit that is too long" is too long'],
         )
+
+    def test_an_event_may_have_no_value_and_a_call_several(self) -> None:
+        log: list[object] = []
+        told: list[Error] = []
+
+        def interface(ui: Ui) -> Iterator[None]:
+            state = ui.state(96.0)
+
+            def heard(now: float) -> None:
+                log.append(now)
+                state.set(now)
+
+            number = stepper(ui).amount(state).on_change(heard)
+            number.on_limit(lambda: log.append("limit"))
+            ui.window().child(number)
+            yield
+            number.step(2, 3)
+            self.assertEqual(self.library.amount(), 102)
+            yield
+            self.assertEqual(log, [98, 100, "limit", 102])
+
+        run(interface, told.append)
+        self.assertEqual(told, [])
 
     def test_a_value_that_waited_and_is_refused_changes_nothing(self) -> None:
         told: list[Error] = []

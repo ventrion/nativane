@@ -281,6 +281,10 @@ test_python() {
     export NATIVANE_LIBRARY=$library PYTHONPATH=$root/$files/src PYTHONPYCACHEPREFIX=$out/pycache
     build_sample
     export NATIVANE_SAMPLE_LIBRARY=$sample
+    # The binding of it, which the generator has made.
+    local separator=:
+    [[ ! $is_windows ]] || separator=';'
+    PYTHONPATH=$PYTHONPATH$separator$root/bindings/extension-test/python/src
     if [[ $backend == headless ]]; then
         # The text that everyone reads first is the example that is tested.
         diff <(sed -n '/^```python$/,/^```$/p' $files/README.md | sed '1d;$d') \

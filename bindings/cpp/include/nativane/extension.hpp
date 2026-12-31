@@ -12,7 +12,8 @@
 //         static constexpr auto make = &acme_gauge_gauge_new;
 //         static constexpr auto widget = &acme_gauge_gauge_widget;
 //         static constexpr auto free = &acme_gauge_gauge_free;
-//         static constexpr auto show = &nativane::show_widget<>;
+//         // NULL without the header of a platform.
+//         static constexpr nva_status (*show)(nva_node, void*) = &nativane::show_widget<>;
 //     };
 //
 //     class gauge : public nativane::extension<gauge, gauge_library> {
@@ -587,7 +588,15 @@ private:
             return false;
         }
         const auto owned = std::make_shared<keeps>(app, node, from, widget);
-        const nva_status shown = Library::show(node, Library::widget(widget));
+        // A stand-in without a screen has none.
+        void* const content = Library::widget(widget);
+        if (content != nullptr && Library::show == nullptr) {
+            detail::complain(app, from,
+                "include the header of the platform, such as <nativane/gtk.hpp>, before that of "
+                "the extension");
+            return false;
+        }
+        const nva_status shown = content == nullptr ? NVA_OK : Library::show(node, content);
         if (shown == NVA_ERROR_CAPABILITY)
             // There is no screen, so the widget is not shown.
             detail::this_thread.told = nullptr;
