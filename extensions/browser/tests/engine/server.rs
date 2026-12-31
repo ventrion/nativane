@@ -1,9 +1,9 @@
 //! A small server for the pages of a test, on the loopback address only.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 
 /// The status, more lines of the head, and the body.
 type Page = (u16, String, String);
@@ -12,6 +12,10 @@ type Page = (u16, String, String);
 struct Shared {
     pages: Mutex<HashMap<String, Page>>,
     asked: Mutex<Vec<String>>,
+    /// Pages of which the body waits until the path that is named here is asked for.
+    held: Mutex<HashMap<String, String>>,
+    let_go: Mutex<HashSet<String>>,
+    goes_on: Condvar,
 }
 
 pub struct Server {
@@ -59,6 +63,13 @@ impl Server {
         self.page(path, 0, "", "");
     }
 
+    /// Answers for a path, and gives the body only once the other path is asked for.
+    pub fn hold(&self, path: &str, until: &str) {
+        let mut held = self.shared.held.lock().unwrap();
+        held.insert(path.into(), until.into());
+        self.shared.let_go.lock().unwrap().remove(until);
+    }
+
     /// What was asked for that begins with this, with what stands behind `?`.
     pub fn asked(&self, path: &str) -> Vec<String> {
         let asked = self.shared.asked.lock().unwrap();
@@ -81,6 +92,8 @@ fn answer(mut stream: TcpStream, shared: &Shared) {
     let asked = first.split(' ').nth(1).unwrap_or("/").to_owned();
     let path = asked.split('?').next().unwrap_or_default().to_owned();
     shared.asked.lock().unwrap().push(asked);
+    shared.let_go.lock().unwrap().insert(path.clone());
+    shared.goes_on.notify_all();
     let page = shared.pages.lock().unwrap().get(&path).cloned();
     let (status, head, body) = match page {
         Some(page) => page,
@@ -99,7 +112,15 @@ fn answer(mut stream: TcpStream, shared: &Shared) {
     let _ = write!(
         stream,
         "HTTP/1.1 {status} OK\r\n{head}Access-Control-Allow-Origin: *\r\n\
-         Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+         Content-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     );
+    let until = shared.held.lock().unwrap().get(&path).cloned();
+    if let Some(until) = until {
+        let let_go = shared.let_go.lock().unwrap();
+        let wait = std::time::Duration::from_secs(20);
+        let is_held = |all: &mut HashSet<String>| !all.contains(&until);
+        drop(shared.goes_on.wait_timeout_while(let_go, wait, is_held));
+    }
+    let _ = stream.write_all(body.as_bytes());
 }

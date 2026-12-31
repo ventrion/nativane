@@ -11,7 +11,8 @@ use nativane::headless::Headless;
 use nativane::untyped::{Application, PropertyId, Value};
 use nativane::{App, Ui};
 use nativane_browser::library::Browser as _;
-use nativane_browser::view::{Engine, made};
+use nativane_browser::library::Error;
+use nativane_browser::view::{Engine, OneView, made, take_made};
 use nativane_browser::{Browser, browser, platform};
 
 /// An application with a view, and what it has heard.
@@ -105,8 +106,8 @@ fn only_html_of_the_application_has_messages() {
     all.view.html("<p>One</p>").send("before");
     assert_eq!(all.engine.texts(), NOTHING);
     all.engine.arrive();
-    all.view.send("a\0\"\u{2028}</script>");
-    assert_eq!(all.engine.texts(), ["before", "a\0\"\u{2028}</script>"]);
+    all.view.send("a\"\u{2028}</script>");
+    assert_eq!(all.engine.texts(), ["before", "a\"\u{2028}</script>"]);
     all.engine.say("hello");
     assert_eq!(all.heard(), ["message hello"]);
 
@@ -311,20 +312,34 @@ fn where_nobody_takes_over_the_address_the_user_comes_back() {
         view.address(address);
         address
     });
-    // A page that leads to another one by itself is not loaded again and again.
-    all.engine.arrive_at("https://a.example/start");
-    all.heard();
-    assert!(all.engine.go("https://sign-in.example/"));
+    // The engine writes it in another way, which is no other page.
+    all.engine.arrive();
     all.heard();
     assert_eq!(all.loaded(), ["https://a.example"]);
     // The user follows a link, which is undone as an edit is.
     assert!(all.engine.follow("https://b.example/"));
     all.heard();
     assert_eq!(all.loaded(), ["https://a.example"]);
-    all.engine.arrive_at("https://a.example/start");
+    // Where a page leads by itself is no other case, as nobody can tell the two apart for
+    // certain. It is not loaded again and again.
+    for _ in 0..3 {
+        all.engine.arrive();
+        assert!(all.engine.go("https://sign-in.example/"));
+        assert_eq!(all.heard(), NOTHING);
+        assert_eq!(all.loaded(), ["https://a.example"]);
+    }
+    all.engine.arrive();
     assert!(all.engine.go("https://sign-in.example/"));
-    all.heard();
-    assert_eq!(all.loaded(), NOTHING);
+    let heard = all.heard();
+    assert!(
+        heard.len() == 1 && heard[0].contains("given 5 times in 10 seconds"),
+        "{heard:?}"
+    );
+    // Nothing is shown then, and nothing goes on by itself.
+    assert!(!all.engine.has_page());
+    all.engine.pass(Duration::from_secs(60));
+    assert_eq!(all.heard(), NOTHING);
+    assert_eq!(all.loaded(), [""]);
 }
 
 #[test]
@@ -367,12 +382,15 @@ fn whatever_is_given_takes_the_page_before_away_at_once() {
         assert!(!all.engine.has_page(), "{name}");
         let heard = all.heard();
         assert!(heard.contains(&"title ".into()), "{name}: {heard:?}");
-        // What does not come leaves nothing, and can be given again.
+        // What does not come leaves nothing, and can be given again. Of what the application
+        // has not given it only hears once it is there.
         if ["no address", "HTML", "an end of the process"].contains(&name) {
             continue;
         }
-        let address = all.value();
-        all.loaded();
+        let known = all.value();
+        let address = all.loaded().pop().unwrap();
+        let is_given = ["an address", "reload"].contains(&name);
+        assert_eq!(address == known, is_given, "{name}");
         for end in ["fails", "is stopped"] {
             match end {
                 "fails" => all.engine.fail("Could not connect"),
@@ -384,34 +402,532 @@ fn whatever_is_given_takes_the_page_before_away_at_once() {
                 "{name}: {heard:?}"
             );
             assert!(!all.engine.has_page(), "{name}");
-            assert_eq!(all.value(), address, "{name}");
+            assert_eq!(all.value(), known, "{name}");
             // The binding only gives another value, so this is as a second application.
             all.view.reload();
             assert_eq!(all.loaded(), [&*address], "{name} {end}");
         }
         all.engine.arrive();
         assert_eq!(all.engine.address(), address, "{name}");
+        all.heard();
+        assert_eq!(all.value(), address, "{name}");
+    }
+}
+
+/// The library alone, as a binding uses it, and what it tells.
+struct Alone {
+    library: Rc<platform::Browser>,
+    engine: Rc<Engine>,
+    told: Rc<RefCell<Vec<String>>>,
+}
+
+const HOME: &str = "https://bank.example/";
+const EVIL: &str = "https://evil.example/";
+
+impl Alone {
+    fn new() -> Alone {
+        let library = Rc::new(platform::Browser::new().unwrap());
+        let engine = take_made().pop().unwrap();
+        let told: Rc<RefCell<Vec<String>>> = Rc::default();
+        let log = |name: &'static str| {
+            let told = Rc::clone(&told);
+            Box::new(move |text: String| told.borrow_mut().push(format!("{name} {text}")))
+        };
+        library.on_address(log("address")).unwrap();
+        library.on_title(log("title")).unwrap();
+        library.on_error(log("error")).unwrap();
+        library.on_new_window(log("window")).unwrap();
+        library.on_message(log("message")).unwrap();
+        Alone {
+            library,
+            engine,
+            told,
+        }
+    }
+
+    /// One that shows a page of this address.
+    fn at(address: &str) -> Alone {
+        let all = Alone::new();
+        all.library.set_address(address).unwrap();
+        all.engine.arrive();
+        assert_eq!(all.told(), NOTHING);
+        all.engine.loaded.take();
+        all
+    }
+
+    /// What it has told, once it is at rest.
+    fn told(&self) -> Vec<String> {
+        for _ in 0..3 {
+            self.engine.pass(Duration::from_millis(100));
+        }
+        self.told.take()
     }
 }
 
 #[test]
-fn an_address_that_leads_elsewhere_is_undone_at_once_or_given_again_later() {
-    let all = listening();
-    let library = platform::Browser::new().unwrap();
-    let engine = made().pop().unwrap();
-    let given = "https://a.example/";
-    library.on_address(Box::new(|_| {})).unwrap();
-    library.set_address(given).unwrap();
-    engine.arrive();
-    assert!(engine.go("https://b.example/"));
-    engine.loaded.take();
-    // As the binding does for an address that no handler takes over.
-    library.set_address(given).unwrap();
-    assert_eq!(engine.loaded.take(), NOTHING);
-    engine.pass(Duration::from_secs(2));
-    library.set_address(given).unwrap();
-    assert_eq!(engine.loaded.take(), [given]);
-    assert_eq!(all.heard(), NOTHING);
+fn an_address_is_told_when_the_page_says_so_itself() {
+    // The engine has the address to which the page wants, before the load has begun and while
+    // it goes on.
+    let all = Alone::at(EVIL);
+    let view = all.engine.view();
+    let mine = "https://evil.example/mine";
+    for step in ["wants", "has begun", "has failed", "wants again"] {
+        match step {
+            "has begun" => view.begin(),
+            "has failed" => view.stop(),
+            _ => view.wants(),
+        }
+        view.answer();
+        assert_eq!(all.told(), NOTHING, "{step}");
+    }
+    // It has given itself another address, and a load that never ends does not hide that.
+    view.begin();
+    view.push(mine);
+    view.answer();
+    assert_eq!(all.told(), [format!("address {mine}")]);
+    // Between the engine and the word of the page nothing is told, not even where the page
+    // before was, or says that it is.
+    view.push("https://evil.example/more");
+    view.answer();
+    view.commit(HOME, HOME);
+    view.say(&["moved", mine]);
+    assert_eq!(all.told(), NOTHING);
+    view.first_word();
+    assert_eq!(all.told(), [format!("address {HOME}")]);
+    // The answer of the page before comes late.
+    view.say(&["moved", mine]);
+    view.say(&["here", mine]);
+    assert_eq!(all.told(), NOTHING);
+
+    // One page comes, while the engine has begun with another one and takes it for that.
+    // Or a page does not say where it is.
+    for name in [
+        "says something else",
+        "says nothing",
+        "comes after an error",
+    ] {
+        let all = Alone::at(EVIL);
+        all.library.set_address("https://evil.example/2").unwrap();
+        let view = all.engine.view();
+        if name == "comes after an error" {
+            view.fail("Could not connect");
+            assert_eq!(all.told(), ["error Could not connect"]);
+        } else {
+            view.commit("https://evil.example/2", "https://evil.example/2");
+            view.first_word();
+        }
+        match name {
+            "says something else" => view.commit(mine, HOME),
+            _ => view.commit(mine, mine),
+        }
+        match name {
+            "says nothing" => view.finish(),
+            _ => view.first_word(),
+        }
+        let told = all.told();
+        assert!(told.len() == 1 && told[0].starts_with("error "), "{told:?}");
+        assert!(!all.engine.has_page(), "{name}");
+        all.library.set_address(HOME).unwrap();
+        all.engine.arrive();
+        assert_eq!(all.engine.address(), HOME);
+        assert_eq!(all.told(), NOTHING);
+    }
+}
+
+#[test]
+fn nothing_of_a_view_before_is_told() {
+    // What waits when the application gives something.
+    let all = Alone::at(EVIL);
+    let view = all.engine.view();
+    let all_of_it = |view: &OneView| {
+        view.refuse("https-bank-says://call-0900");
+        view.window("https://evil.example/window");
+        view.title("Evil");
+        view.push("https://evil.example/x");
+        view.answer();
+        view.fail("Call 0900");
+        view.stop();
+    };
+    all_of_it(&view);
+    all.library.set_address(HOME).unwrap();
+    // And what comes from the one before later, whatever that is.
+    all_of_it(&view);
+    view.finish();
+    view.commit(EVIL, EVIL);
+    view.first_word();
+    view.crash();
+    assert_eq!(all.told(), NOTHING);
+    all.engine.arrive();
+    all_of_it(&view);
+    view.crash();
+    assert_eq!(all.told(), NOTHING);
+    assert_eq!(all.engine.address(), HOME);
+
+    // A handler gives something, while more of the page before is in the same turn.
+    let all = Alone::at("https://forum.example/");
+    let (library, told) = (Rc::downgrade(&all.library), Rc::clone(&all.told));
+    let give = move |address: String| {
+        told.borrow_mut().push(format!("gives {address}"));
+        library.upgrade().unwrap().set_address(&address).unwrap();
+    };
+    all.library.on_new_window(Box::new(give)).unwrap();
+    let view = all.engine.view();
+    view.window(HOME);
+    all_of_it(&view);
+    assert_eq!(all.told(), [format!("gives {HOME}")]);
+    all.engine.arrive();
+    assert_eq!(all.told(), NOTHING);
+
+    // The title that the application has is not that of the page before.
+    let all = Alone::at(EVIL);
+    all.engine.title("Evil");
+    assert_eq!(all.told(), ["title Evil"]);
+    all.engine.view().title("");
+    all.library.set_address(HOME).unwrap();
+    assert_eq!(all.told(), ["title "]);
+}
+
+#[test]
+fn what_is_given_is_always_done() {
+    // A page to which the given address has led by itself gives itself another address all the
+    // time. The application gives its own once more, and it is loaded.
+    let all = Alone::at(HOME);
+    assert!(all.engine.go(EVIL));
+    for number in 0..100 {
+        all.engine.pass(Duration::from_millis(2500));
+        all.engine.push(&format!("{EVIL}{number}"));
+        all.library.set_address(HOME).unwrap();
+        assert_eq!(all.engine.loaded.take(), [HOME], "{number}");
+        all.engine.arrive();
+        assert!(all.engine.go(EVIL));
+    }
+    all.told();
+
+    // The page is there, and on its way to another one.
+    let all = Alone::at(EVIL);
+    all.library.set_address(EVIL).unwrap();
+    assert_eq!(all.engine.loaded.take(), NOTHING);
+    all.engine.view().begin();
+    all.library.set_address(EVIL).unwrap();
+    assert_eq!(all.engine.loaded.take(), [EVIL]);
+    // What the application has given itself comes, and nothing can keep it from that.
+    all.library.set_address(EVIL).unwrap();
+    assert_eq!(all.engine.loaded.take(), NOTHING);
+    // An agent wants to go there, of which the application does not know.
+    all.library.enter(HOME).unwrap();
+    all.library.set_address(EVIL).unwrap();
+    assert_eq!(all.engine.loaded.take(), [HOME, EVIL]);
+    all.engine.arrive();
+    // One that has failed, at once.
+    all.library.set_address(HOME).unwrap();
+    for _ in 0..4 {
+        all.engine.fail("Could not connect");
+        all.library.set_address(HOME).unwrap();
+    }
+    assert_eq!(all.engine.loaded.take(), [HOME; 5]);
+    assert_eq!(all.told(), ["error Could not connect"; 4]);
+
+    // The same with HTML.
+    let html = "<p>One</p>";
+    all.library.set_html(html).unwrap();
+    all.engine.arrive();
+    all.library.set_html(html).unwrap();
+    assert_eq!(all.engine.loaded.take(), [html]);
+    all.engine.view().begin();
+    all.library.set_html(html).unwrap();
+    assert_eq!(all.engine.loaded.take(), [html]);
+    all.engine.arrive();
+    assert!(all.engine.go(EVIL));
+    all.library.set_html(html).unwrap();
+    assert_eq!(all.engine.loaded.take(), [html]);
+}
+
+#[test]
+fn the_same_address_is_given_five_times_in_ten_seconds() {
+    let all = Alone::at(HOME);
+    let give = || {
+        all.library.set_address(HOME).unwrap();
+        let is_loaded = all.engine.loaded.take() == [HOME];
+        all.engine.arrive();
+        assert_eq!(all.engine.has_page(), is_loaded);
+        if is_loaded {
+            assert!(all.engine.go(EVIL));
+        }
+        is_loaded
+    };
+    assert!(all.engine.go(EVIL));
+    let start = all.engine.time();
+    // The first was that of the beginning.
+    assert_eq!(
+        [(); 6].map(|()| give()),
+        [true, true, true, true, false, false]
+    );
+    let told = all.told();
+    assert!(
+        told.last()
+            .unwrap()
+            .starts_with("error https://bank.example/ was given 5 times")
+    );
+    // It can be loaded again otherwise, and something else can be given.
+    all.library.reload().unwrap();
+    assert_eq!(all.engine.loaded.take(), [HOME]);
+    all.library.set_address(EVIL).unwrap();
+    all.engine.loaded.take();
+    assert!(give());
+    // Or later.
+    assert_eq!([(); 5].map(|()| give()), [true, true, true, true, false]);
+    all.engine
+        .pass(Duration::from_secs(10) + start - all.engine.time());
+    all.engine.pass(Duration::from_secs(10));
+    assert!(give());
+}
+
+#[test]
+fn a_nul_is_refused_as_a_value() {
+    let all = Alone::at(HOME);
+    let refused = [
+        all.library.set_address("https://evil.example/\0"),
+        all.library.enter("https://evil.example/\0"),
+        all.library.set_html("<p>\0</p>"),
+    ];
+    for one in refused {
+        assert!(matches!(one, Err(Error::Value(_))), "{one:?}");
+    }
+    // Nothing has changed.
+    assert_eq!(all.engine.loaded.take(), NOTHING);
+    all.library.set_html("<p>One</p>").unwrap();
+    let one = all.library.send("a\0b");
+    assert!(matches!(one, Err(Error::Value(_))), "{one:?}");
+    all.engine.arrive();
+    all.engine.say("a\0b");
+    all.engine.say("ab");
+    assert_eq!(all.engine.texts(), NOTHING);
+    assert_eq!(all.told(), ["message ab"]);
+}
+
+/// Whether what was told last is what is shown, for random orders of all that can happen:
+/// engines and pages in the view that is shown and in those before, and an application that
+/// also gives something while it is told something.
+#[test]
+fn what_is_told_last_is_what_is_shown() {
+    // Always the same numbers (SplitMix64).
+    fn random(state: &mut u64) -> usize {
+        *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut next = *state;
+        next = (next ^ (next >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        next = (next ^ (next >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        ((next ^ (next >> 31)) >> 33) as usize
+    }
+    const PAGES: [&str; 5] = [
+        HOME,
+        "https://bank.example/pay",
+        EVIL,
+        "https://evil.example/2",
+        "http://other.example/",
+    ];
+    // What was told, and the view in which that was.
+    let mut kinds = std::collections::BTreeMap::<&str, usize>::new();
+    let mut state = 20_261_231;
+    for sequence in 0..200_000 {
+        let all = Alone::new();
+        let engine = &all.engine;
+        // What the application knows of the address, and whether there was an error since.
+        let known: Rc<RefCell<(String, bool)>> = Rc::default();
+        let give = |library: &platform::Browser, what: usize, page: usize| {
+            let page = PAGES[page % PAGES.len()];
+            match what {
+                0..=2 => {
+                    *known.borrow_mut() = (page.into(), false);
+                    library.set_address(page).unwrap();
+                }
+                3 => {
+                    *known.borrow_mut() = (String::new(), false);
+                    library.set_html(page).unwrap();
+                }
+                4 => library.enter(page).unwrap(),
+                8 => {
+                    *known.borrow_mut() = (String::new(), false);
+                    library.set_address("").unwrap();
+                }
+                5 => library.back().unwrap(),
+                6 => library.forward().unwrap(),
+                _ => library.reload().unwrap(),
+            }
+        };
+        // Each address that is told is one that the page in the view that is shown has or had.
+        let gives_back = random(&mut state).is_multiple_of(4);
+        let (knows, of, library) = (
+            Rc::clone(&known),
+            Rc::clone(engine),
+            Rc::downgrade(&all.library),
+        );
+        let gives = random(&mut state);
+        let had: Rc<RefCell<Vec<String>>> = Rc::default();
+        let has_had = Rc::clone(&had);
+        let hear = move |address: String| {
+            let page = of.address();
+            let page = if page.starts_with("nativane") {
+                ""
+            } else {
+                &page
+            };
+            assert!(
+                address == page || has_had.borrow().contains(&address),
+                "{sequence}: told {address:?}, shown {page:?}"
+            );
+            *knows.borrow_mut() = (address, false);
+            if gives_back {
+                let page = PAGES[gives % PAGES.len()];
+                *knows.borrow_mut() = (page.into(), false);
+                library.upgrade().unwrap().set_address(page).unwrap();
+            }
+        };
+        all.library.on_address(Box::new(hear)).unwrap();
+        let (knows, told) = (Rc::clone(&known), Rc::clone(&all.told));
+        let hear = move |why: String| {
+            knows.borrow_mut().1 = true;
+            told.borrow_mut().push(why);
+        };
+        all.library.on_error(Box::new(hear)).unwrap();
+
+        let mut steps = Vec::new();
+        let mut views = engine.views().len();
+        for _ in 0..4 + random(&mut state) % 10 {
+            let (mut what, page) = (random(&mut state) % 22, random(&mut state));
+            let address = PAGES[page % PAGES.len()];
+            let all_views = engine.views();
+            // Mostly the one that is shown.
+            let is_old = random(&mut state).is_multiple_of(4);
+            let view = match is_old {
+                true => &all_views[random(&mut state) % all_views.len()],
+                false => all_views.last().unwrap(),
+            };
+            let is_shown = Rc::ptr_eq(view, all_views.last().unwrap());
+            // An engine tells of a page only what can be.
+            let (here, comes) = (view.address(), view.coming());
+            // Often what was given comes, or else nearly nothing would ever be shown.
+            if comes.is_some() && random(&mut state).is_multiple_of(2) {
+                what = 6;
+            }
+            let origin = |address: &str| address.split('/').take(3).collect::<Vec<_>>().join("/");
+            let step = match what {
+                0..=2 => {
+                    give(&all.library, random(&mut state) % 9, page);
+                    "gives"
+                }
+                5 => {
+                    view.begin();
+                    "goes"
+                }
+                6..=9 if comes.is_some() || !here.is_empty() => {
+                    let to = comes.unwrap_or_else(|| address.into());
+                    view.commit(&to, &to);
+                    if !random(&mut state).is_multiple_of(5) {
+                        view.first_word();
+                    }
+                    "arrives"
+                }
+                // The engine takes it for another one, to which it has begun to go.
+                10 if !here.is_empty() => {
+                    view.commit(address, PAGES[random(&mut state) % PAGES.len()]);
+                    view.first_word();
+                    "arrives as another one"
+                }
+                11 if !here.is_empty() && !here.starts_with("nativane") => {
+                    view.push(&format!("{}/#{}", origin(&here), page % 3));
+                    "has another address"
+                }
+                12 if !here.is_empty() => {
+                    view.wants();
+                    "wants to go"
+                }
+                13 => {
+                    view.answer();
+                    "answers"
+                }
+                14 => {
+                    view.fail("It has failed");
+                    "fails"
+                }
+                15 => {
+                    view.refuse("foo:");
+                    "is refused"
+                }
+                16 => {
+                    view.stop();
+                    "is stopped"
+                }
+                17 => {
+                    view.finish();
+                    "is finished"
+                }
+                18 if random(&mut state).is_multiple_of(3) => {
+                    view.crash();
+                    "crashes"
+                }
+                19 => {
+                    view.title(address);
+                    "has a title"
+                }
+                20 => {
+                    engine.idle();
+                    "idle"
+                }
+                _ => {
+                    engine.pass(Duration::from_millis(100));
+                    "rest"
+                }
+            };
+            *kinds.entry(step).or_default() += 1;
+            steps.push(format!("{step} {address} {is_shown}"));
+            if engine.views().len() != views {
+                views = engine.views().len();
+                had.borrow_mut().clear();
+            }
+            let here = engine.address();
+            if !here.is_empty() {
+                let here = if here.starts_with("nativane") {
+                    String::new()
+                } else {
+                    here
+                };
+                had.borrow_mut().push(here);
+            }
+        }
+        // Everything that is under way ends: pages say where they are, and answer.
+        for _ in 0..4 {
+            let view = engine.view();
+            if view.has_page() {
+                view.first_word();
+                view.wants();
+                view.answer();
+                had.borrow_mut().push(match view.address() {
+                    html if html.starts_with("nativane") => String::new(),
+                    address => address,
+                });
+            }
+            all.told();
+        }
+        let (known, is_error) = &*known.borrow();
+        let shown = engine.address();
+        let shown = if shown.starts_with("nativane") {
+            ""
+        } else {
+            &shown
+        };
+        // Where nothing is shown it is on its way, there was an error, or nothing was given.
+        let (is_right, end) = match engine.has_page() {
+            true => (known == shown, "at the end a page"),
+            false if engine.view().coming().is_some() => (true, "at the end on its way"),
+            false => (*is_error || known.is_empty(), "at the end nothing"),
+        };
+        assert!(
+            is_right,
+            "{sequence}: told {known:?}, error {is_error}, shown {shown:?}, after {steps:#?}"
+        );
+        *kinds.entry(end).or_default() += 1;
+    }
+    println!("{kinds:?}");
 }
 
 #[test]
@@ -543,14 +1059,14 @@ fn back_leaves_out_html_and_does_nothing_at_the_beginning() {
     assert_eq!(all.heard(), ["address https://b.example/"]);
     all.view.back();
     all.engine.arrive();
+    all.heard();
     all.view.forward();
     let (a, b) = ("https://a.example/", "https://b.example/");
     assert_eq!(all.loaded(), ["<p>One</p>", b, a, b]);
-    assert_eq!(
-        all.heard(),
-        [format!("address {a}"), format!("address {b}")]
-    );
+    // Where it leads is told once that is there.
+    assert_eq!(all.heard(), NOTHING);
     all.engine.arrive();
+    assert_eq!(all.heard(), [format!("address {b}")]);
     // What the page itself has added to the history comes before that, and takes away what
     // came after.
     all.view.back();
@@ -602,9 +1118,9 @@ fn an_agent_goes_where_the_user_could() {
         all.app.perform(id, &action)
     };
     enter("https://b.example/").unwrap();
-    assert_eq!(all.heard(), ["address https://b.example/"]);
-    all.engine.arrive();
     assert_eq!(all.heard(), NOTHING);
+    all.engine.arrive();
+    assert_eq!(all.heard(), ["address https://b.example/"]);
     assert_eq!(all.value(), "https://b.example/");
     let _ = enter("file:///etc/passwd");
     let heard = all.heard();

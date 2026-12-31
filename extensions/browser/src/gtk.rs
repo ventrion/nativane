@@ -5,7 +5,7 @@
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::c_void;
 use std::rc::{Rc, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
@@ -18,11 +18,11 @@ use webkit6::{
 };
 
 use crate::library::Error;
-use crate::page::{History, Page, Place, Show, Way};
+use crate::page::{FromView, History, Now, Page, Place, Show, WHERE, Way};
 
 pub use gtk4::Widget;
 
-/// The world of `bridge.js`. What a page does is in another one.
+/// The world of `where.js` and `bridge.js`. What a page does is in another one.
 const WORLD: &str = "nativane";
 
 /// The widget around the view of WebKit, which asks for no room itself.
@@ -79,21 +79,21 @@ pub struct View {
     settings: Settings,
     page: OnceCell<Weak<Page>>,
     shown: RefCell<Option<Rc<Shown>>>,
+    begun: Instant,
 }
 
 /// A view of WebKit with a process of its own, for one thing that the application gives and
 /// where that leads.
 struct Shown {
+    from: Rc<FromView>,
     web: WebView,
     contents: UserContentManager,
     /// The widgets inside of the view.
     inside: gio::ListModel,
     /// It was told to load something.
     is_begun: Cell<bool>,
-    /// The address of the page that is there.
-    address: RefCell<String>,
-    /// Another page is on its way.
-    is_going: Cell<bool>,
+    /// A load has just failed, of which WebKit says next that it is finished.
+    has_failed: Cell<bool>,
     /// Where the page may not go, which it is not known yet whether to tell.
     refused: RefCell<Option<String>>,
     /// Closes the dialog in which the user chooses a file for the page.
@@ -101,8 +101,8 @@ struct Shown {
 }
 
 impl Shown {
-    /// Takes the page away for good. From here on nobody hears of it, as each signal asks
-    /// [`page_of`] first.
+    /// Takes the page away for good. Nobody hears of it any more, as each signal asks
+    /// [`current`] first.
     fn end(&self) {
         if let Some(dialog) = self.dialog.take() {
             dialog.cancel();
@@ -117,12 +117,10 @@ impl Shown {
     }
 }
 
-/// The page, if this view of WebKit is the one that is shown. What comes from one that was
-/// taken away ends here.
-fn page_of(page: &Weak<Page>, web: &WebView) -> Option<(Rc<Page>, Rc<Shown>)> {
-    let page = page.upgrade()?;
-    let shown = page.view.shown.borrow().clone();
-    let shown = shown.filter(|shown| shown.web == *web)?;
+/// The page and its view of WebKit, if what comes is from the one that is shown.
+fn current(from: &FromView) -> Option<(Now, Rc<Shown>)> {
+    let page = from.now()?;
+    let shown = page.view().shown.borrow().clone()?;
     Some((page, shown))
 }
 
@@ -147,6 +145,7 @@ impl View {
             settings,
             page: OnceCell::new(),
             shown: RefCell::default(),
+            begun: Instant::now(),
         })
     }
 
@@ -157,8 +156,11 @@ impl View {
         self.session.connect_download_started(move |_, download| {
             download.cancel();
             let address = download.request().and_then(|request| request.uri());
-            let page = download.web_view().and_then(|web| page_of(&of, &web));
-            if let (Some((page, _)), Some(address)) = (page, address) {
+            if let Some(page) = of.upgrade()
+                && let Some((page, shown)) = page.view().current()
+                && download.web_view().as_ref() == Some(&shown.web)
+                && let Some(address) = address
+            {
                 page.is_file(&address);
             }
         });
@@ -171,6 +173,7 @@ impl View {
             let kind = event.event_type();
             if matches!(kind, ButtonPress | DropStart | KeyPress | TouchBegin)
                 && let Some(page) = of.upgrade()
+                && let Some((page, _)) = page.view().current()
             {
                 page.used();
             }
@@ -195,14 +198,21 @@ impl View {
         self.begin();
     }
 
-    /// Takes away what is there, whatever it is doing, and shows this in a new view.
-    pub fn show(&self, what: Show<'_>) {
+    fn current(&self) -> Option<(Now, Rc<Shown>)> {
+        let shown = self.shown.borrow().clone()?;
+        current(&shown.from)
+    }
+
+    /// Takes away what is there, whatever it is doing, and shows this in a new view, which
+    /// has this number.
+    pub fn show(&self, number: u64, what: Show<'_>) {
         let shown = self.shown.borrow().clone();
         // One that was told nothing yet has no page in it.
         let shown = match shown.filter(|shown| !shown.is_begun.get()) {
             Some(shown) => shown,
             None => self.begin(),
         };
+        shown.from.becomes(number);
         shown.is_begun.set(!matches!(what, Show::Nothing));
         match what {
             Show::Nothing => {}
@@ -236,20 +246,19 @@ impl View {
             .settings(&self.settings)
             .build();
         web.set_parent(&self.frame);
+        let page = self.page.get().cloned().unwrap_or_default();
         let shown = Rc::new(Shown {
+            from: Rc::new(FromView::new(&page)),
             inside: web.observe_children(),
             web,
             contents,
             is_begun: Cell::default(),
-            address: RefCell::default(),
-            is_going: Cell::default(),
+            has_failed: Cell::default(),
             refused: RefCell::default(),
             dialog: RefCell::default(),
         });
         self.shown.replace(Some(Rc::clone(&shown)));
-        if let Some(page) = self.page.get() {
-            shown.connect(page);
-        }
+        shown.connect();
         if has_focus {
             shown.web.grab_focus();
         }
@@ -264,9 +273,10 @@ impl View {
         self.frame.as_ptr().cast()
     }
 
+    /// The other addresses of the view that is shown.
     pub fn history(&self) -> History {
-        let shown = self.shown.borrow();
-        let list = shown.as_ref().and_then(|s| s.web.back_forward_list());
+        let shown = self.current();
+        let list = shown.and_then(|(_, shown)| shown.web.back_forward_list());
         let Some(list) = list else {
             return History::default();
         };
@@ -286,6 +296,11 @@ impl View {
         }
     }
 
+    /// A time that only goes on.
+    pub fn now(&self) -> Duration {
+        self.begun.elapsed()
+    }
+
     pub fn later(&self, after: Duration, run: impl FnOnce() + 'static) {
         match after.is_zero() {
             true => glib::idle_add_local_once(run),
@@ -303,13 +318,13 @@ impl Drop for View {
 }
 
 impl Shown {
-    fn connect(&self, page: &Weak<Page>) {
-        self.connect_messages(page);
-        self.connect_loading(page);
-        self.connect_refusals(page);
-        let of = page.clone();
-        self.web.connect_run_file_chooser(move |web, request| {
-            match page_of(&of, web) {
+    fn connect(&self) {
+        self.connect_messages();
+        self.connect_loading();
+        self.connect_refusals();
+        let from = Rc::clone(&self.from);
+        self.web.connect_run_file_chooser(move |_, request| {
+            match current(&from) {
                 Some((_, shown)) => shown.choose_file(request),
                 None => request.cancel(),
             }
@@ -330,12 +345,11 @@ impl Shown {
             .connect_items_changed(move |inside, _, _, _| keep_out(inside));
     }
 
-    fn connect_messages(&self, page: &Weak<Page>) {
-        let (of, web) = (page.clone(), self.web.downgrade());
+    fn connect_messages(&self) {
+        let from = Rc::clone(&self.from);
         self.contents
             .connect_script_message_received(Some(WORLD), move |_, message| {
-                if let Some(web) = web.upgrade()
-                    && let Some((page, _)) = page_of(&of, &web)
+                if let Some(page) = from.now()
                     && message.is_string()
                 {
                     page.heard(&message.to_str());
@@ -344,87 +358,66 @@ impl Shown {
         // The page has no such function, nor has any frame inside it.
         self.contents
             .register_script_message_handler(WORLD, Some(WORLD));
+        let (frames, start) = (
+            UserContentInjectedFrames::TopFrame,
+            UserScriptInjectionTime::Start,
+        );
+        let first = UserScript::for_world(WHERE, frames, start, WORLD, &[], &[]);
+        self.contents.add_script(&first);
     }
 
-    fn connect_loading(&self, page: &Weak<Page>) {
-        let of = page.clone();
+    fn connect_loading(&self) {
+        let from = Rc::clone(&self.from);
         self.web.connect_load_changed(move |web, event| {
-            let Some((page, shown)) = page_of(&of, web) else {
+            let Some((page, shown)) = current(&from) else {
                 return;
             };
             match event {
                 LoadEvent::Started => {
-                    shown.is_going.set(true);
                     shown.refused.take();
+                    shown.has_failed.set(false);
+                    page.goes();
                 }
                 LoadEvent::Committed => {
-                    shown.is_going.set(false);
+                    // The address of the view may be the next one to which the page wants.
                     let now = web.main_resource().and_then(|page| page.uri());
-                    let address = now.or_else(|| web.uri()).unwrap_or_default();
-                    shown.address.replace(address.to_string());
-                    page.arrived(&address);
+                    page.arrived(&now.or_else(|| web.uri()).unwrap_or_default());
                 }
-                LoadEvent::Finished => {
-                    shown.look_at_address(&page);
-                }
+                LoadEvent::Finished if !shown.has_failed.take() => page.finished(),
                 _ => {}
             }
         });
-        let of = page.clone();
-        self.web.connect_uri_notify(move |web| {
-            // The view has another address a moment before it says that it is on its way.
-            let (of, web) = (of.clone(), web.clone());
-            glib::idle_add_local_once(move || {
-                if let Some((page, shown)) = page_of(&of, &web) {
-                    shown.look_at_address(&page);
-                }
-            });
+        let from = Rc::clone(&self.from);
+        self.web.connect_uri_notify(move |_| {
+            if let Some(page) = from.now() {
+                page.changed();
+            }
         });
-        let of = page.clone();
+        let from = Rc::clone(&self.from);
         self.web.connect_title_notify(move |web| {
-            if let Some((page, _)) = page_of(&of, web) {
+            if let Some(page) = from.now() {
                 page.titled(&web.title().unwrap_or_default());
             }
         });
-        let of = page.clone();
-        self.web.connect_load_failed(move |web, _, _, error| {
-            if let Some((page, shown)) = page_of(&of, web) {
-                shown.is_going.set(false);
+        let from = Rc::clone(&self.from);
+        self.web.connect_load_failed(move |_, _, _, error| {
+            if let Some((page, shown)) = current(&from) {
+                shown.has_failed.set(true);
+                page.stays();
                 shown.failed(&page, error);
             }
             // Or WebKit shows a page of its own.
             true
         });
-        let of = page.clone();
-        self.web.connect_web_process_terminated(move |web, _| {
-            // Not while WebKit is at it, as this view is given up then.
-            let (of, web) = (of.clone(), web.clone());
-            glib::idle_add_local_once(move || {
-                if let Some((page, _)) = page_of(&of, &web) {
-                    page.crashed();
-                }
-            });
+        let from = Rc::clone(&self.from);
+        self.web.connect_web_process_terminated(move |_, _| {
+            if let Some(page) = from.now() {
+                page.crashed();
+            }
         });
     }
 
-    /// Tells an address that the page has got without another one being loaded.
-    ///
-    /// While the view is on its way, it has the address to which it wants. A page could so have
-    /// that of another one shown, which never comes. The entry in the history says no more: on
-    /// the way back it is the one that is wanted from the beginning.
-    fn look_at_address(&self, page: &Page) {
-        let entry = self.web.back_forward_list();
-        let entry = entry.and_then(|list| list.current_item());
-        let now = self.web.uri();
-        let is_there = !self.web.is_loading() || entry.is_some_and(|entry| entry.uri() == now);
-        let now = now.unwrap_or_default();
-        if is_there && !self.is_going.get() && *self.address.borrow() != now {
-            self.address.replace(now.to_string());
-            page.moved(&now);
-        }
-    }
-
-    fn failed(&self, page: &Page, error: &glib::Error) {
+    fn failed(&self, page: &Now, error: &glib::Error) {
         if let Some(refused) = self.refused.take() {
             page.refused(&refused);
         } else if error.matches(PolicyError::FrameLoadInterruptedByPolicyChange) {
@@ -436,10 +429,10 @@ impl Shown {
         }
     }
 
-    fn connect_refusals(&self, page: &Weak<Page>) {
-        let of = page.clone();
-        self.web.connect_decide_policy(move |web, decision, what| {
-            let may = page_of(&of, web).is_some_and(|(page, shown)| match what {
+    fn connect_refusals(&self) {
+        let from = Rc::clone(&self.from);
+        self.web.connect_decide_policy(move |_, decision, what| {
+            let may = current(&from).is_some_and(|(page, shown)| match what {
                 PolicyDecisionType::Response => shown.takes(&page, decision),
                 PolicyDecisionType::NavigationAction => shown.goes(&page, decision),
                 // To `create`, which opens none.
@@ -451,10 +444,10 @@ impl Shown {
             }
             true
         });
-        let of = page.clone();
-        self.web.connect_create(move |web, action| {
+        let from = Rc::clone(&self.from);
+        self.web.connect_create(move |_, action| {
             let address = action.request().and_then(|request| request.uri());
-            if let (Some((page, _)), Some(address)) = (page_of(&of, web), address) {
+            if let (Some(page), Some(address)) = (from.now(), address) {
                 page.wants_window(&address);
             }
             None
@@ -478,7 +471,7 @@ impl Shown {
     }
 
     /// Whether the page, or a frame inside it, may go to an address.
-    fn goes(&self, page: &Page, decision: &PolicyDecision) -> bool {
+    fn goes(&self, page: &Now, decision: &PolicyDecision) -> bool {
         let decision = decision.downcast_ref::<NavigationPolicyDecision>();
         let Some(action) = decision.and_then(|decision| decision.navigation_action()) else {
             return false;
@@ -504,7 +497,7 @@ impl Shown {
     }
 
     /// Whether an answer is shown.
-    fn takes(&self, page: &Page, decision: &PolicyDecision) -> bool {
+    fn takes(&self, page: &Now, decision: &PolicyDecision) -> bool {
         let Some(decision) = decision.downcast_ref::<ResponsePolicyDecision>() else {
             return false;
         };

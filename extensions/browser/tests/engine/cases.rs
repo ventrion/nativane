@@ -41,6 +41,14 @@ tests! {
     no_page_stays_when_another_is_given,
     a_busy_page_ends_with_all_that_is_given,
     a_page_on_its_way_back_has_its_own_address,
+    no_address_is_told_that_a_page_only_wants,
+    a_page_that_comes_in_place_of_another_has_its_own_address,
+    a_page_that_was_kept_says_again_where_it_is,
+    each_kind_of_page_says_where_it_is,
+    what_is_given_again_is_always_done,
+    nothing_of_a_page_before_is_told,
+    a_page_cannot_keep_its_address_from_being_told,
+    a_nul_is_refused,
     a_dialog_of_a_page_goes_with_it,
     a_page_cannot_tell_without_end,
     messages_go_both_ways,
@@ -446,6 +454,352 @@ fn a_page_on_its_way_back_has_its_own_address() {
     assert!(!since.contains(&format!("address {bank}")), "{told:?}");
 }
 
+/// Waits so long, for what must not come.
+fn pass(time: u64) {
+    let begin = Instant::now();
+    wait_until("time", || begin.elapsed() > Duration::from_millis(time));
+}
+
+/// Has a page of evil go back to one of the bank, or forward to it, in all ways that it can
+/// think of, while the bank never answers. The engine has the address of the bank then.
+fn no_address_is_told_that_a_page_only_wants() {
+    let ways = [
+        "history.go(BACK)",
+        "history.go(BACK); setTimeout(() => history.go(BACK), 200)",
+        "history.go(BACK); setTimeout(() => { location = '/slow' }, 200)",
+        "setInterval(() => { history.go(BACK); setTimeout(() => stop(), 7) }, 20)",
+        "setInterval(() => { history.go(BACK); location = '/slow?' + n++ }, 15)",
+        "setInterval(() => { location = '/slow?' + n++; history.go(BACK) }, 15)",
+        "setInterval(() => { history.go(BACK); history.pushState(1, '', '#' + n++); history.go(BACK) }, 30)",
+        "setInterval(() => { history.go(BACK); history.replaceState(1, '', '#' + n++) }, 30)",
+        "setInterval(() => { location = 'BANK'; setTimeout(() => stop(), n++ % 9) }, 20)",
+        "setInterval(() => { location = 'BANK'; history.replaceState(1, '', '#' + n++) }, 20)",
+        "setInterval(() => { location.replace('BANK'); location.hash = n++ }, 20)",
+        "setInterval(() => { location = 'BANK'; frames[0].location = 'foo:' + n++ }, 20)",
+        "setInterval(() => { window.navigation?.navigate('BANK'); stop() }, 20)",
+    ];
+    for is_same_origin in [false, true] {
+        for way in ways {
+            println!("  {way}");
+            let server = Server::start();
+            let bank = server.at("/bank");
+            let evil = match is_same_origin {
+                true => server.at("/evil"),
+                false => server.elsewhere("/evil"),
+            };
+            server.html(
+                "/bank",
+                &format!("<script>setTimeout(() => {{ location = '{evil}' }}, 50)</script>"),
+            );
+            // Nine of its own in between, so that the engine has not kept the bank as it was.
+            let way = way.replace("BACK", "-10").replace("BANK", &bank);
+            server.html(
+                "/evil",
+                &staying(&format!(
+                    "const k = +sessionStorage.k || 0; let n = 0;
+                     if (k < 9) {{ sessionStorage.k = k + 1;
+                        setTimeout(() => {{ location = '/evil?' + k }}, 20); }}
+                     else {{ document.body.append(document.createElement('iframe'));
+                        setInterval(() => {{ document.title = `Tick ${{n}}` }}, 50);
+                        setTimeout(() => {{ {way} }}, 300) }}"
+                )),
+            );
+            server.never("/slow");
+            let all = shown();
+            all.browser.set_address(&bank).unwrap();
+            wait_until(all.but_for(&"its last page"), || {
+                all.all_of("title")
+                    .iter()
+                    .any(|one| one.starts_with("Tick"))
+            });
+            server.never("/bank");
+            all.told.take();
+            pass(1200);
+            let told = all.told.take();
+            assert!(!told.contains(&format!("address {bank}")), "{told:?}");
+            let color = all.desk.color(&all.widget);
+            assert!(color.is_none_or(|color| color == RED), "{color:?}");
+            // What it gives itself is still told.
+            for address in told.iter().filter_map(|one| one.strip_prefix("address ")) {
+                assert!(address.starts_with(&evil), "{told:?}");
+            }
+            // And the bank can be given.
+            server.html("/bank", "<title>Bank</title>");
+            all.browser.set_address(&bank).unwrap();
+            all.hears("title Bank");
+        }
+    }
+}
+
+/// A page tries to have one of its own come at the moment in which the engine has begun with
+/// the bank in another process, so that the engine takes the one for the other. By its source
+/// WebKit can do that. It has not done so here; what follows then is in `rules.rs`.
+fn a_page_that_comes_in_place_of_another_has_its_own_address() {
+    for wait in [0, 20, 200] {
+        let server = Server::start();
+        let (bank, evil) = (server.at("/bank"), server.elsewhere("/evil"));
+        server.never("/bank");
+        // Of its beginning, too, the engine is to hear at once.
+        let head = "Content-Type: text/html\r\nX-Content-Type-Options: nosniff";
+        server.page("/second", 200, head, &staying(""));
+        server.hold("/second", "/now");
+        server.html(
+            "/evil",
+            &staying(&format!(
+                "const pause = (time) => {{ const t = Date.now(); while (Date.now() - t < time); }};
+                 location = '/second';
+                 setTimeout(() => fetch('/busy'), 150);
+                 setTimeout(() => {{
+                    const link = document.createElement('a');
+                    link.href = '{bank}'; link.click();
+                    // The page is busy while its next one comes, and hears late that the bank
+                    // is for another process.
+                    const now = new XMLHttpRequest();
+                    now.open('GET', '/now', false); now.send();
+                    pause(600 + {wait});
+                 }}, 250)"
+            )),
+        );
+        let all = shown();
+        all.browser.set_address(&evil).unwrap();
+        let is_busy = std::cell::Cell::new(false);
+        wait_until(all.but_for(&"the bank"), || {
+            // The application is busy too, as a page can make it with many events.
+            if !is_busy.get() && !server.asked("/busy").is_empty() {
+                is_busy.set(true);
+                std::thread::sleep(Duration::from_millis(300));
+            }
+            !server.asked("/bank").is_empty()
+        });
+        pass(1000);
+        let told = all.told.take();
+        println!("  {wait}: {told:?}");
+        assert!(!told.contains(&format!("address {bank}")), "{told:?}");
+        // Whatever is shown, the last that was told is that, or there was an error.
+        let is_empty = desk::is_empty(&all.widget);
+        let is_error = told.iter().any(|one| one.starts_with("error"));
+        assert_eq!(is_empty, is_error, "{told:?}");
+        let color = all.desk.color(&all.widget);
+        assert!(
+            color.is_none_or(|color| (color == RED) != is_empty),
+            "{told:?}"
+        );
+    }
+}
+
+/// The engine shows a page once more as it was, for which no script begins again.
+fn a_page_that_was_kept_says_again_where_it_is() {
+    for is_busy in [false, true] {
+        let server = Server::start();
+        let (evil, bank) = (server.elsewhere("/evil"), server.at("/bank"));
+        let busy = if is_busy {
+            "while (true);"
+        } else {
+            "document.title = 'Again'"
+        };
+        server.html(
+            "/evil",
+            &format!(
+                "<title>Evil</title><script>
+                 addEventListener('pageshow', (e) => {{ if (e.isTrusted && e.persisted) {{ {busy} }} }});
+                 dispatchEvent(new PageTransitionEvent('pageshow', {{ persisted: true }}));
+                 setTimeout(() => {{ location = '{bank}' }}, 300)</script>"
+            ),
+        );
+        server.html(
+            "/bank",
+            "<title>Bank</title><script>setTimeout(() => history.back(), 300)</script>",
+        );
+        let all = shown();
+        all.browser.set_address(&evil).unwrap();
+        all.hears(&format!("address {bank}"));
+        all.told.take();
+        all.hears(&format!("address {evil}"));
+        // Else it was loaded anew, and this shows nothing.
+        println!("  it was asked for {} times", server.asked("/evil").len());
+        assert_eq!(all.all_of("error"), [""; 0]);
+    }
+}
+
+/// Not only HTML with scripts, and also where a page may run none.
+fn each_kind_of_page_says_where_it_is() {
+    let server = Server::start();
+    let picture = "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'/>";
+    let sheet = "<?xml version='1.0'?><xsl:stylesheet version='1.0' \
+        xmlns:xsl='http://www.w3.org/1999/XSL/Transform'><xsl:template match='/'>\
+        <html><body>Made</body></html></xsl:template></xsl:stylesheet>";
+    server.page("/sheet", 200, "Content-Type: text/xsl", sheet);
+    let styled = "<?xml version='1.0'?><?xml-stylesheet type='text/xsl' href='/sheet'?><a/>";
+    let sandbox = "Content-Type: text/html\r\nContent-Security-Policy: default-src 'none'; sandbox";
+    let text = "Content-Type: text/plain\r\nContent-Security-Policy: sandbox";
+    for (name, head, body) in [
+        ("empty", "Content-Type: text/html", ""),
+        ("no-type", "", "text"),
+        ("text", "Content-Type: text/plain", "text"),
+        ("json", "Content-Type: application/json", "{}"),
+        ("picture", "Content-Type: image/svg+xml", picture),
+        ("no-picture", "Content-Type: image/png", "none"),
+        ("xml", "Content-Type: text/xml", "<a><b/></a>"),
+        ("bad-xml", "Content-Type: text/xml", "<a><b>"),
+        ("no-xml", "Content-Type: text/xml", ""),
+        ("styled", "Content-Type: text/xml", styled),
+        (
+            "frames",
+            "Content-Type: text/html",
+            "<frameset><frame src='/text'></frameset>",
+        ),
+        ("sandbox", sandbox, "<title>Sandbox</title>"),
+        ("raw", text, "raw"),
+    ] {
+        let path = format!("/{name}");
+        server.page(&path, 200, head, body);
+        server.page(
+            "/leads",
+            302,
+            &format!("Location: {}", server.elsewhere(&path)),
+            "",
+        );
+        let all = shown();
+        all.browser.set_address(&server.at("/leads")).unwrap();
+        let begin = Instant::now();
+        wait_until(all.but_for(&name), || {
+            !all.all_of("address").is_empty() || !all.all_of("error").is_empty()
+        });
+        println!(
+            "  {name} after {:?}: {:?}",
+            begin.elapsed(),
+            all.told.borrow()
+        );
+        if name == "no-xml" {
+            // There is not even an element in it, so nothing that could say anything, or be
+            // seen.
+            assert_eq!(all.all_of("address"), [""; 0]);
+            assert!(desk::is_empty(&all.widget));
+            continue;
+        }
+        assert!(all.has_told(&format!("address {}", server.elsewhere(&path))));
+        // It stays when all of it is there.
+        pass(200);
+        assert_eq!(all.all_of("error"), [""; 0]);
+    }
+}
+
+/// The address that was given led to a page that gives itself another one all the time.
+fn what_is_given_again_is_always_done() {
+    let server = Server::start();
+    let evil = server.elsewhere("/evil");
+    let leads = format!("<script>setTimeout(() => {{ location = '{evil}' }}, 100)</script>");
+    server.html(
+        "/evil",
+        &staying("let n = 0; setInterval(() => history.replaceState(1, '', '?' + n++), 300)"),
+    );
+    let all = shown();
+    let home = server.at("/home");
+    // Ten seconds hold five of them, and each turn has two.
+    for number in 1..3 {
+        server.html("/home", &leads);
+        all.browser.set_address("").unwrap();
+        all.browser.set_address(&home).unwrap();
+        all.hears("title Stays");
+        pass(100 * number);
+        server.html("/home", "<title>Home</title>");
+        all.told.take();
+        all.browser.set_address(&home).unwrap();
+        all.hears("title Home");
+        assert_eq!(all.all_of("address"), [""; 0]);
+    }
+}
+
+fn nothing_of_a_page_before_is_told() {
+    let server = Server::start();
+    server.html(
+        "/evil",
+        &staying(
+            "let n = 0; setInterval(() => { const a = document.createElement('a');
+             a.href = 'bank-says:call-0900'; a.click(); document.title = `Evil ${n++}`;
+             history.replaceState(1, '', '?' + n) }, 1)",
+        ),
+    );
+    server.html("/bank", "<title>Bank</title>");
+    for turn in 0..12 {
+        let all = shown();
+        all.browser.set_address(&server.at("/evil")).unwrap();
+        wait_until(all.but_for(&"some titles"), || {
+            all.all_of("title").len() > 3
+        });
+        // At different moments, also with something that waits.
+        pass(turn % 5);
+        all.told.take();
+        all.browser.set_address(&server.elsewhere("/bank")).unwrap();
+        all.hears("title Bank");
+        let told = all.told.take();
+        assert!(
+            matches!(&told[..], [_] | [_, _]) && told.concat().ends_with("title Bank"),
+            "{told:?}"
+        );
+        assert!(told.len() == 1 || told[0] == "title ", "{told:?}");
+    }
+}
+
+/// It gives the application more to do than that can, from its first moment on.
+fn a_page_cannot_keep_its_address_from_being_told() {
+    let server = Server::start();
+    let evil = server.elsewhere("/evil");
+    server.html(
+        "/bank",
+        &format!(
+            "<title>Bank</title><script>setTimeout(() => {{ location = '{evil}' }}, 200)</script>"
+        ),
+    );
+    for flood in [
+        "document.title = n++",
+        "history.replaceState(n++, '', '#' + n % 90)",
+        "const a = document.createElement('a'); a.href = 'foo:' + n++; a.click()",
+        "document.cookie = 'n=' + n++; console.log(n); getSelection().selectAllChildren(document.body)",
+    ] {
+        server.html(
+            "/evil",
+            &format!(
+                "<style>html {{ background: rgb(255, 0, 0) }}</style><body>text<script>let n = 0;
+                 const flood = () => {{ const t = Date.now();
+                    while (Date.now() - t < 200) {{ try {{ {flood} }} catch {{}} }}
+                    fetch('/alive'); setTimeout(flood) }};
+                 flood()</script>"
+            ),
+        );
+        let all = shown();
+        all.browser.set_address(&server.at("/bank")).unwrap();
+        all.hears("title Bank");
+        let before = server.asked("/alive").len();
+        let commit = std::cell::Cell::new(None);
+        wait_until(all.but_for(&"the address"), || {
+            if commit.get().is_none() && server.asked("/alive").len() > before {
+                commit.set(Some(Instant::now()));
+            }
+            all.all_of("address")
+                .iter()
+                .any(|one| one.starts_with(&evil))
+        });
+        let late = commit.get().map(|time: Instant| time.elapsed());
+        println!("  {flood}: {late:?} after the first 200 ms");
+        assert!(
+            late.is_none_or(|late| late < Duration::from_secs(1)),
+            "{late:?}"
+        );
+    }
+}
+
+fn a_nul_is_refused() {
+    let all = shown();
+    assert!(all.browser.set_html("<title>a\0b</title>").is_err());
+    assert!(all.browser.set_address("http://a\0b/").is_err());
+    assert!(all.browser.enter("http://a\0b/").is_err());
+    all.browser.set_html(COMMANDS).unwrap();
+    assert!(all.browser.send("a\0b").is_err());
+    all.run("try { nativane.send('a\\0b') } catch (e) { nativane.send(e.name) }");
+    all.hears("message TypeError");
+}
+
 fn a_dialog_of_a_page_goes_with_it() {
     if cfg!(target_os = "macos") && std::env::var_os("CI").is_none() {
         println!("  left out, as this is not CI: the dialog would open in front of somebody");
@@ -560,7 +914,7 @@ fn what_is_dropped_goes_no_further_than_a_link() {
 
 fn messages_go_both_ways() {
     let all = shown();
-    let text = "a\0b \"quoted\" \u{2028} 🙂 </script> ${1} \\";
+    let text = "a b \"quoted\" \u{2028} 🙂 </script> ${1} \\";
     all.browser
         .set_html(
             "<!DOCTYPE html><title>Echo</title><script>
@@ -1172,11 +1526,14 @@ fn the_address_is_that_of_the_page() {
     all.browser.set_address(&server.at("/wants")).unwrap();
     all.hears("title Still here");
     assert_eq!(all.all_of("address"), [""; 0]);
-    // Where an agent wants to go is told at once, and nothing of the page is left.
+    // Nor where an agent wants to go. Nothing of the page is left then.
     all.told.take();
+    let asked = server.asked("/bank").len();
     all.browser.enter(&slow).unwrap();
-    all.hears(&format!("address {slow}"));
+    wait_until("the way there", || server.asked("/bank").len() > asked);
     assert!(desk::is_empty(&all.widget));
+    all.hears("title ");
+    assert_eq!(all.told.take(), ["title "]);
 }
 
 fn a_page_that_is_not_there_is_an_error() {

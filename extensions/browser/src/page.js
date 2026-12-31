@@ -23,6 +23,7 @@
   globalThis.nativane = {
     send(text) {
       if (typeof text !== "string") throw new TypeError("nativane.send takes a text");
+      if (text.includes("\0")) throw new TypeError("nativane.send takes no NUL");
       if (text.length > LONGEST) throw new RangeError("nativane.send takes LONGEST characters");
       document.dispatchEvent(new CustomEvent("nativane-send", { detail: text }));
     },

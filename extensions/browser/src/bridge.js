@@ -4,7 +4,7 @@
   "use strict";
   if (location.href !== PAGE) return;
   const tell = (text) => {
-    const message = JSON.stringify([PAGE, text]);
+    const message = JSON.stringify(["html", PAGE, text]);
     window.webkit.messageHandlers.nativane.postMessage(message);
   };
   document.addEventListener("nativane-send", (event) => {

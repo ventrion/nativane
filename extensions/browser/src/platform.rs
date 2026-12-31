@@ -18,11 +18,11 @@ impl library::Browser for Browser {
     }
 
     fn widget(&self) -> Widget {
-        self.0.view.widget()
+        self.0.view().widget()
     }
 
     fn widget_address(&self) -> *mut c_void {
-        self.0.view.address()
+        self.0.view().address()
     }
 
     fn set_address(&self, address: &str) -> Result<(), Error> {
