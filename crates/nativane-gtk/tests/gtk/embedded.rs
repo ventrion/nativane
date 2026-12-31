@@ -789,6 +789,45 @@ fn a_dialog_keeps_the_user_out_of_all_embedded_windows_in_its_window() {
         wait_until("the first Dialog to close", || app.kind(one).is_err());
         app.perform(save, &Action::Click).unwrap();
         other.app.perform(theirs, &Action::Click).unwrap();
+
+        // What is behind a Dialog has no focus, though the window keeps it there.
+        app.perform(save, &Action::Focus).unwrap();
+        let has_focus = || app.observe(save).unwrap().unwrap().focused;
+        wait_until("the focus", has_focus);
+        let (one, in_one) = dialog_over(&app, &running, first.window);
+        assert!(is_in(&window, &running.gtk().widget(save).unwrap()));
+        assert!(!has_focus());
+
+        // A Dialog of another application keeps the user from one of this.
+        let (of_theirs, in_theirs) = dialog_over(&other.app, &other.running, other.window);
+        assert_eq!(
+            app.perform(in_one, &Action::Click),
+            Err(ActionError::Disabled)
+        );
+        other.app.perform(in_theirs, &Action::Click).unwrap();
+        other.app.close(of_theirs).unwrap();
+        wait_until("their Dialog to close", || {
+            other.app.kind(of_theirs).is_err()
+        });
+        app.perform(in_one, &Action::Click).unwrap();
+
+        // The Dialog that came first goes first.
+        let (two, in_two) = dialog_over(&app, &running, second);
+        let answered = clicked(&app, in_two);
+        app.close(one).unwrap();
+        wait_until("the first Dialog to close", || app.kind(one).is_err());
+        user.move_to(&shown(two), 500, 600);
+        user.click(&shown(two), &running.gtk().widget(in_two).unwrap());
+        wait_until("the second Dialog", || answered.get() == 1);
+        app.perform(in_two, &Action::Click).unwrap();
+        assert_eq!(
+            app.perform(save, &Action::Click),
+            Err(ActionError::Covered(two))
+        );
+        app.close(two).unwrap();
+        wait_until("the second Dialog to close", || app.kind(two).is_err());
+        app.perform(save, &Action::Click).unwrap();
+        other.app.perform(theirs, &Action::Click).unwrap();
         window.destroy();
     });
 }
