@@ -239,6 +239,9 @@ test_cpp() {
         # The compiler of Visual Studio leaves more there than the programs.
         [[ $is_windows && $program != *.exe ]] || run 60 "$program"
     done
+    # A page in a program of the platform.
+    [[ $backend == headless ]] ||
+        examples "$build/examples" the_embedded_page_works_in_the_window_of_another_application
     if [[ -z $sanitizer ]]; then
         examples "$build/examples"
     else

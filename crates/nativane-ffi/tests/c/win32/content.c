@@ -328,6 +328,9 @@ static void no_function_is_left_out(void)
         "nva_win32_control",
         "nva_win32_native_host_set_content",
         "nva_win32_native_host_remove_content",
+        /* In embedded.c. */
+        "nva_win32_window_widget",
+        "nva_win32_sizes",
     };
 #define WIN32_FUNCTION(name)                                           \
     do {                                                               \

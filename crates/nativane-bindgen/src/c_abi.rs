@@ -45,6 +45,8 @@ pub enum CType {
     Lengths,
     /// `int64_t *`, for the places of texts
     Places,
+    /// `int32_t *`, where the function puts a number, or NULL
+    Number,
     /// `const nva_signal *`, always followed by their number
     Signals,
     /// `GtkWidget *`, only in `nativane_gtk.h`
@@ -443,8 +445,9 @@ pub fn sections(spec: &Spec) -> Vec<Section<'_>> {
     sections
 }
 
-/// The functions of `nativane_gtk.h`, which only the library with GTK exports.
-pub fn gtk_section() -> Section<'static> {
+/// The functions of `nativane_gtk.h`, which only the library with GTK exports. For a
+/// NativeHost first, as for each platform.
+pub fn gtk_sections() -> Vec<Section<'static>> {
     let function = |name: &str, others: Vec<Parameter>, doc: &str| Function {
         name: format!("nva_gtk_{name}"),
         doc: doc.to_owned(),
@@ -452,7 +455,7 @@ pub fn gtk_section() -> Section<'static> {
         returns: CType::Status,
         body: Body::Gtk,
     };
-    Section {
+    let host = Section {
         title: "NativeHost".to_owned(),
         doc: "A NativeHost shows one widget of the program, in the frame of its node. The events \
               of the widget, its focus and its looks are those of the program."
@@ -479,11 +482,37 @@ pub fn gtk_section() -> Section<'static> {
                  iteration of the main loop, but can be given to another host before that.",
             ),
         ],
-    }
+    };
+    let embedded = Section {
+        title: "Embedded Window".to_owned(),
+        doc:
+            "A Window whose content is in a widget that the program puts into a window of its own. \
+              The application is one of nva_app_new_within, and the loop is that of the program."
+                .to_owned(),
+        functions: vec![Function {
+            returns: CType::GtkWidget,
+            ..function(
+                "window_widget",
+                vec![],
+                "The widget that shows the content of a Window, in place of a window that the \
+                 library makes. Every call returns the same one. The program puts it into one of \
+                 its own, and owns no reference (transfer none): the library keeps the widget until \
+                 it has a parent for the first time, or the Window has gone, and from then on the \
+                 container keeps it, as any other widget. It asks for the size of its content, or \
+                 the `width` and `height` of the Window. When nobody holds it any more, as after \
+                 the window around it was destroyed, the Window closes: the handlers for `closed` \
+                 run in the next turn. When the Window goes first, or the application, the widget \
+                 stays where it is, empty. Call this before the turn that shows the Window, best \
+                 before nva_app_start. Returns NULL if that is over, if the node is no Window, or if \
+                 its widget has gone, with NVA_ERROR_VALUE.",
+            )
+        }],
+    };
+    vec![host, embedded]
 }
 
 /// The functions of `nativane_win32.h`, which only the library with Win32 exports.
-pub fn win32_section() -> Section<'static> {
+pub fn win32_sections() -> Vec<Section<'static>> {
     let function = |name: &str, parameters, returns, doc: &str| Function {
         name: format!("nva_win32_{name}"),
         doc: doc.to_owned(),
@@ -491,7 +520,7 @@ pub fn win32_section() -> Section<'static> {
         returns,
         body: Body::Win32,
     };
-    Section {
+    let host = Section {
         title: "NativeHost".to_owned(),
         doc: "A NativeHost shows one window of the program, in the frame of its node. The window \
               belongs to the program, and so do its messages, its focus and its looks."
@@ -544,11 +573,56 @@ pub fn win32_section() -> Section<'static> {
                  HWND_MESSAGE again when the call returns.",
             ),
         ],
-    }
+    };
+    let embedded = Section {
+        title: "Embedded Window".to_owned(),
+        doc: "A Window whose content is in a window of the program. The application is one of \
+              nva_app_new_within, and the loop is that of the program, which gets and dispatches \
+              the messages of the whole thread."
+            .to_owned(),
+        functions: vec![
+            function(
+                "window_widget",
+                with_node(vec![]),
+                CType::Window,
+                "The window that shows the content of a Window, in place of one that the library \
+                 makes. Every call returns the same one. It is a child window whose parent is \
+                 HWND_MESSAGE. The program puts it into one of its own with SetParent, and gives it \
+                 its place in WM_SIZE; it ends with that one, or with DestroyWindow. Then the \
+                 Window closes: the handlers for `closed` run in the next turn. When the Window \
+                 goes first, or the application, the window stays, empty, and the program destroys \
+                 it. Tab goes into it and out again if the loop calls IsDialogMessage for the \
+                 window around it. Call this before the turn that shows the Window, best before \
+                 nva_app_start. Returns NULL if that is over, if the node is no Window, or if its \
+                 window has gone, with NVA_ERROR_VALUE.",
+            ),
+            function(
+                "sizes",
+                vec![
+                    parameter("widget", CType::Window),
+                    parameter("width", CType::I32),
+                    parameter("least_width", CType::Number),
+                    parameter("least_height", CType::Number),
+                    parameter("natural_width", CType::Number),
+                    parameter("natural_height", CType::Number),
+                ],
+                CType::Status,
+                "What size the content of an embedded Window needs, whose window is that of \
+                 nva_win32_window_widget, in physical pixels. In less than the least one the \
+                 content is cut off. The heights are for a window that is `width` wide, or for the \
+                 natural width if that is negative. All are 0 once the Window has closed, while it \
+                 is not `visible`, and for any other window. A pointer may be NULL. When an \
+                 answer has changed, the window around gets a WM_NOTIFY with the code \
+                 NVA_WIN32_SIZE_CHANGED, from which the program may ask again and give the window \
+                 another size. It is called on the thread of the window.",
+            ),
+        ],
+    };
+    vec![host, embedded]
 }
 
 /// The functions of `nativane_appkit.h`, which only the library with AppKit exports.
-pub fn appkit_section() -> Section<'static> {
+pub fn appkit_sections() -> Vec<Section<'static>> {
     let function = |name: &str, others: Vec<Parameter>, doc: &str| Function {
         name: format!("nva_appkit_{name}"),
         doc: doc.to_owned(),
@@ -556,7 +630,7 @@ pub fn appkit_section() -> Section<'static> {
         returns: CType::Status,
         body: Body::AppKit,
     };
-    Section {
+    let host = Section {
         title: "NativeHost".to_owned(),
         doc: "A NativeHost shows one view of the program, in the frame of its node. The events \
               of the view, its focus and its looks are those of the program."
@@ -586,7 +660,33 @@ pub fn appkit_section() -> Section<'static> {
                  called.",
             ),
         ],
-    }
+    };
+    let embedded = Section {
+        title: "Embedded Window".to_owned(),
+        doc: "A Window whose content is in a view that the program puts into a window of its own. \
+              The application is one of nva_app_new_within, and the loop is that of the program."
+            .to_owned(),
+        functions: vec![Function {
+            returns: CType::NsView,
+            ..function(
+                "window_widget",
+                vec![],
+                "The view that shows the content of a Window, in place of a window that the library \
+                 makes. Every call returns the same one. The program puts it into one of its own, \
+                 with a frame or with constraints, and owns no reference: the library retains the \
+                 view until it is in another one for the first time, or the Window has gone, and \
+                 from then on its superview does, as for any other. With ARC there is nothing to \
+                 do. With constraints it takes the size of its content where there is room. When \
+                 nobody holds it any more, as after the end of the window around it, the Window \
+                 closes: the handlers for `closed` run in the next turn. So they do when \
+                 NSApplication ends the process. When the Window goes first, or the application, the \
+                 view stays where it is, empty. Call this before the turn that shows the Window, \
+                 best before nva_app_start. Returns NULL if that is over, if the node is no \
+                 Window, or if its view has gone, with NVA_ERROR_VALUE.",
+            )
+        }],
+    };
+    vec![host, embedded]
 }
 
 fn parameter(name: &'static str, ty: CType) -> Parameter {
@@ -692,6 +792,21 @@ fn by_hand() -> Vec<Section<'static>> {
                      digit. Returns 0 if it fails.",
                 ),
                 function(
+                    "app_new_within",
+                    App,
+                    vec![
+                        parameter("abi_version", U32),
+                        parameter("id", Text),
+                        parameter("id_len", Size),
+                    ],
+                    "The same for a part of a program that has windows and a loop of its own on \
+                     this thread: nva_app_start starts it, and not nva_app_run. The program puts \
+                     the widgets of its Windows into its own, see the header for the platform. The \
+                     library leaves alone what belongs to the program: the default GApplication, \
+                     the awareness of the scale that the thread has on Windows, NSApplication. \
+                     Without a screen (the headless library) it fails with NVA_ERROR_CAPABILITY.",
+                ),
+                function(
                     "app_run",
                     Status,
                     vec![app()],
@@ -705,11 +820,41 @@ fn by_hand() -> Vec<Section<'static>> {
                      and all others are only returned, and nva_app_on_error does not learn of them.",
                 ),
                 function(
+                    "app_start",
+                    Status,
+                    vec![app()],
+                    "Shows the interface of an application of nva_app_new_within, and returns after \
+                     the first turn, so its widgets know their sizes. The loop of the program runs \
+                     the turns from then on. The errors are those of nva_app_run, also only \
+                     returned, and end the application too, unless the call itself is refused; the \
+                     function of nva_app_on_error alone is told of those of turns. The application \
+                     ends when its last window has closed, as after the end of the window around \
+                     it, with nva_app_quit, nva_app_quit_now or nva_app_destroy. Everything of it is \
+                     released then and its handles are errors, and the program goes on. Allowed in \
+                     a callback of another application, but not in one of its own, and only once.",
+                ),
+                function(
+                    "app_quit_now",
+                    Status,
+                    vec![app()],
+                    "Ends an application of nva_app_start as nva_app_quit does, and at once: when \
+                     this returns, the handlers for `closed` have run and everything is released. In \
+                     a callback or a turn of the application that happens after it instead, and \
+                     this returns before. A program that ends its loop itself calls it before that, \
+                     as no turn comes any more. Not for an event of a widget in one of its \
+                     NativeHosts, which would go within its own event: call nva_app_quit there. On the thread of the application only. Refused with \
+                     NVA_ERROR_STATE for an application that was not started with nva_app_start; \
+                     after the end it fails with NVA_ERROR_ENDED, which a program may ignore.",
+                ),
+                function(
                     "app_destroy",
                     Status,
                     vec![app()],
-                    "Ends an application that is not to run. Not allowed in a callback, nor in a function \
-                     that the platform calls while the application runs.",
+                    "Ends an application that is not to run, or one of nva_app_start at once: no \
+                     handler runs any more, so none for `closed` either, for which there is \
+                     nva_app_quit_now. Everything is released when this returns; its widgets stay \
+                     where the program has put them, empty. Not allowed in a callback of the application, \
+                     nor in a function that the platform calls in one of its turns or in nva_app_run.",
                 ),
                 function(
                     "app_post",
@@ -728,7 +873,7 @@ fn by_hand() -> Vec<Section<'static>> {
                     vec![app()],
                     "Ends an application from inside, for a Quit in a menu or Ctrl-C: when the \
                      callback that is running has returned, or else in the next turn, all its \
-                     windows close and nva_app_run returns. What the user has done before is \
+                     windows close and nva_app_run returns, or the application of nva_app_start ends. What the user has done before is \
                      handled first. It overtakes the tasks that wait: they \
                      are released without having run. To end after them, post a task that calls \
                      this. The handlers for `closed` \

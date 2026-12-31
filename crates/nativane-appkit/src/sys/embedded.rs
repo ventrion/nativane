@@ -8,13 +8,14 @@ use std::rc::Weak;
 use block2::RcBlock;
 use objc2::rc::{Retained, Weak as ObjectWeak};
 use objc2::runtime::AnyObject;
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
     NSApplication, NSEvent, NSEventMask, NSLayoutConstraint, NSLayoutConstraintOrientation,
     NSLayoutPriorityDefaultHigh, NSLayoutPriorityDefaultLow, NSView, NSWindow,
 };
 use objc2_foundation::{NSRect, NSSize};
 
+use super::around;
 use super::classes::guard;
 use crate::backend::Shared;
 use nativane_core::NodeId;
@@ -36,6 +37,9 @@ pub(crate) struct OfShell {
     /// they hold what they were made of, which leads back to it.
     least: RefCell<Vec<ObjectWeak<NSLayoutConstraint>>>,
     least_size: Cell<NSSize>,
+    /// Itself, until it is in a view, if nobody else may hold it before.
+    kept: RefCell<Option<Retained<Shell>>>,
+    was_kept: Cell<bool>,
 }
 
 define_class!(
@@ -50,6 +54,15 @@ define_class!(
         #[unsafe(method(isFlipped))]
         fn is_flipped(&self) -> bool {
             true
+        }
+
+        #[unsafe(method(viewDidMoveToSuperview))]
+        fn did_move_to_superview(&self) {
+            // SAFETY: the method of `NSView` has these arguments.
+            let () = unsafe { msg_send![super(self), viewDidMoveToSuperview] };
+            if around(self).is_some() {
+                self.let_go();
+            }
         }
 
         #[unsafe(method(intrinsicContentSize))]
@@ -83,11 +96,27 @@ define_class!(
 );
 
 impl Shell {
+    /// Until it is in a view, or the Window has gone. Once, as from then on it is held like
+    /// any other view.
+    pub fn keep_until_placed(&self) {
+        if !self.ivars().was_kept.replace(true) && around(self).is_none() {
+            self.ivars().kept.replace(Some(self.retain()));
+        }
+    }
+
+    pub fn let_go(&self) {
+        // Not borrowed any more, as it may end with this.
+        let kept = self.ivars().kept.take();
+        drop(kept);
+    }
+
     pub fn new(main: MainThreadMarker, shared: Weak<Shared>, node: NodeId) -> Retained<Shell> {
         let this = Shell::alloc(main).set_ivars(OfShell {
             lost: Lost(shared, node),
             least: RefCell::default(),
             least_size: Cell::new(NSSize::ZERO),
+            kept: RefCell::default(),
+            was_kept: Cell::new(false),
         });
         // SAFETY: the initializer of `NSView`, which the class does not change.
         let shell: Retained<Shell> = unsafe { msg_send![super(this), initWithFrame: NSRect::ZERO] };

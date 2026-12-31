@@ -127,27 +127,27 @@ pub fn generate(spec: &Spec) -> String {
         &mut out,
         "The same for those of nativane_gtk.h",
         "EVERY_GTK_FUNCTION(GTK_FUNCTION)",
-        c_abi::gtk_section()
-            .functions
+        c_abi::gtk_sections()
             .iter()
+            .flat_map(|section| &section.functions)
             .map(|function| format!("GTK_FUNCTION({})", function.name)),
     );
     list(
         &mut out,
         "The same for those of nativane_win32.h",
         "EVERY_WIN32_FUNCTION(WIN32_FUNCTION)",
-        c_abi::win32_section()
-            .functions
+        c_abi::win32_sections()
             .iter()
+            .flat_map(|section| &section.functions)
             .map(|function| format!("WIN32_FUNCTION({})", function.name)),
     );
     list(
         &mut out,
         "The same for those of nativane_appkit.h",
         "EVERY_APPKIT_FUNCTION(APPKIT_FUNCTION)",
-        c_abi::appkit_section()
-            .functions
+        c_abi::appkit_sections()
             .iter()
+            .flat_map(|section| &section.functions)
             .map(|function| format!("APPKIT_FUNCTION({})", function.name)),
     );
     out.push_str("\n#endif\n");

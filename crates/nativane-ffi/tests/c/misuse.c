@@ -289,6 +289,8 @@ static const struct {
 ONLY_HANDLE(nva_app_run)
 ONLY_HANDLE(nva_app_destroy)
 ONLY_HANDLE(nva_app_quit)
+ONLY_HANDLE(nva_app_start)
+ONLY_HANDLE(nva_app_quit_now)
 ONLY_HANDLE(nva_source_changed)
 ONLY_HANDLE(nva_signal_refresh)
 ONLY_HANDLE(nva_signal_release)
@@ -382,6 +384,8 @@ static const struct target targets[] = {
     {"nva_app_on_error", OF_APP, KINDS, 1, call_nva_app_on_error},
     {"nva_app_has", OF_APP, KINDS, 0, call_nva_app_has},
     {"nva_app_quit", OF_APP, KINDS, 0, call_nva_app_quit},
+    {"nva_app_start", OF_APP, KINDS, 0, call_nva_app_start},
+    {"nva_app_quit_now", OF_APP, KINDS, 0, call_nva_app_quit_now},
     {"nva_source_new", OF_APP, KINDS, 0, call_nva_source_new},
     {"nva_source_changed", OF_SIGNAL, KINDS, 0, call_nva_source_changed},
     {"nva_derived_new", OF_APP, KINDS, 1, call_nva_derived_new},
@@ -423,10 +427,11 @@ static const struct target targets[] = {
 };
 
 /* Those without a handle. nva_app_new and nva_callback_fail have tests of their
-   own below. */
+   own below, and nva_app_new_within in embedded.h. */
 static const char *const without_handle[] = {
     "nva_last_error",  "nva_last_error_message", "nva_last_error_function",
     "nva_abi_version", "nva_app_new",            "nva_callback_fail",
+    "nva_app_new_within",
 };
 
 static void no_function_is_left_out(void)
@@ -629,9 +634,10 @@ static void every_wrong_handle_is_refused(void)
         enum of expected = target->of == OF_CHILD ? OF_NODE
                            : target->of == OF_LISTED ? OF_SIGNAL
                                                      : target->of;
-        /* What nva_app_run returns is for its caller alone. */
-        enum tells tells =
-            strcmp(target->name, "nva_app_run") == 0 ? TELLS_NOBODY : TELLS_THE_HANDLER;
+        /* What nva_app_run and nva_app_start return is for their caller alone. */
+        int is_start = strcmp(target->name, "nva_app_run") == 0 ||
+                       strcmp(target->name, "nva_app_start") == 0;
+        enum tells tells = is_start ? TELLS_NOBODY : TELLS_THE_HANDLER;
         for (size_t j = 0; j < COUNT(wrong_ones); j++)
             /* The last ones are wrong for every function. */
             if (j >= 4 || wrong_ones[j].is != expected)

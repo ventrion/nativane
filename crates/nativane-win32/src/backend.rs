@@ -285,23 +285,27 @@ impl Win32 {
         }
     }
 
-    /// Has the loop of the program around run the turns. `after` is called after each, with
-    /// whether the backend has failed.
-    pub(crate) fn be_guest(&self, after: impl Fn(bool) + 'static) -> Result<u64, BackendError> {
+    /// Has the loop of the program around run the turns.
+    pub(crate) fn be_guest(&self) -> Result<(), BackendError> {
         let shared = self.0.upgrade();
         let shared = shared.ok_or_else(|| BackendError::new("the application has ended"))?;
         shared.watch().map_err(|error| {
             BackendError::new(format!("Windows lets nobody follow the loop: {error}"))
         })?;
         shared.is_guest.set(true);
+        Ok(())
+    }
+
+    /// Has `after` called after each turn, with the number of the backend, which this returns,
+    /// and whether the application is over.
+    pub(crate) fn after_turns(&self, after: impl Fn(u64, bool) + 'static) -> Option<u64> {
+        let shared = self.0.upgrade()?;
+        let id = shared.id;
         let weak = Rc::downgrade(&shared);
-        let after = move || {
-            if let Some(shared) = weak.upgrade() {
-                after(shared.has_failed.get());
-            }
-        };
+        // Not kept, as the backend may end.
+        let after = move || after(id, Win32(Weak::clone(&weak)).has_ended());
         *shared.after_turn.borrow_mut() = Some(Rc::new(after));
-        Ok(shared.id)
+        Some(id)
     }
 
     /// Does not wait for the loop. Within a turn this is refused, and another one is asked
@@ -324,6 +328,12 @@ impl Win32 {
         if let Some(shared) = self.0.upgrade() {
             shared.requests.end();
         }
+    }
+
+    /// Whether there is nothing more to do for the loop of a program.
+    pub(crate) fn has_ended(&self) -> bool {
+        let shared = self.0.upgrade();
+        shared.is_none_or(|shared| shared.has_failed.get() || shared.sink.is_finished())
     }
 
     /// Whether the loop for this application has to end.

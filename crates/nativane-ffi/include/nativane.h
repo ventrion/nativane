@@ -372,6 +372,15 @@ nva_status nva_callback_fail(const char *message, size_t message_len);
    digit. Returns 0 if it fails. */
 nva_app nva_app_new(uint32_t abi_version, const char *id, size_t id_len);
 
+/* The same for a part of a program that has windows and a loop of its own on
+   this thread: nva_app_start starts it, and not nva_app_run. The program puts
+   the widgets of its Windows into its own, see the header for the platform. The
+   library leaves alone what belongs to the program: the default GApplication,
+   the awareness of the scale that the thread has on Windows, NSApplication.
+   Without a screen (the headless library) it fails with
+   NVA_ERROR_CAPABILITY. */
+nva_app nva_app_new_within(uint32_t abi_version, const char *id, size_t id_len);
+
 /* Shows the interface, runs until the last window has closed, and ends the
    application, also if it returns an error. If a call or a callback has failed
    since nva_app_new, or if there is no window, nothing is shown and the first
@@ -383,8 +392,35 @@ nva_app nva_app_new(uint32_t abi_version, const char *id, size_t id_len);
    all others are only returned, and nva_app_on_error does not learn of them. */
 nva_status nva_app_run(nva_app app);
 
-/* Ends an application that is not to run. Not allowed in a callback, nor in a
-   function that the platform calls while the application runs. */
+/* Shows the interface of an application of nva_app_new_within, and returns
+   after the first turn, so its widgets know their sizes. The loop of the
+   program runs the turns from then on. The errors are those of nva_app_run,
+   also only returned, and end the application too, unless the call itself is
+   refused; the function of nva_app_on_error alone is told of those of turns.
+   The application ends when its last window has closed, as after the end of the
+   window around it, with nva_app_quit, nva_app_quit_now or nva_app_destroy.
+   Everything of it is released then and its handles are errors, and the program
+   goes on. Allowed in a callback of another application, but not in one of its
+   own, and only once. */
+nva_status nva_app_start(nva_app app);
+
+/* Ends an application of nva_app_start as nva_app_quit does, and at once: when
+   this returns, the handlers for `closed` have run and everything is released.
+   In a callback or a turn of the application that happens after it instead, and
+   this returns before. A program that ends its loop itself calls it before
+   that, as no turn comes any more. Not for an event of a widget in one of its
+   NativeHosts, which would go within its own event: call nva_app_quit there. On
+   the thread of the application only. Refused with NVA_ERROR_STATE for an
+   application that was not started with nva_app_start; after the end it fails
+   with NVA_ERROR_ENDED, which a program may ignore. */
+nva_status nva_app_quit_now(nva_app app);
+
+/* Ends an application that is not to run, or one of nva_app_start at once: no
+   handler runs any more, so none for `closed` either, for which there is
+   nva_app_quit_now. Everything is released when this returns; its widgets stay
+   where the program has put them, empty. Not allowed in a callback of the
+   application, nor in a function that the platform calls in one of its turns or
+   in nva_app_run. */
 nva_status nva_app_destroy(nva_app app);
 
 /* Runs a task in the next turn, on the thread of the application. It may be
@@ -398,13 +434,14 @@ nva_status nva_app_post(nva_app app, nva_task_fn task, void *user_data,
 
 /* Ends an application from inside, for a Quit in a menu or Ctrl-C: when the
    callback that is running has returned, or else in the next turn, all its
-   windows close and nva_app_run returns. What the user has done before is
-   handled first. It overtakes the tasks that wait: they are released without
-   having run. To end after them, post a task that calls this. The handlers for
-   `closed` run, those for `close_requested` do not. A window that is opened
-   then is not shown and changes nothing. It may be called in callbacks and on
-   any thread, but not in a signal handler: a program receives the signal of
-   Ctrl-C on a thread, for example with sigwait, and calls this there. */
+   windows close and nva_app_run returns, or the application of nva_app_start
+   ends. What the user has done before is handled first. It overtakes the tasks
+   that wait: they are released without having run. To end after them, post a
+   task that calls this. The handlers for `closed` run, those for
+   `close_requested` do not. A window that is opened then is not shown and
+   changes nothing. It may be called in callbacks and on any thread, but not in
+   a signal handler: a program receives the signal of Ctrl-C on a thread, for
+   example with sigwait, and calls this there. */
 nva_status nva_app_quit(nva_app app);
 
 /* Puts a text on the clipboard, in place of what is there, when the callback

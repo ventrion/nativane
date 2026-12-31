@@ -149,6 +149,10 @@ struct HWND__;
 typedef struct HWND__ *HWND;
 #endif
 
+/* The code of the WM_NOTIFY that says that nva_win32_sizes has other answers for
+   the window of an embedded Window, hwndFrom. */
+#define NVA_WIN32_SIZE_CHANGED (0x4e41u)
+
 "#;
 
 /// The start of `nativane_appkit.h`.
@@ -233,7 +237,9 @@ pub fn generate(spec: &Spec) -> String {
 /// Generates the header for widgets of GTK.
 pub fn generate_gtk() -> String {
     let mut out = GTK_PROLOGUE.to_owned();
-    section(&mut out, &c_abi::gtk_section());
+    for of in c_abi::gtk_sections() {
+        section(&mut out, &of);
+    }
     out.push_str(&epilogue("NATIVANE_GTK_H"));
     out
 }
@@ -241,7 +247,9 @@ pub fn generate_gtk() -> String {
 /// Generates the header for windows of Win32.
 pub fn generate_win32() -> String {
     let mut out = WIN32_PROLOGUE.to_owned();
-    section(&mut out, &c_abi::win32_section());
+    for of in c_abi::win32_sections() {
+        section(&mut out, &of);
+    }
     out.push_str(&epilogue("NATIVANE_WIN32_H"));
     out
 }
@@ -249,7 +257,9 @@ pub fn generate_win32() -> String {
 /// Generates the header for views of AppKit.
 pub fn generate_appkit() -> String {
     let mut out = APPKIT_PROLOGUE.to_owned();
-    section(&mut out, &c_abi::appkit_section());
+    for of in c_abi::appkit_sections() {
+        section(&mut out, &of);
+    }
     out.push_str(&epilogue("NATIVANE_APPKIT_H"));
     out
 }
@@ -351,6 +361,7 @@ fn declaration(ty: &CType, name: &str) -> String {
         CType::Texts => format!("const char *const *{name}"),
         CType::Lengths => format!("const size_t *{name}"),
         CType::Places => format!("int64_t *{name}"),
+        CType::Number => format!("int32_t *{name}"),
         CType::Code(code) => format!("nva_{code} {name}"),
         _ => format!("{} {name}", type_name(ty)),
     }
@@ -368,7 +379,7 @@ fn type_name(ty: &CType) -> &'static str {
         CType::Value => "nva_value",
         CType::Bool => "nva_bool",
         CType::F64 => "double",
-        CType::I32 | CType::Code(_) => "int32_t",
+        CType::I32 | CType::Code(_) | CType::Number => "int32_t",
         CType::U32 => "uint32_t",
         CType::Size | CType::Lengths => "size_t",
         CType::Places => "int64_t",

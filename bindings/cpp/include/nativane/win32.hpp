@@ -18,6 +18,11 @@
 // looks. A host that lets it go, also because its node is destroyed or the
 // application ends, leaves it as a child of `HWND_MESSAGE`, which `DestroyWindow`
 // destroys. A program that ends then need not do that.
+//
+// It also completes `window::widget`, for a program that takes a page from Nativane, see
+// `app::start`: an `HWND` for `SetParent`, to which the program gives its place in
+// `WM_SIZE`. `nativane::win32::sizes` says what size it needs. The page closes with the
+// window around it, and Tab goes in and out if the loop calls `IsDialogMessage` for that.
 #ifndef NATIVANE_WIN32_HPP
 #define NATIVANE_WIN32_HPP
 
@@ -45,6 +50,8 @@ struct include_the_header_of_the_platform {
     {
         return nva_win32_native_host_remove_content(host);
     }
+    /// Null, and an error, if the window has none.
+    static HWND widget_of(nva_node window) { return nva_win32_window_widget(window); }
 };
 
 } // namespace nativane::detail
@@ -77,6 +84,30 @@ namespace nativane::win32 {
     if (made == nullptr)
         detail::report(nva_last_error(), {"win32", "control", where});
     return made;
+}
+
+/// What size the content of an embedded window needs, in physical pixels.
+struct widget_sizes {
+    /// In less than this the content is cut off.
+    int least_width = 0;
+    int least_height = 0;
+    /// What the content takes if there is room, or the `width` and `height` of the window.
+    int natural_width = 0;
+    int natural_height = 0;
+};
+
+/// The sizes for the `HWND` of `window::widget`. The heights are for a widget that is so
+/// many physical pixels wide, or for the natural width if none is given. All are 0 once
+/// the window has closed, while it is not `visible`, and for any other `HWND`.
+///
+/// After a change of the content the window around gets a `WM_NOTIFY` with the code
+/// `NVA_WIN32_SIZE_CHANGED`, from which it may ask again and give the widget another size.
+[[nodiscard]] inline widget_sizes sizes(HWND widget, int width = -1) noexcept
+{
+    std::int32_t least_width = 0, least_height = 0, natural_width = 0, natural_height = 0;
+    nva_win32_sizes(
+        widget, width, &least_width, &least_height, &natural_width, &natural_height);
+    return {least_width, least_height, natural_width, natural_height};
 }
 
 } // namespace nativane::win32

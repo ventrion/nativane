@@ -1112,6 +1112,22 @@ static void a_callback_can_fail(void)
     CHECK_TEXT(nva_last_error_message(), "no reason");
 }
 
+/* The rest is in embedded.h, for the platforms that have windows. */
+static void an_application_can_be_a_part_of_a_program(void)
+{
+    nva_app app = USE(nva_app_new_within)(NVA_ABI_VERSION, "org.example.Page", NVA_STRLEN);
+#ifdef HEADLESS
+    CHECK(app == 0 && nva_last_error() == NVA_ERROR_CAPABILITY);
+    CHECK(USE(nva_app_start)(app) == NVA_ERROR_HANDLE);
+    CHECK(USE(nva_app_quit_now)(app) == NVA_ERROR_HANDLE);
+#else
+    CHECK(nva_node_append(nva_window_new(app), nva_label_new(app)) == NVA_OK);
+    CHECK(USE(nva_app_start)(app) == NVA_OK);
+    CHECK(USE(nva_app_quit_now)(app) == NVA_OK);
+    CHECK_REFUSED(nva_app_quit(app), NVA_ERROR_ENDED);
+#endif
+}
+
 static void nothing_was_left_out(void)
 {
     int missing = 0;
@@ -1133,6 +1149,7 @@ int main(void)
     a_text_is_copied_and_pasted();
     an_error_can_be_asked_for();
     a_callback_can_fail();
+    an_application_can_be_a_part_of_a_program();
     nothing_was_left_out();
     return 0;
 }

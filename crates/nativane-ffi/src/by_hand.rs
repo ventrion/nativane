@@ -65,6 +65,14 @@ fn is_compatible((major, minor): (u16, u16), library: (u16, u16)) -> bool {
 }
 
 pub(crate) fn app_new(version: u32, id: Text) -> Outcome<u64> {
+    create(version, id, false)
+}
+
+pub(crate) fn app_new_within(version: u32, id: Text) -> Outcome<u64> {
+    create(version, id, true)
+}
+
+fn create(version: u32, id: Text, is_within: bool) -> Outcome<u64> {
     // Neither is cut off by accident, these are the two halves.
     let version = ((version >> 16) as u16, version as u16);
     if !is_compatible(version, ABI_VERSION) {
@@ -79,26 +87,28 @@ pub(crate) fn app_new(version: u32, id: Text) -> Outcome<u64> {
         let message = format!("{id:?} is not an application id such as \"org.example.Notes\"");
         return Err(Failure::new(status::VALUE, message));
     }
-    application::create(id).map(handle::from_application)
+    application::create(id, is_within).map(handle::from_application)
 }
 
 /// The application of a handle, unless a caller further up still uses it, or
 /// may do so: what the end of the application frees would be missing there.
 fn to_end(app: u64) -> Outcome<Rc<App>> {
     let app = application::of_handle(app)?;
-    let message = if callback::is_running() {
-        "an application cannot be run or ended in a callback"
-    } else if app.is_in_use() {
-        // The program was called by the platform, which no callback shows.
-        "the application is running, so it cannot be run or ended"
-    } else {
-        return Ok(app);
-    };
-    Err(Failure::new(status::STATE, message))
+    if app.is_in_use() {
+        // Also where the platform has called the program, which no callback shows.
+        let message = "the application is running or in a callback, so it cannot be run or ended";
+        return Err(Failure::new(status::STATE, message));
+    }
+    Ok(app)
 }
 
 pub(crate) fn app_run(app: u64) -> Outcome<()> {
     let app = to_end(app).map_err(Failure::for_the_caller)?;
+    if callback::is_running() {
+        let message = "an application cannot be run in a callback";
+        return Err(Failure::new(status::STATE, message).for_the_caller());
+    }
+    app.check_loop(false).map_err(Failure::for_the_caller)?;
     let result = catch_unwind(AssertUnwindSafe(|| app.run()));
     app.end();
     // `export` makes an error of a panic.
@@ -106,8 +116,26 @@ pub(crate) fn app_run(app: u64) -> Outcome<()> {
 }
 
 pub(crate) fn app_destroy(app: u64) -> Outcome<()> {
-    to_end(app)?.end();
+    to_end(app)?.abandon();
     Ok(())
+}
+
+pub(crate) fn app_start(app: u64) -> Outcome<()> {
+    let app = application::of_handle(app).map_err(Failure::for_the_caller)?;
+    app.check_loop(true).map_err(Failure::for_the_caller)?;
+    if app.is_in_use() {
+        let message = "an application cannot be started in one of its callbacks";
+        return Err(Failure::new(status::STATE, message).for_the_caller());
+    }
+    let result = catch_unwind(AssertUnwindSafe(|| app.start()));
+    if !matches!(result, Ok(Ok(()))) {
+        app.abandon();
+    }
+    result.unwrap_or_else(|panic| resume_unwind(panic))
+}
+
+pub(crate) fn app_quit_now(app: u64) -> Outcome<()> {
+    application::of_handle(app)?.quit_now()
 }
 
 pub(crate) fn app_post(app: u64, task: Callback<TaskFn>) -> Outcome<()> {

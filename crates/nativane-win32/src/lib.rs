@@ -362,8 +362,8 @@ thread_local! {
 struct Started {
     /// Before the application, which they may still use.
     at_end: Vec<Box<dyn FnOnce()>>,
-    /// Until the end.
-    app: Option<Application>,
+    /// Drops the application. Until the end.
+    end: Option<Box<dyn FnOnce()>>,
     win32: Win32,
 }
 
@@ -371,7 +371,9 @@ impl Started {
     fn end(mut self) {
         let at_end = std::mem::take(&mut self.at_end);
         at_end.into_iter().for_each(|work| work());
-        drop(self.app.take());
+        if let Some(end) = self.end.take() {
+            end();
+        }
     }
 }
 
@@ -379,9 +381,9 @@ impl Started {
 /// back itself. Nothing may be waited for, as the other threads may have been ended already.
 impl Drop for Started {
     fn drop(&mut self) {
-        if let Some(app) = self.app.take() {
+        if let Some(end) = self.end.take() {
             self.win32.let_go();
-            std::mem::forget((app, std::mem::take(&mut self.at_end)));
+            std::mem::forget((end, std::mem::take(&mut self.at_end)));
         }
     }
 }
@@ -402,38 +404,50 @@ impl Drop for Started {
 pub fn start(
     build: impl FnOnce(&Application) -> Result<(), Box<dyn std::error::Error + Send + Sync>>,
 ) -> Result<Running, RunError> {
-    let (app, win32) = application_with(Win32Backend::within)?;
-    let number = std::rc::Rc::new(std::cell::Cell::new(None));
-    let id = win32.be_guest({
-        let number = std::rc::Rc::clone(&number);
-        move |has_failed| {
-            if let Some(id) = number.get() {
-                end_if_over(id, has_failed);
-            }
-        }
-    })?;
+    let (app, win32) = application_within()?;
     build(&app).map_err(RunError::Build)?;
-    number.set(Some(id));
-    let started = Started {
-        at_end: Vec::new(),
-        app: Some(app),
-        win32: win32.clone(),
-    };
-    STARTED.with_borrow_mut(|all| all.insert(id, started));
-    // So the program can ask what size it needs.
-    win32.run_turn_now();
-    Ok(Running { win32, id })
+    Ok(start_application(&win32, move || drop(app)))
 }
 
-fn end_if_over(id: u64, has_failed: bool) {
-    let started = STARTED.try_with(|all| {
-        let mut all = all.borrow_mut();
-        let started = all.get(&id)?;
-        let is_finished = started.app.as_ref().is_none_or(Application::is_finished);
-        let is_over = has_failed || is_finished;
-        is_over.then(|| all.remove(&id)).flatten()
+/// Makes an application like [`application`] for [`start_application`]: the thread keeps its
+/// awareness of the scale, and the loop is that of the program.
+pub fn application_within() -> Result<(Application, Win32), BackendError> {
+    let (app, win32) = application_with(Win32Backend::within)?;
+    win32.be_guest()?;
+    Ok((app, win32))
+}
+
+/// What [`start`] does for an application that [`application_within`] has made and that has
+/// its user interface already. `end` drops the application, and is called when that is
+/// finished, which may be before this returns. The caller keeps it until then.
+pub fn start_application(win32: &Win32, end: impl FnOnce() + 'static) -> Running {
+    let started = Started {
+        at_end: Vec::new(),
+        end: Some(Box::new(end)),
+        win32: win32.clone(),
+    };
+    let id = win32.after_turns(|id, is_over| {
+        if is_over {
+            end_started(id);
+        }
     });
+    if let Some(id) = id {
+        STARTED.with_borrow_mut(|all| all.insert(id, started));
+    }
+    // So the program can ask what size it needs.
+    win32.run_turn_now();
+    // Its last Window may have closed before this call, in a turn of a loop of the program.
+    if let Some(id) = id.filter(|_| win32.has_ended()) {
+        end_started(id);
+    }
+    let win32 = win32.clone();
+    Running { win32, id }
+}
+
+/// Ends what was started, if that has not happened yet.
+fn end_started(id: u64) {
     // No borrow is held while anything of the application runs.
+    let started = STARTED.try_with(|all| all.borrow_mut().remove(&id));
     if let Some(started) = started.ok().flatten() {
         started.end();
     }
@@ -443,7 +457,7 @@ fn end_if_over(id: u64, has_failed: bool) {
 #[derive(Clone)]
 pub struct Running {
     win32: Win32,
-    id: u64,
+    id: Option<u64>,
 }
 
 impl Running {
@@ -454,8 +468,8 @@ impl Running {
 
     /// Whether it has not ended yet.
     pub fn is_running(&self) -> bool {
-        let has = STARTED.try_with(|all| all.borrow().contains_key(&self.id));
-        has.unwrap_or(false)
+        let has = |id| STARTED.try_with(|all| all.borrow().contains_key(&id));
+        self.id.is_some_and(|id| has(id).unwrap_or(false))
     }
 
     /// Calls `work` when the application ends, after the handlers of `closed`. Of one that
@@ -463,7 +477,8 @@ impl Running {
     pub fn at_end(&self, work: impl FnOnce() + 'static) {
         // Fails only while the thread ends, and `work` is dropped, as after the end.
         let _ = STARTED.try_with(|all| {
-            if let Some(started) = all.borrow_mut().get_mut(&self.id) {
+            let mut all = all.borrow_mut();
+            if let Some(started) = self.id.and_then(|id| all.get_mut(&id)) {
                 started.at_end.push(Box::new(work));
             }
         });
@@ -474,6 +489,12 @@ impl Running {
     /// that. Does nothing the second time.
     pub fn quit(&self) {
         self.win32.quit_now();
+    }
+
+    /// Ends the application without another turn, so no handler of `closed` runs. Not within
+    /// a turn.
+    pub fn abandon(&self) {
+        self.id.into_iter().for_each(end_started);
     }
 }
 

@@ -101,6 +101,7 @@ fn c_type(ty: &CType) -> String {
         | CType::Data
         | CType::Lengths
         | CType::Places
+        | CType::Number
         | CType::Signals
         | CType::GtkWidget
         | CType::Window
