@@ -43,6 +43,8 @@ pub struct OneView {
     history: RefCell<(Vec<String>, usize)>,
     /// The page was asked where it is.
     is_asked: Cell<bool>,
+    /// Where it has said last that it is.
+    said: RefCell<String>,
 }
 
 thread_local! {
@@ -159,6 +161,11 @@ impl OneView {
         self.tell(Now::goes);
     }
 
+    /// The server leads what is on its way on to another address.
+    pub fn redirect(&self) {
+        self.tell(Now::redirected);
+    }
+
     /// A page is there. The engine `claims` where, which is wrong if another load has begun.
     pub fn commit(&self, address: &str, claims: &str) {
         self.commit_as(address, claims, false);
@@ -205,6 +212,9 @@ impl OneView {
 
     /// A message of a script of the library.
     pub fn say(&self, parts: &[&str]) {
+        if let ["here" | "moved", here] = parts {
+            self.said.replace((*here).into());
+        }
         self.tell(|page| page.heard(&serde_json::json!(parts).to_string()));
     }
 
@@ -254,6 +264,11 @@ impl OneView {
     /// The address of the page that is shown, also that of HTML.
     pub fn address(&self) -> String {
         self.now.borrow().0.clone()
+    }
+
+    /// Where the page has said last that it is.
+    pub fn said(&self) -> String {
+        self.said.borrow().clone()
     }
 
     /// Whether there is a page, which can do something.
@@ -330,7 +345,13 @@ impl Engine {
         self.idle();
     }
 
-    /// Another address than the one that was asked for, as that leads there.
+    /// Another address than the one that was asked for, and the server has led there.
+    pub fn lead_to(&self, address: &str) {
+        self.view().redirect();
+        self.arrive_at(address);
+    }
+
+    /// Another address than the one that was asked for. The engine does not say why.
     pub fn arrive_at(&self, address: &str) {
         self.come(address);
         self.idle();

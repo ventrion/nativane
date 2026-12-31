@@ -61,6 +61,9 @@ tests! {
     a_page_that_comes_in_place_of_another_has_its_own_address,
     a_page_that_was_kept_says_again_where_it_is,
     each_kind_of_page_says_where_it_is,
+    where_the_server_leads_is_the_address_that_was_given,
+    a_page_that_leads_elsewhere_itself_is_another_one,
+    a_server_leads_to_no_page,
     what_is_given_again_is_always_done,
     nothing_of_a_page_before_is_told,
     a_page_cannot_keep_its_address_from_being_told,
@@ -678,6 +681,7 @@ fn each_kind_of_page_says_where_it_is() {
             &format!("Location: {}", server.elsewhere(&path)),
             "",
         );
+        let leads = server.asked("/leads").len();
         let all = shown();
         all.browser.set_address(&server.at("/leads")).unwrap();
         let begin = Instant::now();
@@ -697,14 +701,175 @@ fn each_kind_of_page_says_where_it_is() {
             continue;
         }
         assert!(all.has_told(&format!("address {}", server.elsewhere(&path))));
-        // It stays when all of it is there.
+        // It stays when all of it is there, also if the address that leads here is given again.
+        all.browser.set_address(&server.at("/leads")).unwrap();
         pass(200);
         assert_eq!(all.all_of("error"), [""; 0]);
-        // The address that leads here is no other way of writing this one, so it is done again.
-        let asked = server.asked("/leads").len();
-        all.browser.set_address(&server.at("/leads")).unwrap();
-        wait_until("another load", || server.asked("/leads").len() > asked);
+        assert!(!desk::is_empty(&all.widget));
+        assert_eq!(server.asked("/leads").len(), leads + 1, "{name}");
     }
+}
+
+/// Gives an address as a signal does that nobody changes: again after each other one that is
+/// told. Until `is_done`, and a moment longer.
+#[track_caller]
+fn insist(all: &Shown, address: &str, is_done: impl Fn() -> bool) {
+    all.browser.set_address(address).unwrap();
+    let count = std::cell::Cell::new(all.all_of("address").len());
+    let follow = || {
+        let now = all.all_of("address").len();
+        if count.replace(now) != now {
+            all.browser.set_address(address).unwrap();
+        }
+    };
+    wait_until(all.but_for(&"the end"), || {
+        follow();
+        is_done()
+    });
+    let begin = Instant::now();
+    wait_until("time", || {
+        follow();
+        begin.elapsed() > Duration::from_millis(400)
+    });
+}
+
+fn where_the_server_leads_is_the_address_that_was_given() {
+    for (first, last) in [
+        ("/start", "/page"),
+        ("/start#place", "/page#place"),
+        ("/direct", "/page"),
+        ("/near", "/page?near"),
+    ] {
+        println!("  {first}");
+        let server = Server::start();
+        let lead = |from: &str, status: u16, to: &str| {
+            server.page(from, status, &format!("Location: {to}"), "");
+        };
+        // In two steps through another site and back, at once to another site, and on the same.
+        lead("/start", 301, &server.elsewhere("/middle"));
+        lead("/middle", 302, &server.at("/page"));
+        lead("/direct", 307, &server.elsewhere("/page"));
+        lead("/near", 303, "/page?near");
+        server.html("/page", "<title>Page</title><iframe src='/frame'></iframe>");
+        server.html("/frame", "<script>location.hash = 'frame'</script>");
+        let shows = match first {
+            "/direct" => server.elsewhere(last),
+            _ => server.at(last),
+        };
+        let all = shown();
+        insist(&all, &server.at(first), || all.has_told("title Page"));
+        assert_eq!(all.all_of("address"), [shows]);
+        assert_eq!(all.all_of("error"), [""; 0]);
+        assert!(!desk::is_empty(&all.widget));
+        assert_eq!(server.asked("/page").len(), 1);
+        // Once more by itself, which is another load, and so is the address then.
+        all.browser.reload().unwrap();
+        wait_until("the page", || server.asked("/page").len() == 2);
+        pass(200);
+        all.browser.set_address(&server.at(first)).unwrap();
+        wait_until("the page", || server.asked("/page").len() == 3);
+        assert_eq!(all.all_of("error"), [""; 0]);
+    }
+}
+
+/// The server has led to a page of evil, which then does something itself.
+fn a_page_that_leads_elsewhere_itself_is_another_one() {
+    let html = "Content-Type: text/html";
+    let refresh = format!("{html}\r\nRefresh: 0; url=/next");
+    for (head, body) in [
+        (html, "<script>location = '/next'</script>"),
+        (html, "<script>location.replace('/again')</script>"),
+        (
+            html,
+            "<script>history.replaceState(1, '', '/mine')</script>",
+        ),
+        (html, "<script>history.pushState(1, '', '/mine')</script>"),
+        (
+            html,
+            "<script>onload = () => { location.hash = 'mine' }</script>",
+        ),
+        (html, "<meta http-equiv='refresh' content='0; url=/next'>"),
+        (&*refresh, ""),
+    ] {
+        println!("  {head:?} {body}");
+        let server = Server::start();
+        let evil = server.elsewhere("/evil");
+        server.page("/bank", 302, &format!("Location: {evil}"), "");
+        server.page("/evil", 200, head, body);
+        server.html("/next", "<title>Next</title>");
+        // Behind a redirect of its own.
+        server.page("/again", 302, "Location: /next", "");
+        let all = shown();
+        insist(&all, &server.at("/bank"), || {
+            !all.all_of("error").is_empty()
+        });
+        assert!(all.fails().contains("was given 5 times"));
+        assert_eq!(server.asked("/bank").len(), 5);
+        assert!(desk::is_empty(&all.widget));
+    }
+
+    // It has had another address, or was loaded again, and has the one to which the server has
+    // led once more. Nothing of that is told, but the address is loaded if it is given.
+    for script in [
+        "history.pushState(1, '', '/mine'); setTimeout(() => history.back(), 50);
+         setTimeout(() => { document.title = 'Done' }, 300)",
+        "history.replaceState(1, '', '/mine'); history.replaceState(1, '', '/evil');
+         setTimeout(() => { document.title = 'Done' }, 50)",
+        "if (sessionStorage.n) document.title = 'Done';
+         else { sessionStorage.n = 1; setTimeout(() => location.reload(), 50) }",
+        "if (sessionStorage.n) document.title = 'Done';
+         else { sessionStorage.n = 1; setTimeout(() => { location = 'BANK' }, 50) }",
+    ] {
+        println!("  {script}");
+        let server = Server::start();
+        let (bank, evil) = (server.at("/bank"), server.elsewhere("/evil"));
+        server.page("/bank", 302, &format!("Location: {evil}"), "");
+        let script = script.replace("BANK", &bank);
+        server.html("/evil", &format!("<script>{script}</script>"));
+        let all = shown();
+        all.browser.set_address(&bank).unwrap();
+        all.hears("title Done");
+        pass(200);
+        assert_eq!(all.all_of("address").last(), Some(&evil));
+        server.html("/bank", "<title>Bank</title>");
+        all.browser.set_address(&bank).unwrap();
+        all.hears("title Bank");
+    }
+}
+
+fn a_server_leads_to_no_page() {
+    for to in ["file:///etc/hostname", "foo:bar"] {
+        println!("  {to}");
+        let server = Server::start();
+        server.page("/bank", 302, &format!("Location: {to}"), "");
+        let all = shown();
+        insist(&all, &server.at("/bank"), || {
+            !all.all_of("error").is_empty()
+        });
+        all.fails();
+        assert_eq!(all.all_of("address"), [""; 0]);
+        assert_eq!(server.asked("/bank").len(), 1);
+        assert!(desk::is_empty(&all.widget));
+        // Nothing is there, so it is loaded again.
+        server.html("/bank", "<title>Bank</title>");
+        all.browser.set_address(&server.at("/bank")).unwrap();
+        all.hears("title Bank");
+    }
+    let server = Server::start();
+    server.page("/bank", 302, "Location: /slow", "");
+    server.never("/slow");
+    server.html("/page", "<title>Page</title>");
+    let all = shown();
+    insist(&all, &server.at("/bank"), || {
+        !server.asked("/slow").is_empty()
+    });
+    all.browser.set_address(&server.at("/bank")).unwrap();
+    pass(200);
+    assert_eq!(all.told.take(), [""; 0]);
+    assert_eq!(server.asked("/bank").len(), 1);
+    all.browser.set_address(&server.at("/page")).unwrap();
+    all.hears("title Page");
+    assert_eq!(all.all_of("error"), [""; 0]);
 }
 
 /// The address that was given led to a page that gives itself another one all the time.

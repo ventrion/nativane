@@ -20,6 +20,8 @@
 //!    an error. It gets a new view of the engine, in which there is no page yet that could
 //!    hold up the load, go elsewhere or be busy. The one before is given up with its process,
 //!    and is not asked. Until what is given is there, or if it never comes, nothing is shown.
+//!    An address counts as there while the page is shown with which the server itself has
+//!    answered it ([`Given`]).
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -134,14 +136,34 @@ enum Messages {
     Open(String),
 }
 
+/// An address that the application has given.
+///
+/// The page with which the server itself has answered it counts as the one that was given,
+/// whatever its address is, so that `http://a.example` can lead to `https://www.a.example`.
+/// That is safe: whoever answers for the address decides where it leads, to load it again
+/// would end at the same place, and what is told is still the address of the page. So it is
+/// only the first page of this very load, if the engine says that the server has led there,
+/// before any page or script had a say, and only until something happens to it. A page that
+/// goes elsewhere itself, by a script, a `Refresh` or a link, has gone elsewhere.
+#[derive(Default)]
+struct Given {
+    address: String,
+    /// How the engine writes it.
+    written: Option<String>,
+    /// The server has led on, which says something of the first page only.
+    is_led: bool,
+    /// The page that is there is the answer of the server, and nothing has happened to it.
+    is_answered: bool,
+}
+
 #[derive(Default)]
 struct State {
     /// The page that is shown, or else what is to be shown. Empty for HTML.
     address: String,
     /// The property as the application knows it: what it has given last, or was told.
     known: String,
-    /// The address that the application has given for this view, and how the engine writes it.
-    given: Option<(String, Option<String>)>,
+    /// The address that the application has given for this view.
+    given: Option<Given>,
     /// When the application has given this address, one time after the other.
     times: (String, VecDeque<Duration>),
     /// The property. It stays while the user looks at other pages.
@@ -259,6 +281,18 @@ fn scheme(address: &str) -> String {
 /// Whether it is an address of the web.
 fn is_web(address: &str) -> bool {
     matches!(scheme(address).as_str(), "http" | "https")
+}
+
+/// Whether the engine has only taken `https` for `http`, without asking the server, as it does
+/// for a host that wants that.
+fn is_made_safe(http: &str, https: &str) -> bool {
+    let rest = http.strip_prefix("http://");
+    rest.is_some() && rest == https.strip_prefix("https://")
+}
+
+/// An address without the place in the page.
+fn page_of(address: &str) -> &str {
+    address.split_once('#').map_or(address, |(page, _)| page)
 }
 
 /// An address as a text for people, who do not want to see thousands of characters.
@@ -472,7 +506,10 @@ impl Page {
         {
             let mut state = self.state.borrow_mut();
             state.known = address.into();
-            state.given = Some((address.into(), None));
+            state.given = Some(Given {
+                address: address.into(),
+                ..Given::default()
+            });
             state.has_messages = false;
         }
         let what = match is_too_often {
@@ -494,13 +531,15 @@ impl Page {
     /// the second case there is no page yet that could keep it from coming.
     fn is_done(&self, address: &str) -> bool {
         let state = self.state.borrow();
-        let given = state.given.as_ref().filter(|(given, _)| given == address);
+        let given = state.given.as_ref().filter(|one| one.address == address);
         match state.stage {
             Stage::Coming => given.is_some(),
             // The engine writes `https://a.example` as `https://a.example/`.
             Stage::There => {
-                let written = given.and_then(|(_, written)| written.as_ref());
-                let is_there = state.address == address || written == Some(&state.address);
+                let is_given = |given: &Given| {
+                    given.is_answered || given.written.as_ref() == Some(&state.address)
+                };
+                let is_there = state.address == address || given.is_some_and(is_given);
                 let is_known = state.known == address || state.known == state.address;
                 is_there && is_known && !state.is_going
             }
@@ -655,9 +694,9 @@ impl Now {
         let mut state = self.0.state.borrow_mut();
         // The first is what was given, before any answer or redirect.
         if (state.stage, way) == (Stage::Coming, Way::New)
-            && let Some((_, written)) = &mut state.given
+            && let Some(given) = &mut state.given
         {
-            written.get_or_insert_with(|| address.into());
+            given.written.get_or_insert_with(|| address.into());
         }
         match scheme(address).as_str() {
             "http" | "https" => true,
@@ -736,7 +775,16 @@ impl Now {
 
     /// The engine is on its way to another page.
     pub fn goes(&self) {
-        self.0.state.borrow_mut().is_going = true;
+        let mut state = self.0.state.borrow_mut();
+        state.is_going = true;
+        state.has_gone_on();
+    }
+
+    /// The server leads what is on its way on to another address.
+    pub fn redirected(&self) {
+        if let Some(given) = &mut self.0.state.borrow_mut().given {
+            given.is_led = true;
+        }
     }
 
     /// It is no more, and the page that is there stays.
@@ -755,6 +803,12 @@ impl Now {
                 state.messages = Messages::Closed;
                 state.waiting.clear();
                 state.is_html = false;
+            }
+            let is_first = state.stage == Stage::Coming;
+            if let Some(given) = &mut state.given {
+                let written = given.written.as_deref().unwrap_or_default();
+                let is_led = given.is_led || is_made_safe(page_of(written), page_of(claimed));
+                given.is_answered = is_first && is_led;
             }
             state.claimed = claimed.into();
             (state.is_going, state.is_asked) = (false, false);
@@ -791,6 +845,10 @@ impl Now {
                         drop(state);
                         return self.0.take_away(LOST);
                     }
+                    // For the answer to an address that was given, it has to be certain.
+                    if !is_web(here) || page_of(here) != page_of(&state.claimed) {
+                        state.has_gone_on();
+                    }
                     match std::mem::take(&mut state.messages) {
                         Messages::Coming(html) if html == here => Messages::Shown(html),
                         _ => Messages::Closed,
@@ -798,6 +856,7 @@ impl Now {
                 }
                 // It has another address, or has written another page over itself.
                 Stage::There if is_same_origin(here, &state.here) => {
+                    state.has_gone_on();
                     std::mem::take(&mut state.messages)
                 }
                 _ => return,
@@ -827,7 +886,11 @@ impl Now {
     /// The engine has another address without another page. It may only want to go there, so
     /// the page is asked.
     pub fn changed(&self) {
-        let is_asked = std::mem::replace(&mut self.0.state.borrow_mut().is_asked, true);
+        let is_asked = {
+            let mut state = self.0.state.borrow_mut();
+            state.has_gone_on();
+            std::mem::replace(&mut state.is_asked, true)
+        };
         if !is_asked {
             self.0.view.run(ASK);
         }
@@ -899,6 +962,14 @@ impl Now {
 }
 
 impl State {
+    /// Something has happened to the page, so it no longer counts as the answer of the server
+    /// to the address that was given.
+    fn has_gone_on(&mut self) {
+        if let Some(given) = &mut self.given {
+            given.is_answered = false;
+        }
+    }
+
     /// Whether this is the HTML that is about to be shown, or a place in the one that is.
     fn has_html(&self, address: &str) -> bool {
         match &self.messages {

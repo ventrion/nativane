@@ -235,6 +235,14 @@ define_class!(
             }
         }
 
+        /// Only of the server, and only for the page itself.
+        #[unsafe(method(webView:didReceiveServerRedirectForProvisionalNavigation:))]
+        fn redirected(&self, _: &WKWebView, _: Option<&WKNavigation>) {
+            if let Some(page) = self.ivars().now() {
+                page.redirected();
+            }
+        }
+
         #[unsafe(method(webView:didCommitNavigation:))]
         fn committed(&self, web: &WKWebView, _: Option<&WKNavigation>) {
             if let Some((page, shown)) = self.current() {

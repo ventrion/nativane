@@ -1312,7 +1312,7 @@ typedef void (*prefix_part_fn)(void *user_data, const char *name, size_t name_le
 - **Threads.** Everything happens on the thread that has called `new`, also the events. A library that works on other threads brings the result back itself.
 - **Events** are called at any time after the function was given, but never by a `set_...`: only what the user, the engine, a call, `enter` or `click_part` causes is an event. So `reset` changes the number as the user does, and whoever follows the number hears of it. An event that names a property tells of a change that the widget shows already. Whoever gets an event may not call the library before it has returned, and texts are valid until then. NULL takes a function away.
 - **Before the function is there.** A library keeps what has happened until the function for it is given: that the engine is missing may be known within `new`. No function is called within `new` or `..._on_...`, but as soon as the loop comes back to the library.
-- **`set_...`** with the value that is there already does nothing, as the handler of an edit usually sets it again.
+- **`set_...`** with the value that is there already, or is on its way because it was given, does nothing, as the handler of an edit usually sets it again; where the widget has left the value by itself, it is done again.
 - **What the user has not done** the library does not do: it prints nothing, and it does not take the focus.
 - **Version.** A binding asks for it before anything else and refuses a library that does not serve it, by the rules of section 8: the same major version and at least the minor one, and before 1.0 the same of both.
 

@@ -378,6 +378,8 @@ impl Shown {
                     shown.has_failed.set(false);
                     page.goes();
                 }
+                // Only of the server, and only for the page itself.
+                LoadEvent::Redirected => page.redirected(),
                 LoadEvent::Committed => {
                     // The address of the view may be the next one to which the page wants.
                     let now = web.main_resource().and_then(|page| page.uri());

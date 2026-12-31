@@ -8,6 +8,15 @@ page.on_title(move |now| title.set(now)).on_error(move |why| problem.set(why));
 ui.button().text("Back").on_click(move || _ = page.back());
 ```
 
+The address can be a signal, and need not be the one at which the page is in the end. Here the server leads to `https`:
+
+```rust
+let address = ui.state(String::from("http://example.org"));
+browser(ui).address(address).grow(1);
+```
+
+With `.on_address(move |now| address.set(now))` the signal follows the user. Without it, a user who goes to another page comes back.
+
 [examples/browser.rs](examples/browser.rs) is a small browser. All functions are in [extension.toml](extension.toml).
 
 ## What it does
@@ -16,7 +25,8 @@ ui.button().text("Back").on_click(move || _ = page.back());
 - **What the application gives takes the page before away at once,** whatever that page is doing: `address`, `html`, `back`, `forward`, `reload`, and an address that an agent enters. Until the new page is there, nothing is shown. So the page before is never seen under the new address, and nothing of it is heard any more, also not what was waiting for a handler.
 - **`on_address`** tells which page is there, once it is there: where the user or the page itself has gone, and where `back`, `forward` or an agent has led. It comes a moment after the page, as each event does. Where a page only wants to go is not told. A state that follows `on_address` keeps the two together.
 - **The same address once more** loads it again, unless it is what is shown, or on its way as the application has given it. So a page that has gone elsewhere cannot keep the application from its own address.
-- **A signal that nobody changes** brings the user back, as an edit is undone. If its address leads elsewhere by itself, as `http://example.org` may lead to `https://www.example.org`, that is undone too: after five times in ten seconds nothing is shown, with an `on_error`, until the application gives something else or the time is over. Take the address over in `on_address`, or give it as a plain value, which undoes nothing.
+- **Where the server leads** is what is shown for the address that was given, as `http://example.org` may lead to `https://www.example.org`: to give it once more does nothing. `on_address` tells the address of the page. An agent reads that too, until a signal that nobody changes gives its own address once more; then it reads this one. All of it is only for redirects of the server itself, and until something happens to that page: if it goes on, by a script or with `Refresh`, is loaded again, or gives itself another address with `history.pushState` or a place in it, it is another page.
+- **A signal that nobody changes** brings the user back, as an edit is undone. If the page goes elsewhere by itself, that is undone too: after five times in ten seconds nothing is shown, with an `on_error`, until the application gives something else or the time is over. Take the address over in `on_address`, or give it as a plain value, which undoes nothing.
 - **A page that cannot be loaded** is an `on_error` with a text for people. If the application has given its address, nothing is shown then. If the user has followed a link, that page stays. `reload`, or the same address once more, tries again.
 - **`back` and `forward`** load the page again from its address, and leave out HTML. With nothing to go to they do nothing. 100 addresses are kept in each direction.
 - **`reload`** gives HTML once more. If the page itself or the user asks for that, nothing happens and the page stays.
