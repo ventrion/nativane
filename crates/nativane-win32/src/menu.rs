@@ -214,6 +214,10 @@ impl Shared {
         };
         let lines = self.lines(parent);
         let window = self.with_window(parent, |window| window.handle);
+        if self.is_embedded(parent) {
+            // The menu bar is that of the window around it, and a child window cannot have one.
+            return;
+        }
         let Some(window) = window else {
             if let Some((menu, has)) = found {
                 self.splice(menu, &has, &lines);
@@ -486,6 +490,9 @@ impl Shared {
         let window = window.ok_or(ActionError::StaleNode(item))?;
         let handle = self.with_window(window, |window| window.handle);
         let handle = handle.ok_or(ActionError::Unsupported)?;
+        if self.is_embedded(window) && !self.is_in_context_menu(item) {
+            return Err(ActionError::Unsupported);
+        }
         let role = self.role(item);
         let can = !is_edit(role) || self.can_edit(window, role);
         if !can || !self.is_operable(window, item) {
@@ -496,6 +503,16 @@ impl Shared {
         drop(nodes);
         sys::command(handle, id.ok_or(ActionError::Hidden)?);
         Ok(())
+    }
+
+    /// Whether an item is in a context menu, and not in a Menu of a Window.
+    fn is_in_context_menu(&self, item: NodeId) -> bool {
+        let nodes = self.nodes.borrow();
+        let parent = |node: &NodeId| nodes.get(node).and_then(|entry| entry.parent);
+        std::iter::successors(Some(item), parent).any(|menu| {
+            let owner = parent(&menu).and_then(|owner| nodes.get(&owner));
+            owner.is_some_and(|owner| owner.context_menu == Some(menu))
+        })
     }
 
     /// What the editing roles act on: the control with the focus, which keeps it while a

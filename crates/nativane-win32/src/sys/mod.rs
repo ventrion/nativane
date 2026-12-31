@@ -15,6 +15,7 @@ mod check;
 mod class;
 mod clipboard;
 mod edit;
+mod embedded;
 mod files;
 mod host;
 mod image;
@@ -68,6 +69,11 @@ pub(crate) use clipboard::Clipboard;
 pub(crate) use edit::{
     allow_long_texts, caret, content, draw_dark, drop_composition, end_composition, move_caret,
     set_placeholder,
+};
+pub use embedded::SIZE_CHANGED;
+pub(crate) use embedded::{
+    Watch, color_behind, create_shell, draw_behind, is_dark_color, is_enabled_within,
+    is_in_a_window, is_in_menu, is_shell, owner, tell_size_changed, window_around,
 };
 pub(crate) use files::{OpenFiles, Wish, wait_for};
 pub(crate) use host::{
@@ -441,6 +447,13 @@ pub(crate) fn end_drag_in(window: HWND) {
 }
 
 // ------------------------------------------------------------- controls -----
+
+/// Whether a window has the keyboard, or gets it once the user comes back to the
+/// application. That of an embedded Window has it with the one around it.
+pub(crate) fn has_keyboard(window: HWND) -> bool {
+    let active = active_window();
+    !active.is_invalid() && active == top(window)
+}
 
 /// Whether two handles are the same, or the second is inside the first.
 pub(crate) fn contains(window: HWND, inner: HWND) -> bool {

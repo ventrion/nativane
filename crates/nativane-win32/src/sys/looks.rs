@@ -467,6 +467,13 @@ impl Theme {
         Theme::with(colors)
     }
 
+    /// The same with the background of the window around an embedded Window.
+    pub fn on(is_dark: bool, background: COLORREF) -> Theme {
+        let mut colors = Colors::new(is_dark);
+        colors.background = background;
+        Theme::with(colors)
+    }
+
     fn with(colors: Colors) -> Theme {
         // SAFETY: takes a number.
         let brush = |color| unsafe { CreateSolidBrush(color) };

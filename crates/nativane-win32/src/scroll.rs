@@ -303,7 +303,7 @@ impl Shared {
                 None
             }
             Message::Focused if !sys::is_tab_stop(view) => {
-                sys::set_focus(sys::top(view));
+                sys::set_focus(self.window_of(view));
                 Some(0)
             }
             Message::Focused | Message::Unfocused => {

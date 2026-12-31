@@ -51,7 +51,7 @@ impl FileDialog {
 impl Shared {
     /// Shows the dialog of Windows, over the window of its owner, which is disabled by now.
     pub fn show_files(&self, node: NodeId) {
-        let owner = self.owner_of(node).and_then(|owner| self.window(owner));
+        let owner = self.owner_of(node).and_then(|owner| self.ground(owner));
         let mut nodes = self.nodes.borrow_mut();
         let files = nodes.get_mut(&node).and_then(|entry| entry.files.as_mut());
         let (Some(owner), Some(files)) = (owner, files) else {

@@ -13,6 +13,7 @@
 //! message and before it has run the turn, with whatever it does meanwhile. So
 //! the timer is started then too, and stopped by the turn.
 
+use std::cell::Cell;
 use std::panic::resume_unwind;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
@@ -36,10 +37,42 @@ pub(crate) const COVER: u32 = 3;
 /// Another thread has decoded a picture.
 pub(crate) const PICTURE: u32 = 4;
 
+/// Something has become of a window that may be around an embedded Window.
+pub(crate) const FOLLOW: u32 = 5;
+
+/// The loop of a program has got Tab, and has done with it what it does.
+pub(crate) const TABBED: u32 = 6;
+
 /// How long messages may hold up a turn, if there is no end of them: a control
 /// that draws itself whenever it has done so, for example. Input alone comes no
 /// faster than a user makes it.
 const PATIENCE: Duration = Duration::from_millis(16);
+
+thread_local! {
+    /// How many loops of ours are running, one in the other.
+    static RUNNING: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Whether a loop of ours takes the messages of this thread, or will again.
+pub(crate) fn is_running() -> bool {
+    RUNNING.try_with(Cell::get).unwrap_or(0) > 0
+}
+
+/// Counts a loop for as long as it lives.
+struct Running;
+
+impl Running {
+    fn new() -> Running {
+        RUNNING.set(RUNNING.get() + 1);
+        Running
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        RUNNING.set(RUNNING.get() - 1);
+    }
+}
 
 /// The requests for turns of one backend, from all threads.
 pub(crate) struct Requests {
@@ -108,8 +141,14 @@ impl Shared {
         self.release_destroyed();
         self.keep_minimum_sizes();
         if !is_refused {
+            self.is_losing.set(false);
+            self.drop_unused_embedded();
+            self.follow_sizes();
             // Returns once that is closed.
             self.open_asked_menu();
+            // The last, as the application may end with it.
+            let after = self.after_turn.borrow().clone();
+            after.into_iter().for_each(|after| after());
         }
         true
     }
@@ -123,6 +162,7 @@ impl Shared {
 /// Handles the messages of the thread and runs the turns of its applications
 /// until `is_done`.
 pub(crate) fn run(app: &Application, mut is_done: impl FnMut() -> bool) {
+    let _running = Running::new();
     while !is_done() {
         let since = Instant::now();
         let mut is_empty = true;
@@ -194,22 +234,111 @@ fn is_key_handled(message: &sys::Taken, backends: &[std::rc::Rc<Shared>]) -> boo
     let Some(shared) = backends.iter().find(|shared| shared.has_window(window)) else {
         return false;
     };
-    if shared.shortcut_pressed(message, target, window)
-        || shared.page_key_pressed(message, target)
-        || shared.is_key_handled(message, target, window)
-    {
-        return true;
-    }
-    if let Some(key) = message.scroll_key()
-        && shared.scroll_by_key(target, key)
-    {
+    if shared.is_key_of_window(message, target, window) {
         return true;
     }
     if !message.is_tab() {
         return message.is_for_dialog(window);
     }
-    shared.choose_tab_stops();
-    let is_handled = shared.tab_in_list(message, target, window) || message.is_for_dialog(window);
-    shared.forget_list_stops();
-    is_handled
+    shared.move_with_tab(message, target, window)
+}
+
+/// What any loop of the thread has taken out of the queue, before it gets it. Returns whether
+/// that was all. Most programs have a loop of their own, which knows nothing of the keys of an
+/// embedded Window, nor of those of the Dialogs over it.
+pub(crate) fn is_taken(message: &sys::Taken) -> bool {
+    let Some(target) = message.input_target() else {
+        return false;
+    };
+    if crate::embedded::is_kept_out(target) {
+        return true;
+    }
+    if sys::is_in_menu() {
+        return false;
+    }
+    let backends = all_backends();
+    if clicks::is_astray(message, &backends) {
+        return true;
+    }
+    if message.key_target().is_none() {
+        return false;
+    }
+    for shared in &backends {
+        let content = shared.embedded_around(target);
+        let own = Some(sys::top(target));
+        let own = own.filter(|window| shared.is_guest.get() && shared.has_window(*window));
+        let Some(window) = content.or(own) else {
+            continue;
+        };
+        let focus = sys::focus();
+        let is_taken = match content {
+            Some(content) => shared.is_key_taken_in_shell(message, target, content),
+            None => shared.is_key_taken(message, target, window),
+        };
+        if focus != sys::focus() {
+            shared.show_focus();
+        }
+        return is_taken;
+    }
+    if message.is_tab() {
+        // It may lead into a tree.
+        let around = sys::top(target);
+        let shared = backends
+            .iter()
+            .filter(|shared| shared.embedded_in(around).is_some());
+        shared.for_each(|shared| {
+            shared.choose_tab_stops();
+            sys::post(shared.hub, TABBED);
+        });
+    }
+    false
+}
+
+impl Shared {
+    /// The keys of a window of the backend that a loop of a program has taken.
+    fn is_key_taken(&self, message: &sys::Taken, target: HWND, window: HWND) -> bool {
+        if self.is_key_of_window(message, target, window) {
+            return true;
+        }
+        if message.is_tab() {
+            return self.move_with_tab(message, target, window);
+        }
+        message.operates_dialog() && message.is_for_dialog(window)
+    }
+
+    /// The same in an embedded Window. What the tree has no use for, such as Escape and the
+    /// shortcuts of the program, goes on to that. So does Tab, for which the program asks
+    /// `IsDialogMessage`, as for its own controls.
+    fn is_key_taken_in_shell(&self, message: &sys::Taken, target: HWND, content: HWND) -> bool {
+        if let Some(tab) = message.unused_tab() {
+            // This program does not. The focus goes around in the tree then.
+            return tab.is_tab_for_dialog(target) && self.move_with_tab(&tab, target, content);
+        }
+        if self.is_key_of_window(message, target, content) {
+            return true;
+        }
+        if message.is_tab() {
+            self.choose_tab_stops();
+            let is_taken = self.tab_in_list(message, target, sys::top(target));
+            sys::post(self.hub, TABBED);
+            return is_taken;
+        }
+        // Enter does not reach the default button of the window around.
+        message.stays_in_dialog() && message.is_for_dialog(content)
+    }
+
+    fn is_key_of_window(&self, message: &sys::Taken, target: HWND, window: HWND) -> bool {
+        let scrolls = |key| self.scroll_by_key(target, key);
+        self.shortcut_pressed(message, target, window)
+            || self.page_key_pressed(message, target)
+            || self.is_key_handled(message, target, window)
+            || message.scroll_key().is_some_and(scrolls)
+    }
+
+    fn move_with_tab(&self, message: &sys::Taken, target: HWND, window: HWND) -> bool {
+        self.choose_tab_stops();
+        let is_handled = self.tab_in_list(message, target, window) || message.is_for_dialog(window);
+        self.forget_list_stops();
+        is_handled
+    }
 }
