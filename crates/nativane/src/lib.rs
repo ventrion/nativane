@@ -203,6 +203,7 @@ mod property;
 mod records;
 mod sender;
 mod signal;
+mod sorted;
 mod ui;
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 pub mod web;

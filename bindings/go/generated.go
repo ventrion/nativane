@@ -6880,7 +6880,7 @@ func (n TableColumn) BindTextAlign(value Signal[TextAlign]) TableColumn {
 	return n
 }
 
-// Sort sets a property: the arrow in the header. The rows are as the records are: the application sorts these.
+// Sort sets a property: the arrow in the header. The rows are as the records are, which the application sorts, unless the records are kept sorted: then they set this.
 //
 // Default: [SortOrderNone].
 func (n TableColumn) Sort(value SortOrder) TableColumn {

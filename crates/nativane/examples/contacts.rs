@@ -3,8 +3,7 @@
 //! has no menus, so buttons do the same, and it tells no paths, so no files.
 
 use nativane::{
-    Align, AlignSelf, App, Child, MenuRole, Records, RunError, Signal, SortOrder, State,
-    TableColumn, TextInput, Ui, Window,
+    Align, AlignSelf, App, Child, MenuRole, Records, RunError, Signal, State, TextInput, Ui, Window,
 };
 
 /// An application cannot ask Nativane whether the user can choose files.
@@ -201,21 +200,21 @@ fn build(ui: Ui) {
         );
 }
 
+/// The order of two texts for a reader: capitals do not count.
+fn by_text(a: &str, b: &str) -> std::cmp::Ordering {
+    a.to_lowercase().cmp(&b.to_lowercase())
+}
+
 fn people_table(book: Book, name: TextInput) -> nativane::Table {
     let ui = book.ui;
     let by_name = ui.table_column().id("by-name").text("Name").grow(1);
     let by_city = ui.table_column().id("by-city").text("City").width(100);
-    // The application sorts, and says where the arrow is.
-    let sort = move |column: TableColumn, other: TableColumn, by: fn(&Person) -> &str| {
-        column.on_click(move || {
-            book.people
-                .sort_by(|a, b| by(a).to_lowercase().cmp(&by(b).to_lowercase()));
-            column.sort(SortOrder::Ascending);
-            other.sort(SortOrder::None);
-        });
-    };
-    sort(by_name, by_city, |person| &person.name);
-    sort(by_city, by_name, |person| &person.city);
+    // Sorted by name, or by city after a click on that header. Somebody who
+    // is added or changed goes to their place.
+    book.people
+        .keep_sorted(by_name, |a, b| by_text(&a.name, &b.name));
+    book.people
+        .keep_sorted(by_city, |a, b| by_text(&a.city, &b.city));
 
     ui.table()
         .id("people")

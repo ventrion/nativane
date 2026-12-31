@@ -105,7 +105,8 @@ impl From<UsageError> for Failure {
             | UsageError::SourceInRow
             // Of the binding for Rust, which knows what is read.
             | UsageError::UnnamedInput(_)
-            | UsageError::UnnamedRecords => status::STATE,
+            | UsageError::UnnamedRecords
+            | UsageError::KeptSorted => status::STATE,
             UsageError::OtherApplication => status::OTHER_APPLICATION,
             UsageError::ApplicationGone => status::ENDED,
         };

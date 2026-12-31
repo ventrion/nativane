@@ -6029,8 +6029,8 @@ class TableColumn(Child):
         return self
 
     def sort(self, sort: SortOrder | Signal[SortOrder]) -> TableColumn:
-        """The arrow in the header. The rows are as the records are: the application
-        sorts these.
+        """The arrow in the header. The rows are as the records are, which the
+        application sorts, unless the records are kept sorted: then they set this.
 
         Default: ``SortOrder.NONE``.
         """

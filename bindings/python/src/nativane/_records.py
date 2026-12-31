@@ -46,7 +46,7 @@ from ._errors import (
     without_our_frames,
 )
 from ._library import last_error, library
-from ._node import Child, Node
+from ._node import Child, Node, column_click
 from ._signal import Cell, Signal, derive, takes
 from ._values import STRINGS, Refused, Texts, all_utf8, text_list, utf8
 
@@ -54,6 +54,7 @@ if TYPE_CHECKING:
     from _typeshed import SupportsRichComparison
 
     from ._ui import UiBase
+    from ._widgets import TableColumn
 
 T = TypeVar("T")
 T_co = TypeVar("T_co", covariant=True)
@@ -115,6 +116,11 @@ class _Items(Generic[T]):
         del self._places[self.keys.pop(index)]
         return record
 
+    def move(self, place: int, to: int) -> None:
+        self._settled = min(self._settled, place, to)
+        self.records.insert(to, self.records.pop(place))
+        self.keys.insert(to, self.keys.pop(place))
+
     def reorder(self, places: list[int]) -> None:
         """Puts at each place the record that was at the one named for it."""
         self.records = list(map(self.records.__getitem__, places))
@@ -168,6 +174,66 @@ class _View(Sequence[T_co]):
         return repr(self._items.records)
 
 
+# The values of `SortOrder` for the `sort` of a column.
+_NO_ARROW, _ASCENDING, _DESCENDING = 601, 602, 603
+
+
+class _Sorted(Generic[T]):
+    """The order in which records are kept."""
+
+    __slots__ = ("column", "is_reversed", "key")
+
+    def __init__(self, column: int, key: Callable[[T], Any], is_reversed: bool) -> None:
+        # That which was named or clicked for it. The order stays without it.
+        self.column = column
+        self.key = key
+        self.is_reversed = is_reversed
+
+    def places_of(self, records: list[T]) -> list[int]:
+        """The places of the records in this order, equal ones as they are."""
+        by = list(map(self.key, records))
+        return sorted(range(len(by)), key=by.__getitem__, reverse=self.is_reversed)
+
+    def _is_before(self, one: Any, other: Any) -> bool:
+        return bool(other < one if self.is_reversed else one < other)
+
+    def place_of_new(self, records: list[T], record: T) -> int:
+        """After those that are equal to it."""
+        new = self.key(record)
+        return self._first(
+            0, len(records), lambda i: self._is_before(new, self.key(records[i]))
+        )
+
+    def place_of_changed(self, records: list[T], place: int, record: T) -> int:
+        """Where the record at ``place`` belongs when it is ``record``: no further than
+        it has to go."""
+        new, count = self.key(record), len(records)
+        if place > 0 and self._is_before(new, self.key(records[place - 1])):
+            return self._first(
+                0, place, lambda i: self._is_before(new, self.key(records[i]))
+            )
+        if place + 1 < count and self._is_before(self.key(records[place + 1]), new):
+            after = self._first(
+                place + 1,
+                count,
+                lambda i: not self._is_before(self.key(records[i]), new),
+            )
+            return after - 1
+        return place
+
+    @staticmethod
+    def _first(low: int, high: int, is_there: Callable[[int], bool]) -> int:
+        """The first place from ``low`` to ``high`` for which ``is_there``, which is
+        so for all after it. ``high`` if there is none."""
+        while low < high:
+            middle = (low + high) // 2
+            if is_there(middle):
+                high = middle
+            else:
+                low = middle + 1
+        return low
+
+
 class Records(Generic[T]):
     """Many items of the application, each with a key, which a ``Table`` or a ``List``
     shows. ``Ui.records`` makes them::
@@ -218,12 +284,13 @@ class Records(Generic[T]):
     """
 
     __module__ = "nativane"
-    __slots__ = ("__weakref__", "_items", "_key", "_source", "_ui")
+    __slots__ = ("__weakref__", "_items", "_key", "_sorted", "_source", "_ui")
 
     def __init__(self, ui: UiBase, source: int, key: Callable[[T], str]) -> None:
         self._ui = ui
         self._key = key
         self._items: _Items[T] = _Items()
+        self._sorted: _Sorted[T] | None = None
         cell = Cell()
         cell.value = _View(self._items)
         # The signal that others depend on. Its number is 0 if it could not be made.
@@ -328,33 +395,34 @@ class Records(Generic[T]):
             place = items.place(key)
             if place is None:
                 self._check_number(len(items.keys) + 1)
+                to = self._place_of_new(record)
+            else:
+                to = self._place_of_changed(place, record)
         except _Wrong as wrong:
             self._refuse("put", wrong)
             return
         if not self._announce("put"):
             return
         if place is None:
-            items.insert(len(items.keys), record, key)
+            items.insert(to, record, key)
             self._tell("put")
         else:
             # It goes at the end, when all is as it will be.
-            old = items.records[place]
-            items.records[place] = record
-            self._has_replaced(key)
-            self._tell("put", place)
+            old = self._replace("put", place, to, record)
             del old
 
     def insert(self, index: int, record: T) -> None:
         """Puts another record in, so that it is at ``index`` afterwards, counted from
         0.
 
-        An error, which changes nothing, if there is one with the same key, or if
-        ``index`` is past the end.
+        An error, which changes nothing, if there is one with the same key, if
+        ``index`` is past the end, or if the records are kept sorted.
         """
         if not self._is_open("insert"):
             return
         count = len(self._items.keys)
         try:
+            self._check_unsorted()
             # A bool is an int in Python, but True is no position.
             if not isinstance(index, int) or isinstance(index, bool) or index < 0:
                 raise _Wrong(
@@ -408,11 +476,11 @@ class Records(Generic[T]):
                 items.updating.pop()
             if record is None and old is not None:
                 raise _Wrong("the function has returned None, not the new record")
-            to = self._key_of(record)
-            if to != encoded:
+            new_key = self._key_of(record)
+            if new_key != encoded:
                 raise _Wrong(
                     f"the key of a record cannot change from {_quoted(encoded)} to "
-                    f"{_quoted(to)}, put another record in"
+                    f"{_quoted(new_key)}, put another record in"
                 )
             place = items.place(encoded)
             if place is None:
@@ -422,13 +490,12 @@ class Records(Generic[T]):
                     f"the record {_quoted(encoded)} was replaced while `update` "
                     "changed it: make all of the change in one `update`"
                 )
+            to = self._place_of_changed(place, record)
         except _Wrong as wrong:
             self._refuse("update", wrong)
             return True
         if self._announce("update"):
-            items.records[place] = record
-            self._has_replaced(encoded)
-            self._tell("update", place)
+            self._replace("update", place, to, record)
         return True
 
     def remove(self, key: str) -> bool:
@@ -454,12 +521,14 @@ class Records(Generic[T]):
 
             files.sort(key=lambda file: file.name)
 
-        Records that come later are not sorted in.
+        Records that come later are not sorted in: ``keep_sorted`` does that. For
+        records that it keeps sorted this is an error.
         """
         if not self._is_open("sort"):
             return
         items = self._items
         try:
+            self._check_unsorted()
             if not callable(key):
                 raise _Wrong(f"takes a function, not {self._ui._shown(key)}")
             if not isinstance(reverse, bool):
@@ -479,6 +548,134 @@ class Records(Generic[T]):
             items.reorder(places)
             self._tell("sort")
 
+    def keep_sorted(
+        self, column: TableColumn, *, key: Callable[[T], SupportsRichComparison]
+    ) -> None:
+        """Has a click on the header of ``column`` sort the records by what ``key``
+        returns for each, and keeps them sorted. Call it once for each column::
+
+            files.keep_sorted(by_name, key=lambda file: file.name)
+            files.keep_sorted(by_size, key=lambda file: file.size)
+
+        The first column named sorts at the start. A click on another one sorts by
+        that, a second click on the same one reverses the order, and the arrow of the
+        column shows it. The ``on_click`` of the column runs after that. Records that
+        are equal keep their order, also when it is reversed.
+
+        A record that ``put``, ``update`` or ``set`` gives goes to its place; the
+        selection stays with it. So ``sort`` and ``insert`` are errors from now on. A
+        record that was changed in place is to be put before the next one is changed.
+        Nothing is sorted again as a whole for one record. ``key`` only computes, and
+        may be called at any change.
+
+        The column may be that of any Table, or of none yet; a click on it sorts these
+        records. They have one order, and only the column that gave it has an arrow.
+        Named again, a column has the new order. A column sorts one set of records,
+        that which named it last. Without its column an order stays.
+        """
+        if not self._is_open("keep_sorted"):
+            return
+        # Here as well, as the widgets need the records.
+        from ._widgets import TableColumn
+
+        ui, call = self._ui, Call("Records", "keep_sorted")
+        try:
+            if not isinstance(column, TableColumn):
+                raise _Wrong(f"takes a TableColumn, not {ui._shown(column)}")
+            if column._ui is not ui:
+                raise _Wrong("the signals or nodes belong to different applications")
+            if not callable(key):
+                raise _Wrong(f"takes a function, not {ui._shown(key)}")
+            if not column._id:
+                return
+            kept = self._sorted
+            if kept is None or kept.column == column._id:
+                is_reversed = kept is not None and kept.is_reversed
+                if not self._sort_from(column._id, key, is_reversed, call):
+                    return
+            elif library.nva_table_column_set_sort(column._id, _NO_ARROW) != OK:
+                ui._refused(call)
+                return
+        except _Wrong as wrong:
+            self._refuse("keep_sorted", wrong)
+            return
+        click = column_click(column, call)
+        if click is not None:
+            source, number = self._source._id, column._id
+            click.sort = (source, call, lambda: self._clicked(number, key, call))
+
+    def _clicked(self, column: int, key: Callable[[T], Any], call: Call) -> None:
+        """A click on the column that gives this order."""
+        if not self._is_open("keep_sorted"):
+            return
+        kept = self._sorted
+        is_reversed = (
+            kept is not None and kept.column == column and not kept.is_reversed
+        )
+        try:
+            self._sort_from(column, key, is_reversed, call)
+        except _Wrong as wrong:
+            self._refuse("keep_sorted", wrong)
+
+    def _sort_from(
+        self, column: int, key: Callable[[T], Any], is_reversed: bool, call: Call
+    ) -> bool:
+        """Sorts by ``key`` from now on, and has the arrow on the column. Whether it
+        could."""
+        items, kept = self._items, _Sorted(column, key, is_reversed)
+        places = self._compute(key, lambda: kept.places_of(items.records))
+        arrow = _DESCENDING if is_reversed else _ASCENDING
+        # Before anything changes, as the column may be gone.
+        if library.nva_table_column_set_sort(column, arrow) != OK:
+            self._ui._refused(call)
+            return False
+        if not self._announce("keep_sorted"):
+            return False
+        old, self._sorted = self._sorted, kept
+        if places != list(range(len(places))):
+            items.reorder(places)
+        self._tell("keep_sorted")
+        if old is not None and old.column != column:
+            click = self._ui._columns.get(old.column)
+            if click is not None and click.sort is not None:
+                if click.sort[0] == self._source._id:
+                    # Fails if that column is gone, which is no matter.
+                    library.nva_table_column_set_sort(old.column, _NO_ARROW)
+        return True
+
+    def _check_unsorted(self) -> None:
+        if self._sorted is not None:
+            raise _Wrong(
+                "these records are kept sorted: put gives a record its place, and a "
+                "click on a column sorts them"
+            )
+
+    def _place_of_new(self, record: T) -> int:
+        kept, records = self._sorted, self._items.records
+        if kept is None:
+            return len(records)
+        return self._compute(kept.key, lambda: kept.place_of_new(records, record))
+
+    def _place_of_changed(self, place: int, record: T) -> int:
+        kept, records = self._sorted, self._items.records
+        if kept is None:
+            return place
+        return self._compute(
+            kept.key, lambda: kept.place_of_changed(records, place, record)
+        )
+
+    def _replace(self, method: str, place: int, to: int, record: T) -> T:
+        """Puts the record where the one at ``place`` is, or at ``to``. Returns the old
+        one, for the caller to drop when all is as it will be."""
+        items = self._items
+        old, key = items.records[place], items.keys[place]
+        items.records[place] = record
+        if to != place:
+            items.move(place, to)
+        self._has_replaced(key)
+        self._tell(method, place if to == place else None)
+        return old
+
     def set(self, records: Iterable[T]) -> None:
         """Replaces all records. Two with the same key are an error, which changes
         nothing.
@@ -490,6 +687,11 @@ class Records(Generic[T]):
             return
         try:
             new, places = self._checked(records)
+            if (kept := self._sorted) is not None:
+                order = self._compute(kept.key, lambda: kept.places_of(new))
+                new = list(map(new.__getitem__, order))
+                keys = list(places)
+                places = {keys[old]: place for place, old in enumerate(order)}
         except _Wrong as wrong:
             self._refuse("set", wrong)
             return

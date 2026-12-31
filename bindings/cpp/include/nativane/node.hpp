@@ -18,6 +18,7 @@
 #include "property.hpp"
 #include "records.hpp"
 #include "signal.hpp"
+#include "sorted.hpp"
 
 namespace nativane {
 
@@ -114,8 +115,20 @@ void handle(nva_node node, nva_status (*on)(nva_node, Run, void*, nva_release_fn
     std::type_identity_t<Run> run, F&& handler, const call& from)
 {
     using kept = detail::kept<std::decay_t<F>>;
-    if (node != 0)
-        check(on(node, run, new kept{from, std::forward<F>(handler)}, &release<kept>), from);
+    if (node == 0)
+        return;
+    // The click on a header may sort records as well, which the column keeps.
+    if constexpr (std::is_same_v<Run, nva_event_fn>) {
+        if (on == &nva_table_column_on_click) {
+            if (const auto click = column_click_of(node, from)) {
+                click->heard = std::shared_ptr<void>(
+                    new kept{from, std::forward<F>(handler)}, &release<kept>);
+                click->run_heard = run;
+            }
+            return;
+        }
+    }
+    check(on(node, run, new kept{from, std::forward<F>(handler)}, &release<kept>), from);
 }
 
 } // namespace detail

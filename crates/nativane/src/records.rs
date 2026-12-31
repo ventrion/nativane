@@ -5,19 +5,21 @@
 //! the items are never borrowed twice.
 
 use std::cell::RefCell;
+use std::cmp::Ordering;
 use std::ops::Range;
 use std::rc::{Rc, Weak};
 
 use indexmap::IndexSet;
 use nativane_core::{
-    Application, MAX_RECORDS, NodeId, RecordSource, RowSource, SignalId, UsageError,
+    Application, MAX_RECORDS, NodeId, PropertyId, RecordSource, RowSource, SignalId, UsageError,
 };
 
 use crate::error::Call;
-use crate::generated::{List, Table};
+use crate::generated::{List, SortOrder, Table, TableColumn};
 use crate::node::Child;
 use crate::signal::{Signal, derive, derive_with, store, store_records};
-use crate::ui::{Ui, computing, reads};
+use crate::sorted::{Order, Sorted};
+use crate::ui::{Ui, column_clicks, computing, reads};
 
 /// Many items of the application, each with a key, which a [`Table`] shows.
 /// [`Ui::records`] makes them.
@@ -92,6 +94,9 @@ struct Shared<T> {
     /// The keys whose records [`update`](Records::update) changes a copy of just
     /// now, the innermost last, and whether that record was replaced meanwhile.
     updating: RefCell<Updating>,
+    /// The order in which they are kept, if [`keep_sorted`](Records::keep_sorted)
+    /// has given them one.
+    sorted: RefCell<Option<Sorted<T>>>,
 }
 
 type Updating = Vec<(String, bool)>;
@@ -186,6 +191,16 @@ fn check_number(count: usize) -> Result<(), UsageError> {
     }
 }
 
+/// The value of the `sort` of a column, ascending, descending or with `None` none.
+fn arrow(is_reversed: Option<bool>) -> Result<nativane_core::Value, UsageError> {
+    let order = match is_reversed {
+        None => SortOrder::None,
+        Some(false) => SortOrder::Ascending,
+        Some(true) => SortOrder::Descending,
+    };
+    Ok(crate::property::IntoValue::<SortOrder>::into_value(order)?)
+}
+
 /// What a Table has to know of a change.
 enum Change {
     /// Other records, or another order.
@@ -220,6 +235,7 @@ impl<T: 'static> Records<T> {
             items: Rc::new(RefCell::new(items)),
             tables: RefCell::default(),
             updating: RefCell::default(),
+            sorted: RefCell::default(),
         })))
     }
 
@@ -347,28 +363,62 @@ impl<T: 'static> Records<T> {
             let key = named(self.compute_in(app, || (self.0.key)(&record)))?;
             let (place, count) = self.place(&key);
             if let Some(place) = place {
-                let old = self.commit(app, Change::One(place), |items| {
-                    std::mem::replace(&mut items.all[place], record)
-                })?;
+                let old = self.replace(app, place, record)?;
                 self.replaced(Some(&key));
                 drop(old);
                 return Ok(());
             }
             self.check(app, count + 1)?;
+            let sorted = self.0.sorted.borrow();
+            let place = match &*sorted {
+                Some(sorted) => self.compute_in(app, || {
+                    sorted.place_of_new(&self.0.items.borrow().all, &record)
+                }),
+                None => count,
+            };
+            drop(sorted);
             self.commit(app, Change::All, |items| {
-                items.all.push(record);
-                items.keys.insert(key);
+                items.all.insert(place, record);
+                items.keys.shift_insert(place, key);
             })
         });
     }
 
+    /// Puts `record` where the one at `from` is, or where it belongs, and returns the
+    /// one that it replaces.
+    fn replace(&self, app: &Application, from: usize, record: T) -> Result<T, UsageError> {
+        let sorted = self.0.sorted.borrow();
+        let to = match &*sorted {
+            Some(sorted) => self.compute_in(app, || {
+                sorted.place_of_changed(&self.0.items.borrow().all, from, &record)
+            }),
+            None => from,
+        };
+        drop(sorted);
+        let what = match from == to {
+            true => Change::One(from),
+            false => Change::All,
+        };
+        self.commit(app, what, |items| {
+            let old = std::mem::replace(&mut items.all[from], record);
+            if to < from {
+                items.all[to..=from].rotate_right(1);
+            } else {
+                items.all[from..=to].rotate_left(1);
+            }
+            items.keys.move_index(from, to);
+            old
+        })
+    }
+
     /// Puts another record in, so that it is at `index` afterwards, counted from 0.
     ///
-    /// An error, which changes nothing, if there is one with the same key, or if
-    /// `index` is past the end.
+    /// An error, which changes nothing, if there is one with the same key, if
+    /// `index` is past the end, or if the records are [kept sorted](Self::keep_sorted).
     #[track_caller]
     pub fn insert(&self, index: usize, record: T) {
         self.change("insert", |app| {
+            self.check_unsorted()?;
             let key = named(self.compute_in(app, || (self.0.key)(&record)))?;
             let (place, count) = self.place(&key);
             if place.is_some() {
@@ -417,9 +467,7 @@ impl<T: 'static> Records<T> {
             if is_replaced {
                 return Err(UsageError::ReplacedWhileUpdated(key.to_owned()));
             }
-            let old = self.commit(app, Change::One(place), |items| {
-                std::mem::replace(&mut items.all[place], record)
-            })?;
+            let old = self.replace(app, place, record)?;
             self.replaced(Some(key));
             drop(old);
             Ok(())
@@ -449,10 +497,12 @@ impl<T: 'static> Records<T> {
     /// Sorts the records. Those that `order` calls equal keep their order, as in
     /// [`slice::sort_by`], whose rules for `order` hold here too.
     ///
-    /// Records that come later are not sorted in.
+    /// Records that come later are not sorted in: [`keep_sorted`](Self::keep_sorted)
+    /// does that. For records that it keeps sorted this is an error.
     #[track_caller]
     pub fn sort_by(&self, mut order: impl FnMut(&T, &T) -> std::cmp::Ordering) {
         self.change("sort_by", |app| {
+            self.check_unsorted()?;
             let places = self.compute_in(app, || {
                 let all = &self.0.items.borrow().all;
                 let mut places: Vec<usize> = (0..all.len()).collect();
@@ -466,6 +516,124 @@ impl<T: 'static> Records<T> {
         });
     }
 
+    /// Has a click on the header of `column` sort the records by `order`, and keeps them
+    /// sorted. Call it once for each column:
+    ///
+    /// ```
+    /// # struct File { name: String, size: u64 }
+    /// # fn build(ui: nativane::Ui, files: nativane::Records<File>) {
+    /// let name = ui.table_column().text("Name").grow(1);
+    /// let size = ui.table_column().text("Size").width(90);
+    /// ui.table()
+    ///     .child(name)
+    ///     .child(size)
+    ///     .records(files, |file| [file.name.clone(), format!("{} kB", file.size)]);
+    /// files.keep_sorted(name, |a, b| a.name.cmp(&b.name));
+    /// files.keep_sorted(size, |a, b| a.size.cmp(&b.size));
+    /// # }
+    /// ```
+    ///
+    /// The first column named sorts at the start. A click on another one sorts by that,
+    /// a second click on the same one reverses the order, and the arrow of the column
+    /// shows it. An [`on_click`](TableColumn::on_click) of the column runs after that.
+    /// Records that are equal keep their order, also when it is reversed.
+    ///
+    /// A record that [`put`](Self::put) or [`update`](Self::update) gives, or
+    /// [`set`](Self::set), goes to its place; the selection stays with it. So
+    /// [`sort_by`](Self::sort_by) and [`insert`](Self::insert) are errors from now on. A
+    /// record that may stay where it is stays, at the cost of two comparisons; one that
+    /// has to move costs a search and moves those between. Nothing is sorted again as a
+    /// whole. `order` only computes, as for `sort_by`, and may be called at any change.
+    ///
+    /// The column may be that of any Table, or of none yet; a click on it sorts these
+    /// records, also what else shows them, such as a [`List`]. The records have one
+    /// order, and only the column that gave it has an arrow. Named again, a column has
+    /// the new order. A column sorts one set of records, that which named it last.
+    /// Without its column an order stays.
+    #[track_caller]
+    pub fn keep_sorted(&self, column: TableColumn, order: impl Fn(&T, &T) -> Ordering + 'static) {
+        self.change("keep_sorted", |app| {
+            let node = column.0;
+            let Some(column) = node.id() else {
+                // It was reported.
+                return Ok(());
+            };
+            if node.ui() != self.0.ui {
+                return Err(UsageError::OtherApplication);
+            }
+            app.kind(column)?;
+            let Some(records) = self.0.id else {
+                return Ok(());
+            };
+            let order: Order<T> = Rc::new(order);
+            let is_reversed = match &*self.0.sorted.borrow() {
+                None => Some(false),
+                Some(sorted) => (sorted.column == column).then_some(sorted.is_reversed),
+            };
+            match is_reversed {
+                Some(is_reversed) => self.sort_from(app, column, &order, is_reversed)?,
+                // Refused like a change: nothing changes what a click does while
+                // something only computes.
+                None => {
+                    app.source_changed(records)?;
+                    app.set(column, PropertyId::Sort, arrow(None)?)?;
+                }
+            }
+            let this = *self;
+            column_clicks(self.0.ui).sort(app, column, records, move || {
+                this.clicked(column, &order);
+            })
+        });
+    }
+
+    /// A click on the column that gives this order.
+    fn clicked(&self, column: NodeId, order: &Order<T>) {
+        self.change("keep_sorted", |app| {
+            let is_reversed = match &*self.0.sorted.borrow() {
+                Some(sorted) => sorted.column == column && !sorted.is_reversed,
+                None => false,
+            };
+            self.sort_from(app, column, order, is_reversed)
+        });
+    }
+
+    /// Sorts by `order` from now on, and has the arrow on `column`.
+    fn sort_from(
+        &self,
+        app: &Application,
+        column: NodeId,
+        order: &Order<T>,
+        is_reversed: bool,
+    ) -> Result<(), UsageError> {
+        let places = self.compute_in(app, || {
+            let all = &self.0.items.borrow().all;
+            order.places(all, is_reversed)
+        });
+        self.commit(app, Change::All, |items| items.reorder(places))?;
+        let sorted = Sorted {
+            column,
+            order: Rc::clone(order),
+            is_reversed,
+        };
+        let old = self.0.sorted.replace(Some(sorted));
+        if let (Some(old), Some(records)) = (&old, self.0.id)
+            && old.column != column
+            && column_clicks(self.0.ui).sorts(old.column, records)
+        {
+            // Fails if that column is gone, which is no matter.
+            let _ = app.set(old.column, PropertyId::Sort, arrow(None)?);
+        }
+        drop(old);
+        app.set(column, PropertyId::Sort, arrow(Some(is_reversed))?)
+    }
+
+    fn check_unsorted(&self) -> Result<(), UsageError> {
+        match *self.0.sorted.borrow() {
+            Some(_) => Err(UsageError::KeptSorted),
+            None => Ok(()),
+        }
+    }
+
     /// Replaces all records. Two with the same key are an error, which changes
     /// nothing.
     ///
@@ -475,8 +643,13 @@ impl<T: 'static> Records<T> {
     pub fn set(&self, records: impl IntoIterator<Item = T>) {
         let all: Vec<T> = records.into_iter().collect();
         self.change("set", |app| {
-            let new = self.compute_in(app, || Items::new(all, &self.0.key))?;
+            let mut new = self.compute_in(app, || Items::new(all, &self.0.key))?;
             self.check(app, new.all.len())?;
+            if let Some(sorted) = &*self.0.sorted.borrow() {
+                let places =
+                    self.compute_in(app, || sorted.order.places(&new.all, sorted.is_reversed));
+                new.reorder(places);
+            }
             let old = self.commit(app, Change::All, |items| std::mem::replace(items, new))?;
             self.replaced(None);
             drop(old);

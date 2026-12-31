@@ -41,11 +41,14 @@
 #include "error.hpp"
 #include "property.hpp"
 #include "signal.hpp"
+#include "sorted.hpp"
 
 namespace nativane {
 
 template <class T>
 class records;
+
+class table_column;
 
 /// Declared here, defined with the other handles.
 class child;
@@ -78,10 +81,6 @@ template <class F, class T>
 concept builds_rows = requires(std::decay_t<F>& function, signal<T> record) {
     { function(std::move(record)) } -> std::convertible_to<child>;
 };
-
-/// Whether the first of two records comes before the second.
-template <class F, class T>
-concept order_of = std::is_invocable_r_v<bool, std::decay_t<F>&, const T&, const T&>;
 
 /// What records are sorted by: a function of one, or a pointer to a member.
 template <class F, class T>
@@ -215,6 +214,21 @@ public:
         return record;
     }
 
+    /// Puts the record at `from` at `to`, and those between one further.
+    void move(std::size_t from, std::size_t to) noexcept
+    {
+        settled_ = (std::min)({settled_, from, to});
+        const auto turn = [from, to](auto& one) {
+            const auto at = [&one](std::size_t place) { return one.begin() + difference(place); };
+            if (to < from)
+                std::rotate(at(to), at(from), at(from + 1));
+            else
+                std::rotate(at(from), at(from + 1), at(to + 1));
+        };
+        turn(all_);
+        turn(order_);
+    }
+
     /// Puts at each place the record that was at the one that `from` has for it.
     void reorder(const std::vector<std::size_t>& from)
     {
@@ -267,6 +281,7 @@ struct update_frame {
 template <class T>
 struct record_items {
     record_list<T> list;
+    std::optional<kept_order<T>> kept;
     /// Each ends with what the library has for it.
     std::vector<const shown_in*> shown;
     update_frame* updating = nullptr;
@@ -544,8 +559,8 @@ std::vector<T> list_of(R&& range)
 /// that is replaced or removed is destroyed at once, but a row of a List has a copy of
 /// its own, which goes with the row.
 ///
-/// T can be of any type that can be moved and assigned; `get`, `all` and `update` need a
-/// copy.
+/// T can be of any type that can be moved and assigned; `get`, `all`, `selected` and
+/// `update` need a copy.
 template <class T>
 class records {
     static_assert(detail::record<T>, "a record can be moved and assigned, and is no bool");
@@ -660,22 +675,25 @@ public:
         std::string key;
         if (!is_open(from) || !make_key(record, key, from))
             return;
-        if (const auto place = list().find(key))
-            replace(*place, std::move(record), from);
-        else
-            add(list().size(), std::move(record), std::move(key), from);
+        if (const auto place = list().find(key)) {
+            const std::size_t to = place_of_changed(*place, record);
+            replace(*place, to, std::move(record), from);
+        } else {
+            const std::size_t to = place_of_new(record);
+            add(to, std::move(record), std::move(key), from);
+        }
     }
 
     /// Puts another record in, so that it is at `index` afterwards, counted from 0.
     ///
-    /// An error, which changes nothing, if there is one with the same key, or if
-    /// `index` is past the end.
+    /// An error, which changes nothing, if there is one with the same key, if `index`
+    /// is past the end, or if the records are kept sorted.
     void insert(std::size_t index, T record,
         std::source_location where = std::source_location::current()) const
     {
         const detail::call from{"records", "insert", where};
         std::string key;
-        if (!is_open(from) || !make_key(record, key, from))
+        if (!is_open(from) || is_kept(from) || !make_key(record, key, from))
             return;
         const std::size_t count = list().size();
         if (list().find(key))
@@ -728,8 +746,10 @@ public:
                 "the record " + detail::quoted(old_key)
                     + " was replaced while `update` changed a copy of it: make all of the "
                       "change in one `update`");
-        else
-            replace(*place, std::move(record), from);
+        else {
+            const std::size_t to = place_of_changed(*place, record);
+            replace(*place, to, std::move(record), from);
+        }
         return true;
     }
 
@@ -761,13 +781,14 @@ public:
     ///     files.sort_by([](const file& a, const file& b) { return a.size > b.size; });
     ///
     /// Those that are equal keep their order, as in `std::stable_sort`, whose rules for
-    /// an order hold here too. Records that come later are not sorted in.
+    /// an order hold here too. Records that come later are not sorted in: `keep_sorted`
+    /// does that. For records that it keeps sorted this is an error.
     template <class F>
         requires detail::order_of<F, T> || detail::sort_key_of<F, T>
     void sort_by(F by, std::source_location where = std::source_location::current()) const
     {
         const detail::call from{"records", "sort_by", where};
-        if (!is_open(from))
+        if (!is_open(from) || is_kept(from))
             return;
         const std::vector<T>& all = list().all();
         std::vector<std::size_t> places(all.size());
@@ -785,6 +806,67 @@ public:
             return;
         list().reorder(places);
         tell(from);
+    }
+
+    /// Has a click on the header of `column` sort the records by `by`, which is as for
+    /// `sort_by`, and keeps them sorted. Call it once for each column:
+    ///
+    ///     files.keep_sorted(by_name, &file::name);
+    ///     files.keep_sorted(by_size, &file::size);
+    ///
+    /// The first column named sorts at the start. A click on another one sorts by that,
+    /// a second click on the same one reverses the order, and the arrow of the column
+    /// shows it. The `on_click` of the column runs after that. Records that are equal
+    /// keep their order, also when it is reversed.
+    ///
+    /// A record that `put`, `update` or `set` gives goes to its place; the selection
+    /// stays with it. So `sort_by` and `insert` are errors from now on. A record that
+    /// may stay where it is stays, at the cost of two comparisons; one that has to move
+    /// costs a search and moves those between. `by` only computes, and may be called at
+    /// any change. It is kept with the records, so it must not hold them itself: they
+    /// would never be freed.
+    ///
+    /// The column may be that of any `table`, or of none yet; a click on it sorts these
+    /// records. They have one order, and only the column that gave it has an arrow.
+    /// Named again, a column has the new order. A column sorts one set of records, that
+    /// which named it last. Without its column an order stays.
+    template <class Column, class F>
+        requires std::same_as<Column, table_column>
+        && (detail::order_of<F, T> || detail::sort_key_of<F, T>)
+    void keep_sorted(Column column, F by,
+        std::source_location where = std::source_location::current()) const
+    {
+        const detail::call from{"records", "keep_sorted", where};
+        const nva_node node = column.handle();
+        if (!is_open(from) || node == 0)
+            return;
+        auto made = detail::make_order<T>(std::move(by));
+        made.column = node;
+        const auto& kept = handle_->items->kept;
+        if (!kept || kept->column == node) {
+            detail::kept_order<T> now = made;
+            now.is_reversed = kept && kept->is_reversed;
+            if (!sort_from(std::move(now), from))
+                return;
+        } else if (!detail::check(nva_table_column_set_sort(node, NVA_SORT_ORDER_NONE), from)) {
+            return;
+        }
+        const auto click = detail::column_click_of(node, from);
+        if (!click)
+            return;
+        auto clicked = [self = *this, made = std::move(made), from] {
+            if (!self.is_open(from))
+                return;
+            detail::kept_order<T> now = made;
+            const auto& before = self.handle_->items->kept;
+            now.is_reversed = before && before->column == now.column && !before->is_reversed;
+            self.sort_from(std::move(now), from);
+        };
+        using kept_click = detail::kept<decltype(clicked)>;
+        click->sort = std::shared_ptr<void>(
+            new kept_click{from, std::move(clicked)}, &detail::release<kept_click>);
+        click->run_sort = &detail::run_clicked<kept_click>;
+        click->sorts = handle_->id;
     }
 
     /// Replaces all records by those of a range, such as a `std::vector`. Two with the
@@ -984,7 +1066,13 @@ private:
     void set_all(std::vector<T> all, const detail::call& from) const
     {
         detail::record_list<T> made;
-        if (!is_open(from) || !fill(made, std::move(all), from) || !announce(from))
+        if (!is_open(from) || !fill(made, std::move(all), from))
+            return;
+        if (const auto kept = handle_->items->kept) {
+            const detail::computing now(handle_->app);
+            made.reorder(kept->places(made.all(), kept->is_reversed));
+        }
+        if (!announce(from))
             return;
         // The old ones go at the end.
         std::swap(list(), made);
@@ -1003,14 +1091,80 @@ private:
         tell(from);
     }
 
-    void replace(std::size_t place, T&& record, const detail::call& from) const
+    /// Puts the record where the one at `place` is, or at `to`.
+    void replace(std::size_t place, std::size_t to, T&& record, const detail::call& from) const
     {
         if (!announce(from))
             return;
         // It goes at the end, when all is as it will be.
         [[maybe_unused]] const T old = list().replace(place, std::move(record));
-        handle_->items->has_replaced(list().key(place));
-        tell(from, place);
+        if (to != place)
+            list().move(place, to);
+        handle_->items->has_replaced(list().key(to));
+        tell(from, to == place ? std::optional<std::size_t>(place) : std::nullopt);
+    }
+
+    std::size_t place_of_new(const T& record) const
+    {
+        // A copy, as for all calls of the function of an order.
+        const auto kept = handle_->items->kept;
+        if (!kept)
+            return list().size();
+        const detail::computing now(handle_->app);
+        return kept->place_of_new(list().all(), record);
+    }
+
+    std::size_t place_of_changed(std::size_t place, const T& record) const
+    {
+        const auto kept = handle_->items->kept;
+        if (!kept)
+            return place;
+        const detail::computing now(handle_->app);
+        return kept->place_of_changed(list().all(), place, record);
+    }
+
+    /// Sorts by `made` from now on, and has the arrow on its column. False if it could
+    /// not.
+    bool sort_from(detail::kept_order<T> made, const detail::call& from) const
+    {
+        std::vector<std::size_t> places;
+        {
+            const detail::computing now(handle_->app);
+            places = made.places(list().all(), made.is_reversed);
+        }
+        const nva_node column = made.column;
+        // Before anything changes, as the column may be gone.
+        if (!detail::check(nva_table_column_set_sort(column,
+                               made.is_reversed ? NVA_SORT_ORDER_DESCENDING
+                                                : NVA_SORT_ORDER_ASCENDING),
+                from)
+            || !announce(from))
+            return false;
+        auto& kept = handle_->items->kept;
+        const nva_node old = kept ? kept->column : 0;
+        kept = std::move(made);
+        if (!std::is_sorted(places.begin(), places.end()))
+            list().reorder(places);
+        tell(from);
+        if (old != 0 && old != column) {
+            const auto found = detail::columns().find(old);
+            if (found != detail::columns().end())
+                if (const auto click = found->second.lock(); click && click->sorts == handle_->id)
+                    // Fails if that column is gone, which is no matter.
+                    static_cast<void>(nva_table_column_set_sort(old, NVA_SORT_ORDER_NONE));
+        }
+        return true;
+    }
+
+    /// Whether the records are kept sorted, which is an error for who gives an order.
+    bool is_kept(const detail::call& from) const
+    {
+        if (!handle_->items->kept)
+            return false;
+        complain(from,
+            "these records are kept sorted: put gives a record its place, and a click on a "
+            "column sorts them");
+        return true;
     }
 
     /// Says that they are about to change. False if they may not. The library runs nothing
