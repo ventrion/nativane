@@ -2,6 +2,8 @@
 
 `canvas(ui, value, draw)` makes one. `value` is a state or a signal, and `draw` a function of your own that gets a pen and the value. It draws all of it, each time from an empty canvas.
 
+In a browser it is the same code and `Cargo.toml`, built for `wasm32-unknown-unknown` like the rest of the application; only Rust runs there.
+
 A chart, whose bars the user chooses with the mouse, the arrow keys or a screen reader, in Rust:
 
 ```rust
