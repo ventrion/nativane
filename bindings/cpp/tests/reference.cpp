@@ -772,10 +772,19 @@ void a_table_of_files()
             .on_change([=](const std::vector<std::string>& keys) { chosen.set(keys); })
             .on_submit([=] { open(chosen.get()); });
 
+        // It follows the selection and the records.
+        auto total = ui.label().text(
+            files.selected(chosen).map([](const std::vector<file>& found) {
+                int size = 0;
+                for (const file& f : found)
+                    size += f.size;
+                return std::to_string(size) + " kB selected";
+            }));
+
         files.update("src/main.rs", [](file& f) { f.size = 14; });
         // end: records
         // clang-format on
-        ui.window().child(ui.column().child(table));
+        ui.window().child(ui.column().child(table).child(total));
         const auto shows = [=](std::string_view rows) {
             return shown_by_now(std::string_view(nva_test_rows(table.handle())).ends_with(rows));
         };
@@ -797,6 +806,7 @@ void a_table_of_files()
                 if (!shows(rows))
                     return;
                 check_shows(rows);
+                CHECK_EQUAL(text_of(total), "14 kB selected");
                 perform(table.handle(), "submit");
             },
         });

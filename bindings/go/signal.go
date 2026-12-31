@@ -8,6 +8,7 @@ import "C"
 import (
 	"reflect"
 	"runtime"
+	"strings"
 )
 
 // The library orders the updates, and the values live here. Three objects, so
@@ -30,6 +31,9 @@ type Signal[T any] interface {
 	// error, and returns the zero value. So it does for a signal that could not be computed,
 	// because the function given to [Map] or [Combine] has panicked when it was
 	// called first, for example.
+	//
+	// In a function that computes another signal it is an error, unless this one is an
+	// input of that: [Map] says more.
 	Get() T
 
 	core() *signal[T]
@@ -74,6 +78,10 @@ func (s *signal[T]) core() *signal[T] { return s }
 
 func (s *signal[T]) Get() T {
 	if s.isReadable() {
+		if s.id != 0 && !s.app.hasEnded.Load() {
+			s.app.reads(s.id, "this "+strings.ToLower(s.of)+
+				" is read but is no input: name it with nativane.Combine")
+		}
 		return s.cell.value
 	}
 	var zero T
@@ -229,6 +237,12 @@ func isSame[T any](a, b T) (same bool) {
 //
 //	text := nativane.Map(count, func(n int) string { return fmt.Sprint("Count: ", n) })
 //
+// It runs again when the input has changed, and only then. So it is an error if it reads
+// another state, signal or [Records] with Get: the signal would keep an old value. Name
+// each with [Combine]:
+//
+//	share := nativane.Combine(nativane.Combine(amount, people, each), tip, withTip)
+//
 // The library holds the function for as long as the signal lives. So if it
 // captures what holds the signal, such as a struct whose field gets the result,
 // both stay until the application ends, and the function runs on each change:
@@ -304,10 +318,11 @@ func deriveComparing[T any](app *application, from call, inputs [2]C.nva_signal,
 	output := &cell[T]{}
 	made := &signal[T]{app: app, cell: output, of: "Signal"}
 	hasRun := false
+	function := &signalFunction{call: from, inputs: inputs}
 	run := func() bool {
 		hasRun = true
 		var next cell[T]
-		compute(&next)
+		app.following(function, func() { compute(&next) })
 		if !next.isThere || output.isThere && isSame(output.value, next.value) {
 			return false
 		}
@@ -335,7 +350,15 @@ func deriveComparing[T any](app *application, from call, inputs [2]C.nva_signal,
 	isTold := result.is_told != 0
 	app.reportResult(result, &from)
 	if isMissing {
-		if failed := from.try(func() { run() }); failed != nil {
+		var failed *Error
+		compute := func() { failed = from.try(func() { run() }) }
+		if app.hasEnded.Load() {
+			// Any goroutine may be here.
+			compute()
+		} else {
+			app.whileComputed(compute)
+		}
+		if failed != nil {
 			if isTold {
 				app.report(failed)
 			} else {

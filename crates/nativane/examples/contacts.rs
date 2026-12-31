@@ -83,14 +83,8 @@ fn build(ui: Ui) {
         book.people.put(book.person(name, city, country));
     }
 
-    // There is no signal of one record, so this copies all at each change.
-    let all = book.people.map(<[Person]>::to_vec);
-    let person = all.combine(&book.chosen, |all, chosen| {
-        let found = all
-            .iter()
-            .find(|person| chosen.first() == Some(&person.key));
-        found.cloned().unwrap_or_default()
-    });
+    let chosen = book.people.selected(&book.chosen);
+    let person = chosen.map(|found| found.first().cloned().unwrap_or_default());
     let is_chosen = person.map(|person| !person.key.is_empty());
 
     let page = ui.state(String::from("Details"));

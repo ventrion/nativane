@@ -101,7 +101,11 @@ impl From<UsageError> for Failure {
             | UsageError::TooManyEffects
             | UsageError::TooManyRecords(_)
             | UsageError::TooManyRows { .. } => status::LIMIT,
-            UsageError::Recomputing | UsageError::SourceInRow => status::STATE,
+            UsageError::Recomputing
+            | UsageError::SourceInRow
+            // Of the binding for Rust, which knows what is read.
+            | UsageError::UnnamedInput(_)
+            | UsageError::UnnamedRecords => status::STATE,
             UsageError::OtherApplication => status::OTHER_APPLICATION,
             UsageError::ApplicationGone => status::ENDED,
         };

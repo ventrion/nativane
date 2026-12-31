@@ -26,6 +26,8 @@ template <class T>
 class signal;
 template <class T>
 class state;
+template <class T>
+class records;
 
 namespace detail {
 
@@ -119,8 +121,9 @@ inline void release_signal(nva_app app, nva_signal id) noexcept
 /// What the application holds of a signal.
 template <class T>
 struct signal_handle {
-    signal_handle(nva_app in, nva_signal signal, std::shared_ptr<cell<T>> place)
-        : app(in), id(signal), value(std::move(place))
+    signal_handle(
+        nva_app in, nva_signal signal, std::shared_ptr<cell<T>> place, bool is_set = false)
+        : app(in), id(signal), value(std::move(place)), is_state(is_set)
     {
     }
     signal_handle(const signal_handle&) = delete;
@@ -132,28 +135,37 @@ struct signal_handle {
     /// not.
     const nva_signal id;
     const std::shared_ptr<cell<T>> value;
+    const bool is_state;
 };
 
 /// How a derived signal is computed. `compute` returns the new value, or
 /// nothing if an input has none or the function has returned no text.
 template <class U, class Compute>
 struct computation {
+    nva_app app;
     call from;
+    /// 0 for one that could not be made, or that there is not.
+    nva_signal inputs[2];
     Compute compute;
     std::shared_ptr<cell<U>> output;
-    /// For the record of a row: a record that was put again, or changed where `==`
-    /// does not look, is a change too.
-    bool always_changes = false;
+    /// Whether a value leaves the signal as it is.
+    bool (*is_same)(const U&, const U&);
     bool has_run = false;
+    /// Whether the function has read something that is no input.
+    bool is_told = false;
 
     /// Whether the value has changed.
     bool run(bool& is_null)
     {
         has_run = true;
-        std::shared_ptr<const U> next = compute(is_null);
+        std::shared_ptr<const U> next;
+        {
+            const computes_signal now(app, from, inputs, is_told);
+            next = compute(is_null);
+        }
         if (next == nullptr)
             return false;
-        if (!always_changes && output->value != nullptr && is_same_value(*output->value, *next))
+        if (output->value != nullptr && is_same(*output->value, *next))
             return false;
         // The old value goes at the end, when the new one is there.
         output->value.swap(next);
@@ -210,7 +222,7 @@ inline bool refresh_inputs(const nva_signal* inputs, std::size_t count) noexcept
 /// Makes a signal that is computed from `inputs`. Those that are 0 never change.
 template <class U, class Compute>
 signal<U> derive(nva_app app, const nva_signal (&inputs)[2], Compute compute, const call& from,
-    bool always_changes = false)
+    bool (*is_same)(const U&, const U&) = &is_same_value<U>)
 {
     using work = computation<U, Compute>;
     nva_signal live[2];
@@ -221,7 +233,7 @@ signal<U> derive(nva_app app, const nva_signal (&inputs)[2], Compute compute, co
     auto output = std::make_shared<cell<U>>();
     // Shared, to have it still if the library refuses the signal.
     const std::shared_ptr<work> shared(
-        new work{from, std::move(compute), output, always_changes});
+        new work{app, from, {inputs[0], inputs[1]}, std::move(compute), output, is_same});
     const nva_signal id = nva_derived_new(app, live, count, &recompute<work>,
         new std::shared_ptr<work>(shared), &release<std::shared_ptr<work>>);
     if (id == 0) {
@@ -240,6 +252,7 @@ signal<U> derive(nva_app app, const nva_signal (&inputs)[2], Compute compute, co
             bool is_null = false;
             NATIVANE_TRY
             {
+                const in_computation now;
                 shared->run(is_null);
             }
             NATIVANE_CATCH
@@ -272,14 +285,26 @@ public:
     /// application, and if the signal could not be computed, because the function
     /// given to `map` or `combine` has thrown when it was called first, for
     /// example. Without exceptions it prints the error and ends the program.
+    ///
+    /// In a function that computes another signal it is an error, reported with the
+    /// place of that, unless this one is an input of it: `map` says more.
     T get(std::source_location where = std::source_location::current()) const
         requires std::is_copy_constructible_v<T>
     {
+        detail::reads(handle_->app, handle_->id,
+            handle_->is_state ? "this state is read but is no input: name it with `combine`"
+                              : "this signal is read but is no input: name it with `combine`");
         return *current({"signal", "get", where});
     }
 
     /// A signal whose value is `function` of this one's. The function only
     /// computes: it must not set a state.
+    ///
+    /// It runs again when its inputs have changed, and only then. So it is an error if it
+    /// reads another state, signal or records with `get`: the signal would keep an old
+    /// value. Name each with `combine`:
+    ///
+    ///     auto share = amount.combine(people, std::divides()).combine(tip, std::plus());
     ///
     /// The library holds the function for as long as the signal lives. So if it
     /// captures what holds the signal, such as a `shared_ptr` to the struct whose
@@ -377,9 +402,11 @@ private:
     friend class signal;
     template <class>
     friend class property;
+    template <class>
+    friend class records;
     template <class U, class Compute>
-    friend signal<U> detail::derive(
-        nva_app, const nva_signal (&)[2], Compute, const detail::call&, bool);
+    friend signal<U> detail::derive(nva_app, const nva_signal (&)[2], Compute,
+        const detail::call&, bool (*)(const U&, const U&));
 };
 
 /// A signal whose value the application sets. `ui::state` makes it.

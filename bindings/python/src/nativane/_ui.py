@@ -27,7 +27,7 @@ from ._errors import (
 )
 from ._library import last_error, library
 from ._records import Records
-from ._signal import State
+from ._signal import Recomputation, State
 from ._values import Refused, kind_of, shown, utf8
 
 T = TypeVar("T")
@@ -57,6 +57,7 @@ class UiBase:
         "_app",
         "_collected",
         "_ended",
+        "_functions",
         "_held",
         "_is_building_row",
         "_is_telling",
@@ -67,6 +68,7 @@ class UiBase:
         "_recomputing",
         "_row_error",
         "_thread",
+        "_told_at",
     )
 
     def __init__(self, on_error: Given | None) -> None:
@@ -84,6 +86,10 @@ class UiBase:
         # How many functions are running that only compute, such as those given to
         # `map`.
         self._recomputing = 0
+        # Those of them that compute a signal, the innermost last, and the lines whose
+        # signals have read what is no input of them. Each is told of once.
+        self._functions: list[Recomputation] = []
+        self._told_at: set[tuple[str, int]] = set()
         # The errors that wait until the library computes nothing any more.
         self._held: deque[Error] = deque()
         self._is_building_row = False
@@ -406,6 +412,25 @@ class UiBase:
             self._posted.drop()
             while self._held:
                 show(self._held.popleft())
+
+    def _reads(self, signal: int, message: str) -> None:
+        """Reports it if the function that computes a signal reads another one, or
+        records with this one, that is no input of it. It would not learn of a change.
+        For a caller who has seen that there is such a function."""
+        function = self._functions[-1]
+        # A forked process has only copies, which do not change.
+        if self._ended is not None or not signal:
+            return
+        if function.is_told or signal in function.inputs:
+            return
+        function.is_told = True
+        error = function.given.call.error(message)
+        if error.filename is not None and error.lineno is not None:
+            place = error.filename, error.lineno
+            if place in self._told_at:
+                return
+            self._told_at.add(place)
+        self._report(error)
 
     def _enter_recomputation(self) -> None:
         self._recomputing += 1

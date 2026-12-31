@@ -19,18 +19,29 @@ def build(ui: Ui) -> None:
     has_tip = ui.state(False)
 
     # snippet: share
-    # A fault: the tip is only read here, so a click on it computes nothing.
-    def pays(amount: str, people: str) -> str:
-        tip = 1.1 if has_tip.get() else 1.0
-        return f"Each pays {number(amount) * tip / number(people):.2f}"
+    # A fault: every handler has to call this, and that of the tip does not.
+    share = ui.state("")
 
-    share = amount.combine(people, pays)
+    def split() -> None:
+        tip = 1.1 if has_tip.get() else 1.0
+        each = number(amount.get()) * tip / number(people.get())
+        share.set(f"Each pays {each:.2f}")
+
+    split()
     # end: share
 
+    def set_people(chosen: str) -> None:
+        people.set(chosen)
+        split()
+
     # snippet: amount
+    def set_amount(text: str) -> None:
+        amount.set(text)
+        split()
+
     # A fault: the label beside the field does not name it.
     amount_field = (
-        ui.text_input().id("amount").grow(1).value(amount).on_change(amount.set)
+        ui.text_input().id("amount").grow(1).value(amount).on_change(set_amount)
     )
     # end: amount
     people_field = (
@@ -39,7 +50,7 @@ def build(ui: Ui) -> None:
         .accessible_label("People")
         .options(["1", "2", "3", "4"])
         .value(people)
-        .on_change(people.set)
+        .on_change(set_people)
     )
     tip = (
         ui.checkbox()

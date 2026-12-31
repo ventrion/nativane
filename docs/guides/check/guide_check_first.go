@@ -28,14 +28,16 @@ func build(ui nativane.UI) error {
 	hasTip := nativane.NewState(ui, false)
 
 	// snippet: share
-	// A fault: the tip is only read here, so a click on it computes nothing.
-	share := nativane.Combine(amount, people, func(amount, people string) string {
-		share := number(amount) / number(people)
+	// A fault: every handler has to call this, and that of the tip does not.
+	share := nativane.NewState(ui, "")
+	split := func() {
+		each := number(amount.Get()) / number(people.Get())
 		if hasTip.Get() {
-			share *= 1.1
+			each *= 1.1
 		}
-		return fmt.Sprintf("Each pays %.2f", share)
-	})
+		share.Set(fmt.Sprintf("Each pays %.2f", each))
+	}
+	split()
 	// end: share
 
 	// snippet: amount
@@ -44,14 +46,20 @@ func build(ui nativane.UI) error {
 		ID("amount").
 		Grow(1).
 		BindValue(amount).
-		OnChange(amount.Set)
+		OnChange(func(text string) {
+			amount.Set(text)
+			split()
+		})
 	// end: amount
 	peopleField := ui.Select().
 		ID("people").
 		AccessibleLabel("People").
 		Options("1", "2", "3", "4").
 		BindValue(people).
-		OnChange(people.Set)
+		OnChange(func(chosen string) {
+			people.Set(chosen)
+			split()
+		})
 	tip := ui.Checkbox().
 		ID("tip").
 		Text("Add 10% tip").

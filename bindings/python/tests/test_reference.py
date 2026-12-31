@@ -738,10 +738,14 @@ class Reference(unittest.TestCase):
                 .on_submit(lambda: open_all(chosen.get()))
             )
 
+            # It follows the selection and the records.
+            size = files.selected(chosen).map(lambda found: sum(f.size for f in found))
+            status = ui.label().text(size.map(lambda size: f"{size} kB selected"))
+
             files.update("src/main.rs", lambda file: replace(file, size=14))
             # end: records
             # fmt: on
-            ui.window().child(ui.column().child(table))
+            ui.window().child(ui.column().child(table).child(status))
             yield
             yield
             main, lib = "src/main.rs=main.rs|14 kB", "src/lib.rs=lib.rs|4 kB"
@@ -758,6 +762,7 @@ class Reference(unittest.TestCase):
                 lambda: support.rows(table).endswith(f"{lib}, *{main}")
             )
             self.assertTrue(support.rows(table).endswith(f"{lib}, *{main}"))
+            self.assertIn("14 kB selected", support.described(status))
             opened.clear()
             support.perform(table, "submit")
             yield

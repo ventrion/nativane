@@ -84,7 +84,7 @@ A list of tasks: Enter or the button adds one, a check box ticks it off, a butto
 
 ## States and signals
 
-`nativane.NewState(ui, value)` makes a `*nativane.State[T]`, which `Set` and `Update` change and `Get` reads. The function of `Update` returns the new value. `nativane.Map` and `nativane.Combine` derive a `nativane.Signal[T]`, which is read only. A derived signal is computed again only when one of its inputs changes: what else its function reads, such as another state with `Get`, is not followed, so name it as an input. A `*State[T]` is a `Signal[T]` too: give it to any `Bind...` method, `Map` or `Combine`. Every `Signal` has `Get`. A property that is given a signal with `Bind...` follows it; a property that is given a value stops following.
+`nativane.NewState(ui, value)` makes a `*nativane.State[T]`, which `Set` and `Update` change and `Get` reads. The function of `Update` returns the new value. `nativane.Map` and `nativane.Combine` derive a `nativane.Signal[T]`, which is read only. A derived signal is computed again only when one of its inputs changes. So it is an error if its function reads another state, signal or records with `Get`: name each with `Combine`, as in `nativane.Combine(nativane.Combine(a, b, f), c, g)`. A `*State[T]` is a `Signal[T]` too: give it to any `Bind...` method, `Map` or `Combine`. Every `Signal` has `Get`. A property that is given a signal with `Bind...` follows it; a property that is given a value stops following.
 
 State goes one way. A control that the user changes, such as a text input, check box, select or slider, and that follows a state needs `OnChange` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
 
@@ -117,6 +117,7 @@ The function of `nativane.TableRecords(table, files, ...)` returns the texts of 
 | `Set(records)` | Replaces all by the elements of a slice, which it copies. |
 | `All()` | A copy of all of them, a `[]T` in their order, as to save them. |
 | `nativane.MapRecords(files, func(records []T) R { ... })` | A signal of all of them, for example for their number. The function neither changes nor keeps the slice. |
+| `Selected(keys)` | A signal of the records with the keys of another signal, a `[]T` in their order. What is gone is not in it. |
 
 Two records with the same key, or an empty key, are an error, which changes nothing, and so is an `Update` of a record that was replaced while its function ran. `Get`, `Update` and `Remove` of a key that is gone do nothing. If the function for the texts panics, or returns another number of them, the rows stay empty and the handler of `App.OnError` learns of it. `Insert` and `Remove` move every record after theirs, so take many out with one `Set` of those that stay.
 

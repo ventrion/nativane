@@ -69,6 +69,10 @@ name = "signals"
 required-features = ["headless"]
 
 [[test]]
+name = "inputs"
+required-features = ["headless"]
+
+[[test]]
 name = "examples"
 required-features = ["inspect"]
 

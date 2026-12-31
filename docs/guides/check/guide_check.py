@@ -19,7 +19,7 @@ def build(ui: Ui) -> None:
     has_tip = ui.state(False)
 
     # snippet: share
-    # The tip is an input of the signal, so a click on it computes anew.
+    # The line follows all three, so no handler has to think of it.
     share = amount.combine(
         people, lambda amount, people: number(amount) / number(people)
     ).combine(

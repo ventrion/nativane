@@ -185,6 +185,16 @@ pub enum UsageError {
     /// derived signal is recomputed, or records are asked for their texts or sorted.
     #[error("nothing can be changed while a signal, a text of a row or an order is computed")]
     Recomputing,
+    /// The function of a signal reads another state or signal than its inputs, of which
+    /// the signal would not learn when it changes.
+    #[error("this {0} is read but is no input: name it with `combine`")]
+    UnnamedInput(&'static str),
+    /// The function of a signal reads records that are no input of it.
+    #[error(
+        "these records are read but are no input: name what `selected` or `map` makes of \
+         them with `combine`"
+    )]
+    UnnamedRecords,
     /// Signals and nodes of different applications cannot be combined.
     #[error("the signals or nodes belong to different applications")]
     OtherApplication,

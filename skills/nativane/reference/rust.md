@@ -182,7 +182,7 @@ fn row(
 
 ## States and signals
 
-`ui.state(value)` makes a `State<T>`, which `set` and `update` change and `get` reads. `map` and `combine` derive a `Signal<T>`, which is read only. A derived signal is computed again only when one of its inputs changes: what else its function reads, such as another state with `get`, is not followed, so name it as an input. A `State` can be used wherever a `&Signal` is taken, and both have `get`. A property that is given a state or a signal follows it; a property that is given a value stops following.
+`ui.state(value)` makes a `State<T>`, which `set` and `update` change and `get` reads. `map` and `combine` derive a `Signal<T>`, which is read only. A derived signal is computed again only when one of its inputs changes. So it is an error if its function reads another state, signal or records with `get`: name each with `combine`, as in `a.combine(&b, f).combine(&c, g)`. A `State` can be used wherever a `&Signal` is taken, and both have `get`. A property that is given a state or a signal follows it; a property that is given a value stops following.
 
 State goes one way. A control that the user changes, such as a text input, check box, select or slider, and that follows a state needs `on_change` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
 
@@ -266,6 +266,11 @@ let table = ui.table().grow(1)
     .on_change(move |keys| chosen.set(keys))
     .on_submit(move || open(chosen.get()));
 
+// It follows the selection and the records.
+let size = files.selected(&chosen)
+    .map(|found| found.iter().map(|file| file.size).sum::<u64>());
+let status = ui.label().text(size.map(|size| format!("{size} kB selected")));
+
 files.update("src/main.rs", |file| file.size = 12);
 ```
 
@@ -280,6 +285,7 @@ files.update("src/main.rs", |file| file.size = 12);
 | `set(records)` | Replaces all. |
 | `all()` | A copy of all of them, a `Vec<T>` in their order, as to save them. |
 | `map(\|records\| ...)` | A signal of all of them, a slice, for example for their number. |
+| `selected(&keys)` | A signal of the records with the keys of another signal, a `Vec<T>` in their order. What is gone is not in it. |
 
 Two records with the same key, or an empty key, are an error, which changes nothing, and so is an `update` of a record that was replaced while its function ran. `get`, `update` and `remove` of a key that is gone do nothing. `insert` and `remove` move every record after theirs, so take many out with one `set` of those that stay.
 

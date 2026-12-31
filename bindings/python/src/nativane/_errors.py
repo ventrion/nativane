@@ -19,6 +19,10 @@ WRONG_THREAD: Final = (
 ONLY_COMPUTES: Final = (
     "nothing can be changed while a signal, a text of a row or an order is computed"
 )
+READ_RECORDS: Final = (
+    "these records are read but are no input: name what `selected` or `map` makes of "
+    "them with `combine`"
+)
 OTHER_APPLICATION: Final = "the signals or nodes belong to different applications"
 
 _PACKAGE = "nativane."

@@ -80,8 +80,11 @@ func mistakes(ui nativane.UI) error {
 
 	// Records.
 	words := nativane.NewRecords(ui, []string{"a"}, func(word string) string { return word })
-	nativane.NewRecords(ui, []int{1}, func(n int) int { return n })                      // wrong
-	nativane.NewRecords(ui, []int{1}, func(word string) string { return word })          // wrong
+	nativane.NewRecords(ui, []int{1}, func(n int) int { return n })             // wrong
+	nativane.NewRecords(ui, []int{1}, func(word string) string { return word }) // wrong
+	words.Selected(nativane.NewState(ui, []string{"a"}))
+	words.Selected(nativane.NewState(ui, "a"))                                           // wrong
+	words.Selected([]string{"a"})                                                        // wrong
 	words.Put(1)                                                                         // wrong
 	words.Get(1)                                                                         // wrong
 	words.Update("a", func(word string) string { return word })                          // wrong

@@ -180,6 +180,10 @@ _Avoid_: Data binding, two-way binding (see Binding, which is something else)
 A signal whose value the application sets. A derived signal is computed instead.
 _Avoid_: Store, variable
 
+**Input**:
+A signal, or records, from whose value a derived signal is computed and which it follows. It is named when the signal is made. Below the bindings it is called a dependency.
+_Avoid_: Source, argument, input event (which is something else)
+
 **Records**:
 A list of the application whose items change in place and are found by their key. It is a signal; one of its items is a record.
 _Avoid_: Model, data source, collection, items

@@ -1,12 +1,12 @@
 //! What an interface is built with.
 
 use std::cell::{Cell, RefCell};
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::fmt;
 use std::panic::Location;
 use std::rc::{Rc, Weak};
 
-use nativane_core::{Application, UsageError, WeakApplication, WidgetKind};
+use nativane_core::{Application, SignalId, UsageError, WeakApplication, WidgetKind};
 
 use crate::error::{Call, Error};
 use crate::node::Node;
@@ -46,6 +46,8 @@ struct Shared {
     /// How many of the application's functions are running with which a signal,
     /// a row, texts, a key or an order is made, see [`computing`].
     computing: Cell<usize>,
+    /// Those of them that compute a signal, the innermost last.
+    functions: RefCell<Vec<Rc<Function>>>,
     /// Tells the handler in the next turn of the errors that wait.
     tell_held: Sender<()>,
 }
@@ -57,6 +59,27 @@ struct ErrorSlot {
     handler: RefCell<Option<ErrorHandler>>,
     /// The errors that were made while something was computed.
     held: RefCell<VecDeque<Error>>,
+    /// The lines whose signals have read what is no input of them. Each is told of once.
+    told: RefCell<HashSet<&'static Location<'static>>>,
+}
+
+/// A function of the application that computes a signal, and what the signal follows.
+pub(crate) struct Function {
+    call: Call,
+    inputs: Vec<SignalId>,
+    /// Whether it has read something else.
+    is_told: Cell<bool>,
+}
+
+impl Function {
+    pub fn new(call: Call, inputs: Vec<SignalId>) -> Rc<Function> {
+        let is_told = Cell::new(false);
+        Rc::new(Function {
+            call,
+            inputs,
+            is_told,
+        })
+    }
 }
 
 impl ErrorSlot {
@@ -94,6 +117,15 @@ impl Drop for ErrorSlot {
         for error in self.held.get_mut() {
             print(error);
         }
+    }
+}
+
+/// Takes the innermost function away again, also when a panic unwinds.
+struct Following<'a>(&'a RefCell<Vec<Rc<Function>>>);
+
+impl Drop for Following<'_> {
+    fn drop(&mut self) {
+        self.0.borrow_mut().pop();
     }
 }
 
@@ -138,6 +170,7 @@ impl Ui {
         let slot = Rc::new(ErrorSlot {
             handler: RefCell::new(on_error),
             held: RefCell::default(),
+            told: RefCell::default(),
         });
         let weak = Rc::downgrade(&slot);
         keep(app, slot);
@@ -152,6 +185,7 @@ impl Ui {
             collected: RefCell::new(Some(Vec::new())),
             on_error: weak,
             computing: Cell::new(0),
+            functions: RefCell::default(),
             // Cannot fail in an application that has just been made. Otherwise the
             // errors that wait would be told of before the next one, or printed.
             tell_held: tell_held.unwrap_or_else(|_| Sender::refused()),
@@ -387,6 +421,28 @@ pub(crate) fn computing<R>(ui: Ui, compute: impl FnOnce() -> R) -> R {
     computing.set(computing.get() + 1);
     let _end = Computing(computing);
     compute()
+}
+
+/// The same for a function that computes a signal.
+pub(crate) fn following<R>(ui: Ui, function: &Rc<Function>, compute: impl FnOnce() -> R) -> R {
+    ui.0.functions.borrow_mut().push(Rc::clone(function));
+    let _end = Following(&ui.0.functions);
+    computing(ui, compute)
+}
+
+/// Called when the application reads a signal, or records with this one. Reports it if a
+/// function that computes another one does it, which would not learn of a change.
+pub(crate) fn reads(ui: Ui, id: SignalId, wrong: impl FnOnce() -> UsageError) {
+    let function = match ui.0.functions.borrow().last() {
+        Some(last) if !last.is_told.get() && !last.inputs.contains(&id) => Rc::clone(last),
+        _ => return,
+    };
+    function.is_told.set(true);
+    let call = function.call;
+    let slot = ui.0.on_error.upgrade();
+    if slot.is_some_and(|slot| slot.told.borrow_mut().insert(call.location)) {
+        ui.report(call.error(wrong()));
+    }
 }
 
 /// Tells the developer, in the way of the platform.

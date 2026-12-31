@@ -9,6 +9,7 @@ import "C"
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"runtime"
 	"runtime/cgo"
@@ -142,6 +143,10 @@ type application struct {
 	// How many callbacks are running with which the library computes something: rows,
 	// texts and keys of records, and signals. It refuses changes itself then.
 	computed int
+	// The functions that compute a signal and are running, the innermost last.
+	functions []*signalFunction
+	// The lines whose signals have read what is no input of them. Each is told of once.
+	toldAt map[string]bool
 	// The last panic. The library tells of it when the callback has returned, and may
 	// still compute then, if the callback did.
 	failed           *Error
@@ -295,6 +300,56 @@ func (app *application) compute(function func()) {
 	// Also after a panic.
 	defer func() { app.computing-- }()
 	function()
+}
+
+// signalFunction is a function of the application that computes a signal, and what that
+// signal follows.
+type signalFunction struct {
+	call   call
+	inputs [2]C.nva_signal
+	// Whether it has read something else.
+	isTold bool
+}
+
+// following runs a function that computes a signal.
+func (app *application) following(by *signalFunction, function func()) {
+	// Nothing changes after the end, when every goroutine may do this, so nothing gets
+	// out of date. The same holds without an application.
+	if app == nowhere || app.hasEnded.Load() {
+		function()
+		return
+	}
+	depth := len(app.functions)
+	app.functions = append(app.functions, by)
+	// Also after a panic.
+	defer func() { app.functions = app.functions[:depth] }()
+	function()
+}
+
+// reads is called when the application reads a signal, or records with this one, on its
+// goroutine and before its end. It reports that if the function of another signal does it,
+// which would not learn of a change.
+func (app *application) reads(id C.nva_signal, wrong string) {
+	if len(app.functions) == 0 {
+		return
+	}
+	by := app.functions[len(app.functions)-1]
+	if by.isTold || id == by.inputs[0] || id == by.inputs[1] {
+		return
+	}
+	by.isTold = true
+	err := by.call.error(wrong)
+	if err.Line != 0 {
+		line := fmt.Sprint(err.File, ":", err.Line)
+		if app.toldAt[line] {
+			return
+		}
+		if app.toldAt == nil {
+			app.toldAt = map[string]bool{}
+		}
+		app.toldAt[line] = true
+	}
+	app.report(err)
 }
 
 // isComputing says whether a change is refused for that reason, which is reported then, in
