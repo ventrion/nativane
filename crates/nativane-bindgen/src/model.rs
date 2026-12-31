@@ -192,6 +192,9 @@ pub struct Property {
     pub is_shortcut: bool,
     /// Whether the value changes the natural size of a leaf.
     pub affects_size: bool,
+    /// Whether the widget of an extension may keep what it shows when it is given another
+    /// value. Only a library in Rust needs to know it before.
+    pub keeps: bool,
     /// The kinds of the nodes that a `node` can be. Empty for any other type.
     pub kinds: Vec<String>,
 }

@@ -5,9 +5,10 @@
  * A drawing by the application, with parts that the user can choose, for charts, ratings and diagrams.
  *
  * What holds for every function: it is called on one thread, which is also where the
- * library calls its functions. A status is 0 or negative, and a call that fails changes
- * nothing. Texts are UTF-8 with their length in bytes, and only valid until the call
- * returns. The whole contract is section 11 of docs/architecture.md of Nativane.
+ * library calls its functions. A status is 0 or negative, or that of a property that
+ * keeps what it shows, and a call that fails changes nothing. Texts are UTF-8 with their
+ * length in bytes, and only valid until the call returns. The whole contract is section
+ * 11 of docs/architecture.md of Nativane.
  */
 #ifndef NATIVANE_CANVAS_H
 #define NATIVANE_CANVAS_H
@@ -43,6 +44,10 @@ extern "C" {
 #define NATIVANE_CANVAS_ERROR_UNSUPPORTED (-11)
 /* It is not possible at this moment. */
 #define NATIVANE_CANVAS_ERROR_STATE (-12)
+/* No error, but what a function that sets a property may return: the widget has understood
+ * the value and keeps what it shows, the other value that its last event for this
+ * property has told. */
+#define NATIVANE_CANVAS_KEPT 1
 
 /* The shapes of a drawing. In its list of numbers each is this number and then its
  * fields in their order, and the texts follow each other in its text. */
@@ -120,7 +125,8 @@ NATIVANE_CANVAS_API nativane_canvas_canvas *nativane_canvas_canvas_new(void);
 /* Its GtkWidget, HWND or NSView, always the same one. */
 NATIVANE_CANVAS_API void *nativane_canvas_canvas_widget(nativane_canvas_canvas *self);
 
-/* The name of the chosen part. With one that no part has, none is chosen. */
+/* The name of the chosen part. With one that no part has, none is chosen.
+ * Returns NATIVANE_CANVAS_KEPT if it keeps what it shows. */
 NATIVANE_CANVAS_API int32_t nativane_canvas_canvas_set_value(
         nativane_canvas_canvas *self, const char *value, size_t value_len);
 

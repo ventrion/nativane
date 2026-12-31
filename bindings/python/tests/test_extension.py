@@ -45,6 +45,9 @@ class Sample:
         self.step = function("step", None, ctypes.c_double)
         self.idle = function("idle", None)
         self.amount = function("amount", ctypes.c_double)
+        self.lead = function("lead", None, ctypes.c_double)
+        self.keep_with = function("keep_with", None, ctypes.c_int32)
+        self.calls = function("calls", ctypes.c_int32)
         self.given = function("given", ctypes.c_int32)
         self.tell_tone = function("tell_tone", None, ctypes.c_int32)
         self.wraps = function("wraps", ctypes.c_int32)
@@ -595,6 +598,92 @@ class Extensions(unittest.TestCase):
             state.set(8)
             yield
             self.assertEqual(library.amount(), 8)
+
+        run(interface, told.append)
+        self.assertEqual(told_of(told), ["Stepper.amount: the amount cannot be -1"])
+
+    def test_an_agent_reads_what_the_widget_keeps_and_not_what_it_was_given(
+        self,
+    ) -> None:
+        told: list[Error] = []
+        library = self.library
+
+        def interface(ui: Ui) -> Iterator[None]:
+            state = ui.state(1.0)
+            number = stepper(ui).amount(state)
+            ui.window().child(number)
+
+            def shows(amount: int) -> None:
+                self.assertEqual(library.amount(), amount)
+                self.assertEqual(property_of(number, "value"), f'String("{amount}")')
+
+            yield
+            # The signal says 1, and the widget has gone from there to 8.
+            library.lead(8)
+            yield
+            self.assertEqual(library.calls(), 2)
+            shows(8)
+            state.set(2)
+            yield
+            shows(2)
+            # What it was led to is no longer what it has.
+            state.set(8)
+            yield
+            shows(8)
+            library.lead(9)
+            yield
+            # A value takes the place of the signal also then.
+            number.amount(8)
+            shows(9)
+            state.set(3)
+            yield
+            shows(9)
+            library.lead(10)
+            number.amount(9)
+            yield
+            shows(10)
+            number.amount(4)
+            shows(4)
+            library.lead(5)
+            yield
+            shows(5)
+            # A status that there is not is as 0.
+            library.keep_with(2)
+            number.amount(4)
+            self.assertEqual(property_of(number, "value"), 'String("4")')
+
+        try:
+            run(interface, told.append)
+        finally:
+            library.keep_with(1)
+        self.assertEqual(told, [])
+
+    def test_a_handler_that_takes_over_what_the_widget_keeps_gives_nothing_back(
+        self,
+    ) -> None:
+        told: list[Error] = []
+        library = self.library
+
+        def interface(ui: Ui) -> Iterator[None]:
+            state = ui.state(1.0)
+            number = stepper(ui).amount(state).on_change(state.set)
+            ui.window().child(number)
+            yield
+            library.lead(8)
+            yield
+            self.assertEqual((state.get(), library.calls()), (8, 1))
+            self.assertEqual(property_of(number, "value"), 'String("8")')
+            state.set(1)
+            yield
+            # It is known to have it still, also after a value that is refused.
+            self.assertEqual(library.calls(), 2)
+            self.assertEqual(property_of(number, "value"), 'String("8")')
+            number.amount(-1)
+            self.assertEqual(property_of(number, "value"), 'String("8")')
+            state.set(8)
+            yield
+            self.assertEqual((library.amount(), library.calls()), (8, 3))
+            self.assertEqual(property_of(number, "value"), 'String("8")')
 
         run(interface, told.append)
         self.assertEqual(told_of(told), ["Stepper.amount: the amount cannot be -1"])

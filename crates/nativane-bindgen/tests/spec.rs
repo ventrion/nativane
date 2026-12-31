@@ -467,6 +467,12 @@ fn affects_size_is_a_bool() {
 }
 
 #[test]
+fn no_property_of_our_own_kinds_keeps_what_it_shows() {
+    let text = error("default = 0", "default = 0\nkeeps = true");
+    assert!(text.contains("`keeps` is for an extension"), "{text}");
+}
+
+#[test]
 fn only_a_list_of_strings_can_be_distinct() {
     let list = |default: &str| {
         let text = format!("type = \"strings\"\ndefault = {default}\ndistinct = true");

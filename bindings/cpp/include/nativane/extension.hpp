@@ -148,6 +148,9 @@ struct foreign<nothing> {
     using told = void (*)(void*);
 };
 
+/// The status of a library whose widget has understood a value and keeps what it shows.
+inline constexpr std::int32_t kept_status = 1;
+
 /// What is known of a property.
 struct tracked {
     const char* name;
@@ -266,8 +269,12 @@ struct instance_of : std::enable_shared_from_this<instance_of<Library>> {
             return true;
         if (property.has != nullptr && *static_cast<const T*>(property.has.get()) == to)
             return true;
-        if (!succeeds(foreign<T>::put(set, widget, to), of))
+        const std::int32_t status = foreign<T>::put(set, widget, to);
+        if (!succeeds(status, of))
             return false;
+        // It has what the last event said, and an agent reads that already.
+        if (status == kept_status)
+            return true;
         property.has = nullptr;
         if (is_value(property))
             tell_value(foreign<T>::text(to));

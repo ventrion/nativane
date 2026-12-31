@@ -150,6 +150,16 @@ pub mod library {
 
     impl std::error::Error for Error {}
 
+    /// What a widget has done with a value of a property that it has understood.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum Given {
+        /// It has the value now.
+        Taken,
+        /// It keeps what it shows, the other value that its last event for this property
+        /// has told, and which an agent goes on to read.
+        Kept,
+    }
+
     /// A part of a widget, for an agent. The frame is in logical pixels from the top
     /// left corner of the widget.
     #[derive(Clone, Debug, PartialEq)]
@@ -308,7 +318,7 @@ pub mod library {
         fn set_very_long_name(&self, very_long_name: f64) -> Result<(), Error>;
 
         /// Ends with """
-        fn set_url(&self, url: &str) -> Result<(), Error>;
+        fn set_url(&self, url: &str) -> Result<Given, Error>;
 
         /// A name that the browser view has.
         fn set_address(&self, address: &str) -> Result<(), Error>;
@@ -323,7 +333,7 @@ pub mod library {
         fn set_is_very_bright(&self, is_very_bright: bool) -> Result<(), Error>;
 
         /// """ begins it
-        fn set_which_of_three(&self, which_of_three: ThreeWordEnum) -> Result<(), Error>;
+        fn set_which_of_three(&self, which_of_three: ThreeWordEnum) -> Result<Given, Error>;
 
         /// The number */ is "another"
         fn on_very_big_change(&self, tell: Box<dyn Fn(f64)>) -> Result<(), Error>;
@@ -517,7 +527,7 @@ pub mod library {
         fn widget_address(&self) -> *mut std::ffi::c_void;
 
         /// Ends with """
-        fn set_url(&self, url: &str) -> Result<(), Error>;
+        fn set_url(&self, url: &str) -> Result<Given, Error>;
 
         /// URL ends with a backslash \.
         fn on_url_change(&self, tell: Box<dyn Fn(String)>) -> Result<(), Error>;
@@ -619,6 +629,15 @@ mod binding {
     nativane::extension_enum!(Platform { Flag = "flag" });
 
     nativane::extension_enum!(Control { Start = "start" });
+
+    impl From<library::Given> for nativane::extension::Given {
+        fn from(given: library::Given) -> Self {
+            match given {
+                library::Given::Taken => Self::Taken,
+                library::Given::Kept => Self::Kept,
+            }
+        }
+    }
 
     pub use of_gauge2::*;
 
@@ -1325,6 +1344,19 @@ mod c_abi {
         };
         std::str::from_utf8(bytes).map_err(|_| Error::Value("the text is not UTF-8".into()))
     }
+
+    fn give<T: 'static>(
+        of: *mut T,
+        function: impl FnOnce(&T) -> Result<library::Given, Error>,
+    ) -> i32 {
+        match find(of).and_then(|one| run(|| function(&one))) {
+            Ok(library::Given::Taken) => 0,
+            Ok(library::Given::Kept) => KEPT,
+            Err(status) => status,
+        }
+    }
+
+    const KEPT: i32 = 1;
     const INTERNAL: i32 = -1;
     const PLATFORM: i32 = -3;
     const HANDLE: i32 = -6;
@@ -1383,7 +1415,7 @@ mod c_abi {
         given_url_len: usize,
     ) -> i32 {
         // SAFETY: the header demands texts and functions as they are used here.
-        call(of, |control| {
+        give(of, |control| {
             library::Gauge2::set_url(control, unsafe { utf8(given_url, given_url_len) }?)
         })
     }
@@ -1438,7 +1470,7 @@ mod c_abi {
         of: *mut platform::Gauge2,
         given_which_of_three: i32,
     ) -> i32 {
-        call(of, |control| {
+        give(of, |control| {
             library::Gauge2::set_which_of_three(
                 control,
                 known(
@@ -1743,7 +1775,7 @@ mod c_abi {
         given_url_len: usize,
     ) -> i32 {
         // SAFETY: the header demands texts and functions as they are used here.
-        call(of, |control| {
+        give(of, |control| {
             library::InnerPicture::set_url(control, unsafe { utf8(given_url, given_url_len) }?)
         })
     }

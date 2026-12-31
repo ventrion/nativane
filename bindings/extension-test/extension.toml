@@ -19,6 +19,7 @@ name = "amount"
 type = "f64"
 default = 0
 doc = "The number."
+keeps = true
 
 [[property]]
 name = "wraps"

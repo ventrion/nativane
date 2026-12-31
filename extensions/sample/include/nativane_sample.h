@@ -5,9 +5,10 @@
  * A number with two buttons.
  *
  * What holds for every function: it is called on one thread, which is also where the
- * library calls its functions. A status is 0 or negative, and a call that fails changes
- * nothing. Texts are UTF-8 with their length in bytes, and only valid until the call
- * returns. The whole contract is section 11 of docs/architecture.md of Nativane.
+ * library calls its functions. A status is 0 or negative, or that of a property that
+ * keeps what it shows, and a call that fails changes nothing. Texts are UTF-8 with their
+ * length in bytes, and only valid until the call returns. The whole contract is section
+ * 11 of docs/architecture.md of Nativane.
  */
 #ifndef NATIVANE_SAMPLE_H
 #define NATIVANE_SAMPLE_H
@@ -43,6 +44,10 @@ extern "C" {
 #define NATIVANE_SAMPLE_ERROR_UNSUPPORTED (-11)
 /* It is not possible at this moment. */
 #define NATIVANE_SAMPLE_ERROR_STATE (-12)
+/* No error, but what a function that sets a property may return: the widget has understood
+ * the value and keeps what it shows, the other value that its last event for this
+ * property has told. */
+#define NATIVANE_SAMPLE_KEPT 1
 
 /* An event without a value, and one with a truth value or an enum, a number or a
  * text. */
@@ -72,7 +77,8 @@ NATIVANE_SAMPLE_API nativane_sample_stepper *nativane_sample_stepper_new(void);
 /* Its GtkWidget, HWND or NSView, always the same one. */
 NATIVANE_SAMPLE_API void *nativane_sample_stepper_widget(nativane_sample_stepper *self);
 
-/* The number. */
+/* The number.
+ * Returns NATIVANE_SAMPLE_KEPT if it keeps what it shows. */
 NATIVANE_SAMPLE_API int32_t nativane_sample_stepper_set_amount(
         nativane_sample_stepper *self, double amount);
 
