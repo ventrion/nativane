@@ -1162,6 +1162,9 @@ dependencies = [
  "nativane",
  "nativane-inspect",
  "tempfile",
+ "windows",
+ "windows-core",
+ "windows-numerics",
  "x11rb",
 ]
 
