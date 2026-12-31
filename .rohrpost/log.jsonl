@@ -553,3 +553,4 @@
 {"id":"01MB4VN25C5RSP63E6GMPVG4F8","ts":"2026-12-31T01:32:54.828Z","ticket":"hewy8h","op":"set","actor":"runner/claude@m5","set":{"status":"in_progress","assignee":"runner/claude@m5"}}
 {"id":"01MB4VN26AM6F2BKJE4M0D1B21","ts":"2026-12-31T01:32:54.858Z","ticket":"0p3afy","op":"set","actor":"runner/claude@m5","set":{"status":"in_progress","assignee":"runner/claude@m5"}}
 {"id":"01MB4VN26TAZR50RSJYMG47Q2H","ts":"2026-12-31T01:32:54.874Z","ticket":"7tt77d","op":"comment","actor":"runner/claude@m5","text":"Rust part on branch embed-win32 (a38e2653), core and the backend on Windows green; in review."}
+{"id":"01MB50MX4R6QFFV9DPHXNV6NAN","ts":"2026-12-31T03:00:12.568Z","ticket":"hewy8h","op":"comment","actor":"runner/claude@m5","text":"Rust part on branch embed-appkit (a3f71816), core and macOS 26 green; in review. 0p3afy is repaired there too."}
