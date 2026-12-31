@@ -112,12 +112,15 @@ gtk_tests_ran() {
 # The crates that need no backend for the target but their own.
 others=(--workspace --exclude nativane --exclude nativane-gtk --exclude nativane-web
     --exclude nativane-conformance --exclude nativane-ffi --exclude nativane-showcase
+    --exclude nativane-browser
     # The library in Rust of the extension for the tests, with its functions for C, and
     # those of the two descriptions of which what is generated only has to compile.
     --features nativane-extension-test/c-abi,bare/c-abi,gauge2/c-abi)
 # Without a screen: by default the binding needs the backend of the target.
 binding=(-p nativane --no-default-features --features "headless inspect")
 ffi=(-p nativane-ffi --no-default-features --features "headless inspect test-support")
+# The browser view, with a stand-in for the engine.
+browser=(-p nativane-browser --no-default-features --features "nativane c-abi")
 # The conformance suite without a screen. It always has the inspection.
 conformance_headless=(-p nativane-conformance --no-default-features --features headless)
 
@@ -156,6 +159,8 @@ steps_core() {
         --all-targets -- -D warnings
     step binding-test cargo test --locked "${binding[@]}"
     step binding-tests-built all_tests_built "$logs/core/binding-test.log" crates/nativane
+    step browser-clippy cargo clippy --locked "${browser[@]}" --all-targets -- -D warnings
+    step browser-test cargo test --locked "${browser[@]}"
     step ffi-clippy cargo clippy --locked "${ffi[@]}" --all-targets -- -D warnings
     step ffi-test cargo test --locked "${ffi[@]}"
     step ffi-c-tests scripts/c-tests.sh headless

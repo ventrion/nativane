@@ -1,0 +1,37 @@
+[package]
+name = "nativane-browser"
+description = "A browser view: pages of the web, or HTML of the application, in an extension of Nativane"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+# For applications in Rust, and for all others.
+crate-type = ["rlib", "cdylib"]
+
+[features]
+default = ["nativane", "widget"]
+# The binding for Rust.
+nativane = ["dep:nativane"]
+# The functions for the other languages.
+c-abi = []
+# The engine of the platform. Without it there is a stand-in for tests without a screen.
+widget = ["dep:gtk4", "dep:webkit6", "nativane?/gtk"]
+
+[dependencies]
+nativane = { workspace = true, optional = true }
+# The messages between the page and the application.
+serde_json = "1"
+
+# The version that Nativane has, so that both have the same type of widget.
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk4 = { version = "0.11", features = ["v4_14"], optional = true }
+webkit6 = { version = "0.6", features = ["v2_50"], optional = true }
+
+[dev-dependencies]
+nativane = { workspace = true, features = ["headless", "inspect"] }
