@@ -107,7 +107,7 @@ guide_tests=(the_guide_form_refuses_what_is_missing_and_says_where
 # C, the program and the test of each.
 drawn=(own-control 3d)
 drawn_programs=(guide_own_control guide_3d)
-drawn_tests=(the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys
+drawn_tests=(the_guide_own_control_is_rated_by_an_agent_the_mouse_and_the_keys
     the_guide_3d_is_turned_by_nodes_by_the_user_and_by_itself)
 [[ $backend == headless ]] || guide_tests+=("${drawn_tests[@]}")
 
