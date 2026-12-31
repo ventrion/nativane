@@ -3,7 +3,7 @@
 // `nativane-gallery` while it shows one scene; scripts/site-dialogs-macos.sh
 // builds and runs it.
 //
-//   OWN_WINDOWS_DARK  the dark look, of this process only
+//   OWN_WINDOWS_DARK  the dark look, of this process only; without it the light one
 //   OWN_WINDOWS_TO    saves the windows of the process, which needs no permission,
 //                     as layer-<n>.png there with their places, and ends it
 //
@@ -62,8 +62,9 @@ __attribute__((constructor)) static void start(void) {
         addObserverForName:NSApplicationWillFinishLaunchingNotification
                     object:nil queue:nil
                 usingBlock:^(NSNotification *note) {
-                    if (given[@"OWN_WINDOWS_DARK"])
-                        NSApp.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+                    // Always named, or a light picture would be dark on a Mac that is.
+                    NSAppearanceName look = given[@"OWN_WINDOWS_DARK"] ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua;
+                    NSApp.appearance = [NSAppearance appearanceNamed:look];
                 }];
     // Two pixels for a point, if this Mac has such a screen.
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
