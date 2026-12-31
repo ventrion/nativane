@@ -44,6 +44,69 @@ func (value Tone) String() string {
 	return ""
 }
 
+// StepperDrawing is a drawing of a [Stepper]: each method adds a shape on top of those before. Its
+// zero value is an empty one.
+type StepperDrawing struct {
+	numbers []float64
+	text    []byte
+}
+
+// Clear adds a shape: covers everything.
+func (s *StepperDrawing) Clear() *StepperDrawing {
+	s.numbers = append(s.numbers, 1)
+	return s
+}
+
+// Dot adds a shape: a point.
+//
+// at: Where. As x and y.
+//
+// size: How large.
+//
+// color: The colour. For a light and a dark look, each `0xRRGGBBAA` or a role below 0.
+func (s *StepperDrawing) Dot(at [2]float64, size float64, color [2]float64) *StepperDrawing {
+	s.numbers = append(s.numbers, 2, at[0], at[1], size, color[0], color[1])
+	return s
+}
+
+// Panel adds a shape: a rectangle.
+//
+// frame: Where. As x, y, width and height.
+//
+// isRound: Whether its corners are round.
+//
+// tone: How it looks.
+func (s *StepperDrawing) Panel(frame [4]float64, isRound bool, tone Tone) *StepperDrawing {
+	s.numbers = append(s.numbers, 3, frame[0], frame[1], frame[2], frame[3], number_(isRound), float64(tone))
+	return s
+}
+
+// Sign adds a shape: two texts with lines.
+//
+// name: The first text.
+//
+// line: The ends of a line. Each as x and y.
+//
+// text: The second text.
+//
+// other: Those of another line. Each as x and y.
+//
+// width: How wide the lines are.
+func (s *StepperDrawing) Sign(name string, line [][2]float64, text string, other [][2]float64, width float64) *StepperDrawing {
+	s.numbers = append(s.numbers, 40, float64(len(name)), float64(len(line)))
+	for _, point_ := range line {
+		s.numbers = append(s.numbers, point_[0], point_[1])
+	}
+	s.numbers = append(s.numbers, float64(len(text)), float64(len(other)))
+	for _, point_ := range other {
+		s.numbers = append(s.numbers, point_[0], point_[1])
+	}
+	s.numbers = append(s.numbers, width)
+	s.text = append(s.text, name...)
+	s.text = append(s.text, text...)
+	return s
+}
+
 // Stepper is a kind: a number that the user changes with two buttons.
 type Stepper struct {
 	nativane.Extension[Stepper]
@@ -247,12 +310,59 @@ func (s Stepper) Step(by float64, times float64) Stepper {
 	})
 }
 
+// Find calls the widget: looks for a text in the texts of the drawing.
+//
+// text: The text.
+//
+// at: Returned. Behind how many bytes it begins, or -1.
+//
+// isLast: Returned. Whether nothing comes after it.
+func (s Stepper) Find(text string) (float64, bool) {
+	var at_ C.double
+	var isLast_ C.int32_t
+	nativane.ExtensionCall(s, "Find", func() int32 {
+		return int32(C.nativane_extension_test_stepper_find(s.of, start_(text), C.size_t(len(text)), &at_, &isLast_))
+	})
+	return float64(at_), isLast_ != 0
+}
+
+// Count calls the widget: counts the shapes of the drawing.
+//
+// shapes: Returned. How many there are.
+func (s Stepper) Count() float64 {
+	var shapes_ C.double
+	nativane.ExtensionCall(s, "Count", func() int32 {
+		return int32(C.nativane_extension_test_stepper_count(s.of, &shapes_))
+	})
+	return float64(shapes_)
+}
+
+// Draw shows this drawing instead of the one before. Nil is an empty one.
+func (s Stepper) Draw(drawing *StepperDrawing) Stepper {
+	if drawing == nil {
+		drawing = &StepperDrawing{}
+	}
+	return nativane.ExtensionCall(s, "Draw", func() int32 {
+		numbers := (*C.double)(unsafe.Pointer(unsafe.SliceData(drawing.numbers)))
+		text := (*C.char)(unsafe.Pointer(unsafe.SliceData(drawing.text)))
+		return int32(C.nativane_extension_test_stepper_draw(s.of, numbers, C.size_t(len(drawing.numbers)), text,
+			C.size_t(len(drawing.text))))
+	})
+}
+
 // start_ is that of a text for the library, which copies it.
 func start_(text string) *C.char {
 	return (*C.char)(unsafe.Pointer(unsafe.StringData(text)))
 }
 
 func flag_(is bool) C.int32_t {
+	if is {
+		return 1
+	}
+	return 0
+}
+
+func number_(is bool) float64 {
 	if is {
 		return 1
 	}

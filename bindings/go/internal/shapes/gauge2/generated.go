@@ -325,13 +325,13 @@ func (s Gauge2) Start(control bool, start string, flag bool, library float64, pl
 
 // TakeAllOfThem calls the widget: takes """ one of each \
 //
-// some_long_number: A number */ "
+// someLongNumber: A number */ "
 //
 // url: C:\Users\
 //
-// whether_or_not: """ \
+// whetherOrNot: """ \
 //
-// id_of_url: {} %s `x`
+// idOfURL: {} %s `x`
 func (s Gauge2) TakeAllOfThem(someLongNumber float64, url string, whetherOrNot bool, idOfURL ThreeWordEnum) Gauge2 {
 	return nativane.ExtensionCall(s, "TakeAllOfThem", func() int32 {
 		return int32(C.gauge2_gauge2_take_all_of_them(s.of, C.double(someLongNumber), start_(url), C.size_t(len(url)), flag_(whetherOrNot), C.int32_t(idOfURL)))
@@ -401,12 +401,240 @@ func NewLibrary(ui nativane.UI) Library {
 	return s
 }
 
+// innerPictureDrawing is a drawing of a [InnerPicture]: each method adds a shape on top of those before. Its
+// zero value is an empty one.
+type innerPictureDrawing struct {
+	numbers []float64
+	text    []byte
+}
+
+// Numbers adds a shape: a plain "word" */
+//
+// numbers: */ """ \ Each as x and y.
+//
+// text: A plain word.
+//
+// code: A plain word.
+//
+// reader: A plain word.
+//
+// aVeryLongNameOfAFrame: A plain word. As x, y, width and height.
+//
+// aVeryLongNameOfAColor: A plain word. For a light and a dark look, each `0xRRGGBBAA` or a role below 0.
+//
+// aVeryLongNameOfAPoint: A plain word. As x and y.
+func (s *innerPictureDrawing) Numbers(numbers [][2]float64, text string, code Platform, reader bool, aVeryLongNameOfAFrame [4]float64, aVeryLongNameOfAColor [2]float64, aVeryLongNameOfAPoint [2]float64) *innerPictureDrawing {
+	s.numbers = append(s.numbers, 7, float64(len(numbers)))
+	for _, point_ := range numbers {
+		s.numbers = append(s.numbers, point_[0], point_[1])
+	}
+	s.numbers = append(s.numbers, float64(len(text)), float64(code), number_(reader), aVeryLongNameOfAFrame[0], aVeryLongNameOfAFrame[1], aVeryLongNameOfAFrame[2], aVeryLongNameOfAFrame[3], aVeryLongNameOfAColor[0], aVeryLongNameOfAColor[1], aVeryLongNameOfAPoint[0], aVeryLongNameOfAPoint[1])
+	s.text = append(s.text, text...)
+	return s
+}
+
+// Text adds a shape: a plain word.
+//
+// text: A plain word.
+func (s *innerPictureDrawing) Text(text string) *innerPictureDrawing {
+	s.numbers = append(s.numbers, 2147483647, float64(len(text)))
+	s.text = append(s.text, text...)
+	return s
+}
+
+// NothingAtAll adds a shape: a plain word.
+func (s *innerPictureDrawing) NothingAtAll() *innerPictureDrawing {
+	s.numbers = append(s.numbers, 9)
+	return s
+}
+
+// InnerPicture is a kind: a picture */
+type InnerPicture struct {
+	nativane.Extension[InnerPicture]
+	of *C.gauge2_inner_picture
+}
+
+// newInnerPicture makes an InnerPicture.
+func newInnerPicture(ui nativane.UI) InnerPicture {
+	s := nativane.NewExtension(ui, library, func() (*C.gauge2_inner_picture, nativane.ExtensionInstance, bool) {
+		of := C.gauge2_inner_picture_new()
+		if of == nil {
+			return nil, nativane.ExtensionInstance{}, false
+		}
+		return of, nativane.ExtensionInstance{
+			Widget: uintptr(C.gauge2_inner_picture_widget(of)),
+			Free:   func() { C.gauge2_inner_picture_free(of) },
+		}, true
+	}, func(e nativane.Extension[InnerPicture], of *C.gauge2_inner_picture) InnerPicture {
+		return InnerPicture{e, of}
+	})
+	nativane.ExtensionEdits[string](s, "url", "OnURLChange", s.tellURLChange)
+	return s
+}
+
+// URL sets a property: ends with """
+//
+// Default: "a \"*/\" \\ \"\"\" %s {} `\n// \\".
+func (s InnerPicture) URL(value string) InnerPicture {
+	return nativane.ExtensionSet(s, "URL", "url", value, s.setURL)
+}
+
+// BindURL has the property of [InnerPicture.URL] follow a signal, until that is called or
+// another signal is bound.
+func (s InnerPicture) BindURL(value nativane.Signal[string]) InnerPicture {
+	return nativane.ExtensionBind(s, "BindURL", "url", value, s.setURL)
+}
+
+func (s InnerPicture) setURL(value string) int32 {
+	return int32(C.gauge2_inner_picture_set_url(s.of, start_(value), C.size_t(len(value))))
+}
+
+// OnURLChange sets the handler of an event: URL ends with a backslash \
+//
+// It replaces the handler set before.
+func (s InnerPicture) OnURLChange(handler func(url string)) InnerPicture {
+	return nativane.ExtensionOn(s, "OnURLChange", handler, s.tellURLChange)
+}
+
+func (s InnerPicture) tellURLChange(function, data unsafe.Pointer) int32 {
+	return int32(C.gauge2_inner_picture_on_url_change(s.of, C.gauge2_string_fn(function), data))
+}
+
+// onDrawingWanted sets the handler of an event: only for code by hand */
+//
+// It replaces the handler set before.
+func (s InnerPicture) onDrawingWanted(handler func()) InnerPicture {
+	return nativane.ExtensionOnEvent(s, "OnDrawingWanted", handler, s.tellDrawingWanted)
+}
+
+func (s InnerPicture) tellDrawingWanted(function, data unsafe.Pointer) int32 {
+	return int32(C.gauge2_inner_picture_on_drawing_wanted(s.of, C.gauge2_fn(function), data))
+}
+
+// sizeOfText calls the widget: only for code by hand \
+//
+// of: A plain word.
+//
+// width: Returned. */ """ \
+//
+// isCutOff: Returned. A `value`
+func (s InnerPicture) sizeOfText(of string) (float64, bool) {
+	var width_ C.double
+	var isCutOff_ C.int32_t
+	nativane.ExtensionCall(s, "SizeOfText", func() int32 {
+		return int32(C.gauge2_inner_picture_size_of_text(s.of, start_(of), C.size_t(len(of)), &width_, &isCutOff_))
+	})
+	return float64(width_), isCutOff_ != 0
+}
+
+// askForMore calls the widget: only for code by hand.
+func (s InnerPicture) askForMore() InnerPicture {
+	return nativane.ExtensionCall(s, "AskForMore", func() int32 {
+		return int32(C.gauge2_inner_picture_ask_for_more(s.of))
+	})
+}
+
+// DoNothingAtAll calls the widget: */ "
+func (s InnerPicture) DoNothingAtAll() InnerPicture {
+	return nativane.ExtensionCall(s, "DoNothingAtAll", func() int32 {
+		return int32(C.gauge2_inner_picture_do_nothing_at_all(s.of))
+	})
+}
+
+// draw shows this drawing instead of the one before. Nil is an empty one.
+func (s InnerPicture) draw(drawing *innerPictureDrawing) InnerPicture {
+	if drawing == nil {
+		drawing = &innerPictureDrawing{}
+	}
+	return nativane.ExtensionCall(s, "Draw", func() int32 {
+		numbers := (*C.double)(unsafe.Pointer(unsafe.SliceData(drawing.numbers)))
+		text := (*C.char)(unsafe.Pointer(unsafe.SliceData(drawing.text)))
+		return int32(C.gauge2_inner_picture_draw(s.of, numbers, C.size_t(len(drawing.numbers)), text,
+			C.size_t(len(drawing.text))))
+	})
+}
+
+// halfSeenDrawing is a drawing of a [HalfSeen]: each method adds a shape on top of those before. Its
+// zero value is an empty one.
+type halfSeenDrawing struct {
+	numbers []float64
+	text    []byte
+}
+
+// Text adds a shape: a plain word.
+//
+// text: A plain word.
+func (s *halfSeenDrawing) Text(text string) *halfSeenDrawing {
+	s.numbers = append(s.numbers, 2147483647, float64(len(text)))
+	s.text = append(s.text, text...)
+	return s
+}
+
+// HalfSeen is a kind: a plain word.
+type HalfSeen struct {
+	nativane.Extension[HalfSeen]
+	of *C.gauge2_half_seen
+}
+
+// NewHalfSeen makes a HalfSeen.
+func NewHalfSeen(ui nativane.UI) HalfSeen {
+	s := nativane.NewExtension(ui, library, func() (*C.gauge2_half_seen, nativane.ExtensionInstance, bool) {
+		of := C.gauge2_half_seen_new()
+		if of == nil {
+			return nil, nativane.ExtensionInstance{}, false
+		}
+		return of, nativane.ExtensionInstance{
+			Widget: uintptr(C.gauge2_half_seen_widget(of)),
+			Free:   func() { C.gauge2_half_seen_free(of) },
+		}, true
+	}, func(e nativane.Extension[HalfSeen], of *C.gauge2_half_seen) HalfSeen {
+		return HalfSeen{e, of}
+	})
+	return s
+}
+
+// sizeOfText calls the widget: only for code by hand \
+//
+// of: A plain word.
+//
+// width: Returned. */ """ \
+//
+// isCutOff: Returned. A `value`
+func (s HalfSeen) sizeOfText(of string) (float64, bool) {
+	var width_ C.double
+	var isCutOff_ C.int32_t
+	nativane.ExtensionCall(s, "SizeOfText", func() int32 {
+		return int32(C.gauge2_half_seen_size_of_text(s.of, start_(of), C.size_t(len(of)), &width_, &isCutOff_))
+	})
+	return float64(width_), isCutOff_ != 0
+}
+
+// draw shows this drawing instead of the one before. Nil is an empty one.
+func (s HalfSeen) draw(drawing *halfSeenDrawing) HalfSeen {
+	if drawing == nil {
+		drawing = &halfSeenDrawing{}
+	}
+	return nativane.ExtensionCall(s, "Draw", func() int32 {
+		numbers := (*C.double)(unsafe.Pointer(unsafe.SliceData(drawing.numbers)))
+		text := (*C.char)(unsafe.Pointer(unsafe.SliceData(drawing.text)))
+		return int32(C.gauge2_half_seen_draw(s.of, numbers, C.size_t(len(drawing.numbers)), text,
+			C.size_t(len(drawing.text))))
+	})
+}
+
 // start_ is that of a text for the library, which copies it.
 func start_(text string) *C.char {
 	return (*C.char)(unsafe.Pointer(unsafe.StringData(text)))
 }
 
 func flag_(is bool) C.int32_t {
+	if is {
+		return 1
+	}
+	return 0
+}
+
+func number_(is bool) float64 {
 	if is {
 		return 1
 	}

@@ -64,6 +64,23 @@ typedef enum gauge2_control {
     GAUGE2_CONTROL_START = 12
 } gauge2_control;
 
+/* The shapes of a drawing. In its list of numbers each is this number and then its
+ * fields in their order, and the texts follow each other in its text. */
+/* A plain "word" * /
+ * numbers, how many, and x and y of each: * / """ \
+ * text, how many bytes of the text: A plain word.
+ * code, a value of its enum: A plain word.
+ * reader, 0 or 1: A plain word.
+ * a_very_long_name_of_a_frame, x, y, width and height: A plain word.
+ * a_very_long_name_of_a_color, for a light and a dark look, each 0xRRGGBBAA or a role below 0: A plain word.
+ * a_very_long_name_of_a_point, x and y: A plain word. */
+#define GAUGE2_SHAPE_NUMBERS 7
+/* A plain word.
+ * text, how many bytes of the text: A plain word. */
+#define GAUGE2_SHAPE_TEXT 2147483647
+/* A plain word. */
+#define GAUGE2_SHAPE_NOTHING_AT_ALL 9
+
 /* An event without a value, and one with a truth value or an enum, a number or a
  * text. */
 typedef void (*gauge2_fn)(void *user_data);
@@ -204,6 +221,74 @@ GAUGE2_API void *gauge2_library_widget(gauge2_library *self);
 
 /* The end of it. Afterwards it calls nobody any more. */
 GAUGE2_API void gauge2_library_free(gauge2_library *self);
+
+/* ---- InnerPicture ---- */
+
+/* A picture * / */
+typedef struct gauge2_inner_picture gauge2_inner_picture;
+
+/* Makes one, or returns NULL. */
+GAUGE2_API gauge2_inner_picture *gauge2_inner_picture_new(void);
+
+/* Its GtkWidget, HWND or NSView, always the same one. */
+GAUGE2_API void *gauge2_inner_picture_widget(gauge2_inner_picture *self);
+
+/* Ends with """ */
+GAUGE2_API int32_t gauge2_inner_picture_set_url(
+        gauge2_inner_picture *self, const char *url, size_t url_len);
+
+/* URL ends with a backslash \ */
+GAUGE2_API int32_t gauge2_inner_picture_on_url_change(
+        gauge2_inner_picture *self, gauge2_string_fn function, void *user_data);
+
+/* Only for code by hand * / */
+GAUGE2_API int32_t gauge2_inner_picture_on_drawing_wanted(
+        gauge2_inner_picture *self, gauge2_fn function, void *user_data);
+
+/* Only for code by hand \
+ * of: A plain word.
+ * width: Returned. * / """ \
+ * is_cut_off: Returned. A `value` */
+GAUGE2_API int32_t gauge2_inner_picture_size_of_text(
+        gauge2_inner_picture *self, const char *of, size_t of_len, double *width, int32_t *is_cut_off);
+
+/* Only for code by hand. */
+GAUGE2_API int32_t gauge2_inner_picture_ask_for_more(gauge2_inner_picture *self);
+
+/* * / " */
+GAUGE2_API int32_t gauge2_inner_picture_do_nothing_at_all(gauge2_inner_picture *self);
+
+/* Shows this drawing instead of the one before. */
+GAUGE2_API int32_t gauge2_inner_picture_draw(
+        gauge2_inner_picture *self, const double *numbers, size_t count, const char *text, size_t text_len);
+
+/* The end of it. Afterwards it calls nobody any more. */
+GAUGE2_API void gauge2_inner_picture_free(gauge2_inner_picture *self);
+
+/* ---- HalfSeen ---- */
+
+/* A plain word. */
+typedef struct gauge2_half_seen gauge2_half_seen;
+
+/* Makes one, or returns NULL. */
+GAUGE2_API gauge2_half_seen *gauge2_half_seen_new(void);
+
+/* Its GtkWidget, HWND or NSView, always the same one. */
+GAUGE2_API void *gauge2_half_seen_widget(gauge2_half_seen *self);
+
+/* Only for code by hand \
+ * of: A plain word.
+ * width: Returned. * / """ \
+ * is_cut_off: Returned. A `value` */
+GAUGE2_API int32_t gauge2_half_seen_size_of_text(
+        gauge2_half_seen *self, const char *of, size_t of_len, double *width, int32_t *is_cut_off);
+
+/* Shows this drawing instead of the one before. */
+GAUGE2_API int32_t gauge2_half_seen_draw(
+        gauge2_half_seen *self, const double *numbers, size_t count, const char *text, size_t text_len);
+
+/* The end of it. Afterwards it calls nobody any more. */
+GAUGE2_API void gauge2_half_seen_free(gauge2_half_seen *self);
 
 #ifdef __cplusplus
 }

@@ -239,7 +239,7 @@ A node whose content is a platform widget supplied by the application.
 _Avoid_: Embed, foreign view
 
 **Part**:
-A place in the widget of a native host that has a name and a frame, such as a bar of a chart. An agent sees it and can click it. It is no node.
+A place in the widget of a native host that has a name and a frame, such as a bar of a chart. An agent sees it and can click it. It is no node. On a canvas the user chooses it, as an option of a RadioGroup.
 _Avoid_: Item, region, hotspot
 
 **Extension**:
@@ -261,6 +261,18 @@ _Avoid_: Command, method, action (which is something the inspection performs)
 **Shape**:
 One entry of a drawing that an application gives to an extension at once, such as a circle with its place and size.
 _Avoid_: Op (see there), primitive
+
+**Drawing**:
+All that an extension with shapes shows at one time: a list of shapes, each on top of those before. A new one takes the place of the last.
+_Avoid_: Picture (which is what an Image shows), scene, frame (which is a place)
+
+**Pen**:
+With what a function of the application draws on a canvas. It writes the drawing, and is written by hand in each language.
+_Avoid_: Context, painter
+
+**Glide**:
+The way of a number in a drawing from its last value to a new one, with the pictures.
+_Avoid_: Animation (which is what the user can switch off), transition, tween
 
 **Clipboard**:
 Where the platform keeps what was copied, for all programs. On macOS it is called the pasteboard.

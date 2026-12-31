@@ -25,5 +25,7 @@ void check_awkward(const nativane::ui& ui)
         .take_all_of_them(1.0, "a", true, gauge2::three_word_enum::url_of_id);
     gauge2::small_round_thing(ui).very_long_name(3.0);
     static_cast<void>(gauge2::library(ui));
+    gauge2::inner_picture(ui).url("a").do_nothing_at_all();
+    gauge2::detail::half_seen_internals::fill(gauge2::half_seen(ui));
     static_cast<void>(gauge2::name_of(gauge2::control::start));
 }

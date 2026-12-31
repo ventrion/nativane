@@ -112,7 +112,7 @@ gtk_tests_ran() {
 # The crates that need no backend for the target but their own.
 others=(--workspace --exclude nativane --exclude nativane-gtk --exclude nativane-web
     --exclude nativane-conformance --exclude nativane-ffi --exclude nativane-showcase
-    --exclude nativane-sample
+    --exclude nativane-sample --exclude nativane-canvas
     # The library in Rust of the extension for the tests, with its functions for C, and
     # those of the two descriptions of which what is generated only has to compile.
     --features nativane-extension-test/c-abi,bare/c-abi,gauge2/c-abi)
@@ -121,6 +121,8 @@ binding=(-p nativane --no-default-features --features "headless inspect")
 ffi=(-p nativane-ffi --no-default-features --features "headless inspect test-support")
 # The sample of an extension, with the stand-in for its controls.
 sample=(-p nativane-sample --no-default-features --features "nativane c-abi")
+# The canvas in the same way.
+canvas=(-p nativane-canvas --no-default-features --features "nativane c-abi")
 # The conformance suite without a screen. It always has the inspection.
 conformance_headless=(-p nativane-conformance --no-default-features --features headless)
 
@@ -129,7 +131,8 @@ check_target() {
     local target=$1 status libdir
     cargo check --locked -p nativane-core -p nativane-headless -p nativane-inspect \
         -p nativane-cli -p nativane -p nativane-ffi -p nativane-win32 -p nativane-appkit \
-        -p nativane-extension-test -p nativane-sample --all-targets --all-features --target "$target" \
+        -p nativane-extension-test -p nativane-sample -p nativane-canvas \
+        --all-targets --all-features --target "$target" \
         && cargo check --locked "${conformance_headless[@]}" --all-targets --target "$target" \
         && return
     status=$?
@@ -162,6 +165,8 @@ steps_core() {
     step sample-clippy cargo clippy --locked "${sample[@]}" --all-targets -- -D warnings
     step sample-test cargo test --locked "${sample[@]}"
     step extension-packages scripts/extension-packages.sh
+    step canvas-clippy cargo clippy --locked "${canvas[@]}" --all-targets -- -D warnings
+    step canvas-test cargo test --locked "${canvas[@]}"
     step ffi-clippy cargo clippy --locked "${ffi[@]}" --all-targets -- -D warnings
     step ffi-test cargo test --locked "${ffi[@]}"
     step ffi-c-tests scripts/c-tests.sh headless
@@ -181,10 +186,10 @@ steps_core() {
     step windows-check check_target x86_64-pc-windows-msvc
     # On this host these crates are empty, so here is where their code is looked at.
     step windows-clippy cargo clippy --locked -p nativane-win32 -p nativane-ffi \
-        -p nativane-conformance -p nativane-sample --all-targets \
+        -p nativane-conformance -p nativane-sample -p nativane-canvas --all-targets \
         --target x86_64-pc-windows-msvc -- -D warnings
     step macos-clippy cargo clippy --locked -p nativane-appkit -p nativane-ffi \
-        -p nativane-conformance -p nativane-sample --all-targets \
+        -p nativane-conformance -p nativane-sample -p nativane-canvas --all-targets \
         --target aarch64-apple-darwin -- -D warnings
     # The command line tool must not depend on the core.
     step inspect-client cargo check --locked -p nativane-inspect --no-default-features
@@ -317,6 +322,11 @@ steps_gtk_inside() {
     step sample-clippy cargo clippy --locked -p nativane-sample --features c-abi --all-targets \
         -- -D warnings
     step sample-test timeout --kill-after=10 120 cargo test --locked -p nativane-sample
+    # The canvas, and its programs in Rust, with a user and a screen reader.
+    step canvas-clippy cargo clippy --locked -p nativane-canvas --features c-abi --all-targets \
+        -- -D warnings
+    step canvas-test timeout --kill-after=10 180 \
+        cargo test --locked -p nativane-canvas --features c-abi
     step binding-tests-ran some_tests_ran "$logs/gtk/binding-test.log"
     step ffi-clippy cargo clippy --locked -p nativane-ffi --features test-support \
         --all-targets -- -D warnings

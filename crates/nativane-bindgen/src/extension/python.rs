@@ -3,8 +3,9 @@
 use std::fmt::Write as _;
 
 use super::files::DO_NOT_EDIT;
+use super::shapes::{self, Spelling, Step};
 use super::text;
-use super::{Extension, ExtensionKind};
+use super::{DRAW, Extension, ExtensionKind, NEW, Shape, ShapeType};
 use crate::Type;
 use crate::python::{WIDTH, default_value, docstring, method, rst, string};
 use crate::rust::{article, snake};
@@ -28,6 +29,10 @@ pub(super) fn generate(extension: &Extension) -> String {
         extension.kind_properties(kind).any(|p| builtin(&p.ty))
             || calls.any(|p| builtin(&p.ty))
             || events.any(|p| builtin(&p.ty))
+            || extension
+                .kind_calls(kind)
+                .any(|call| !call.returns.is_empty())
+            || kind.draws()
     });
     if has_builtins {
         out.push_str("import builtins\n");
@@ -36,9 +41,21 @@ pub(super) fn generate(extension: &Extension) -> String {
         out.push_str("import enum\n");
     }
     let calls = extension.kinds.iter().any(|kind| !kind.events.is_empty());
-    if calls {
-        out.push_str("from collections.abc import Callable\n");
+    let mut shapes = extension
+        .kinds
+        .iter()
+        .flat_map(|k| extension.kind_shapes(k));
+    let points = shapes.any(|s| s.fields.iter().any(|f| f.ty == ShapeType::Points));
+    if let Some(names) = match (calls, points) {
+        (true, true) => Some("Callable, Sequence"),
+        (true, false) => Some("Callable"),
+        (false, true) => Some("Sequence"),
+        (false, false) => None,
+    } {
+        let _ = writeln!(out, "from collections.abc import {names}");
     }
+    let draws = extension.kinds.iter().any(ExtensionKind::draws);
+    let drawing = if draws { "Drawing as _Drawing, " } else { "" };
     let signals = extension
         .kinds
         .iter()
@@ -47,11 +64,14 @@ pub(super) fn generate(extension: &Extension) -> String {
     let _ = write!(
         out,
         "from typing import Self\n\nfrom nativane import {signal}Ui\n\
-         from nativane.extension import Extension, Library as _Library\n\n__all__ = [\n"
+         from nativane.extension import {drawing}Extension, Library as _Library\n\n__all__ = [\n"
     );
     let mut names: Vec<_> = extension.enums.iter().map(|one| one.name.clone()).collect();
     for kind in &extension.kinds {
-        names.extend([kind.name.clone(), snake(&kind.name)]);
+        names.push(kind.name.clone());
+        names.extend((!kind.is_internal(NEW)).then(|| snake(&kind.name)));
+        let is_seen = kind.draws() && !kind.is_internal(DRAW);
+        names.extend(is_seen.then(|| format!("{}Drawing", kind.name)));
     }
     names.sort();
     for name in names {
@@ -73,6 +93,9 @@ pub(super) fn generate(extension: &Extension) -> String {
         }
     }
     for kind in &extension.kinds {
+        if kind.draws() {
+            writer(&mut out, extension, kind);
+        }
         class(&mut out, extension, kind);
     }
     out
@@ -91,6 +114,110 @@ fn python_type(ty: &Type) -> &str {
         Type::Bool => "builtins.bool",
         Type::Enum(name) => name,
         _ => "builtins.str",
+    }
+}
+
+/// The name of a method. One that only the package uses has a `_` at the end.
+fn seen(kind: &ExtensionKind, name: &str, method: String) -> String {
+    match kind.is_internal(name) {
+        true => format!("{method}_"),
+        false => method,
+    }
+}
+
+/// What writes a drawing of a kind.
+fn writer(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
+    let _ = writeln!(out, "\n\nclass {}Drawing(_Drawing):", kind.name);
+    let doc = format!(
+        "A drawing of a ``{}``: each method adds a shape on top of those before.",
+        kind.name
+    );
+    docstring(out, 4, &[&doc]);
+    out.push_str("\n    __slots__ = ()\n");
+    for shape in extension.kind_shapes(kind) {
+        add_shape(out, shape);
+    }
+}
+
+fn add_shape(out: &mut String, shape: &Shape) {
+    let spelling = Spelling {
+        // A number already, for an array.
+        flag: str::to_owned,
+        code: |of| format!("{of}.value"),
+        text_len: |of| format!("len({of}_)"),
+        points_len: |of| format!("len({of})"),
+        item: |of, at| match at {
+            0 => format!("*{of}"),
+            _ => String::new(),
+        },
+    };
+    let number = "builtins.float";
+    let parameters = shape.fields.iter().map(|field| {
+        let ty = match &field.ty {
+            ShapeType::Value(ty) => python_type(ty).to_owned(),
+            ShapeType::Text => "builtins.str".to_owned(),
+            ShapeType::Point | ShapeType::Color => format!("tuple[{number}, {number}]"),
+            ShapeType::Rect => format!("tuple[{number}, {number}, {number}, {number}]"),
+            ShapeType::Points => format!("Sequence[tuple[{number}, {number}]]"),
+        };
+        format!("{}: {ty}", field.name)
+    });
+    let parameters: Vec<_> = parameters.collect();
+    define_wrapped(out, &method(&shape.name), &parameters);
+    let mut paragraphs = vec![prose(&shape.doc)];
+    paragraphs.extend(shape.fields.iter().map(|field| {
+        let doc = format!("{}{}", field.doc, shapes::note(&field.ty));
+        format!("``{}``: {}", field.name, prose(&doc))
+    }));
+    let paragraphs: Vec<_> = paragraphs.iter().map(String::as_str).collect();
+    docstring(out, 8, &paragraphs);
+    for field in shape.fields.iter().filter(|f| f.ty == ShapeType::Text) {
+        let _ = writeln!(out, "        {0}_ = {0}.encode()", field.name);
+    }
+    for step in shapes::steps(shape, str::to_owned, &spelling) {
+        let _ = match step {
+            Step::Numbers(mut all) => {
+                all.retain(|one| !one.is_empty());
+                let comma = if all.len() == 1 { "," } else { "" };
+                let line = format!("        self._numbers.extend(({}{comma}))", all.join(", "));
+                match line.chars().count() > WIDTH {
+                    true => writeln!(
+                        out,
+                        "        self._numbers.extend(\n            ({}{comma})\n        )",
+                        all.join(", ")
+                    ),
+                    false => writeln!(out, "{line}"),
+                }
+            }
+            Step::Points(of) => writeln!(
+                out,
+                "        for x_, y_ in {of}:\n            self._numbers.extend((x_, y_))"
+            ),
+            Step::Text(of) => writeln!(out, "        self._text += {of}_"),
+        };
+    }
+    out.push_str("        return self\n");
+}
+
+/// The head of a method that returns the object, with a line for each parameter if one line
+/// is too short for all.
+fn define_wrapped(out: &mut String, name: &str, parameters: &[String]) {
+    let given: String = parameters.iter().map(|p| format!(", {p}")).collect();
+    let line = format!("    def {name}(self{given}) -> Self:");
+    let inner = format!("        self{given}");
+    if line.chars().count() <= WIDTH {
+        let _ = writeln!(out, "\n{line}");
+    } else if inner.chars().count() <= WIDTH {
+        let _ = writeln!(out, "\n    def {name}(\n{inner}\n    ) -> Self:");
+    } else {
+        let given: String = parameters
+            .iter()
+            .map(|p| format!("        {p},\n"))
+            .collect();
+        let _ = writeln!(
+            out,
+            "\n    def {name}(\n        self,\n{given}    ) -> Self:"
+        );
     }
 }
 
@@ -144,7 +271,12 @@ fn class(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
         let own = format!("on_{}", event.name);
         let ty = event.payload.as_ref().map(|p| python_type(&p.ty));
         let given = ty.unwrap_or_default();
-        define(out, &own, &format!("handler: Callable[[{given}], object]"));
+        let seen_as = seen(kind, &event.name, own.clone());
+        define(
+            out,
+            &seen_as,
+            &format!("handler: Callable[[{given}], object]"),
+        );
         let mut paragraphs = vec![prose(extension.event_doc(&event.name))];
         if let Some((name, doc)) = text::payload(event) {
             paragraphs.push(format!("``{name}``: {}", prose(doc)));
@@ -163,16 +295,47 @@ fn class(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
         let parameters: Vec<_> = parameters
             .map(|p| format!("{}: {}", p.name, python_type(&p.ty)))
             .collect();
-        define(out, &method(&one.name), &parameters.join(", "));
+        let types: Vec<_> = one.returns.iter().map(|r| python_type(&r.ty)).collect();
+        let returns = match types.as_slice() {
+            [] => "Self".to_owned(),
+            [one] => (*one).to_owned(),
+            _ => format!("tuple[{}]", types.join(", ")),
+        };
+        let own = seen(kind, &one.name, method(&one.name));
+        define_as(out, &own, &parameters.join(", "), &returns);
         let mut paragraphs = vec![prose(&one.doc)];
-        let described = one.parameters.iter();
-        paragraphs.extend(described.map(|p| format!("``{}``: {}", p.name, prose(&p.doc))));
+        let described = text::fields(one);
+        paragraphs.extend(described.map(|(name, doc)| format!("``{name}``: {}", prose(&doc))));
         let paragraphs: Vec<_> = paragraphs.iter().map(String::as_str).collect();
         docstring(out, 8, &paragraphs);
         let mut arguments = vec![string(&one.name)];
         let given = one.parameters.iter();
         arguments.extend(given.map(|p| format!("({}, {})", python_type(&p.ty), p.name)));
-        call(out, "return self._invoke", &arguments);
+        if types.is_empty() {
+            call(out, "return self._invoke", &arguments);
+            continue;
+        }
+        let comma = if types.len() == 1 { "," } else { "" };
+        arguments.insert(1, format!("({}{comma})", types.join(", ")));
+        let names: Vec<_> = one.returns.iter().map(|r| format!("{}_", r.name)).collect();
+        let names = names.join(", ");
+        let all = if types.len() == 1 {
+            format!("({names},)")
+        } else {
+            names.clone()
+        };
+        call(out, &format!("{all} = self._ask"), &arguments);
+        // What the frame returns has no type of its own.
+        let _ = match types.as_slice() {
+            [one] => writeln!(out, "        return {one}({names})"),
+            _ => writeln!(out, "        return {names}"),
+        };
+    }
+    if kind.draws() {
+        let own = seen(kind, DRAW, DRAW.to_owned());
+        define(out, &own, &format!("drawing: {name}Drawing"));
+        docstring(out, 8, &["Shows this drawing instead of the one before."]);
+        out.push_str("        return self._show(drawing)\n");
     }
     let function = snake(name);
     let _ = writeln!(out, "\n\ndef {function}(ui: Ui) -> {name}:");
@@ -182,16 +345,20 @@ fn class(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
 
 /// The head of a method that returns the handle.
 fn define(out: &mut String, name: &str, parameters: &str) {
+    define_as(out, name, parameters, "Self");
+}
+
+fn define_as(out: &mut String, name: &str, parameters: &str, returns: &str) {
     let given = match parameters {
         "" => String::new(),
         _ => format!(", {parameters}"),
     };
-    let line = format!("    def {name}(self{given}) -> Self:");
+    let line = format!("    def {name}(self{given}) -> {returns}:");
     match line.chars().count() > WIDTH {
         true => {
             let _ = writeln!(
                 out,
-                "\n    def {name}(\n        self{given}\n    ) -> Self:"
+                "\n    def {name}(\n        self{given}\n    ) -> {returns}:"
             );
         }
         false => {

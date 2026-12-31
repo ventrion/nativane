@@ -40,6 +40,14 @@ unsafe extern "C" {
         function: *const c_void,
         user_data: *mut c_void,
     ) -> i32;
+    fn nativane_extension_test_stepper_draw(
+        of: *mut c_void,
+        numbers: *const f64,
+        count: usize,
+        text: *const c_char,
+        len: usize,
+    ) -> i32;
+    fn nativane_extension_test_stepper_count(of: *mut c_void, shapes: *mut f64) -> i32;
     safe fn nativane_extension_test_stepper_free(of: *mut c_void);
 }
 
@@ -147,4 +155,135 @@ fn null_takes_the_function_of_an_event_away() {
     assert_eq!(rename(of, "m"), 0);
     nativane_extension_test_stepper_free(of);
     assert_eq!(heard, b"km");
+}
+
+fn draw(of: *mut c_void, numbers: &[f64], text: &[u8]) -> i32 {
+    let (count, len) = (numbers.len(), text.len());
+    // SAFETY: both are as long as it says.
+    unsafe {
+        nativane_extension_test_stepper_draw(of, numbers.as_ptr(), count, text.as_ptr().cast(), len)
+    }
+}
+
+fn count(of: *mut c_void) -> f64 {
+    let mut shapes = -1.0;
+    // SAFETY: there is a place for the result.
+    assert_eq!(
+        unsafe { nativane_extension_test_stepper_count(of, &raw mut shapes) },
+        0
+    );
+    shapes
+}
+
+#[test]
+fn a_drawing_that_is_not_right_is_refused_and_the_one_before_stays() {
+    let of = nativane_extension_test_stepper_new();
+    assert_eq!(draw(of, &[], b""), 0);
+    assert_eq!(count(of), 0.0);
+    let sign = [40.0, 2.0, 1.0, 5.0, 6.0, 1.0, 0.0, 0.5];
+    assert_eq!(
+        draw(of, &[&[1.0], &sign[..]].concat(), "\u{e9}b".as_bytes()),
+        0
+    );
+    assert_eq!(count(of), 2.0);
+
+    let refused = |numbers: &[f64], text: &[u8], why: &str| {
+        assert_eq!(draw(of, numbers, text), VALUE, "{why}");
+        assert_eq!(last_error(), why);
+        assert_eq!(count(of), 2.0);
+    };
+    let dot = |field: usize, value: f64| {
+        let mut dot = [2.0, 0.0, 0.0, 1.0, 255.0, 255.0];
+        dot[field] = value;
+        dot
+    };
+    // What is only right as far as it goes, at every place.
+    for end in 1..sign.len() {
+        assert_eq!(draw(of, &sign[..end], "\u{e9}b".as_bytes()), VALUE, "{end}");
+        assert!(
+            last_error().contains("the list ends within"),
+            "{}",
+            last_error()
+        );
+    }
+    refused(
+        &[1.0, 2.0, 0.0],
+        b"",
+        "shape 2 of the drawing (`dot`): the list ends within `at`",
+    );
+    for code in [0.0, 5.0, 1.5, -1.0, 1e300] {
+        assert_eq!(draw(of, &[code], b""), VALUE, "{code}");
+    }
+    refused(
+        &[5.0],
+        b"",
+        "shape 1 of the drawing: no shape has the code 5",
+    );
+    refused(
+        &[f64::NAN],
+        b"",
+        "shape 1 of the drawing: `code` has the number NaN",
+    );
+    refused(
+        &dot(3, f64::INFINITY),
+        b"",
+        "shape 1 of the drawing (`dot`): `size` has the number inf",
+    );
+    refused(
+        &dot(2, f64::NAN),
+        b"",
+        "shape 1 of the drawing (`dot`): `at` has the number NaN",
+    );
+    for color in [0.5, 4_294_967_296.0, -0.5, -1e300] {
+        let why = "shape 1 of the drawing (`dot`): `color` cannot be ";
+        assert_eq!(draw(of, &dot(5, color), b""), VALUE);
+        assert!(last_error().starts_with(why), "{}", last_error());
+    }
+    let panel = |is_round, tone| [3.0, 0.0, 0.0, 1.0, 1.0, is_round, tone];
+    refused(
+        &panel(2.0, 1.0),
+        b"",
+        "shape 1 of the drawing (`panel`): `is_round` cannot be 2",
+    );
+    refused(
+        &panel(1.0, 3.0),
+        b"",
+        "shape 1 of the drawing (`panel`): `tone` cannot be 3",
+    );
+    // A length that is not that of what comes.
+    for lie in [-1.0, 0.5, 2.0, 1e9, 1e300] {
+        let mut wrong = sign;
+        wrong[2] = lie;
+        assert_eq!(draw(of, &wrong, "\u{e9}b".as_bytes()), VALUE, "{lie}");
+    }
+    let named = |len| [40.0, len, 0.0, 0.0, 0.0, 1.0];
+    refused(
+        &named(3.0),
+        b"ab",
+        "shape 1 of the drawing (`sign`): the text has no 3 bytes for `name`",
+    );
+    // Within a character.
+    refused(
+        &named(1.0),
+        "\u{e9}".as_bytes(),
+        "shape 1 of the drawing (`sign`): the text has no 1 bytes for `name`",
+    );
+    refused(
+        &named(1.0),
+        b"ab",
+        "the text of the drawing has 1 bytes too many",
+    );
+    refused(&named(1.0), b"\xff", "the text is not UTF-8");
+    // SAFETY: the library looks for NULL.
+    unsafe {
+        let null = std::ptr::null();
+        assert_eq!(
+            nativane_extension_test_stepper_draw(of, null, 1, null.cast(), 0),
+            VALUE
+        );
+        assert_eq!(nativane_extension_test_stepper_count(of, null_mut()), VALUE);
+    }
+    assert_eq!(last_error(), "the place for a result is NULL");
+    assert_eq!(count(of), 2.0);
+    nativane_extension_test_stepper_free(of);
 }

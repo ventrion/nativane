@@ -6,8 +6,8 @@
 //! The crate has a module `platform`, with a type for each kind that implements the
 //! trait of the same name in [`library`].
 
-// Not every description needs all of them.
-#![allow(unused_imports)]
+// Not every description needs all of the imports, and how many fields a shape has is up to it.
+#![allow(unused_imports, clippy::too_many_arguments)]
 
 /// One of "three"
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
@@ -168,6 +168,126 @@ pub mod library {
         pub height: f64,
     }
 
+    /// A colour for one look.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum ShapeColor {
+        /// `0xRRGGBBAA`.
+        Rgba(u32),
+        /// The number of a role, above zero.
+        Role(u32),
+    }
+
+    /// Reads the list of numbers and the text of a drawing, whoever has written them.
+    struct ShapeReader<'a> {
+        numbers: &'a [f64],
+        text: &'a str,
+        /// How many shapes were begun, and the name of the last one.
+        count: usize,
+        shape: &'static str,
+    }
+
+    impl ShapeReader<'_> {
+        fn new<'a>(numbers: &'a [f64], text: &'a str) -> ShapeReader<'a> {
+            ShapeReader {
+                numbers,
+                text,
+                count: 0,
+                shape: "",
+            }
+        }
+
+        fn wrong(&self, what: std::fmt::Arguments<'_>) -> Error {
+            let ShapeReader { count, shape, .. } = self;
+            Error::Value(format!("shape {count} of the drawing{shape}: {what}"))
+        }
+
+        /// The code of the next shape, unless that was the last one.
+        fn next(&mut self) -> Result<Option<i32>, Error> {
+            if self.numbers.is_empty() {
+                return match self.text.len() {
+                    0 => Ok(None),
+                    more => Err(Error::Value(format!(
+                        "the text of the drawing has {more} bytes too many"
+                    ))),
+                };
+            }
+            self.count += 1;
+            self.shape = "";
+            let [code] = self.take("code")?;
+            self.whole("code", code, f64::from(i32::MAX))
+                .map(|code| Some(code as i32))
+        }
+
+        fn take<const N: usize>(&mut self, field: &str) -> Result<[f64; N], Error> {
+            let Some((found, rest)) = self.numbers.split_first_chunk::<N>() else {
+                return Err(self.wrong(format_args!("the list ends within `{field}`")));
+            };
+            if let Some(odd) = found.iter().find(|one| !one.is_finite()) {
+                return Err(self.wrong(format_args!("`{field}` has the number {odd}")));
+            }
+            self.numbers = rest;
+            Ok(*found)
+        }
+
+        /// A number that counts something, from 0 on.
+        fn whole(&self, field: &str, number: f64, most: f64) -> Result<u32, Error> {
+            match number.fract() == 0.0 && (0.0..=most).contains(&number) {
+                true => Ok(number as u32),
+                false => Err(self.wrong(format_args!("`{field}` cannot be {number}"))),
+            }
+        }
+
+        #[allow(dead_code)]
+        fn flag(&mut self, field: &str) -> Result<bool, Error> {
+            let [number] = self.take(field)?;
+            self.whole(field, number, 1.0).map(|number| number == 1)
+        }
+
+        #[allow(dead_code)]
+        fn code<T>(&mut self, field: &str, known: fn(i32) -> Option<T>) -> Result<T, Error> {
+            let [number] = self.take(field)?;
+            let is_whole = number.fract() == 0.0 && number.abs() <= f64::from(i32::MAX);
+            let value = is_whole.then(|| known(number as i32)).flatten();
+            value.ok_or_else(|| self.wrong(format_args!("`{field}` cannot be {number}")))
+        }
+
+        #[allow(dead_code)]
+        fn color(&mut self, field: &str) -> Result<[ShapeColor; 2], Error> {
+            let [light, dark] = self.take(field)?;
+            let one = |number: f64| match number < 0.0 {
+                true => self
+                    .whole(field, -number, f64::from(i32::MAX))
+                    .map(ShapeColor::Role),
+                false => self
+                    .whole(field, number, f64::from(u32::MAX))
+                    .map(ShapeColor::Rgba),
+            };
+            Ok([one(light)?, one(dark)?])
+        }
+
+        #[allow(dead_code)]
+        fn points(&mut self, field: &str) -> Result<Vec<[f64; 2]>, Error> {
+            let [count] = self.take(field)?;
+            let count = self.whole(field, count, f64::from(u32::MAX))? as usize;
+            // Before anything is kept for them, as the number may be anything.
+            if count > self.numbers.len() / 2 {
+                return Err(self.wrong(format_args!("the list ends within `{field}`")));
+            }
+            (0..count).map(|_| self.take(field)).collect()
+        }
+
+        #[allow(dead_code)]
+        fn text(&mut self, field: &str) -> Result<String, Error> {
+            let [len] = self.take(field)?;
+            let len = self.whole(field, len, f64::from(u32::MAX))? as usize;
+            let Some((found, rest)) = self.text.split_at_checked(len) else {
+                return Err(self.wrong(format_args!("the text has no {len} bytes for `{field}`")));
+            };
+            self.text = rest;
+            Ok(found.to_owned())
+        }
+    }
+
     /// A "gauge" */ \.
     pub trait Gauge2: Sized + 'static {
         /// What the Rust binding shows: `gtk4::Widget`, `HWND`, `Retained<NSView>`, or `()`
@@ -308,6 +428,181 @@ pub mod library {
         /// Its address for the other languages, `GtkWidget`, `HWND` or `NSView`, or null for
         /// a stand-in.
         fn widget_address(&self) -> *mut std::ffi::c_void;
+    }
+
+    /// A shape of a drawing of a [`InnerPicture`].
+    #[derive(Clone, Debug, PartialEq)]
+    pub enum InnerPictureShape {
+        /// A plain "word" */
+        Numbers {
+            /// */ """ \ Each as x and y.
+            numbers: Vec<[f64; 2]>,
+            /// A plain word.
+            text: String,
+            /// A plain word.
+            code: Platform,
+            /// A plain word.
+            reader: bool,
+            /// A plain word. As x, y, width and height.
+            a_very_long_name_of_a_frame: [f64; 4],
+            /// A plain word. For a light and a dark look, each `0xRRGGBBAA` or a role below 0.
+            a_very_long_name_of_a_color: [ShapeColor; 2],
+            /// A plain word. As x and y.
+            a_very_long_name_of_a_point: [f64; 2],
+        },
+        /// A plain word.
+        Text {
+            /// A plain word.
+            text: String,
+        },
+        /// A plain word.
+        NothingAtAll,
+    }
+
+    impl InnerPictureShape {
+        /// Reads a drawing, and refuses one that is not whole or has a shape that is unknown.
+        pub fn read(numbers: &[f64], text: &str) -> Result<Vec<InnerPictureShape>, Error> {
+            let mut reader = ShapeReader::new(numbers, text);
+            let mut shapes = Vec::new();
+            loop {
+                shapes.push(match reader.next()? {
+                    None => return Ok(shapes),
+                    Some(7) => {
+                        reader.shape = " (`numbers`)";
+                        InnerPictureShape::Numbers {
+                            numbers: reader.points("numbers")?,
+                            text: reader.text("text")?,
+                            code: reader.code("code", Platform::from_code)?,
+                            reader: reader.flag("reader")?,
+                            a_very_long_name_of_a_frame: reader
+                                .take("a_very_long_name_of_a_frame")?,
+                            a_very_long_name_of_a_color: reader
+                                .color("a_very_long_name_of_a_color")?,
+                            a_very_long_name_of_a_point: reader
+                                .take("a_very_long_name_of_a_point")?,
+                        }
+                    }
+                    Some(2147483647) => {
+                        reader.shape = " (`text`)";
+                        InnerPictureShape::Text {
+                            text: reader.text("text")?,
+                        }
+                    }
+                    Some(9) => {
+                        reader.shape = " (`nothing_at_all`)";
+                        InnerPictureShape::NothingAtAll
+                    }
+                    Some(code) => {
+                        return Err(reader.wrong(format_args!("no shape has the code {code}")));
+                    }
+                });
+            }
+        }
+    }
+
+    /// A picture */
+    pub trait InnerPicture: Sized + 'static {
+        /// What the Rust binding shows: `gtk4::Widget`, `HWND`, `Retained<NSView>`, or `()`
+        /// for a stand-in without a screen.
+        type Widget;
+
+        /// Makes one, also if something that it needs is not there yet.
+        fn new() -> Result<Self, Error>;
+
+        /// The widget, always the same one.
+        fn widget(&self) -> Self::Widget;
+
+        /// Its address for the other languages, `GtkWidget`, `HWND` or `NSView`, or null for
+        /// a stand-in.
+        fn widget_address(&self) -> *mut std::ffi::c_void;
+
+        /// Ends with """
+        fn set_url(&self, url: &str) -> Result<(), Error>;
+
+        /// URL ends with a backslash \.
+        fn on_url_change(&self, tell: Box<dyn Fn(String)>) -> Result<(), Error>;
+
+        /// Only for code by hand */
+        fn on_drawing_wanted(&self, tell: Box<dyn Fn()>) -> Result<(), Error>;
+
+        /// Only for code by hand \.
+        ///
+        /// `of`: A plain word.
+        ///
+        /// `width`: Returned. */ """ \.
+        ///
+        /// `is_cut_off`: Returned. A `value`
+        fn size_of_text(&self, of: &str) -> Result<(f64, bool), Error>;
+
+        /// Only for code by hand.
+        fn ask_for_more(&self) -> Result<(), Error>;
+
+        /// */ "
+        fn do_nothing_at_all(&self) -> Result<(), Error>;
+
+        /// Shows these shapes instead of the drawing before, each on top of those before it.
+        fn draw(&self, shapes: Vec<InnerPictureShape>) -> Result<(), Error>;
+    }
+
+    /// A shape of a drawing of a [`HalfSeen`].
+    #[derive(Clone, Debug, PartialEq)]
+    pub enum HalfSeenShape {
+        /// A plain word.
+        Text {
+            /// A plain word.
+            text: String,
+        },
+    }
+
+    impl HalfSeenShape {
+        /// Reads a drawing, and refuses one that is not whole or has a shape that is unknown.
+        pub fn read(numbers: &[f64], text: &str) -> Result<Vec<HalfSeenShape>, Error> {
+            let mut reader = ShapeReader::new(numbers, text);
+            let mut shapes = Vec::new();
+            loop {
+                shapes.push(match reader.next()? {
+                    None => return Ok(shapes),
+                    Some(2147483647) => {
+                        reader.shape = " (`text`)";
+                        HalfSeenShape::Text {
+                            text: reader.text("text")?,
+                        }
+                    }
+                    Some(code) => {
+                        return Err(reader.wrong(format_args!("no shape has the code {code}")));
+                    }
+                });
+            }
+        }
+    }
+
+    /// A plain word.
+    pub trait HalfSeen: Sized + 'static {
+        /// What the Rust binding shows: `gtk4::Widget`, `HWND`, `Retained<NSView>`, or `()`
+        /// for a stand-in without a screen.
+        type Widget;
+
+        /// Makes one, also if something that it needs is not there yet.
+        fn new() -> Result<Self, Error>;
+
+        /// The widget, always the same one.
+        fn widget(&self) -> Self::Widget;
+
+        /// Its address for the other languages, `GtkWidget`, `HWND` or `NSView`, or null for
+        /// a stand-in.
+        fn widget_address(&self) -> *mut std::ffi::c_void;
+
+        /// Only for code by hand \.
+        ///
+        /// `of`: A plain word.
+        ///
+        /// `width`: Returned. */ """ \.
+        ///
+        /// `is_cut_off`: Returned. A `value`
+        fn size_of_text(&self, of: &str) -> Result<(f64, bool), Error>;
+
+        /// Shows these shapes instead of the drawing before, each on top of those before it.
+        fn draw(&self, shapes: Vec<HalfSeenShape>) -> Result<(), Error>;
     }
 }
 
@@ -677,6 +972,252 @@ mod binding {
         }
 
         impl Library {}
+    }
+
+    pub use of_inner_picture::*;
+
+    mod of_inner_picture {
+        use nativane::extension::Extension;
+        use nativane::{IntoProperty, Ui};
+
+        use super::library::InnerPicture as Library_;
+        use super::*;
+
+        type Control_ = crate::platform::InnerPicture;
+
+        nativane::extension! {
+        /// A picture */
+        pub struct InnerPicture(Control_);
+        }
+
+        /// Makes an [`InnerPicture`].
+        #[track_caller]
+        pub(crate) fn inner_picture(ui: Ui) -> InnerPicture {
+            InnerPicture(
+                Extension::new(
+                    ui,
+                    "InnerPicture",
+                    <Control_ as Library_>::new,
+                    Library_::widget,
+                )
+                .edits("url", "on_url_change", Library_::on_url_change),
+            )
+        }
+
+        impl InnerPicture {
+            /// Ends with """
+            ///
+            /// Default: `"a \"*/\" \\ \"\"\" %s {} `\n// \\"`.
+            #[track_caller]
+            pub fn url(&self, url: impl IntoProperty<String>) -> InnerPicture {
+                self.0.set("url", url, |control_: &Control_, url: String| {
+                    Library_::set_url(control_, &url)
+                });
+                *self
+            }
+
+            /// URL ends with a backslash \.
+            #[track_caller]
+            pub fn on_url_change(&self, handler: impl FnMut(String) + 'static) -> InnerPicture {
+                self.0.on("on_url_change", handler, Library_::on_url_change);
+                *self
+            }
+
+            /// Only for code by hand */
+            #[track_caller]
+            pub(crate) fn on_drawing_wanted(
+                &self,
+                mut handler: impl FnMut() + 'static,
+            ) -> InnerPicture {
+                self.0.hear(
+                    "on_drawing_wanted",
+                    move |()| handler(),
+                    |control_: &Control_, tell| {
+                        Library_::on_drawing_wanted(control_, Box::new(move || tell(())))
+                    },
+                );
+                *self
+            }
+
+            /// Only for code by hand \.
+            ///
+            /// `of`: A plain word.
+            ///
+            /// `width`: Returned. */ """ \.
+            ///
+            /// `is_cut_off`: Returned. A `value`
+            #[track_caller]
+            pub(crate) fn size_of_text(&self, of: &str) -> (f64, bool) {
+                self.0.ask("size_of_text", |control_| {
+                    Library_::size_of_text(control_, of)
+                })
+            }
+
+            /// Only for code by hand.
+            #[track_caller]
+            pub(crate) fn ask_for_more(&self) -> InnerPicture {
+                self.0.call("ask_for_more", Library_::ask_for_more);
+                *self
+            }
+
+            /// */ "
+            #[track_caller]
+            pub fn do_nothing_at_all(&self) -> InnerPicture {
+                self.0
+                    .call("do_nothing_at_all", Library_::do_nothing_at_all);
+                *self
+            }
+
+            /// Shows this drawing instead of the one before.
+            #[track_caller]
+            pub(crate) fn draw(&self, drawing: &InnerPictureDrawing) -> InnerPicture {
+                self.0.call("draw", |control_| {
+                    let shapes = library::InnerPictureShape::read(&drawing.numbers, &drawing.text)?;
+                    Library_::draw(control_, shapes)
+                });
+                *self
+            }
+        }
+
+        /// A drawing of a [`InnerPicture`]: each method adds a shape on top of those before.
+        #[derive(Clone, Debug, Default)]
+        pub(crate) struct InnerPictureDrawing {
+            numbers: Vec<f64>,
+            text: String,
+        }
+
+        impl InnerPictureDrawing {
+            /// A plain "word" */
+            ///
+            /// `numbers`: */ """ \ Each as x and y.
+            ///
+            /// `text`: A plain word.
+            ///
+            /// `code`: A plain word.
+            ///
+            /// `reader`: A plain word.
+            ///
+            /// `a_very_long_name_of_a_frame`: A plain word. As x, y, width and height.
+            ///
+            /// `a_very_long_name_of_a_color`: A plain word. For a light and a dark look, each `0xRRGGBBAA` or a role below 0.
+            ///
+            /// `a_very_long_name_of_a_point`: A plain word. As x and y.
+            pub(crate) fn numbers(
+                &mut self,
+                numbers: &[[f64; 2]],
+                text: &str,
+                code: Platform,
+                reader: bool,
+                a_very_long_name_of_a_frame: [f64; 4],
+                a_very_long_name_of_a_color: [f64; 2],
+                a_very_long_name_of_a_point: [f64; 2],
+            ) -> &mut InnerPictureDrawing {
+                self.numbers.extend([7.0, numbers.len() as f64]);
+                self.numbers.extend_from_slice(numbers.as_flattened());
+                self.numbers.extend([
+                    text.len() as f64,
+                    f64::from(code.code()),
+                    f64::from(u8::from(reader)),
+                    a_very_long_name_of_a_frame[0],
+                    a_very_long_name_of_a_frame[1],
+                    a_very_long_name_of_a_frame[2],
+                    a_very_long_name_of_a_frame[3],
+                    a_very_long_name_of_a_color[0],
+                    a_very_long_name_of_a_color[1],
+                    a_very_long_name_of_a_point[0],
+                    a_very_long_name_of_a_point[1],
+                ]);
+                self.text.push_str(text);
+                self
+            }
+
+            /// A plain word.
+            ///
+            /// `text`: A plain word.
+            pub(crate) fn text(&mut self, text: &str) -> &mut InnerPictureDrawing {
+                self.numbers.extend([2147483647.0, text.len() as f64]);
+                self.text.push_str(text);
+                self
+            }
+
+            /// A plain word.
+            pub(crate) fn nothing_at_all(&mut self) -> &mut InnerPictureDrawing {
+                self.numbers.extend([9.0]);
+                self
+            }
+        }
+    }
+
+    pub use of_half_seen::*;
+
+    mod of_half_seen {
+        use nativane::extension::Extension;
+        use nativane::{IntoProperty, Ui};
+
+        use super::library::HalfSeen as Library_;
+        use super::*;
+
+        type Control_ = crate::platform::HalfSeen;
+
+        nativane::extension! {
+        /// A plain word.
+        pub struct HalfSeen(Control_);
+        }
+
+        /// Makes a [`HalfSeen`].
+        #[track_caller]
+        pub fn half_seen(ui: Ui) -> HalfSeen {
+            HalfSeen(Extension::new(
+                ui,
+                "HalfSeen",
+                <Control_ as Library_>::new,
+                Library_::widget,
+            ))
+        }
+
+        impl HalfSeen {
+            /// Only for code by hand \.
+            ///
+            /// `of`: A plain word.
+            ///
+            /// `width`: Returned. */ """ \.
+            ///
+            /// `is_cut_off`: Returned. A `value`
+            #[track_caller]
+            pub(crate) fn size_of_text(&self, of: &str) -> (f64, bool) {
+                self.0.ask("size_of_text", |control_| {
+                    Library_::size_of_text(control_, of)
+                })
+            }
+
+            /// Shows this drawing instead of the one before.
+            #[track_caller]
+            pub(crate) fn draw(&self, drawing: &HalfSeenDrawing) -> HalfSeen {
+                self.0.call("draw", |control_| {
+                    let shapes = library::HalfSeenShape::read(&drawing.numbers, &drawing.text)?;
+                    Library_::draw(control_, shapes)
+                });
+                *self
+            }
+        }
+
+        /// A drawing of a [`HalfSeen`]: each method adds a shape on top of those before.
+        #[derive(Clone, Debug, Default)]
+        pub(crate) struct HalfSeenDrawing {
+            numbers: Vec<f64>,
+            text: String,
+        }
+
+        impl HalfSeenDrawing {
+            /// A plain word.
+            ///
+            /// `text`: A plain word.
+            pub(crate) fn text(&mut self, text: &str) -> &mut HalfSeenDrawing {
+                self.numbers.extend([2147483647.0, text.len() as f64]);
+                self.text.push_str(text);
+                self
+            }
+        }
     }
 }
 
@@ -1178,6 +1719,194 @@ mod c_abi {
 
     #[unsafe(no_mangle)]
     extern "C" fn gauge2_library_free(of: *mut platform::Library) {
+        free(of)
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn gauge2_inner_picture_new() -> *mut platform::InnerPicture {
+        make(<platform::InnerPicture as library::InnerPicture>::new)
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn gauge2_inner_picture_widget(of: *mut platform::InnerPicture) -> *mut c_void {
+        let address =
+            |one: &platform::InnerPicture| run(|| Ok(library::InnerPicture::widget_address(one)));
+        find(of)
+            .and_then(|one| address(&one))
+            .unwrap_or(std::ptr::null_mut())
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn gauge2_inner_picture_set_url(
+        of: *mut platform::InnerPicture,
+        given_url: *const c_char,
+        given_url_len: usize,
+    ) -> i32 {
+        // SAFETY: the header demands texts and functions as they are used here.
+        call(of, |control| {
+            library::InnerPicture::set_url(control, unsafe { utf8(given_url, given_url_len) }?)
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn gauge2_inner_picture_on_url_change(
+        of: *mut platform::InnerPicture,
+        function: Option<unsafe extern "C" fn(*mut c_void, *const c_char, usize)>,
+        user_data: *mut c_void,
+    ) -> i32 {
+        // SAFETY: the header demands texts and functions as they are used here.
+        call(of, |control| {
+            library::InnerPicture::on_url_change(
+                control,
+                Box::new(move |value: String| {
+                    if let Some(function) = function {
+                        unsafe { function(user_data, value.as_ptr().cast(), value.len()) };
+                    }
+                }),
+            )
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn gauge2_inner_picture_on_drawing_wanted(
+        of: *mut platform::InnerPicture,
+        function: Option<unsafe extern "C" fn(*mut c_void)>,
+        user_data: *mut c_void,
+    ) -> i32 {
+        // SAFETY: the header demands texts and functions as they are used here.
+        call(of, |control| {
+            library::InnerPicture::on_drawing_wanted(
+                control,
+                Box::new(move || {
+                    if let Some(function) = function {
+                        unsafe { function(user_data) };
+                    }
+                }),
+            )
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn gauge2_inner_picture_size_of_text(
+        of: *mut platform::InnerPicture,
+        given_of: *const c_char,
+        given_of_len: usize,
+        to_width: *mut f64,
+        to_is_cut_off: *mut i32,
+    ) -> i32 {
+        // SAFETY: the header demands texts and functions as they are used here.
+        call(of, |control| {
+            if to_width.is_null() || to_is_cut_off.is_null() {
+                return Err(Error::Value("the place for a result is NULL".into()));
+            }
+            let (is_width, is_is_cut_off) = library::InnerPicture::size_of_text(control, unsafe {
+                utf8(given_of, given_of_len)
+            }?)?;
+            unsafe {
+                to_width.write(is_width);
+                to_is_cut_off.write(i32::from(is_is_cut_off));
+            };
+            Ok(())
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn gauge2_inner_picture_ask_for_more(of: *mut platform::InnerPicture) -> i32 {
+        call(of, library::InnerPicture::ask_for_more)
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn gauge2_inner_picture_do_nothing_at_all(of: *mut platform::InnerPicture) -> i32 {
+        call(of, library::InnerPicture::do_nothing_at_all)
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn gauge2_inner_picture_draw(
+        of: *mut platform::InnerPicture,
+        numbers: *const f64,
+        count: usize,
+        given_text: *const c_char,
+        given_text_len: usize,
+    ) -> i32 {
+        // SAFETY: the header demands texts and functions as they are used here.
+        call(of, |control| {
+            let numbers = match (numbers.is_null(), count) {
+                (_, 0) => &[],
+                (true, _) => return Err(Error::Value("the list of numbers is NULL".into())),
+                (false, _) => unsafe { std::slice::from_raw_parts(numbers, count) },
+            };
+            let shapes = library::InnerPictureShape::read(numbers, unsafe {
+                utf8(given_text, given_text_len)
+            }?)?;
+            library::InnerPicture::draw(control, shapes)
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn gauge2_inner_picture_free(of: *mut platform::InnerPicture) {
+        free(of)
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn gauge2_half_seen_new() -> *mut platform::HalfSeen {
+        make(<platform::HalfSeen as library::HalfSeen>::new)
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn gauge2_half_seen_widget(of: *mut platform::HalfSeen) -> *mut c_void {
+        let address = |one: &platform::HalfSeen| run(|| Ok(library::HalfSeen::widget_address(one)));
+        find(of)
+            .and_then(|one| address(&one))
+            .unwrap_or(std::ptr::null_mut())
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn gauge2_half_seen_size_of_text(
+        of: *mut platform::HalfSeen,
+        given_of: *const c_char,
+        given_of_len: usize,
+        to_width: *mut f64,
+        to_is_cut_off: *mut i32,
+    ) -> i32 {
+        // SAFETY: the header demands texts and functions as they are used here.
+        call(of, |control| {
+            if to_width.is_null() || to_is_cut_off.is_null() {
+                return Err(Error::Value("the place for a result is NULL".into()));
+            }
+            let (is_width, is_is_cut_off) =
+                library::HalfSeen::size_of_text(control, unsafe { utf8(given_of, given_of_len) }?)?;
+            unsafe {
+                to_width.write(is_width);
+                to_is_cut_off.write(i32::from(is_is_cut_off));
+            };
+            Ok(())
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn gauge2_half_seen_draw(
+        of: *mut platform::HalfSeen,
+        numbers: *const f64,
+        count: usize,
+        given_text: *const c_char,
+        given_text_len: usize,
+    ) -> i32 {
+        // SAFETY: the header demands texts and functions as they are used here.
+        call(of, |control| {
+            let numbers = match (numbers.is_null(), count) {
+                (_, 0) => &[],
+                (true, _) => return Err(Error::Value("the list of numbers is NULL".into())),
+                (false, _) => unsafe { std::slice::from_raw_parts(numbers, count) },
+            };
+            let shapes = library::HalfSeenShape::read(numbers, unsafe {
+                utf8(given_text, given_text_len)
+            }?)?;
+            library::HalfSeen::draw(control, shapes)
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn gauge2_half_seen_free(of: *mut platform::HalfSeen) {
         free(of)
     }
 }

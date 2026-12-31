@@ -29,6 +29,9 @@ NATIVANE_EXTENSION_TEST_API double nativane_extension_test_test_amount(void);
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_test_wraps(void);
 NATIVANE_EXTENSION_TEST_API const char *nativane_extension_test_test_unit(void);
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_test_tone(void);
+/* The drawing that it shows: how many numbers, and where they are, and the text. */
+NATIVANE_EXTENSION_TEST_API size_t nativane_extension_test_test_numbers(const double **numbers);
+NATIVANE_EXTENSION_TEST_API const char *nativane_extension_test_test_text(void);
 /* How often a function that sets a property has given it another value. */
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_test_given(void);
 

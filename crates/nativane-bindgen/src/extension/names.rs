@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use super::{Extension, go_package};
+use super::{DRAW, Extension, go_package};
 use crate::rust::snake;
 use crate::{SpecError, cpp, go, python, rust_binding};
 
@@ -17,6 +17,8 @@ pub(super) enum Role {
     Parameter,
     /// An enum or a kind.
     Type,
+    /// A shape, which is a method of what writes a drawing.
+    Shape,
     /// What only has to be no word: the package, a value of an enum, an event and its
     /// payload.
     Other,
@@ -121,13 +123,24 @@ const METHODS: &[(&str, &[&str])] = &[
 const PARAMETERS: &[(&str, &[&str])] = &[
     (
         "a name that the code for Go uses",
-        &["int32", "len", "nativane", "s"],
+        &["append", "float64", "int32", "len", "nativane", "s"],
     ),
     (
         "a name that the code for Python uses",
         &["builtins", "self"],
     ),
     ("a name that the code for C uses", &["int32_t", "size_t"]),
+    (
+        "a macro of <windows.h>, which code for C and C++ has",
+        &["far", "interface", "near", "small"],
+    ),
+];
+
+/// The same for a shape.
+const SHAPES: &[(&str, &[&str])] = &[
+    ("a name that the code for Rust uses", &["fmt"]),
+    ("a name that the code for C++ uses", &["nativane", "std"]),
+    ("a name that the code for Python uses", &["builtins"]),
     (
         "a macro of <windows.h>, which code for C and C++ has",
         &["far", "interface", "near", "small"],
@@ -163,6 +176,8 @@ const TYPES: &[(&str, &[&str])] = &[
             "Rc",
             "RefCell",
             "Result",
+            "ShapeColor",
+            "ShapeReader",
             "Vec",
         ],
     ),
@@ -195,6 +210,7 @@ pub(super) fn check(entry: &str, name: &str, role: Role) -> Result<(), SpecError
         Role::Method => METHODS,
         Role::Parameter => PARAMETERS,
         Role::Type => TYPES,
+        Role::Shape => SHAPES,
         Role::Other => &[],
     };
     for (by, list) in WORDS.iter().chain(used) {
@@ -216,7 +232,7 @@ pub(super) fn check(entry: &str, name: &str, role: Role) -> Result<(), SpecError
             python::expected_type(name),
             go::expected_type(name),
         ],
-        Role::Parameter | Role::Other => [None; 4],
+        Role::Parameter | Role::Shape | Role::Other => [None; 4],
     };
     let languages = [
         "a name that the code for Rust uses",
@@ -277,6 +293,34 @@ pub(super) fn distinct(extension: &Extension) -> Result<(), SpecError> {
         }
         add(&mut in_c, &entry, ty, in_c_twice)?;
     }
+    for shape in &extension.shapes {
+        let entry = format!("shape \"{}\"", shape.name);
+        let constant = format!("{prefix}_shape_{}", shape.name).to_uppercase();
+        add(&mut in_c, &entry, constant, in_c_twice)?;
+    }
+    for kind in extension.kinds.iter().filter(|kind| kind.draws()) {
+        let entry = format!("kind \"{}\"", kind.name);
+        let types = extension.enums.iter().map(|one| &one.name);
+        let types = types.chain(extension.kinds.iter().map(|one| &one.name));
+        let own = [
+            format!("{}Drawing", kind.name),
+            format!("{}Shape", kind.name),
+        ];
+        let writer = snake(&own[0]);
+        let names = types.filter(|name| own.contains(name));
+        if let Some(name) = names
+            .chain(kind.shapes.iter().filter(|s| **s == writer))
+            .next()
+        {
+            return Err(taken(&entry, name, "made of its name for its drawings"));
+        }
+        add(
+            &mut in_go,
+            &entry,
+            format!("{}Drawing", go::name(&kind.name)),
+            in_go_twice,
+        )?;
+    }
     for kind in &extension.kinds {
         let entry = format!("kind \"{}\"", kind.name);
         let ty = format!("{prefix}_{}", snake(&kind.name));
@@ -292,7 +336,15 @@ pub(super) fn distinct(extension: &Extension) -> Result<(), SpecError> {
         };
         add(&mut in_go, &entry, own, in_go_twice)?;
         add(&mut in_go, &entry, new, in_go_twice)?;
-        let methods = ["new", "widget", "free", "enter", "parts", "click_part"];
+        let methods = [
+            "new",
+            "widget",
+            "free",
+            "enter",
+            "parts",
+            "click_part",
+            DRAW,
+        ];
         let setters = extension.kind_properties(kind);
         let setters = setters.map(|property| format!("set_{}", property.name));
         let events = kind.events.iter().map(|event| format!("on_{}", event.name));

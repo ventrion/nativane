@@ -454,6 +454,16 @@ pub struct Size {
 }
 
 impl Rect {
+    /// The rectangle with this upper left corner and this size.
+    pub const fn new(x: f64, y: f64, width: f64, height: f64) -> Rect {
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
     /// The part of it in another one. Its size is negative if it lies beside it.
     pub(crate) fn within(&self, other: &Rect) -> Rect {
         let (x, y) = (self.x.max(other.x), self.y.max(other.y));

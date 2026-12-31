@@ -4,7 +4,8 @@
 
 use std::fmt::Write as _;
 
-use super::{Extension, ExtensionKind, go_package, text};
+use super::shapes::note;
+use super::{DRAW, Extension, ExtensionKind, NEW, ShapeType, go_package, text};
 use crate::cpp;
 use crate::go::{constant, name as go_name};
 use crate::reference::{row, with_note};
@@ -73,7 +74,8 @@ pub(super) fn generate(extension: &Extension) -> String {
         );
     }
     out.push('\n');
-    if let Some(kind) = extension.kinds.first() {
+    // How one is made by hand is in `making.md`, with an example.
+    if let Some(kind) = extension.kinds.iter().find(|k| !k.is_internal(NEW)) {
         chains(&mut out, extension, kind);
     }
     for kind in &extension.kinds {
@@ -85,13 +87,13 @@ pub(super) fn generate(extension: &Extension) -> String {
     with_note(&out, &format!("<!-- {} -->", extension.is_generated()))
 }
 
-/// In each language, a node of the first kind with several methods in a chain: what every
-/// host has, its first property and its first event.
+/// In each language, a node of this kind with several methods in a chain: what every host
+/// has, its first property and its first event that an application sees.
 fn chains(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
     let (own, prefix) = (make(kind), extension.prefix());
     let label = &kind.name;
     let property = extension.kind_properties(kind).next();
-    let event = kind.events.first();
+    let event = kind.events.iter().find(|e| !kind.is_internal(&e.name));
     let takes = event.is_some_and(|event| event.payload.is_some());
 
     let mut rust = vec![
@@ -204,15 +206,19 @@ fn make(kind: &ExtensionKind) -> String {
 
 fn section(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
     let own = make(kind);
-    let _ = write!(
-        out,
-        "\n## {}\n\n{}\n\nTo make one: `{own}(ui)`, in C++ `{}::{}(ui)`",
-        kind.name,
-        text::plain(&kind.doc),
-        extension.prefix(),
-        cpp::name(&kind.name)
-    );
-    if let Some(module) = &extension.go {
+    let _ = write!(out, "\n## {}\n\n{}\n\n", kind.name, text::plain(&kind.doc));
+    let is_internal = kind.is_internal(NEW);
+    let _ = match is_internal {
+        // Written by hand, as what makes it is.
+        true => write!(out, "[making.md](making.md) says how one is made"),
+        false => write!(
+            out,
+            "To make one: `{own}(ui)`, in C++ `{}::{}(ui)`",
+            extension.prefix(),
+            cpp::name(&kind.name)
+        ),
+    };
+    if let Some(module) = extension.go.as_ref().filter(|_| !is_internal) {
         let (package, ty) = (go_package(module), go_name(&kind.name));
         let _ = write!(out, ", in Go `{package}.{}(ui)`", go_new(package, &ty));
     }
@@ -231,10 +237,11 @@ fn section(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
             &[&method, &default(property), &text::plain(&property.doc)],
         );
     }
-    if !kind.events.is_empty() {
+    let events = || kind.events.iter().filter(|e| !kind.is_internal(&e.name));
+    if events().next().is_some() {
         out.push_str("\n| Event | When |\n|---|---|\n");
     }
-    for event in &kind.events {
+    for event in events() {
         let gets = event.payload.as_ref().map(|payload| {
             let doc = text::payload(event).map(|(_, doc)| format!(": {}", text::plain(doc)));
             format!(
@@ -253,7 +260,8 @@ fn section(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
             ],
         );
     }
-    let mut calls = extension.kind_calls(kind).peekable();
+    let calls = extension.kind_calls(kind);
+    let mut calls = calls.filter(|c| !kind.is_internal(&c.name)).peekable();
     if calls.peek().is_some() {
         out.push_str("\n| Call | What it does |\n|---|---|\n");
     }
@@ -264,10 +272,27 @@ fn section(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
             takes.push(format!("{}: {}", one.name, spelled(&one.ty)));
             let _ = write!(does, " `{}`: {}", one.name, text::plain(&one.doc));
         }
+        for (at, one) in call.returns.iter().enumerate() {
+            let begin = if at == 0 { " It returns" } else { ", then" };
+            let doc = text::plain(&one.doc);
+            let doc = doc.trim_end_matches('.');
+            let _ = write!(
+                does,
+                "{begin} `{}`, `{}`: {doc}",
+                one.name,
+                spelled(&one.ty)
+            );
+        }
+        if !call.returns.is_empty() {
+            does.push('.');
+        }
         row(
             out,
             &[&format!("`{}({})`", call.name, takes.join(", ")), &does],
         );
+    }
+    if kind.draws() && !kind.is_internal(DRAW) {
+        drawing(out, extension, kind);
     }
     let _ = write!(out, "\n`nativane tree` shows it as `{}`", kind.name);
     if let Some(value) = kind.value.as_ref().and_then(|key| extension.property(key)) {
@@ -283,6 +308,37 @@ fn section(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
         }
         false => ".\n",
     });
+}
+
+/// What writes a drawing, with its shapes.
+fn drawing(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
+    let name = format!("{}Drawing", kind.name);
+    let _ = write!(
+        out,
+        "\n`draw(drawing)` shows a drawing instead of the one before. A `{name}`, in C++ `{}_drawing`, \
+         is empty at first, and each of its methods adds a shape on top of those before:\n\n\
+         | Shape | What it is |\n|---|---|\n",
+        cpp::name(&kind.name)
+    );
+    for shape in extension.kind_shapes(kind) {
+        let mut does = text::plain(&shape.doc);
+        let mut takes = Vec::new();
+        for one in &shape.fields {
+            let ty = match &one.ty {
+                ShapeType::Value(ty) => spelled(ty),
+                ShapeType::Text => "string",
+                ShapeType::Point => "point",
+                ShapeType::Rect => "rect",
+                ShapeType::Points => "points",
+                ShapeType::Color => "color",
+            };
+            takes.push(format!("{}: {ty}", one.name));
+            let doc = text::plain(&one.doc);
+            let _ = write!(does, " `{}`: {doc}{}", one.name, note(&one.ty));
+        }
+        let method = format!("`{}({})`", shape.name, takes.join(", "));
+        row(out, &[&method, &does]);
+    }
 }
 
 /// The type in the spelling of Rust, whose name of an enum the other languages have too.

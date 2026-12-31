@@ -378,7 +378,7 @@ impl Shared {
     }
 
     /// Whether a Window or Dialog is on the screen, so that Dialogs over it are.
-    fn is_up(&self, node: NodeId) -> bool {
+    pub fn is_up(&self, node: NodeId) -> bool {
         let opened = self.opened.borrow();
         match opened.iter().find(|opened| opened.node == node) {
             Some(dialog) => dialog.is_up,
@@ -472,7 +472,11 @@ impl Shared {
         }
     }
 
-    fn give_first_focus(&self, dialog: NodeId) {
+    /// Gives the focus in a Dialog that has come up to the first control that takes it, or to
+    /// the primary button. A widget of the application that GTK does not have yet may refuse
+    /// it later: then this runs again, see `Shared::give_awaited_focus`.
+    pub fn give_first_focus(&self, dialog: NodeId) {
+        self.forget_awaited_focus(dialog);
         let message = {
             let nodes = self.nodes.borrow();
             nodes.get(&dialog).and_then(|entry| entry.message.clone())
@@ -517,7 +521,7 @@ impl Shared {
             return None;
         }
         if let Some(host) = widget.downcast_ref::<Host>() {
-            let takes_it = host.content().is_some() && self.focus_host(node, host).is_ok();
+            let takes_it = host.content().is_some() && self.focus_host(node, host, true).is_ok();
             return takes_it.then_some(node);
         }
         // There is nothing to go to in a group without options.

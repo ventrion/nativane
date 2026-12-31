@@ -59,9 +59,6 @@ impl Extension {
             Type::Bytes => Some("the type `bytes`"),
             _ => None,
         };
-        if let Some(shape) = self.shapes.first() {
-            return refuse(format!("shape \"{}\"", shape.name), "a `[[shape]]`");
-        }
         for property in &self.properties {
             // No library checks these, and nothing measures what it does not know.
             let what = unfit(&property.ty)
@@ -74,9 +71,6 @@ impl Extension {
         }
         for call in &self.calls {
             let entry = format!("call \"{}\"", call.name);
-            if !call.returns.is_empty() {
-                return refuse(entry, "`returns`");
-            }
             if let Some(what) = call.parameters.iter().find_map(|p| unfit(&p.ty)) {
                 return refuse(entry, what);
             }

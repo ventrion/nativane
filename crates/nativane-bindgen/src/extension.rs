@@ -9,6 +9,7 @@ mod go;
 mod names;
 mod python;
 mod rust;
+mod shapes;
 mod skill;
 mod text;
 
@@ -135,6 +136,27 @@ pub struct ExtensionKind {
     pub value: Option<String>,
     /// Whether the library tells the parts of the widget.
     pub parts: bool,
+    /// What is only for the code that is written by hand in the package, and that an
+    /// application does not see: names of events and calls, [`NEW`] and [`DRAW`]. Such an
+    /// event is a question that the package answers at once, unless it names a property.
+    pub internal: Vec<String>,
+}
+
+/// The name in `internal` of the function that makes a node.
+pub const NEW: &str = "new";
+/// The name in `internal` of the call that takes a drawing, and of what writes one.
+pub const DRAW: &str = "draw";
+
+impl ExtensionKind {
+    /// Whether an application does not see this event or call, [`NEW`] or [`DRAW`].
+    pub fn is_internal(&self, name: &str) -> bool {
+        self.internal.iter().any(|one| one == name)
+    }
+
+    /// Whether it gets drawings.
+    pub fn draws(&self) -> bool {
+        !self.shapes.is_empty()
+    }
 }
 
 /// The properties that the node of every extension has, as a NativeHost has them. A
@@ -241,6 +263,8 @@ struct RawKind {
     value: Option<String>,
     #[serde(default)]
     parts: bool,
+    #[serde(default)]
+    internal: Vec<String>,
 }
 
 impl Extension {
@@ -310,6 +334,11 @@ impl Extension {
                     if !matches!(result.ty, Type::Bool | Type::F64) {
                         return Err(unfit(entry, &result.ty));
                     }
+                    // In C it is a parameter too.
+                    names::check(&entry, &result.name, Role::Parameter)?;
+                    let is_taken = parameters.iter().any(|p| p.name == result.name);
+                    let expected = "one that no parameter of the call has";
+                    check_name(&entry, is_taken.then_some(expected))?;
                 }
                 Ok(Call {
                     name: c.name,
@@ -327,6 +356,7 @@ impl Extension {
             .into_iter()
             .map(|s| {
                 let entry = names.add(&s.name, &s.doc)?;
+                names::check(&entry, &s.name, Role::Shape)?;
                 check_code(entry.clone(), s.code, &mut codes)?;
                 Ok(Shape {
                     fields: shape_fields(&entry, s.fields, &enums)?,
@@ -387,6 +417,12 @@ impl Extension {
     pub fn kind_calls<'a>(&'a self, kind: &'a ExtensionKind) -> impl Iterator<Item = &'a Call> {
         let named = |name: &String| self.calls.iter().find(|call| call.name == *name);
         kind.calls.iter().filter_map(named)
+    }
+
+    /// The shapes of a kind, in its order.
+    pub fn kind_shapes<'a>(&'a self, kind: &'a ExtensionKind) -> impl Iterator<Item = &'a Shape> {
+        let named = |name: &String| self.shapes.iter().find(|shape| shape.name == *name);
+        kind.shapes.iter().filter_map(named)
     }
 
     /// The documentation of an event.
@@ -455,6 +491,11 @@ impl Extension {
                 return Err(unfit(format!("{entry}, value"), ty));
             }
         }
+        let mut known: HashSet<&str> = [NEW].into();
+        known.extend((!raw.shapes.is_empty()).then_some(DRAW));
+        known.extend(events.iter().map(|event| event.name.as_str()));
+        known.extend(raw.calls.iter().map(String::as_str));
+        references(entry, "event or call", &raw.internal, &known)?;
         Ok(ExtensionKind {
             name: raw.name,
             doc: raw.doc,
@@ -464,6 +505,7 @@ impl Extension {
             shapes: raw.shapes,
             value: raw.value,
             parts: raw.parts,
+            internal: raw.internal,
         })
     }
 }
@@ -578,6 +620,7 @@ fn shape_fields(
     raw.into_iter()
         .map(|field| {
             let entry = names.add(&field.name, &field.doc)?;
+            names::check(&entry, &field.name, Role::Parameter)?;
             let ty = match field.ty.as_str() {
                 "string" => ShapeType::Text,
                 "point" => ShapeType::Point,

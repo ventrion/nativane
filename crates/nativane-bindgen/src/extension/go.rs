@@ -3,8 +3,9 @@
 use std::fmt::Write as _;
 
 use super::files::DO_NOT_EDIT;
+use super::shapes::{self, Spelling, Step};
 use super::text;
-use super::{Extension, ExtensionKind, go_package};
+use super::{DRAW, Extension, ExtensionKind, NEW, ShapeType, go_package};
 use crate::go::{constant, lower_first, name};
 use crate::rust::{article, snake};
 use crate::{Property, Type};
@@ -53,6 +54,9 @@ pub(super) fn generate(extension: &Extension, module: &str) -> String {
         out.push_str("\t}\n\treturn \"\"\n}\n");
     }
     for kind in &extension.kinds {
+        if kind.draws() {
+            writer(&mut out, extension, kind);
+        }
         handle(&mut out, extension, kind, package);
     }
     // A function that nothing uses is no error in Go, but looks like one.
@@ -66,6 +70,11 @@ pub(super) fn generate(extension: &Extension, module: &str) -> String {
     if out.contains("flag_(") {
         out.push_str(
             "\nfunc flag_(is bool) C.int32_t {\n\tif is {\n\t\treturn 1\n\t}\n\treturn 0\n}\n",
+        );
+    }
+    if out.contains("number_(") {
+        out.push_str(
+            "\nfunc number_(is bool) float64 {\n\tif is {\n\t\treturn 1\n\t}\n\treturn 0\n}\n",
         );
     }
     // Go refuses an import that nothing uses.
@@ -123,12 +132,91 @@ fn parameter(of: &str) -> String {
     }
 }
 
+/// A name as other packages see it, or for what only the package uses in lower case.
+fn seen(kind: &ExtensionKind, of: &str, name: String) -> String {
+    match kind.is_internal(of) {
+        true => lower_first(&name),
+        false => name,
+    }
+}
+
+fn drawing_type(kind: &ExtensionKind) -> String {
+    seen(kind, DRAW, format!("{}Drawing", name(&kind.name)))
+}
+
+/// What writes a drawing of a kind.
+fn writer(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
+    let ty = drawing_type(kind);
+    let _ = write!(
+        out,
+        "\n// {ty} is a drawing of a [{}]: each method adds a shape on top of those before. Its\n\
+         // zero value is an empty one.\n\
+         type {ty} struct {{\n\tnumbers []float64\n\ttext    []byte\n}}\n",
+        name(&kind.name)
+    );
+    let spelling = Spelling {
+        flag: |of| format!("number_({of})"),
+        code: |of| format!("float64({of})"),
+        text_len: |of| format!("float64(len({of}))"),
+        points_len: |of| format!("float64(len({of}))"),
+        item: |of, at| format!("{of}[{at}]"),
+    };
+    for shape in extension.kind_shapes(kind) {
+        let parameters = shape.fields.iter().map(|field| {
+            let ty = match &field.ty {
+                ShapeType::Value(ty) => go_type(ty),
+                ShapeType::Text => "string".to_owned(),
+                ShapeType::Point | ShapeType::Color => "[2]float64".to_owned(),
+                ShapeType::Rect => "[4]float64".to_owned(),
+                ShapeType::Points => "[][2]float64".to_owned(),
+            };
+            format!("{} {ty}", parameter(&field.name))
+        });
+        let parameters: Vec<_> = parameters.collect();
+        let mut body = String::new();
+        for step in shapes::steps(shape, parameter, &spelling) {
+            let _ = match step {
+                Step::Numbers(all) => {
+                    writeln!(body, "\ts.numbers = append(s.numbers, {})", all.join(", "))
+                }
+                Step::Points(of) => writeln!(
+                    body,
+                    "\tfor _, point_ := range {of} {{\n\
+                     \t\ts.numbers = append(s.numbers, point_[0], point_[1])\n\t}}"
+                ),
+                Step::Text(of) => writeln!(body, "\ts.text = append(s.text, {of}...)"),
+            };
+        }
+        let own = name(&shape.name);
+        let fields = shape.fields.iter();
+        let _ = write!(
+            out,
+            "\n// {own} adds a shape: {}\
+             func (s *{ty}) {own}({}) *{ty} {{\n{body}\treturn s\n}}\n",
+            text::documented_go(
+                &lower(&shape.doc),
+                fields.map(|f| {
+                    (
+                        parameter(&f.name),
+                        format!("{}{}", f.doc, shapes::note(&f.ty)),
+                    )
+                }),
+            ),
+            parameters.join(", ")
+        );
+    }
+}
+
 fn handle(out: &mut String, extension: &Extension, kind: &ExtensionKind, package: &str) {
     let ty = name(&kind.name);
     let of_c = format!("{}_{}", extension.prefix(), snake(&kind.name));
     let new = match ty.to_lowercase() == package {
         true => "New".to_owned(),
         false => format!("New{ty}"),
+    };
+    let new = match kind.is_internal(NEW) {
+        true => format!("new{ty}"),
+        false => new,
     };
     let _ = write!(
         out,
@@ -217,10 +305,11 @@ fn handle(out: &mut String, extension: &Extension, kind: &ExtensionKind, package
                 ("ExtensionOn", handler, of)
             }
         };
+        let on = seen(kind, &event.name, format!("On{own}"));
         let _ = write!(
             out,
-            "\n// On{own} sets the handler of an event: {}//\n// It replaces the handler set before.\n\
-             func (s {ty}) On{own}(handler func({handler})) {ty} {{\n\
+            "\n// {on} sets the handler of an event: {}//\n// It replaces the handler set before.\n\
+             func (s {ty}) {on}(handler func({handler})) {ty} {{\n\
              \treturn nativane.{function}(s, \"On{own}\", handler, s.tell{own})\n}}\n\n\
              func (s {ty}) tell{own}(function, data unsafe.Pointer) int32 {{\n\
              \treturn int32(C.{of_c}_on_{}(s.of, C.{}_{of}(function), data))\n}}\n",
@@ -234,6 +323,7 @@ fn handle(out: &mut String, extension: &Extension, kind: &ExtensionKind, package
     }
     for call in extension.kind_calls(kind) {
         let own = name(&call.name);
+        let method = seen(kind, &call.name, own.clone());
         let mut parameters = Vec::new();
         let mut arguments = String::new();
         for one in &call.parameters {
@@ -241,20 +331,62 @@ fn handle(out: &mut String, extension: &Extension, kind: &ExtensionKind, package
             parameters.push(format!("{value} {}", go_type(&one.ty)));
             let _ = write!(arguments, ", {}", to_c(&value, &one.ty));
         }
+        let doc = text::documented_go(
+            &lower(&call.doc),
+            text::fields(call).map(|(name, doc)| (parameter(name), doc)),
+        );
+        if !call.returns.is_empty() {
+            let mut places = String::new();
+            let (mut types, mut values) = (Vec::new(), Vec::new());
+            for one in &call.returns {
+                let own = format!("{}_", parameter(&one.name));
+                let (of_c, value) = match one.ty {
+                    Type::Bool => ("int32_t", format!("{own} != 0")),
+                    _ => ("double", format!("float64({own})")),
+                };
+                let _ = writeln!(places, "\tvar {own} C.{of_c}");
+                let _ = write!(arguments, ", &{own}");
+                types.push(go_type(&one.ty));
+                values.push(value);
+            }
+            let results = match types.as_slice() {
+                [one] => one.clone(),
+                _ => format!("({})", types.join(", ")),
+            };
+            let _ = write!(
+                out,
+                "\n// {method} calls the widget: {doc}\
+                 func (s {ty}) {method}({}) {results} {{\n{places}\
+                 \tnativane.ExtensionCall(s, \"{own}\", func() int32 {{\n\
+                 \t\treturn int32(C.{of_c}_{}(s.of{arguments}))\n\t}})\n\treturn {}\n}}\n",
+                parameters.join(", "),
+                call.name,
+                values.join(", ")
+            );
+            continue;
+        }
         let _ = write!(
             out,
-            "\n// {own} calls the widget: {}\
-             func (s {ty}) {own}({}) {ty} {{\n\
+            "\n// {method} calls the widget: {doc}\
+             func (s {ty}) {method}({}) {ty} {{\n\
              \treturn nativane.ExtensionCall(s, \"{own}\", func() int32 {{\n\
              \t\treturn int32(C.{of_c}_{}(s.of{arguments}))\n\t}})\n}}\n",
-            text::documented_go(
-                &lower(&call.doc),
-                call.parameters
-                    .iter()
-                    .map(|p| (p.name.as_str(), p.doc.as_str())),
-            ),
             parameters.join(", "),
             call.name
+        );
+    }
+    if kind.draws() {
+        let (method, drawing) = (seen(kind, DRAW, "Draw".to_owned()), drawing_type(kind));
+        let _ = write!(
+            out,
+            "\n// {method} shows this drawing instead of the one before. Nil is an empty one.\n\
+             func (s {ty}) {method}(drawing *{drawing}) {ty} {{\n\
+             \tif drawing == nil {{\n\t\tdrawing = &{drawing}{{}}\n\t}}\n\
+             \treturn nativane.ExtensionCall(s, \"Draw\", func() int32 {{\n\
+             \t\tnumbers := (*C.double)(unsafe.Pointer(unsafe.SliceData(drawing.numbers)))\n\
+             \t\ttext := (*C.char)(unsafe.Pointer(unsafe.SliceData(drawing.text)))\n\
+             \t\treturn int32(C.{of_c}_draw(s.of, numbers, C.size_t(len(drawing.numbers)), text,\n\
+             \t\t\tC.size_t(len(drawing.text))))\n\t}})\n}}\n"
         );
     }
 }

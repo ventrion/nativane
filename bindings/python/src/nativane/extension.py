@@ -20,7 +20,8 @@ application needs nothing of this module. It looks like this, for the functions 
 ``_value_for_agent``, ``_edits`` and ``_parts`` are for what agents do and for events
 that tell of a property. The types are ``bool``, ``float``, ``str`` and the enums of the
 extension, whose values are those of its header and whose names those of its
-description.
+description. ``_ask`` is for a call that returns something, and ``_show`` for a
+``Drawing``, whose subclasses have a method for each shape.
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ import ctypes
 import enum
 import os
 import sys
+from array import array
 from collections.abc import Callable
 from ctypes import byref, c_uint64
 from typing import Any, Final, NamedTuple, Self, TypeVar
@@ -57,7 +59,7 @@ from ._ui import UiBase
 from ._values import BOOL, F64, STRING, PropertyType, Refused, enum_type
 from ._widgets import HostProperties
 
-__all__ = ["Extension", "Library"]
+__all__ = ["Drawing", "Extension", "Library"]
 
 T = TypeVar("T")
 
@@ -517,6 +519,17 @@ class _Act:
         self._instance.act(self._function, text, self._call)
 
 
+class Drawing:
+    """What an extension shows, as its library takes it in one call: a list of numbers,
+    and the texts one after the other."""
+
+    __slots__ = ("_numbers", "_text")
+
+    def __init__(self) -> None:
+        self._numbers: array[float] = array("d")
+        self._text = bytearray()
+
+
 class Extension(HostProperties, Focusable, HasContextMenu, Child):
     """The base of the handle of an extension. It has what every ``NativeHost`` has,
     and the instance of the library is freed when its node ends, whatever ends that.
@@ -735,9 +748,18 @@ class Extension(HostProperties, Focusable, HasContextMenu, Child):
 
     def _invoke(self, method: str, *given: tuple[type, object]) -> Self:
         """Calls the library at once, each argument with its type."""
+        self._ask(method, (), *given)
+        return self
+
+    def _ask(
+        self, method: str, returns: tuple[type, ...], *given: tuple[type, object]
+    ) -> tuple[Any, ...]:
+        """Calls the library at once, for values of these types, which are zero after an
+        error."""
+        none = tuple(of() for of in returns)
         instance = self._reach(method)
         if instance is None:
-            return self
+            return none
         call = self._call(method)
         parameters: list[Any] = []
         arguments: list[Any] = []
@@ -745,11 +767,35 @@ class Extension(HostProperties, Focusable, HasContextMenu, Child):
             foreign = _foreign(type_)
             of_one = self._arguments(foreign, value, call, "it")
             if of_one is None:
-                return self
+                return none
             parameters += foreign.parameters
             arguments += of_one
+        places = [_foreign(of).parameters[0]() for of in returns]
+        parameters += [ctypes.POINTER(type(place)) for place in places]
         function = instance.function(
             method, ctypes.c_int32, ctypes.c_void_p, *parameters
         )
-        instance.succeeds(function(instance.handle, *arguments), call)
+        status = function(instance.handle, *arguments, *map(byref, places))
+        if not instance.succeeds(status, call):
+            return none
+        return tuple(of(place.value) for of, place in zip(returns, places, strict=True))
+
+    def _show(self, drawing: Drawing) -> Self:
+        """Has the library show a drawing."""
+        instance = self._reach("draw")
+        if instance is None:
+            return self
+        function = instance.function(
+            "draw",
+            ctypes.c_int32,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_size_t,
+            ctypes.c_char_p,
+            ctypes.c_size_t,
+        )
+        at, count = drawing._numbers.buffer_info()
+        text = bytes(drawing._text)
+        status = function(instance.handle, at, count, text, len(text))
+        instance.succeeds(status, self._call("draw"))
         return self

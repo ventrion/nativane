@@ -1155,6 +1155,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "nativane-canvas"
+version = "0.1.0"
+dependencies = [
+ "gtk4",
+ "nativane",
+ "nativane-inspect",
+ "tempfile",
+ "x11rb",
+]
+
+[[package]]
 name = "nativane-cli"
 version = "0.1.0"
 dependencies = [

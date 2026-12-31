@@ -52,6 +52,28 @@ typedef enum nativane_extension_test_tone {
     NATIVANE_EXTENSION_TEST_TONE_STRONG = 2
 } nativane_extension_test_tone;
 
+/* The shapes of a drawing. In its list of numbers each is this number and then its
+ * fields in their order, and the texts follow each other in its text. */
+/* Covers everything. */
+#define NATIVANE_EXTENSION_TEST_SHAPE_CLEAR 1
+/* A point.
+ * at, x and y: Where.
+ * size: How large.
+ * color, for a light and a dark look, each 0xRRGGBBAA or a role below 0: The colour. */
+#define NATIVANE_EXTENSION_TEST_SHAPE_DOT 2
+/* A rectangle.
+ * frame, x, y, width and height: Where.
+ * is_round, 0 or 1: Whether its corners are round.
+ * tone, a value of its enum: How it looks. */
+#define NATIVANE_EXTENSION_TEST_SHAPE_PANEL 3
+/* Two texts with lines.
+ * name, how many bytes of the text: The first text.
+ * line, how many, and x and y of each: The ends of a line.
+ * text, how many bytes of the text: The second text.
+ * other, how many, and x and y of each: Those of another line.
+ * width: How wide the lines are. */
+#define NATIVANE_EXTENSION_TEST_SHAPE_SIGN 40
+
 /* An event without a value, and one with a truth value or an enum, a number or a
  * text. */
 typedef void (*nativane_extension_test_fn)(void *user_data);
@@ -142,6 +164,22 @@ NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_paint(
  * times: How often. */
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_step(
         nativane_extension_test_stepper *self, double by, double times);
+
+/* Looks for a text in the texts of the drawing.
+ * text: The text.
+ * at: Returned. Behind how many bytes it begins, or -1.
+ * is_last: Returned. Whether nothing comes after it. */
+NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_find(
+        nativane_extension_test_stepper *self, const char *text, size_t text_len, double *at, int32_t *is_last);
+
+/* Counts the shapes of the drawing.
+ * shapes: Returned. How many there are. */
+NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_count(
+        nativane_extension_test_stepper *self, double *shapes);
+
+/* Shows this drawing instead of the one before. */
+NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_draw(
+        nativane_extension_test_stepper *self, const double *numbers, size_t count, const char *text, size_t text_len);
 
 /* Does what the user does to choose this value. */
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_enter(

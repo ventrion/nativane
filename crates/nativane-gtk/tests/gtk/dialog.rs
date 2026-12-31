@@ -61,6 +61,17 @@ impl Scene {
         button
     }
 
+    /// A NativeHost with this widget, which GTK has only after the turn that shows it.
+    fn host(&self, parent: NodeId, widget: &impl IsA<gtk4::Widget>) -> NodeId {
+        let host = self.ui.add(parent, WidgetKind::NativeHost, &[]);
+        nativane_gtk::attach(&self.ui.app, host, widget).unwrap();
+        host
+    }
+
+    fn label(&self, parent: NodeId) -> NodeId {
+        self.host(parent, &gtk4::Label::new(Some("takes no focus")))
+    }
+
     fn focused(&self, node: NodeId) -> bool {
         let observed = self.ui.app.observe(node).unwrap();
         observed.is_some_and(|observed| observed.focused)
@@ -169,6 +180,177 @@ fn the_focus_goes_to_the_first_control_and_back() {
         scene.button(column, "ok", true);
         scene.ui.settle();
         assert!(scene.focused(host));
+    });
+}
+
+#[test]
+fn a_widget_that_takes_no_focus_leaves_the_first_one_to_the_next_control() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        scene.ui.settle();
+        // Built and opened in one turn, as in a handler, each with the buttons below.
+        let first_focus = |what: &str, build: &dyn Fn(NodeId) -> Option<NodeId>| {
+            let (dialog, column) = scene.dialog(what);
+            let expected = build(column);
+            let keep = scene.button(column, "Keep", false);
+            let delete = scene.button(column, "Delete", true);
+            scene.ui.app.run_turn().unwrap();
+            scene.ui.settle();
+            let expected = expected.unwrap_or(delete);
+            assert!(scene.focused(expected), "{what}");
+            assert!(!scene.focused(keep), "{what}");
+            // Again as the first time.
+            scene.ui.set(dialog, PropertyId::Visible, false);
+            scene.ui.settle();
+            scene.ui.set(dialog, PropertyId::Visible, true);
+            scene.ui.settle();
+            assert!(scene.focused(expected), "{what}, shown again");
+            scene.ui.app.close(dialog).unwrap();
+            scene.ui.settle();
+        };
+        first_focus("one", &|column| {
+            scene.label(column);
+            None
+        });
+        first_focus("two", &|column| {
+            scene.label(column);
+            scene.label(column);
+            None
+        });
+        first_focus("before a text input", &|column| {
+            scene.label(column);
+            Some(scene.ui.add(column, WidgetKind::TextInput, &[]))
+        });
+        first_focus("before one that takes it", &|column| {
+            scene.label(column);
+            Some(scene.host(column, &gtk4::Entry::new()))
+        });
+        first_focus("one that takes it", &|column| {
+            let host = scene.host(column, &gtk4::Entry::new());
+            scene.ui.add(column, WidgetKind::TextInput, &[]);
+            Some(host)
+        });
+
+        // Nothing at all is no error, and ends.
+        let (_, column) = scene.dialog("nothing");
+        let labels = [scene.label(column), scene.label(column)];
+        scene.ui.app.run_turn().unwrap();
+        scene.ui.settle();
+        assert!(!labels.into_iter().any(|label| scene.focused(label)));
+    });
+}
+
+#[test]
+fn the_first_focus_goes_on_if_its_widget_goes_before_gtk_has_it() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        scene.ui.settle();
+        type Change<'a> = &'a dyn Fn(NodeId, NodeId);
+        let app = &scene.ui.app;
+        let changes: [(&str, Change); 5] = [
+            ("destroyed", &|_, host| app.destroy(host).unwrap()),
+            ("taken out", &|_, host| {
+                nativane_gtk::detach(app, host).unwrap();
+            }),
+            ("hidden", &|_, host| {
+                scene.ui.set(host, PropertyId::Visible, false);
+            }),
+            ("disabled", &|_, host| {
+                scene.ui.set(host, PropertyId::Enabled, false);
+            }),
+            ("hidden with its dialog", &|dialog, host| {
+                scene.ui.set(host, PropertyId::Visible, false);
+                scene.ui.set(dialog, PropertyId::Visible, false);
+                app.run_turn().unwrap();
+                scene.ui.settle();
+                scene.ui.set(dialog, PropertyId::Visible, true);
+            }),
+        ];
+        for (what, change) in changes {
+            let (dialog, column) = scene.dialog(what);
+            let host = scene.host(column, &gtk4::Entry::new());
+            scene.button(column, "Keep", false);
+            let delete = scene.button(column, "Delete", true);
+            app.run_turn().unwrap();
+            change(dialog, host);
+            app.run_turn().unwrap();
+            scene.ui.settle();
+            assert!(scene.focused(delete), "{what}");
+            app.close(dialog).unwrap();
+            scene.ui.settle();
+        }
+    });
+}
+
+#[test]
+fn a_focus_that_has_moved_stays_where_the_first_one_finds_no_widget() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        scene.ui.settle();
+        for who in ["the user", "the application", "the same turn"] {
+            let (dialog, column) = scene.dialog(who);
+            scene.label(column);
+            let keep = scene.button(column, "Keep", false);
+            let other = scene.button(column, "Other", false);
+            let delete = scene.button(column, "Delete", true);
+            // GTK alone would be on the first of these.
+            if who == "the same turn" {
+                scene.ui.app.focus(other).unwrap();
+            }
+            scene.ui.app.run_turn().unwrap();
+            match who {
+                "the user" => assert!(scene.ui.widget::<gtk4::Button>(other).grab_focus()),
+                "the application" => {
+                    scene.ui.app.focus(other).unwrap();
+                    scene.ui.app.run_turn().unwrap();
+                }
+                _ => {}
+            }
+            scene.ui.settle();
+            assert!(scene.focused(other), "{who}");
+            assert!(!scene.focused(keep) && !scene.focused(delete));
+            scene.ui.app.close(dialog).unwrap();
+            scene.ui.settle();
+        }
+    });
+}
+
+#[test]
+fn each_of_two_dialogs_that_open_at_once_has_its_own_first_focus() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        scene.ui.settle();
+        for (what, has_label, asks) in [
+            ("a text input", false, false),
+            ("a text input that is asked for", false, true),
+            ("a widget without focus", true, false),
+        ] {
+            let (below, column) = scene.dialog("below");
+            scene.label(column);
+            scene.button(column, "Keep", false);
+            let delete = scene.button(column, "Delete", true);
+            let (over, column) = scene.unopened("over");
+            if has_label {
+                scene.label(column);
+            }
+            let input = scene.ui.add(column, WidgetKind::TextInput, &[]);
+            scene.ui.app.open(over, below).unwrap();
+            if asks {
+                scene.ui.app.focus(input).unwrap();
+            }
+            scene.ui.app.run_turn().unwrap();
+            // Without a window manager only this gives it the keyboard, which it keeps.
+            let front = scene.ui.gtk_window(over);
+            let _user = User::at(&front);
+            scene.ui.settle();
+            assert!(scene.focused(input) && front.is_active(), "{what}");
+            // The one below has the right control when it gets it back.
+            scene.ui.app.close(over).unwrap();
+            scene.ui.settle();
+            assert!(scene.focused(delete), "below {what}");
+            scene.ui.app.close(below).unwrap();
+            scene.ui.settle();
+        }
     });
 }
 
