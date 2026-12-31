@@ -1,22 +1,26 @@
 # Nativane in Rust
 
-The API of Nativane for applications in Rust, on Linux with GTK4, on Windows and macOS with their own controls, and in a browser as WebAssembly. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application. `nativane skill install` puts this skill into your project; the command is in the checkout: `cargo install --locked --path crates/nativane-cli`.
+The API of Nativane for applications in Rust, on Linux with GTK4, on Windows and macOS with their own controls, and in a browser as WebAssembly. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application. `nativane skill install` puts this skill into your project; `cargo install --locked nativane-cli` installs the command.
 
 Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [In an application that you have](#in-an-application-that-you-have), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Depend on it
 
-Nothing is published on crates.io. Take the crate `nativane` from a checkout of the repository:
+```sh
+cargo add nativane --features inspect
+```
 
-{{snippet docs/reference/apps/Cargo.toml manifest}}
-
-Or name the repository, without a checkout: `nativane = { git = "https://github.com/ventrion/nativane", features = ["inspect"] }`.
+This is an alpha: a new version may break an application, so read the notes of a release before you take it.
 
 It needs Rust 1.92 or later and, on Linux, the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian, `gtk4-devel` on Fedora). Windows and macOS need nothing else. Put the code into `src/main.rs` and start it, here with the inspection switched on:
 
 {{snippet scripts/reference-setup.sh rust-run}}
 
 The feature `inspect` compiles the inspection in, and the variable `NATIVANE_INSPECT=1` switches it on for one run. Leave the feature out of a build that you give to others.
+
+For what is not released yet, name the repository, `nativane = { git = "https://github.com/ventrion/nativane", features = ["inspect"] }`, or a checkout of it:
+
+{{snippet docs/reference/apps/Cargo.toml manifest}}
 
 For a browser, build for the target `wasm32-unknown-unknown`, run `wasm-bindgen --target web` (in the version of the `wasm-bindgen` library in your `Cargo.lock`) on the `.wasm` file, and load the module from a page: `await init()` runs `main`. The same source runs there; the controls are HTML elements. `run` returns at once in a browser, so put what belongs to the end into `on_closed` of the window.
 

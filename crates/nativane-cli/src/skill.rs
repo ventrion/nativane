@@ -72,20 +72,20 @@ impl Language {
     fn references(self) -> [(String, &'static str); 2] {
         let (own, reference) = match self {
             Language::Cpp => (
-                include_str!("../../../skills/nativane/reference/own-control-cpp.md"),
-                include_str!("../../../skills/nativane/reference/cpp.md"),
+                include_str!("../skill/reference/own-control-cpp.md"),
+                include_str!("../skill/reference/cpp.md"),
             ),
             Language::Go => (
-                include_str!("../../../skills/nativane/reference/own-control-go.md"),
-                include_str!("../../../skills/nativane/reference/go.md"),
+                include_str!("../skill/reference/own-control-go.md"),
+                include_str!("../skill/reference/go.md"),
             ),
             Language::Python => (
-                include_str!("../../../skills/nativane/reference/own-control-python.md"),
-                include_str!("../../../skills/nativane/reference/python.md"),
+                include_str!("../skill/reference/own-control-python.md"),
+                include_str!("../skill/reference/python.md"),
             ),
             Language::Rust => (
-                include_str!("../../../skills/nativane/reference/own-control-rust.md"),
-                include_str!("../../../skills/nativane/reference/rust.md"),
+                include_str!("../skill/reference/own-control-rust.md"),
+                include_str!("../skill/reference/rust.md"),
             ),
         };
         let name = self.name();
@@ -282,7 +282,7 @@ fn hash(content: &[u8]) -> String {
 fn carried(languages: &[Language]) -> BTreeMap<String, String> {
     // A checkout on Windows may have other line ends.
     let plain = |text: &str| text.replace("\r\n", "\n");
-    let main: String = plain(include_str!("../../../skills/nativane/SKILL.md"))
+    let main: String = plain(include_str!("../skill/SKILL.md"))
         .split_inclusive('\n')
         .filter(|line| {
             let left_out = Language::ALL.iter().filter(|one| !languages.contains(one));

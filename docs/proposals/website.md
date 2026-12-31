@@ -42,7 +42,7 @@ The bar at the top has the search and the choice of the language. The list at th
 
 **Guides with code for each platform** have a choice of the platform at each such block, which is remembered as that of the language is. It begins with the platform of the reader. `target/site-pictures/guides/<guide>/<platform>-light.png` and `-dark.png` are the pictures of its program. They are taken by hand and kept with the others in `site-media`.
 
-**Packages.** Nothing is released yet. `site/src/data/packages.json` has an entry for each language, and the page says at each "Not published yet". After a release, `published` becomes `true` there, and the page and `/capabilities.json` follow.
+**Packages.** `site/src/data/packages.json` has an entry for each language, and the page says "Not published yet" where `published` is `false`. The page and `/capabilities.json` follow that file.
 
 ### What the site needs of the repository
 

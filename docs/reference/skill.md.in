@@ -77,7 +77,7 @@ Layout is CSS flexbox. A Column places its children from top to bottom, a Row fr
 
 ## The loop: start, look, operate, correct
 
-The command `nativane` looks at a running application and operates it as a user would. Install it from a checkout in `../nativane`:
+The command `nativane` looks at a running application and operates it as a user would. `cargo install --locked nativane-cli` installs it. For what is not released yet, take it from a checkout in `../nativane`:
 
 {{snippet scripts/reference-setup.sh command}}
 

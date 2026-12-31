@@ -1,11 +1,15 @@
 [package]
 name = "nativane-cli"
-description = "The `nativane` command: inspects and operates a running Nativane application"
+description = "The `nativane` command: inspects and operates a running Nativane application, also as an MCP server"
 edition.workspace = true
 rust-version.workspace = true
 version.workspace = true
 license.workspace = true
-publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["gui", "inspection", "mcp", "agents", "cli"]
+categories = ["command-line-utilities", "development-tools"]
 
 [lints]
 workspace = true
@@ -32,7 +36,7 @@ mcp = ["dep:base64", "dep:rmcp", "dep:tokio"]
 base64 = { version = "0.23", optional = true }
 clap = { version = "4.6", features = ["derive"] }
 # The client only, without the core.
-nativane-inspect = { path = "../nativane-inspect", default-features = false }
+nativane-inspect.workspace = true
 # The official SDK of the Model Context Protocol, for `nativane mcp`, with the
 # runtime that it needs: one thread, and stdio only.
 rmcp = { version = "3.17", default-features = false, features = [
@@ -65,8 +69,8 @@ rmcp = { version = "3.17", default-features = false, features = [
 ] }
 # For the example.
 nativane-core.workspace = true
-nativane-headless = { path = "../nativane-headless" }
-nativane-inspect = { path = "../nativane-inspect" }
+nativane-headless.workspace = true
+nativane-inspect = { workspace = true, default-features = true }
 # Listens like an application; the standard library has no Unix sockets on
 # Windows.
 socket2 = "0.6.7"
