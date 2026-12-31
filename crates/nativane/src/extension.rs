@@ -55,6 +55,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::fmt::{self, Display};
 use std::marker::PhantomData;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::rc::{Rc, Weak};
 
 use nativane_core::{
@@ -191,15 +192,67 @@ impl<T> Slot<T> {
         }
         // Not borrowed while it runs, as it may set another one.
         let handler = self.handler.borrow().clone();
-        // Never borrowed already, as the core does not run a turn inside a turn.
-        if let Some(handler) = handler
-            && let Ok(mut handler) = handler.try_borrow_mut()
-        {
-            handler(value);
-        }
+        // What a panic of the handler leaves behind is put right before it goes on.
+        let outcome = catch_unwind(AssertUnwindSafe(|| {
+            // Never borrowed already, as the core does not run a turn inside a turn.
+            if let Some(handler) = handler
+                && let Ok(mut handler) = handler.try_borrow_mut()
+            {
+                handler(value);
+            }
+        }));
         if let Some((_, after)) = around {
             after();
         }
+        if let Err(panic) = outcome {
+            resume_unwind(panic);
+        }
+    }
+}
+
+/// The value for an agent. A number is written as in the other languages.
+fn text_of<T: Display + 'static>(value: &T) -> String {
+    match (value as &dyn Any).downcast_ref::<f64>() {
+        Some(&number) => digits(number),
+        None => value.to_string(),
+    }
+}
+
+/// As `%.15g` of C, and with more digits, up to 17, if those do not give the number back.
+fn digits(number: f64) -> String {
+    if number.is_nan() {
+        return "nan".to_owned();
+    }
+    let mut text = general(number, 15);
+    for precision in 16..=17 {
+        if text.parse() == Ok(number) {
+            break;
+        }
+        text = general(number, precision);
+    }
+    text
+}
+
+/// `%.*g` of C.
+fn general(number: f64, precision: i32) -> String {
+    let trimmed = |text: &str| match text.contains('.') {
+        true => text.trim_end_matches('0').trim_end_matches('.').to_owned(),
+        false => text.to_owned(),
+    };
+    let decimals = usize::try_from(precision - 1).unwrap_or_default();
+    let scientific = format!("{number:.decimals$e}");
+    // Infinity has no exponent.
+    let Some((mantissa, exponent)) = scientific.split_once('e') else {
+        return scientific;
+    };
+    let exponent: i32 = exponent.parse().unwrap_or_default();
+    if exponent < -4 || exponent >= precision {
+        let sign = if exponent < 0 { '-' } else { '+' };
+        let exponent = exponent.unsigned_abs();
+        format!("{}e{sign}{exponent:02}", trimmed(mantissa))
+    } else {
+        let decimals = usize::try_from(precision - 1 - exponent).unwrap_or_default();
+        trimmed(&format!("{number:.decimals$}"))
     }
 }
 
@@ -306,7 +359,7 @@ impl<I: 'static> Extension<I> {
                 let before = tracked.has.replace(Some(Box::new(value.clone())));
                 drop(before);
                 if let Some(held) = weak.upgrade().filter(|held| held.is_value(property)) {
-                    held.show(value);
+                    held.show(&text_of(value));
                 }
             };
             let after = move || {
@@ -536,7 +589,7 @@ impl<I: 'static> Held<I> {
             tracked.has.replace(has);
             return Ok(());
         }
-        let text = self.is_value(property).then(|| value.to_string());
+        let text = self.is_value(property).then(|| text_of(&value));
         set(&self.instance, value)?;
         text.into_iter().for_each(|text| self.show(&text));
         Ok(())
@@ -573,10 +626,10 @@ impl<I: 'static> Held<I> {
     }
 
     /// Tells an agent the value that the widget has.
-    fn show(&self, value: &impl Display) {
+    fn show(&self, text: &str) {
         if let Some(app) = self.ui.application() {
             // Cannot fail, the node has it.
-            let _ = app.set(self.node, PropertyId::HostedValue, value.to_string());
+            let _ = app.set(self.node, PropertyId::HostedValue, text);
         }
     }
 
