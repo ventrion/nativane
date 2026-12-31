@@ -7,7 +7,7 @@ import unittest
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 
-from support import click_child, described, rows, run
+from support import click_child, described, rows, run, until
 
 from nativane import Error, Records, Table, TableColumn, Ui
 
@@ -112,6 +112,13 @@ class KeepSortedTest(unittest.TestCase):
         self.in_app(steps)
         self.assertEqual(self.errors, [])
 
+    def expect(
+        self, scene: Scene, expected: str, table: Table | None = None
+    ) -> Iterator[None]:
+        """Waits for what a Table shows: what is in view is known after a layout."""
+        yield from until(lambda: scene.shown(table) == expected)
+        self.assertEqual(scene.shown(table), expected)
+
     def test_the_applications_own_click_still_runs(self) -> None:
         for is_set_before in (True, False):
             seen: list[str] = []
@@ -147,46 +154,30 @@ class KeepSortedTest(unittest.TestCase):
             scene.click(1)
             scene.table.selection(["a"])
             yield
-            seen = [scene.shown()]
-
-            def shown() -> Iterator[None]:
-                yield
-                seen.append(scene.shown())
+            yield from self.expect(scene, "*a1 d1 b2 c2")
 
             # After those that are equal to it.
             files.put(File("e", 1))
-            yield from shown()
+            yield from self.expect(scene, "*a1 d1 e1 b2 c2")
             # Before those equal to it, when it moves down.
             files.update("a", lambda file: replace(file, size=2))
-            yield from shown()
+            yield from self.expect(scene, "d1 e1 *a2 b2 c2")
             # And after them, when it moves up.
             files.put(File("c", 1))
-            yield from shown()
+            yield from self.expect(scene, "d1 e1 c1 *a2 b2")
             # One that may stay does.
             files.put(File("e", 2))
             files.update("e", lambda file: replace(file, size=1))
-            yield from shown()
+            yield from self.expect(scene, "d1 c1 e1 *a2 b2")
             files.remove("d")
-            yield from shown()
+            yield from self.expect(scene, "c1 e1 *a2 b2")
             files.set([File("y", 3), File("x", 1), File("z", 1)])
-            yield from shown()
-            self.assertEqual(
-                seen,
-                [
-                    "*a1 d1 b2 c2",
-                    "*a1 d1 e1 b2 c2",
-                    "d1 e1 *a2 b2 c2",
-                    "d1 e1 c1 *a2 b2",
-                    "d1 c1 e1 *a2 b2",
-                    "c1 e1 *a2 b2",
-                    "x1 z1 y3",
-                ],
-            )
+            yield from self.expect(scene, "x1 z1 y3")
             # The order is theirs: nothing else gives them another.
             files.sort(key=by_name)
             files.insert(0, File("w", 9))
-            yield from shown()
-            self.assertEqual(seen[-1], "x1 z1 y3")
+            yield
+            self.assertEqual(scene.shown(), "x1 z1 y3")
 
         self.in_app(steps)
         message = (
@@ -210,13 +201,13 @@ class KeepSortedTest(unittest.TestCase):
             scene.click(0, second)
             scene.click(0, second)
             yield
-            self.assertEqual(scene.shown(), "d1 c2 b2 a1")
-            self.assertEqual(scene.shown(second), "d c b a")
+            yield from self.expect(scene, "d1 c2 b2 a1")
+            yield from self.expect(scene, "d c b a", second)
             self.assertEqual(scene.arrows(), "--")
             # Named again, a column has the new order, and keeps its direction.
             files.keep_sorted(other, key=by_size)
             yield
-            self.assertEqual(scene.shown(), "c2 b2 d1 a1")
+            yield from self.expect(scene, "c2 b2 d1 a1")
             # A column sorts the records that named it last.
             others = scene.ui.records([File("y", 1), File("x", 2)], key=by_name)
             others.keep_sorted(scene.name, key=by_name)
@@ -225,15 +216,15 @@ class KeepSortedTest(unittest.TestCase):
             scene.click(0)
             yield
             self.assertEqual([file.name for file in others.all()], ["y", "x"])
-            self.assertEqual(scene.shown(), "c2 b2 d1 a1")
+            yield from self.expect(scene, "c2 b2 d1 a1")
             # Without its column the order stays.
             second.destroy()
             files.put(File("aa", 7))
             yield
-            self.assertEqual(scene.shown(), "aa7 c2 b2 d1 a1")
+            yield from self.expect(scene, "aa7 c2 b2 d1 a1")
             files.keep_sorted(other, key=by_name)
             yield
-            self.assertEqual(scene.shown(), "aa7 c2 b2 d1 a1")
+            yield from self.expect(scene, "aa7 c2 b2 d1 a1")
 
         self.in_app(steps)
         self.assertEqual(len(self.errors), 1, self.errors)
