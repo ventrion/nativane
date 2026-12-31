@@ -28,20 +28,6 @@ std::vector<item> stock()
 }
 // end: record
 
-// snippet: sort-by
-// A click on the header of `column` sorts the records and moves the arrow.
-template <typename Member>
-void sort_by(nativane::records<item> items, nativane::table_column column,
-    nativane::table_column other, Member member)
-{
-    column.on_click([=] {
-        items.sort_by(member);
-        column.sort(nativane::sort_order::ascending);
-        other.sort(nativane::sort_order::none);
-    });
-}
-// end: sort-by
-
 void build(nativane::ui ui)
 {
     // snippet: table
@@ -65,8 +51,8 @@ void build(nativane::ui ui)
     // end: table
 
     // snippet: sort
-    sort_by(items, by_name, by_count, &item::name);
-    sort_by(items, by_count, by_name, &item::count);
+    items.keep_sorted(by_name, &item::name);
+    items.keep_sorted(by_count, &item::count);
     // end: sort
 
     // snippet: selection

@@ -49,8 +49,8 @@ func build(ui nativane.UI) error {
 	// end: table
 
 	// snippet: sort
-	sortBy(items, byName, byCount, func(a, b Item) int { return cmp.Compare(a.Name, b.Name) })
-	sortBy(items, byCount, byName, func(a, b Item) int { return cmp.Compare(a.Count, b.Count) })
+	items.KeepSorted(byName, func(a, b Item) int { return cmp.Compare(a.Name, b.Name) })
+	items.KeepSorted(byCount, func(a, b Item) int { return cmp.Compare(a.Count, b.Count) })
 	// end: sort
 
 	// snippet: selection
@@ -98,18 +98,3 @@ func build(ui nativane.UI) error {
 	// end: window
 	return nil
 }
-
-// snippet: sort-by
-
-// sortBy has a click on the header of column sort the records and move the arrow.
-func sortBy(items *nativane.Records[Item], column, other nativane.TableColumn,
-	order func(a, b Item) int,
-) {
-	column.OnClick(func() {
-		items.SortFunc(order)
-		column.Sort(nativane.SortOrderAscending)
-		other.Sort(nativane.SortOrderNone)
-	})
-}
-
-// end: sort-by

@@ -192,108 +192,38 @@ nativane.TableRecords(table, items, func(item Item) []string {
 
 ## 3. Sorting
 
-The table does not sort by itself, because only your program knows what the order of your data is. A click on a header runs a handler of its column. It sorts the records, and it sets the arrow. The arrow of the other column is removed.
+Only your program knows what the order of your data is. So you tell the records, once for each column, with `keep_sorted`: it names the column and the order. The records start in the order of the column that you name first. A click on the other header sorts by that column, a second click on the same header reverses the order, and the arrow moves along.
+
+The records stay sorted. An item that you add or change goes to its place, and items that compare equal keep their order.
 
 <!-- code: sort -->
 
 **Rust**
 
 ```rust
-sort_by(items, by_name, by_count, |a, b| a.name.cmp(&b.name));
-sort_by(items, by_count, by_name, |a, b| a.count.cmp(&b.count));
+items.keep_sorted(by_name, |a, b| a.name.cmp(&b.name));
+items.keep_sorted(by_count, |a, b| a.count.cmp(&b.count));
 ```
 
 **C++**
 
 ```cpp
-sort_by(items, by_name, by_count, &item::name);
-sort_by(items, by_count, by_name, &item::count);
+items.keep_sorted(by_name, &item::name);
+items.keep_sorted(by_count, &item::count);
 ```
 
 **Python**
 
 ```python
-sort_by(items, by_name, by_count, lambda item: item.name)
-sort_by(items, by_count, by_name, lambda item: item.count)
+items.keep_sorted(by_name, key=lambda item: item.name)
+items.keep_sorted(by_count, key=lambda item: item.count)
 ```
 
 **Go**
 
 ```go
-sortBy(items, byName, byCount, func(a, b Item) int { return cmp.Compare(a.Name, b.Name) })
-sortBy(items, byCount, byName, func(a, b Item) int { return cmp.Compare(a.Count, b.Count) })
-```
-
-<!-- end code -->
-
-<!-- code: sort-by -->
-
-**Rust**
-
-```rust
-/// A click on the header of `column` sorts the records and moves the arrow.
-fn sort_by(
-    items: Records<Item>,
-    column: TableColumn,
-    other: TableColumn,
-    order: fn(&Item, &Item) -> std::cmp::Ordering,
-) {
-    column.on_click(move || {
-        items.sort_by(order);
-        column.sort(SortOrder::Ascending);
-        other.sort(SortOrder::None);
-    });
-}
-```
-
-**C++**
-
-```cpp
-// A click on the header of `column` sorts the records and moves the arrow.
-template <typename Member>
-void sort_by(nativane::records<item> items, nativane::table_column column,
-    nativane::table_column other, Member member)
-{
-    column.on_click([=] {
-        items.sort_by(member);
-        column.sort(nativane::sort_order::ascending);
-        other.sort(nativane::sort_order::none);
-    });
-}
-```
-
-**Python**
-
-```python
-def sort_by(
-    items: Records[Item],
-    column: TableColumn,
-    other: TableColumn,
-    order: Callable[[Item], str | int],
-) -> None:
-    """A click on the header of `column` sorts the records and moves the arrow."""
-
-    def sort() -> None:
-        items.sort(key=order)
-        column.sort(SortOrder.ASCENDING)
-        other.sort(SortOrder.NONE)
-
-    column.on_click(sort)
-```
-
-**Go**
-
-```go
-// sortBy has a click on the header of column sort the records and move the arrow.
-func sortBy(items *nativane.Records[Item], column, other nativane.TableColumn,
-	order func(a, b Item) int,
-) {
-	column.OnClick(func() {
-		items.SortFunc(order)
-		column.Sort(nativane.SortOrderAscending)
-		other.Sort(nativane.SortOrderNone)
-	})
-}
+items.KeepSorted(byName, func(a, b Item) int { return cmp.Compare(a.Name, b.Name) })
+items.KeepSorted(byCount, func(a, b Item) int { return cmp.Compare(a.Count, b.Count) })
 ```
 
 <!-- end code -->
@@ -302,7 +232,7 @@ func sortBy(items *nativane.Records[Item], column, other nativane.TableColumn,
 
 The table tells you which keys are selected. You keep them in a state. The table follows the same state, so the selection and your program always agree.
 
-Because the selection is a list of keys, it survives sorting. The rows move, and the same items stay selected. A selected row can be far out of view after that.
+Because the selection is a list of keys, it survives sorting. The rows move, and the same items stay selected. A selected row can be far out of view after that. The same is true of an item that moves because its count changed while the table was sorted by count.
 
 The button adds 100 to each selected item. `update` changes one item and only its row is drawn again. The button is disabled while nothing is selected, and a label says how many items are.
 
@@ -570,7 +500,7 @@ ui.Window().ID("main").Title("Stock").Width(420).Height(420).Child(
 ```rust
 //! The program of the guide "Many records": the stock of a warehouse.
 
-use nativane::{Align, App, Records, RunError, SortOrder, TableColumn, TextAlign, Ui};
+use nativane::{Align, App, RunError, TextAlign, Ui};
 
 #[derive(Clone)]
 struct Item {
@@ -614,8 +544,8 @@ fn build(ui: Ui) {
         .child(by_count)
         .records(items, |item| [item.name.clone(), item.count.to_string()]);
 
-    sort_by(items, by_name, by_count, |a, b| a.name.cmp(&b.name));
-    sort_by(items, by_count, by_name, |a, b| a.count.cmp(&b.count));
+    items.keep_sorted(by_name, |a, b| a.name.cmp(&b.name));
+    items.keep_sorted(by_count, |a, b| a.count.cmp(&b.count));
 
     let chosen = ui.state(Vec::new());
     table
@@ -672,20 +602,6 @@ fn build(ui: Ui) {
                 .child(ui.label().id("ends").text(ends)),
         );
 }
-
-/// A click on the header of `column` sorts the records and moves the arrow.
-fn sort_by(
-    items: Records<Item>,
-    column: TableColumn,
-    other: TableColumn,
-    order: fn(&Item, &Item) -> std::cmp::Ordering,
-) {
-    column.on_click(move || {
-        items.sort_by(order);
-        column.sort(SortOrder::Ascending);
-        other.sort(SortOrder::None);
-    });
-}
 ```
 
 **C++**
@@ -719,18 +635,6 @@ std::vector<item> stock()
     return items;
 }
 
-// A click on the header of `column` sorts the records and moves the arrow.
-template <typename Member>
-void sort_by(nativane::records<item> items, nativane::table_column column,
-    nativane::table_column other, Member member)
-{
-    column.on_click([=] {
-        items.sort_by(member);
-        column.sort(nativane::sort_order::ascending);
-        other.sort(nativane::sort_order::none);
-    });
-}
-
 void build(nativane::ui ui)
 {
     auto items = ui.records(stock(), &item::key);
@@ -751,8 +655,8 @@ void build(nativane::ui ui)
                          return std::vector{i.name, std::to_string(i.count)};
                      });
 
-    sort_by(items, by_name, by_count, &item::name);
-    sort_by(items, by_count, by_name, &item::count);
+    items.keep_sorted(by_name, &item::name);
+    items.keep_sorted(by_count, &item::count);
 
     auto chosen = ui.state(std::vector<std::string>{});
     table.selection(chosen).on_change(
@@ -811,10 +715,9 @@ int main()
 ```python
 """The program of the guide "Many records": the stock of a warehouse."""
 
-from collections.abc import Callable
 from dataclasses import dataclass, replace
 
-from nativane import Align, App, Records, SortOrder, State, TableColumn, TextAlign, Ui
+from nativane import Align, App, State, TextAlign, Ui
 
 
 @dataclass(frozen=True)
@@ -851,8 +754,8 @@ def build(ui: Ui) -> None:
         .records(items, lambda item: [item.name, str(item.count)])
     )
 
-    sort_by(items, by_name, by_count, lambda item: item.name)
-    sort_by(items, by_count, by_name, lambda item: item.count)
+    items.keep_sorted(by_name, key=lambda item: item.name)
+    items.keep_sorted(by_count, key=lambda item: item.count)
 
     chosen: State[list[str]] = ui.state([])
     table.selection(chosen).on_change(chosen.set)
@@ -900,22 +803,6 @@ def build(ui: Ui) -> None:
         .child(ui.label().id("total").text(total))
         .child(ui.label().id("ends").text(ends))
     )
-
-
-def sort_by(
-    items: Records[Item],
-    column: TableColumn,
-    other: TableColumn,
-    order: Callable[[Item], str | int],
-) -> None:
-    """A click on the header of `column` sorts the records and moves the arrow."""
-
-    def sort() -> None:
-        items.sort(key=order)
-        column.sort(SortOrder.ASCENDING)
-        other.sort(SortOrder.NONE)
-
-    column.on_click(sort)
 
 
 if __name__ == "__main__":
@@ -971,8 +858,8 @@ func build(ui nativane.UI) error {
 		return []string{item.Name, strconv.Itoa(item.Count)}
 	})
 
-	sortBy(items, byName, byCount, func(a, b Item) int { return cmp.Compare(a.Name, b.Name) })
-	sortBy(items, byCount, byName, func(a, b Item) int { return cmp.Compare(a.Count, b.Count) })
+	items.KeepSorted(byName, func(a, b Item) int { return cmp.Compare(a.Name, b.Name) })
+	items.KeepSorted(byCount, func(a, b Item) int { return cmp.Compare(a.Count, b.Count) })
 
 	chosen := nativane.NewState(ui, []string{})
 	table.BindSelection(chosen).OnChange(chosen.Set)
@@ -1013,18 +900,6 @@ func build(ui nativane.UI) error {
 	)
 	return nil
 }
-
-
-// sortBy has a click on the header of column sort the records and move the arrow.
-func sortBy(items *nativane.Records[Item], column, other nativane.TableColumn,
-	order func(a, b Item) int,
-) {
-	column.OnClick(func() {
-		items.SortFunc(order)
-		column.Sort(nativane.SortOrderAscending)
-		other.Sort(nativane.SortOrderNone)
-	})
-}
 ```
 
 <!-- end code -->
@@ -1034,8 +909,7 @@ In the Nativane repository, `cargo run -p nativane --example guide_records` star
 ## What to look out for
 
 - A key must be unique and not empty. Two records with the same key are an error, and nothing changes.
-- Records that you add later are not sorted in. Sort again if the order matters.
-- A click on a header sorts in ascending order only. For the other direction, keep in a state which column is sorted, and reverse your order.
+- Records that are kept sorted have no `sort` and no `insert`, which would be a second order. `put` adds a record, and it goes to its place.
 - Do not keep a large list in a state. A change of a state copies or compares the whole list, and a change of a record touches that record only.
 - A signal of all records runs after every change. With very large data, keep a total yourself and change it when you change an item.
 - Removing many items one by one moves all items after each of them. Call `set` once with the items that stay.

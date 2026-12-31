@@ -518,8 +518,9 @@ fn the_contacts_are_edited_saved_and_opened_again() {
     book.act("country", ActionKind::SetValue, text("Germany"));
     book.act("reach-by", ActionKind::SetValue, text("Post"));
     book.act("favorite", ActionKind::Toggle, None);
-    assert_eq!(book.column("people", 0)[1], "★ Ada Lovelace");
-    assert_eq!(book.column("people", 1)[1], "Paris");
+    // Sorted by city, Paris comes after New York.
+    assert_eq!(book.column("people", 0)[2], "★ Ada Lovelace");
+    assert_eq!(book.column("people", 1)[2], "Paris");
     assert_eq!(book.title(), "Address book (changed)");
 
     // A row for each number, with its own input and button.
@@ -572,7 +573,7 @@ fn the_contacts_are_edited_saved_and_opened_again() {
     assert_eq!(book.title(), "friends.book");
     assert_eq!(book.column("people", 0).len(), 3);
     assert!(!book.node("name").enabled);
-    let ada = book.keys("people")[1].clone();
+    let ada = book.keys("people")[2].clone();
     book.act("people", ActionKind::SetValue, select(&ada));
     assert_eq!(book.value("name"), "Ada Lovelace");
     assert_eq!(book.value("city"), "Paris");
@@ -662,7 +663,7 @@ fn the_guide_records_are_sorted_selected_and_read() {
     assert_eq!(stock.text("total"), total);
     assert!(!stock.node("restock").enabled);
     stock.act("report", ActionKind::Click, None);
-    assert_eq!(stock.text("ends"), "From Bolt 00000 to Hinge 09999");
+    assert_eq!(stock.text("ends"), "From Bolt 00000 to Washer 09997");
 
     stock.act("by-count", ActionKind::Click, None);
     assert_eq!(stock.column("stock", 1)[..3], ["0", "0", "0"]);
@@ -683,7 +684,12 @@ fn the_guide_records_are_sorted_selected_and_read() {
     stock.act("restock", ActionKind::Click, None);
     assert_eq!(stock.text("total"), "10000 items, 2495400 pieces");
     stock.act("report", ActionKind::Click, None);
-    assert_eq!(stock.text("ends"), "From Bolt 00000 to Washer 09527");
+    // The second of them now has the most, and went to the end.
+    assert_eq!(stock.text("ends"), "From Bolt 00000 to Bolt 00010");
+
+    // A second click on the same header reverses.
+    stock.act("by-count", ActionKind::Click, None);
+    assert_eq!(stock.column("stock", 1)[0], "570");
     stock.close();
 }
 
