@@ -47,6 +47,17 @@ To make one: `stepper(ui)`, in C++ `nativane_extension_test::stepper(ui)`, in Go
 | `rename(unit: string)` | Does what the user does to choose another unit. `unit`: The unit. |
 | `paint(tone: Tone)` | Does what the user does to choose another look. `tone`: The look. |
 | `step(by: f64, times: f64)` | Does what the user does with the buttons, several times. `by`: How far each time. `times`: How often. |
+| `find(text: string)` | Looks for a text in the texts of the drawing. `text`: The text. It returns `at`, `f64`: Behind how many bytes it begins, or -1, then `is_last`, `bool`: Whether nothing comes after it. |
+| `count()` | Counts the shapes of the drawing. It returns `shapes`, `f64`: How many there are. |
+
+`draw(drawing)` shows a drawing instead of the one before. A `StepperDrawing`, in C++ `stepper_drawing`, is empty at first, and each of its methods adds a shape on top of those before:
+
+| Shape | What it is |
+|---|---|
+| `clear()` | Covers everything. |
+| `dot(at: point, size: f64, color: color)` | A point. `at`: Where. As x and y. `size`: How large. `color`: The colour. For a light and a dark look, each `0xRRGGBBAA` or a role below 0. |
+| `panel(frame: rect, is_round: bool, tone: Tone)` | A rectangle. `frame`: Where. As x, y, width and height. `is_round`: Whether its corners are round. `tone`: How it looks. |
+| `sign(name: string, line: points, text: string, other: points, width: f64)` | Two texts with lines. `name`: The first text. `line`: The ends of a line. Each as x and y. `text`: The second text. `other`: Those of another line. Each as x and y. `width`: How wide the lines are. |
 
 `nativane tree` shows it as `Stepper` with `amount` as its value, which `nativane set-value <id> <value>` changes. `nativane node <id>` has its parts, and `nativane click <id> <part>` clicks one.
 

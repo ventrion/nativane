@@ -102,6 +102,210 @@ pub mod library {
         pub height: f64,
     }
 
+    /// A colour for one look.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum ShapeColor {
+        /// `0xRRGGBBAA`.
+        Rgba(u32),
+        /// The number of a role, above zero.
+        Role(u32),
+    }
+
+    /// Reads the list of numbers and the text of a drawing, whoever has written them.
+    struct ShapeReader<'a> {
+        numbers: &'a [f64],
+        text: &'a str,
+        /// How many shapes were begun, and the name of the last one.
+        count: usize,
+        shape: &'static str,
+    }
+
+    impl ShapeReader<'_> {
+        fn new<'a>(numbers: &'a [f64], text: &'a str) -> ShapeReader<'a> {
+            ShapeReader {
+                numbers,
+                text,
+                count: 0,
+                shape: "",
+            }
+        }
+
+        fn wrong(&self, what: std::fmt::Arguments<'_>) -> Error {
+            let ShapeReader { count, shape, .. } = self;
+            Error::Value(format!("shape {count} of the drawing{shape}: {what}"))
+        }
+
+        /// The code of the next shape, unless that was the last one.
+        fn next(&mut self) -> Result<Option<i32>, Error> {
+            if self.numbers.is_empty() {
+                return match self.text.len() {
+                    0 => Ok(None),
+                    more => Err(Error::Value(format!(
+                        "the text of the drawing has {more} bytes too many"
+                    ))),
+                };
+            }
+            self.count += 1;
+            self.shape = "";
+            let [code] = self.take("code")?;
+            self.whole("code", code, f64::from(i32::MAX))
+                .map(|code| Some(code as i32))
+        }
+
+        fn take<const N: usize>(&mut self, field: &str) -> Result<[f64; N], Error> {
+            let Some((found, rest)) = self.numbers.split_first_chunk::<N>() else {
+                return Err(self.wrong(format_args!("the list ends within `{field}`")));
+            };
+            if let Some(odd) = found.iter().find(|one| !one.is_finite()) {
+                return Err(self.wrong(format_args!("`{field}` has the number {odd}")));
+            }
+            self.numbers = rest;
+            Ok(*found)
+        }
+
+        /// A number that counts something, from 0 on.
+        fn whole(&self, field: &str, number: f64, most: f64) -> Result<u32, Error> {
+            match number.fract() == 0.0 && (0.0..=most).contains(&number) {
+                true => Ok(number as u32),
+                false => Err(self.wrong(format_args!("`{field}` cannot be {number}"))),
+            }
+        }
+
+        #[allow(dead_code)]
+        fn flag(&mut self, field: &str) -> Result<bool, Error> {
+            let [number] = self.take(field)?;
+            self.whole(field, number, 1.0).map(|number| number == 1)
+        }
+
+        #[allow(dead_code)]
+        fn code<T>(&mut self, field: &str, known: fn(i32) -> Option<T>) -> Result<T, Error> {
+            let [number] = self.take(field)?;
+            let is_whole = number.fract() == 0.0 && number.abs() <= f64::from(i32::MAX);
+            let value = is_whole.then(|| known(number as i32)).flatten();
+            value.ok_or_else(|| self.wrong(format_args!("`{field}` cannot be {number}")))
+        }
+
+        #[allow(dead_code)]
+        fn color(&mut self, field: &str) -> Result<[ShapeColor; 2], Error> {
+            let [light, dark] = self.take(field)?;
+            let one = |number: f64| match number < 0.0 {
+                true => self
+                    .whole(field, -number, f64::from(i32::MAX))
+                    .map(ShapeColor::Role),
+                false => self
+                    .whole(field, number, f64::from(u32::MAX))
+                    .map(ShapeColor::Rgba),
+            };
+            Ok([one(light)?, one(dark)?])
+        }
+
+        #[allow(dead_code)]
+        fn points(&mut self, field: &str) -> Result<Vec<[f64; 2]>, Error> {
+            let [count] = self.take(field)?;
+            let count = self.whole(field, count, f64::from(u32::MAX))? as usize;
+            // Before anything is kept for them, as the number may be anything.
+            if count > self.numbers.len() / 2 {
+                return Err(self.wrong(format_args!("the list ends within `{field}`")));
+            }
+            (0..count).map(|_| self.take(field)).collect()
+        }
+
+        #[allow(dead_code)]
+        fn text(&mut self, field: &str) -> Result<String, Error> {
+            let [len] = self.take(field)?;
+            let len = self.whole(field, len, f64::from(u32::MAX))? as usize;
+            let Some((found, rest)) = self.text.split_at_checked(len) else {
+                return Err(self.wrong(format_args!("the text has no {len} bytes for `{field}`")));
+            };
+            self.text = rest;
+            Ok(found.to_owned())
+        }
+    }
+
+    /// A shape of a drawing of a [`Stepper`].
+    #[derive(Clone, Debug, PartialEq)]
+    pub enum StepperShape {
+        /// Covers everything.
+        Clear,
+        /// A point.
+        Dot {
+            /// Where. As x and y.
+            at: [f64; 2],
+            /// How large.
+            size: f64,
+            /// The colour. For a light and a dark look, each `0xRRGGBBAA` or a role below 0.
+            color: [ShapeColor; 2],
+        },
+        /// A rectangle.
+        Panel {
+            /// Where. As x, y, width and height.
+            frame: [f64; 4],
+            /// Whether its corners are round.
+            is_round: bool,
+            /// How it looks.
+            tone: Tone,
+        },
+        /// Two texts with lines.
+        Sign {
+            /// The first text.
+            name: String,
+            /// The ends of a line. Each as x and y.
+            line: Vec<[f64; 2]>,
+            /// The second text.
+            text: String,
+            /// Those of another line. Each as x and y.
+            other: Vec<[f64; 2]>,
+            /// How wide the lines are.
+            width: f64,
+        },
+    }
+
+    impl StepperShape {
+        /// Reads a drawing, and refuses one that is not whole or has a shape that is unknown.
+        pub fn read(numbers: &[f64], text: &str) -> Result<Vec<StepperShape>, Error> {
+            let mut reader = ShapeReader::new(numbers, text);
+            let mut shapes = Vec::new();
+            loop {
+                shapes.push(match reader.next()? {
+                    None => return Ok(shapes),
+                    Some(1) => {
+                        reader.shape = " (`clear`)";
+                        StepperShape::Clear
+                    }
+                    Some(2) => {
+                        reader.shape = " (`dot`)";
+                        StepperShape::Dot {
+                            at: reader.take("at")?,
+                            size: reader.take::<1>("size")?[0],
+                            color: reader.color("color")?,
+                        }
+                    }
+                    Some(3) => {
+                        reader.shape = " (`panel`)";
+                        StepperShape::Panel {
+                            frame: reader.take("frame")?,
+                            is_round: reader.flag("is_round")?,
+                            tone: reader.code("tone", Tone::from_code)?,
+                        }
+                    }
+                    Some(40) => {
+                        reader.shape = " (`sign`)";
+                        StepperShape::Sign {
+                            name: reader.text("name")?,
+                            line: reader.points("line")?,
+                            text: reader.text("text")?,
+                            other: reader.points("other")?,
+                            width: reader.take::<1>("width")?[0],
+                        }
+                    }
+                    Some(code) => {
+                        return Err(reader.wrong(format_args!("no shape has the code {code}")));
+                    }
+                });
+            }
+        }
+    }
+
     /// A number that the user changes with two buttons.
     pub trait Stepper: Sized + 'static {
         /// What the Rust binding shows: `gtk4::Widget`, `HWND`, `Retained<NSView>`, or `()`
@@ -169,6 +373,23 @@ pub mod library {
         ///
         /// `times`: How often.
         fn step(&self, by: f64, times: f64) -> Result<(), Error>;
+
+        /// Looks for a text in the texts of the drawing.
+        ///
+        /// `text`: The text.
+        ///
+        /// `at`: Returned. Behind how many bytes it begins, or -1.
+        ///
+        /// `is_last`: Returned. Whether nothing comes after it.
+        fn find(&self, text: &str) -> Result<(f64, bool), Error>;
+
+        /// Counts the shapes of the drawing.
+        ///
+        /// `shapes`: Returned. How many there are.
+        fn count(&self) -> Result<f64, Error>;
+
+        /// Shows these shapes instead of the drawing before, each on top of those before it.
+        fn draw(&self, shapes: Vec<StepperShape>) -> Result<(), Error>;
 
         /// Does what the user does to choose this value.
         fn enter(&self, text: &str) -> Result<(), Error>;
@@ -369,6 +590,120 @@ mod binding {
                 self.0
                     .call("step", |control_| Library_::step(control_, by, times));
                 *self
+            }
+
+            /// Looks for a text in the texts of the drawing.
+            ///
+            /// `text`: The text.
+            ///
+            /// `at`: Returned. Behind how many bytes it begins, or -1.
+            ///
+            /// `is_last`: Returned. Whether nothing comes after it.
+            #[track_caller]
+            pub fn find(&self, text: &str) -> (f64, bool) {
+                self.0
+                    .ask("find", |control_| Library_::find(control_, text))
+            }
+
+            /// Counts the shapes of the drawing.
+            ///
+            /// `shapes`: Returned. How many there are.
+            #[track_caller]
+            pub fn count(&self) -> f64 {
+                self.0.ask("count", Library_::count)
+            }
+
+            /// Shows this drawing instead of the one before.
+            #[track_caller]
+            pub fn draw(&self, drawing: &StepperDrawing) -> Stepper {
+                self.0.call("draw", |control_| {
+                    let shapes = library::StepperShape::read(&drawing.numbers, &drawing.text)?;
+                    Library_::draw(control_, shapes)
+                });
+                *self
+            }
+        }
+
+        /// A drawing of a [`Stepper`]: each method adds a shape on top of those before.
+        #[derive(Clone, Debug, Default)]
+        pub struct StepperDrawing {
+            numbers: Vec<f64>,
+            text: String,
+        }
+
+        impl StepperDrawing {
+            /// Covers everything.
+            pub fn clear(&mut self) -> &mut StepperDrawing {
+                self.numbers.extend([1.0]);
+                self
+            }
+
+            /// A point.
+            ///
+            /// `at`: Where. As x and y.
+            ///
+            /// `size`: How large.
+            ///
+            /// `color`: The colour. For a light and a dark look, each `0xRRGGBBAA` or a role below 0.
+            pub fn dot(&mut self, at: [f64; 2], size: f64, color: [f64; 2]) -> &mut StepperDrawing {
+                self.numbers
+                    .extend([2.0, at[0], at[1], size, color[0], color[1]]);
+                self
+            }
+
+            /// A rectangle.
+            ///
+            /// `frame`: Where. As x, y, width and height.
+            ///
+            /// `is_round`: Whether its corners are round.
+            ///
+            /// `tone`: How it looks.
+            pub fn panel(
+                &mut self,
+                frame: [f64; 4],
+                is_round: bool,
+                tone: Tone,
+            ) -> &mut StepperDrawing {
+                self.numbers.extend([
+                    3.0,
+                    frame[0],
+                    frame[1],
+                    frame[2],
+                    frame[3],
+                    f64::from(u8::from(is_round)),
+                    f64::from(tone.code()),
+                ]);
+                self
+            }
+
+            /// Two texts with lines.
+            ///
+            /// `name`: The first text.
+            ///
+            /// `line`: The ends of a line. Each as x and y.
+            ///
+            /// `text`: The second text.
+            ///
+            /// `other`: Those of another line. Each as x and y.
+            ///
+            /// `width`: How wide the lines are.
+            pub fn sign(
+                &mut self,
+                name: &str,
+                line: &[[f64; 2]],
+                text: &str,
+                other: &[[f64; 2]],
+                width: f64,
+            ) -> &mut StepperDrawing {
+                self.numbers
+                    .extend([40.0, name.len() as f64, line.len() as f64]);
+                self.numbers.extend_from_slice(line.as_flattened());
+                self.numbers.extend([text.len() as f64, other.len() as f64]);
+                self.numbers.extend_from_slice(other.as_flattened());
+                self.numbers.extend([width]);
+                self.text.push_str(name);
+                self.text.push_str(text);
+                self
             }
         }
     }
@@ -703,6 +1038,68 @@ mod c_abi {
     ) -> i32 {
         call(of, |control| {
             library::Stepper::step(control, given_by, given_times)
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn nativane_extension_test_stepper_find(
+        of: *mut platform::Stepper,
+        given_text: *const c_char,
+        given_text_len: usize,
+        to_at: *mut f64,
+        to_is_last: *mut i32,
+    ) -> i32 {
+        // SAFETY: the header demands texts and functions as they are used here.
+        call(of, |control| {
+            if to_at.is_null() || to_is_last.is_null() {
+                return Err(Error::Value("the place for a result is NULL".into()));
+            }
+            let (is_at, is_is_last) =
+                library::Stepper::find(control, unsafe { utf8(given_text, given_text_len) }?)?;
+            unsafe {
+                to_at.write(is_at);
+                to_is_last.write(i32::from(is_is_last));
+            };
+            Ok(())
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn nativane_extension_test_stepper_count(
+        of: *mut platform::Stepper,
+        to_shapes: *mut f64,
+    ) -> i32 {
+        // SAFETY: the header demands texts and functions as they are used here.
+        call(of, |control| {
+            if to_shapes.is_null() {
+                return Err(Error::Value("the place for a result is NULL".into()));
+            }
+            let is_shapes = library::Stepper::count(control)?;
+            unsafe {
+                to_shapes.write(is_shapes);
+            };
+            Ok(())
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn nativane_extension_test_stepper_draw(
+        of: *mut platform::Stepper,
+        numbers: *const f64,
+        count: usize,
+        given_text: *const c_char,
+        given_text_len: usize,
+    ) -> i32 {
+        // SAFETY: the header demands texts and functions as they are used here.
+        call(of, |control| {
+            let numbers = match (numbers.is_null(), count) {
+                (_, 0) => &[],
+                (true, _) => return Err(Error::Value("the list of numbers is NULL".into())),
+                (false, _) => unsafe { std::slice::from_raw_parts(numbers, count) },
+            };
+            let shapes =
+                library::StepperShape::read(numbers, unsafe { utf8(given_text, given_text_len) }?)?;
+            library::Stepper::draw(control, shapes)
         })
     }
 

@@ -43,7 +43,7 @@ value = "amount"
 parts = true
 ```
 
-The types are `f64`, `bool`, `string` and enums of your own, which are written as in [this description](../bindings/extension-test/extension.toml). Name an event together with its `property` if it tells of a new value of that. `value` and `parts` are for agents, which then read and set the value, and click the parts.
+The types are `f64`, `bool`, `string` and enums of your own, which are written as in [this description](../bindings/extension-test/extension.toml). Name an event together with its `property` if it tells of a new value of that. `value` and `parts` are for agents, which then read and set the value, and click the parts. For a widget that shows a drawing of the application there are `[[shape]]`s, as in the same description.
 
 ## 2. Generate
 

@@ -41,7 +41,7 @@ fn the_browser_view_and_the_canvas_can_be_described() {
     );
     // The property is spelled as an application writes it.
     assert_eq!(canvas.property("chosen").unwrap().name, "value");
-    assert_eq!(canvas.calls[0].returns.len(), 4);
+    assert_eq!(canvas.calls[0].returns.len(), 5);
 }
 
 #[test]
@@ -120,7 +120,7 @@ fn a_type_that_does_not_fit_is_refused() {
     );
     assert_eq!(
         error(&result),
-        "call \"state\", result \"width\": the type \"string\" cannot be used here"
+        "call \"view\", result \"width\": the type \"string\" cannot be used here"
     );
     let shape = with(CANVAS, "type = \"rect\"", "type = \"insets\"");
     assert!(error(&shape).contains("field \"rect\""));
@@ -133,7 +133,7 @@ fn references_and_codes_are_checked() {
     let value = with(BROWSER, "value = \"address\"", "value = \"title\"");
     assert!(error(&value).starts_with("kind \"BrowserView\", value"));
     let code = with(CANVAS, "code = 2", "code = 1");
-    assert!(error(&code).starts_with("shape \"stroke\""));
+    assert!(error(&code).starts_with("shape \"round_rect\""));
 }
 
 #[test]
@@ -170,19 +170,6 @@ fn what_cannot_be_generated_yet_is_refused_by_name() {
         let description = Extension::parse(text).unwrap();
         description.files().unwrap_err().to_string()
     };
-    assert_eq!(
-        refused(CANVAS),
-        "shape \"fill\": a `[[shape]]` cannot be generated yet"
-    );
-    let returns = with(
-        TRIAL,
-        "name = \"reset\"",
-        "name = \"reset\"\nreturns = [{ name = \"was\", type = \"f64\", doc = \"The last.\" }]",
-    );
-    assert_eq!(
-        refused(&returns),
-        "call \"reset\": `returns` cannot be generated yet"
-    );
     for (name, default) in [("strings", "[]"), ("bytes", "[]")] {
         let property = with(TRIAL, "type = \"string\"", &format!("type = \"{name}\""));
         let property = with(&property, "default = \"\"", &format!("default = {default}"));
@@ -422,4 +409,118 @@ fn one_page_has_what_an_agent_needs_in_every_language() {
         !text.contains("| Go |") && !text.contains("n Go "),
         "{text}"
     );
+}
+
+#[test]
+fn what_is_internal_is_an_event_or_a_call_of_the_kind() {
+    let internal = |names: &str| {
+        with(
+            TRIAL,
+            "parts = true",
+            &format!("parts = true\ninternal = {names}"),
+        )
+    };
+    let kind = &Extension::parse(&internal("[\"new\", \"draw\", \"limit\", \"find\"]"))
+        .unwrap()
+        .kinds[0];
+    assert!(kind.is_internal("new") && kind.is_internal("find") && !kind.is_internal("reset"));
+    assert!(error(&internal("[\"amount\"]")).contains("\"amount\""));
+    assert!(error(&internal("[\"find\", \"find\"]")).contains("\"find\""));
+    // Without shapes there is no `draw`.
+    let kind = with(
+        TRIAL,
+        "shapes = [\"clear\", \"dot\", \"panel\", \"sign\"]",
+        "",
+    );
+    let kind = with(&kind, "parts = true", "parts = true\ninternal = [\"draw\"]");
+    assert!(error(&kind).contains("\"draw\""));
+}
+
+#[test]
+fn an_application_does_not_see_what_is_internal() {
+    let text = with(
+        TRIAL,
+        "parts = true",
+        "parts = true\ninternal = [\"new\", \"draw\", \"limit\", \"find\"]",
+    );
+    let rust = made(&text, "src/generated.rs");
+    for one in [
+        "fn stepper(",
+        "fn find(",
+        "fn on_limit(",
+        "fn draw(",
+        "struct StepperDrawing",
+    ] {
+        assert!(rust.contains(&format!("pub(crate) {one}")), "{one}");
+        assert!(!rust.contains(&format!("pub {one}")), "{one}");
+    }
+    let go = made(&text, "go/generated.go");
+    for one in [
+        "func newStepper(",
+        ") find(",
+        ") onLimit(",
+        ") draw(",
+        "type stepperDrawing",
+    ] {
+        assert!(go.contains(one), "{one}");
+    }
+    let python = made(&text, "python/src/nativane_extension_test/_generated.py");
+    for one in ["def find_(", "def on_limit_(", "def draw_("] {
+        assert!(python.contains(one), "{one}");
+    }
+    let (all, _) = python.split_once("]").unwrap();
+    assert!(
+        all.contains("\"Stepper\"") && !all.contains("\"stepper\"") && !all.contains("Drawing\"")
+    );
+    let cpp = made(&text, "include/nativane_extension_test.hpp");
+    let (seen, hidden) = cpp.split_once("friend struct stepper_internals;").unwrap();
+    assert!(
+        !seen.contains("> find(") && hidden.contains("> find("),
+        "{hidden}"
+    );
+    assert!(hidden.contains("#include \"nativane_extension_test_by_hand.hpp\""));
+    let page = made(&text, "skills/nativane-extension-test/SKILL.md");
+    assert!(page.contains("](making.md)"));
+    assert!(
+        !page.contains("find(")
+            && !page.contains("StepperDrawing")
+            && !page.contains("stepper(ui)")
+    );
+}
+
+#[test]
+fn a_shape_or_a_result_has_no_name_that_is_in_the_way() {
+    let shape = |name: &str| {
+        error(&with(
+            TRIAL,
+            "name = \"panel\"",
+            &format!("name = \"{name}\""),
+        ))
+    };
+    assert!(shape("box").contains("a word of Rust"));
+    assert!(shape("std").contains("C++"));
+    let field = error(&with(TRIAL, "name = \"is_round\"", "name = \"len\""));
+    assert!(
+        field.contains("field \"len\"") && field.contains("Go"),
+        "{field}"
+    );
+    let result = error(&with(
+        TRIAL,
+        "name = \"at\", type = \"f64\"",
+        "name = \"text\", type = \"f64\"",
+    ));
+    assert!(result.contains("no parameter of the call"), "{result}");
+    let kind = with(TRIAL, "name = \"Tone\"", "name = \"StepperDrawing\"");
+    let kind = kind.replace("type = \"Tone\"", "type = \"StepperDrawing\"");
+    assert!(
+        error(&kind).contains("for its drawings"),
+        "{}",
+        error(&kind)
+    );
+}
+
+#[test]
+fn the_canvas_can_be_generated() {
+    let files = Extension::parse(CANVAS).unwrap().files().unwrap();
+    assert!(files.iter().any(|(path, _)| path == "src/generated.rs"));
 }

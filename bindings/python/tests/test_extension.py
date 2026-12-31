@@ -17,7 +17,7 @@ from collections.abc import Callable, Iterator
 from typing import Any
 from unittest import mock
 
-from nativane_extension_test import Stepper, Tone, stepper
+from nativane_extension_test import Stepper, StepperDrawing, Tone, stepper
 from support import ID, _function, parts, perform, until
 from support import run as run_steps
 
@@ -51,6 +51,15 @@ class Sample:
         self.unit = function("unit", ctypes.c_char_p)
         self.tone = function("tone", ctypes.c_int32)
         self.show_something = function("show_something", None, ctypes.c_int32)
+        place = ctypes.POINTER(ctypes.c_double)
+        self._numbers = function("numbers", ctypes.c_size_t, ctypes.POINTER(place))
+        self._text = function("text", ctypes.c_char_p)
+
+    def shown(self) -> tuple[list[float], str]:
+        """The drawing that the last instance has."""
+        first = ctypes.POINTER(ctypes.c_double)()
+        count = self._numbers(ctypes.byref(first))
+        return first[:count], self._text().decode()
 
 
 def property_of(node: Node, name: str) -> str:
@@ -483,6 +492,49 @@ class Extensions(unittest.TestCase):
             told_of(told),
             ['Stepper.unit: the unit "a unit that is too long" is too long'],
         )
+
+    def test_a_drawing_goes_to_the_library_with_all_that_is_in_it(self) -> None:
+        told: list[Error] = []
+        lines: list[int] = []
+
+        def has() -> None:
+            numbers, text = self.library.shown()
+            dot = [2, 1.5, -2, 3, 0xFF0000FF, -2]
+            panel = [3, 1, 2, 3, 4, 1, 2]
+            sign = [40, 3, 1, 5, 6, 5, 2, 7, 8, 9, 10, 0.5]
+            self.assertEqual(numbers, [*dot, *panel, *sign, 1])
+            self.assertEqual(text, "n\u00e9\u20ac b")
+
+        def interface(ui: Ui) -> Iterator[None]:
+            number = stepper(ui)
+            ui.window().child(number)
+            drawing = StepperDrawing().dot((1.5, -2), 3, (0xFF0000FF, -2))
+            drawing.panel((1, 2, 3, 4), True, Tone.STRONG)
+            drawing.sign("n\u00e9", [(5, 6)], "\u20ac b", [(7, 8), (9, 10)], 0.5)
+            self.assertIs(number.draw(drawing.clear()), number)
+            has()
+            self.assertEqual(number.count(), 4)
+            self.assertEqual(number.find("\u20ac"), (3, False))
+            self.assertEqual(number.find(" b"), (6, True))
+            yield
+            # What is refused leaves the drawing as it was, and a result that is none
+            # is zero.
+            for _ in range(100):
+                drawing.clear()
+            lines.append(line() + 1)
+            number.draw(drawing)
+            self.assertEqual(number.find(""), (0, False))
+            has()
+
+        run(interface, told.append)
+        self.assertEqual(
+            told_of(told),
+            [
+                "Stepper.draw: the drawing is too large",
+                "Stepper.find: nothing is everywhere",
+            ],
+        )
+        self.assertEqual(told[0].lineno, lines[0])
 
     def test_an_event_may_have_no_value_and_a_call_several(self) -> None:
         log: list[object] = []

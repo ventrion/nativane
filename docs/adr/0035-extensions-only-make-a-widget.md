@@ -54,7 +54,7 @@ The contract is section 11 of the architecture document; what a NativeHost has f
 | parts for each picture | they are in the drawing, so the library has those of the last one, and tells them when the inspection asks |
 | `glide`, and whether a part is chosen | nothing of the library: the pen in each language computes both |
 
-The pen, and the function `canvas(ui, months, draw)`, are written by hand in each language, about as much as in the trial. They are in the same package, next to what is generated.
+The pen, and the function `canvas(ui, months, draw)`, are written by hand in each language, about as much as in the trial. They are in the same package, next to what is generated. The calls and the event that only they need are listed as `internal`, so that an application sees neither them nor a function `canvas(ui)` that draws nothing.
 
 ## Rejected
 

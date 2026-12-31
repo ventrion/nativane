@@ -15,6 +15,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -279,6 +280,43 @@ void an_event_may_have_no_value_and_a_call_several()
         });
     });
     CHECK(told->empty());
+}
+
+void a_drawing_goes_to_the_library_with_all_that_is_in_it()
+{
+    using namespace nativane_extension_test;
+    const auto told = run([](nativane::ui ui) {
+        const stepper number = stepper(ui);
+        ui.window().child(number);
+        stepper_drawing drawing;
+        drawing.dot({1.5, -2}, 3, {0xff0000ff, -2})
+            .panel({1, 2, 3, 4}, true, tone::strong)
+            .sign("n\u00e9", {{5, 6}}, "\u20ac b", {{7, 8}, {9, 10}}, 0.5)
+            .clear();
+        CHECK(number.draw(drawing) == number);
+        const std::vector<double> expected{2, 1.5, -2, 3, 0xff0000ff, -2, 3, 1, 2, 3, 4, 1, 2, 40, 3, 1,
+            5, 6, 5, 2, 7, 8, 9, 10, 0.5, 1};
+        const auto has = [=] {
+            const double* numbers = nullptr;
+            const std::size_t count = nativane_extension_test_test_numbers(&numbers);
+            CHECK(std::vector<double>(numbers, numbers + count) == expected);
+            CHECK_EQUAL(std::string(nativane_extension_test_test_text()), "n\u00e9\u20ac b");
+        };
+        has();
+        CHECK(number.count() == 4);
+        CHECK(number.find("\u20ac") == std::tuple(3.0, false));
+        CHECK(number.find(" b") == std::tuple(6.0, true));
+        // What is refused leaves the drawing as it was, and a result that is none is zero.
+        for (int i = 0; i < 100; ++i)
+            drawing.clear();
+        run_steps(ui, {[=]() mutable {
+            number.draw(drawing);
+            CHECK(number.find("") == std::tuple(0.0, false));
+            has();
+        }});
+    });
+    CHECK((*told == std::vector<std::string>{
+        "stepper.draw: the drawing is too large", "stepper.find: nothing is everywhere"}));
 }
 
 void a_value_that_waited_and_is_refused_changes_nothing()
@@ -596,6 +634,7 @@ int main()
     RUN(what_the_user_does_is_not_overwritten_by_what_the_application_has_heard_before);
     RUN(properties_events_and_calls_have_every_type_of_value);
     RUN(an_event_may_have_no_value_and_a_call_several);
+    RUN(a_drawing_goes_to_the_library_with_all_that_is_in_it);
     RUN(a_value_that_waited_and_is_refused_changes_nothing);
     RUN(the_instance_is_freed_when_its_node_ends_whatever_ends_that);
     RUN(an_error_names_the_line_of_the_application);

@@ -14,7 +14,7 @@
 /* The number that the buttons go to. */
 #define LIMIT 100
 
-enum { most_waiting = 16, most_of_unit = 15 };
+enum { most_waiting = 16, most_of_unit = 15, most_numbers = 100, most_of_text = 100 };
 enum event { amount_event, wraps_event, unit_event, tone_event, limit_event, events };
 
 /* What has happened before the function for it was given. */
@@ -36,6 +36,11 @@ struct nativane_extension_test_stepper {
     void *user_data[events];
     struct told waiting[most_waiting];
     int count;
+    /* The drawing that it shows. */
+    double numbers[most_numbers];
+    size_t numbers_len, text_len;
+    int32_t shapes;
+    char text[most_of_text + 1];
 #ifdef EXTENSION_TEST_GTK
     GtkWidget *button;
     guint idle;
@@ -350,6 +355,86 @@ int32_t nativane_extension_test_stepper_step(nativane_extension_test_stepper *st
     return 0;
 }
 
+/* How many numbers a shape has that begins here, and its bytes of the text, or 0 if it is
+ * not whole. A library that draws also looks for NaN, infinity and texts that are not UTF-8. */
+static size_t length_of(const double *numbers, size_t numbers_len, double *bytes)
+{
+    size_t i, needed = 1;
+    /* Where the fields are whose length is in front, after the code. */
+    const char *fields = numbers[0] == NATIVANE_EXTENSION_TEST_SHAPE_CLEAR ? ""
+        : numbers[0] == NATIVANE_EXTENSION_TEST_SHAPE_DOT                  ? "nnnnn"
+        : numbers[0] == NATIVANE_EXTENSION_TEST_SHAPE_PANEL                ? "nnnnnn"
+        : numbers[0] == NATIVANE_EXTENSION_TEST_SHAPE_SIGN                 ? "tptpn"
+                                                                           : NULL;
+    if (fields == NULL)
+        return 0;
+    for (i = 0; fields[i] != 0; ++i) {
+        const double number = needed < numbers_len ? numbers[needed] : -1;
+        ++needed;
+        if (fields[i] == 'n')
+            continue;
+        if (!(number >= 0 && number <= most_numbers))
+            return 0;
+        if (fields[i] == 't')
+            *bytes += number;
+        else
+            needed += 2 * (size_t)number;
+    }
+    return needed <= numbers_len ? needed : 0;
+}
+
+int32_t nativane_extension_test_stepper_draw(nativane_extension_test_stepper *stepper,
+        const double *numbers, size_t numbers_len, const char *text, size_t text_len)
+{
+    size_t at = 0;
+    double bytes = 0;
+    int32_t shapes = 0;
+    if (numbers_len > most_numbers || text_len > most_of_text)
+        return refuse("the drawing is too large%.*s", "", 0);
+    while (at < numbers_len) {
+        const size_t length = length_of(numbers + at, numbers_len - at, &bytes);
+        if (length == 0)
+            return refuse("the drawing is not whole%.*s", "", 0);
+        at += length;
+        ++shapes;
+    }
+    if (bytes != (double)text_len)
+        return refuse("the text \"%.*s\" has another length", text, text_len);
+    if (numbers_len > 0)
+        memcpy(stepper->numbers, numbers, numbers_len * sizeof *numbers);
+    if (text_len > 0)
+        memcpy(stepper->text, text, text_len);
+    stepper->text[text_len] = 0;
+    stepper->numbers_len = numbers_len;
+    stepper->text_len = text_len;
+    stepper->shapes = shapes;
+    return 0;
+}
+
+int32_t nativane_extension_test_stepper_find(nativane_extension_test_stepper *stepper,
+        const char *text, size_t text_len, double *at, int32_t *is_last)
+{
+    size_t i;
+    if (text_len == 0)
+        return refuse("nothing is everywhere%.*s", "", 0);
+    *at = -1;
+    *is_last = 0;
+    for (i = 0; i + text_len <= stepper->text_len; ++i) {
+        if (memcmp(stepper->text + i, text, text_len) == 0) {
+            *at = (double)i;
+            *is_last = i + text_len == stepper->text_len;
+            break;
+        }
+    }
+    return 0;
+}
+
+int32_t nativane_extension_test_stepper_count(nativane_extension_test_stepper *stepper, double *shapes)
+{
+    *shapes = stepper->shapes;
+    return 0;
+}
+
 int32_t nativane_extension_test_stepper_enter(
         nativane_extension_test_stepper *stepper, const char *text, size_t text_len)
 {
@@ -405,4 +490,10 @@ double nativane_extension_test_test_amount(void) { return last->amount; }
 int32_t nativane_extension_test_test_wraps(void) { return last->wraps; }
 const char *nativane_extension_test_test_unit(void) { return last->unit; }
 int32_t nativane_extension_test_test_tone(void) { return last->tone; }
+size_t nativane_extension_test_test_numbers(const double **numbers)
+{
+    *numbers = last->numbers;
+    return last->numbers_len;
+}
+const char *nativane_extension_test_test_text(void) { return last->text; }
 int32_t nativane_extension_test_test_given(void) { return last->given; }

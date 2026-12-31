@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 
 use super::files::DO_NOT_EDIT;
 use super::text;
-use super::{Extension, ExtensionKind, Field};
+use super::{DRAW, Extension, ExtensionKind, Field, Shape, ShapeType};
 use crate::Type;
 use crate::cpp::name;
 use crate::rust::snake;
@@ -80,6 +80,22 @@ pub(super) fn generate(extension: &Extension) -> String {
             );
         }
         let _ = writeln!(out, "}} {ty};");
+    }
+    if !extension.shapes.is_empty() {
+        out.push_str(
+            "\n/* The shapes of a drawing. In its list of numbers each is this number and then its\n\
+             \x20* fields in their order, and the texts follow each other in its text. */\n",
+        );
+    }
+    for shape in &extension.shapes {
+        let _ = writeln!(
+            out,
+            "/* {}{} */\n#define {upper}_SHAPE_{} {}",
+            text::block(&shape.doc),
+            fields(shape),
+            shape.name.to_uppercase(),
+            shape.code
+        );
     }
     let _ = write!(
         out,
@@ -164,16 +180,26 @@ fn functions(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
         function("int32_t", &method, &to(ty), &doc);
     }
     for call in extension.kind_calls(kind) {
-        let parameters: Vec<_> = call
-            .parameters
-            .iter()
-            .map(|Field { name, ty, .. }| parameter(name, ty))
-            .collect();
+        let given = call.parameters.iter();
+        let given = given.map(|Field { name, ty, .. }| parameter(name, ty));
+        let results = call.returns.iter().map(|one| match one.ty {
+            Type::F64 => format!("double *{}", name(&one.name)),
+            _ => format!("int32_t *{}", name(&one.name)),
+        });
+        let parameters: Vec<_> = given.chain(results).collect();
         let mut doc = text::block(&call.doc);
-        for one in &call.parameters {
-            let _ = write!(doc, "\n * {}: {}", one.name, text::block(&one.doc));
+        for (name, of) in text::fields(call) {
+            let _ = write!(doc, "\n * {name}: {}", text::block(&of));
         }
         function("int32_t", &call.name, &parameters.join(", "), &doc);
+    }
+    if kind.draws() {
+        function(
+            "int32_t",
+            DRAW,
+            "const double *numbers, size_t count, const char *text, size_t text_len",
+            "Shows this drawing instead of the one before.",
+        );
     }
     if kind.value.is_some() {
         let doc = "Does what the user does to choose this value.";
@@ -206,4 +232,22 @@ fn parameter(of: &str, ty: &Type) -> String {
         Type::String => format!("const char *{own}, size_t {of}_len"),
         _ => format!("int32_t {own}"),
     }
+}
+
+/// The fields of a shape, each with its numbers.
+fn fields(shape: &Shape) -> String {
+    let one = |field: &super::ShapeField| {
+        let numbers = match &field.ty {
+            ShapeType::Value(Type::Bool) => ", 0 or 1",
+            ShapeType::Value(Type::Enum(_)) => ", a value of its enum",
+            ShapeType::Value(_) => "",
+            ShapeType::Text => ", how many bytes of the text",
+            ShapeType::Point => ", x and y",
+            ShapeType::Rect => ", x, y, width and height",
+            ShapeType::Points => ", how many, and x and y of each",
+            ShapeType::Color => ", for a light and a dark look, each 0xRRGGBBAA or a role below 0",
+        };
+        format!("\n * {}{numbers}: {}", field.name, text::block(&field.doc))
+    };
+    shape.fields.iter().map(one).collect()
 }

@@ -8,12 +8,15 @@
 #ifndef GAUGE2_HPP
 #define GAUGE2_HPP
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <source_location>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
+#include <vector>
 
 #include <nativane.hpp>
 #include <nativane/extension.hpp>
@@ -350,6 +353,242 @@ public:
     }
 };
 
+namespace detail {
+
+struct inner_picture_library {
+    static constexpr auto version = &gauge2_version;
+    static constexpr std::uint32_t needs = GAUGE2_VERSION;
+    static constexpr auto last_error = &gauge2_last_error;
+    static constexpr auto make = &gauge2_inner_picture_new;
+    static constexpr auto widget = &gauge2_inner_picture_widget;
+    static constexpr auto free = &gauge2_inner_picture_free;
+#if defined(NATIVANE_GTK_HPP) || defined(NATIVANE_WIN32_HPP) || defined(NATIVANE_APPKIT_HPP)
+    static constexpr nva_status (*show)(nva_node, void*) = &nativane::show_widget<>;
+#else
+    static constexpr nva_status (*show)(nva_node, void*) = nullptr;
+#endif
+};
+
+/// A drawing of a `inner_picture`: each method adds a shape on top of those before.
+class inner_picture_drawing {
+public:
+    /// A plain "word" */
+    ///
+    /// `numbers`: */ """ \ Each as x and y.
+    ///
+    /// `text`: A plain word.
+    ///
+    /// `code`: A plain word.
+    ///
+    /// `reader`: A plain word.
+    ///
+    /// `a_very_long_name_of_a_frame`: A plain word. As x, y, width and height.
+    ///
+    /// `a_very_long_name_of_a_color`: A plain word. For a light and a dark look, each `0xRRGGBBAA` or a role below 0.
+    ///
+    /// `a_very_long_name_of_a_point`: A plain word. As x and y.
+    inner_picture_drawing& numbers(const std::vector<std::array<double, 2>>& numbers, std::string_view text, ::gauge2::platform code, bool reader, std::array<double, 4> a_very_long_name_of_a_frame, std::array<double, 2> a_very_long_name_of_a_color, std::array<double, 2> a_very_long_name_of_a_point)
+    {
+        numbers_.insert(numbers_.end(), {7, static_cast<double>(numbers.size())});
+        for (const auto& point_ : numbers)
+            numbers_.insert(numbers_.end(), point_.begin(), point_.end());
+        numbers_.insert(numbers_.end(), {static_cast<double>(text.size()), static_cast<double>(code), reader ? 1.0 : 0.0, a_very_long_name_of_a_frame[0], a_very_long_name_of_a_frame[1], a_very_long_name_of_a_frame[2], a_very_long_name_of_a_frame[3], a_very_long_name_of_a_color[0], a_very_long_name_of_a_color[1], a_very_long_name_of_a_point[0], a_very_long_name_of_a_point[1]});
+        text_.append(text);
+        return *this;
+    }
+
+    /// A plain word.
+    ///
+    /// `text`: A plain word.
+    inner_picture_drawing& text(std::string_view text)
+    {
+        numbers_.insert(numbers_.end(), {2147483647, static_cast<double>(text.size())});
+        text_.append(text);
+        return *this;
+    }
+
+    /// A plain word.
+    inner_picture_drawing& nothing_at_all()
+    {
+        numbers_.insert(numbers_.end(), {9});
+        return *this;
+    }
+
+private:
+    friend class inner_picture;
+    std::vector<double> numbers_{};
+    std::string text_{};
+};
+
+/// A picture */
+class inner_picture : public nativane::extension<inner_picture, detail::inner_picture_library> {
+public:
+    static constexpr const char* kind_name = "inner_picture";
+    static constexpr const char* described_name = "InnerPicture";
+
+    explicit inner_picture(const nativane::ui& ui,
+        std::source_location where = std::source_location::current())
+        : extension(ui, where)
+    {
+        extension::template edits<std::string>(
+            "url", "on_url_change", &gauge2_inner_picture_on_url_change);
+    }
+
+    /// Ends with """
+    ///
+    /// Default: `"a \"*/\" \\ \"\"\" %s {} `\n// \\"`.
+    inner_picture url(const nativane::property<std::string>& url,
+        std::source_location where = std::source_location::current()) const
+    {
+        return extension::set("url", url, &gauge2_inner_picture_set_url, where);
+    }
+
+/// URL ends with a backslash \.
+    template <class F>
+        requires nativane::detail::handler_of<F, const std::string&>
+    inner_picture on_url_change(
+        F&& handler, std::source_location where = std::source_location::current()) const
+    {
+        return extension::template on<std::string>("on_url_change", std::forward<F>(handler),
+            &gauge2_inner_picture_on_url_change, where);
+    }
+
+/// */ "
+    inner_picture do_nothing_at_all(
+        std::source_location where = std::source_location::current()) const
+    {
+        return extension::call("do_nothing_at_all", &gauge2_inner_picture_do_nothing_at_all, where);
+    }
+
+private:
+    friend struct inner_picture_internals;
+
+/// Only for code by hand */
+    template <class F>
+        requires nativane::detail::handler_of<F>
+    inner_picture on_drawing_wanted(
+        F&& handler, std::source_location where = std::source_location::current()) const
+    {
+        return extension::template on<nativane::nothing>("on_drawing_wanted", std::forward<F>(handler),
+            &gauge2_inner_picture_on_drawing_wanted, where);
+    }
+
+/// Only for code by hand \.
+///
+/// `of`: A plain word.
+///
+/// `width`: Returned. */ """ \.
+///
+/// `is_cut_off`: Returned. A `value`
+    std::tuple<double, bool> size_of_text(
+        std::string_view of, std::source_location where = std::source_location::current()) const
+    {
+        double width_ = 0;
+        std::int32_t is_cut_off_ = 0;
+        extension::call("size_of_text", &gauge2_inner_picture_size_of_text, where, of.data(), of.size(), &width_, &is_cut_off_);
+        return {width_, is_cut_off_ != 0};
+    }
+
+/// Only for code by hand.
+    inner_picture ask_for_more(
+        std::source_location where = std::source_location::current()) const
+    {
+        return extension::call("ask_for_more", &gauge2_inner_picture_ask_for_more, where);
+    }
+
+    /// Shows this drawing instead of the one before.
+    inner_picture draw(
+        const inner_picture_drawing& drawing, std::source_location where = std::source_location::current()) const
+    {
+        return extension::call("draw", &gauge2_inner_picture_draw, where, drawing.numbers_.data(),
+            drawing.numbers_.size(), drawing.text_.data(), drawing.text_.size());
+    }
+};
+
+} // namespace detail
+
+namespace detail {
+
+struct half_seen_library {
+    static constexpr auto version = &gauge2_version;
+    static constexpr std::uint32_t needs = GAUGE2_VERSION;
+    static constexpr auto last_error = &gauge2_last_error;
+    static constexpr auto make = &gauge2_half_seen_new;
+    static constexpr auto widget = &gauge2_half_seen_widget;
+    static constexpr auto free = &gauge2_half_seen_free;
+#if defined(NATIVANE_GTK_HPP) || defined(NATIVANE_WIN32_HPP) || defined(NATIVANE_APPKIT_HPP)
+    static constexpr nva_status (*show)(nva_node, void*) = &nativane::show_widget<>;
+#else
+    static constexpr nva_status (*show)(nva_node, void*) = nullptr;
+#endif
+};
+
+struct half_seen_internals;
+
+} // namespace detail
+
+/// A drawing of a `half_seen`: each method adds a shape on top of those before.
+class half_seen_drawing {
+public:
+    /// A plain word.
+    ///
+    /// `text`: A plain word.
+    half_seen_drawing& text(std::string_view text)
+    {
+        numbers_.insert(numbers_.end(), {2147483647, static_cast<double>(text.size())});
+        text_.append(text);
+        return *this;
+    }
+
+private:
+    friend class half_seen;
+    std::vector<double> numbers_{};
+    std::string text_{};
+};
+
+/// A plain word.
+class half_seen : public nativane::extension<half_seen, detail::half_seen_library> {
+public:
+    static constexpr const char* kind_name = "half_seen";
+    static constexpr const char* described_name = "HalfSeen";
+
+    explicit half_seen(const nativane::ui& ui,
+        std::source_location where = std::source_location::current())
+        : extension(ui, where)
+    {
+    }
+
+private:
+    friend struct detail::half_seen_internals;
+
+/// Only for code by hand \.
+///
+/// `of`: A plain word.
+///
+/// `width`: Returned. */ """ \.
+///
+/// `is_cut_off`: Returned. A `value`
+    std::tuple<double, bool> size_of_text(
+        std::string_view of, std::source_location where = std::source_location::current()) const
+    {
+        double width_ = 0;
+        std::int32_t is_cut_off_ = 0;
+        extension::call("size_of_text", &gauge2_half_seen_size_of_text, where, of.data(), of.size(), &width_, &is_cut_off_);
+        return {width_, is_cut_off_ != 0};
+    }
+
+    /// Shows this drawing instead of the one before.
+    half_seen draw(
+        const half_seen_drawing& drawing, std::source_location where = std::source_location::current()) const
+    {
+        return extension::call("draw", &gauge2_half_seen_draw, where, drawing.numbers_.data(),
+            drawing.numbers_.size(), drawing.text_.data(), drawing.text_.size());
+    }
+};
+
 } // namespace gauge2
+
+// How an application makes one of those in `detail`, which is written by hand.
+#include "gauge2_by_hand.hpp"
 
 #endif

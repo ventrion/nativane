@@ -4,7 +4,8 @@
 
 use std::fmt::Write as _;
 
-use super::{Call, Extension};
+use super::shapes::note;
+use super::{Call, Extension, Shape};
 use crate::KindEvent;
 
 /// Without what a compiler or an editor takes for more than a character of a line:
@@ -51,13 +52,13 @@ pub(super) fn payload(event: &KindEvent) -> Option<(&str, &str)> {
 /// Lines of a comment, each after `mark`: the text, and what is said about each value.
 fn comment<'a>(
     doc: &str,
-    values: impl Iterator<Item = (&'a str, &'a str)>,
+    values: impl Iterator<Item = (&'a str, impl AsRef<str>)>,
     mark: &str,
     safe: fn(&str) -> String,
 ) -> String {
     let mut out = format!("{mark} {}\n", safe(doc));
     for (name, doc) in values {
-        let _ = writeln!(out, "{mark}\n{mark} `{name}`: {}", safe(doc));
+        let _ = writeln!(out, "{mark}\n{mark} `{name}`: {}", safe(doc.as_ref()));
     }
     out
 }
@@ -73,22 +74,35 @@ pub(super) fn documented(
     comment(doc, payload(event).into_iter(), mark, safe)
 }
 
-/// The comment of the method of a call, with its parameters.
+/// The comment of the method of a call, with its parameters and results.
 pub(super) fn parameters(call: &Call, mark: &str, safe: fn(&str) -> String) -> String {
-    let values = call.parameters.iter();
-    let values = values.map(|p| (p.name.as_str(), p.doc.as_str()));
-    comment(&call.doc, values, mark, safe)
+    comment(&call.doc, fields(call), mark, safe)
 }
 
 /// The end of a comment of Go: the text, which is safe already, and what is said about
 /// each value.
-pub(super) fn documented_go<'a>(
+pub(super) fn documented_go(
     doc: &str,
-    values: impl Iterator<Item = (&'a str, &'a str)>,
+    values: impl Iterator<Item = (impl AsRef<str>, impl AsRef<str>)>,
 ) -> String {
     let mut out = format!("{doc}\n");
     for (name, doc) in values {
-        let _ = writeln!(out, "//\n// {name}: {}", go(doc));
+        let _ = writeln!(out, "//\n// {}: {}", name.as_ref(), go(doc.as_ref()));
     }
     out
+}
+
+/// What a call takes, and what it returns.
+pub(super) fn fields(call: &Call) -> impl Iterator<Item = (&str, String)> {
+    let taken = call.parameters.iter();
+    let taken = taken.map(|p| (p.name.as_str(), p.doc.clone()));
+    let returned = call.returns.iter();
+    taken.chain(returned.map(|r| (r.name.as_str(), format!("Returned. {}", r.doc))))
+}
+
+/// The comment of the method of a writer that adds a shape.
+pub(super) fn shape(shape: &Shape, mark: &str, safe: fn(&str) -> String) -> String {
+    let fields = shape.fields.iter();
+    let fields = fields.map(|f| (f.name.as_str(), format!("{}{}", f.doc, note(&f.ty))));
+    comment(&shape.doc, fields, mark, safe)
 }

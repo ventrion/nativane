@@ -38,6 +38,16 @@ func Has() (wraps bool, unit string, tone Tone) {
 		Tone(C.nativane_extension_test_test_tone())
 }
 
+// Shown is the drawing that the last instance has.
+func Shown() (numbers []float64, text string) {
+	var first *C.double
+	count := C.nativane_extension_test_test_numbers(&first)
+	for _, number := range unsafe.Slice(first, count) {
+		numbers = append(numbers, float64(number))
+	}
+	return numbers, C.GoString(C.nativane_extension_test_test_text())
+}
+
 // Given is how often the last instance was given another value.
 func Given() int { return int(C.nativane_extension_test_test_given()) }
 

@@ -15,99 +15,133 @@ doc = "The name of the chosen part."
 name = "change"
 doc = "The user has chosen another part."
 
+# Only for the pen: `view` says whether there is really something to draw, as the drawing may
+# have been made for another reason since the event.
 [[event]]
-name = "picture"
-doc = "The drawing has to be made anew."
+name = "frame"
+doc = "Another drawing may be needed: the size or the chosen part is another one, or the time has come that `animate` has asked for."
 
 [[call]]
-name = "state"
+name = "view"
 doc = "What the next drawing is for."
 returns = [
   { name = "width", type = "f64", doc = "The width." },
   { name = "height", type = "f64", doc = "The height." },
-  { name = "time", type = "f64", doc = "The time of the picture in seconds." },
-  { name = "animates", type = "bool", doc = "Whether the user wants animations." },
+  { name = "time", type = "f64", doc = "That of the clock of the pictures, in seconds." },
+  { name = "is_animated", type = "bool", doc = "Whether the user wants animations and can see the canvas. Else a value is at its end at once." },
+  { name = "is_outdated", type = "bool", doc = "Whether something has changed since the last drawing." },
 ]
+
+[[call]]
+name = "is_chosen"
+doc = "Whether this is the chosen part, also if the application has not heard of it yet."
+parameters = [{ name = "name", type = "string", doc = "The name of the part." }]
+returns = [{ name = "is_chosen", type = "bool", doc = "Whether it is." }]
+
+[[call]]
+name = "animate"
+doc = "Asks for one `frame` with the next picture."
 
 [[call]]
 name = "measure"
 doc = "The size of a text."
 parameters = [
   { name = "text", type = "string", doc = "The text." },
-  { name = "size", type = "f64", doc = "The size of the font." },
+  { name = "size", type = "f64", doc = "The size of the font, or 0 for that of a Label." },
 ]
 returns = [
   { name = "width", type = "f64", doc = "The width." },
   { name = "height", type = "f64", doc = "The height." },
 ]
 
+# Each has its paint, so that no shape depends on the one before.
 [[shape]]
-name = "fill"
+name = "rect"
 code = 1
-doc = "What comes next is filled."
+doc = "A rectangle."
 fields = [
-  { name = "color", type = "color", doc = "The colour." },
-  { name = "alpha", type = "f64", doc = "From 0 to 1." },
-]
-
-[[shape]]
-name = "stroke"
-code = 2
-doc = "Of what comes next the outline is drawn."
-fields = [
-  { name = "color", type = "color", doc = "The colour." },
-  { name = "width", type = "f64", doc = "The width of the line." },
+  { name = "color", type = "color", doc = "The colour, whose roles are 1 to 5: accent, text, muted, background and separator." },
+  { name = "opacity", type = "f64", doc = "From 0 to 1." },
+  { name = "width", type = "f64", doc = "That of the line, or 0 to fill it." },
+  { name = "frame", type = "rect", doc = "Where." },
 ]
 
 [[shape]]
 name = "round_rect"
-code = 3
+code = 2
 doc = "A rectangle with round corners."
 fields = [
-  { name = "rect", type = "rect", doc = "Where." },
+  { name = "color", type = "color", doc = "The colour, whose roles are 1 to 5: accent, text, muted, background and separator." },
+  { name = "opacity", type = "f64", doc = "From 0 to 1." },
+  { name = "width", type = "f64", doc = "That of the line, or 0 to fill it." },
+  { name = "frame", type = "rect", doc = "Where." },
   { name = "radius", type = "f64", doc = "That of the corners." },
 ]
 
 [[shape]]
 name = "circle"
-code = 4
+code = 3
 doc = "A circle."
 fields = [
+  { name = "color", type = "color", doc = "The colour, whose roles are 1 to 5: accent, text, muted, background and separator." },
+  { name = "opacity", type = "f64", doc = "From 0 to 1." },
+  { name = "width", type = "f64", doc = "That of the line, or 0 to fill it." },
   { name = "center", type = "point", doc = "Where." },
   { name = "radius", type = "f64", doc = "The radius." },
 ]
 
 [[shape]]
 name = "polyline"
-code = 5
+code = 4
 doc = "Lines from point to point."
-fields = [{ name = "points", type = "points", doc = "The points." }]
+fields = [
+  { name = "color", type = "color", doc = "The colour, whose roles are 1 to 5: accent, text, muted, background and separator." },
+  { name = "opacity", type = "f64", doc = "From 0 to 1." },
+  { name = "width", type = "f64", doc = "That of the line, or 0 to fill it." },
+  { name = "points", type = "points", doc = "The points." },
+]
+
+[[shape]]
+name = "polygon"
+code = 5
+doc = "Lines from point to point, and back to the first."
+fields = [
+  { name = "color", type = "color", doc = "The colour, whose roles are 1 to 5: accent, text, muted, background and separator." },
+  { name = "opacity", type = "f64", doc = "From 0 to 1." },
+  { name = "width", type = "f64", doc = "That of the line, or 0 to fill it." },
+  { name = "points", type = "points", doc = "The points." },
+]
 
 [[shape]]
 name = "text"
 code = 6
 doc = "A text."
 fields = [
+  { name = "color", type = "color", doc = "The colour, whose roles are 1 to 5: accent, text, muted, background and separator." },
+  { name = "opacity", type = "f64", doc = "From 0 to 1." },
+  { name = "width", type = "f64", doc = "That of the line, or 0 to fill it." },
   { name = "at", type = "point", doc = "Its upper left corner." },
+  { name = "size", type = "f64", doc = "The size of the font, or 0 for that of a Label." },
   { name = "text", type = "string", doc = "The text." },
 ]
 
 [[shape]]
 name = "part"
 code = 7
-doc = "A place that the user can choose."
+doc = "A place that the user can choose. It shows nothing."
 fields = [
-  { name = "key", type = "string", doc = "Its name." },
+  { name = "name", type = "string", doc = "Its name." },
   { name = "text", type = "string", doc = "Its name for people." },
-  { name = "rect", type = "rect", doc = "Where." },
+  { name = "frame", type = "rect", doc = "Where." },
 ]
 
 [[kind]]
 name = "Canvas"
 doc = "A drawing."
 properties = ["chosen"]
-events = [{ name = "change", property = "chosen" }, { name = "picture" }]
-calls = ["state", "measure"]
-shapes = ["fill", "stroke", "round_rect", "circle", "polyline", "text", "part"]
+events = [{ name = "change", property = "chosen" }, { name = "frame" }]
+calls = ["view", "is_chosen", "animate", "measure"]
+shapes = ["rect", "round_rect", "circle", "polyline", "polygon", "text", "part"]
 value = "chosen"
 parts = true
+internal = ["new", "draw", "frame", "view", "is_chosen", "animate", "measure"]

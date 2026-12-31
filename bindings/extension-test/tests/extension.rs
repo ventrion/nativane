@@ -13,8 +13,9 @@ use nativane::headless::Headless;
 use nativane::untyped::{Action, Application, PropertyId, Value};
 use nativane::{App, Error, RunError, State, Ui};
 
+use nativane_extension_test::library::{ShapeColor, StepperShape};
 use nativane_extension_test::platform::{self, LIMIT, Widget, made};
-use nativane_extension_test::{Stepper, Tone, stepper};
+use nativane_extension_test::{Stepper, StepperDrawing, Tone, stepper};
 
 struct Running {
     app: Application,
@@ -497,4 +498,66 @@ fn an_agent_enters_a_value_and_clicks_a_part() {
     act(Action::SetValue("many".into()));
     assert_eq!(state.get(), 13.0);
     assert!(running.errors()[0].ends_with("Stepper.enter: \"many\" is no number"));
+}
+
+#[test]
+fn a_drawing_goes_to_the_library_with_all_that_is_in_it() {
+    let (running, stepper, _, widget) = following(3.0);
+    let mut drawing = StepperDrawing::default();
+    drawing
+        .dot([1.5, -2.0], 3.0, [f64::from(0xff00_00ff_u32), -2.0])
+        .panel([1.0, 2.0, 3.0, 4.0], true, Tone::Strong)
+        .sign(
+            "n\u{e9}",
+            &[[5.0, 6.0]],
+            "\u{20ac} b",
+            &[[7.0, 8.0], [9.0, 10.0]],
+            0.5,
+        )
+        .clear();
+    assert_eq!(stepper.draw(&drawing), stepper);
+    let shapes = widget.shapes.borrow().clone();
+    assert_eq!(
+        shapes,
+        [
+            StepperShape::Dot {
+                at: [1.5, -2.0],
+                size: 3.0,
+                color: [ShapeColor::Rgba(0xff00_00ff), ShapeColor::Role(2)],
+            },
+            StepperShape::Panel {
+                frame: [1.0, 2.0, 3.0, 4.0],
+                is_round: true,
+                tone: Tone::Strong,
+            },
+            StepperShape::Sign {
+                name: "n\u{e9}".into(),
+                line: vec![[5.0, 6.0]],
+                text: "\u{20ac} b".into(),
+                other: vec![[7.0, 8.0], [9.0, 10.0]],
+                width: 0.5,
+            },
+            StepperShape::Clear,
+        ]
+    );
+    assert_eq!(stepper.count(), 4.0);
+    assert_eq!(stepper.find("\u{20ac}"), (3.0, false));
+    assert_eq!(stepper.find(" b"), (6.0, true));
+    assert_eq!(running.errors(), [""; 0]);
+
+    // What is refused leaves the drawing as it was, and a result that is none is zero.
+    drawing.dot([f64::NAN, 0.0], 1.0, [0.0, 0.0]);
+    stepper.draw(&drawing);
+    assert_eq!(stepper.find(""), (0.0, false));
+    assert_eq!(*widget.shapes.borrow(), shapes);
+    let errors = running.errors();
+    assert!(
+        errors[0]
+            .ends_with("Stepper.draw: shape 5 of the drawing (`dot`): `at` has the number NaN"),
+        "{errors:?}"
+    );
+    assert!(
+        errors[1].ends_with("Stepper.find: nothing is everywhere"),
+        "{errors:?}"
+    );
 }

@@ -509,6 +509,22 @@ impl<I: 'static> Extension<I> {
         });
     }
 
+    /// Calls the library at once, for what it returns, which is the default after an error.
+    #[track_caller]
+    pub fn ask<R: Default, E: Display>(
+        &self,
+        method: &'static str,
+        call: impl FnOnce(&I) -> Result<R, E>,
+    ) -> R {
+        let mut result = R::default();
+        self.0.node().change(method, |app, id, _| {
+            let held = Held::<I>::of(app, self.0.node().ui(), id)?;
+            result = call(&held.instance).map_err(wrong)?;
+            Ok(())
+        });
+        result
+    }
+
     /// The host that the widget is in, for the methods of [`extension!`](crate::extension!).
     #[doc(hidden)]
     pub fn host(&self) -> NativeHost {

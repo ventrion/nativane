@@ -132,3 +132,71 @@ impl library::Library for Library {
         std::ptr::null_mut()
     }
 }
+
+pub struct InnerPicture;
+
+impl library::InnerPicture for InnerPicture {
+    type Widget = ();
+
+    fn new() -> Result<InnerPicture, Error> {
+        Ok(InnerPicture)
+    }
+
+    fn widget(&self) {}
+
+    fn widget_address(&self) -> *mut c_void {
+        std::ptr::null_mut()
+    }
+
+    fn set_url(&self, _: &str) -> Result<(), Error> {
+        Ok(())
+    }
+
+    fn on_url_change(&self, _: Box<dyn Fn(String)>) -> Result<(), Error> {
+        Ok(())
+    }
+
+    fn on_drawing_wanted(&self, _: Box<dyn Fn()>) -> Result<(), Error> {
+        Ok(())
+    }
+
+    fn ask_for_more(&self) -> Result<(), Error> {
+        Ok(())
+    }
+
+    fn do_nothing_at_all(&self) -> Result<(), Error> {
+        Ok(())
+    }
+
+    fn size_of_text(&self, _: &str) -> Result<(f64, bool), Error> {
+        Ok((0.0, false))
+    }
+
+    fn draw(&self, _: Vec<library::InnerPictureShape>) -> Result<(), Error> {
+        Ok(())
+    }
+}
+
+pub struct HalfSeen;
+
+impl library::HalfSeen for HalfSeen {
+    type Widget = ();
+
+    fn new() -> Result<HalfSeen, Error> {
+        Ok(HalfSeen)
+    }
+
+    fn widget(&self) {}
+
+    fn widget_address(&self) -> *mut c_void {
+        std::ptr::null_mut()
+    }
+
+    fn size_of_text(&self, _: &str) -> Result<(f64, bool), Error> {
+        Ok((0.0, false))
+    }
+
+    fn draw(&self, _: Vec<library::HalfSeenShape>) -> Result<(), Error> {
+        Ok(())
+    }
+}

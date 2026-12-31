@@ -360,6 +360,50 @@ func TestAValueOfAnEnumThatTheBindingDoesNotKnowRunsNoHandler(t *testing.T) {
 	}
 }
 
+func TestADrawingGoesToTheLibraryWithAllThatIsInIt(t *testing.T) {
+	told := run(t, func(ui nativane.UI) []func() {
+		number := extensiontest.NewStepper(ui)
+		ui.Window().Child(number)
+		var drawing extensiontest.StepperDrawing
+		drawing.Dot([2]float64{1.5, -2}, 3, [2]float64{0xff0000ff, -2}).
+			Panel([4]float64{1, 2, 3, 4}, true, extensiontest.ToneStrong).
+			Sign("n\u00e9", [][2]float64{{5, 6}}, "\u20ac b", [][2]float64{{7, 8}, {9, 10}}, 0.5).
+			Clear()
+		has := func() {
+			t.Helper()
+			numbers, text := extensiontest.Shown()
+			equal(t, fmt.Sprint(numbers), fmt.Sprint([]float64{
+				2, 1.5, -2, 3, 0xff0000ff, -2, 3, 1, 2, 3, 4, 1, 2,
+				40, 3, 1, 5, 6, 5, 2, 7, 8, 9, 10, 0.5, 1,
+			}))
+			equal(t, text, "n\u00e9\u20ac b")
+		}
+		return []func(){func() {
+			equal(t, number.Draw(&drawing), number)
+			has()
+			equal(t, number.Count(), 4)
+			at, isLast := number.Find("\u20ac")
+			equal(t, at, 3)
+			equal(t, isLast, false)
+			at, isLast = number.Find(" b")
+			equal(t, at, 6)
+			equal(t, isLast, true)
+			// What is refused leaves the drawing as it was, and a result that is none is zero.
+			for range 100 {
+				drawing.Clear()
+			}
+			number.Draw(&drawing)
+			at, isLast = number.Find("")
+			equal(t, at, 0)
+			equal(t, isLast, false)
+			has()
+			number.Draw(nil)
+			equal(t, number.Count(), 0)
+		}}
+	})
+	equal(t, messages(told), "Stepper.Draw: the drawing is too large\nStepper.Find: nothing is everywhere\n")
+}
+
 func TestAnEventMayHaveNoValueAndACallSeveral(t *testing.T) {
 	var log []string
 	told := run(t, func(ui nativane.UI) []func() {

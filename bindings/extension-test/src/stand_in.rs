@@ -7,7 +7,7 @@ use std::ffi::c_void;
 use std::rc::Rc;
 
 use crate::Tone;
-use crate::library::{self, Error, Part};
+use crate::library::{self, Error, Part, StepperShape};
 
 /// The number that the buttons go to.
 pub const LIMIT: f64 = 100.0;
@@ -40,6 +40,8 @@ pub struct Widget {
     pub is_freed: Cell<bool>,
     /// How often it was given a function for an event.
     pub functions_given: Cell<usize>,
+    /// The drawing that it shows.
+    pub shapes: RefCell<Vec<StepperShape>>,
     waits: RefCell<Vec<Told>>,
     on_amount: Tell<f64>,
     on_wraps: Tell<bool>,
@@ -233,6 +235,32 @@ impl library::Stepper for Stepper {
         for _ in 0..times as u32 {
             self.0.step(by);
         }
+        Ok(())
+    }
+
+    fn find(&self, text: &str) -> Result<(f64, bool), Error> {
+        if text.is_empty() {
+            return Err(Error::Value("nothing is everywhere".into()));
+        }
+        let mut all = String::new();
+        for shape in &*self.0.shapes.borrow() {
+            if let StepperShape::Sign { name, text, .. } = shape {
+                all += name;
+                all += text;
+            }
+        }
+        Ok(match all.find(text) {
+            Some(at) => (at as f64, at + text.len() == all.len()),
+            None => (-1.0, false),
+        })
+    }
+
+    fn count(&self) -> Result<f64, Error> {
+        Ok(self.0.shapes.borrow().len() as f64)
+    }
+
+    fn draw(&self, shapes: Vec<StepperShape>) -> Result<(), Error> {
+        self.0.shapes.replace(shapes);
         Ok(())
     }
 

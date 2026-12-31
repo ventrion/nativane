@@ -6,20 +6,23 @@ from __future__ import annotations
 
 import builtins
 import enum
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Self
 
 from nativane import Signal, Ui
-from nativane.extension import Extension, Library as _Library
+from nativane.extension import Drawing as _Drawing, Extension, Library as _Library
 
 __all__ = [
     "Control",
     "Gauge2",
+    "HalfSeen",
+    "InnerPicture",
     "Library",
     "Platform",
     "SmallRoundThing",
     "ThreeWordEnum",
     "gauge2",
+    "half_seen",
     "library",
     "small_round_thing",
 ]
@@ -228,3 +231,166 @@ class Library(Extension):
 def library(ui: Ui) -> Library:
     """Makes a ``Library``."""
     return Library(ui)
+
+
+class InnerPictureDrawing(_Drawing):
+    """A drawing of a ``InnerPicture``: each method adds a shape on top of those
+    before."""
+
+    __slots__ = ()
+
+    def numbers(
+        self,
+        numbers: Sequence[tuple[builtins.float, builtins.float]],
+        text: builtins.str,
+        code: Platform,
+        reader: builtins.bool,
+        a_very_long_name_of_a_frame: tuple[builtins.float, builtins.float, builtins.float, builtins.float],
+        a_very_long_name_of_a_color: tuple[builtins.float, builtins.float],
+        a_very_long_name_of_a_point: tuple[builtins.float, builtins.float],
+    ) -> Self:
+        """A plain "word" */
+
+        ``numbers``: */ \"\"\" \\ Each as x and y.
+
+        ``text``: A plain word.
+
+        ``code``: A plain word.
+
+        ``reader``: A plain word.
+
+        ``a_very_long_name_of_a_frame``: A plain word. As x, y, width and height.
+
+        ``a_very_long_name_of_a_color``: A plain word. For a light and a dark look, each
+        ``0xRRGGBBAA`` or a role below 0.
+
+        ``a_very_long_name_of_a_point``: A plain word. As x and y.
+        """
+        text_ = text.encode()
+        self._numbers.extend((7, len(numbers)))
+        for x_, y_ in numbers:
+            self._numbers.extend((x_, y_))
+        self._numbers.extend(
+            (len(text_), code.value, reader, *a_very_long_name_of_a_frame, *a_very_long_name_of_a_color, *a_very_long_name_of_a_point)
+        )
+        self._text += text_
+        return self
+
+    def text(self, text: builtins.str) -> Self:
+        """A plain word.
+
+        ``text``: A plain word.
+        """
+        text_ = text.encode()
+        self._numbers.extend((2147483647, len(text_)))
+        self._text += text_
+        return self
+
+    def nothing_at_all(self) -> Self:
+        """A plain word."""
+        self._numbers.extend((9,))
+        return self
+
+
+class InnerPicture(Extension):
+    """A picture */"""
+
+    __slots__ = ()
+
+    def __init__(self, ui: Ui) -> None:
+        super().__init__(ui, _LIBRARY, "inner_picture")
+        self._edits("url", "on_url_change", builtins.str)
+
+    def url(self, url: builtins.str | Signal[builtins.str]) -> Self:
+        """Ends with \"\"\"
+
+        Default: ``"a \\"*/\\" \\\\ \\"\\"\\" %s {} `\\n// \\\\"``.
+        """
+        return self._set("url", builtins.str, url)
+
+    def on_url_change(self, handler: Callable[[builtins.str], object]) -> Self:
+        """URL ends with a backslash \\"""
+        return self._on("on_url_change", builtins.str, handler)
+
+    def on_drawing_wanted_(self, handler: Callable[[], object]) -> Self:
+        """Only for code by hand */"""
+        return self._on("on_drawing_wanted", None, handler)
+
+    def size_of_text_(self, of: builtins.str) -> tuple[builtins.float, builtins.bool]:
+        """Only for code by hand \\
+
+        ``of``: A plain word.
+
+        ``width``: Returned. */ \"\"\" \\
+
+        ``is_cut_off``: Returned. A ``value``
+        """
+        width_, is_cut_off_ = self._ask(
+            "size_of_text", (builtins.float, builtins.bool), (builtins.str, of)
+        )
+        return width_, is_cut_off_
+
+    def ask_for_more_(self) -> Self:
+        """Only for code by hand."""
+        return self._invoke("ask_for_more")
+
+    def do_nothing_at_all(self) -> Self:
+        """*/ \""""
+        return self._invoke("do_nothing_at_all")
+
+    def draw_(self, drawing: InnerPictureDrawing) -> Self:
+        """Shows this drawing instead of the one before."""
+        return self._show(drawing)
+
+
+def inner_picture(ui: Ui) -> InnerPicture:
+    """Makes an ``InnerPicture``."""
+    return InnerPicture(ui)
+
+
+class HalfSeenDrawing(_Drawing):
+    """A drawing of a ``HalfSeen``: each method adds a shape on top of those before."""
+
+    __slots__ = ()
+
+    def text(self, text: builtins.str) -> Self:
+        """A plain word.
+
+        ``text``: A plain word.
+        """
+        text_ = text.encode()
+        self._numbers.extend((2147483647, len(text_)))
+        self._text += text_
+        return self
+
+
+class HalfSeen(Extension):
+    """A plain word."""
+
+    __slots__ = ()
+
+    def __init__(self, ui: Ui) -> None:
+        super().__init__(ui, _LIBRARY, "half_seen")
+
+    def size_of_text_(self, of: builtins.str) -> tuple[builtins.float, builtins.bool]:
+        """Only for code by hand \\
+
+        ``of``: A plain word.
+
+        ``width``: Returned. */ \"\"\" \\
+
+        ``is_cut_off``: Returned. A ``value``
+        """
+        width_, is_cut_off_ = self._ask(
+            "size_of_text", (builtins.float, builtins.bool), (builtins.str, of)
+        )
+        return width_, is_cut_off_
+
+    def draw_(self, drawing: HalfSeenDrawing) -> Self:
+        """Shows this drawing instead of the one before."""
+        return self._show(drawing)
+
+
+def half_seen(ui: Ui) -> HalfSeen:
+    """Makes a ``HalfSeen``."""
+    return HalfSeen(ui)

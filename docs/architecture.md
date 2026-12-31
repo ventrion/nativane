@@ -1294,9 +1294,10 @@ parts = true                              # the library tells its parts
 ```
 
 - **Types** of properties, of payloads and of what calls take: `bool`, `f64`, `string`, `strings`, `bytes` and the enums of the file. The layout is the business of the host, so `length` and `insets` are not among them. The names of the properties and methods that every host has are taken.
-- **A call** may have `parameters` and `returns`, each a list of a name, a type and a line of documentation. `returns` has only numbers and truth values.
-- **A `[[shape]]`** is an entry of a drawing: a name, a `code` and `fields`. A kind that lists `shapes` gets its drawing with one call, as a list of numbers and one text. An entry is its code and then its fields in their order: `f64`, `bool` and an enum are one number, `point` is two, `rect` four, `points` their count and two for each, `color` two (light and dark), and a `string` is the number of its bytes, which follow each other in the text.
-- **What the generator cannot do yet** it refuses by name: at present shapes, `returns`, the types `strings`, `bytes` and `shortcut`, and `min` and `affects_size` of a property.
+- **A call** may have `parameters` and `returns`, each a list of a name, a type and a line of documentation. `returns` has only numbers and truth values, with names that no parameter of the call has.
+- **A `[[shape]]`** is an entry of a drawing: a name, a `code` and `fields`. A kind that lists `shapes` gets its drawing with one call, as a list of numbers and one text. An entry is its code and then its fields in their order: `f64`, `bool` and an enum are one number, `point` is two, `rect` four, `points` their count and two for each, `color` two (light and dark), and a `string` is the number of its bytes, which follow each other in the text. A role is a number of the library's own, above zero, and its code is that with a minus before it.
+- **`internal`** is a list of what a kind has only for code that is written by hand in the package: names of its events and calls, `draw` for its drawings, and `new` for the function that makes a node. An application does not see them, and they are not on the page for agents.
+- **What the generator cannot do yet** it refuses by name: at present the types `strings`, `bytes` and `shortcut`, and `min` and `affects_size` of a property.
 - **Every kind can take the keyboard focus,** as a NativeHost does, so a kind has no `focusable`.
 
 ### The library
@@ -1311,7 +1312,8 @@ It has these functions, with the name of the package in `snake_case` as prefix, 
 | `void *..._widget(stepper)` | its `GtkWidget`, `HWND` or `NSView`, always the same one, or NULL if there is nothing to show, as with a stand-in for tests without a screen |
 | `int32_t ..._set_amount(stepper, value)` | for each property |
 | `int32_t ..._on_change(stepper, function, user_data)` | for each event; the function gets `user_data` and the value |
-| `int32_t ..._reset(stepper)` | for each call; what it returns goes to pointers at the end |
+| `int32_t ..._reset(stepper)` | for each call; what it returns goes to pointers at the end, `double *` or `int32_t *`, of which none may be NULL |
+| `int32_t ..._draw(stepper, numbers, count, text, text_len)` | with `shapes`: shows this drawing instead of the one before |
 | `int32_t ..._enter(stepper, text, text_len)` | with `value`: does what the user does to choose this value |
 | `int32_t ..._parts(stepper, function, user_data)` | with `parts`: calls the function for each part, before it returns |
 | `int32_t ..._click_part(stepper, name, name_len)` | with `parts`: does what a click on this part does |
@@ -1333,6 +1335,7 @@ typedef void (*prefix_part_fn)(void *user_data, const char *name, size_t name_le
 - **Places and sizes** are in logical pixels from the top left corner of the widget on every platform, also with Win32 and AppKit: the frames of parts, the fields of a drawing, and what a call returns.
 - **Errors.** A status is 0 or negative, with the numbers of `nva_status`, and the header has those that a library needs: `VALUE`, `STATE`, `PLATFORM`, `UNSUPPORTED` (that of `NVA_ERROR_CAPABILITY`) and `INTERNAL`, and `HANDLE` for an instance that is not there. A call that fails changes nothing. `new` works without the engine of the widget if that can be missing: the instance says so with an event.
 - **The widget** belongs to the instance, and whoever shows it may hold it too, as its platform counts that. With GTK the instance has a reference of its own, and no floating one is left. A window of Win32 is made as a child of `HWND_MESSAGE` with its natural size, in the pixels of the scale that it has there. It is a leaf with a natural size as any content of a NativeHost (section 6).
+- **A drawing** is checked as a whole before anything of it is shown, whoever has written it: a list that ends within a shape, a length that is not that of what comes, a code that there is not, NaN and infinity, and bytes of the text that no shape has are the error `value`, and the drawing before stays. For a library in Rust the generated code does this, and the message names the shape and its field. Which roles there are only the library knows.
 - **`free`** may come at any time but while a function of the instance runs, also while the widget is shown or while something is loading. The instance gives up its widget, on Win32 it destroys the window, and calls nobody any more.
 - **Threads.** Everything happens on the thread that has called `new`, also the events. A library that works on other threads brings the result back itself.
 - **Events** are called at any time after the function was given, but never by a `set_...`: only what the user, the engine, a call, `enter` or `click_part` causes is an event. So `reset` changes the number as the user does, and whoever follows the number hears of it. An event that names a property tells of a change that the widget shows already. Whoever gets an event may not call the library before it has returned, and texts are valid until then. NULL takes a function away.
@@ -1341,7 +1344,7 @@ typedef void (*prefix_part_fn)(void *user_data, const char *name, size_t name_le
 - **What the user has not done** the library does not do: it prints nothing, and it does not take the focus.
 - **Version.** A binding asks for it before anything else and refuses a library that does not serve it, by the rules of section 8: the same major version and at least the minor one, and before 1.0 the same of both.
 
-**In Rust** the author does not write these functions but implements the trait `library::Stepper` that is generated, with one method for each, and `widget_address`, which is the widget as the other languages get it. The type that implements it is `platform::Stepper` of the same crate, and its end is `free`. A function that takes NULL away is one that does nothing there. A panic is the error `internal`, and an instance that was freed or belongs to another thread is an error too. The crate has the feature `c-abi`, which adds the exported functions made from the trait, and the feature `nativane`, on by default, which adds the binding for Rust and is off for the shared library.
+**In Rust** the author does not write these functions but implements the trait `library::Stepper` that is generated, with one method for each, and `widget_address`, which is the widget as the other languages get it. The type that implements it is `platform::Stepper` of the same crate, and its end is `free`. A function that takes NULL away is one that does nothing there. A panic is the error `internal`, and an instance that was freed or belongs to another thread is an error too. A kind with shapes has the method `draw`, which gets them as a list of `library::StepperShape`, an enum with a variant for each. The crate has the feature `c-abi`, which adds the exported functions made from the trait, and the feature `nativane`, on by default, which adds the binding for Rust and is off for the shared library.
 
 ### In an application
 
@@ -1351,7 +1354,8 @@ typedef void (*prefix_part_fn)(void *user_data, const char *name, size_t name_le
 - **A handler** runs in the turn after the event, as if it had been posted: the one that is there by then. A second one replaces the first. It does not run any more once the node has ended.
 - **A value of an enum that the binding does not know,** which a library that is newer may tell from 1.0 on, runs no handler. It is an error with the type, the method that sets the handler and the number, at the line that has set the handler or else the one that has made the node. Everything after goes on, also the comparison with the signal below, and so it does after a handler that fails in any other way. Rust cannot hold such a value, and its binding has the enum of the library itself.
 - **What the user does wins over what is older,** as with "Fast typing" in section 3. While an event that names a property waits for its turn, the binding gives the widget no value of this property. After the handler of the last one, and all that this has caused, it compares the signal that the property follows with what the event said that the widget has, and gives the value to the widget if it is another one. So a handler that rounds a number is seen, and an edit that no handler takes over is undone. A plain value that is given while an event waits is given after the last one too, as in `reset().amount(4)`, whose call causes an event. It is dropped if the handler of an older event has given it, as the next one tells of something newer. Without a signal or such a value the edit stays.
-- **A call** goes to the widget at once, and returns the handle if the description has no result for it.
+- **A call** goes to the widget at once, and returns the handle if the description has no result for it. Else it returns the value, or several in their order: as a tuple in Rust, Python and C++, and as several results in Go. After an error they are 0 and false.
+- **A drawing** is written with a `StepperDrawing`, in C++ `stepper_drawing`, which has a method for each shape, and is given to `draw`. A point, a rect and a colour are two or four plain numbers there. A pen with types of its own is written by hand on it, in the package of the extension. What is `internal` it reaches as follows: in Rust it is `pub(crate)`, in Go it begins with a small letter, in Python its name ends with `_` and is not exported, and in C++ it is private with the struct `detail::stepper_internals` as a friend. If `new` is internal, the class of C++ is in `detail`, and the generated header includes `<prefix>_by_hand.hpp` at its end.
 - **Errors** are collected or told like those of any other method: with the type of the extension, the method, and the line of the application, never one in the extension: in Go and Python no line of the whole package of the binding is named, and in C++ and Rust the line is that of the call of the method, so a function of the extension that wraps one passes `where` on, or has `#[track_caller]`. If the node cannot be made, because the library is missing for example, the method is `new`, and the handle can be used without further errors. What a library refuses that an agent has asked for is `enter` or `click_part`, with the line that has made the node.
 - **Without a screen,** or without a widget, the instance is made, but nothing is shown. In Go, a widget next to a library of Nativane that has no function to show one is an error.
 - **The end.** The instance is freed when its node ends, whatever ends that.
@@ -1385,10 +1389,10 @@ The generator writes nothing into a package but its own files, which nobody edit
 
 | Generated | Next to it, by hand |
 |---|---|
-| `include/<prefix>.h` and `.hpp` | `CMakeLists.txt` |
+| `include/<prefix>.h` and `.hpp` | `CMakeLists.txt`, and with an internal `new` `include/<prefix>_by_hand.hpp` |
 | `src/generated.rs` | `Cargo.toml`, `src/lib.rs` with `mod generated; pub use generated::*;`, and the module `platform` |
 | `python/src/<prefix>/_generated.py` and `py.typed` | `pyproject.toml`, and `__init__.py` with `from ._generated import *` |
 | `go/generated.go` and `go/<prefix>.h` | `go/go.mod` |
-| `skills/<name>/SKILL.md` | |
+| `skills/<name>/SKILL.md` | with an internal `new` `making.md`, to which it refers |
 
 An application in C++ includes the header of its platform, such as `<nativane/gtk.hpp>`, before that of the extension. Without it a widget cannot be shown, which is an error of `new`.
