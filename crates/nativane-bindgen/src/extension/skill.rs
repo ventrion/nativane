@@ -154,7 +154,7 @@ fn chains(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
     };
     let (package, ty) = (go_package(module), go_name(&kind.name));
     let mut go = vec![
-        format!("{}(ui)", go_new(&package, &ty)),
+        format!("{}(ui)", go_new(package, &ty)),
         format!("ID(\"{own}\")"),
         format!("AccessibleLabel(\"{label}\")"),
     ];
@@ -214,7 +214,7 @@ fn section(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
     );
     if let Some(module) = &extension.go {
         let (package, ty) = (go_package(module), go_name(&kind.name));
-        let _ = write!(out, ", in Go `{package}.{}(ui)`", go_new(&package, &ty));
+        let _ = write!(out, ", in Go `{package}.{}(ui)`", go_new(package, &ty));
     }
     out.push_str(
         ". It has the properties that a NativeHost shares with other kinds, such as `id`, `width` \
