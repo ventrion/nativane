@@ -509,13 +509,15 @@ fn no_address_is_told_that_a_page_only_wants() {
                 &format!("<script>setTimeout(() => {{ location = '{evil}' }}, 50)</script>"),
             );
             // Nine of its own in between, so that the engine has not kept the bank as it was.
+            // It tries again, as WebKit sometimes fails with "an internal error" at this speed.
             let way = way.replace("BACK", "-10").replace("BANK", &bank);
             server.html(
                 "/evil",
                 &staying(&format!(
                     "const k = +sessionStorage.k || 0; let n = 0;
                      if (k < 9) {{ sessionStorage.k = k + 1;
-                        setTimeout(() => {{ location = '/evil?' + k }}, 20); }}
+                        const next = () => {{ location = '/evil?' + k }};
+                        setTimeout(next, 20); setInterval(next, 2000); }}
                      else {{ document.body.append(document.createElement('iframe'));
                         setInterval(() => {{ document.title = `Tick ${{n}}` }}, 50);
                         setTimeout(() => {{ {way} }}, 300) }}"
@@ -1060,7 +1062,9 @@ fn another_page_gets_no_message() {
         let reports = server.asked("/report");
         assert_eq!(reports, [""; 0], "{name}");
         assert!(!all.has_told("message forged"), "{name}");
-        assert!(all.has_told(&format!("address {other}")) || name == "a_form");
+        // A form with nothing in it adds a `?`.
+        let mark = if name == "a_form" { "?" } else { "" };
+        all.hears(&format!("address {other}{mark}"));
     }
 }
 
