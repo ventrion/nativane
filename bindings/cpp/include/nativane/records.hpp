@@ -823,7 +823,8 @@ public:
     /// stays with it. So `sort_by` and `insert` are errors from now on. A record that
     /// may stay where it is stays, at the cost of two comparisons; one that has to move
     /// costs a search and moves those between. `by` only computes, and may be called at
-    /// any change.
+    /// any change. It is kept with the records, so it must not hold them itself: they
+    /// would never be freed.
     ///
     /// The column may be that of any `table`, or of none yet; a click on it sorts these
     /// records. They have one order, and only the column that gave it has an arrow.
