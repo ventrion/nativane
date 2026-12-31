@@ -43,7 +43,6 @@ tests! {
     a_page_on_its_way_back_has_its_own_address,
     a_dialog_of_a_page_goes_with_it,
     a_page_cannot_tell_without_end,
-    what_is_dropped_goes_no_further_than_a_link,
     messages_go_both_ways,
     another_page_gets_no_message,
     a_frame_gets_no_message,
@@ -61,6 +60,7 @@ tests! {
     tab_goes_through_the_page_in_both_directions,
     the_view_has_a_size_of_its_own_and_stays_in_the_tree,
     a_page_is_in_the_sandbox_of_the_engine,
+    what_is_dropped_goes_no_further_than_a_link,
 }
 
 /// A view in a window, and what it has told.
@@ -305,13 +305,14 @@ fn no_page_stays_when_another_is_given() {
         server.never("/slow-bank");
         let all = shown();
         for comes in [false, true] {
+            let before = server.asked("/alive").len();
             all.browser.set_address(&server.at("/evil")).unwrap();
             all.hears("title Stays");
             if name == "asks to stay" {
                 // Without this no page may ask.
                 all.click();
             }
-            wait_until("the page", || server.asked("/alive").len() > 5);
+            wait_until("the page", || server.asked("/alive").len() > before);
             let is_red = |all: &Shown| all.desk.color(&all.widget).is_none_or(|c| c == RED);
             // One that goes on without end is not drawn each time.
             if !name.starts_with("goes") && name != "loads itself" && name != "shows a dialog" {

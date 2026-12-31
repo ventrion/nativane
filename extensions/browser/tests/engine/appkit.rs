@@ -220,6 +220,45 @@ define_class!(
 
         #[unsafe(method(setNumberOfValidItemsForDrop:))]
         fn set_count(&self, _: NSInteger) {}
+
+        #[unsafe(method_id(draggedImage))]
+        fn image(&self) -> Option<Retained<AnyObject>> {
+            None
+        }
+
+        #[unsafe(method(slideDraggedImageTo:))]
+        fn slide(&self, _: NSPoint) {}
+
+        #[unsafe(method(draggingFormation))]
+        fn formation(&self) -> NSInteger {
+            0
+        }
+
+        #[unsafe(method(setDraggingFormation:))]
+        fn set_formation(&self, _: NSInteger) {}
+
+        #[unsafe(method(animatesToDestination))]
+        fn is_animated(&self) -> bool {
+            false
+        }
+
+        #[unsafe(method(setAnimatesToDestination:))]
+        fn set_animated(&self, _: bool) {}
+
+        #[unsafe(method(springLoadingHighlight))]
+        fn highlight(&self) -> NSInteger {
+            0
+        }
+
+        #[unsafe(method(resetSpringLoading))]
+        fn reset_spring(&self) {}
+
+        /// Says what another version of WebKit wants to know too.
+        #[unsafe(method(doesNotRecognizeSelector:))]
+        fn is_missing(&self, name: Sel) {
+            eprintln!("  the drag of the test has no {name:?}");
+            std::process::abort();
+        }
     }
 );
 

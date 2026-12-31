@@ -216,9 +216,15 @@ impl Desk {
         self.all.prepend(&source);
         let bytes = glib::Bytes::from_owned(format!("{address}\r\n"));
         let content = gtk4::gdk::ContentProvider::for_bytes("text/uri-list", &bytes);
-        let drag = gtk4::DragSource::builder().content(&content).build();
-        let state = Rc::<Cell<&str>>::default();
-        let (begun, ended) = (Rc::clone(&state), Rc::clone(&state));
+        let drag = gtk4::DragSource::new();
+        let state = Rc::new(Cell::new("not even pressed"));
+        let (asked, begun, ended) = (Rc::clone(&state), Rc::clone(&state), Rc::clone(&state));
+        drag.connect_prepare(move |_, _, _| {
+            asked.set("asked for what it drags");
+            Some(content.clone())
+        });
+        let pressed = Rc::clone(&state);
+        drag.connect_begin(move |_, _| pressed.set("pressed"));
         drag.connect_drag_begin(move |_, _| begun.set("begun"));
         drag.connect_drag_end(move |_, _, _| ended.set("ended"));
         source.add_controller(drag);
@@ -237,7 +243,13 @@ impl Desk {
         send(MOTION, 0, (left, top));
         send(BUTTON_PRESS, 1, (left, top));
         let mut by = 0;
-        wait_until("the drag to begin", || {
+        struct State(Rc<Cell<&'static str>>);
+        impl std::fmt::Display for State {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                write!(f, "the drag to begin, which was {}", self.0.get())
+            }
+        }
+        wait_until(State(Rc::clone(&state)), || {
             by = (by + 1) % 40;
             send(MOTION, 0, (left + by, top));
             state.get() == "begun"
