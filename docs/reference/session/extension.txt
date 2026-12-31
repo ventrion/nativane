@@ -1,1 +1,16 @@
 $ nativane tree
+main  Window  "Sample"  0,0 280x188
+  'main/column[0]'  Column  0,0 280x188
+    number  Stepper  "Number"  value="3"  16,16 186x34  focused
+      part "less": ""  0,0 67x34
+      part "more": ""  115,0 71x34
+    shown  Label  "The number is 3"  16,62 120x18
+    ten  Button  "Ten"  16,92 59x34
+    reset  Button  "Reset"  16,138 75x34
+$ nativane set-value number 7
+number  Stepper  "Number"  value="7"  16,16 186x34  focused
+$ nativane click number more
+number  Stepper  "Number"  value="8"  16,16 186x34  focused
+$ nativane click reset
+reset  Button  "Reset"  16,138 75x34
+$ nativane issues

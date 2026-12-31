@@ -26,11 +26,12 @@ for entry in "$root"/*; do
     [[ ${entry##*/} == target ]] || ln -s "$entry" "$work/nativane/"
 done
 ln -s "$target" "$work/nativane/target"
-ln -s "$target" "$work/stepper/target"
+# Here the build for others is the debug build, where everything is built already.
+mkdir -p "$work/stepper/target" "$target/debug"
+ln -s "$target/debug" "$work/stepper/target/debug"
+ln -s "$target/debug" "$work/stepper/target/release"
 export CARGO_NET_OFFLINE=true XDG_RUNTIME_DIR=$work/run
 export GOCACHE=$target/go-cache GOTOOLCHAIN=local GOPROXY=off
-# Nobody waits here for a library that is fast.
-export CARGO_PROFILE_RELEASE_OPT_LEVEL=0
 unset CARGO_TARGET_DIR
 PATH=$target/debug:$PATH
 cd "$work/stepper"
@@ -96,10 +97,15 @@ run_rust() {
 }
 
 build_libraries() {
+    cargo() {
+        [[ $2 != --release ]] || set -- "$1" "${@:3}"
+        command cargo "$@"
+    }
     # snippet: libraries
     cargo build --release --lib --no-default-features --features "c-abi widget"
     (cd ../nativane && cargo build -p nativane-ffi)
     # end: libraries
+    unset -f cargo
 }
 
 build_cpp() {
