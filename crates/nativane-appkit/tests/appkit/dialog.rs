@@ -533,8 +533,10 @@ fn a_window_with_a_dialog_stays_behind_those_of_others() {
     ui.settle();
     for node in [scene.window, dialog] {
         let number = ui.native(node).windowNumber();
-        assert!(is_on_screen(number));
-        assert_eq!(others_behind(number), 0);
+        // The window server hears of it a little later.
+        ui.wait_for("it is on the screen, behind the others", || {
+            is_on_screen(number) && others_behind(number) == 0
+        });
     }
     assert!(!platform().isActive());
     // Without a sheet the window is where it was, still behind.
@@ -542,7 +544,10 @@ fn a_window_with_a_dialog_stays_behind_those_of_others() {
     ui.settle();
     let native = ui.native(scene.window);
     assert_eq!(native.level(), NSNormalWindowLevel);
-    assert_eq!(others_behind(native.windowNumber()), 0);
+    let number = native.windowNumber();
+    ui.wait_for("it is behind the others", || {
+        is_on_screen(number) && others_behind(number) == 0
+    });
 }
 
 /// Has a Window stay open when it is asked to close, and counts the questions.

@@ -366,9 +366,10 @@ impl Shared {
     /// Has a Message show its properties, and gives it the size that it needs.
     pub fn lay_out_message(&self, node: NodeId) {
         let found = self.with_window(node, |window| {
-            (window.native.clone(), window.content.clone())
+            Some((window.native.clone()?, window.content.clone()))
         });
-        let Some(((native, content), mut question)) = found.zip(self.question(node)) else {
+        let Some(((native, content), mut question)) = found.flatten().zip(self.question(node))
+        else {
             return;
         };
         // What goes loses the focus. No other button may get the key that the user
@@ -393,6 +394,8 @@ impl Shared {
         let missing = self.room_for(node, &native).origin.y - native.frame().origin.y;
         if missing > 0.0
             && let Some(window) = sys::under_sheets(&native)
+            // A program decides itself where its window is.
+            && crate::menu_bar::is_own(&window)
         {
             let place = window.frame().origin;
             window.setFrameOrigin(NSPoint::new(place.x, place.y + missing));
@@ -429,10 +432,13 @@ impl Shared {
             let name = if own.is_empty() { other } else { own };
             (!name.is_empty()).then(|| NSString::from_str(name))
         };
-        window.native.setTitle(&NSString::from_str(title));
+        let Some(native) = window.native.clone() else {
+            return;
+        };
+        native.setTitle(&NSString::from_str(title));
         window.set_name(or(&entry.label, title).as_deref());
         let help = or(&entry.description, text);
-        window.native.setAccessibilityHelp(help.as_deref());
+        native.setAccessibilityHelp(help.as_deref());
     }
 
     /// A button was pressed: that of a node, or one of a Message.

@@ -109,8 +109,8 @@ reads what another one has put there, and the call waits for the answer. Refused
 application gets an empty text. macOS keeps a text that was copied after the application has
 ended, which waits for that thread for two seconds at most.
 
-A root that is no Window (`add_root`) is not shown: embedding it in a foreign
-window has no API yet.
+A root that is no Window (`add_root`) is not shown. [`widget`] puts the content of a Window
+into a window of the program.
 "#
 )]
 #![cfg(target_os = "macos")]
@@ -119,6 +119,7 @@ mod backend;
 mod context_menu;
 mod controls;
 mod dialog;
+mod embedded;
 mod event_loop;
 mod files;
 mod groups;
@@ -139,9 +140,13 @@ mod tabs;
 mod text;
 mod window;
 
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use nativane_core::{Application, BackendError, NodeId, TurnError, UsageError};
 use objc2::MainThreadMarker;
-use objc2::rc::Retained;
+use objc2::rc::{Retained, autoreleasepool};
 use objc2_app_kit::NSView;
 
 pub use backend::{AppKit, AppKitBackend};
@@ -241,6 +246,185 @@ pub fn attach(app: &Application, host: NodeId, view: &NSView) -> Result<(), Usag
 /// Takes the view out of a NativeHost and returns it, if there is one.
 pub fn detach(app: &Application, host: NodeId) -> Result<Option<Retained<NSView>>, UsageError> {
     host::detach(app, host)
+}
+
+/// Makes a Window an embedded one, and returns the view that shows its content: every time the
+/// same one. The program puts it into its own window, with a frame or with constraints.
+///
+/// Ask for it before the turn that would show the Window, so while the user interface is built
+/// or in the handler that makes the Window.
+///
+/// - **Size.** With constraints the content has its natural size where there is room
+///   (`intrinsicContentSize`, with the priorities 250), and not less than the least one, as
+///   strongly as a control of AppKit (750). The height follows the width that the view has. In
+///   no other view it has its natural size as its frame; a program that sets frames asks
+///   `intrinsicContentSize`, which goes by the width of the frame.
+/// - **Tab** goes in and out at the place of the view in the order that the window around has:
+///   by `nextKeyView`, or by the places of the views if the window finds its order itself.
+/// - **The end.** The view belongs to the program. When nobody holds it any more, as after the
+///   end of the window that it is in, the Window closes, and its handlers of `closed` run in
+///   the next turn. When the Window goes first, the view stays, empty. A window that is only
+///   closed and still held keeps the page.
+///
+/// ```no_run
+/// # fn around(page: &nativane_appkit::objc2_app_kit::NSView) -> Result<(), Box<dyn std::error::Error>> {
+/// use nativane_core::WidgetKind;
+///
+/// let page = page.retain();
+/// let running = nativane_appkit::start(move |app| {
+///     let window = app.create(WidgetKind::Window)?;
+///     let button = app.create(WidgetKind::Button)?;
+///     app.append(window, button)?;
+///     let widget = nativane_appkit::widget(app, window)?;
+///     widget.setFrame(page.bounds());
+///     page.addSubview(&widget);
+///     Ok(())
+/// })?;
+/// // Before a loop that the program ends itself:
+/// running.quit();
+/// # use nativane_appkit::objc2::Message as _;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Errors
+///
+/// The node is no Window, the Window is shown in a window of its own already, nobody holds its
+/// view any more, or the application has another backend. Nothing changes then.
+pub fn widget(app: &Application, window: NodeId) -> Result<Retained<NSView>, UsageError> {
+    embedded::widget(app, window)
+}
+
+thread_local! {
+    /// What [`start`] has started. This is what keeps it.
+    static STARTED: RefCell<HashMap<u64, Started>> = RefCell::default();
+}
+
+/// An application that runs in the loop of a program.
+struct Started {
+    /// Before the application, which they may still use.
+    at_end: Vec<Box<dyn FnOnce()>>,
+    /// Until the end.
+    app: Option<Application>,
+}
+
+impl Started {
+    fn end(mut self) {
+        let at_end = std::mem::take(&mut self.at_end);
+        at_end.into_iter().for_each(|work| work());
+        drop(self.app.take());
+    }
+}
+
+/// The thread ends, or the process, and the application still runs. AppKit bears no more calls
+/// then.
+impl Drop for Started {
+    fn drop(&mut self) {
+        if let Some(app) = self.app.take() {
+            std::mem::forget((app, std::mem::take(&mut self.at_end)));
+        }
+    }
+}
+
+/// Builds an application within a program that has windows and a loop of its own, on the main
+/// thread, and returns after the first turn. The application goes on until its last Window has
+/// closed or [`quit`](Running::quit) ends it, whether the handle is kept or not. The program
+/// around it goes on after that.
+///
+/// The run loop of the main thread runs the turns, in all its common modes: also while a menu is
+/// open, the border of a window is dragged, or a modal window is shown. `NSApplication` keeps
+/// its delegate, its activation policy and its menu. A program with a class of its own for
+/// `NSApplication` makes that before the call.
+///
+/// The keys and clicks for an embedded Window are found with a local monitor of `NSEvent`, so
+/// they have to go through `NSApplication`, as they do in every usual loop.
+///
+/// When `NSApplication` is about to end the process (`terminate`), the application ends as with
+/// `quit`. A program that ends its loop in another way calls that itself.
+///
+/// A panic of a handler does not leave the loop: it is only printed.
+pub fn start(
+    build: impl FnOnce(&Application) -> Result<(), Box<dyn std::error::Error + Send + Sync>>,
+) -> Result<Running, RunError> {
+    // The pool of the program may not be emptied before it ends, and views that were let go
+    // would be held by it.
+    autoreleasepool(|_| start_in_pool(build))
+}
+
+fn start_in_pool(
+    build: impl FnOnce(&Application) -> Result<(), Box<dyn std::error::Error + Send + Sync>>,
+) -> Result<Running, RunError> {
+    let (app, appkit) = application()?;
+    let number = Rc::new(Cell::new(None));
+    let id = appkit.be_guest({
+        let number = Rc::clone(&number);
+        move |has_failed| {
+            if let Some(id) = number.get() {
+                end_if_over(id, has_failed);
+            }
+        }
+    })?;
+    build(&app).map_err(RunError::Build)?;
+    number.set(Some(id));
+    let started = Started {
+        at_end: Vec::new(),
+        app: Some(app),
+    };
+    STARTED.with_borrow_mut(|all| all.insert(id, started));
+    // So the views know what size they need.
+    appkit.run_turns_now();
+    Ok(Running { appkit, id })
+}
+
+fn end_if_over(id: u64, has_failed: bool) {
+    let started = STARTED.try_with(|all| {
+        let mut all = all.borrow_mut();
+        let started = all.get(&id)?;
+        let is_finished = started.app.as_ref().is_none_or(Application::is_finished);
+        (has_failed || is_finished).then(|| all.remove(&id))?
+    });
+    // No borrow is held while anything of the application runs.
+    if let Some(started) = started.ok().flatten() {
+        started.end();
+    }
+}
+
+/// An application that [`start`] has started. Clones refer to the same one.
+#[derive(Clone)]
+pub struct Running {
+    appkit: AppKit,
+    id: u64,
+}
+
+impl Running {
+    /// The side of AppKit of it, for the errors of its turns.
+    pub fn appkit(&self) -> &AppKit {
+        &self.appkit
+    }
+
+    /// Whether it has not ended yet.
+    pub fn is_running(&self) -> bool {
+        let has = STARTED.try_with(|all| all.borrow().contains_key(&self.id));
+        has.unwrap_or(false)
+    }
+
+    /// Calls `work` when the application ends, after the handlers of `closed`. Of one that
+    /// has ended already it is dropped.
+    pub fn at_end(&self, work: impl FnOnce() + 'static) {
+        // Fails only while the thread ends, and `work` is dropped, as after the end.
+        let _ = STARTED.try_with(|all| {
+            if let Some(started) = all.borrow_mut().get_mut(&self.id) {
+                started.at_end.push(Box::new(work));
+            }
+        });
+    }
+
+    /// Ends the application as [`Application::quit`] does, and at once: the handlers of
+    /// `closed` have run when this returns. Within a turn, as in a handler, they run after
+    /// that. Does nothing the second time.
+    pub fn quit(&self) {
+        self.appkit.quit_now();
+    }
 }
 
 /// Runs an application: `build` creates the user interface, and the call returns

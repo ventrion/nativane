@@ -122,7 +122,7 @@ extern "C-unwind" fn field_clicked(_: &NSView, _: Sel, _: &NSEvent) {
 }
 
 /// Takes the place of what would open a menu, for the rest of the process.
-fn stand_in() {
+pub fn stand_in() {
     static DONE: OnceLock<()> = OnceLock::new();
     DONE.get_or_init(|| {
         let replace = |class: &AnyClass, name: Sel, new: Imp, types: &std::ffi::CStr| {
@@ -153,6 +153,11 @@ fn stand_in() {
 }
 
 static CANCEL: OnceLock<Imp> = OnceLock::new();
+
+/// The texts of the menus that were opened since the last call.
+pub fn take_opened() -> Vec<Vec<String>> {
+    OPENED.take().into_iter().map(|(texts, _)| texts).collect()
+}
 
 /// Has menus only note that they are told to close, for as long as this is there. The other
 /// tests open some.

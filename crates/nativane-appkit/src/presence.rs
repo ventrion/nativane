@@ -47,11 +47,19 @@ pub(crate) fn prepare(main: MainThreadMarker) {
         app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
     }
     menu_bar::prepare(main, &app);
+    listen(main);
     LISTENER.with(|listener| {
         let listener = listener.get_or_init(|| ProcessListener::new(main));
         if app.delegate().is_none() {
             app.setDelegate(Some(ProtocolObject::from_ref(&**listener)));
         }
+    });
+}
+
+/// Learns from now on which menu is open. It changes nothing in the process.
+pub(crate) fn listen(main: MainThreadMarker) {
+    LISTENER.with(|listener| {
+        listener.get_or_init(|| ProcessListener::new(main));
     });
 }
 
@@ -85,7 +93,7 @@ pub(crate) fn show_sheet(window: &NSWindow, begin: impl FnOnce()) {
 
 /// A window has no sheet any more. It gets the level that it had, and stays behind.
 pub(crate) fn sheets_gone(window: &NSWindow) {
-    if is_in_background() {
+    if is_in_background() && window.attachedSheet().is_none() {
         window.setLevel(NSNormalWindowLevel);
         if window.isVisible() {
             window.orderBack(None);
@@ -104,7 +112,9 @@ pub(crate) fn may_terminate() -> bool {
     let mut is_free = true;
     for shared in all_backends() {
         for (node, _) in shared.windows() {
-            if shared.with_node(node, |entry| entry.kind) != Some(WidgetKind::Window) {
+            let is_window = shared.with_node(node, |entry| entry.kind) == Some(WidgetKind::Window);
+            // That around an embedded one is the business of the program.
+            if !is_window || shared.is_embedded(node) {
                 continue;
             }
             is_free = false;
