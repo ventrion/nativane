@@ -63,6 +63,12 @@ The pen, and the function `canvas(ui, months, draw)`, are written by hand in eac
 
 **What a screen reader gets there is written by hand,** about 500 lines with UI Automation, and not with AccessKit (`accesskit_windows` 0.35, MIT or Apache-2.0). It would hang its tree below the window of the canvas as well, whose parent has one of its own. But it needs `windows` 0.62 next to our 0.101, `accesskit`, `accesskit_consumer` and `parking_lot`, all of them in each shared library, and a tree of its own to be kept in step with the parts. What we need is one level of radio buttons, and `nativane-win32` has the same kind of code already, so nobody has to learn anything new for it.
 
+**On macOS the canvas is one view,** which draws with the paths and the texts of AppKit. Those are Core Graphics and Core Text below, and what a Label has comes for nothing: its font, its lines and its widths. Core Text itself would have been one more package. For a screen reader each part is an `NSAccessibilityElement`, which has a name and asks the view for the rest, so nothing has to be kept in step.
+
+**A disabled NativeHost says so with `isEnabled`.** AppKit has no disabled views, so a view in it could neither fade nor tell a screen reader. The view of the host now answers the method that every `NSControl` has, and has what is in it drawn anew. A library needs no function of Nativane for it, and one that nobody has written for Nativane is not touched.
+
+**What glides has a timer beside the clock of the screen,** four times a second. macOS stops that clock while the window is covered or the screen is off, and what is on its way has to end then too. One timer covers all of these cases, in place of a notification for each, and it runs only while something glides.
+
 ## Rejected
 
 - **Events with several values.** A handler gets one value everywhere. An event and a call that returns the rest do the same.

@@ -641,6 +641,11 @@ steps_macos() {
         --all-targets -- -D warnings
     step sample-test timeout --kill-after=10 300 \
         cargo test --locked --no-fail-fast -p nativane-sample
+    # The canvas, and its programs in Rust.
+    $lint canvas-clippy cargo clippy --locked -p nativane-canvas --features c-abi \
+        --all-targets -- -D warnings
+    step canvas-test timeout --kill-after=10 300 \
+        cargo test --locked --no-fail-fast -p nativane-canvas --features c-abi
 
     step test cargo test --locked --no-fail-fast "${others[@]}" --exclude nativane-appkit
     step binding-test cargo test --locked --no-fail-fast "${binding[@]}"
