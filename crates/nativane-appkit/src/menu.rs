@@ -286,7 +286,8 @@ impl Shared {
             let top = Self::top(&nodes, *node);
             batch.menus.extend(top.filter(|top| {
                 let kind = nodes.get(top).map(|entry| entry.kind);
-                kind == Some(WidgetKind::Window)
+                // The bar belongs to the program around an embedded Window.
+                kind == Some(WidgetKind::Window) && !self.is_embedded(*top)
             }));
         }
     }
@@ -618,6 +619,15 @@ impl Shared {
 
     /// Chooses an item for the inspection, whether its menu is open or not.
     pub fn click_item(&self, node: NodeId) -> Result<(), ActionError> {
+        let is_in_embedded = {
+            let nodes = self.nodes.borrow();
+            let top = Self::top(&nodes, node);
+            top.is_some_and(|top| self.is_embedded(top))
+                && Self::context_menu_around(&nodes, node).is_none()
+        };
+        if is_in_embedded {
+            return Err(ActionError::Unsupported);
+        }
         let item = self.with_node(node, |entry| Some(entry.entry.as_ref()?.item.clone()));
         let item = item.flatten().ok_or(ActionError::StaleNode(node))?;
         if !self.is_entry_on(node) {

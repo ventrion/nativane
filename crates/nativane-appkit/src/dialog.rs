@@ -33,6 +33,8 @@ pub(crate) struct Sheets {
     window: NodeId,
     native: Retained<NSWindow>,
     up: Vec<(NodeId, Retained<NSWindow>)>,
+    /// Whether the first one waits until another sheet of a window of a program is gone.
+    waits: bool,
 }
 
 impl Shared {
@@ -62,7 +64,16 @@ impl Shared {
             // Hidden means closed: a panel does not stay with a window that is not to be
             // seen, as it cannot take what changes meanwhile.
             let is_hidden = self.with_node(sheets.window, |entry| entry.is_wanted()) != Some(true);
-            if is_hidden {
+            if self.is_embedded(sheets.window) {
+                // Sheets are over all of the window around, so they go with the Window, also
+                // where that is moved or on a page that is not shown.
+                let ground = self.window(sheets.window);
+                let is_there =
+                    ground.as_ref() == Some(&sheets.native) && self.is_place_shown(sheets.window);
+                if is_hidden || !is_there {
+                    kept = 0;
+                }
+            } else if is_hidden {
                 // Those of Dialogs and Messages have a window of their own.
                 let mut up = sheets.up.iter().take(kept);
                 let panel = up.position(|(node, _)| self.window(*node).is_none());
@@ -95,7 +106,8 @@ impl Shared {
             let kind = self.with_node(window, |entry| entry.kind);
             let is_wanted = self.with_node(window, |entry| entry.is_wanted());
             // What is over a window that is hidden comes up with it.
-            if kind != Some(WidgetKind::Window) || is_wanted != Some(true) {
+            let is_there = self.is_place_shown(window);
+            if kind != Some(WidgetKind::Window) || is_wanted != Some(true) || !is_there {
                 continue;
             }
             let wanted = self.wanted_over(window);
@@ -107,10 +119,21 @@ impl Shared {
                     window,
                     native,
                     up: Vec::new(),
+                    waits: false,
                 },
             };
+            if let Some((_, first)) = sheets.up.first() {
+                sheets.waits &= !first.isVisible();
+            }
             self.sheets.replace(all);
             for node in wanted.into_iter().skip(sheets.up.len()) {
+                if sheets.waits {
+                    // One over that would bring it to the screen.
+                    break;
+                }
+                // Another one there is of the program, or of another embedded Window.
+                let has_other = sheets.up.is_empty() && sheets.native.attachedSheet().is_some();
+                sheets.waits = has_other && self.is_embedded(window);
                 let (below, over) = match sheets.up.last() {
                     Some((node, over)) => (*node, over.clone()),
                     None => (window, sheets.native.clone()),
@@ -160,7 +183,43 @@ impl Shared {
         let sheets = self.sheets.borrow();
         let is_in = |sheets: &&Sheets| sheets.up.iter().any(|(up, _)| *up == root);
         let below = sheets.iter().find(is_in).map(|sheets| sheets.window);
-        is_shown && below.is_none_or(|below| nodes.get(&below).is_some_and(Node::is_wanted))
+        // One that has gone with the place of its Window comes back, but is not there.
+        let is_away = below.is_none() && self.is_embedded(self.ground_of(root)) && {
+            let kind = nodes.get(&root).map(|entry| entry.kind);
+            kind.is_some_and(WidgetKind::is_owned)
+        };
+        let waits = sheets.iter().any(|s| s.waits && Some(s.window) == below);
+        let ground = below.unwrap_or(root);
+        is_shown
+            && !waits
+            && !is_away
+            && self.is_place_shown(ground)
+            && nodes.get(&ground).is_some_and(Node::is_wanted)
+    }
+
+    /// The Window that a Dialog was opened over, below all others, also while it is not on the
+    /// screen.
+    pub fn ground_of(&self, root: NodeId) -> NodeId {
+        let opened = self.opened.borrow();
+        let owner = |node: &NodeId| {
+            let found = opened.iter().find(|opened| opened.node == *node);
+            found.map(|opened| opened.owner)
+        };
+        std::iter::successors(Some(root), owner)
+            .last()
+            .unwrap_or(root)
+    }
+
+    pub fn has_sheets(&self, window: NodeId) -> bool {
+        let sheets = self.sheets.borrow();
+        sheets.iter().any(|s| s.window == window && !s.waits)
+    }
+
+    /// Whether what a Dialog has waited for is gone.
+    pub fn has_sheet_that_waits(&self, window: NodeId) -> bool {
+        let sheets = self.sheets.borrow();
+        let found = sheets.iter().find(|s| s.window == window && s.waits);
+        found.is_some_and(|s| s.up.first().is_some_and(|(_, first)| first.isVisible()))
     }
 
     /// The Window whose Menus the bar shows while this one, or a Dialog over it, has the
@@ -174,6 +233,11 @@ impl Shared {
 
     /// Whether a Dialog is in front of a window.
     pub fn is_covered(&self, root: NodeId) -> bool {
+        if self.is_embedded(root) {
+            // Every sheet is over all of the window around.
+            let window = self.window(root);
+            return window.is_some_and(|window| window.attachedSheet().is_some());
+        }
         self.sheets.borrow().iter().any(|sheets| {
             let is_in = sheets.window == root || sheets.up.iter().any(|(up, _)| *up == root);
             is_in && sheets.up.last().is_some_and(|(front, _)| *front != root)
@@ -182,7 +246,7 @@ impl Shared {
 
     /// Gives the focus in a Dialog that comes up to what Tab reaches first, which is no
     /// Button without the setting for it.
-    fn give_first_focus(&self, dialog: NodeId, native: &NSWindow) {
+    pub fn give_first_focus(&self, dialog: NodeId, native: &NSWindow) {
         native.makeFirstResponder(None);
         if let Some(question) = self.question(dialog) {
             native.makeFirstResponder(question.first().as_ref().map(|view| &***view));
@@ -241,7 +305,7 @@ impl Shared {
             return;
         };
         if count < 2 || self.first_click.get().is_none() {
-            self.first_click.set(self.node_of(window));
+            self.first_click.set(Some(sys::number(window)));
         }
     }
 
@@ -251,18 +315,18 @@ impl Shared {
     pub fn is_astray(&self, window: &NSWindow, event: &NSEvent) -> bool {
         let is_later = sys::clicks(event).is_some_and(|count| count > 1);
         let first = self.first_click.get();
-        is_later && first.is_some() && first != self.node_of(window)
+        is_later && first.is_some_and(|first| first != sys::number(window))
     }
 
     // -------------------------------------------------------- the keys -----
 
-    /// A key on its way to what has the focus in a window. Returns whether that is not
-    /// to get it.
-    pub fn is_key_taken(&self, window: &NSWindow, event: &NSEvent) -> bool {
+    /// A key on its way to what has the focus in the window of a root. Returns whether that is
+    /// not to get it.
+    pub fn is_key_taken(&self, root: NodeId, window: &NSWindow, event: &NSEvent) -> bool {
         if let Some(repeats) = sys::repeats(event) {
             self.is_key_held.set(repeats);
         }
-        let (Some(root), Some(key)) = (self.node_of(window), Key::of(event)) else {
+        let Some(key) = Key::of(event) else {
             return false;
         };
         let focus = self.focus_in(window);

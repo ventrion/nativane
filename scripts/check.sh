@@ -586,6 +586,10 @@ steps_macos() {
         cargo test --locked --no-fail-fast -p nativane-conformance --test bindings
     step appkit-binding-test timeout --kill-after=10 300 \
         cargo test --locked --no-fail-fast -p nativane --features inspect
+    # What an application without a screen gets from the handles of the backend.
+    step appkit-headless-test timeout --kill-after=10 300 \
+        cargo test --locked --no-fail-fast -p nativane --features "headless inspect" \
+        --test off_the_main_thread
 
     step test cargo test --locked --no-fail-fast "${others[@]}" --exclude nativane-appkit
     step binding-test cargo test --locked --no-fail-fast "${binding[@]}"

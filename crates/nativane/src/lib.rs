@@ -215,7 +215,8 @@ pub use nativane_headless as headless;
 
 #[cfg(any(
     all(target_os = "linux", feature = "gtk"),
-    all(windows, feature = "win32")
+    all(windows, feature = "win32"),
+    all(target_os = "macos", feature = "appkit")
 ))]
 pub use app::Running;
 pub use app::{App, BuildResult, RunError};

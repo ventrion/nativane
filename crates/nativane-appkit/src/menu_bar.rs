@@ -109,7 +109,7 @@ fn front() -> Option<(Rc<Shared>, NodeId)> {
             let shared = shared.upgrade()?;
             let is_wanted = shared.with_node(*node, |entry| {
                 entry.kind == WidgetKind::Window && entry.is_wanted()
-            })?;
+            })? && !shared.is_embedded(*node);
             let is_seen = is_wanted && !shared.window(*node)?.isMiniaturized();
             is_seen.then_some((shared, *node))
         });

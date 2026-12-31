@@ -65,6 +65,12 @@ harness = false
 required-features = ["gtk", "win32", "appkit"]
 
 [[test]]
+name = "off_the_main_thread"
+harness = false
+# It has an effect with AppKit only.
+required-features = ["headless"]
+
+[[test]]
 name = "signals"
 required-features = ["headless"]
 

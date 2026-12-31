@@ -59,7 +59,7 @@ pub(crate) fn detach(
 }
 
 /// The backend of an application, if it is this one and not another.
-fn find(app: &Application) -> Result<Rc<Shared>, UsageError> {
+pub(crate) fn find(app: &Application) -> Result<Rc<Shared>, UsageError> {
     let mut all = all_backends().into_iter();
     all.find(|shared| shared.sink.belongs_to(app))
         .ok_or_else(|| {
@@ -358,6 +358,15 @@ impl Shared {
 /// `NSScrollView` and leads into itself.
 pub(crate) fn link(view: &NSView, next: &NSView) {
     if !leads_into_itself(view) {
+        sys::chain(view, Some(next));
+    }
+}
+
+/// The same for a view that others may have linked to `next` too. It goes back to who was
+/// linked to it last.
+pub(crate) fn link_anew(view: &NSView, next: &NSView) {
+    if !leads_into_itself(view) {
+        sys::chain(view, None);
         sys::chain(view, Some(next));
     }
 }

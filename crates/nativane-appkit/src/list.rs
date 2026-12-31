@@ -13,7 +13,7 @@ use nativane_core::{
 };
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2_app_kit::{NSView, NSWindow};
+use objc2_app_kit::NSView;
 use objc2_foundation::{NSArray, NSIntersectsRect, NSPoint, NSRect, NSSize};
 
 use crate::backend::{Node, Shared, retain};
@@ -332,11 +332,10 @@ impl Shared {
     /// The views of the Lists in a window, and how far each is scrolled. AppKit scrolls to the
     /// caret of a field that gets the focus with Tab, also to what its row cuts off, so the
     /// Lists are put back before the backend scrolls to the field.
-    pub fn list_positions(&self, window: &NSWindow) -> Vec<(Retained<ScrollingView>, f64)> {
-        let own = self.node_of(window);
+    pub fn list_positions(&self, root: NodeId) -> Vec<(Retained<ScrollingView>, f64)> {
         let lists = self.lists().into_iter().filter(|list| {
             let nodes = self.nodes.borrow();
-            Self::top(&nodes, *list) == own
+            Self::top(&nodes, *list) == Some(root)
         });
         let views = lists.filter_map(|list| self.scrolling(list));
         views

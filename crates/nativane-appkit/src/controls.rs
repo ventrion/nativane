@@ -50,6 +50,8 @@ pub(crate) struct Look {
     pub wraps: bool,
     /// Of a Button.
     pub is_primary: bool,
+    /// Whether the window is that of a program, see [`Native::tint`].
+    pub is_in_program: bool,
     /// Of a Separator: its container puts it upright.
     pub is_upright: bool,
     pub is_enabled: bool,
@@ -132,6 +134,16 @@ impl Native {
     pub fn color(&self, is_primary: bool) {
         if let Native::Button(button) = self {
             set_key(button, if is_primary { "\r" } else { "" });
+        }
+    }
+
+    /// The same in a window of a program, which has a default button of its own.
+    pub fn tint(&self, is_primary: bool) {
+        if let Native::Button(button) = self {
+            let color = is_primary.then(crate::embedded::primary_color);
+            if button.bezelColor() != color {
+                button.setBezelColor(color.as_deref());
+            }
         }
     }
 
@@ -760,6 +772,7 @@ impl Control {
                 text: String::new(),
                 wraps: false,
                 is_primary: false,
+                is_in_program: false,
                 is_upright: false,
                 is_enabled: true,
                 range: Range::default(),
@@ -818,7 +831,10 @@ impl Control {
             }
         }
         if old.is_primary != new.is_primary && self.inside.is_some() {
-            self.native.color(new.is_primary);
+            match new.is_in_program {
+                true => self.native.tint(new.is_primary),
+                false => self.native.color(new.is_primary),
+            }
         }
         if let Native::Select(select) = &self.native
             && old.options != new.options

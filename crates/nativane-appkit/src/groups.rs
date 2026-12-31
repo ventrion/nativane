@@ -168,8 +168,10 @@ impl Shared {
     pub fn place_on_screen(&self, node: NodeId) -> Option<NSRect> {
         let place = self.place(node)?;
         let window = Self::top(&self.nodes.borrow(), node)?;
-        let (native, content) =
-            self.with_window(window, |w| (w.native.clone(), w.content.clone()))?;
+        let (native, content) = (
+            self.window(window)?,
+            self.with_window(window, |w| w.content.clone())?,
+        );
         Some(native.convertRectToScreen(content.convertRect_toView(place, None)))
     }
 }
