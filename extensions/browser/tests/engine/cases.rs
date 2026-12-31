@@ -439,7 +439,10 @@ fn a_page_on_its_way_back_has_its_own_address() {
         all.all_of("title").len() > 5
     });
     let told = all.told.take();
-    assert!(!told.contains(&format!("address {bank}")), "{told:?}");
+    // It may have been there once more from what the engine has kept, and led here again.
+    let last = told.iter().rposition(|one| one == "title Evil");
+    let since = &told[last.unwrap_or_default()..];
+    assert!(!since.contains(&format!("address {bank}")), "{told:?}");
 }
 
 fn a_dialog_of_a_page_goes_with_it() {
@@ -514,25 +517,41 @@ fn what_is_dropped_goes_no_further_than_a_link() {
     std::fs::write(&file, "<title>secret</title>").unwrap();
     let server = Server::start();
     server.html("/other", "<title>Other</title>");
-    // It takes nothing of it itself, as most pages.
+    // One that takes what is dropped gets it, so it does arrive. Most take nothing.
+    server.html(
+        "/takes",
+        &(drawn("Page")
+            + "<body style='height:100vh' ondragenter='event.preventDefault()'
+            ondragover='event.preventDefault()' ondrop=\"event.preventDefault();
+            const all = event.dataTransfer;
+            document.title = `Took ${all.files.length} files, ${all.getData('text/uri-list')}`\">"),
+    );
     server.html("/page", &(drawn("Page") + "<body style='height:100vh'>"));
-    for text in [format!("file://{}", file.display()), server.at("/other")] {
+    let (file, link) = (format!("file://{}", file.display()), server.at("/other"));
+    for (page, text) in [
+        ("/takes", &link),
+        ("/takes", &file),
+        ("/page", &link),
+        ("/page", &file),
+    ] {
+        println!("  {text} into {page}");
         let all = shown();
-        all.browser.set_address(&server.at("/page")).unwrap();
+        all.browser.set_address(&server.at(page)).unwrap();
         all.hears("title Page");
         all.told.take();
-        if !all.desk.drop_into(&all.widget, &text) {
+        if !all.desk.drop_into(&all.widget, text) {
             println!("  left out, as there is no pasteboard for it here");
             return;
         }
-        // A link may be followed. For a file nothing may come, for which nobody can wait.
         let begin = Instant::now();
-        wait_until("what it causes", || {
-            !all.told.borrow().is_empty() || begin.elapsed() > Duration::from_millis(500)
+        wait_until(all.but_for(&"what it causes"), || {
+            // For a page that takes nothing maybe nothing comes, for which nobody can wait.
+            let is_over = page == "/page" && begin.elapsed() > Duration::from_millis(500);
+            is_over || !all.told.borrow().is_empty()
         });
-        println!("  {text}: {:?}", all.told.borrow());
+        println!("    {:?}", all.told.borrow());
         assert!(!all.has_told("title secret"));
-        if text.starts_with("file") {
+        if text == &file {
             assert_eq!(all.all_of("address"), [""; 0]);
         }
     }
@@ -953,9 +972,10 @@ fn nothing_of_the_user_is_given() {
         return;
     }
     let server = Server::start();
-    // The loopback address is one that these functions work with. The frames are of the same
+    // The loopback address is one that these functions work with. The frames, which are out of
+    // the way of the click, are of the same
     // origin, and those that load nothing have a document that no script of the view reaches.
-    let ask = "<body style='height:100vh' onclick='ask()'>
+    let ask = "<body style='height:100vh' onclick='ask()'><style>iframe { width: 9px; height: 9px }</style>
         <iframe id=none></iframe><iframe id=blank src='about:blank'></iframe>
         <iframe id=srcdoc srcdoc='x'></iframe><script>
         const refused = (e) => e?.name ?? e?.code ?? String(e);

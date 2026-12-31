@@ -221,6 +221,17 @@ define_class!(
         #[unsafe(method(setNumberOfValidItemsForDrop:))]
         fn set_count(&self, _: NSInteger) {}
 
+        #[unsafe(method(enumerateDraggingItemsWithOptions:forView:classes:searchOptions:usingBlock:))]
+        fn enumerate(
+            &self,
+            _: usize,
+            _: Option<&AnyObject>,
+            _: &AnyObject,
+            _: &AnyObject,
+            _: &AnyObject,
+        ) {
+        }
+
         #[unsafe(method_id(draggedImage))]
         fn image(&self) -> Option<Retained<AnyObject>> {
             None

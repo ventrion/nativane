@@ -242,7 +242,8 @@ impl Desk {
         let (left, top) = self.middle(&x, source.upcast_ref());
         send(MOTION, 0, (left, top));
         send(BUTTON_PRESS, 1, (left, top));
-        let mut by = 0;
+        // GTK keeps only the last of the moves that wait, so they come one by one.
+        let mut turn = 0;
         struct State(Rc<Cell<&'static str>>);
         impl std::fmt::Display for State {
             fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -250,8 +251,10 @@ impl Desk {
             }
         }
         wait_until(State(Rc::clone(&state)), || {
-            by = (by + 1) % 40;
-            send(MOTION, 0, (left + by, top));
+            turn += 1;
+            if turn % 20 == 0 {
+                send(MOTION, 0, (left + turn / 20 % 5 * 12, top));
+            }
             state.get() == "begun"
         });
         let (left, top) = self.middle(&x, view);
@@ -259,9 +262,11 @@ impl Desk {
         // The page answers whether it takes it, which has to be there before the end.
         wait_until("the view to be reached", || {
             turn += 1;
-            send(MOTION, 0, (left + turn % 3, top));
+            if turn % 20 == 0 {
+                send(MOTION, 0, (left + turn / 20 % 3, top));
+            }
             let drop = over.drop();
-            drop.is_some_and(|drop| !drop.actions().is_empty()) && turn > 50
+            drop.is_some_and(|drop| !drop.actions().is_empty()) && turn > 100
         });
         send(BUTTON_RELEASE, 1, (left, top));
         wait_until("the drag to end", || state.get() == "ended");
