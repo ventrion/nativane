@@ -28,7 +28,7 @@ void build(nativane::ui ui)
     auto has_tip = ui.state(false);
 
     // snippet: share
-    // The tip is an input of the signal, so a click on it computes anew.
+    // The line follows all three, so no handler has to think of it.
     auto share = amount
                      .combine(people,
                          [](const std::string& total, const std::string& count) {

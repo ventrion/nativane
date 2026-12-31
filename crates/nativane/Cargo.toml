@@ -1,11 +1,24 @@
 [package]
 name = "nativane"
-description = "Nativane for applications written in Rust"
+description = "Native applications written as code: one API that drives the controls of GTK4, Win32, AppKit and the browser"
 edition.workspace = true
 rust-version.workspace = true
 version.workspace = true
 license.workspace = true
-publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["gui", "ui", "native", "gtk", "wasm"]
+categories = ["gui"]
+
+[package.metadata.docs.rs]
+features = ["inspect"]
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-apple-darwin",
+    "wasm32-unknown-unknown",
+]
 
 [lints]
 workspace = true
@@ -53,6 +66,10 @@ required-features = ["gtk", "win32", "appkit"]
 
 [[test]]
 name = "signals"
+required-features = ["headless"]
+
+[[test]]
+name = "inputs"
 required-features = ["headless"]
 
 [[test]]
@@ -128,21 +145,21 @@ required-features = ["web"]
 # The keys of records in their order.
 indexmap.workspace = true
 nativane-core.workspace = true
-nativane-headless = { path = "../nativane-headless", optional = true }
-nativane-inspect = { path = "../nativane-inspect", optional = true }
+nativane-headless = { workspace = true, optional = true }
+nativane-inspect = { workspace = true, default-features = true, optional = true }
 thiserror.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-nativane-gtk = { path = "../nativane-gtk", optional = true }
+nativane-gtk = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-nativane-appkit = { path = "../nativane-appkit", optional = true }
+nativane-appkit = { workspace = true, optional = true }
 
 [target.'cfg(windows)'.dependencies]
-nativane-win32 = { path = "../nativane-win32", optional = true }
+nativane-win32 = { workspace = true, optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-nativane-web = { path = "../nativane-web", optional = true }
+nativane-web = { workspace = true, optional = true }
 web-sys = { version = "0.3.108", features = ["console", "Performance", "Window"], optional = true }
 # For `window.__nativane__`.
 js-sys = { version = "0.3.108", optional = true }
@@ -152,7 +169,7 @@ wasm-bindgen = { version = "0.2.131", optional = true }
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 proptest.workspace = true
 # Can do the layout itself, like a platform.
-nativane-headless = { path = "../nativane-headless", features = ["fault"] }
+nativane-headless = { workspace = true, features = ["fault"] }
 
 # The example `dots` has a custom element, which is a class in JavaScript.
 # `progress` does its work in a future, with a timer of the page.
@@ -170,7 +187,7 @@ web-sys = { version = "0.3.108", features = [
 ] }
 
 [target.'cfg(any(unix, windows))'.dev-dependencies]
-nativane-inspect = { path = "../nativane-inspect" }
+nativane-inspect = { workspace = true, default-features = true }
 # The test of the guide "Show 3D" looks into the pictures.
 png = "0.18"
 tempfile.workspace = true

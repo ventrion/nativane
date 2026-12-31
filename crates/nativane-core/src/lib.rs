@@ -41,7 +41,7 @@ pub use generated::*;
 pub use image_file::{
     DecodedFile, FileShown, FilesShown, ImageFile, ImageFileError, Pictures, ShownFile,
 };
-pub use layout::MAX_LENGTH;
+pub use layout::{MAX_LENGTH, RootSizes};
 pub use list::{ListRows, RowSource};
 pub use parts::{Part, Parts};
 pub use post::{POST_BUDGET, Poster};

@@ -1,0 +1,5 @@
+Package {
+    name: "tasks"
+    entry: "tasks.main"
+    deps: [Dep { name: "nativane", source: .Path { path: "../.." }, allow_ffi: true }]
+}

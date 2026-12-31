@@ -312,7 +312,7 @@ fn signals_of_two_applications_are_not_combined() {
     let [first, second] = [(); 2].map(|()| Harness::new());
     let (a, b) = (first.ui.state(1), second.ui.state(2));
     let line = line!() + 1;
-    let sum = a.combine(&b.map(|b| b * 10), |a, b| a + b);
+    let sum = a.combine(&b.map(|b| b * 10), move |_, b| a.get() + b);
     assert_eq!(first.errors.borrow()[0].location.line(), line);
     let message = UsageError::OtherApplication;
     assert_eq!(first.errors(), [format!("Signal.combine: {message}")]);
@@ -363,8 +363,17 @@ fn values_are_compared_cloned_and_dropped_with_nothing_borrowed() {
         .destroy(harness.window.node_id().unwrap())
         .unwrap();
     PROBE.set(None);
-    let refused = format!("State.update: {}", UsageError::Recomputing);
-    assert!(harness.errors().iter().all(|error| *error == refused));
+    // The clone in the function of `derived` changes and reads a state, which it may not.
+    let expected = [
+        format!("Signal.map: {}", UsageError::UnnamedInput("signal")),
+        format!("State.update: {}", UsageError::Recomputing),
+    ];
+    assert!(
+        harness
+            .errors()
+            .iter()
+            .all(|error| expected.contains(error))
+    );
 }
 
 /// A value whose `PartialEq`, `Clone` and `Drop` use signals and the tree.

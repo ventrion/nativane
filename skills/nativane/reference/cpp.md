@@ -1,13 +1,13 @@
 <!-- Generated from the API of Nativane. Do not edit. -->
 # Nativane in C++
 
-The API of Nativane for applications in C++20, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application. `nativane skill install` puts this skill into your project; the command is in the checkout: `cargo install --locked --path crates/nativane-cli`.
+The API of Nativane for applications in C++20, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application. `nativane skill install` puts this skill into your project; `cargo install --locked nativane-cli` installs the command.
 
 Contents: [Build with it](#build-with-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Build with it
 
-Nothing is published. The binding is headers on a shared library, which is built from a checkout of the repository with Rust 1.92 or later. It needs C++20 and CMake 3.21, and on Linux the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian), on Windows Visual Studio 2022 or later with "Desktop development with C++", whose CMake is on `PATH` only in the "Developer PowerShell for VS" (in another shell, use a CMake of its own), on macOS the command line tools of Xcode (`xcode-select --install`).
+The binding is headers on a shared library, and each release has both in an archive. It needs C++20 and CMake 3.21, and on Linux the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian), on Windows Visual Studio 2022 or later with "Desktop development with C++", whose CMake is on `PATH` only in the "Developer PowerShell for VS" (in another shell, use a CMake of its own), on macOS the command line tools of Xcode (`xcode-select --install`).
 
 The `CMakeLists.txt` of the application, next to its `main.cpp`:
 
@@ -26,7 +26,48 @@ if(WIN32)
 endif()
 ```
 
-With the checkout in `../nativane`, install the library once and build:
+Get the archive.
+
+On Linux, for an ARM processor with `aarch64` in place of `x86_64`:
+
+```sh
+curl -L https://github.com/ventrion/nativane/releases/download/v0.1.0/nativane-0.1.0-linux-x86_64.tar.gz | tar xz
+```
+
+On macOS, for both processors:
+
+```sh
+curl -L https://github.com/ventrion/nativane/releases/download/v0.1.0/nativane-0.1.0-macos-universal.tar.gz | tar xz
+```
+
+On Windows, in PowerShell:
+
+```powershell
+curl.exe -LO https://github.com/ventrion/nativane/releases/download/v0.1.0/nativane-0.1.0-windows-x86_64.zip
+Expand-Archive nativane-0.1.0-windows-x86_64.zip .
+```
+
+Then build with it, on macOS and Windows with the name of the directory there. The archive for Linux needs glibc 2.39 or later, as in Ubuntu 24.04, Debian 13 and Fedora 40.
+
+```sh
+cmake -B build -DCMAKE_PREFIX_PATH=$PWD/nativane-0.1.0-linux-x86_64
+cmake --build build
+```
+
+This is an alpha: a new version may break an application.
+
+Start the application, here with the inspection switched on, which the library has by default:
+
+```sh
+NATIVANE_INSPECT=1 ./build/notes
+```
+
+```powershell
+$env:NATIVANE_INSPECT = 1
+.\build\Release\notes.exe
+```
+
+For what is not released yet, use a checkout of the repository, here in `../nativane`. Install the library from it once, with Rust 1.92 or later, and build:
 
 ```sh
 # The library of Nativane, installed from the checkout into a directory.
@@ -61,17 +102,6 @@ cmake --install build-nativane --prefix "$PWD\nativane-installed"
 # The application, which finds it there.
 cmake -B build "-DCMAKE_PREFIX_PATH=$PWD\nativane-installed"
 cmake --build build --config Release
-```
-
-For a library that you give to others, build it with `cargo build --release -p nativane-ffi` and take it from `target/release`. Start the application, here with the inspection switched on, which the library has by default:
-
-```sh
-NATIVANE_INSPECT=1 ./build/notes
-```
-
-```powershell
-$env:NATIVANE_INSPECT = 1
-.\build\Release\notes.exe
 ```
 
 On Linux, pkg-config finds an installed library as `nativane`, and `nativane-gtk` with the header for widgets of GTK.
@@ -212,7 +242,7 @@ int main()
 
 ## States and signals
 
-`ui.state(value)` makes a `nativane::state<T>`, which `set` and `update` change and `get` reads. The function of `update` gets a copy of the value by reference and returns nothing. `map` and `combine` derive a `nativane::signal<T>`, which is read only. A derived signal is computed again only when one of its inputs changes: what else its function reads, such as another state with `get`, is not followed, so name it as an input. A `state` is a `signal` too, and every signal has `get`. A property that is given a state or a signal follows it; a property that is given a value stops following. `get` returns a copy, and two calls give two: keep one in a variable before you take its `begin()` and `end()`.
+`ui.state(value)` makes a `nativane::state<T>`, which `set` and `update` change and `get` reads. The function of `update` gets a copy of the value by reference and returns nothing. `map` and `combine` derive a `nativane::signal<T>`, which is read only. A derived signal is computed again only when one of its inputs changes. So it is an error if its function reads another state, signal or records with `get`: name each with `combine`, as in `a.combine(b, f).combine(c, g)`. A `state` is a `signal` too, and every signal has `get`. A property that is given a state or a signal follows it; a property that is given a value stops following. `get` returns a copy, and two calls give two: keep one in a variable before you take its `begin()` and `end()`.
 
 State goes one way. A control that the user changes, such as a text input, check box, select or slider, and that follows a state needs `on_change` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
 
@@ -288,6 +318,15 @@ auto table = ui.table().grow(1)
     .on_change([=](const std::vector<std::string>& keys) { chosen.set(keys); })
     .on_submit([=] { open(chosen.get()); });
 
+// It follows the selection and the records.
+auto total = ui.label().text(
+    files.selected(chosen).map([](const std::vector<file>& found) {
+        int size = 0;
+        for (const file& f : found)
+            size += f.size;
+        return std::to_string(size) + " kB selected";
+    }));
+
 files.update("src/main.rs", [](file& f) { f.size = 14; });
 ```
 
@@ -302,8 +341,9 @@ files.update("src/main.rs", [](file& f) { f.size = 14; });
 | `set(records)` | Replaces all, by those of any range. |
 | `all()` | A copy of all of them, a `std::vector<T>` in their order, as to save them. |
 | `map([](const std::vector<T>& records) { ... })` | A signal of all of them, for example for their number. |
+| `selected(keys)` | A signal of the records with the keys of another signal, a `std::vector<T>` in their order. What is gone is not in it. |
 
-`records<T>` is a small handle like a state, to be captured by value. The records live as long as a copy, a signal or a table needs them, so a table goes on to show them without one. A type that can only be moved works too, without `get` and `update`, which copy.
+`records<T>` is a small handle like a state, to be captured by value. The records live as long as a copy, a signal or a table needs them, so a table goes on to show them without one. A type that can only be moved works too, without `get`, `selected` and `update`, which copy.
 
 Two records with the same key, or an empty key, are an error, which changes nothing, and so is an `update` of a record that was replaced while its function ran. `get`, `update` and `remove` of a key that is gone do nothing. If the function for the texts throws, or returns another number of them, the rows stay empty and the handler of `app::on_error` learns of it. `insert` and `remove` move every record after theirs, so take many out with one `set` of those that stay.
 

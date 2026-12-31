@@ -307,6 +307,38 @@ fn the_counter_counts() {
     counter.close();
 }
 
+/// With GTK4 and on Windows the window and the list around it are those of another application.
+/// Elsewhere the same page is a program of its own.
+#[test]
+fn the_embedded_page_works_in_the_window_of_another_application() {
+    if std::env::var_os("NATIVANE_EXAMPLES").is_some() {
+        // Only in Rust so far.
+        return;
+    }
+    let place = tempfile::tempdir().unwrap();
+    let mut page = Example::start("embedded", place.path());
+    // The program around it shows its window after the page is built.
+    first_drawn(|| page.node("name"), |name| name.frame.is_some());
+    let name = Argument::String("Work".into());
+    page.act("name", ActionKind::SetValue, Some(name));
+    page.act("save", ActionKind::Click, None);
+    assert_eq!(page.text("saved"), "Saved as Work");
+    assert!(page.issues().is_empty());
+    let [width, height] = page.size("main");
+    if cfg!(all(target_os = "linux", feature = "gtk")) {
+        // Of 560 by 320 the list and the bar take their part.
+        assert!(width > 300.0 && width < 500.0, "{width}");
+        assert!(height > 200.0 && height < 320.0, "{height}");
+    }
+    if cfg!(all(windows, feature = "win32")) {
+        // Of 560 by 320 physical pixels the frame and the list take their part.
+        assert!(width > 150.0 && width < 400.0, "{width}");
+        assert!(height > 100.0 && height < 320.0, "{height}");
+    }
+    // Between the paddings, whatever the window around it gives.
+    assert_eq!(page.size("name")[0], width - 32.0);
+}
+
 #[test]
 fn the_form_greets_whoever_accepts_the_terms() {
     let place = tempfile::tempdir().unwrap();

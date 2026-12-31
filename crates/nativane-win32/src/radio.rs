@@ -65,7 +65,7 @@ impl Shared {
         let Some((window, handle)) = found else {
             return;
         };
-        if sys::active_window() != handle {
+        if !sys::has_keyboard(handle) {
             self.save_focus(window, button);
         } else if sys::focus() != button.unwrap_or(handle) {
             sys::set_focus(button.unwrap_or(handle));

@@ -82,7 +82,7 @@ impl Clicks {
 }
 
 /// Hears of the presses and moves of the pointer in the window of a node.
-pub(crate) fn watch(shared: &Weak<Shared>, node: NodeId, window: &gtk4::Window) {
+pub(crate) fn watch(shared: &Weak<Shared>, node: NodeId, window: &impl IsA<gtk4::Widget>) {
     let press = gtk4::GestureClick::new();
     press.set_propagation_phase(gtk4::PropagationPhase::Capture);
     let pressed = shared.clone();

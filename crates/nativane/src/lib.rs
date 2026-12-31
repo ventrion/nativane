@@ -213,6 +213,11 @@ pub use nativane_core as untyped;
 #[cfg(feature = "headless")]
 pub use nativane_headless as headless;
 
+#[cfg(any(
+    all(target_os = "linux", feature = "gtk"),
+    all(windows, feature = "win32")
+))]
+pub use app::Running;
 pub use app::{App, BuildResult, RunError};
 pub use error::Error;
 pub use generated::*;
@@ -226,3 +231,8 @@ pub use records::Records;
 pub use sender::Sender;
 pub use signal::{Signal, State};
 pub use ui::Ui;
+
+/// So that the code of the README compiles.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;

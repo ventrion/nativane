@@ -14,7 +14,7 @@ The program has a field for the amount, a choice of how many people pay, a check
 
 ## 2. Start it so that it can be looked at
 
-The command `nativane` looks at a running application and operates it as a user does. Install it from a checkout of Nativane with `cargo install --path crates/nativane-cli`.
+The command `nativane` looks at a running application and operates it as a user does. Install it with `cargo install --locked nativane-cli`.
 
 An application can only be looked at if you ask for it:
 
@@ -63,55 +63,63 @@ A line of the tree is the id (or a path, if there is no id), the kind, the text 
 
 The other commands show the second. With the amount 50 and the tip on, each of two people should pay 27.50. The line says 25.00. It changes only when something else changes: with four people it says 13.75, which has the tip in it.
 
-The cause is this code. The signal is computed from the amount and the people. The tip is only read inside the function, so a change of it does not compute the signal again.
+The cause is this code. The line is a state, and the handlers of the amount and the people compute it again. The handler of the tip only stores whether it is on. Nobody notices that by reading, because each handler is right by itself.
 
 <!-- code: share from first -->
 
 **Rust**
 
 ```rust
-// A fault: the tip is only read here, so a click on it computes nothing.
-let share = amount.combine(&people, move |amount, people| {
-    let amount: f64 = amount.trim().parse().unwrap_or(0.0);
+// A fault: every handler has to call this, and that of the tip does not.
+let share = ui.state(String::new());
+let split = move || {
+    let amount: f64 = amount.get().trim().parse().unwrap_or(0.0);
     let tip = if has_tip.get() { 1.1 } else { 1.0 };
-    let share = amount * tip / people.parse().unwrap_or(1.0);
-    format!("Each pays {share:.2}")
-});
+    let each = amount * tip / people.get().parse().unwrap_or(1.0);
+    share.set(format!("Each pays {each:.2}"));
+};
+split();
 ```
 
 **C++**
 
 ```cpp
-// A fault: the tip is only read here, so a click on it computes nothing.
-auto share = amount.combine(people,
-    [=](const std::string& total, const std::string& count) {
-        const double tip = has_tip.get() ? 1.1 : 1.0;
-        return money(number(total) * tip / number(count));
-    });
+// A fault: every handler has to call this, and that of the tip does not.
+auto share = ui.state("");
+auto split = [=] {
+    const double tip = has_tip.get() ? 1.1 : 1.0;
+    share.set(money(number(amount.get()) * tip / number(people.get())));
+};
+split();
 ```
 
 **Python**
 
 ```python
-# A fault: the tip is only read here, so a click on it computes nothing.
-def pays(amount: str, people: str) -> str:
-    tip = 1.1 if has_tip.get() else 1.0
-    return f"Each pays {number(amount) * tip / number(people):.2f}"
+# A fault: every handler has to call this, and that of the tip does not.
+share = ui.state("")
 
-share = amount.combine(people, pays)
+def split() -> None:
+    tip = 1.1 if has_tip.get() else 1.0
+    each = number(amount.get()) * tip / number(people.get())
+    share.set(f"Each pays {each:.2f}")
+
+split()
 ```
 
 **Go**
 
 ```go
-// A fault: the tip is only read here, so a click on it computes nothing.
-share := nativane.Combine(amount, people, func(amount, people string) string {
-	share := number(amount) / number(people)
+// A fault: every handler has to call this, and that of the tip does not.
+share := nativane.NewState(ui, "")
+split := func() {
+	each := number(amount.Get()) / number(people.Get())
 	if hasTip.Get() {
-		share *= 1.1
+		each *= 1.1
 	}
-	return fmt.Sprintf("Each pays %.2f", share)
-})
+	share.Set(fmt.Sprintf("Each pays %.2f", each))
+}
+split()
 ```
 
 <!-- end code -->
@@ -127,7 +135,10 @@ let amount_field = ui
     .id("amount")
     .grow(1)
     .value(amount)
-    .on_change(move |text| amount.set(text));
+    .on_change(move |text| {
+        amount.set(text);
+        split();
+    });
 ```
 
 **C++**
@@ -138,15 +149,22 @@ auto amount_field = ui.text_input()
                         .id("amount")
                         .grow(1)
                         .value(amount)
-                        .on_change([=](const std::string& text) { amount.set(text); });
+                        .on_change([=](const std::string& text) {
+                            amount.set(text);
+                            split();
+                        });
 ```
 
 **Python**
 
 ```python
+def set_amount(text: str) -> None:
+    amount.set(text)
+    split()
+
 # A fault: the label beside the field does not name it.
 amount_field = (
-    ui.text_input().id("amount").grow(1).value(amount).on_change(amount.set)
+    ui.text_input().id("amount").grow(1).value(amount).on_change(set_amount)
 )
 ```
 
@@ -158,21 +176,24 @@ amountField := ui.TextInput().
 	ID("amount").
 	Grow(1).
 	BindValue(amount).
-	OnChange(amount.Set)
+	OnChange(func(text string) {
+		amount.Set(text)
+		split()
+	})
 ```
 
 <!-- end code -->
 
 ## 4. Repair and check again
 
-Give the field an accessible label. Make the tip an input of the signal. Each input of a signal must be named; what a function only reads does not count.
+Give the field an accessible label. Make the line a signal of the amount, the people and the tip. Then it follows each of them, and no handler can forget it. Each input of a signal must be named with `combine`; if its function reads another state, Nativane reports an error.
 
 <!-- code: share -->
 
 **Rust**
 
 ```rust
-// The tip is an input of the signal, so a click on it computes anew.
+// The line follows all three, so no handler has to think of it.
 let share = amount
     .combine(&people, |amount, people| {
         let amount: f64 = amount.trim().parse().unwrap_or(0.0);
@@ -187,7 +208,7 @@ let share = amount
 **C++**
 
 ```cpp
-// The tip is an input of the signal, so a click on it computes anew.
+// The line follows all three, so no handler has to think of it.
 auto share = amount
                  .combine(people,
                      [](const std::string& total, const std::string& count) {
@@ -201,7 +222,7 @@ auto share = amount
 **Python**
 
 ```python
-# The tip is an input of the signal, so a click on it computes anew.
+# The line follows all three, so no handler has to think of it.
 share = amount.combine(
     people, lambda amount, people: number(amount) / number(people)
 ).combine(
@@ -213,7 +234,7 @@ share = amount.combine(
 **Go**
 
 ```go
-// The tip is an input of the signal, so a click on it computes anew.
+// The line follows all three, so no handler has to think of it.
 each := nativane.Combine(amount, people, func(amount, people string) float64 {
 	return number(amount) / number(people)
 })
@@ -363,7 +384,7 @@ fn build(ui: Ui) {
     let people = ui.state("2".to_owned());
     let has_tip = ui.state(false);
 
-    // The tip is an input of the signal, so a click on it computes anew.
+    // The line follows all three, so no handler has to think of it.
     let share = amount
         .combine(&people, |amount, people| {
             let amount: f64 = amount.trim().parse().unwrap_or(0.0);
@@ -456,7 +477,7 @@ void build(nativane::ui ui)
     auto people = ui.state("2");
     auto has_tip = ui.state(false);
 
-    // The tip is an input of the signal, so a click on it computes anew.
+    // The line follows all three, so no handler has to think of it.
     auto share = amount
                      .combine(people,
                          [](const std::string& total, const std::string& count) {
@@ -534,7 +555,7 @@ def build(ui: Ui) -> None:
     people = ui.state("2")
     has_tip = ui.state(False)
 
-    # The tip is an input of the signal, so a click on it computes anew.
+    # The line follows all three, so no handler has to think of it.
     share = amount.combine(
         people, lambda amount, people: number(amount) / number(people)
     ).combine(
@@ -626,7 +647,7 @@ func build(ui nativane.UI) error {
 	people := nativane.NewState(ui, "2")
 	hasTip := nativane.NewState(ui, false)
 
-	// The tip is an input of the signal, so a click on it computes anew.
+	// The line follows all three, so no handler has to think of it.
 	each := nativane.Combine(amount, people, func(amount, people string) float64 {
 		return number(amount) / number(people)
 	})

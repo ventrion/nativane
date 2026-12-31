@@ -11,6 +11,7 @@ use nativane_core::{NodeId, WidgetKind};
 use windows::Win32::Foundation::HWND;
 
 use crate::backend::{Node, Shared, Signal};
+use crate::embedded::dialog_over;
 use crate::sys::{self, Key, OpenFiles, Taken};
 
 /// A Dialog that is open.
@@ -34,7 +35,7 @@ impl Shared {
     /// [`show_dialogs`](Self::show_dialogs).
     pub fn open(&self, node: NodeId, owner: NodeId) {
         // Windows makes that of an OpenDialog or a SaveDialog when it is shown.
-        if let (Some(dialog), Some(below)) = (self.window(node), self.window(owner)) {
+        if let (Some(dialog), Some(below)) = (self.window(node), self.ground(owner)) {
             sys::set_owner(dialog, below);
             // On the screen of its owner, with whose scale it is laid out.
             let place = sys::place_over(below, (0, 0));
@@ -73,13 +74,15 @@ impl Shared {
     /// Where a Dialog belongs that comes up with this size. `None` for a Window.
     pub fn place_over_owner(&self, node: NodeId, size: (i32, i32)) -> Option<(i32, i32)> {
         let owner = self.owner_of(node)?;
-        Some(sys::place_over(self.window(owner)?, size))
+        Some(sys::place_over(self.ground(owner)?, size))
     }
 
     /// The Windows that have Dialogs over them, with these.
     fn groups(&self) -> Vec<Group> {
         let (nodes, opened) = (self.nodes.borrow(), self.opened.borrow());
-        let is_wanted = |node: &NodeId| nodes.get(node).is_some_and(Node::is_wanted);
+        let is_wanted = |node: &NodeId| {
+            nodes.get(node).is_some_and(Node::is_wanted) && self.is_place_shown(*node)
+        };
         let owner = |node: &NodeId| opened.iter().find(|o| o.node == *node).map(|o| o.owner);
         let mut groups: Vec<Group> = Vec::new();
         // Each comes after its owner.
@@ -125,6 +128,9 @@ impl Shared {
     /// application has disabled itself, as a message box does, is left alone.
     fn cover(&self, node: NodeId, is_covered: bool) {
         self.cover_files(node, is_covered);
+        if self.is_embedded(node) {
+            return self.cover_ground(node, is_covered);
+        }
         let state = self.with_window(node, |window| (window.handle, window.is_covered));
         let Some((handle, was_covered)) = state else {
             return;
@@ -197,8 +203,9 @@ impl Shared {
             // The Window that it was over, directly or not. An active Window that
             // goes is its own.
             let window = sys::root_owner(left);
-            let node = self
-                .node_of(window)
+            let of_window = self.node_of(window);
+            let node = of_window
+                .or_else(|| self.embedded_in(window))
                 .filter(|_| !destroyed.contains(&window));
             let group = groups.iter().find(|group| Some(group.window) == node);
             // One that is off the screen with its minimized owner must not get the
@@ -206,13 +213,25 @@ impl Shared {
             let next = group.map(front);
             let is_seen = |next: &NodeId| self.window_on_screen(*next).is_some_and(sys::is_visible);
             let next = next.filter(is_seen).or(node);
-            if let Some(next) = next.and_then(|next| self.window_on_screen(next)) {
+            // An embedded Window is in a window of the program, over which there may be
+            // something else.
+            let next = match next.filter(|next| self.is_embedded(*next)) {
+                Some(next) => self.ground(next),
+                None => next.and_then(|next| self.window_on_screen(next)),
+            };
+            let next = next.map(|next| match sys::is_enabled(next) {
+                true => next,
+                false => dialog_over(next).unwrap_or(next),
+            });
+            if let Some(next) = next {
                 match with_user {
                     Some(files) if files.pass_on(next) => {}
                     Some(_) => sys::bring_to_front(next),
                     None => sys::activate(next),
                 }
             }
+            node.into_iter()
+                .for_each(|node| self.return_focus_around(node));
         }
         self.stop_files(files);
         for group in &groups {
@@ -259,6 +278,7 @@ impl Shared {
             if group.shown.iter().all(|(_, is_up)| *is_up) {
                 continue;
             }
+            self.note_focus_around(group.window);
             let behind = || {
                 let dialogs = group.shown.iter().rev().skip(1).map(|(node, _)| *node);
                 dialogs.chain([group.window])
@@ -277,6 +297,7 @@ impl Shared {
             for (node, _) in group.shown.iter().filter(|(_, is_up)| !is_up) {
                 let first = self.first_focus(*node);
                 self.save_focus(*node, first);
+                self.put_over_ground(*node);
                 self.place_message(*node);
                 self.with_window(*node, |window| window.is_up = true);
                 if *node != front
@@ -307,8 +328,21 @@ impl Shared {
         }
     }
 
+    /// The Dialog or Message in front of a Window.
+    pub fn front_of(&self, node: NodeId) -> Option<NodeId> {
+        let mut groups = self.groups().into_iter();
+        let group = groups.find(|group| group.window == node)?;
+        let front = group.shown.iter().rev().find(|(_, is_up)| *is_up);
+        front.map(|(front, _)| *front)
+    }
+
+    /// The window of that.
+    pub fn dialog_in_front_of(&self, node: NodeId) -> Option<HWND> {
+        self.window_on_screen(self.front_of(node)?)
+    }
+
     /// What gets the focus when a Dialog comes up.
-    fn first_focus(&self, dialog: NodeId) -> Option<HWND> {
+    pub fn first_focus(&self, dialog: NodeId) -> Option<HWND> {
         if let Some(button) = self.confirm_button(dialog) {
             return Some(button);
         }

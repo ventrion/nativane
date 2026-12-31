@@ -6,8 +6,8 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use nativane_bindgen::{
-    Spec, c_header, c_tests, cpp, cpp_every, go, go_every, guides, notes, own_control, python,
-    python_every, reference, rust_binding, rust_core, rust_every, rust_ffi,
+    Spec, blood, blood_every, c_header, c_tests, cpp, cpp_every, go, go_every, guides, notes,
+    own_control, python, python_every, reference, rust_binding, rust_core, rust_every, rust_ffi,
 };
 
 const SPEC: &str = "spec/nativane.toml";
@@ -30,6 +30,14 @@ const GO: &str = "bindings/go/generated.go";
 /// A module of Go has only what is in its own directory, so it has a copy.
 const GO_HEADER: &str = "bindings/go/nativane.h";
 const GO_EVERY: &str = "bindings/go/conformance/every.go";
+const BLOOD: &str = "bindings/blood/generated.blood";
+/// A package of Blood is fetched without what is outside of its directory.
+const BLOOD_HEADER: &str = "bindings/blood/nativane.h";
+const BLOOD_EVERY: &str = "bindings/blood/conformance/every.blood";
+/// Where the skill is, and the copy that is compiled into the command: a package
+/// of Cargo has only what is in its own directory.
+const SKILL: &str = "skills/nativane/";
+const CLI_SKILL: &str = "crates/nativane-cli/skill/";
 
 /// The API spec.
 pub fn spec(root: &Path) -> Result<Spec, String> {
@@ -62,6 +70,9 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<String>, Box<dyn Error>> {
         (GO, go::generate(&spec)),
         (GO_HEADER, c_header::generate(&spec)),
         (GO_EVERY, go_every::generate(&spec)),
+        (BLOOD, blood::generate(&spec)),
+        (BLOOD_HEADER, c_header::generate(&spec)),
+        (BLOOD_EVERY, blood_every::generate(&spec)),
     ];
     let read = |path: &str| fs::read_to_string(root.join(path));
     let skill = reference::generate(&spec, &read)?;
@@ -82,11 +93,25 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<String>, Box<dyn Error>> {
         None => Vec::new(),
     };
 
-    let mut stale = Vec::new();
     let own_control = own_control
         .into_iter()
         .map(|(path, content)| (path.to_owned(), content));
-    for (path, content) in outputs.into_iter().chain(guides).chain(own_control) {
+    let mut outputs: Vec<(String, String)> = outputs
+        .into_iter()
+        .chain(guides)
+        .chain(own_control)
+        .collect();
+    let copies: Vec<(String, String)> = outputs
+        .iter()
+        .filter_map(|(path, content)| {
+            let file = path.strip_prefix(SKILL)?;
+            Some((format!("{CLI_SKILL}{file}"), content.clone()))
+        })
+        .collect();
+    outputs.extend(copies);
+
+    let mut stale = Vec::new();
+    for (path, content) in outputs {
         let file = root.join(&path);
         match fs::read_to_string(&file) {
             Ok(current) if current == content => continue,
@@ -157,7 +182,7 @@ fn guides(
 mod tests {
     use super::*;
 
-    const ALL: [&str; 27] = [
+    const ALL: [&str; 39] = [
         CORE,
         RUST,
         FFI,
@@ -175,6 +200,9 @@ mod tests {
         GO,
         GO_HEADER,
         GO_EVERY,
+        BLOOD,
+        BLOOD_HEADER,
+        BLOOD_EVERY,
         "skills/nativane/SKILL.md",
         "skills/nativane/reference/rust.md",
         "skills/nativane/reference/cpp.md",
@@ -185,6 +213,15 @@ mod tests {
         "skills/nativane/reference/own-control-cpp.md",
         "skills/nativane/reference/own-control-python.md",
         "skills/nativane/reference/own-control-go.md",
+        "crates/nativane-cli/skill/SKILL.md",
+        "crates/nativane-cli/skill/reference/rust.md",
+        "crates/nativane-cli/skill/reference/cpp.md",
+        "crates/nativane-cli/skill/reference/python.md",
+        "crates/nativane-cli/skill/reference/go.md",
+        "crates/nativane-cli/skill/reference/own-control-rust.md",
+        "crates/nativane-cli/skill/reference/own-control-cpp.md",
+        "crates/nativane-cli/skill/reference/own-control-python.md",
+        "crates/nativane-cli/skill/reference/own-control-go.md",
     ];
 
     fn workspace() -> tempfile::TempDir {

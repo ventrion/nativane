@@ -212,6 +212,77 @@ void a_signal_follows_the_records()
     });
 }
 
+/// A record that counts its copies.
+struct copied {
+    std::string name;
+    std::shared_ptr<int> copies;
+
+    copied(std::string own, std::shared_ptr<int> count)
+        : name(std::move(own)), copies(std::move(count))
+    {
+    }
+    copied(const copied& other) : name(other.name), copies(other.copies) { ++*copies; }
+    copied(copied&&) = default;
+    copied& operator=(const copied&) = default;
+    copied& operator=(copied&&) = default;
+};
+
+void the_selected_records_are_a_signal_that_follows_both()
+{
+    using keys = std::vector<std::string>;
+    run_scene([](scene at) {
+        return steps{[=] {
+            auto files = at.files;
+            auto chosen = at.ui.state(keys{"c", "a", "x", "c"});
+            auto runs = std::make_shared<int>(0);
+            auto text = files.selected(chosen).map([=](const std::vector<file>& found) {
+                ++*runs;
+                std::string all;
+                for (const file& f : found)
+                    all += f.name + std::to_string(f.size) + " ";
+                return all;
+            });
+            // In the order of the records, each once, and none for a key that there is not.
+            CHECK_EQUAL(text.get(), "a4 c2 ");
+            files.update("c", [](file& f) { f.size = 9; });
+            CHECK_EQUAL(text.get(), "a4 c9 ");
+            files.sort_by([](const file& a, const file& b) { return a.name > b.name; });
+            CHECK_EQUAL(text.get(), "c9 a4 ");
+            files.remove("a");
+            CHECK_EQUAL(text.get(), "c9 ");
+            files.put({"x", 1});
+            CHECK_EQUAL(text.get(), "c9 x1 ");
+            chosen.set({"b"});
+            CHECK_EQUAL(text.get(), "b3 ");
+            chosen.set({});
+            CHECK_EQUAL(text.get(), "");
+            // Without a selection no change of a record is a change.
+            const int before = *runs;
+            files.update("b", [](file& f) { f.size = 7; });
+            CHECK_EQUAL(text.get(), "");
+            CHECK(*runs == before);
+        }};
+    });
+}
+
+void only_the_selected_records_are_copied()
+{
+    run_scene([](scene at) {
+        auto count = std::make_shared<int>(0);
+        std::vector<copied> all;
+        for (int n = 0; n < 1000; ++n)
+            all.emplace_back(std::to_string(n), count);
+        auto many = at.ui.records(std::move(all), &copied::name);
+        auto chosen = at.ui.state(std::vector<std::string>{"7", "70"});
+        const int before = *count;
+        auto found = many.selected(chosen).map(
+            [](const std::vector<copied>& all_found) { return all_found.size(); });
+        CHECK(found.get() == 2);
+        CHECK(*count - before == 2);
+        return steps{};
+    });
+}
+
 void several_tables_until_they_get_others_or_go()
 {
     run_scene([](scene at) {
@@ -708,6 +779,8 @@ int main()
     RUN(every_change_reaches_the_table);
     RUN(one_change_asks_for_one_row_and_none_for_nothing);
     RUN(a_signal_follows_the_records);
+    RUN(the_selected_records_are_a_signal_that_follows_both);
+    RUN(only_the_selected_records_are_copied);
     RUN(several_tables_until_they_get_others_or_go);
     RUN(a_wrong_call_is_an_error_and_changes_nothing);
     RUN(what_only_computes_changes_nothing);

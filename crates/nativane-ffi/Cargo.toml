@@ -35,14 +35,14 @@ test-support = []
 
 [dependencies]
 nativane-core.workspace = true
-nativane-headless = { path = "../nativane-headless", optional = true }
-nativane-inspect = { path = "../nativane-inspect", optional = true }
+nativane-headless = { workspace = true, optional = true }
+nativane-inspect = { workspace = true, default-features = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-nativane-gtk = { path = "../nativane-gtk", optional = true }
+nativane-gtk = { workspace = true, optional = true }
 
 [target.'cfg(windows)'.dependencies]
-nativane-win32 = { path = "../nativane-win32", optional = true }
+nativane-win32 = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-nativane-appkit = { path = "../nativane-appkit", optional = true }
+nativane-appkit = { workspace = true, optional = true }

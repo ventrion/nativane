@@ -69,6 +69,61 @@ func columns(ui nativane.UI, count int) nativane.Table {
 	return table
 }
 
+// textsOf are the names and sizes of some files.
+func textsOf(files []file) string {
+	var all []string
+	for _, f := range files {
+		all = append(all, fmt.Sprint(f.name, f.size))
+	}
+	return strings.Join(all, " ")
+}
+
+func TestTheSelectedRecordsAreASignalThatFollowsBoth(t *testing.T) {
+	told := runScene(t, func(s *scene) []func() {
+		return []func(){func() {
+			files := s.files
+			chosen := nativane.NewState(s.ui, []string{"c", "a", "x", "c"})
+			runs := 0
+			text := nativane.Map(files.Selected(chosen), func(found []file) string {
+				runs++
+				return textsOf(found)
+			})
+			// In the order of the records, each once, and none for a key that there is not.
+			equal(t, text.Get(), "a4 c2")
+			files.Update("c", func(f *file) { f.size = 9 })
+			equal(t, text.Get(), "a4 c9")
+			files.SortFunc(func(a, b file) int { return cmp.Compare(b.name, a.name) })
+			equal(t, text.Get(), "c9 a4")
+			files.Remove("a")
+			equal(t, text.Get(), "c9")
+			files.Put(file{"x", 1})
+			equal(t, text.Get(), "c9 x1")
+			chosen.Set([]string{"b"})
+			equal(t, text.Get(), "b3")
+			chosen.Set(nil)
+			equal(t, text.Get(), "")
+			// Without a selection no change of a record is a change.
+			before := runs
+			files.Update("b", func(f *file) { f.size = 7 })
+			equal(t, text.Get(), "")
+			equal(t, runs, before)
+		}}
+	})
+	equal(t, told, "")
+}
+
+func TestSelectedWithoutRecordsOrKeysHasNoValue(t *testing.T) {
+	told := runScene(t, func(s *scene) []func() {
+		return []func(){func() {
+			var none *nativane.Records[file]
+			chosen := nativane.NewState(s.ui, []string{"a"})
+			equal(t, len(none.Selected(chosen).Get())+len(s.files.Selected(nil).Get()), 0)
+		}}
+	})
+	equal(t, told, "Records.Selected: there are no records: make them with nativane.NewRecords\n"+
+		"Records.Selected: the signal is nil\n")
+}
+
 // runScene runs the steps with such an application, and returns the errors.
 func runScene(t *testing.T, build func(s *scene) (steps []func())) string {
 	t.Helper()

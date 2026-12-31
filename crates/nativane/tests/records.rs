@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use nativane::headless::Headless;
 use nativane::untyped::Application;
-use nativane::{App, Records, Table, Ui};
+use nativane::{App, Records, Signal, State, Table, Ui};
 use proptest::prelude::*;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -184,6 +184,75 @@ fn a_signal_follows_the_records() {
     scene.files.update("a", |file| file.size = 0);
     assert_eq!(sizes.get(), [1, 2, 3, 0]);
     assert_eq!(runs.get(), 2);
+}
+
+/// The names of the selected files with their sizes, and how often they were computed.
+fn selection(scene: &Scene, chosen: State<Vec<String>>) -> (Signal<String>, Rc<Cell<u32>>) {
+    let runs = Rc::new(Cell::new(0));
+    let count = Rc::clone(&runs);
+    let text = scene.files.selected(&chosen).map(move |files| {
+        count.set(count.get() + 1);
+        let texts = files.iter().map(|f| format!("{}{}", f.name, f.size));
+        texts.collect::<Vec<_>>().join(" ")
+    });
+    (text, runs)
+}
+
+#[test]
+fn the_selected_records_are_a_signal_that_follows_both() {
+    let scene = scene();
+    let chosen = scene
+        .ui
+        .state(vec!["c".to_owned(), "a".into(), "x".into(), "c".into()]);
+    let (text, _) = selection(&scene, chosen);
+    // In the order of the records, each once, and none for a key that there is not.
+    assert_eq!(text.get(), "a4 c2");
+    scene.files.update("c", |file| file.size = 9);
+    assert_eq!(text.get(), "a4 c9");
+    scene.files.sort_by(|a, b| b.name.cmp(&a.name));
+    assert_eq!(text.get(), "c9 a4");
+    scene.files.remove("a");
+    assert_eq!(text.get(), "c9");
+    scene.files.put(file("x", 1));
+    assert_eq!(text.get(), "c9 x1");
+    chosen.set(vec!["b".into()]);
+    assert_eq!(text.get(), "b3");
+    scene.files.set([]);
+    assert_eq!(text.get(), "");
+    assert_eq!(scene.errors(), Vec::<String>::new());
+}
+
+#[test]
+fn without_a_selection_no_change_of_a_record_is_a_change() {
+    let scene = scene();
+    let chosen = scene.ui.state(Vec::new());
+    let (text, runs) = selection(&scene, chosen);
+    scene.files.update("c", |file| file.size = 9);
+    assert_eq!((text.get().as_str(), runs.get()), ("", 1));
+    chosen.set(vec!["c".into()]);
+    assert_eq!((text.get().as_str(), runs.get()), ("c9", 2));
+}
+
+/// A record that counts its copies.
+struct Counted(String, Rc<Cell<u32>>);
+
+impl Clone for Counted {
+    fn clone(&self) -> Self {
+        self.1.set(self.1.get() + 1);
+        Counted(self.0.clone(), Rc::clone(&self.1))
+    }
+}
+
+#[test]
+fn only_the_selected_records_are_copied() {
+    let scene = scene();
+    let ui = scene.ui;
+    let copies = Rc::new(Cell::new(0));
+    let all = (0..1000).map(|n| Counted(n.to_string(), Rc::clone(&copies)));
+    let records = ui.records(all.collect::<Vec<_>>(), |one| one.0.clone());
+    let chosen = ui.state(vec!["7".to_owned(), "70".into()]);
+    let count = records.selected(&chosen).map(Vec::len);
+    assert_eq!((count.get(), copies.get()), (2, 2));
 }
 
 #[test]
@@ -445,6 +514,12 @@ fn another_application_has_its_own_records() {
     assert_eq!(one.errors().len(), 1);
     two.files.set([]);
     assert_eq!(one.shown(), "a4 b3 c2 d1");
+
+    let chosen = two.ui.state(vec!["b".to_owned()]);
+    let found = one.files.selected(&chosen);
+    assert_eq!(one.errors().len(), 1);
+    chosen.set(vec!["c".into()]);
+    assert_eq!(found.get(), [file("b", 3)]);
 }
 
 #[derive(Clone, Copy, Debug)]

@@ -1,0 +1,5 @@
+Package {
+    name: "form"
+    entry: "form.main"
+    deps: [Dep { name: "nativane", source: .Path { path: "../.." }, allow_ffi: true }]
+}

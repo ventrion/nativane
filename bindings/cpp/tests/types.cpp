@@ -243,6 +243,11 @@ void test()
     POSSIBLE(u.ui().label().text(u.ui().records({1, 2}, same).map(words)));
     IMPOSSIBLE(u.ui().label().text(u.ui().records({1, 2}, same)));
     IMPOSSIBLE(u.ui().records({1, 2}, same).map([](std::vector<int>& all) { return all.size(); }));
+    // The keys as a Table gives them.
+    POSSIBLE(u.ui().label().text(
+        u.ui().records({1, 2}, same).selected(u.ui().state(std::vector<std::string>{})).map(words)));
+    IMPOSSIBLE(u.ui().records({1, 2}, same).selected(u.ui().state("a"s)));
+    IMPOSSIBLE(u.ui().records({1, 2}, same).selected(std::vector<std::string>{}));
     POSSIBLE(u.ui().table().records(
         u.ui().records({1, 2}, same), [](int) { return std::vector{"a", "b"}; }));
     POSSIBLE(u.ui().table().records(
@@ -255,10 +260,12 @@ void test()
         u.ui().records({1, 2}, same), [](int) { return std::vector{"a"}; }));
     POSSIBLE(u.ui().table().scroll_to("a"));
     IMPOSSIBLE(u.ui().table().scroll_to(1));
-    // Without a copy there is neither `get` nor `update`.
+    // Without a copy there is no `get`, `selected` or `update`.
     const auto held = [](const std::unique_ptr<int>&) { return "key"; };
     POSSIBLE(u.ui().template records<std::unique_ptr<int>>({}, held).put(nullptr));
     IMPOSSIBLE(u.ui().template records<std::unique_ptr<int>>({}, held).get("a"));
+    IMPOSSIBLE(u.ui().template records<std::unique_ptr<int>>({}, held).selected(
+        u.ui().state(std::vector<std::string>{})));
     IMPOSSIBLE(u.ui().template records<std::unique_ptr<int>>({}, held).update(
         "a", [](std::unique_ptr<int>&) {}));
 

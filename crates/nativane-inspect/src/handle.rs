@@ -853,6 +853,9 @@ fn no_resize(app: &Application, kind: WidgetKind) -> String {
                        instead, for example with Playwright's setViewportSize";
         return message.into();
     }
+    if kind == WidgetKind::Window {
+        return "the Window is embedded: the application around it decides its size".into();
+    }
     format!(
         "only a Window or Dialog can be resized, not {}",
         kind.with_article()

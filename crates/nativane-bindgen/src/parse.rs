@@ -76,6 +76,7 @@ const RESERVED: &[&str] = &[
     "TableRows",
     "PropertyId",
     "Rect",
+    "RootSizes",
     "Scale",
     "Self",
     "SignalId",

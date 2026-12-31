@@ -28,7 +28,7 @@ func build(ui nativane.UI) error {
 	hasTip := nativane.NewState(ui, false)
 
 	// snippet: share
-	// The tip is an input of the signal, so a click on it computes anew.
+	// The line follows all three, so no handler has to think of it.
 	each := nativane.Combine(amount, people, func(amount, people string) float64 {
 		return number(amount) / number(people)
 	})

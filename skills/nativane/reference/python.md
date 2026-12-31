@@ -1,13 +1,30 @@
 <!-- Generated from the API of Nativane. Do not edit. -->
 # Nativane in Python
 
-The API of Nativane for applications in Python, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application. `nativane skill install` puts this skill into your project; the command is in the checkout: `cargo install --locked --path crates/nativane-cli`.
+The API of Nativane for applications in Python, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application. `nativane skill install` puts this skill into your project; `cargo install --locked nativane-cli` installs the command.
 
 Contents: [Install it](#install-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Install it
 
-Nothing is published on PyPI. The package is in a checkout of the repository, on a shared library that is built from it with Rust 1.92 or later. It needs Python 3.11 or later and no other package; on Linux also GTK 4.14 or later with its development files (`libgtk-4-dev` on Debian), on Windows the build tools of Visual Studio, and on macOS the command line tools of Xcode (`xcode-select --install`), both for Rust. With the checkout in `../nativane`:
+```sh
+pip install nativane
+```
+
+The wheel brings the library along. It needs Python 3.11 or later and no other package; on Linux also GTK 4.14 or later and glibc 2.39 or later, as in Ubuntu 24.04, Debian 13 and Fedora 40. On Windows it is for x86_64, on macOS for both processors. This is an alpha: a new version may break an application, so name the exact version in its requirements, `nativane==0.1.0`.
+
+Start the application, here with the inspection switched on, which the library has by default:
+
+```sh
+NATIVANE_INSPECT=1 python3 notes.py
+```
+
+```powershell
+$env:NATIVANE_INSPECT = 1
+python notes.py
+```
+
+For what is not released yet, use a checkout of the repository, here in `../nativane`, and build the library with Rust 1.92 or later. That needs on Linux the development files of GTK (`libgtk-4-dev` on Debian), on Windows the build tools of Visual Studio, and on macOS the command line tools of Xcode (`xcode-select --install`):
 
 ```sh
 (cd ../nativane && cargo build -p nativane-ffi)
@@ -31,18 +48,9 @@ $env:PYTHONPATH = "$PWD\..\nativane\bindings\python\src"
 $env:NATIVANE_LIBRARY = "$PWD\..\nativane\target\debug\nativane_ffi.dll"
 ```
 
-Then start the application, here with the inspection switched on, which the library has by default:
+A wheel of your own is built with `NATIVANE_LIBRARY=$PWD/target/release/libnativane_ffi.so uv build --wheel bindings/python` in the checkout, after `cargo build --release -p nativane-ffi`. On macOS the file is `libnativane_ffi.dylib`, on Windows `nativane_ffi.dll`.
 
-```sh
-NATIVANE_INSPECT=1 python3 notes.py
-```
-
-```powershell
-$env:NATIVANE_INSPECT = 1
-python notes.py
-```
-
-A wheel that brings the library along is built with `NATIVANE_LIBRARY=$PWD/target/release/libnativane_ffi.so uv build --wheel bindings/python` in the checkout, after `cargo build --release -p nativane-ffi`. On macOS the file is `libnativane_ffi.dylib`, on Windows `nativane_ffi.dll`. There, `pythonw` runs an application without a console, where printed errors are lost.
+On Windows, `pythonw` runs an application without a console, where printed errors are lost.
 
 On macOS any Python 3.11 or later will do, that of Homebrew, python.org or uv, but not the older `/usr/bin/python3`. `App.run` has to be called on the main thread; on another it raises a `RunError`. In the Dock and the menu bar the application has the name of the interpreter. Command and Q asks every window to close, as the user does with its button. `NATIVANE_BACKGROUND=1` keeps its windows behind those of others and gives the application a clipboard of its own, so that it neither reads nor changes that of the user, for tests.
 
@@ -175,7 +183,7 @@ if __name__ == "__main__":
 
 ## States and signals
 
-`ui.state(value)` makes a `State`, which `set` and `update` change and `get` reads. The function of `update` returns the new value. `map` and `combine` derive a `Signal`, which is read only. A derived signal is computed again only when one of its inputs changes: what else its function reads, such as another state with `get`, is not followed, so name it as an input. A `State` is a `Signal` too, and every signal has `get`. A signal cannot be used as a condition: call `get`. A property that is given a state or a signal follows it; a property that is given a value stops following.
+`ui.state(value)` makes a `State`, which `set` and `update` change and `get` reads. The function of `update` returns the new value. `map` and `combine` derive a `Signal`, which is read only. A derived signal is computed again only when one of its inputs changes. So it is an error if its function reads another state, signal or records with `get`: name each with `combine`, as in `a.combine(b, f).combine(c, g)`. A `State` is a `Signal` too, and every signal has `get`. A signal cannot be used as a condition: call `get`. A property that is given a state or a signal follows it; a property that is given a value stops following.
 
 State goes one way. A control that the user changes, such as a text input, check box, select or slider, and that follows a state needs `on_change` to set it, or what the user enters is undone. The values of a node cannot be read back from it: what the program needs later is in a state.
 
@@ -255,6 +263,10 @@ table = (
     .on_submit(lambda: open_all(chosen.get()))
 )
 
+# It follows the selection and the records.
+size = files.selected(chosen).map(lambda found: sum(f.size for f in found))
+status = ui.label().text(size.map(lambda size: f"{size} kB selected"))
+
 files.update("src/main.rs", lambda file: replace(file, size=14))
 ```
 
@@ -269,6 +281,7 @@ files.update("src/main.rs", lambda file: replace(file, size=14))
 | `set(records)` | Replaces all. |
 | `all()` | A new list of all of them, in their order, as to save them. |
 | `map(function)` | A signal of all of them, in a sequence that is read only, for example for their number. |
+| `selected(keys)` | A signal of the records with the keys of another signal, a list in their order. What is gone is not in it. |
 
 A record is the object itself, not a copy: one that is changed in place has to go through `put` or `update`, or no Table learns of it. A frozen dataclass and `dataclasses.replace` avoid that.
 

@@ -2,11 +2,12 @@
 
 mod gen_files;
 mod site_data;
+mod version;
 
 use std::path::Path;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: cargo xtask gen [--check] | finished \
+const USAGE: &str = "usage: cargo xtask gen [--check] | finished | version [<new>] \
                      | site-data [--revision <text>] [<directory>]";
 
 fn main() -> ExitCode {
@@ -16,6 +17,8 @@ fn main() -> ExitCode {
         ["gen"] => false,
         ["gen", "--check"] => true,
         ["finished"] => return finished(&root),
+        ["version"] => return version(&root, None),
+        ["version", new] => return version(&root, Some(new)),
         ["site-data", ref rest @ ..] => return site_data(&root, rest),
         _ => {
             eprintln!("{USAGE}");
@@ -34,6 +37,24 @@ fn main() -> ExitCode {
             for path in written {
                 println!("wrote {path}");
             }
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Prints the version, after it has given all crates and packages the new one.
+fn version(root: &Path, new: Option<&str>) -> ExitCode {
+    let result = match new {
+        Some(new) => version::write(root, new),
+        None => Ok(()),
+    };
+    match result.and_then(|()| version::read(root)) {
+        Ok(version) => {
+            println!("{version}");
             ExitCode::SUCCESS
         }
         Err(error) => {

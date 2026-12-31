@@ -1,0 +1,47 @@
+/// Does not compile. Each function that ends with `// wrong` is an error, and no other one, as
+/// `scripts/binding-tests.sh blood` checks.
+namespace wrong
+
+struct State { count: i64 = 0, name: str = "" }
+enum Msg { Add, Named { name: str } }
+
+fn right(mut ui: nativane.Ui<State, Msg>) needs { nativane.Lib } {
+    let label = ui.label().text("a").width(3.0).width(nativane.AUTO).bind_text(mut ui, { s => s.name.clone() })
+    let _ = ui.window().child(ui.column().child(label).padding(1.0).align(.Center))
+}
+
+// Names.
+fn n1(ui: nativane.Ui<State, Msg>) needs { nativane.Lib } { let _ = ui.gauge() } // wrong
+fn n2(label: nativane.Label) needs { nativane.Lib } { let _ = label.caption("a") } // wrong
+fn n3(label: nativane.Label) needs { nativane.Lib } { let _ = label.gap(1.0) } // wrong
+fn n4(window: nativane.Window) needs { nativane.Lib } { let _ = window.grow(1.0) } // wrong
+fn n5(column: nativane.Column) needs { nativane.Lib } { let _ = column.align(.Left) } // wrong
+
+// Events.
+fn e1(mut ui: nativane.Ui<State, Msg>, label: nativane.Label) needs { nativane.Lib } { let _ = label.on_click(mut ui, .Add) } // wrong
+fn e2(mut ui: nativane.Ui<State, Msg>, button: nativane.Button) needs { nativane.Lib } { let _ = button.on_click(mut ui, 1u64) } // wrong
+fn e3(mut ui: nativane.Ui<State, Msg>, input: nativane.TextInput) needs { nativane.Lib } { let _ = input.on_change(mut ui, { is_on: bool => Msg.Add }) } // wrong
+fn e4(mut ui: nativane.Ui<State, Msg>, input: nativane.TextInput) needs { nativane.Lib } { let _ = input.on_change(mut ui, { move text => text }) } // wrong
+
+// A function that is kept cannot remember a variable, change the state or use a node.
+fn k1(mut ui: nativane.Ui<State, Msg>, label: nativane.Label, more: str) needs { nativane.Lib } { let _ = label.bind_text(mut ui, { s => "${s.name}$more" }) } // wrong
+fn k2(mut ui: nativane.Ui<State, Msg>, label: nativane.Label) needs { nativane.Lib } { let _ = label.bind_text(mut ui, { s => { s.count = 1; "a" } }) } // wrong
+
+// Children.
+fn c1(ui: nativane.Ui<State, Msg>, label: nativane.Label) needs { nativane.Lib } { let _ = label.child(ui.label()) } // wrong
+fn c2(ui: nativane.Ui<State, Msg>, column: nativane.Column) needs { nativane.Lib } { let _ = column.child(ui.window()) } // wrong
+fn c3(column: nativane.Column) needs { nativane.Lib } { let _ = column.child("a") } // wrong
+fn c4(window: nativane.Window) needs { nativane.Lib } { window.detach() } // wrong
+fn c5(label: nativane.Label) needs { nativane.Lib } { let _ = label.focus() } // wrong
+fn c6(message: nativane.Message, label: nativane.Label) needs { nativane.Lib } { message.open(label) } // wrong
+
+// Values.
+fn v1(label: nativane.Label) needs { nativane.Lib } { let _ = label.text(1u64) } // wrong
+fn v2(label: nativane.Label) needs { nativane.Lib } { let _ = label.visible("false") } // wrong
+fn v3(label: nativane.Label) needs { nativane.Lib } { let _ = label.width("3") } // wrong
+fn v4(column: nativane.Column) needs { nativane.Lib } { let _ = column.align(nativane.Justify.End) } // wrong
+fn v5(select: nativane.Select) needs { nativane.Lib } { let _ = select.options("A4") } // wrong
+fn v6(mut ui: nativane.Ui<State, Msg>, label: nativane.Label) needs { nativane.Lib } { let _ = label.bind_text(mut ui, { s => s.count }) } // wrong
+
+// A handle comes from the library alone.
+fn h1() -> nativane.Label { nativane.Label { id: 1 } } // wrong

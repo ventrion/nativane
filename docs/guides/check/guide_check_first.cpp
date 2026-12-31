@@ -28,12 +28,13 @@ void build(nativane::ui ui)
     auto has_tip = ui.state(false);
 
     // snippet: share
-    // A fault: the tip is only read here, so a click on it computes nothing.
-    auto share = amount.combine(people,
-        [=](const std::string& total, const std::string& count) {
-            const double tip = has_tip.get() ? 1.1 : 1.0;
-            return money(number(total) * tip / number(count));
-        });
+    // A fault: every handler has to call this, and that of the tip does not.
+    auto share = ui.state("");
+    auto split = [=] {
+        const double tip = has_tip.get() ? 1.1 : 1.0;
+        share.set(money(number(amount.get()) * tip / number(people.get())));
+    };
+    split();
     // end: share
 
     // snippet: amount
@@ -42,14 +43,20 @@ void build(nativane::ui ui)
                             .id("amount")
                             .grow(1)
                             .value(amount)
-                            .on_change([=](const std::string& text) { amount.set(text); });
+                            .on_change([=](const std::string& text) {
+                                amount.set(text);
+                                split();
+                            });
     // end: amount
     auto people_field = ui.select()
                             .id("people")
                             .accessible_label("People")
                             .options({"1", "2", "3", "4"})
                             .value(people)
-                            .on_change([=](const std::string& chosen) { people.set(chosen); });
+                            .on_change([=](const std::string& chosen) {
+                                people.set(chosen);
+                                split();
+                            });
     auto tip = ui.checkbox()
                    .id("tip")
                    .text("Add 10% tip")

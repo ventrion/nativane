@@ -65,7 +65,9 @@ impl Shared {
         if is_on_page {
             self.page_theme()
         } else {
-            self.theme()
+            let window = Self::top(&self.nodes.borrow(), node);
+            let around = window.and_then(|window| self.embedded_theme(window));
+            around.unwrap_or_else(|| self.theme())
         }
     }
 
@@ -209,7 +211,7 @@ impl Shared {
         let takes_focus = owner.is_some_and(|owner| is_on_old(&owner) && self.keeps_focus(owner));
         self.pages(tabs, |pages| pages.shown = page);
         if let (true, Some(window), Some(control)) = (takes_focus, window, self.handle(tabs)) {
-            if self.handle(window) == Some(sys::active_window()) {
+            if self.handle(window).is_some_and(sys::has_keyboard) {
                 sys::set_focus(control);
             } else {
                 self.save_focus(window, Some(control));
@@ -393,7 +395,7 @@ impl Shared {
             Message::CloseRequested => Some(0),
             // What had the focus on it is hidden, and it belongs to nobody then.
             Message::Focused => {
-                sys::set_focus(sys::top(page));
+                sys::set_focus(self.window_of(page));
                 Some(0)
             }
             message => self.handle_in_window(node, page, message),

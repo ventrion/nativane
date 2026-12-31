@@ -39,3 +39,8 @@ mod backend;
 mod backend;
 
 pub(crate) use backend::run;
+#[cfg(any(
+    all(target_os = "linux", feature = "gtk"),
+    all(windows, feature = "win32")
+))]
+pub(crate) use backend::{Running, start};

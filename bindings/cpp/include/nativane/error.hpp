@@ -156,6 +156,7 @@ struct error_handler_of final : error_handler {
 
 class reporter;
 struct computing;
+struct computes_signal;
 
 /// What the library and the binding tell each other on one thread.
 struct thread_state {
@@ -178,6 +179,8 @@ struct thread_state {
     bool has_failed_computed = false;
     /// Those of the binding that only compute and are running, the innermost first.
     computing* computations = nullptr;
+    /// The functions that compute a signal and are running, the innermost first.
+    computes_signal* functions = nullptr;
 };
 
 inline constinit thread_local thread_state this_thread{};
@@ -274,6 +277,17 @@ private:
 
 public:
 
+    /// Whether no signal that is made in this place has read what is no input of it.
+    bool is_first_at(const std::source_location& place)
+    {
+        for (const std::source_location& one : told_at_)
+            if (one.line() == place.line() && one.column() == place.column()
+                && std::string_view(one.file_name()) == place.file_name())
+                return false;
+        told_at_.push_back(place);
+        return true;
+    }
+
     /// The interface is built: returns the errors. Later ones go to the handler.
     std::vector<error> finish()
     {
@@ -296,6 +310,7 @@ private:
     reporter* next_;
     std::vector<error> collected_;
     std::vector<error> held_;
+    std::vector<std::source_location> told_at_;
     bool is_building_ = true;
     bool is_handling_ = false;
 };
@@ -359,6 +374,41 @@ struct computing {
     const nva_app app;
     computing* const outer;
 };
+
+/// Lives as long as a function of the application computes a signal. What it reads
+/// besides the inputs, the signal does not follow.
+struct computes_signal {
+    computes_signal(nva_app in, const call& given, const nva_signal (&of)[2], bool& told) noexcept
+        : app(in), from(given), inputs(of), is_told(told),
+          outer(std::exchange(this_thread.functions, this))
+    {
+    }
+    computes_signal(const computes_signal&) = delete;
+    computes_signal& operator=(const computes_signal&) = delete;
+    ~computes_signal() { this_thread.functions = outer; }
+
+    const nva_app app;
+    const call& from;
+    const nva_signal (&inputs)[2];
+    /// Whether this signal has read something else before.
+    bool& is_told;
+    computes_signal* const outer;
+};
+
+/// Called when the application reads a signal, or records with this one. Reports it if
+/// the function of another signal does it that has not got it as an input. Each place that
+/// makes signals is told of once.
+inline void reads(nva_app app, nva_signal id, const char* wrong)
+{
+    computes_signal* const by = this_thread.functions;
+    if (by == nullptr || by->app != app || by->is_told || id == 0 || id == by->inputs[0]
+        || id == by->inputs[1])
+        return;
+    by->is_told = true;
+    // After the end nothing changes, so nothing gets out of date.
+    if (reporter* const to = reporter::of(app); to != nullptr && to->is_first_at(by->from.where))
+        to->report(by->from, wrong);
+}
 
 /// The handler for errors that the library gets.
 inline void on_error(void* user_data, nva_status status, nva_bool is_returned) noexcept

@@ -2,7 +2,7 @@
 name: nativane
 description: Writing and debugging applications with Nativane, a UI toolkit for native applications written as code in Rust, C++, Python or Go (GTK4 controls on Linux, those of Win32 on Windows and of AppKit on macOS, and for Rust HTML controls in a browser). Use when creating or changing a window, form or list with Nativane, when code imports or depends on nativane, or when looking at and operating a running Nativane application with the `nativane` command or its MCP tools.
 metadata:
-  version: "0.0.0"
+  version: "0.1.0"
 ---
 <!-- Generated from the API of Nativane. Do not edit. -->
 
@@ -31,14 +31,14 @@ Do not search for these, they do not exist yet:
 - No tooltips, timers, drag and drop or notifications, and only texts on the clipboard. No way to read or set how far a ScrollView is scrolled, only to scroll to a node.
 - No drawing, and no styling: no fonts, colors or borders. Controls look as the platform draws them.
 - The browser has only Rust, and shows no Menus, context menus or dialogs for files (Rust can ask for both): it runs without them, so give what matters a Button too.
-- Nothing is published in a registry: depend on a checkout or the repository, `https://github.com/ventrion/nativane`.
+- No packages for C++ in vcpkg or Conan: each release has an archive for it.
 
 ## How an application is written
 
 1. Start an application with an id that has two parts or more, such as `org.example.Notes`, and a function that builds the interface.
 2. In it, make one Window with one child, usually a Column, and put everything into that. Its Menus are further children of the Window.
 3. A node is a handle. Its methods set properties and handlers, while the interface is built and later, from a handler.
-4. What changes lives in a state. Properties follow states, and signals that are computed from them. State goes one way: a control that the user changes, and whose `value`, `checked`, `number` or `selection` follows a state, needs a change handler that sets the state. A signal is computed again when one of the inputs it was made from changes, not when something else that its function reads does.
+4. What changes lives in a state. Properties follow states, and signals that are computed from them. State goes one way: a control that the user changes, and whose `value`, `checked`, `number` or `selection` follows a state, needs a change handler that sets the state. A signal is computed again when one of its inputs changes. If its function reads another state, that is an error: name it with `combine`.
 5. Give every node that is operated, or whose value you want to check, an `id` of its own. In a list, put the number of the entry into the id, such as `remove-3`.
 6. Give every control without a `text` of its own, such as a TextInput, Select, Table or ProgressBar, an `accessible_label`. A placeholder is not a name.
 7. A wrong call does not fail where it is made. The errors of the build function come out of the start together, later ones go to an error handler or stderr. Read them.
@@ -82,7 +82,7 @@ Layout is CSS flexbox. A Column places its children from top to bottom, a Row fr
 
 ## The loop: start, look, operate, correct
 
-The command `nativane` looks at a running application and operates it as a user would. Install it from a checkout in `../nativane`:
+The command `nativane` looks at a running application and operates it as a user would. `cargo install --locked nativane-cli` installs it. For what is not released yet, take it from a checkout in `../nativane`:
 
 ```sh
 cargo install --locked --path ../nativane/crates/nativane-cli
