@@ -265,7 +265,7 @@ fn no_picture_is_without_the_drawing_or_has_that_of_another_size() {
     assert_eq!(drawn.take(), 1, "once for the new size");
 
     level.set(20.0);
-    turn();
+    wait_until("the new state", || drawn.get() > 0);
     let bar = |_| vec![(21, 11), (45, 11)];
     let (_, colors) = seen(window, bar);
     assert!(colors[0] == blue && colors[1] != blue);

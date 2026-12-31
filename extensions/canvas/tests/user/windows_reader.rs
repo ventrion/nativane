@@ -1,6 +1,7 @@
 //! A screen reader, with UI Automation from another process than that of the program.
 
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
@@ -129,7 +130,7 @@ pub fn places(process: u32, canvas: &str) -> Vec<[i32; 2]> {
         .collect()
 }
 
-/// The name of what has the focus, and the part at the middle of another one.
+/// The name of what has the focus.
 pub fn focused() -> String {
     // SAFETY: takes nothing.
     let name = unsafe {
@@ -153,7 +154,7 @@ type Words = Arc<Mutex<Vec<String>>>;
 /// Hears of each choice and each focus in a program, as long as it lives.
 pub struct Listener {
     own: IUIAutomation,
-    pub words: Words,
+    words: Words,
 }
 
 #[implement(IUIAutomationEventHandler, IUIAutomationFocusChangedEventHandler)]
@@ -163,7 +164,8 @@ impl Ear {
     fn hear(&self, what: &str, of: Ref<IUIAutomationElement>) -> Result<()> {
         // SAFETY: takes nothing.
         let name = unsafe { of.ok()?.CurrentName() }?;
-        self.0.lock().unwrap().push(format!("{what} {name:?}"));
+        let name = String::try_from(&name).unwrap_or_default();
+        self.0.lock().unwrap().push(format!("{what} {name}"));
         Ok(())
     }
 }
@@ -196,8 +198,15 @@ impl Listener {
         Listener { own, words }
     }
 
-    pub fn has_heard(&self, word: &str) -> bool {
-        self.words.lock().unwrap().iter().any(|one| one == word)
+    /// Waits until it has heard this.
+    #[track_caller]
+    pub fn hears(&self, word: &str) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !self.words.lock().unwrap().iter().any(|one| one == word) {
+            let all = self.words.lock().unwrap().clone();
+            assert!(Instant::now() < deadline, "not {word}, but {all:?}");
+            std::thread::yield_now();
+        }
     }
 }
 

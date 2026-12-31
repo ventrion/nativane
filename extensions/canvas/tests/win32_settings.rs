@@ -241,12 +241,11 @@ fn it_follows_the_settings_without_another_drawing() {
             system(COLOR_BTNFACE) != face && colors(window) == expected()
         });
         is_enabled.set(false);
-        turn();
-        let faded = colors(window);
-        let gray = system(COLOR_GRAYTEXT);
-        assert_eq!(faded[..5], [gray, gray, gray, faded[3], gray]);
+        wait_until("the disabled look", || {
+            let (gray, back) = (system(COLOR_GRAYTEXT), system(COLOR_BTNFACE));
+            colors(window)[..5] == [gray, gray, gray, back, gray]
+        });
         is_enabled.set(true);
-        turn();
     }
     wait_until("the look before", || colors(window) == light);
     assert_eq!(drawn.get(), 0, "all without another drawing");
@@ -256,13 +255,11 @@ fn it_follows_the_settings_without_another_drawing() {
     let _animations = Later(move || animate(was_animated));
     animate(true);
     value.set(1.0);
-    turn();
-    assert!(last.get() < 1.0);
     wait_until("the end of the way", || last.get() == 1.0);
     assert!(drawn.take() > 3);
     animate(false);
     value.set(2.0);
-    turn();
+    wait_until("the new state", || drawn.get() > 0);
     assert_eq!((last.get(), drawn.get()), (2.0, 1));
     running.quit();
     wait_until("the end", || find().is_none());

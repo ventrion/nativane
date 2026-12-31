@@ -348,22 +348,16 @@ fn a_screen_reader_gets_the_parts_and_chooses_one() {
     {
         let places: Vec<_> = (1..=5).map(|place| [place, 5]).collect();
         assert_eq!(reader::places(process, "Rating"), places);
-        soon("the event of the choice", || {
-            ears.has_heard("chosen \"4 stars\"").then_some(())
-        });
+        ears.hears("chosen 4 stars");
         let user = user::User::at(process);
         reader::give_focus(process, "Rating", 1);
-        soon("the event of the focus", || {
-            ears.has_heard("focus \"2 stars\"").then_some(())
-        });
+        ears.hears("focus 2 stars");
         assert_eq!(reader::focused(), "2 stars");
         // The focus alone chooses nothing, and the arrow goes on from there.
         stars.shows("rating", "4", "4 stars");
         user.press(user::Key::Right);
         stars.shows("rating", "3", "3 stars");
-        soon("the event of the arrow", || {
-            ears.has_heard("focus \"3 stars\"").then_some(())
-        });
+        ears.hears("focus 3 stars");
     }
     stars.act("open", ActionKind::Toggle, None).unwrap();
     soon("disabled parts", || {
