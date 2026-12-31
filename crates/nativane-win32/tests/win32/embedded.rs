@@ -524,12 +524,25 @@ fn a_page_that_moves_as_its_window_goes_leaves_the_new_one_free() {
     let scene = Scene::new();
     let (page, around) = (&scene.page, &scene.around);
     let button = page.button(page.column, "press");
+    // The page is in a panel of the program, which is what moves. The shell hears nothing
+    // of that.
+    let panel = control("Static", "", wm::WINDOW_STYLE(0), 400.0, 200.0).unwrap();
+    let put = |window: HWND, inside: HWND| {
+        // SAFETY: takes handles and numbers.
+        unsafe {
+            wm::SetParent(window, Some(inside)).unwrap();
+            wm::MoveWindow(window, 0, 40, 400, 200, true).unwrap();
+        }
+    };
+    put(panel, around.window);
+    put(page.shell, panel);
+    show(panel, true);
     around.show();
     page.wait_shown(button);
     let (dialog, _) = page.dialog();
     let other = Around::new();
     other.show();
-    other.take(page.shell);
+    put(panel, other.window);
     around.destroy();
     wait_for("the end of the Dialog", || {
         page.app.observe(dialog).is_err() && is_enabled(other.window)

@@ -438,7 +438,9 @@ impl Shared {
             // Of a `focus` while another window had the keyboard.
             self.restore_focus(node);
         }
-        if before == Some(now) {
+        // Also where the colours of the user are others now, which has taken what was worn.
+        let is_bare = now.color.is_some() && self.embedded_theme(node).is_none();
+        if before == Some(now) && !is_bare {
             return;
         }
         if let Some(content) = self.embedded_content(node)
@@ -453,9 +455,7 @@ impl Shared {
             self.sized(node);
             self.sink.invalidate_measurements();
         }
-        // Also where there is none now, as with a contrast theme: what is worn may be of
-        // before.
-        if before.map(|before| before.color) != Some(now.color) {
+        if before.and_then(|before| before.color) != now.color || is_bare {
             self.wear(node, now.color);
         }
         let place = |around: Around| (around.top, around.is_visible);
@@ -501,11 +501,13 @@ impl Shared {
         self.with_embedded(node, |embedded| embedded.theme.clone())?
     }
 
-    /// The colours of the user are others now, and those around may be, too.
+    /// The colours of the user are others now, and those around may be, too. What is known
+    /// of the latter stays until it is looked at again: whether the application is dark
+    /// must not change between the looks at one window and at the next.
     pub fn forget_places(&self) {
         let mut embedded = self.embedded.borrow_mut();
         for embedded in embedded.values_mut() {
-            embedded.around = None;
+            embedded.theme = None;
             self.is_outdated.set(true);
         }
         drop(embedded);
