@@ -16,6 +16,9 @@ package nativane
 //		return nativane.ExtensionSet(g, "Level", "level", level, g.setLevel)
 //	}
 //
+// An enum of the extension is a type with a method String, which returns the name in the
+// description, and the empty string for a value that it does not have.
+//
 // The package that declares such a type is taken as the binding: errors name the line of
 // who calls it.
 
@@ -26,6 +29,7 @@ import "C"
 
 import (
 	"fmt"
+	"math"
 	"reflect"
 	"runtime/cgo"
 	"strconv"
@@ -127,12 +131,14 @@ type tracked struct {
 type eventSlot struct {
 	instance *extended
 	handle   cgo.Handle
+	// The method that sets the handler.
+	name string
 	// The property that the event tells of.
 	property *tracked
 	// Called with the value of the event, nil without one.
 	handler *callback
-	// The value of the type of the handler.
-	value func(told any) any
+	// The value of the type of the handler, and whether the binding knows it.
+	value func(told any) (any, bool)
 }
 
 // NewExtension makes a node of the kind Self and its instance, for the constructor in the
@@ -281,11 +287,27 @@ func (e *extended) property(name string) *tracked {
 	return found
 }
 
+// isUnknown says whether a value of an enum is one that the binding does not have, which a
+// newer library may tell of.
+func isUnknown(value any) bool {
+	name, hasName := value.(fmt.Stringer)
+	return hasName && name.String() == ""
+}
+
 // textOfValue is a value for an agent.
 func textOfValue(value any) string {
 	number, isNumber := value.(float64)
-	if !isNumber {
+	switch {
+	case isUnknown(value):
+		return fmt.Sprintf("%d", value)
+	case !isNumber:
 		return fmt.Sprint(value)
+	case math.IsInf(number, 1):
+		return "inf"
+	case math.IsInf(number, -1):
+		return "-inf"
+	case math.IsNaN(number):
+		return "nan"
 	}
 	// As C and most languages write it.
 	for precision := 15; precision < 17; precision++ {
@@ -479,23 +501,23 @@ func slotFor[T any](e *extended, method string, tell ExtensionTell, from *call) 
 	if slot := e.slots[method]; slot != nil {
 		return slot
 	}
-	slot := &eventSlot{instance: e}
+	slot := &eventSlot{instance: e, name: method}
 	var function unsafe.Pointer
 	of := reflect.TypeFor[T]()
 	switch of.Kind() {
 	case reflect.Struct:
 		function = C.nativane_go_foreign
-		slot.value = func(any) any { return nil }
+		slot.value = func(any) (any, bool) { return nil, true }
 	case reflect.Float64:
 		function = C.nativane_go_foreign_f64
-		slot.value = func(told any) any { return told }
+		slot.value = func(told any) (any, bool) { return told, true }
 	case reflect.String:
 		function = C.nativane_go_foreign_string
-		slot.value = func(told any) any { return told }
+		slot.value = func(told any) (any, bool) { return told, true }
 	default:
 		// A bool or an enum.
 		function = C.nativane_go_foreign_i32
-		slot.value = func(told any) any {
+		slot.value = func(told any) (any, bool) {
 			value := reflect.New(of).Elem()
 			number, _ := told.(int32)
 			if of.Kind() == reflect.Bool {
@@ -503,7 +525,8 @@ func slotFor[T any](e *extended, method string, tell ExtensionTell, from *call) 
 			} else {
 				value.SetInt(int64(number))
 			}
-			return value.Interface()
+			found := value.Interface()
+			return found, !isUnknown(found)
 		}
 	}
 	slot.handle = cgo.NewHandle(slot)
@@ -525,12 +548,12 @@ func (s *eventSlot) post(told any) {
 	if s.property != nil {
 		s.property.queued++
 	}
-	value := s.value(told)
-	run := func() { s.run(value) }
+	value, isKnown := s.value(told)
+	run := func() { s.run(value, isKnown) }
 	s.instance.app.post(&callback{call: s.instance.made, app: s.instance.app, run: run})
 }
 
-func (s *eventSlot) run(value any) {
+func (s *eventSlot) run(value any, isKnown bool) {
 	e, p := s.instance, s.property
 	if e.hasEnded {
 		return
@@ -538,6 +561,7 @@ func (s *eventSlot) run(value any) {
 	if p != nil {
 		p.queued--
 		p.isHandled = true
+		defer func() { p.isHandled = false }()
 		p.has = value
 		for name, one := range e.properties {
 			if one == p {
@@ -546,7 +570,16 @@ func (s *eventSlot) run(value any) {
 		}
 	}
 	// That of now, also if it sets another one while it runs.
-	if handler := s.handler; handler != nil {
+	switch handler := s.handler; {
+	case !isKnown:
+		// As the handler that would have heard of it, or else the one who made the node.
+		from := call{e.kind, s.name, e.made.at}
+		if handler != nil {
+			from = handler.call
+		}
+		e.app.report(from.error(fmt.Sprintf(
+			"the library tells the value %d, which this binding does not know", value)))
+	case handler != nil:
 		handler.guard(func() { handler.run.(func(any))(value) })
 	}
 	if p != nil {

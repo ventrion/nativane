@@ -41,7 +41,7 @@ struct nativane_sample_stepper {
 
 static char message[200];
 static nativane_sample_stepper *last;
-static int32_t count, fails;
+static int32_t count, fails, tells_on_free;
 static double begins_with = -1;
 
 static int32_t refuse(const char *why, const char *text, size_t length)
@@ -149,6 +149,10 @@ nativane_sample_stepper *nativane_sample_stepper_new(void)
 
 void nativane_sample_stepper_free(nativane_sample_stepper *stepper)
 {
+    if (tells_on_free && stepper->on_change != NULL) {
+        tells_on_free = 0;
+        stepper->on_change(stepper->user_data[amount_event], stepper->amount);
+    }
     if (stepper == last)
         last = NULL;
     --count;
@@ -371,6 +375,13 @@ nativane_sample_stepper *nativane_sample_test_last(void) { return last; }
 int32_t nativane_sample_test_count(void) { return count; }
 void nativane_sample_test_step(double by) { choose(last, last->amount + by); }
 void nativane_sample_test_idle(void) { tell(last); }
+void nativane_sample_test_tell_tone(int32_t tone)
+{
+    last->tone = tone;
+    changed(last, tone_event);
+    tell(last);
+}
+void nativane_sample_test_tell_on_free(void) { tells_on_free = 1; }
 double nativane_sample_test_amount(void) { return last->amount; }
 int32_t nativane_sample_test_wraps(void) { return last->wraps; }
 const char *nativane_sample_test_unit(void) { return last->unit; }

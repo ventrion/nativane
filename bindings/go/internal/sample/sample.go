@@ -31,12 +31,15 @@ const (
 	ToneStrong Tone = C.NATIVANE_SAMPLE_TONE_STRONG
 )
 
-// String is the name of the tone.
+// String is the name of the tone, and empty for a value that there is none of.
 func (t Tone) String() string {
-	if t == ToneStrong {
+	switch t {
+	case TonePlain:
+		return "plain"
+	case ToneStrong:
 		return "strong"
 	}
-	return "plain"
+	return ""
 }
 
 // Stepper is a number that the user changes with two buttons.

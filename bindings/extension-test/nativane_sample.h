@@ -86,6 +86,11 @@ NATIVANE_SAMPLE_API nativane_sample_stepper *nativane_sample_test_last(void);
 NATIVANE_SAMPLE_API int32_t nativane_sample_test_count(void);
 /* The user presses a button. */
 NATIVANE_SAMPLE_API void nativane_sample_test_step(double by);
+/* A library that is newer than the binding: the tone is this number, which may be one that
+ * the header does not have, and an event tells of it. */
+NATIVANE_SAMPLE_API void nativane_sample_test_tell_tone(int32_t tone);
+/* The next `free` calls the function of the amount first, which the contract forbids. */
+NATIVANE_SAMPLE_API void nativane_sample_test_tell_on_free(void);
 /* The loop comes back to the library. */
 NATIVANE_SAMPLE_API void nativane_sample_test_idle(void);
 NATIVANE_SAMPLE_API double nativane_sample_test_amount(void);
