@@ -85,7 +85,7 @@ void a_handler_runs_in_the_turn_after_the_event_and_replaces_the_one_before()
     const auto told = run([&](nativane::ui ui) {
         nativane_sample_test_begin(7, 0);
         const stepper number(ui);
-        number.on_change([](double) { CHECK(!"it was replaced"); });
+        number.on_change([](double) { CHECK(false); });
         number.on_change([&](double now) { log.push_back("first " + std::to_string(int(now))); });
         ui.window().child(number);
         run_steps(ui, {
