@@ -1241,7 +1241,7 @@ A binding also gives access to the core's handles, for tests and tools. An appli
 
 ## 11. Extensions
 
-An extension is a library of its own that makes a widget, for one or more platforms, and knows nothing of Nativane. A file describes it. `nativane-bindgen` makes from that file the C header, the bindings, what a library in Rust needs, the reference and a page for coding agents (those two not yet). In an application its kinds are used like those of Nativane. The reasons, and how a browser view and a canvas fit, are in [ADR 0035](adr/0035-extensions-only-make-a-widget.md).
+An extension is a library of its own that makes a widget, for one or more platforms, and knows nothing of Nativane. A file describes it. `nativane-bindgen` makes from that file the C header, the bindings, and what a library in Rust needs. A library in Rust serves all four languages; one in C serves C, C++, Python and Go, as there is no binding for Rust over it yet, which [ADR 0035](adr/0035-extensions-only-make-a-widget.md) speaks of. A reference and a page for coding agents are not generated yet. In an application its kinds are used like those of Nativane. The reasons, and how a browser view and a canvas fit, are in [ADR 0035](adr/0035-extensions-only-make-a-widget.md).
 
 ### The description
 
@@ -1261,7 +1261,6 @@ doc = "Goes back to the number that it began with."
 [[kind]]
 name = "Stepper"
 doc = "A number that the user changes with two buttons."
-focusable = true
 properties = ["amount"]
 events = [{ name = "change", property = "amount" }]
 calls = ["reset"]
@@ -1272,7 +1271,8 @@ parts = true                              # the library tells its parts
 - **Types** of properties, of payloads and of what calls take: `bool`, `f64`, `string`, `strings`, `bytes` and the enums of the file. The layout is the business of the host, so `length` and `insets` are not among them. The names of the properties and methods that every host has are taken.
 - **A call** may have `parameters` and `returns`, each a list of a name, a type and a line of documentation. `returns` has only numbers and truth values.
 - **A `[[shape]]`** is an entry of a drawing: a name, a `code` and `fields`. A kind that lists `shapes` gets its drawing with one call, as a list of numbers and one text. An entry is its code and then its fields in their order: `f64`, `bool` and an enum are one number, `point` is two, `rect` four, `points` their count and two for each, `color` two (light and dark), and a `string` is the number of its bytes, which follow each other in the text.
-- **What the generator cannot do yet** it refuses by name: at present shapes, `returns`, and the types `strings` and `bytes`.
+- **What the generator cannot do yet** it refuses by name: at present shapes, `returns`, the types `strings`, `bytes` and `shortcut`, and `min` and `affects_size` of a property.
+- **Every kind can take the keyboard focus,** as a NativeHost does, so a kind has no `focusable`.
 
 ### The library
 
@@ -1328,7 +1328,7 @@ typedef void (*prefix_part_fn)(void *user_data, const char *name, size_t name_le
 - **What the user does wins over what is older,** as with "Fast typing" in section 3. While an event that names a property waits for its turn, the binding gives the widget no value of this property. After the handler of the last one, and all that this has caused, it compares the signal that the property follows with what the event said that the widget has, and gives the value to the widget if it is another one. So a handler that rounds a number is seen, and an edit that no handler takes over is undone. A plain value that is given while an event waits is given after the last one too, as in `reset().amount(4)`, whose call causes an event. It is dropped if the handler of an older event has given it, as the next one tells of something newer. Without a signal or such a value the edit stays.
 - **A call** goes to the widget at once, and returns the handle if the description has no result for it.
 - **Errors** are collected or told like those of any other method: with the type of the extension, the method, and the line of the application, never one in the extension: in Go and Python no line of the whole package of the binding is named, and in C++ and Rust the line is that of the call of the method, so a function of the extension that wraps one passes `where` on, or has `#[track_caller]`. If the node cannot be made, because the library is missing for example, the method is `new`, and the handle can be used without further errors. What a library refuses that an agent has asked for is `enter` or `click_part`, with the line that has made the node.
-- **Without a screen,** or without a widget, the instance is made, but nothing is shown.
+- **Without a screen,** or without a widget, the instance is made, but nothing is shown. In Go, a widget next to a library of Nativane that has no function to show one is an error.
 - **The end.** The instance is freed when its node ends, whatever ends that.
 - **For an agent** the type of the node is the name in the description, such as `Stepper`, in every language, also in C++, whose errors have its own spelling, as for our own kinds. It is shown with its value and its parts, and `set_value` and `click` on a part are `enter` and `click_part` (section 7). A number as value is written as `%.15g` of C writes it, with up to 17 digits if fewer do not give it back, such as `1e-07`, and infinity as `inf`; a value of an enum that the binding does not know is its number.
 
@@ -1346,6 +1346,8 @@ typedef void (*prefix_part_fn)(void *user_data, const char *name, size_t name_le
 
 Names that begin with `nativane` are for the extensions of this project. In Go, a kind that is called like its package is made by `New`.
 
+As the API is the same in every language, a name in a description is refused if it is a word of C, C++, Python, Go or Rust, or one that the generated code or the frame around it uses in one of them; the message says which. So are two entries that would make one name in a language. The package and the last part of its module for Go may be no such word either.
+
 ### What a third party does
 
 1. Write the description, and choose the platforms.
@@ -1354,7 +1356,7 @@ Names that begin with `nativane` are for the extensions of this project. In Go, 
 4. Build the shared library, and put it into the package of each language.
 5. Try it with a program of each language, and with `NATIVANE_INSPECT=1` look at it as an agent does.
 
-The generator writes nothing into a package but its own files, which nobody edits. What is written by hand lies next to them:
+The generator writes nothing into a package but its own files, which nobody edits, and it replaces no file that has no line with `@generated`. What is written by hand lies next to them:
 
 | Generated | Next to it, by hand |
 |---|---|

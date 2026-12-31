@@ -538,6 +538,13 @@ void *nativane_go_user_data(uintptr_t handle)
     return (void *)handle;
 }
 
+#if !defined(_WIN32) && !defined(__APPLE__)
+// Weak, as a library without GTK does not have it. A program with the static library
+// does not export its functions, so dlsym finds nothing there, but the linker resolves
+// this: the function is in the same object of the library as others that are used.
+extern nva_status nva_gtk_native_host_set_content(nva_node, void *) __attribute__((weak));
+#endif
+
 void *nativane_go_set_content(void)
 {
 #ifdef _WIN32
@@ -548,6 +555,8 @@ void *nativane_go_set_content(void)
 #elif defined(__APPLE__)
     return dlsym(RTLD_DEFAULT, "nva_appkit_native_host_set_content");
 #else
+    if (nva_gtk_native_host_set_content != NULL)
+        return (void *)(uintptr_t)nva_gtk_native_host_set_content;
     void *const program = dlopen(NULL, RTLD_LAZY);
     return program == NULL ? NULL : dlsym(program, "nva_gtk_native_host_set_content");
 #endif

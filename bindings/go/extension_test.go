@@ -6,6 +6,7 @@ import (
 	"math"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 
 	nativane "github.com/ventrion/nativane/bindings/go"
@@ -405,6 +406,22 @@ func TestWithoutAScreenTheInstanceIsMadeAndItsWidgetIsNotShown(t *testing.T) {
 		}}
 	})
 	equal(t, messages(told), "")
+}
+
+func TestAWidgetThatCannotBeShownIsAnError(t *testing.T) {
+	defer nativane.ShowWith(nil)()
+	extensiontest.ShowSomething(true)
+	defer extensiontest.ShowSomething(false)
+	told := run(t, func(ui nativane.UI) []func() {
+		ui.Window().Child(ui.Label())
+		return []func(){func() {
+			extensiontest.NewStepper(ui)
+			equal(t, extensiontest.Count(), 0)
+		}}
+	})
+	if !strings.Contains(messages(told), "has no function that shows the widget") {
+		t.Errorf("told %q", messages(told))
+	}
 }
 
 func TestAnInstanceOfAnExtensionIsFreedWhenItsNodeEnds(t *testing.T) {

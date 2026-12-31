@@ -205,7 +205,15 @@ func (e *extended) fill(create func() (ExtensionInstance, bool)) bool {
 		return false
 	}
 	e.free = instance.Free
-	if show := setContent(); show != nil && instance.Widget != 0 {
+	if instance.Widget != 0 {
+		show := setContent()
+		if show == nil {
+			// Else the widget would be missing and nothing would say so.
+			e.app.report(e.made.error("there is a widget, and the library of Nativane " +
+				"has no function that shows the widget: it is built without the platform"))
+			e.release()
+			return false
+		}
 		shown := C.nativane_go_pointer(C.nativane_go_pointer_fn(show), e.node,
 			C.uintptr_t(instance.Widget))
 		// Without a screen there is nothing to show it in.

@@ -458,6 +458,7 @@ test_go() {
     # for the tests alone, as the first build takes a while.
     go -C bindings/go test -timeout 60s -count=1 ${flags[@]+"${flags[@]}"} \
         ${flags_of_tests[@]+"${flags_of_tests[@]}"} "${packages[@]}"
+    [[ $backend != gtk ]] || go_with_static_library
     go -C bindings/go build ${flags[@]+"${flags[@]}"} -o "$programs/" ./examples/... ./conformance
     # The guides are outside the module, so each is built as its files.
     local guide suffix=""
@@ -479,6 +480,22 @@ test_go() {
     fi
     examples "$programs"
     suite "$programs/conformance"
+}
+
+# The tests of the root package once more, linked with the static library, whose functions
+# a program does not export: what is looked up there at run time is not found.
+go_with_static_library() {
+    local static=$out/static
+    mkdir -p "$static"
+    cp "$target/debug/libnativane_ffi.a" "$static/"
+    CGO_LDFLAGS="'-L$static' $(pkg-config --libs gtk4) $CGO_LDFLAGS" \
+        go -C bindings/go test -c -o "$static/tests" .
+    if ldd "$static/tests" | grep -q libnativane_ffi; then
+        echo "the tests are linked with the shared library, not the static one" >&2
+        return 1
+    fi
+    (cd bindings/go && run 120 "$static/tests" -test.timeout 90s)
+    rm -rf "$static"
 }
 
 # go_with_c <guide> <program> [flag...]: a guide with files in C. Go compiles these only as a
