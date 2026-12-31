@@ -257,6 +257,8 @@ fn a_user_operates_both_with_the_mouse_and_the_keys() {
         (Key::Left, "Jan: 40"),
         (Key::End, "Jan: 40"),
         (Key::Home, "Jan: 40"),
+        // Nor of the primary button, as the canvas is the widget of a NativeHost.
+        (Key::Enter, "Jan: 40"),
         (Key::Down, "Feb: 65"),
     ] {
         user.press(key);

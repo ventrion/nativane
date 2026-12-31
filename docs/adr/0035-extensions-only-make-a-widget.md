@@ -52,7 +52,8 @@ The contract is section 11 of the architecture document; what a NativeHost has f
 | a call for each picture: size and time | an event without a value, and a call that `returns` width, height and time |
 | `measure` | a call that `returns` two numbers |
 | parts for each picture | they are in the drawing, so the library has those of the last one, and tells them when the inspection asks |
-| `glide`, and whether a part is chosen | nothing of the library: the pen in each language computes both |
+| `glide` | the time of `view` and whether anybody sees it; the way itself the pen in each language computes |
+| whether a part is chosen | a call `is_chosen`. The library knows it from the click on, before the application has heard of it, so the next drawing shows it, as with every control. At first the pen was to compute this from the value of the application |
 
 The pen, and the function `canvas(ui, months, draw)`, are written by hand in each language, about as much as in the trial. They are in the same package, next to what is generated. The calls and the event that only they need are listed as `internal`, so that an application sees neither them nor a function `canvas(ui)` that draws nothing.
 

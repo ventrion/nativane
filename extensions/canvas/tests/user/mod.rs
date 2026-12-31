@@ -31,6 +31,7 @@ pub enum Key {
     Home,
     End,
     Space,
+    Enter,
     Tab,
     ShiftTab,
 }
@@ -122,6 +123,7 @@ impl User {
             Key::Home => 0xff50,
             Key::End => 0xff57,
             Key::Space => 0x20,
+            Key::Enter => 0xff0d,
             Key::Tab | Key::ShiftTab => 0xff09,
         };
         let setup = self.x.setup();

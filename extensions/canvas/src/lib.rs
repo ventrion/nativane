@@ -28,3 +28,8 @@ mod pen;
 pub use nativane::{Rect, untyped::Size};
 #[cfg(feature = "nativane")]
 pub use pen::{Brush, Color, Paint, Pen, canvas};
+
+/// So that the code for agents compiles.
+#[cfg(all(doctest, feature = "nativane"))]
+#[doc = include_str!("../skills/nativane-canvas/making.md")]
+struct Making;

@@ -60,7 +60,13 @@ fn main() -> Result<(), RunError> {
                 .gap(12)
                 .child(chart)
                 .child(ui.label().id("words").text(words))
-                .child(ui.button().id("halve").text("Halve").on_click(more)),
+                .child(
+                    ui.button()
+                        .id("halve")
+                        .text("Halve")
+                        .primary(true)
+                        .on_click(more),
+                ),
         );
     })
 }

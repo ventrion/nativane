@@ -152,14 +152,16 @@ mod gtk {
                 times[3].push(start.elapsed());
             }
 
-            // The user goes to the next part, and back.
-            window.child_focus(DirectionType::TabForward);
-            until(|| !MainContext::default().iteration(false));
+            // The user goes to the next part, and back. Tab brings the focus into the canvas.
+            if round == 1 {
+                window.child_focus(DirectionType::TabForward);
+            }
+            while MainContext::default().iteration(false) {}
             let before = drawn.get();
             let start = Instant::now();
-            window.child_focus(match round / 8 % 2 {
-                0 => DirectionType::Right,
-                _ => DirectionType::Left,
+            window.child_focus(match round % 2 {
+                0 => DirectionType::Left,
+                _ => DirectionType::Right,
             });
             until(|| painted.get() > before);
             times[4].push(start.elapsed());
@@ -171,6 +173,12 @@ mod gtk {
             "| {count} | {pen:.2} ms | {turn:.2} ms | {paint:.1} ms | {pixels:.1} ms | {user:.1} ms |"
         );
         running.quit();
+        // GTK lets go of the window with its loop.
+        until(|| {
+            !Window::list_toplevels()
+                .iter()
+                .any(|window| window.is_mapped())
+        });
         Ok(())
     }
 }
