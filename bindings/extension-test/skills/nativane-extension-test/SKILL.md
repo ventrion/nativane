@@ -19,6 +19,46 @@ An extension of Nativane. The skill `nativane` says how an application is writte
 
 The tables have the spelling of Rust, C++ and Python. A property takes a value or a signal, and each method returns the node. An `f64` is a `double` in C++ and a `float` in Python. In Go it is a `float64`, names are written `LikeThis`, and a signal goes to a method of its own, whose name begins with `Bind`.
 
+## To begin with
+
+```rust
+use nativane_extension_test::stepper;
+
+stepper(ui)
+    .id("stepper")
+    .accessible_label("Stepper")
+    .amount(0.0)
+    .on_change(|_| {});
+```
+
+```cpp
+nativane_extension_test::stepper(ui)
+    .id("stepper")
+    .accessible_label("Stepper")
+    .amount(0.0)
+    .on_change([](const auto&) {});
+```
+
+```python
+from nativane_extension_test import stepper
+
+(
+    stepper(ui)
+    .id("stepper")
+    .accessible_label("Stepper")
+    .amount(0.0)
+    .on_change(lambda _: None)
+)
+```
+
+```go
+extensiontest.NewStepper(ui).
+    ID("stepper").
+    AccessibleLabel("Stepper").
+    Amount(0.0).
+    OnChange(func(float64) {})
+```
+
 ## Stepper
 
 A number that the user changes with two buttons.

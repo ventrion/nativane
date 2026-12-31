@@ -255,6 +255,10 @@ jobs:
           for language in cpp python go; do
             pwsh scripts/windows/reference-setup.ps1 "$language"
           done
+      # As scripts/extension-setup.sh does it on Linux.
+      - name: Follow the page for extensions
+        if: "!cancelled()"
+        run: pwsh scripts/windows/extension-setup.ps1
 
   # The same with the controls of macOS. The two versions draw and measure them
   # differently.

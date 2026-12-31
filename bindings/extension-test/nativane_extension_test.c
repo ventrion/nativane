@@ -92,6 +92,16 @@ static void changed(nativane_extension_test_stepper *stepper, enum event of)
     memcpy(one->unit, stepper->unit, sizeof one->unit);
 }
 
+/* What waits to be told of a property is not told once that was set. */
+static void forget(nativane_extension_test_stepper *stepper, enum event of)
+{
+    int i, kept = 0;
+    for (i = 0; i < stepper->count; ++i)
+        if (stepper->waiting[i].of != of)
+            stepper->waiting[kept++] = stepper->waiting[i];
+    stepper->count = kept;
+}
+
 #ifdef EXTENSION_TEST_GTK
 static gboolean back_in_loop(gpointer data)
 {
@@ -192,6 +202,7 @@ int32_t nativane_extension_test_stepper_set_amount(nativane_extension_test_stepp
         snprintf(text, sizeof text, "%g", amount);
         return refuse("the amount cannot be %.*s", text, strlen(text));
     }
+    forget(stepper, amount_event);
     if (stepper->amount == amount)
         return 0;
     stepper->amount = amount;
@@ -259,6 +270,7 @@ int32_t nativane_extension_test_stepper_on_limit(
 
 int32_t nativane_extension_test_stepper_set_wraps(nativane_extension_test_stepper *stepper, int32_t wraps)
 {
+    forget(stepper, wraps_event);
     if (stepper->wraps != (wraps != 0)) {
         stepper->wraps = wraps != 0;
         ++stepper->given;
@@ -292,6 +304,8 @@ int32_t nativane_extension_test_stepper_set_unit(
         nativane_extension_test_stepper *stepper, const char *unit, size_t unit_len)
 {
     const int32_t taken = take_unit(stepper, unit, unit_len);
+    if (taken >= 0)
+        forget(stepper, unit_event);
     if (taken > 0)
         ++stepper->given;
     return taken < 0 ? taken : 0;
@@ -322,6 +336,8 @@ static int32_t take_tone(nativane_extension_test_stepper *stepper, int32_t tone)
 int32_t nativane_extension_test_stepper_set_tone(nativane_extension_test_stepper *stepper, int32_t tone)
 {
     const int32_t taken = take_tone(stepper, tone);
+    if (taken >= 0)
+        forget(stepper, tone_event);
     if (taken > 0)
         ++stepper->given;
     return taken < 0 ? taken : 0;

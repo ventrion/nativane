@@ -412,6 +412,19 @@ fn one_page_has_what_an_agent_needs_in_every_language() {
     );
     assert!(text.contains("| `step(by: f64, times: f64)` | "), "{text}");
 
+    // A chain of methods in each language, to begin with.
+    let has_chain = |lines: &str| assert!(text.contains(lines), "{lines}\n{text}");
+    has_chain(
+        "```rust\nuse nativane_extension_test::stepper;\n\nstepper(ui)\n    .id(\"stepper\")\n    \
+         .accessible_label(\"Stepper\")\n    .amount(0.0)\n    .on_change(|_| {});\n```",
+    );
+    has_chain("nativane_extension_test::stepper(ui)\n    .id(\"stepper\")\n");
+    has_chain("    .on_change([](const auto&) {});\n```");
+    has_chain("    .on_change(lambda _: None)\n)\n```");
+    has_chain(
+        "    AccessibleLabel(\"Stepper\").\n    Amount(0.0).\n    OnChange(func(float64) {})\n```",
+    );
+
     let without_go: String = TRIAL
         .lines()
         .filter(|line| !line.starts_with("go = "))

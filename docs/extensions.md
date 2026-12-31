@@ -5,11 +5,19 @@ An extension is a library that makes a widget of the platform, and that applicat
 
 This page goes from an empty directory to a control in all four languages. The control is a number with two buttons, and its files are those of [extensions/sample](../extensions/sample). The checks run these commands with these files on Linux. What holds for every extension is in [section 11 of the architecture document](architecture.md#11-extensions).
 
-**Before you begin:** you need what the [skill](../skills/nativane/SKILL.md) says for each language that you want to try, and the command `nativane`. A checkout of Nativane is in `../nativane`. Choose a name of your own, such as `acme-gauge`, and write it wherever `nativane-sample` stands below, and `acme_gauge` for `nativane_sample`. Names that begin with `nativane` are for this project.
+**Before you begin:** you need what the [skill](../skills/nativane/SKILL.md) says for each language that you want to try, and the command `nativane`. A checkout of Nativane is in `../nativane`. The page shows the files of the sample; yours have other names, which you give once, in step 1.
 
-## 1. Describe it
+## 1. Begin with the sample
 
-Everything that an application sees is in one file, `extension.toml`:
+Make an empty directory next to `../nativane`, and in it run this with three names of your own: that of the package, such as `acme-gauge`, that of the kind, such as `Gauge`, and that of the module for Go. Names that begin with `nativane` are for this project.
+
+```sh
+../nativane/scripts/extension-new.sh acme-gauge Gauge github.com/acme/widgets/go
+```
+
+It copies all that is written by hand, and writes your names where the sample has `nativane-sample`, `nativane_sample`, `NATIVANE_SAMPLE`, `Stepper`, `stepper` and its module for Go. No command below has a name in it.
+
+Everything that an application sees is in one file, `extension.toml`. Make it describe your widget:
 
 ```toml
 # The sample of docs/extensions.md. `cargo xtask gen` makes the files from it.
@@ -51,7 +59,7 @@ The types are `f64`, `bool`, `string` and enums of your own, which are written a
 cargo run --manifest-path ../nativane/Cargo.toml -p nativane-bindgen -- extension.toml .
 ```
 
-This writes the C header, the bindings of all languages, the trait for you to implement, and `skills/nativane-sample/SKILL.md`, a page for coding agents that use the extension. Never edit these files: change the description and run the command again. With `--check` it only says which files are out of date.
+This writes the C header, the bindings of all languages, `src/generated.rs` with the trait `library::Stepper` for you to implement, and `skills/nativane-sample/SKILL.md`, a page for coding agents that use the extension. Never edit these files: change the description and run the command again. With `--check` it only says which files are out of date.
 
 ## 3. Implement it
 
@@ -79,8 +87,8 @@ widget = ["dep:gtk4", "dep:windows", "dep:objc2", "dep:objc2-app-kit", "dep:objc
 [dependencies]
 nativane = { path = "../nativane/crates/nativane", optional = true }
 
-# In the versions that Nativane has, so that both have the same type of widget. A platform that
-# you leave out needs none.
+# In the versions that Nativane has, so that both have the same type of widget. Keep all three
+# also if you leave a platform out: `widget` names them, and only that of the target is built.
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk4 = { version = "0.11", features = ["v4_14"], optional = true }
 
@@ -139,25 +147,16 @@ pub use generated::*;
 /// The library, which is the same on every platform.
 mod platform;
 
-/// The controls of the platform.
-#[cfg(all(feature = "widget", target_os = "linux"))]
-#[path = "gtk.rs"]
-mod view;
-#[cfg(all(feature = "widget", windows))]
-#[path = "win32.rs"]
-mod view;
-#[cfg(all(feature = "widget", target_os = "macos"))]
-#[path = "appkit.rs"]
-mod view;
-#[cfg(not(all(
-    feature = "widget",
-    any(target_os = "linux", windows, target_os = "macos")
-)))]
-#[path = "stand_in.rs"]
+/// The controls of the platform. A build without the feature `widget`, and a platform that
+/// has no line here, takes `view.rs`, which shows nothing: deleting its line is all it takes
+/// to leave a platform out.
+#[cfg_attr(all(feature = "widget", target_os = "linux"), path = "gtk.rs")]
+#[cfg_attr(all(feature = "widget", windows), path = "win32.rs")]
+#[cfg_attr(all(feature = "widget", target_os = "macos"), path = "appkit.rs")]
 mod view;
 ```
 
-`src/platform.rs` implements the trait `library::Stepper`. Nothing in it depends on the platform:
+`src/platform.rs` implements the trait `library::Stepper` of `src/generated.rs`. A method gets a property of the type `string` as `&str`, and one of an enum as that enum, which is in `src/generated.rs` too. Nothing in `src/platform.rs` depends on the platform:
 
 ```rust
 //! What is the same on every platform: the number, and who hears of it. The controls are
@@ -250,6 +249,8 @@ impl library::Stepper for Stepper {
         let amount = finite(amount)?;
         self.0.began.get_or_init(|| amount);
         self.0.show(amount);
+        // Nobody hears later of what was there before.
+        self.0.is_new.set(false);
         Ok(())
     }
 
@@ -301,7 +302,7 @@ impl library::Stepper for Stepper {
 
 The rules that this file keeps, and yours has to keep too:
 
-- `set_...` calls no handler. Only what the user does, a call, `enter` and `click_part` do.
+- `set_...` calls no handler, and no handler hears later of what was there before it. Only what the user does, a call, `enter` and `click_part` do.
 - What cannot be done is an `Error`, and changes nothing. Do not panic.
 - What happens before `on_...` was called waits, and is told from the loop, not within `on_...`.
 - When the instance is dropped, nobody is called any more.
@@ -309,8 +310,6 @@ The rules that this file keeps, and yours has to keep too:
 `src/gtk.rs` has the controls for Linux:
 
 ```rust
-//! The controls of GTK4: a button, a label and another button in a box.
-
 use std::cell::OnceCell;
 use std::ffi::c_void;
 use std::rc::Rc;
@@ -398,7 +397,7 @@ The others have the same functions with other controls:
 - [src/win32.rs](../extensions/sample/src/win32.rs) for Windows. The buttons are in a window of their own, a child of `HWND_MESSAGE` that has its natural size from the start. Its procedure hears of the clicks, passes the font on to what is in it, and asks the window around it for the colours. The buttons are made with `Styles`, or they look like those of Windows 95. All calls of Win32 are `unsafe`: say above each why it holds.
 - [src/appkit.rs](../extensions/sample/src/appkit.rs) for macOS. A class of Objective-C, defined with `define_class!`, is what the buttons call. AppKit counts from the bottom, so `frames` turns the places around.
 
-`src/stand_in.rs` is for tests without a screen, and for a platform that you leave out: [copy it](../extensions/sample/src/stand_in.rs).
+[src/view.rs](../extensions/sample/src/view.rs) is for tests without a screen, and for a platform that you leave out. To leave one out, delete its line in `src/lib.rs`, and its file if you like.
 
 ## 4. Show it in Rust
 
@@ -479,18 +478,17 @@ cargo build --release --lib --no-default-features --features "c-abi widget"
 (cd ../nativane && cargo build -p nativane-ffi)
 ```
 
-On macOS the commands of this page are the same, but the libraries end in `.dylib` instead of `.so`. On Windows they are `nativane_sample.dll` and `nativane_ffi.dll`, and [the script of the checks](../scripts/binding-tests.sh) has the commands.
+The commands of this page are for Linux. On macOS the libraries end in `.dylib` instead of `.so`, and `DYLD_LIBRARY_PATH` takes the place of `LD_LIBRARY_PATH`. For Windows see [below](#on-windows).
 
 ## 6. Show it in C++
 
-Copy [CMakeLists.txt](../extensions/sample/CMakeLists.txt) and [examples/number.cpp](../extensions/sample/examples/number.cpp). An application of others adds your directory with `add_subdirectory` and links `nativane-sample::nativane-sample`.
+`CMakeLists.txt` and `examples/number.cpp` are there already. An application of others adds your directory with `add_subdirectory` and links `nativane-sample::nativane-sample`.
 
 ```sh
 cmake -S ../nativane/bindings/cpp -B build-nativane \
     -DNATIVANE_LIBRARY="$PWD/../nativane/target/debug/libnativane_ffi.so"
 cmake --install build-nativane --prefix "$PWD/nativane-installed"
-cmake -B build -DCMAKE_PREFIX_PATH="$PWD/nativane-installed" \
-    -DNATIVANE_SAMPLE_LIBRARY="$PWD/target/release/libnativane_sample.so"
+cmake -B build -DCMAKE_PREFIX_PATH="$PWD/nativane-installed"
 cmake --build build
 ```
 
@@ -500,7 +498,7 @@ NATIVANE_INSPECT=1 ./build/number
 
 ## 7. Show it in Python
 
-Write `python/src/nativane_sample/__init__.py`, and copy [examples/number.py](../extensions/sample/examples/number.py):
+`python/src/nativane_sample/__init__.py` is the package, and `examples/number.py` its program:
 
 ```python
 """A number with two buttons."""
@@ -511,19 +509,17 @@ from ._generated import *
 ```sh
 export PYTHONPATH="$PWD/python/src:$PWD/../nativane/bindings/python/src"
 export NATIVANE_LIBRARY="$PWD/../nativane/target/debug/libnativane_ffi.so"
-export NATIVANE_SAMPLE_LIBRARY="$PWD/target/release/libnativane_sample.so"
+# Where the library of the extension is.
+export LD_LIBRARY_PATH="$PWD/target/release"
 NATIVANE_INSPECT=1 python3 examples/number.py
 ```
 
 ## 8. Show it in Go
 
-Copy [go/examples/number/main.go](../extensions/sample/go/examples/number/main.go).
+`go/examples/number/main.go` is the program, and `go/go.mod` takes Nativane from the checkout.
 
 ```sh
 cd go
-go mod init github.com/ventrion/nativane/extensions/sample/go
-go mod edit -require github.com/ventrion/nativane/bindings/go@v0.0.0 \
-    -replace github.com/ventrion/nativane/bindings/go=../../nativane/bindings/go
 libraries="$PWD/../target/release" nativane="$PWD/../../nativane/target/debug"
 # Go splits it at spaces, but not what is in quotes of its own.
 export CGO_LDFLAGS="'-L$libraries' '-Wl,-rpath,$libraries' '-L$nativane' '-Wl,-rpath,$nativane'"
@@ -531,3 +527,32 @@ NATIVANE_INSPECT=1 go run ./examples/number
 ```
 
 In each language, the commands of step 4 print the same.
+
+## On Windows
+
+Run the command of step 1 in Git Bash, which has the `perl` that it needs, and those of steps 2, 4 and 5 as they are. The libraries are `nativane_sample.dll` and `nativane_ffi.dll`. What differs in PowerShell:
+
+```powershell
+# C++
+cmake -S ..\nativane\bindings\cpp -B build-nativane `
+    "-DNATIVANE_LIBRARY=$PWD\..\nativane\target\debug\nativane_ffi.dll"
+cmake --install build-nativane --prefix "$PWD\nativane-installed"
+cmake -B build "-DCMAKE_PREFIX_PATH=$PWD\nativane-installed"
+cmake --build build --config Release
+# Run .\build\Release\number.exe
+
+# Python: both libraries are named.
+$env:PYTHONPATH = "$PWD\python\src;$PWD\..\nativane\bindings\python\src"
+$env:NATIVANE_LIBRARY = "$PWD\..\nativane\target\debug\nativane_ffi.dll"
+$env:ACME_GAUGE_LIBRARY = "$PWD\target\release\acme_gauge.dll"
+# Run python examples\number.py
+
+# Go, which needs a GCC: both libraries in a directory of their own, where the
+# linker and Windows look for them.
+mkdir lib
+copy ..\nativane\target\debug\nativane_ffi.dll lib
+copy target\release\acme_gauge.dll lib
+$env:CGO_LDFLAGS = "`"-L$PWD\lib`""
+$env:PATH = "$PWD\lib;$env:PATH"
+# Run go -C go run ./examples/number
+```
