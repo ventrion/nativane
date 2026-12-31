@@ -277,13 +277,13 @@ test_go() {
             one=$(basename "$program")
             mkdir "$one"
             cp "$program"*.go "$one"
-            go build -o "$one$suffix" "./$one"
+            go build -o "bin/$one$suffix" "./$one"
         done
     )
-    [[ ! $is_windows ]] || cp "$installed/bin/"*.dll "$ours/bin/"*.dll "$project"
+    [[ ! $is_windows ]] || cp "$installed/bin/"*.dll "$ours/bin/"*.dll "$project/bin"
     for program in "$directory"/go/examples/*/; do
         one=$(basename "$program")
-        operate "go-$one" "$project/$one$suffix"
+        operate "go-$one" "$project/bin/$one$suffix"
     done
 }
 
