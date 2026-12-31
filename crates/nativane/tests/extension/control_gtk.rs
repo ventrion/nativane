@@ -3,7 +3,6 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use nativane::gtk::gtk4::glib::object::ObjectExt;
 use nativane::gtk::gtk4::glib::{WeakRef, clone::Downgrade};
 use nativane::gtk::gtk4::prelude::*;
 use nativane::gtk::gtk4::{SpinButton, Widget};
