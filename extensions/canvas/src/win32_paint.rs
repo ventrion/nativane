@@ -36,13 +36,12 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_BINARY, RegGetValueW};
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::HiDpi::SystemParametersInfoForDpi;
-use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows::Win32::UI::WindowsAndMessaging as wm;
 use windows::core::{BOOL, IUnknown, Ref, Result, w};
 use windows_core::implement;
 use windows_numerics::{Matrix3x2, Vector2};
 
-use super::{scale_of, send};
+use super::{is_enabled, scale_of, send};
 use crate::library::{CanvasShape, ShapeColor};
 
 pub struct Painter {
@@ -680,7 +679,7 @@ impl Palette {
             SetBkColor(context, plain.1);
             found
         };
-        let is_enabled = unsafe { IsWindowEnabled(window) }.as_bool();
+        let is_enabled = is_enabled(window);
         let (is_dark, is_contrast) = (light(text) > light(background), high_contrast());
         let gray = match is_dark && !is_contrast {
             true => COLORREF(0x00a0_a0a0),

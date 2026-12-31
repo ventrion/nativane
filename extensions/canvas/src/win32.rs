@@ -25,8 +25,8 @@ use windows::Win32::System::LibraryLoader::{
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetFocus, GetKeyState, ReleaseCapture, SetCapture, SetFocus, VK_CONTROL, VK_DOWN, VK_LEFT,
-    VK_LWIN, VK_MENU, VK_RIGHT, VK_RWIN, VK_SHIFT, VK_SPACE, VK_UP,
+    GetFocus, GetKeyState, IsWindowEnabled, ReleaseCapture, SetCapture, SetFocus, VK_CONTROL,
+    VK_DOWN, VK_LEFT, VK_LWIN, VK_MENU, VK_RIGHT, VK_RWIN, VK_SHIFT, VK_SPACE, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging as wm;
 use windows::core::{BOOL, PCWSTR, w};
@@ -75,6 +75,8 @@ struct Own {
     size: Cell<Option<([i32; 2], u32)>>,
     /// Whether a picture has shown a drawing.
     is_seen: Cell<bool>,
+    /// Whether it was enabled at the last picture.
+    was_enabled: Cell<bool>,
     /// The name of the part that the button of the mouse went down on.
     pressed: RefCell<Option<String>>,
     /// Whether [`WAKE`] is on its way.
@@ -157,6 +159,21 @@ fn wants_animation() -> bool {
     is_on.as_bool()
 }
 
+/// Whether the window and what it is in are enabled. Who disables a node of Nativane disables
+/// the window around this one, which Windows tells nobody in it.
+fn is_enabled(window: HWND) -> bool {
+    // A window of its own is disabled while a Dialog is over it, which fades nothing.
+    let is_child = |window: &HWND| {
+        // SAFETY: takes a handle, valid or not. One that is none has no style.
+        let style = unsafe { wm::GetWindowLongPtrW(*window, wm::GWL_STYLE) };
+        style as u32 & wm::WS_CHILD.0 != 0
+    };
+    // SAFETY: take handles, valid or not.
+    let around = |window: &HWND| Some(unsafe { wm::GetAncestor(*window, wm::GA_PARENT) });
+    let mut all = std::iter::successors(Some(window), around).take_while(is_child);
+    all.all(|window| unsafe { IsWindowEnabled(window) }.as_bool())
+}
+
 fn is_modified() -> bool {
     let keys = [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN];
     // SAFETY: takes a number.
@@ -181,6 +198,7 @@ impl View {
             focus: Cell::default(),
             size: Cell::default(),
             is_seen: Cell::default(),
+            was_enabled: Cell::new(true),
             pressed: RefCell::default(),
             waits: Cell::default(),
             is_ticking: Cell::default(),
@@ -508,7 +526,7 @@ impl Own {
             key if key == VK_SPACE.0 => 0,
             _ => return false,
         };
-        if count == 0 || is_modified() {
+        if count == 0 || is_modified() || !is_enabled(self.window.get()) {
             return false;
         }
         let place = (self.focus.get() + step) % count;
@@ -576,6 +594,11 @@ impl Own {
             return;
         };
         let window = self.window.get();
+        let is_enabled = is_enabled(window);
+        if self.was_enabled.replace(is_enabled) != is_enabled {
+            self.reader.enabled_changed();
+            self.wake_later();
+        }
         // The ring stays inside, as a window cannot draw beyond its edge.
         let ring = self.ringed().and_then(|part| {
             let scale = scale_of(dpi);
@@ -629,12 +652,7 @@ impl Own {
             wm::WM_SIZE | wm::WM_DPICHANGED_AFTERPARENT => self.placed(),
             wm::WM_SETFONT => self.set_font(wparam.0 as isize),
             wm::WM_GETFONT => return Some(self.painter.font()),
-            wm::WM_SYSCOLORCHANGE | wm::WM_THEMECHANGED => self.repaint(),
-            wm::WM_ENABLE => {
-                self.reader.enabled_changed();
-                self.focus_changed();
-                self.wake_later();
-            }
+            wm::WM_ENABLE | wm::WM_SYSCOLORCHANGE | wm::WM_THEMECHANGED => self.repaint(),
             wm::WM_UPDATEUISTATE => {
                 self.repaint();
                 return None;

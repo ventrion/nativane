@@ -682,6 +682,10 @@ pub(crate) fn update(kind: WidgetKind, handle: HWND, old: &Look, new: &Look, nam
             sys::draw_when_disabled(handle);
         }
         sys::enable(handle, new.is_enabled);
+        if kind == WidgetKind::NativeHost {
+            // Windows tells nobody in it, so one that draws itself could not fade.
+            sys::repaint_all(handle);
+        }
     }
     if old.is_primary != new.is_primary {
         sys::mark_as_default(handle, new.is_primary || sys::focus() == handle);

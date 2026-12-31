@@ -30,12 +30,11 @@ use windows::Win32::UI::Accessibility::{
     UiaRaiseAutomationPropertyChangedEvent, UiaRaiseStructureChangedEvent, UiaRect,
     UiaReturnRawElementProvider, UiaRootObjectId,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows::Win32::UI::WindowsAndMessaging::{GA_PARENT, GetAncestor, OBJID_CLIENT};
 use windows::core::{BOOL, Error, HRESULT, IUnknown, Interface, Result};
 use windows_core::implement;
 
-use super::{CHOOSE, FOCUS, on_screen, send};
+use super::{CHOOSE, FOCUS, is_enabled, on_screen, send};
 use crate::library::Part;
 
 #[derive(Default)]
@@ -83,8 +82,7 @@ impl State {
     }
 
     fn is_enabled(&self) -> bool {
-        // SAFETY: takes a handle, valid or not.
-        unsafe { IsWindowEnabled(self.window()) }.as_bool()
+        is_enabled(self.window())
     }
 }
 
