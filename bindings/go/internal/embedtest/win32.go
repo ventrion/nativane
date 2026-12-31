@@ -5,6 +5,7 @@
 package embedtest
 
 import (
+	"sync"
 	"syscall"
 	"unsafe"
 
@@ -37,8 +38,48 @@ type message struct {
 	private        uint32
 }
 
+var (
+	registerClass = user32.NewProc("RegisterClassW")
+	defWindowProc = user32.NewProc("DefWindowProcW")
+	// SizeChanges are the widgets that have said that they need another size.
+	SizeChanges []uintptr
+)
+
+type class struct {
+	style                              uint32
+	procedure                          uintptr
+	classExtra, windowExtra            int32
+	instance, icon, cursor, background uintptr
+	menu, name                         *uint16
+}
+
+// header is NMHDR, with which a WM_NOTIFY begins.
+type header struct {
+	window, id uintptr
+	code       uint32
+}
+
+var className, _ = syscall.UTF16PtrFromString("Around")
+
+func procedure(window, number, wparam, lparam uintptr) uintptr {
+	if number == 0x004E { // WM_NOTIFY
+		// lparam is an address of the system, not of Go.
+		notice := *(**header)(unsafe.Pointer(&lparam))
+		if notice.code == win32.SizeChanged {
+			SizeChanges = append(SizeChanges, notice.window)
+		}
+	}
+	result, _, _ := defWindowProc.Call(window, number, wparam, lparam)
+	return result
+}
+
+var register = sync.OnceFunc(func() {
+	kind := class{procedure: syscall.NewCallback(procedure), name: className}
+	registerClass.Call(uintptr(unsafe.Pointer(&kind)))
+})
+
 // Begin comes before the first window.
-func Begin() {}
+func Begin() { register() }
 
 // Pass is one round of the loop.
 func Pass() {
@@ -59,10 +100,9 @@ type Around struct{ window uintptr }
 
 // New shows one.
 func New() Around {
-	class, _ := syscall.UTF16PtrFromString("Static")
 	// WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN
-	window, _, _ := createWindow.Call(0, uintptr(unsafe.Pointer(class)),
-		uintptr(unsafe.Pointer(class)), 0x02CF0000, 20, 20, 400, 300, 0, 0, 0, 0)
+	window, _, _ := createWindow.Call(0, uintptr(unsafe.Pointer(className)),
+		uintptr(unsafe.Pointer(className)), 0x02CF0000, 20, 20, 400, 300, 0, 0, 0, 0)
 	showWindow.Call(window, 4)
 	return Around{window}
 }

@@ -4,8 +4,8 @@ use std::cell::Cell;
 use std::ffi::{CStr, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use crate::error::{self, Failure, Outcome};
 use crate::application::App;
+use crate::error::{self, Failure, Outcome};
 use crate::generated::status;
 use crate::handle;
 

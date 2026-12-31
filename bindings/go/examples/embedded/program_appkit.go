@@ -82,6 +82,8 @@ static void make_preferences(void)
     }
 }
 
+// snippet: embedded-appkit-helper
+// Puts the page to the right of the list, with the other pages.
 static void add_page(void *page)
 {
     @autoreleasepool {
@@ -92,6 +94,7 @@ static void add_page(void *page)
         [preferences.pages addObject:view];
     }
 }
+// end: embedded-appkit-helper
 
 static void run_loop(void)
 {

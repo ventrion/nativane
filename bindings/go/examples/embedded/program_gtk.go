@@ -6,6 +6,7 @@ package main
 /*
 #cgo pkg-config: gtk4
 #include <gtk/gtk.h>
+#include <stdlib.h>
 
 static gboolean closed(GtkWindow *window, gpointer is_open)
 {
@@ -40,11 +41,6 @@ static GtkStack *preferences(void)
     return pages;
 }
 
-static void add_page(GtkStack *stack, void *widget)
-{
-    gtk_stack_add_titled(stack, widget, "appearance", "Appearance");
-}
-
 static void run_loop(void)
 {
     gtk_stack_set_visible_child_name(pages, "appearance");
@@ -56,6 +52,8 @@ static void run_loop(void)
 import "C"
 
 import (
+	"unsafe"
+
 	nativane "github.com/ventrion/nativane/bindings/go"
 	"github.com/ventrion/nativane/bindings/go/gtk"
 )
@@ -65,7 +63,11 @@ import (
 // addAppearance adds the page that Nativane shows.
 func addAppearance(pages *C.GtkStack) (*nativane.Running, error) {
 	return nativane.NewApp("dev.nativane.Embedded").Start(func(ui nativane.UI) error {
-		C.add_page(pages, gtk.Widget(appearance(ui)))
+		name, title := C.CString("appearance"), C.CString("Appearance")
+		defer C.free(unsafe.Pointer(name))
+		defer C.free(unsafe.Pointer(title))
+		widget := (*C.GtkWidget)(gtk.Widget(appearance(ui)))
+		C.gtk_stack_add_titled(pages, widget, name, title)
 		return nil
 	})
 }

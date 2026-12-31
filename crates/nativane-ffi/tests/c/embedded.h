@@ -426,6 +426,8 @@ static void the_handler_for_errors_quits(void)
     around_end(around);
 }
 
+static int quits_in_parts;
+
 static void parts_that_end(void *user_data, nva_value out)
 {
     struct page *page = user_data;
@@ -433,6 +435,11 @@ static void parts_that_end(void *user_data, nva_value out)
     CHECK_REFUSED(nva_app_destroy(page->app), NVA_ERROR_STATE);
     CHECK_REFUSED(nva_app_start(page->app), NVA_ERROR_STATE);
     page->clicks++;
+    if (quits_in_parts) {
+        CHECK(nva_app_quit_now(page->app) == NVA_OK);
+        /* Not while this runs. */
+        CHECK(!page->closed && !page->ended);
+    }
 }
 
 static void *read_the_tree(void *user_data)
@@ -445,6 +452,22 @@ static void *read_the_tree(void *user_data)
     CHECK(strstr(answer, "\"kind\":\"NativeHost\"") != NULL);
     close_socket(connection);
     CHECK(nva_app_post(page->app, page_task, page, NULL) == NVA_OK);
+    return NULL;
+}
+
+/* The application ends while this waits, so there may be no answer. */
+static void *read_the_tree_of_one_that_ends(void *user_data)
+{
+    static const char request[] = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tree\"}\n";
+    char answer[512];
+    socket_type connection = connect_to_inspect();
+    (void)user_data;
+    CHECK(send(connection, request, (send_size)strlen(request), 0) == (int)strlen(request));
+    int count;
+    do
+        count = (int)recv(connection, answer, (send_size)sizeof answer, 0);
+    while (count > 0 && memchr(answer, '\n', (size_t)count) == NULL);
+    close_socket(connection);
     return NULL;
 }
 
@@ -470,7 +493,11 @@ static void a_function_of_the_inspection_ends_nothing(void)
     LOOP_UNTIL(page.tasks == 1);
     CHECK(pthread_join(thread, NULL) == 0);
     CHECK(page.clicks > 0 && !page.ended);
-    CHECK(nva_app_quit_now(page.app) == NVA_OK);
+    quits_in_parts = 1;
+    CHECK(pthread_create(&thread, NULL, read_the_tree_of_one_that_ends, &page) == 0);
+    LOOP_UNTIL(page.ended);
+    CHECK(pthread_join(thread, NULL) == 0);
+    quits_in_parts = 0;
     page_is_over(&page, 1);
     around_end(around);
     set_variable("NATIVANE_INSPECT", "");

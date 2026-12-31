@@ -102,7 +102,24 @@ elif HAS_WIN32:
         ctypes.c_size_t,
         ctypes.c_ssize_t,
     )
-    procedure = PROCEDURE(default)
+
+    class Header(ctypes.Structure):
+        """``NMHDR``, with which a ``WM_NOTIFY`` begins."""
+
+        _fields_ = [("window", HWND), ("id", ctypes.c_size_t), ("code", UINT)]
+
+    # The widgets that have said that they need another size.
+    size_changes: list[int] = []
+
+    def around_procedure(window: int, message: int, wparam: int, lparam: int) -> int:
+        if message == 0x004E:  # WM_NOTIFY
+            header = Header.from_address(lparam)
+            if header.code == win32.SIZE_CHANGED:
+                size_changes.append(header.window)
+        result: int = default(window, message, wparam, lparam)
+        return result
+
+    procedure = PROCEDURE(around_procedure)
 
     def begin() -> None:
         kind = Class(procedure=procedure, name="Around")
@@ -280,6 +297,7 @@ def line() -> int:
 
 
 class Page:
+    widget: Any
     window: Window
     button: Button
 
@@ -296,6 +314,9 @@ class Page:
         self.window = ui.window().child(self.button).on_closed(self._closed)
         widget = widget_of(self.window)
         assert widget
+        if HAS_WIN32:
+            # A number. That of GTK, in a variable, would keep the page open.
+            self.widget = widget
         assert widget_of(self.window) == widget or HAS_APPKIT
         around.put(widget)
 
@@ -312,6 +333,13 @@ class Page:
         loop_until(lambda: self.clicks > before)
         self.errors.clear()  # Those of clicks that came before the page was shown.
 
+    def perform(self) -> None:
+        """Clicks, and leaves the errors of the handler."""
+        act = _function(
+            "nva_test_perform", ctypes.c_int32, ctypes.c_uint64, ctypes.c_char_p
+        )
+        loop_until(lambda: act(self.button.node_id, b"click") == 0)
+
     def _clicked(self) -> None:
         self.clicks += 1
         if self.act is not None:
@@ -325,6 +353,22 @@ HAS_WIDGETS = any(
     hasattr(library, f"nva_{platform}_window_widget")
     for platform in ("gtk", "win32", "appkit")
 )
+
+
+class OnADaemonThread(unittest.TestCase):
+    def test_start_refuses_it(self) -> None:
+        said: list[str] = []
+
+        def start() -> None:
+            try:
+                App(ID).start(lambda ui: ui.window())
+            except RunError as error:
+                said.append(str(error))
+
+        thread = threading.Thread(target=start, daemon=True)
+        thread.start()
+        thread.join()
+        self.assertIn("daemon thread", said[0])
 
 
 @unittest.skipIf(HAS_WIDGETS, "has widgets")
@@ -429,6 +473,57 @@ class Embedded(unittest.TestCase):
             loop_until(lambda: other.closed == 1)
             turns()
         self.assertIn("SystemExit", said.getvalue())
+
+    def test_a_system_exit_is_printed_when_the_handle_goes(self) -> None:
+        page = Page()
+        handles = [page.start(self.around)]
+        page.act = sys.exit
+        page.click()
+        loop_until(lambda: not handles[0].is_running)
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            handles.clear()
+            gc.collect()
+        self.assertIn("SystemExit", said.getvalue())
+
+    def test_what_a_handler_or_the_body_of_a_with_raises(self) -> None:
+        page = Page()
+
+        def fails() -> None:
+            raise ValueError("no such profile")
+
+        with self.assertRaisesRegex(KeyError, "gone"):
+            with page.start(self.around) as running:
+                page.click()
+                page.act = fails
+                page.perform()
+                loop_until(lambda: bool(page.errors))
+                # The page goes on.
+                self.assertTrue(running.is_running)
+                raise KeyError("gone")
+        self.assertIn("no such profile", str(page.errors[-1]))
+        self.assertEqual((page.closed, running.is_running), (1, False))
+
+    @unittest.skipUnless(HAS_WIN32, "only Windows asks no window for its size")
+    def test_the_sizes_and_the_notice_that_they_have_changed(self) -> None:
+        page = Page()
+        with page.start(self.around):
+            before = win32.sizes(page.widget)
+            self.assertTrue(0 < before.least_width <= before.natural_width, before)
+            self.assertTrue(0 < before.least_height <= before.natural_height, before)
+
+            def widen() -> None:
+                page.button.text("Save as a name that is much longer than before")
+
+            page.act = widen
+            size_changes.clear()
+            page.click()
+            loop_until(lambda: page.widget in size_changes)
+            after = win32.sizes(page.widget)
+            self.assertGreater(after.natural_width, before.natural_width)
+            wide = win32.sizes(page.widget, 1000)
+            self.assertEqual(wide.least_width, after.least_width)
+        self.assertEqual(win32.sizes(page.widget), win32.Sizes(0, 0, 0, 0))
 
     def test_errors_say_where(self) -> None:
         def wrong(ui: Ui) -> None:

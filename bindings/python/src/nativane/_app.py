@@ -29,6 +29,24 @@ from ._values import kind_of, shown
 from ._widgets import Ui
 
 
+def _refuse_daemon_thread() -> None:
+    if threading.current_thread().daemon:
+        # Up to Python 3.12 that ends the thread inside the library, which aborts the
+        # process.
+        raise RunError(
+            "an application cannot run on a daemon thread, which Python stops "
+            "wherever it is when the program ends: make the thread without "
+            "`daemon=True`"
+        )
+
+
+def _tell_pending(ui: Ui) -> None:
+    """Prints what nobody is left to raise."""
+    outcome, ui._outcome = ui._outcome, None
+    if outcome is not None:
+        tell("a handler has ended the application with", describe(outcome))
+
+
 class Running:
     """An application that ``App.start`` has started within a program that has the
     loop. ``quit`` ends it, and so does the end of a ``with`` statement::
@@ -45,6 +63,8 @@ class Running:
 
     def __init__(self, ui: Ui) -> None:
         self._ui = ui
+        # Also when the program ends and still holds this.
+        weakref.finalize(self, _tell_pending, ui)
 
     @property
     def is_running(self) -> bool:
@@ -168,14 +188,7 @@ class App:
                 "an application cannot run inside a handler of another one: call "
                 "`run` when that has returned"
             )
-        if threading.current_thread().daemon:
-            # Up to Python 3.12 that ends the thread inside the library, which
-            # aborts the process.
-            raise RunError(
-                "an application cannot run on a daemon thread, which Python stops "
-                "wherever it is when the program ends: make the thread without "
-                "`daemon=True`"
-            )
+        _refuse_daemon_thread()
         call = Call("App", "run")
         if not callable(build):
             raise RunError(
@@ -245,6 +258,7 @@ class App:
         the handler of ``on_error``. It may be called in a handler of another
         application.
         """
+        _refuse_daemon_thread()
         call = Call("App", "start")
         if not callable(build):
             raise RunError(
@@ -364,8 +378,6 @@ class _Started(_Errors):
     def release(self) -> None:
         ui = self._ui
         ui._end_of_started()
-        # Nobody is left to raise it.
-        is_kept = self.handle is not None and self.handle() is not None
-        if ui._outcome is not None and self.handle is not None and not is_kept:
-            outcome, ui._outcome = ui._outcome, None
-            tell("a handler has ended the application with", describe(outcome))
+        # Nobody is left to raise it. Else the handle prints it when it goes.
+        if self.handle is not None and self.handle() is None:
+            _tell_pending(ui)

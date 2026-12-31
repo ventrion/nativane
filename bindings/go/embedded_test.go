@@ -63,6 +63,7 @@ type page struct {
 	button         nativane.Button
 	clicks, closed int
 	errors         []string
+	widget         uintptr
 	act            func()
 }
 
@@ -85,6 +86,7 @@ func (p *page) start(t *testing.T, around embedtest.Around) *nativane.Running {
 		p.window = ui.Window().Child(p.button).OnClosed(func() { p.closed++ })
 		widget := embedtest.Widget(p.window)
 		check(t, widget != 0 && embedtest.Widget(p.window) == widget, "the same widget")
+		p.widget = widget
 		around.Put(widget)
 		return nil
 	})
@@ -92,6 +94,12 @@ func (p *page) start(t *testing.T, around embedtest.Around) *nativane.Running {
 		panic(err)
 	}
 	return running
+}
+
+// perform clicks, and leaves the errors of the handler.
+func (p *page) perform(t *testing.T) {
+	t.Helper()
+	loopUntil(t, func() bool { return testsupport.Perform(p.button.Handle(), "click") == nil })
 }
 
 // The click comes once the page is on the screen.
@@ -172,6 +180,25 @@ func TestEmbeddedQuitInAHandlerAndOnAnotherGoroutine(t *testing.T) {
 		<-done
 		loopUntil(t, func() bool { return other.closed == 1 })
 		check(t, !running.IsRunning())
+	})
+}
+
+func TestEmbeddedPanicOfAHandler(t *testing.T) {
+	embedded(t, func() {
+		around := embedtest.New()
+		defer around.End()
+		p := newPage()
+		running := p.start(t, around)
+		defer running.Quit()
+		p.click(t)
+		p.act = func() { panic("no such profile") }
+		p.perform(t)
+		loopUntil(t, func() bool { return len(p.errors) > 0 })
+		check(t, strings.Contains(p.errors[len(p.errors)-1], "no such profile"), p.errors)
+		// The page goes on.
+		p.act = nil
+		p.click(t)
+		check(t, running.IsRunning() && p.closed == 0)
 	})
 }
 

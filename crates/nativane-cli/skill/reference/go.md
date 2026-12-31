@@ -500,7 +500,11 @@ A program with windows and a loop of its own takes one page or panel from Nativa
 // addAppearance adds the page that Nativane shows.
 func addAppearance(pages *C.GtkStack) (*nativane.Running, error) {
 	return nativane.NewApp("dev.nativane.Embedded").Start(func(ui nativane.UI) error {
-		C.add_page(pages, gtk.Widget(appearance(ui)))
+		name, title := C.CString("appearance"), C.CString("Appearance")
+		defer C.free(unsafe.Pointer(name))
+		defer C.free(unsafe.Pointer(title))
+		widget := (*C.GtkWidget)(gtk.Widget(appearance(ui)))
+		C.gtk_stack_add_titled(pages, widget, name, title)
 		return nil
 	})
 }
@@ -550,6 +554,22 @@ func addAppearance() (*nativane.Running, error) {
 		C.add_page(appkit.Widget(appearance(ui)))
 		return nil
 	})
+}
+```
+
+`add_page` is a function in Objective-C, in the preamble of cgo (`#cgo CFLAGS: -x objective-c -fobjc-arc`). `arrange` constrains the page to the four edges of its place:
+
+```go
+// Puts the page to the right of the list, with the other pages.
+static void add_page(void *page)
+{
+    @autoreleasepool {
+        NSView *const view = (__bridge NSView *)page;
+        NSView *const content = preferences.window.contentView;
+        [content addSubview:view];
+        arrange(content, content.subviews[0], view);
+        [preferences.pages addObject:view];
+    }
 }
 ```
 
