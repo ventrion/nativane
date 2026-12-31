@@ -10,6 +10,7 @@ use nativane_core::{
 };
 use nativane_gtk::Running;
 
+use crate::appearance::has;
 use crate::support::{gtk_test, key_presses, px, text, wait_until};
 use crate::x11::{ALT, CONTROL, ESCAPE, RETURN, SHIFT, TAB, User};
 
@@ -886,6 +887,153 @@ fn a_modal_window_of_the_program_keeps_the_user_out() {
         for window in [&window, &without, &child] {
             window.destroy();
         }
+    });
+}
+
+/// Whether a widget of a type whose name has `name` in it is on the screen.
+fn has_shown(widget: &gtk4::Widget, name: &str) -> bool {
+    let mut children = std::iter::successors(widget.first_child(), WidgetExt::next_sibling);
+    children.any(|child| {
+        child.type_().name().contains(name) && child.is_mapped() || has_shown(&child, name)
+    })
+}
+
+#[test]
+fn a_menu_of_the_window_is_not_shown_and_a_context_menu_opens() {
+    gtk_test(|| {
+        let (window, place) = around();
+        let page = page(|widget| place.append(widget));
+        let label = page.add(WidgetKind::Label, "Text");
+        let input = page.input();
+        let app = &page.app;
+        let item = |menu, name: &str| {
+            let item = app.create(WidgetKind::MenuItem).unwrap();
+            app.set(item, PropertyId::Text, name).unwrap();
+            app.append(menu, item).unwrap();
+            item
+        };
+        let bar = app.create(WidgetKind::Menu).unwrap();
+        app.set(bar, PropertyId::Text, "File").unwrap();
+        app.append(page.window, bar).unwrap();
+        let save = item(bar, "Save");
+        app.set(save, PropertyId::Shortcut, "Ctrl+S").unwrap();
+        let saved = clicked(app, save);
+        let menu = app.create(WidgetKind::Menu).unwrap();
+        let open = item(menu, "Open");
+        app.set_context_menu(label, Some(menu)).unwrap();
+        let opened = clicked(app, open);
+        window.present();
+        page.wait_shown(label);
+        let user = User::at(&window);
+
+        assert!(!has_shown(window.upcast_ref(), "MenuBar"));
+        assert_eq!(
+            app.perform(save, &Action::Click),
+            Err(ActionError::Unsupported)
+        );
+        app.focus(input).unwrap();
+        wait_until("the focus", || page.has_focus(input));
+        user.chord(&[CONTROL], u32::from('s'));
+        user.right_click(&window, &page.widget(label));
+        wait_until("the context menu", || {
+            has_shown(window.upcast_ref(), "PopoverMenu")
+        });
+        user.press(RETURN);
+        wait_until("its item", || opened.get() == 1);
+        assert_eq!(saved.get(), 0);
+        window.destroy();
+    });
+}
+
+#[test]
+fn a_message_and_a_dialog_for_files_are_over_the_window_around() {
+    gtk_test(|| {
+        let (window, place) = around();
+        let page = page(|widget| place.append(widget));
+        let button = page.add(WidgetKind::Button, "Ask");
+        window.present();
+        page.wait_shown(button);
+        let app = &page.app;
+        for kind in [WidgetKind::Message, WidgetKind::OpenDialog] {
+            let over = app.create(kind).unwrap();
+            app.set(over, PropertyId::Title, "Pick").unwrap();
+            if kind == WidgetKind::Message {
+                app.set(over, PropertyId::Confirm, "Yes").unwrap();
+            }
+            app.open(over, page.window).unwrap();
+            let mut shown = None;
+            wait_until("what is over the window", || {
+                let all = gtk4::Window::list_toplevels().into_iter();
+                let mut all = all.filter_map(|w| w.downcast::<gtk4::Window>().ok());
+                shown = all.find(|w| w.is_mapped() && w.transient_for().as_ref() == Some(&window));
+                shown.is_some()
+            });
+            assert!(shown.unwrap().is_modal());
+            assert_eq!(
+                app.perform(button, &Action::Click),
+                Err(ActionError::Covered(over))
+            );
+            app.destroy(over).unwrap();
+            wait_until("its end", || app.perform(button, &Action::Click).is_ok());
+        }
+        window.destroy();
+    });
+}
+
+#[test]
+fn the_title_names_the_widget_for_screen_readers() {
+    gtk_test(|| {
+        let (window, place) = around();
+        let page = page(|widget| place.append(widget));
+        window.present();
+        let content = place.first_child().unwrap().first_child().unwrap();
+        let set = |property, value: &str| {
+            page.app.set(page.window, property, value).unwrap();
+        };
+        let is_named = |name| has(&content, gtk4::AccessibleProperty::Label, name);
+        set(PropertyId::Title, "Settings");
+        wait_until("the title", || is_named(c"Settings"));
+        set(PropertyId::AccessibleLabel, "All settings");
+        wait_until("the label", || is_named(c"All settings"));
+        set(PropertyId::AccessibleLabel, "");
+        wait_until("the title again", || is_named(c"Settings"));
+        window.destroy();
+    });
+}
+
+#[test]
+fn a_loop_in_a_loop_runs_turns_and_another_scale_is_measured_for() {
+    gtk_test(|| {
+        let (window, place) = around();
+        let page = page(|widget| place.append(widget));
+        let label = page.add(WidgetKind::Label, "Before");
+        window.present();
+        page.wait_shown(label);
+        // A handler of the application around runs a loop of its own.
+        let ran = Rc::new(Cell::new(false));
+        let done = Rc::clone(&ran);
+        let app = page.app.clone();
+        let (button, _) = counting("Run");
+        button.connect_clicked(move |_| {
+            app.set(label, PropertyId::Text, "Inside").unwrap();
+            wait_until("a turn in the loop", || !app.is_turn_requested());
+            done.set(true);
+        });
+        place.append(&button);
+        button.emit_clicked();
+        assert!(ran.get());
+        let text = page.widget(label).downcast::<gtk4::Label>().unwrap();
+        assert_eq!(text.text(), "Inside");
+
+        // GTK says so when the widget comes to a screen of another scale.
+        wait_until("the application to settle", || {
+            !glib::MainContext::default().pending() && !page.app.is_turn_requested()
+        });
+        place.first_child().unwrap().notify("scale-factor");
+        wait_until("everything to be measured again", || {
+            page.app.is_turn_requested()
+        });
+        window.destroy();
     });
 }
 

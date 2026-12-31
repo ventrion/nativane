@@ -25,6 +25,8 @@ pub struct Tamper {
     pub decode_error: Cell<Option<ImageFileError>>,
     /// Without `multiple_windows`, as in a page, which refuses `resize`.
     pub in_a_page: Cell<bool>,
+    /// Refuses `resize` as a backend does for an embedded Window.
+    pub embedded: Cell<bool>,
 }
 
 struct Tampered(HeadlessBackend, Rc<Tamper>);
@@ -80,7 +82,8 @@ impl Backend for Tampered {
     }
 
     fn perform(&mut self, node: NodeId, action: &Action) -> Result<(), ActionError> {
-        if self.1.in_a_page.get() && matches!(action, Action::Resize { .. }) {
+        let is_sized_around = self.1.in_a_page.get() || self.1.embedded.get();
+        if is_sized_around && matches!(action, Action::Resize { .. }) {
             return Err(ActionError::Unsupported);
         }
         self.0.perform(node, action)

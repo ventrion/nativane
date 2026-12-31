@@ -448,6 +448,19 @@ fn where_the_page_decides_the_size_resize_says_what_to_do_instead() {
 }
 
 #[test]
+fn where_the_window_is_embedded_resize_says_who_decides_the_size() {
+    let ui = Ui::new();
+    ui.tamper.embedded.set(true);
+    ui.window("main");
+    let error = act(&ui, "main", r#"resize="100x100""#).unwrap_err();
+    assert_eq!(error.data.unwrap().reason, Some(Refusal::Unsupported));
+    assert_eq!(
+        error.message,
+        "main: the Window is embedded: the application around it decides its size"
+    );
+}
+
+#[test]
 fn a_size_that_is_none_says_how_to_write_one() {
     let ui = controls();
     let format = "\"resize\" needs a size as its \"value\": \"400x300\", \"400x\" (keeps the \
