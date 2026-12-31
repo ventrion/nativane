@@ -216,13 +216,13 @@ func (s Canvas) tellFrame(function, data unsafe.Pointer) int32 {
 
 // view calls the widget: what the next drawing is for.
 //
-// width: Returned. The width.
+// width: Returned. The width. Before the first layout it is the natural one, or 0.
 //
-// height: Returned. The height.
+// height: Returned. The height, in the same way.
 //
 // time: Returned. That of the clock of the pictures, in seconds.
 //
-// isAnimated: Returned. Whether the user wants animations and can see the canvas. Else a value is at its end at once.
+// isAnimated: Returned. Whether the user wants animations and sees a drawing already. Else a value is at its end at once.
 //
 // isOutdated: Returned. Whether something has changed since the last drawing.
 func (s Canvas) view() (float64, float64, float64, bool, bool) {

@@ -133,10 +133,10 @@ NATIVANE_CANVAS_API int32_t nativane_canvas_canvas_on_frame(
         nativane_canvas_canvas *self, nativane_canvas_fn function, void *user_data);
 
 /* What the next drawing is for.
- * width: Returned. The width.
- * height: Returned. The height.
+ * width: Returned. The width. Before the first layout it is the natural one, or 0.
+ * height: Returned. The height, in the same way.
  * time: Returned. That of the clock of the pictures, in seconds.
- * is_animated: Returned. Whether the user wants animations and can see the canvas. Else a value is at its end at once.
+ * is_animated: Returned. Whether the user wants animations and sees a drawing already. Else a value is at its end at once.
  * is_outdated: Returned. Whether something has changed since the last drawing. */
 NATIVANE_CANVAS_API int32_t nativane_canvas_canvas_view(
         nativane_canvas_canvas *self, double *width, double *height, double *time, int32_t *is_animated, int32_t *is_outdated);

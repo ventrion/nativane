@@ -17,7 +17,8 @@ doc = "The name of the chosen part. With one that no part has, none is chosen."
 name = "change"
 doc = "The user has chosen another part."
 
-# Only for the pen: `view` says whether there is really something to draw, as the drawing may
+# Only for the pen, which draws before it returns: it is told right before the picture, and
+# before somebody gives the canvas the focus for the first time. `view` says whether there is really something to draw, as the drawing may
 # have been made for another reason since the event.
 [[event]]
 name = "frame"
@@ -27,10 +28,10 @@ doc = "Another drawing may be needed: the size or the chosen part is another one
 name = "view"
 doc = "What the next drawing is for."
 returns = [
-  { name = "width", type = "f64", doc = "The width." },
-  { name = "height", type = "f64", doc = "The height." },
+  { name = "width", type = "f64", doc = "The width. Before the first layout it is the natural one, or 0." },
+  { name = "height", type = "f64", doc = "The height, in the same way." },
   { name = "time", type = "f64", doc = "That of the clock of the pictures, in seconds." },
-  { name = "is_animated", type = "bool", doc = "Whether the user wants animations and can see the canvas. Else a value is at its end at once." },
+  { name = "is_animated", type = "bool", doc = "Whether the user wants animations and sees a drawing already. Else a value is at its end at once." },
   { name = "is_outdated", type = "bool", doc = "Whether something has changed since the last drawing." },
 ]
 
@@ -56,6 +57,8 @@ returns = [
   { name = "height", type = "f64", doc = "The height." },
 ]
 
+# A place, a size, a radius and a line are at most 16777216 on either side of 0, and a font 8192:
+# more is an error of the value. A pen checks that too, as it knows the line of the application.
 # Each has its paint, so that no shape depends on the one before. One that is less than nothing
 # wide or high, or has a radius below 0, shows nothing: that comes of itself in a small window.
 [[shape]]

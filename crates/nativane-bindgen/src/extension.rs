@@ -137,7 +137,8 @@ pub struct ExtensionKind {
     /// Whether the library tells the parts of the widget.
     pub parts: bool,
     /// What is only for the code that is written by hand in the package, and that an
-    /// application does not see: names of events and calls, [`NEW`] and [`DRAW`].
+    /// application does not see: names of events and calls, [`NEW`] and [`DRAW`]. Such an
+    /// event is a question that the package answers at once, unless it names a property.
     pub internal: Vec<String>,
 }
 

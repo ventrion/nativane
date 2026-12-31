@@ -229,14 +229,15 @@ class Canvas(Extension):
     ) -> tuple[builtins.float, builtins.float, builtins.float, builtins.bool, builtins.bool]:
         """What the next drawing is for.
 
-        ``width``: Returned. The width.
+        ``width``: Returned. The width. Before the first layout it is the natural one,
+        or 0.
 
-        ``height``: Returned. The height.
+        ``height``: Returned. The height, in the same way.
 
         ``time``: Returned. That of the clock of the pictures, in seconds.
 
-        ``is_animated``: Returned. Whether the user wants animations and can see the
-        canvas. Else a value is at its end at once.
+        ``is_animated``: Returned. Whether the user wants animations and sees a drawing
+        already. Else a value is at its end at once.
 
         ``is_outdated``: Returned. Whether something has changed since the last drawing.
         """

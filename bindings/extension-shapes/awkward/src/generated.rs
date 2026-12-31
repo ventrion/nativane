@@ -1029,7 +1029,7 @@ mod binding {
                 &self,
                 mut handler: impl FnMut() + 'static,
             ) -> InnerPicture {
-                self.0.on(
+                self.0.hear(
                     "on_drawing_wanted",
                     move |()| handler(),
                     |control_: &Control_, tell| {

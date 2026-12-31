@@ -555,11 +555,20 @@ fn handle(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
             None => "move |()| handler()",
         };
         let mutable = if event.payload.is_none() { "mut " } else { "" };
+        // What only the package hears is told at once, unless a property waits for it.
+        let is_edit = event
+            .payload
+            .as_ref()
+            .is_some_and(|one| one.property.is_some());
+        let on = match kind.is_internal(&event.name) && !is_edit {
+            true => "hear",
+            false => "on",
+        };
         let _ = write!(
             out,
             "{}#[track_caller]\n\
              {} fn {method}(&self, {mutable}handler: impl FnMut({}) + 'static) -> {name} {{\n\
-             self.0.on({method:?}, {handler}, {});\n*self\n}}\n\n",
+             self.0.{on}({method:?}, {handler}, {});\n*self\n}}\n\n",
             text::documented(extension, event, "///", text::line),
             visible(kind, &event.name),
             payload(event).map_or("", kept),

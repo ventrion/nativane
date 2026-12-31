@@ -69,7 +69,7 @@ pub use crate::property::{FromValue, Property};
 use crate::property::{IntoProperty, Source};
 use crate::sender::Sender;
 use crate::signal::Signal;
-use crate::ui::{Function, Ui, following, instances};
+use crate::ui::{Function, Ui, computing, following, instances};
 use crate::{Child, NativeHost};
 
 /// A widget of the platform, as the module for each platform shows it in a
@@ -559,6 +559,33 @@ impl<I: 'static> Extension<I> {
             let before = slot.handler.replace(Some(Rc::new(RefCell::new(handler))));
             drop(before);
             Ok(())
+        });
+    }
+
+    /// Sets the function for an event that only the package of the extension hears, such as
+    /// that for the next picture. It runs at once, within the library, which waits for it, so
+    /// the function may call the library again. It only computes: what it sets is an error,
+    /// and its errors are told of in the next turn.
+    #[track_caller]
+    pub fn hear<T: 'static, E: Display>(
+        &self,
+        method: &'static str,
+        handler: impl FnMut(T) + 'static,
+        tell: impl FnOnce(&I, Box<dyn Fn(T)>) -> Result<(), E>,
+    ) {
+        self.0.node().change(method, |app, id, _| {
+            let ui = self.0.node().ui();
+            let held = Held::<I>::of(app, ui, id)?;
+            let handler = RefCell::new(handler);
+            let run = move |value| {
+                // Never within itself, whatever the library does.
+                if let Some(app) = ui.application()
+                    && let Ok(mut handler) = handler.try_borrow_mut()
+                {
+                    app.compute(|| computing(ui, || handler(value)));
+                }
+            };
+            tell(&held.instance, Box::new(run)).map_err(wrong)
         });
     }
 

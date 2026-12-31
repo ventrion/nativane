@@ -381,13 +381,13 @@ pub mod library {
 
         /// What the next drawing is for.
         ///
-        /// `width`: Returned. The width.
+        /// `width`: Returned. The width. Before the first layout it is the natural one, or 0.
         ///
-        /// `height`: Returned. The height.
+        /// `height`: Returned. The height, in the same way.
         ///
         /// `time`: Returned. That of the clock of the pictures, in seconds.
         ///
-        /// `is_animated`: Returned. Whether the user wants animations and can see the canvas. Else a value is at its end at once.
+        /// `is_animated`: Returned. Whether the user wants animations and sees a drawing already. Else a value is at its end at once.
         ///
         /// `is_outdated`: Returned. Whether something has changed since the last drawing.
         fn view(&self) -> Result<(f64, f64, f64, bool, bool), Error>;
@@ -502,7 +502,7 @@ mod binding {
             /// Another drawing may be needed: the size or the chosen part is another one, or the time has come that `animate` has asked for.
             #[track_caller]
             pub(crate) fn on_frame(&self, mut handler: impl FnMut() + 'static) -> Canvas {
-                self.0.on(
+                self.0.hear(
                     "on_frame",
                     move |()| handler(),
                     |control_: &Control_, tell| {
@@ -514,13 +514,13 @@ mod binding {
 
             /// What the next drawing is for.
             ///
-            /// `width`: Returned. The width.
+            /// `width`: Returned. The width. Before the first layout it is the natural one, or 0.
             ///
-            /// `height`: Returned. The height.
+            /// `height`: Returned. The height, in the same way.
             ///
             /// `time`: Returned. That of the clock of the pictures, in seconds.
             ///
-            /// `is_animated`: Returned. Whether the user wants animations and can see the canvas. Else a value is at its end at once.
+            /// `is_animated`: Returned. Whether the user wants animations and sees a drawing already. Else a value is at its end at once.
             ///
             /// `is_outdated`: Returned. Whether something has changed since the last drawing.
             #[track_caller]
