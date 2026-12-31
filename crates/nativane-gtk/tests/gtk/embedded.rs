@@ -10,8 +10,9 @@ use nativane_core::{
 };
 use nativane_gtk::Running;
 
-use crate::support::{gtk_test, px, text, wait_until};
-use crate::x11::{ESCAPE, RETURN, TAB, User};
+use crate::appearance::has;
+use crate::support::{gtk_test, key_presses, px, text, wait_until};
+use crate::x11::{ALT, CONTROL, ESCAPE, RETURN, SHIFT, TAB, User};
 
 /// An application with one embedded Window, whose events are counted.
 struct Page {
@@ -292,6 +293,122 @@ fn enter_stays_in_the_tree_and_escape_leaves_it() {
     });
 }
 
+const KP_ENTER: u32 = 0xff8d;
+const ISO_ENTER: u32 = 0xfe34;
+
+#[test]
+fn no_form_of_enter_reaches_the_default_button_around() {
+    gtk_test(|| {
+        let (window, place) = around();
+        let page = page(|widget| place.append(widget));
+        let check = page.add(WidgetKind::Checkbox, "Check");
+        let button = page.add(WidgetKind::Button, "Save");
+        let input = page.input();
+        let host = page.app.create(WidgetKind::NativeHost).unwrap();
+        page.app.append(page.column, host).unwrap();
+        // A widget of the application that takes the focus and no key, and one that
+        // does something with Enter itself.
+        let deaf = gtk4::DrawingArea::new();
+        deaf.set_focusable(true);
+        deaf.set_size_request(80, 20);
+        nativane_gtk::attach(&page.app, host, &deaf).unwrap();
+        let other_host = page.app.create(WidgetKind::NativeHost).unwrap();
+        page.app.append(page.column, other_host).unwrap();
+        let entry = gtk4::Entry::new();
+        let activated = Rc::new(Cell::new(0));
+        let count = Rc::clone(&activated);
+        entry.connect_activate(move |_| count.set(count.get() + 1));
+        nativane_gtk::attach(&page.app, other_host, &entry).unwrap();
+
+        // Not its clicks: GTK reports one that a key causes only some time later.
+        let ok = gtk4::Button::with_label("OK");
+        let oks = Rc::new(Cell::new(0));
+        let count = Rc::clone(&oks);
+        ok.connect_activate(move |_| count.set(count.get() + 1));
+        place.append(&ok);
+        window.set_default_widget(Some(&ok));
+        // Shortcuts of the window around.
+        let shortcuts = gtk4::ShortcutController::new();
+        shortcuts.set_scope(gtk4::ShortcutScope::Global);
+        let [escapes, chords, enters] = ["Escape", "<Control>k", "<Control>Return"].map(|keys| {
+            let seen = Rc::new(Cell::new(0));
+            let count = Rc::clone(&seen);
+            let action = gtk4::CallbackAction::new(move |_, _| {
+                count.set(count.get() + 1);
+                glib::Propagation::Stop
+            });
+            let trigger = gtk4::ShortcutTrigger::parse_string(keys);
+            shortcuts.add_shortcut(gtk4::Shortcut::new(trigger, Some(action)));
+            seen
+        });
+        window.add_controller(shortcuts);
+        window.present();
+        page.wait_shown(host);
+        let user = User::at(&window);
+
+        // Every key is through once Escape, pressed after it, has arrived.
+        let through = || {
+            let before = escapes.get();
+            user.press(ESCAPE);
+            wait_until("Escape in the window around", || escapes.get() > before);
+        };
+        let forms: [(&str, &[u32], u32); 6] = [
+            ("Enter", &[], RETURN),
+            ("the key of the number pad", &[], KP_ENTER),
+            ("ISO Enter", &[], ISO_ENTER),
+            ("Shift+Enter", &[SHIFT], RETURN),
+            ("Alt+Enter", &[ALT], RETURN),
+            ("Ctrl+Shift+Enter", &[CONTROL, SHIFT], RETURN),
+        ];
+        let mut reached = Vec::new();
+        let places = [
+            (
+                "the widget of the application",
+                deaf.clone().upcast::<gtk4::Widget>(),
+            ),
+            ("the Checkbox", page.widget(check)),
+            ("the Button", page.widget(button)),
+            ("the TextInput", page.widget(input)),
+        ];
+        for (at, widget) in &places {
+            widget.grab_focus();
+            wait_until("the focus", || is_in(&window, widget));
+            for (form, held, key) in forms {
+                let before = oks.get();
+                user.chord(held, key);
+                through();
+                if oks.get() > before {
+                    reached.push(format!("{form} on {at}"));
+                }
+            }
+        }
+        // Held down, so that it repeats.
+        deaf.grab_focus();
+        let presses = key_presses(&window);
+        let before = oks.get();
+        user.while_held(RETURN, || {
+            wait_until("the key to repeat", || presses.get() > 2)
+        });
+        through();
+        if oks.get() > before {
+            reached.push("a repeated Enter".to_owned());
+        }
+        assert_eq!(reached, Vec::<String>::new());
+
+        // The widget does with it what it does.
+        entry.grab_focus();
+        user.press(RETURN);
+        wait_until("the widget of the application", || activated.get() == 1);
+        // And the shortcuts of the window around get there.
+        deaf.grab_focus();
+        user.chord(&[CONTROL], u32::from('k'));
+        user.chord(&[CONTROL], RETURN);
+        through();
+        assert_eq!((chords.get(), enters.get()), (1, 1));
+        window.destroy();
+    });
+}
+
 #[test]
 fn the_window_closes_with_the_window_around_it() {
     gtk_test(|| {
@@ -395,6 +512,8 @@ fn a_dialog_is_over_the_window_around_and_goes_with_the_page() {
         stack.set_visible_child_name("other");
         wait_until("the Dialog to go", || !shown.is_visible());
         assert_eq!(page.app.observe(button), Ok(None));
+        let refused = page.app.perform(name, &Action::Focus);
+        assert_eq!(refused, Err(ActionError::Hidden), "nor is the Dialog");
         stack.set_visible_child_name("own");
         wait_until("the Dialog to come back", || page.is_shown(name));
         page.app.close(dialog).unwrap();
@@ -573,6 +692,476 @@ fn a_dialog_blocks_only_the_window_around_its_owner() {
         for window in [&scenes[0].0, &scenes[1].0, &plain] {
             window.destroy();
         }
+    });
+}
+
+/// A Dialog with a Button, over an embedded Window, and on the screen.
+fn dialog_over(app: &Application, running: &Running, owner: NodeId) -> (NodeId, NodeId) {
+    let dialog = app.create(WidgetKind::Dialog).unwrap();
+    // The simulated user finds it by the title.
+    let title = format!("Over {dialog:?}");
+    app.set(dialog, PropertyId::Title, title.as_str()).unwrap();
+    let button = app.create(WidgetKind::Button).unwrap();
+    app.set(button, PropertyId::Text, "Answer").unwrap();
+    app.append(dialog, button).unwrap();
+    app.open(dialog, owner).unwrap();
+    wait_until("the Dialog", || {
+        app.observe(button).unwrap().is_some() && app.is_current(dialog).unwrap()
+    });
+    assert!(running.gtk().widget(dialog).is_some());
+    (dialog, button)
+}
+
+/// A Button that counts its clicks.
+fn clicked(app: &Application, node: NodeId) -> Rc<Cell<usize>> {
+    let clicks = Rc::new(Cell::new(0));
+    let count = Rc::clone(&clicks);
+    app.set_handler(node, EventKind::Click, move |_| count.set(count.get() + 1))
+        .unwrap();
+    clicks
+}
+
+#[test]
+fn a_dialog_keeps_the_user_out_of_all_embedded_windows_in_its_window() {
+    gtk_test(|| {
+        let (window, place) = around();
+        let first = page(|widget| place.append(widget));
+        let (app, running) = (first.app.clone(), first.running.clone());
+        let second = app.create(WidgetKind::Window).unwrap();
+        place.append(&nativane_gtk::widget(&app, second).unwrap());
+        let save = app.create(WidgetKind::Button).unwrap();
+        app.set(save, PropertyId::Text, "Save").unwrap();
+        app.append(second, save).unwrap();
+        let saved = clicked(&app, save);
+        let other = page(|widget| place.append(widget));
+        let theirs = other.add(WidgetKind::Button, "Theirs");
+        window.present();
+        other.wait_shown(theirs);
+        wait_until("the second Window", || app.observe(save).unwrap().is_some());
+        let user = User::at(&window);
+        user.move_to(&window, 0, 0);
+        let shown = |dialog| {
+            let widget = running.gtk().widget(dialog).unwrap();
+            widget.downcast::<gtk4::Window>().unwrap()
+        };
+
+        let (one, in_one) = dialog_over(&app, &running, first.window);
+        let answered = clicked(&app, in_one);
+        user.move_to(&shown(one), 500, 400);
+        // The user is kept out of the whole window.
+        user.click(&window, &running.gtk().widget(save).unwrap());
+        user.click(&shown(one), &running.gtk().widget(in_one).unwrap());
+        wait_until("the Dialog", || answered.get() == 1);
+        assert_eq!(saved.get(), 0);
+        // And so is an agent.
+        assert_eq!(
+            app.perform(save, &Action::Click),
+            Err(ActionError::Covered(one))
+        );
+        assert_eq!(
+            app.perform(save, &Action::Focus),
+            Err(ActionError::Covered(one))
+        );
+        assert_eq!(
+            other.app.perform(theirs, &Action::Click),
+            Err(ActionError::Disabled)
+        );
+        app.perform(in_one, &Action::Click).unwrap();
+
+        // GTK gives the input to the modal window that came last.
+        let (two, in_two) = dialog_over(&app, &running, second);
+        let second_answered = clicked(&app, in_two);
+        user.move_to(&shown(two), 500, 600);
+        let before = answered.get();
+        user.click(&shown(one), &running.gtk().widget(in_one).unwrap());
+        user.click(&shown(two), &running.gtk().widget(in_two).unwrap());
+        wait_until("the second Dialog", || second_answered.get() == 1);
+        assert_eq!(answered.get(), before);
+        assert_eq!(
+            app.perform(in_one, &Action::Click),
+            Err(ActionError::Covered(two))
+        );
+        app.perform(in_two, &Action::Click).unwrap();
+        app.close(two).unwrap();
+        wait_until("the second Dialog to close", || app.kind(two).is_err());
+        app.perform(in_one, &Action::Click).unwrap();
+        app.close(one).unwrap();
+        wait_until("the first Dialog to close", || app.kind(one).is_err());
+        app.perform(save, &Action::Click).unwrap();
+        other.app.perform(theirs, &Action::Click).unwrap();
+
+        // What is behind a Dialog has no focus, though the window keeps it there.
+        app.perform(save, &Action::Focus).unwrap();
+        let has_focus = || app.observe(save).unwrap().unwrap().focused;
+        wait_until("the focus", has_focus);
+        let (one, in_one) = dialog_over(&app, &running, first.window);
+        assert!(is_in(&window, &running.gtk().widget(save).unwrap()));
+        assert!(!has_focus());
+
+        // A Dialog of another application keeps the user from one of this.
+        let (of_theirs, in_theirs) = dialog_over(&other.app, &other.running, other.window);
+        assert_eq!(
+            app.perform(in_one, &Action::Click),
+            Err(ActionError::Disabled)
+        );
+        other.app.perform(in_theirs, &Action::Click).unwrap();
+        other.app.close(of_theirs).unwrap();
+        wait_until("their Dialog to close", || {
+            other.app.kind(of_theirs).is_err()
+        });
+        app.perform(in_one, &Action::Click).unwrap();
+
+        // The Dialog that came first goes first.
+        let (two, in_two) = dialog_over(&app, &running, second);
+        let answered = clicked(&app, in_two);
+        app.close(one).unwrap();
+        wait_until("the first Dialog to close", || app.kind(one).is_err());
+        user.move_to(&shown(two), 500, 600);
+        user.click(&shown(two), &running.gtk().widget(in_two).unwrap());
+        wait_until("the second Dialog", || answered.get() == 1);
+        app.perform(in_two, &Action::Click).unwrap();
+        assert_eq!(
+            app.perform(save, &Action::Click),
+            Err(ActionError::Covered(two))
+        );
+        app.close(two).unwrap();
+        wait_until("the second Dialog to close", || app.kind(two).is_err());
+        app.perform(save, &Action::Click).unwrap();
+        other.app.perform(theirs, &Action::Click).unwrap();
+        window.destroy();
+    });
+}
+
+/// A modal window of the program, which is not shown yet.
+fn modal(title: &str) -> (gtk4::Window, gtk4::Button, Rc<Cell<usize>>) {
+    let window = gtk4::Window::new();
+    window.set_title(Some(title));
+    window.set_modal(true);
+    let (button, clicks) = counting("Close");
+    window.set_child(Some(&button));
+    (window, button, clicks)
+}
+
+#[test]
+fn a_modal_window_of_the_program_keeps_the_user_out() {
+    gtk_test(|| {
+        let (window, place) = around();
+        let page = page(|widget| place.append(widget));
+        let save = page.add(WidgetKind::Button, "Save");
+        let saved = clicked(&page.app, save);
+        window.present();
+        page.wait_shown(save);
+        let user = User::at(&window);
+        user.move_to(&window, 0, 0);
+        let click = || page.app.perform(save, &Action::Click);
+        let shown = |window: &gtk4::Window| {
+            window.present();
+            wait_until("the window", || window.is_mapped());
+        };
+
+        // Without a group.
+        let (asking, button, closed) = modal("Asking");
+        assert_eq!(click(), Ok(()), "one that is not shown");
+        wait_until("the click", || saved.get() == 1);
+        shown(&asking);
+        user.move_to(&asking, 500, 400);
+        user.click(&window, &page.widget(save));
+        user.click(&asking, &button);
+        wait_until("the modal window", || closed.get() == 1);
+        assert_eq!(saved.get(), 1, "the user is kept out");
+        assert_eq!(click(), Err(ActionError::Disabled));
+        asking.set_modal(false);
+        assert_eq!(click(), Ok(()), "one that is not modal");
+        asking.set_modal(true);
+        asking.set_visible(false);
+        assert_eq!(click(), Ok(()), "one that is hidden");
+
+        // One of another group blocks that alone.
+        let group = gtk4::WindowGroup::new();
+        group.add_window(&asking);
+        shown(&asking);
+        assert_eq!(click(), Ok(()), "another group");
+        asking.set_visible(false);
+        // And the window around in a group of its own.
+        let own = gtk4::WindowGroup::new();
+        own.add_window(&window);
+        let (without, ..) = modal("Without");
+        shown(&without);
+        assert_eq!(click(), Ok(()), "a window without a group");
+        without.set_visible(false);
+        group.remove_window(&asking);
+        own.add_window(&asking);
+        shown(&asking);
+        assert_eq!(click(), Err(ActionError::Disabled), "the same group");
+        asking.set_visible(false);
+
+        // Over a Dialog that is over the embedded Window.
+        let (app, running) = (page.app.clone(), page.running.clone());
+        // Shown before the Dialog: that gets the input.
+        shown(&asking);
+        let (dialog, answer) = dialog_over(&app, &running, page.window);
+        assert_eq!(app.perform(answer, &Action::Click), Ok(()), "came before");
+        asking.set_visible(false);
+        shown(&asking);
+        assert_eq!(
+            app.perform(answer, &Action::Click),
+            Ok(()),
+            "one that was there before is not noticed"
+        );
+        asking.destroy();
+        let (later, ..) = modal("Later");
+        own.add_window(&later);
+        shown(&later);
+        assert_eq!(
+            app.perform(answer, &Action::Click),
+            Err(ActionError::Disabled),
+            "came after"
+        );
+        later.destroy();
+        assert_eq!(app.perform(answer, &Action::Click), Ok(()));
+        app.close(dialog).unwrap();
+        wait_until("the Dialog to close", || app.kind(dialog).is_err());
+
+        // A window around that is modal itself is not kept out by one beside it.
+        own.remove_window(&window);
+        window.set_modal(true);
+        assert_eq!(click(), Ok(()), "the window around is modal");
+        let (child, ..) = modal("Child");
+        child.set_transient_for(Some(&window));
+        shown(&child);
+        assert_eq!(
+            click(),
+            Err(ActionError::Disabled),
+            "a modal window over it"
+        );
+        for window in [&window, &without, &child] {
+            window.destroy();
+        }
+    });
+}
+
+#[test]
+fn a_window_that_is_transient_for_a_modal_one_is_not_kept_from_the_user() {
+    gtk_test(|| {
+        let (window, place) = around();
+        let page = page(|widget| place.append(widget));
+        let save = page.add(WidgetKind::Button, "Save");
+        let saved = clicked(&page.app, save);
+        // The window around is over one over a modal one, so GTK lets the user in.
+        let (asking, ..) = modal("Asking");
+        let between = gtk4::Window::new();
+        between.set_transient_for(Some(&asking));
+        window.set_transient_for(Some(&between));
+        asking.present();
+        between.present();
+        window.present();
+        page.wait_shown(save);
+        let user = User::at(&window);
+        user.move_to(&window, 0, 0);
+        user.click(&window, &page.widget(save));
+        wait_until("the click", || saved.get() == 1);
+        assert_eq!(page.app.perform(save, &Action::Click), Ok(()));
+        for window in [&window, &between, &asking] {
+            window.destroy();
+        }
+    });
+}
+
+#[test]
+fn a_dialog_over_a_window_that_is_over_a_modal_one_is_not_kept_from_the_user() {
+    gtk_test(|| {
+        let (window, place) = around();
+        let page = page(|widget| place.append(widget));
+        let save = page.add(WidgetKind::Button, "Save");
+        let (asking, ..) = modal("Asking");
+        let group = gtk4::WindowGroup::new();
+        group.add_window(&asking);
+        group.add_window(&window);
+        window.set_transient_for(Some(&asking));
+        window.present();
+        page.wait_shown(save);
+        let (app, running) = (page.app.clone(), page.running.clone());
+        let (dialog, answer) = dialog_over(&app, &running, page.window);
+        let answered = clicked(&app, answer);
+        // Shown after the Dialog, which would be behind it.
+        asking.present();
+        wait_until("the modal window", || asking.is_mapped());
+        let shown: gtk4::Window = running.gtk().widget(dialog).unwrap().downcast().unwrap();
+        let user = User::at(&window);
+        user.move_to(&shown, 500, 400);
+        user.click(&shown, &running.gtk().widget(answer).unwrap());
+        wait_until("the Dialog", || answered.get() == 1);
+        assert_eq!(app.perform(answer, &Action::Click), Ok(()));
+        for window in [&window, &asking] {
+            window.destroy();
+        }
+    });
+}
+
+#[test]
+fn a_window_around_that_is_hidden_and_presented_again_keeps_nobody_out() {
+    gtk_test(|| {
+        let (window, place) = around();
+        window.set_modal(true);
+        let page = page(|widget| place.append(widget));
+        let save = page.add(WidgetKind::Button, "Save");
+        window.present();
+        page.wait_shown(save);
+        let (app, running) = (page.app.clone(), page.running.clone());
+        let (_, answer) = dialog_over(&app, &running, page.window);
+        // Before the loop goes on.
+        window.set_visible(false);
+        window.present();
+        wait_until("the Dialog", || app.observe(answer).unwrap().is_some());
+        assert_eq!(app.perform(answer, &Action::Click), Ok(()));
+        window.destroy();
+    });
+}
+
+/// Whether a widget of a type whose name has `name` in it is on the screen.
+fn has_shown(widget: &gtk4::Widget, name: &str) -> bool {
+    let mut children = std::iter::successors(widget.first_child(), WidgetExt::next_sibling);
+    children.any(|child| {
+        child.type_().name().contains(name) && child.is_mapped() || has_shown(&child, name)
+    })
+}
+
+#[test]
+fn a_menu_of_the_window_is_not_shown_and_a_context_menu_opens() {
+    gtk_test(|| {
+        let (window, place) = around();
+        let page = page(|widget| place.append(widget));
+        let label = page.add(WidgetKind::Label, "Text");
+        let input = page.input();
+        let app = &page.app;
+        let item = |menu, name: &str| {
+            let item = app.create(WidgetKind::MenuItem).unwrap();
+            app.set(item, PropertyId::Text, name).unwrap();
+            app.append(menu, item).unwrap();
+            item
+        };
+        let bar = app.create(WidgetKind::Menu).unwrap();
+        app.set(bar, PropertyId::Text, "File").unwrap();
+        app.append(page.window, bar).unwrap();
+        let save = item(bar, "Save");
+        app.set(save, PropertyId::Shortcut, "Ctrl+S").unwrap();
+        let saved = clicked(app, save);
+        let menu = app.create(WidgetKind::Menu).unwrap();
+        let open = item(menu, "Open");
+        app.set_context_menu(label, Some(menu)).unwrap();
+        let opened = clicked(app, open);
+        window.present();
+        page.wait_shown(label);
+        let user = User::at(&window);
+
+        assert!(!has_shown(window.upcast_ref(), "MenuBar"));
+        assert_eq!(
+            app.perform(save, &Action::Click),
+            Err(ActionError::Unsupported)
+        );
+        app.focus(input).unwrap();
+        wait_until("the focus", || page.has_focus(input));
+        user.chord(&[CONTROL], u32::from('s'));
+        user.right_click(&window, &page.widget(label));
+        wait_until("the context menu", || {
+            has_shown(window.upcast_ref(), "PopoverMenu")
+        });
+        user.press(RETURN);
+        wait_until("its item", || opened.get() == 1);
+        assert_eq!(saved.get(), 0);
+        window.destroy();
+    });
+}
+
+#[test]
+fn a_message_and_a_dialog_for_files_are_over_the_window_around() {
+    gtk_test(|| {
+        let (window, place) = around();
+        let page = page(|widget| place.append(widget));
+        let button = page.add(WidgetKind::Button, "Ask");
+        window.present();
+        page.wait_shown(button);
+        let app = &page.app;
+        for kind in [WidgetKind::Message, WidgetKind::OpenDialog] {
+            let over = app.create(kind).unwrap();
+            app.set(over, PropertyId::Title, "Pick").unwrap();
+            if kind == WidgetKind::Message {
+                app.set(over, PropertyId::Confirm, "Yes").unwrap();
+            }
+            app.open(over, page.window).unwrap();
+            let mut shown = None;
+            wait_until("what is over the window", || {
+                let all = gtk4::Window::list_toplevels().into_iter();
+                let mut all = all.filter_map(|w| w.downcast::<gtk4::Window>().ok());
+                shown = all.find(|w| w.is_mapped() && w.transient_for().as_ref() == Some(&window));
+                shown.is_some()
+            });
+            assert!(shown.unwrap().is_modal());
+            assert_eq!(
+                app.perform(button, &Action::Click),
+                Err(ActionError::Covered(over))
+            );
+            app.destroy(over).unwrap();
+            wait_until("its end", || app.perform(button, &Action::Click).is_ok());
+        }
+        window.destroy();
+    });
+}
+
+#[test]
+fn the_title_names_the_widget_for_screen_readers() {
+    gtk_test(|| {
+        let (window, place) = around();
+        let page = page(|widget| place.append(widget));
+        window.present();
+        let content = place.first_child().unwrap().first_child().unwrap();
+        let set = |property, value: &str| {
+            page.app.set(page.window, property, value).unwrap();
+        };
+        let is_named = |name| has(&content, gtk4::AccessibleProperty::Label, name);
+        set(PropertyId::Title, "Settings");
+        wait_until("the title", || is_named(c"Settings"));
+        set(PropertyId::AccessibleLabel, "All settings");
+        wait_until("the label", || is_named(c"All settings"));
+        set(PropertyId::AccessibleLabel, "");
+        wait_until("the title again", || is_named(c"Settings"));
+        window.destroy();
+    });
+}
+
+#[test]
+fn a_loop_in_a_loop_runs_turns_and_another_scale_is_measured_for() {
+    gtk_test(|| {
+        let (window, place) = around();
+        let page = page(|widget| place.append(widget));
+        let label = page.add(WidgetKind::Label, "Before");
+        window.present();
+        page.wait_shown(label);
+        // A handler of the application around runs a loop of its own.
+        let ran = Rc::new(Cell::new(false));
+        let done = Rc::clone(&ran);
+        let app = page.app.clone();
+        let (button, _) = counting("Run");
+        button.connect_clicked(move |_| {
+            app.set(label, PropertyId::Text, "Inside").unwrap();
+            wait_until("a turn in the loop", || !app.is_turn_requested());
+            done.set(true);
+        });
+        place.append(&button);
+        button.emit_clicked();
+        assert!(ran.get());
+        let text = page.widget(label).downcast::<gtk4::Label>().unwrap();
+        assert_eq!(text.text(), "Inside");
+
+        // GTK says so when the widget comes to a screen of another scale.
+        wait_until("the application to settle", || {
+            !glib::MainContext::default().pending() && !page.app.is_turn_requested()
+        });
+        place.first_child().unwrap().notify("scale-factor");
+        wait_until("everything to be measured again", || {
+            page.app.is_turn_requested()
+        });
+        window.destroy();
     });
 }
 
