@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Any, ClassVar, Final, NamedTuple, TypeVar, final
+from typing import Any, ClassVar, Final, Literal, NamedTuple, TypeVar, final
 
 from nativane import Rect, Signal, Ui
 from nativane.extension import Call, Computed, report
@@ -36,8 +36,9 @@ class Color:
     without another drawing: ``Color.ACCENT``, or one of your own from
     ``Color.own``."""
 
-    # Below 0, or 0 for one of the application.
-    _role: float
+    # Below 0, or 0 for one of the application. A type checker refuses any other
+    # number, such as `Color(light, dark)`, which would else be black when dark.
+    _role: Literal[0, -1, -2, -3, -4, -5]
     _light: int = 0
     _dark: int = 0
     # As the numbers of the drawing, or why it is no colour.
@@ -63,7 +64,12 @@ class Color:
     def __post_init__(self) -> None:
         # Once, and not for each shape that is drawn with it.
         codes: tuple[float, float] | str = (self._role, self._role)
-        if self._role >= 0:
+        if self._role not in range(-5, 1):
+            codes = (
+                "a colour is made with Color.own(light, dark) or is one such as "
+                "Color.ACCENT"
+            )
+        elif self._role == 0:
             codes = (self._light * 256.0 + 255, self._dark * 256.0 + 255)
             for one in (self._light, self._dark):
                 if not 0 <= one <= 0xFFFFFF:
@@ -241,6 +247,9 @@ class Brush:
     def _refuse(self, method: str, why: str) -> None:
         """``why`` says what is wrong with the shape itself, if something is, else
         it is the paint."""
+        # A brush that was kept from a drawing before says nothing about this one.
+        if self._drawing is not self._pen._drawing:
+            return
         codes = self._color._codes
         why = (
             why
@@ -483,7 +492,9 @@ class _Picture:
             pen._is_open = False
         drawing, pen._drawing = pen._drawing, CanvasDrawing()
         if not pen._is_there():
-            value.complain("the drawing has destroyed its canvas")
+            # An exception has been told already, and is the one error then.
+            if is_done:
+                value.complain("the drawing has destroyed its canvas")
             return
         glides.end()
         wrong = pen._take_wrong()

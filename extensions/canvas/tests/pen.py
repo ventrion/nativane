@@ -9,6 +9,7 @@ import inspect
 import itertools
 import math
 import os
+import threading
 import unittest
 import weakref
 from collections.abc import Callable, Iterator
@@ -285,6 +286,13 @@ class Drawing(unittest.TestCase):
             "measure: the text is not UTF-8: '\\udcff'",
             lambda p: p.measure("\udcff"),
         )
+        # What a type checker refuses, for those who run none.
+        of_any: Any = Color
+        case(
+            "rect: a colour is made with Color.own(light, dark) or is one such as "
+            "Color.ACCENT",
+            lambda p: p.fill(of_any(0x1C71D8, 0x78AEED)).rect(Rect(0, 0, 0, 0)),
+        )
 
         for message, draw in cases:
             with self.subTest(message):
@@ -333,6 +341,35 @@ class Drawing(unittest.TestCase):
             node.destroy()
             use()
             yield
+
+        self.assertEqual(told_of(run(interface)), [])
+
+    def test_a_brush_of_an_earlier_drawing_refuses_nothing_in_a_later_one(
+        self,
+    ) -> None:
+        kept: list[Brush] = []
+
+        def interface(ui: Ui) -> Iterator[None]:
+            value = ui.state(0)
+
+            def draw(pen: Pen, now: int) -> None:
+                if now:
+                    brush = kept[0]
+                    brush.rect(Rect(math.nan, 0, 1, 1))
+                    brush.round_rect(Rect(0, 0, 1, 1), math.nan)
+                    brush.circle(math.nan, 0, 0)
+                    brush.polyline([(math.nan, 0)])
+                    brush.polygon([(math.nan, 0)])
+                    brush.text(0, 0, "\udcff")
+                kept.append(pen.fill(Color.ACCENT))
+                pen.fill(Color.TEXT).circle(now, 0, 0)
+
+            ui.window().child(canvas(ui, value, draw))
+            yield
+            was()
+            value.set(1)
+            yield
+            self.assertEqual((was(), numbers()[-3]), ((1, 0), 1))
 
         self.assertEqual(told_of(run(interface)), [])
 
@@ -452,6 +489,29 @@ class Drawing(unittest.TestCase):
         )
         self.assertEqual(told[0].lineno, at)
 
+    def test_an_exception_after_the_canvas_is_destroyed_is_the_one_error(
+        self,
+    ) -> None:
+        def interface(ui: Ui) -> Iterator[None]:
+            value = ui.state(0)
+            around = ui.column()
+
+            def draw(pen: Pen, now: int) -> None:
+                if now:
+                    around.destroy()
+                    raise ValueError("no")
+
+            around.child(canvas(ui, value, draw))
+            ui.window().child(ui.column().child(around))
+            yield
+            value.set(1)
+            yield
+
+        self.assertEqual(
+            told_of(run(interface)),
+            ["Canvas.draw: the function has raised ValueError: no"],
+        )
+
     def test_a_canvas_may_be_destroyed_within_the_call_of_the_library(self) -> None:
         def interface(ui: Ui) -> Iterator[None]:
             around = ui.column()
@@ -528,6 +588,70 @@ class Drawing(unittest.TestCase):
             view()
             with self.assertRaises(kind):
                 App("dev.nativane.Test").run(interface)
+
+    def test_what_ends_the_program_leaves_run_from_the_picture_that_comes(
+        self,
+    ) -> None:
+        for kind in (KeyboardInterrupt, SystemExit):
+            is_last: list[bool] = []
+            went_on: list[bool] = []
+
+            def draw(
+                pen: Pen,
+                _now: int,
+                kind: type[BaseException] = kind,
+                is_last: list[bool] = is_last,
+            ) -> None:
+                if is_last:
+                    raise kind
+
+            def interface(
+                ui: Ui,
+                draw: Callable[[Pen, int], None] = draw,
+                is_last: list[bool] = is_last,
+                went_on: list[bool] = went_on,
+            ) -> None:
+                ui.window().child(canvas(ui, ui.state(0), draw))
+
+                def come() -> None:
+                    is_last.append(True)
+                    # The library calls the pen within this call of it.
+                    frame(True)
+                    went_on.append(True)
+                    ui.post(went_on.append, False)
+
+                ui.post(come)
+
+            view()
+            with self.assertRaises(kind):
+                App("dev.nativane.Test").run(interface)
+            # The call of the library has returned, and nothing came after it.
+            self.assertEqual(went_on, [True])
+
+    def test_a_state_that_another_thread_sets_during_a_drawing_is_an_error(
+        self,
+    ) -> None:
+        def interface(ui: Ui) -> Iterator[None]:
+            value, second = ui.state(0), ui.state(1)
+
+            def draw(pen: Pen, now: int) -> None:
+                if now:
+                    thread = threading.Thread(target=lambda: second.set(5))
+                    thread.start()
+                    thread.join()
+                pen.fill(Color.TEXT).circle(now, 0, 0)
+
+            ui.window().child(canvas(ui, value, draw))
+            yield
+            was()
+            value.set(1)
+            yield
+            # The drawing is made all the same, as the error is not one of it.
+            self.assertEqual((was(), numbers()[-3], second.get()), ((1, 0), 1, 1))
+
+        told = run(interface)
+        self.assertEqual([(e.receiver, e.method) for e in told], [("State", "set")])
+        self.assertIn("thread", told[0].message)
 
     def test_something_else_than_a_signal_and_a_function_is_an_error(self) -> None:
         def interface(ui: Ui) -> None:

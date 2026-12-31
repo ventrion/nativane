@@ -20,6 +20,11 @@ from nativane import (
 )
 
 
+def colours() -> None:
+    # One of the application's own is made with `Color.own`.
+    Color(0x1C71D8, 0x78AEED)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+
+
 def names(ui: Ui) -> None:
     ui.buton()  # type: ignore[attr-defined] # pyright: ignore[reportAttributeAccessIssue]
     ui.button().txt("Save")  # type: ignore[attr-defined] # pyright: ignore[reportAttributeAccessIssue]
