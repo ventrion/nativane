@@ -455,7 +455,7 @@ impl Shared {
             (Part::Item(row), message) => match message {
                 // What had the focus in it is hidden, and it belongs to nobody then.
                 Message::Focused => {
-                    sys::set_focus(sys::top(window));
+                    sys::set_focus(self.window_of(window));
                     Some(0)
                 }
                 Message::CloseRequested => Some(0),
@@ -468,7 +468,7 @@ impl Shared {
                     height,
                     ..Area::default()
                 };
-                self.theme().erase(context, all);
+                self.theme_at(window).erase(context, all);
                 sys::draw_focus(context, window);
                 Some(1)
             }

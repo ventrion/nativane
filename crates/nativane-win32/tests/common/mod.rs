@@ -1,6 +1,7 @@
 //! What the test programs share. Each uses a part of it.
 #![allow(dead_code)]
 
+pub mod around;
 pub mod layout;
 pub mod list;
 pub mod looks;

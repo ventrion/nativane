@@ -31,6 +31,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::context_menu::Asked;
 use crate::controls::{self, Control, FontSet, Look, Range};
 use crate::dialog::Opened;
+use crate::embedded::Embedded;
 use crate::event_loop::{FLUSH, Requests};
 use crate::files::FileDialog;
 use crate::host::Content;
@@ -42,7 +43,7 @@ use crate::scale::{MAX_SIZE, Scale};
 use crate::scroll::{Port, Scroll};
 use crate::sys::{
     self, Area, Class, Clipboard, Colors, Composition, FontKey, Move, Names, OpenFiles, Picture,
-    Popup, Sort, Styles, Theme,
+    Popup, Sort, Styles, Theme, Watch,
 };
 use crate::table::{Column, Table};
 use crate::tabs::Pages;
@@ -164,7 +165,7 @@ impl Node {
 }
 
 pub(crate) struct Shared {
-    id: u64,
+    pub id: u64,
     pub sink: InputSink,
     pub requests: Arc<Requests>,
     /// A window that is never shown. It has the controls that are in no window, as
@@ -225,6 +226,21 @@ pub(crate) struct Shared {
     pub styles: Styles,
     pub names: Names,
     clipboard: RefCell<Clipboard>,
+    /// The Windows that are in a window of the program around, also before the turn that
+    /// creates them.
+    pub embedded: RefCell<HashMap<NodeId, Embedded>>,
+    /// Those that are closed, until the turn is over.
+    pub emptied: RefCell<Vec<Embedded>>,
+    /// Whether what is around them has changed while a method was running.
+    pub is_outdated: Cell<bool>,
+    /// Whether one closes as the window around it is destroyed. The loop of the program may
+    /// be about to end.
+    pub is_losing: Cell<bool>,
+    /// Whether the loop is that of the program around, see [`start`](crate::start).
+    pub is_guest: Cell<bool>,
+    pub watch: RefCell<Option<Rc<Watch>>>,
+    /// Is called after each turn, unless that is inside of another.
+    pub after_turn: RefCell<Option<Rc<dyn Fn()>>>,
 }
 
 type ErrorHandler = Rc<dyn Fn(&TurnError)>;
@@ -268,6 +284,47 @@ impl Win32 {
         }
     }
 
+    /// Has the loop of the program around run the turns. `after` is called after each, with
+    /// whether the backend has failed.
+    pub(crate) fn be_guest(&self, after: impl Fn(bool) + 'static) -> Result<u64, BackendError> {
+        let shared = self.0.upgrade();
+        let shared = shared.ok_or_else(|| BackendError::new("the application has ended"))?;
+        shared.watch().map_err(|error| {
+            BackendError::new(format!("Windows lets nobody follow the loop: {error}"))
+        })?;
+        shared.is_guest.set(true);
+        let weak = Rc::downgrade(&shared);
+        let after = move || {
+            if let Some(shared) = weak.upgrade() {
+                after(shared.has_failed.get());
+            }
+        };
+        *shared.after_turn.borrow_mut() = Some(Rc::new(after));
+        Ok(shared.id)
+    }
+
+    /// Does not wait for the loop. Within a turn this is refused, and another one is asked
+    /// for after it.
+    pub(crate) fn run_turn_now(&self) {
+        if let Some(shared) = self.0.upgrade() {
+            shared.run_requested_turn();
+        }
+    }
+
+    pub(crate) fn quit_now(&self) {
+        if let Some(shared) = self.0.upgrade() {
+            shared.sink.quit();
+        }
+        self.run_turn_now();
+    }
+
+    /// The thread ends: no other one waits for it any more.
+    pub(crate) fn let_go(&self) {
+        if let Some(shared) = self.0.upgrade() {
+            shared.requests.end();
+        }
+    }
+
     /// Whether the loop for this application has to end.
     pub(crate) fn is_over(&self, app: &Application) -> bool {
         let has_failed = self
@@ -276,6 +333,11 @@ impl Win32 {
             .is_none_or(|shared| shared.has_failed.get());
         has_failed || app.is_finished()
     }
+}
+
+/// Whether the loop of this thread may be that of a program around.
+pub(crate) fn is_guest_here() -> bool {
+    all_backends().iter().any(|shared| shared.is_guest.get())
 }
 
 /// The backends of this thread.
@@ -300,6 +362,15 @@ impl Win32Backend {
                 error,
             )
         })?;
+        Win32Backend::within(sink)
+    }
+
+    /// The same for a program that has windows of its own: the thread keeps the awareness of
+    /// the scale that it has. Windows lets a window into another one only if both have the
+    /// same.
+    pub fn within(sink: InputSink) -> Result<Win32Backend, BackendError> {
+        let failed =
+            |what: &str, error: windows::core::Error| BackendError::new(format!("{what}: {error}"));
         let styles = Styles::new()
             .map_err(|error| failed("Windows has no Common Controls of version 6", error))?;
         let hub = sys::create_window(Class::Hub)
@@ -353,6 +424,13 @@ impl Win32Backend {
             styles,
             names: Names::new(),
             clipboard: RefCell::default(),
+            embedded: RefCell::default(),
+            emptied: RefCell::default(),
+            is_outdated: Cell::new(false),
+            is_losing: Cell::new(false),
+            is_guest: Cell::new(false),
+            watch: RefCell::default(),
+            after_turn: RefCell::default(),
         });
         BACKENDS.with_borrow_mut(|all| all.insert(shared.id, Rc::downgrade(&shared)));
         Ok(Win32Backend(shared))
@@ -375,6 +453,7 @@ impl Drop for Win32Backend {
         drop(shared.clipboard.take());
         shared.end_files();
         shared.release_all();
+        shared.forget_covers();
         // The controls go with the window that they are in.
         for node in shared.nodes.take().into_values() {
             shared.forget_names(&node);
@@ -382,6 +461,10 @@ impl Drop for Win32Backend {
                 window.bar.iter().for_each(|bar| shared.forget_bar(bar));
                 sys::destroy(window.handle);
             }
+        }
+        // The shells belong to the program, and are empty now.
+        for (_, embedded) in shared.embedded.take() {
+            embedded.end();
         }
         sys::destroy(shared.hub);
     }
@@ -1115,7 +1198,7 @@ impl Shared {
         // Before anything sizes a window for the content that it has now.
         self.keep_contents();
         let theme = self.theme();
-        let is_dark = is_dark();
+        let is_dark = self.is_dark();
         // Windows may tell of new colours before it has the look for them, and with that a
         // page gets another one.
         let of_page = Theme::of_page(is_dark, self.hub);
@@ -1135,6 +1218,7 @@ impl Shared {
                 sys::darken(window, is_dark);
                 sys::repaint_all(window);
             }
+            self.forget_places();
         }
         // Before anything is measured for the new look.
         if has_new_look || is_remeasured {
@@ -1259,6 +1343,7 @@ impl Shared {
                 // Else it would go with the control of the host.
                 self.release(node);
                 self.forget_dialog(node);
+                self.leave_shell(node);
                 batch.opened.retain(|(opened, _)| *opened != node);
                 batch.asked.remove(&node);
                 let entry = self.nodes.borrow_mut().remove(&node);
@@ -1330,7 +1415,10 @@ impl Shared {
                     WidgetKind::Message => Class::Message,
                     _ => Class::Window,
                 };
-                let made = sys::create_window(class);
+                let (class, made) = match self.embedded_content(node) {
+                    Some(content) => (Class::Embedded, Ok(content)),
+                    None => (class, sys::create_window(class)),
+                };
                 let handle = made.map_err(|error| {
                     BackendError::new(format!("Windows cannot make a window: {error}"))
                 })?;
@@ -1583,7 +1671,7 @@ impl Shared {
             let window = nodes.get(&window)?.window.as_ref()?;
             (window.handle, window.focus)
         };
-        if sys::active_window() != handle {
+        if !sys::has_keyboard(handle) {
             return saved;
         }
         let focus = sys::focus();
@@ -1604,7 +1692,7 @@ impl Shared {
             });
             if !is_kept {
                 self.save_focus(window, None);
-                if sys::active_window() == handle {
+                if sys::has_keyboard(handle) {
                     sys::set_focus(handle);
                 }
             }
@@ -1647,7 +1735,7 @@ impl Shared {
         let (window, handle) = window.ok_or(ActionError::Hidden)?;
         self.settle_caret(node, control);
         self.reveal(node);
-        if sys::active_window() != handle {
+        if !sys::has_keyboard(handle) {
             // It has it as soon as the user turns to the window.
             self.save_focus(window, Some(control));
             return Ok(());
@@ -2089,6 +2177,7 @@ impl Shared {
         if self.busy.get() == 0 && !self.held.borrow().is_empty() {
             sys::post(self.hub, FLUSH);
         }
+        self.follow_outdated();
         result
     }
 
@@ -2288,6 +2377,17 @@ impl Shared {
     fn act(&self, node: NodeId, action: &Action) -> Result<(), ActionError> {
         let kind = self.nodes.borrow().get(&node).map(|entry| entry.kind);
         let kind = kind.ok_or(ActionError::StaleNode(node))?;
+        let window = Self::top(&self.nodes.borrow(), node);
+        let window = window.filter(|window| self.is_embedded(*window));
+        if let Some(window) = window {
+            let is_scrolling = matches!(action, Action::ScrollTo | Action::ScrollToRow(_));
+            self.check_place(window, is_scrolling)?;
+            // The program around does both.
+            let is_its = matches!(action, Action::Close | Action::Resize { .. });
+            if is_its && window == node {
+                return Err(ActionError::Unsupported);
+            }
+        }
         let handle = self.handle(node);
         match (action, kind, handle) {
             // Not `BM_CLICK`, which would take the focus from where it is.

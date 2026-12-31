@@ -213,7 +213,10 @@ pub use nativane_core as untyped;
 #[cfg(feature = "headless")]
 pub use nativane_headless as headless;
 
-#[cfg(all(target_os = "linux", feature = "gtk"))]
+#[cfg(any(
+    all(target_os = "linux", feature = "gtk"),
+    all(windows, feature = "win32")
+))]
 pub use app::Running;
 pub use app::{App, BuildResult, RunError};
 pub use error::Error;

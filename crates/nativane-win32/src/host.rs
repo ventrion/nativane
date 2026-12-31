@@ -65,7 +65,7 @@ pub(crate) fn detach(app: &Application, node: NodeId) -> Result<Option<HWND>, Us
 }
 
 /// The backend of an application, if it is this one and not another.
-fn find(app: &Application) -> Result<Rc<Shared>, UsageError> {
+pub(crate) fn find(app: &Application) -> Result<Rc<Shared>, UsageError> {
     let mut all = all_backends().into_iter();
     all.find(|shared| shared.sink.belongs_to(app))
         .ok_or_else(|| {
@@ -212,6 +212,14 @@ impl Shared {
         hosts.into_iter().for_each(|host| self.release(host));
     }
 
+    /// The same for all in a window, which goes.
+    pub fn release_in(&self, window: NodeId) {
+        let hosts: Vec<NodeId> = self.contents.borrow().keys().copied().collect();
+        let is_in = |host: &NodeId| Shared::top(&self.nodes.borrow(), *host) == Some(window);
+        let hosts: Vec<NodeId> = hosts.into_iter().filter(is_in).collect();
+        hosts.into_iter().for_each(|host| self.release(host));
+    }
+
     /// Takes a window out of the control that it is in, so that it is as it came:
     /// in no window. The focus goes to nobody.
     fn take_out(&self, window: HWND, has_our_font: bool) {
@@ -222,7 +230,7 @@ impl Shared {
                 .is_some_and(|focus| sys::contains(window, focus))
             {
                 self.save_focus(node, None);
-                if sys::active_window() == handle {
+                if sys::has_keyboard(handle) {
                     sys::set_focus(handle);
                 }
             }
@@ -315,7 +323,7 @@ impl Shared {
             // Windows gives it the focus of a content that is hidden. It belongs to
             // nobody then.
             Message::Focused => {
-                sys::set_focus(sys::top(host));
+                sys::set_focus(self.window_of(host));
                 Some(0)
             }
             // Else Windows destroys it, and what is in it with it. A text field

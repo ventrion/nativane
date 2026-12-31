@@ -188,6 +188,10 @@ pub(crate) enum Message<'a> {
     Draw(HDC, Area),
     /// The content of a NativeHost is destroyed.
     Gone,
+    /// The window is about to be destroyed. What is in it is still there.
+    Ending,
+    /// The window has another place or size, or what it is in another scale.
+    Placed,
     /// The user has changed a setting of Windows.
     Settings,
     /// The look of the controls or the colours have changed.
@@ -218,6 +222,11 @@ pub(crate) fn take_panic() -> Option<Box<dyn Any + Send>> {
 pub(super) fn tell(window: HWND, message: Message) -> Option<isize> {
     let work = AssertUnwindSafe(|| crate::window::handle(window, message));
     catch_unwind(work).unwrap_or_else(|panic| {
+        if !crate::event_loop::is_running() && crate::backend::is_guest_here() {
+            // No loop of ours would ever go on with it, and the application would be left
+            // in the middle of something. Rust ends the process where it meets Windows.
+            std::panic::resume_unwind(panic);
+        }
         // Without the variable, the thread is ending.
         let _ = PANIC.try_with(|place| {
             place.borrow_mut().get_or_insert(panic);
@@ -599,6 +608,8 @@ unsafe fn read<'a>(message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Messa
     unsafe {
         Some(match message {
             wm::WM_SIZE => Message::Sized,
+            wm::WM_WINDOWPOSCHANGED | wm::WM_DPICHANGED_AFTERPARENT => Message::Placed,
+            wm::WM_DESTROY => Message::Ending,
             wm::WM_WINDOWPOSCHANGING => {
                 Message::Placing((lparam.0 as *mut wm::WINDOWPOS).as_mut()?)
             }
@@ -691,6 +702,8 @@ pub(crate) enum Class {
     Window,
     Dialog,
     Message,
+    /// The content area of an embedded Window, which has no frame.
+    Embedded,
     /// The window that nobody sees: see [`hub`](crate::backend::Shared::hub).
     Hub,
 }
@@ -701,6 +714,7 @@ impl Class {
             Class::Window => WINDOW_STYLES,
             Class::Dialog => DIALOG_STYLES,
             Class::Message => MESSAGE_STYLES,
+            Class::Embedded => (wm::WS_CHILD, wm::WS_EX_CONTROLPARENT),
             Class::Hub => (wm::WS_POPUP, wm::WS_EX_TOOLWINDOW),
         }
     }
@@ -718,7 +732,9 @@ pub(super) fn module() -> HINSTANCE {
     module.into()
 }
 
-const CLASS: PCWSTR = w!("Nativane.Window");
+pub(super) const CLASS: PCWSTR = w!("Nativane.Window");
+/// What the program around an embedded Window gets.
+pub(super) const SHELL_CLASS: PCWSTR = w!("Nativane.EmbeddedWindow");
 pub(super) const HOST_CLASS: PCWSTR = w!("Nativane.Host");
 const VIEW_CLASS: PCWSTR = w!("Nativane.ScrollView");
 const GROUP_CLASS: PCWSTR = w!("Nativane.RadioGroup");
@@ -751,7 +767,9 @@ pub(super) fn register() -> Result<()> {
                 return Err(Error::from_thread());
             }
             let views = [VIEW_CLASS, LIST_CLASS, ITEM_CLASS, RING_CLASS];
-            let others = views.into_iter().chain([GROUP_CLASS, PAGE_CLASS]);
+            let others = views
+                .into_iter()
+                .chain([GROUP_CLASS, PAGE_CLASS, SHELL_CLASS]);
             for name in others {
                 class.lpszClassName = name;
                 if wm::RegisterClassExW(&class) == 0 {
@@ -787,7 +805,7 @@ pub(crate) fn create_window(class: Class) -> Result<HWND> {
     let place = wm::CW_USEDEFAULT;
     let (x, size) = match class {
         Class::Window => (place, place),
-        Class::Dialog | Class::Message | Class::Hub => (0, 0),
+        Class::Dialog | Class::Message | Class::Embedded | Class::Hub => (0, 0),
     };
     // SAFETY: the class is registered, and its name and the title are static.
     let window = unsafe {

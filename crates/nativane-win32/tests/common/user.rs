@@ -329,7 +329,14 @@ pub fn move_the_pointer_away() {
 /// those of others, as a terminal of the CI runner comes to the front when it
 /// likes, and would get the clicks.
 pub fn bring_to_front(ui: &Ui, window: NodeId) {
-    let handle = ui.handle(window);
+    bring_window_to_front(ui.handle(window), |what, is_done| {
+        ui.wait_for(what, is_done)
+    });
+    ui.settle();
+}
+
+/// The same with any window of the test. `wait` runs the loop until something is so.
+pub fn bring_window_to_front(handle: HWND, wait: impl FnOnce(&str, &mut dyn FnMut() -> bool)) {
     move_the_pointer_away();
     let come = || {
         stroke(&[], VK_F24);
@@ -341,7 +348,7 @@ pub fn bring_to_front(ui: &Ui, window: NodeId) {
     // SAFETY: takes a handle and numbers.
     unsafe { wm::SetWindowPos(handle, Some(wm::HWND_TOPMOST), 0, 0, 0, 0, flags) }.unwrap();
     let mut asked = Instant::now();
-    ui.wait_for("the window is in front", || {
+    wait("the window is in front", &mut || {
         // SAFETY: takes nothing.
         let is_in_front = unsafe { wm::GetForegroundWindow() } == handle;
         if !is_in_front && asked.elapsed() > Duration::from_secs(1) {
@@ -354,5 +361,4 @@ pub fn bring_to_front(ui: &Ui, window: NodeId) {
     // mouse would end the click. This holds until the user acts elsewhere.
     // SAFETY: takes a constant.
     let _ = unsafe { wm::LockSetForegroundWindow(wm::LSFW_LOCK) };
-    ui.settle();
 }
