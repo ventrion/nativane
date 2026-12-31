@@ -23,7 +23,11 @@ pub mod platform;
 #[cfg(all(feature = "widget", target_os = "linux"))]
 #[path = "gtk.rs"]
 mod view;
+/// The engine of the platform.
+#[cfg(all(feature = "widget", target_os = "macos"))]
+#[path = "appkit.rs"]
+mod view;
 /// A stand-in for the engine, for tests without a screen.
-#[cfg(not(all(feature = "widget", target_os = "linux")))]
+#[cfg(not(all(feature = "widget", any(target_os = "linux", target_os = "macos"))))]
 #[path = "stand_in.rs"]
 pub mod view;

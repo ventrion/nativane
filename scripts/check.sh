@@ -3,8 +3,8 @@
 #
 #   scripts/check.sh                  core, gtk and web, at the same time
 #   scripts/check.sh core|gtk|web     one part
-#   scripts/check.sh browser          the browser view with WebKitGTK; only by its name, as
-#                                     it needs a larger image and the build cache of gtk
+#   scripts/check.sh browser          the browser view with its engine, WebKitGTK or that of
+#                                     macOS; only by its name, as it needs a larger image
 #   scripts/check.sh site             the website; only by its name, as it shares
 #                                     the tools of web
 #   scripts/check.sh macos            the part for a Mac, on a Mac
@@ -123,6 +123,10 @@ binding=(-p nativane --no-default-features --features "headless inspect")
 ffi=(-p nativane-ffi --no-default-features --features "headless inspect test-support")
 # The browser view, with a stand-in for the engine.
 browser=(-p nativane-browser --no-default-features --features "nativane c-abi")
+# The same with the engine of the platform.
+browser_clippy=(cargo clippy --locked -p nativane-browser --features c-abi --all-targets
+    -- -D warnings)
+browser_test=(timeout --kill-after=10 300 cargo test --locked --no-fail-fast -p nativane-browser)
 # The conformance suite without a screen. It always has the inspection.
 conformance_headless=(-p nativane-conformance --no-default-features --features headless)
 
@@ -276,8 +280,14 @@ run_gtk_container() {
     exit "$status"
 }
 
-# The same for the browser view, with an image that has WebKitGTK on top of that of gtk.
+# The same for the browser view, with an image that has WebKitGTK on top of that of gtk. On
+# a Mac it needs none.
 steps_browser() {
+    if [[ $(uname) == Darwin ]]; then
+        export NATIVANE_BACKGROUND=1
+        steps_browser_inside
+        return
+    fi
     local image home build base
     gtk_container
     base=$image
@@ -291,13 +301,9 @@ steps_browser() {
 
 steps_browser_inside() {
     step lock-file check_lock_file
-    # Its files are looked at for what the pages have left there.
-    export HOME=/tmp/home
-    mkdir -p "$HOME"
-    step clippy cargo clippy --locked -p nativane-browser --features c-abi --all-targets \
-        -- -D warnings
+    step clippy "${browser_clippy[@]}"
     step test-build cargo test --locked -p nativane-browser --no-run
-    step test timeout --kill-after=10 300 cargo test --locked -p nativane-browser
+    step test "${browser_test[@]}"
     step tests-ran some_tests_ran "$logs/browser/test.log"
     # As a library for the other languages.
     step library cargo build --locked -p nativane-browser --lib --no-default-features \
@@ -634,9 +640,8 @@ steps_macos() {
     step appkit-binding-test timeout --kill-after=10 300 \
         cargo test --locked --no-fail-fast -p nativane --features inspect
     # The browser view, with pages of its own server.
-    $lint browser-clippy cargo clippy --locked -p nativane-browser --features c-abi --all-targets \
-        -- -D warnings
-    step browser-test timeout --kill-after=10 300 cargo test --locked -p nativane-browser
+    $lint browser-clippy "${browser_clippy[@]}"
+    step browser-test "${browser_test[@]}"
     # What an application without a screen gets from the handles of the backend.
     step appkit-headless-test timeout --kill-after=10 300 \
         cargo test --locked --no-fail-fast -p nativane --features "headless inspect" \

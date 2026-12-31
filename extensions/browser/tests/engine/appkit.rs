@@ -1,0 +1,297 @@
+//! A window of AppKit with a view in it, and its user: events within the process, as the
+//! window stays behind those of others and does not come to the front.
+#![allow(unsafe_code)]
+
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use objc2::rc::Retained;
+use objc2::runtime::{AnyObject, Bool, Imp, NSObject, Sel};
+use objc2::{
+    ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
+};
+use objc2_app_kit::{
+    NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSButton, NSEvent,
+    NSEventMask, NSEventModifierFlags, NSEventType, NSView, NSWindow, NSWindowStyleMask,
+};
+use objc2_foundation::{
+    NSDate, NSDefaultRunLoopMode, NSPoint, NSProcessInfo, NSRect, NSSize, NSString, ns_string,
+};
+
+pub type Widget = Retained<NSView>;
+
+/// What a key types, and its number.
+pub type Key = (&'static str, u16);
+pub const RETURN: Key = ("\r", 36);
+pub const TAB: Key = ("\t", 48);
+
+fn main_thread() -> MainThreadMarker {
+    MainThreadMarker::new().unwrap()
+}
+
+fn platform() -> Retained<NSApplication> {
+    NSApplication::sharedApplication(main_thread())
+}
+
+pub fn start() {
+    let platform = platform();
+    platform.setActivationPolicy(NSApplicationActivationPolicy::Prohibited);
+    platform.finishLaunching();
+    // Has the windows of this process alone say that they get the keys. A page has no focus
+    // in one that does not.
+    extern "C-unwind" fn is_key(_: *mut AnyObject, _: Sel) -> Bool {
+        Bool::YES
+    }
+    // SAFETY: the method has this signature.
+    unsafe {
+        let new = is_key as extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool;
+        let new =
+            std::mem::transmute::<extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool, Imp>(new);
+        let class = std::ptr::from_ref(NSWindow::class()).cast_mut();
+        objc2::ffi::class_replaceMethod(class, sel!(isKeyWindow), new, c"B@:".as_ptr());
+    }
+}
+
+/// Runs the loop until something is so.
+#[track_caller]
+pub fn wait_until(what: &str, mut is_so: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let platform = platform();
+    while !is_so() {
+        assert!(Instant::now() < deadline, "waited in vain for {what}");
+        let soon = NSDate::dateWithTimeIntervalSinceNow(0.005);
+        // SAFETY: a constant of Foundation.
+        let mode = unsafe { NSDefaultRunLoopMode };
+        let event = platform.nextEventMatchingMask_untilDate_inMode_dequeue(
+            NSEventMask::Any,
+            Some(&soon),
+            mode,
+            true,
+        );
+        if let Some(event) = event {
+            platform.sendEvent(&event);
+        }
+    }
+}
+
+pub fn is_shown(widget: &Widget) -> bool {
+    widget.window().is_some() && !widget.isHiddenOrHasHiddenAncestor()
+}
+
+/// How many windows the program shows.
+pub fn windows() -> usize {
+    let all = platform().windows();
+    all.iter().filter(|window| window.isVisible()).count()
+}
+
+/// There is none that a page could be given, as macOS would ask the user for it.
+pub fn give_camera(_: &Widget) {}
+
+/// Where the focus of a window is, seen from the view in it.
+pub fn focus(window: &NSWindow) -> &'static str {
+    let holder = window.firstResponder();
+    let holder = holder.and_then(|holder| holder.downcast::<NSView>().ok());
+    let (Some(holder), Some(view)) = (holder, view_in(window)) else {
+        return "nowhere";
+    };
+    let top = |view: &NSView| view.convertRect_toView(view.bounds(), None).origin.y;
+    let place = top(&holder) - top(&view);
+    match place {
+        _ if holder.isDescendantOf(&view) => "in it",
+        above if above > 0.0 => "before it",
+        _ => "behind it",
+    }
+}
+
+/// The only window of an application.
+pub fn window_of_the_application() -> Retained<NSWindow> {
+    let all = platform().windows();
+    all.iter().find(|window| window.isVisible()).unwrap()
+}
+
+/// The view, wherever in the window it is.
+pub fn view_in(window: &NSWindow) -> Option<Widget> {
+    fn look(view: &NSView) -> Option<Widget> {
+        view.subviews().iter().find_map(|one| {
+            match one.class().name().to_str() == Ok("NativaneBrowser") {
+                true => Some(one),
+                false => look(&one),
+            }
+        })
+    }
+    look(&*window.contentView()?)
+}
+
+pub fn size(widget: &Widget) -> (i32, i32) {
+    let size = widget.frame().size;
+    (size.width as i32, size.height as i32)
+}
+
+define_class!(
+    /// What the default button calls.
+    // SAFETY: `NSObject` has no requirements, and there is no `Drop`.
+    #[unsafe(super = NSObject)]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = Rc<Cell<u32>>]
+    struct Presses;
+
+    impl Presses {
+        #[unsafe(method(pressed:))]
+        fn pressed(&self, _: Option<&AnyObject>) {
+            self.ivars().set(self.ivars().get() + 1);
+        }
+    }
+);
+
+pub struct Desk {
+    pub window: Retained<NSWindow>,
+    presses: Cell<Option<Retained<Presses>>>,
+    is_own: bool,
+}
+
+impl Desk {
+    /// A window that shows a view.
+    pub fn new(view: &Widget) -> Desk {
+        let area = NSRect::new(NSPoint::new(100.0, 100.0), NSSize::new(400.0, 300.0));
+        // SAFETY: the initializer of `NSWindow`; `Desk` holds it, and it is not released
+        // when it closes.
+        let window = unsafe {
+            let window = NSWindow::initWithContentRect_styleMask_backing_defer(
+                NSWindow::alloc(main_thread()),
+                area,
+                NSWindowStyleMask::Titled,
+                NSBackingStoreType::Buffered,
+                false,
+            );
+            window.setReleasedWhenClosed(false);
+            window
+        };
+        let desk = Desk {
+            window,
+            presses: Cell::default(),
+            is_own: true,
+        };
+        desk.add(view);
+        desk.window.orderBack(None);
+        wait_until("the window", || desk.window.isVisible());
+        desk
+    }
+
+    fn add(&self, view: &Widget) {
+        view.setFrame(NSRect::new(
+            NSPoint::new(0.0, 40.0),
+            NSSize::new(400.0, 260.0),
+        ));
+        self.window.contentView().unwrap().addSubview(view);
+    }
+
+    /// The window of an application that has a view in it.
+    pub fn at(window: Retained<NSWindow>) -> Desk {
+        Desk {
+            window,
+            presses: Cell::default(),
+            is_own: false,
+        }
+    }
+
+    /// Puts a default button below the view, and counts how often it is pressed.
+    pub fn add_default_button(&self) -> Rc<Cell<u32>> {
+        let count = Rc::<Cell<u32>>::default();
+        let presses = Presses::alloc(main_thread()).set_ivars(Rc::clone(&count));
+        // SAFETY: the initializer of `NSObject`, and a method of this object, which `Desk`
+        // holds as long as the button.
+        let (presses, button) = unsafe {
+            let presses: Retained<Presses> = msg_send![super(presses), init];
+            let button = NSButton::buttonWithTitle_target_action(
+                ns_string!("Default"),
+                Some(&presses),
+                Some(sel!(pressed:)),
+                main_thread(),
+            );
+            (presses, button)
+        };
+        button.setKeyEquivalent(ns_string!("\r"));
+        self.window.contentView().unwrap().addSubview(&button);
+        self.presses.set(Some(presses));
+        count
+    }
+
+    /// Takes the focus away from the view.
+    pub fn leave(&self) {
+        self.window.makeFirstResponder(None);
+    }
+
+    pub fn hide_and_show(&self, widget: &Widget) {
+        widget.setHidden(true);
+        self.window.orderOut(None);
+        wait_until("it to be hidden", || !self.window.isVisible());
+        widget.setHidden(false);
+        self.window.orderBack(None);
+        wait_until("it to be shown", || self.window.isVisible());
+    }
+
+    /// Takes a view into another window, and back.
+    pub fn move_to_another(&self, widget: &Widget) {
+        widget.removeFromSuperview();
+        let other = Desk::new(widget);
+        widget.removeFromSuperview();
+        self.add(widget);
+        drop(other);
+    }
+
+    /// Clicks in the middle of a view.
+    pub fn click(&self, widget: &Widget) {
+        let bounds = widget.bounds();
+        let middle = NSPoint::new(bounds.size.width / 2.0, bounds.size.height / 2.0);
+        let place = widget.convertPoint_toView(middle, None);
+        for kind in [NSEventType::LeftMouseDown, NSEventType::LeftMouseUp] {
+            let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+                kind,
+                place,
+                NSEventModifierFlags::empty(),
+                NSProcessInfo::processInfo().systemUptime(),
+                self.window.windowNumber(),
+                None,
+                0,
+                1,
+                1.0,
+            );
+            self.window.sendEvent(&event.unwrap());
+        }
+    }
+
+    /// Presses a key. macOS sends those of a user only to the window in front, so this one
+    /// goes to the window directly.
+    pub fn press(&self, key: Key, with_shift: bool) {
+        let (text, held) = match with_shift {
+            // What Tab types with Shift.
+            true => ("\u{19}", NSEventModifierFlags::Shift),
+            false => (key.0, NSEventModifierFlags::empty()),
+        };
+        let (text, plain) = (NSString::from_str(text), NSString::from_str(text));
+        for kind in [NSEventType::KeyDown, NSEventType::KeyUp] {
+            let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+                kind,
+                NSPoint::ZERO,
+                held,
+                NSProcessInfo::processInfo().systemUptime(),
+                self.window.windowNumber(),
+                None,
+                &text,
+                &plain,
+                false,
+                key.1,
+            );
+            self.window.sendEvent(&event.unwrap());
+        }
+    }
+}
+
+impl Drop for Desk {
+    fn drop(&mut self) {
+        if self.is_own {
+            self.window.close();
+        }
+    }
+}

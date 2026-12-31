@@ -13,8 +13,9 @@ use x11rb::rust_connection::RustConnection;
 
 pub use gtk4::Widget;
 
-pub const RETURN: u32 = 0xff0d;
-pub const TAB: u32 = 0xff09;
+pub type Key = u32;
+pub const RETURN: Key = 0xff0d;
+pub const TAB: Key = 0xff09;
 const SHIFT: u32 = 0xffe1;
 
 const KEY_PRESS: u8 = 2;
@@ -64,15 +65,17 @@ pub fn give_camera(widget: &Widget) {
     settings.set_enable_media_stream(true);
 }
 
-/// What has the focus in a window.
+/// Where the focus of a window is, seen from the view in it.
 pub fn focus(window: &gtk4::Window) -> &'static str {
     let focus = gtk4::prelude::GtkWindowExt::focus(window);
-    match focus.map(|focus| focus.type_().name()) {
-        Some("GtkText") => "text",
-        Some("GtkButton") => "button",
-        Some("WebKitWebView") => "page",
-        Some(_) => "something else",
-        None => "nothing",
+    let (Some(focus), Some(view)) = (focus, view_in(window)) else {
+        return "nowhere";
+    };
+    let top = |widget: &Widget| widget.compute_bounds(window).map(|bounds| bounds.y());
+    match top(&focus) < top(&view) {
+        _ if focus.is_ancestor(&view) => "in it",
+        true => "before it",
+        false => "behind it",
     }
 }
 
@@ -218,7 +221,7 @@ impl Desk {
     }
 
     /// Presses a key that every keyboard has.
-    pub fn press(&self, symbol: u32, with_shift: bool) {
+    pub fn press(&self, symbol: Key, with_shift: bool) {
         let (x, root, _) = self.user();
         let (first, last) = (x.setup().min_keycode, x.setup().max_keycode);
         let mapping = x.get_keyboard_mapping(first, last - first + 1);

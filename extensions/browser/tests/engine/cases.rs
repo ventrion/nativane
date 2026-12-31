@@ -14,16 +14,23 @@ macro_rules! tests {
             let words: Vec<String> = std::env::args().skip(1).filter(|a| !a.starts_with('-')).collect();
             desk::start();
             let all: &[(&str, fn())] = &[$((stringify!($name), $name)),*];
-            let mut ran = 0;
+            let (mut passed, mut failed) = (0, Vec::new());
             for (name, test) in all {
                 if words.is_empty() || words.iter().any(|word| name.contains(&**word)) {
                     println!("test {name} ...");
-                    test();
-                    println!("test {name} ... ok");
-                    ran += 1;
+                    match std::panic::catch_unwind(test) {
+                        Ok(()) => passed += 1,
+                        Err(_) => failed.push(name),
+                    }
+                    let result = if failed.last() == Some(&name) { "FAILED" } else { "ok" };
+                    println!("test {name} ... {result}");
                 }
             }
-            println!("\ntest result: ok. {ran} passed; 0 failed; {} ignored", all.len() - ran);
+            let ignored = all.len() - passed - failed.len();
+            let result = if failed.is_empty() { "ok" } else { "FAILED" };
+            println!("\nfailed: {failed:?}\n");
+            println!("test result: {result}. {passed} passed; {} failed; {ignored} ignored", failed.len());
+            std::process::exit(if failed.is_empty() { 0 } else { 101 });
         }
     };
 }
@@ -120,12 +127,20 @@ impl Shown {
     }
 }
 
-/// Gives a page its title once it is drawn, as a click before that finds nothing in it.
-fn drawn(title: &str) -> String {
+/// A script that does something once the page is drawn, as a click before that finds nothing
+/// in it. A window that nobody can see is never drawn, as on a Mac whose screen is locked.
+fn once_drawn(what: &str) -> String {
     format!(
-        "<script>onload = () => requestAnimationFrame(() => requestAnimationFrame(
-            () => {{ document.title = '{title}'; }}))</script>"
+        "Promise.race([new Promise((done) => requestAnimationFrame(() => \
+         requestAnimationFrame(done))), new Promise((done) => setTimeout(done, 500))]) \
+         .then(() => {{ {what} }});"
     )
+}
+
+/// Gives a page its title then.
+fn drawn(title: &str) -> String {
+    let script = once_drawn(&format!("document.title = '{title}'"));
+    format!("<script>onload = () => {{ {script} }}</script>")
 }
 
 /// HTML of the application that runs what it gets.
@@ -284,9 +299,7 @@ fn another_page_gets_no_message() {
         }
         if clicks {
             // The page has to be drawn before the click finds what is in it.
-            all.run(
-                "requestAnimationFrame(() => requestAnimationFrame(() => nativane.send('drawn')))",
-            );
+            all.run(&once_drawn("nativane.send('drawn')"));
             all.hears("message drawn");
             all.click();
         }
@@ -337,7 +350,7 @@ fn html_that_is_loaded_again_by_itself_stays() {
     all.browser.set_html(COMMANDS).unwrap();
     all.run("window.mark = 'the same'; location.reload()");
     // Time enough for an answer of the engine.
-    all.run("requestAnimationFrame(() => setTimeout(() => nativane.send('later'), 50))");
+    all.run("setTimeout(() => nativane.send('later'), 100)");
     all.hears("message later");
     all.run("location = location.href; location.hash = 'place'");
     all.run("history.pushState(1, '', '#other'); nativane.send(window.mark)");
@@ -574,6 +587,11 @@ fn no_file_is_shown() {
 }
 
 fn nothing_of_the_user_is_given() {
+    if cfg!(target_os = "macos") && std::env::var_os("CI").is_none() {
+        // Should this fail, macOS would ask whoever is in front of the screen.
+        println!("  left out, as this is not CI");
+        return;
+    }
     let server = Server::start();
     // The loopback address is one that these functions work with.
     let ask = "        <body style='height:100vh' onclick='ask()'><script>
@@ -814,19 +832,23 @@ fn a_view_that_is_not_shown_keeps_its_page() {
     all.browser.set_address(&server.at("/page")).unwrap();
 }
 
+fn keys() -> String {
+    let script = once_drawn("nativane.send('drawn')");
+    format!("{KEYS}<script>onload = () => {{ {script} }}</script>")
+}
+
 /// HTML that tells which keys and which focus it gets, and answers.
 const KEYS: &str = "<!DOCTYPE html><script>
     nativane.onmessage = (text) => nativane.send(text);
     addEventListener('focusin', (e) => nativane.send(`at ${e.target.id}`));
     addEventListener('keydown', (e) => nativane.send(`key ${e.key}`));
-    onload = () => requestAnimationFrame(() => requestAnimationFrame(() => nativane.send('drawn')));
     </script><style>html, body { height: 100% }</style>
-    <input id=field> <button id=press>Press</button>";
+    <input id=field> <input id=other>";
 
 fn enter_presses_no_button_around_it() {
     let all = shown();
     let presses = all.desk.add_default_button();
-    all.browser.set_html(KEYS).unwrap();
+    all.browser.set_html(&keys()).unwrap();
     all.hears("message drawn");
     all.click();
     for count in 1..=2 {
@@ -844,7 +866,7 @@ fn enter_presses_no_button_around_it() {
     let presses = all.desk.add_default_button();
     all.click();
     all.desk.press(desk::RETURN, false);
-    all.browser.set_html(KEYS).unwrap();
+    all.browser.set_html(&keys()).unwrap();
     all.hears("message drawn");
     assert_eq!(presses.get(), 0);
     // It is one that Enter presses.
@@ -854,7 +876,6 @@ fn enter_presses_no_button_around_it() {
 }
 
 /// In an application of Nativane, with a control before the view and one behind it.
-#[cfg(feature = "nativane")]
 fn tab_goes_through_the_page_in_both_directions() {
     use nativane::App;
 
@@ -865,12 +886,15 @@ fn tab_goes_through_the_page_in_both_directions() {
     let mut made = None;
     let running = App::new("dev.nativane.Browser")
         .start(|ui| {
-            let view = nativane_browser::browser(ui).html(KEYS).grow(1);
+            let view = nativane_browser::browser(ui).html(keys()).grow(1);
             view.on_message(move |text| log.borrow_mut().push(text));
-            let button = ui.button().text("After").primary(true);
+            let button = ui.button().text("Done").primary(true);
             let button = button.on_click(move || pressed.set(pressed.get() + 1));
             let before = ui.text_input().accessible_label("Before");
-            let all = ui.column().child(before).child(view).child(button);
+            // On macOS a setting of the user decides whether Tab goes to a Button.
+            let behind = ui.text_input().accessible_label("Behind");
+            let all = ui.column().child(before).child(view);
+            all.child(behind).child(button);
             ui.window()
                 .title("Browser")
                 .width(400)
@@ -894,8 +918,8 @@ fn tab_goes_through_the_page_in_both_directions() {
         });
     };
     for (with_shift, from, to, order) in [
-        (false, "text", "button", ["at field", "at press"]),
-        (true, "button", "text", ["at press", "at field"]),
+        (false, "before it", "behind it", ["at field", "at other"]),
+        (true, "behind it", "before it", ["at other", "at field"]),
     ] {
         wait_until("the focus", || desk::focus(&desk.window) == from);
         heard.take();
@@ -923,7 +947,7 @@ fn tab_goes_through_the_page_in_both_directions() {
     assert_eq!(presses.get(), 0);
     // The primary button is not for the page.
     desk.click(&desk::view_in(&desk.window).unwrap());
-    wait_until("the focus", || desk::focus(&desk.window) == "page");
+    wait_until("the focus", || desk::focus(&desk.window) == "in it");
     heard.take();
     desk.press(desk::RETURN, false);
     wait_until("the key", || {
@@ -935,7 +959,6 @@ fn tab_goes_through_the_page_in_both_directions() {
     running.quit();
 }
 
-#[cfg(feature = "nativane")]
 fn the_view_has_a_size_of_its_own_and_stays_in_the_tree() {
     use nativane::App;
 

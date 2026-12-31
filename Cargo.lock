@@ -1181,9 +1181,14 @@ dependencies = [
 name = "nativane-browser"
 version = "0.1.0"
 dependencies = [
+ "block2",
  "gtk4",
  "nativane",
  "nativane-inspect",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "objc2-web-kit",
  "serde_json",
  "tempfile",
  "webkit6",
@@ -1504,6 +1509,19 @@ dependencies = [
  "objc2",
  "objc2-foundation",
  "objc2-metal",
+]
+
+[[package]]
+name = "objc2-web-kit"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b2e5aaab980c433cf470df9d7af96a7b46a9d892d521a2cbbb2f8a4c16751e7f"
+dependencies = [
+ "bitflags",
+ "block2",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
 ]
 
 [[package]]

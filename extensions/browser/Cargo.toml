@@ -21,7 +21,11 @@ nativane = ["dep:nativane"]
 # The functions for the other languages.
 c-abi = []
 # The engine of the platform. Without it there is a stand-in for tests without a screen.
-widget = ["dep:gtk4", "dep:webkit6", "nativane?/gtk"]
+widget = [
+    "dep:gtk4", "dep:webkit6", "nativane?/gtk",
+    "dep:block2", "dep:objc2", "dep:objc2-app-kit", "dep:objc2-foundation", "dep:objc2-web-kit",
+    "nativane?/appkit",
+]
 
 [dependencies]
 nativane = { workspace = true, optional = true }
@@ -32,6 +36,68 @@ serde_json = "1"
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk4 = { version = "0.11", features = ["v4_14"], optional = true }
 webkit6 = { version = "0.6", features = ["v2_50"], optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = { version = "0.6.2", optional = true }
+objc2 = { version = "0.6.5", optional = true }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "block2",
+    "NSApplication",
+    "NSEvent",
+    "NSMenu",
+    "NSMenuItem",
+    "NSOpenPanel",
+    "NSPanel",
+    "NSResponder",
+    "NSSavePanel",
+    "NSUserInterfaceItemIdentification",
+    "NSView",
+    "NSWindow",
+], optional = true }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "block2",
+    "NSArray",
+    "NSDictionary",
+    "NSError",
+    "NSGeometry",
+    "NSKeyValueObserving",
+    "NSRunLoop",
+    "NSString",
+    "NSURL",
+    "NSURLError",
+    "NSURLRequest",
+    "NSURLResponse",
+    "objc2-core-foundation",
+], optional = true }
+# Without its features for Security and JavaScriptCore, which nothing here needs.
+objc2-web-kit = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "block2",
+    "objc2-app-kit",
+    "WKBackForwardList",
+    "WKBackForwardListItem",
+    "WKContentWorld",
+    "WKDownload",
+    "WKFrameInfo",
+    "WKNavigation",
+    "WKNavigationAction",
+    "WKNavigationDelegate",
+    "WKNavigationResponse",
+    "WKOpenPanelParameters",
+    "WKPreferences",
+    "WKScriptMessage",
+    "WKScriptMessageHandler",
+    "WKSecurityOrigin",
+    "WKUIDelegate",
+    "WKUserContentController",
+    "WKUserScript",
+    "WKWebView",
+    "WKWebViewConfiguration",
+    "WKWebsiteDataStore",
+    "WKWindowFeatures",
+], optional = true }
 
 [dev-dependencies]
 nativane = { workspace = true, features = ["headless", "inspect"] }
@@ -46,6 +112,7 @@ x11rb = { version = "0.13", features = ["xtest"] }
 [[test]]
 name = "engine"
 harness = false
+required-features = ["nativane", "widget"]
 
 # The example, as an agent operates it.
 [[test]]
