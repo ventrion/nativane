@@ -3,6 +3,7 @@
 use nativane_core::{Part, UsageError};
 
 use crate::signal::{Signal, State};
+use crate::ui::computing;
 use crate::{Child, NativeHost};
 
 impl<T> From<&Signal<T>> for Signal<T> {
@@ -56,7 +57,10 @@ impl NativeHost {
     /// and nothing has to be said when that changes. It may read states but not set any. A
     /// second call replaces it.
     #[track_caller]
-    pub fn parts(&self, parts: impl FnMut() -> Vec<Part> + 'static) -> NativeHost {
+    pub fn parts(&self, mut parts: impl FnMut() -> Vec<Part> + 'static) -> NativeHost {
+        let ui = self.node().ui();
+        // It only computes, so the error handler waits for it.
+        let parts = move || computing(ui, &mut parts);
         self.node().change("parts", |app, node, _| {
             app.set_parts(node, Some(Box::new(parts)))
         });
