@@ -190,6 +190,83 @@ void what_the_user_does_is_not_overwritten_by_what_the_application_has_heard_bef
     CHECK(told->empty());
 }
 
+void properties_events_and_calls_have_every_type_of_value()
+{
+    using nativane_sample::tone;
+    std::vector<std::string> log;
+    const auto told = run([&](nativane::ui ui) {
+        const auto wraps = ui.state(true);
+        const auto unit = ui.state(std::string("m"));
+        const auto look = ui.state(tone::strong);
+        const stepper number = stepper(ui).wraps(wraps).unit(unit).tone(look);
+        number.on_wraps_change([=, &log](bool now) {
+            log.push_back(now ? "wraps" : "stops");
+            wraps.set(now);
+        });
+        number.on_unit_change([=, &log](const std::string& now) {
+            log.push_back(now);
+            unit.set(now);
+        });
+        number.on_tone_change([=, &log](tone now) {
+            log.push_back(name_of(now));
+            look.set(now);
+        });
+        ui.window().child(number);
+        const auto expect = [](bool wraps, const std::string& unit, tone look) {
+            CHECK(nativane_sample_test_wraps() == (wraps ? 1 : 0));
+            CHECK_EQUAL(std::string(nativane_sample_test_unit()), unit);
+            CHECK(nativane_sample_test_tone() == static_cast<std::int32_t>(look));
+        };
+        run_steps(ui, {
+            [=, &log] {
+                expect(true, "m", tone::strong);
+                number.wrap(false).rename("km").paint(tone::plain);
+                expect(false, "km", tone::plain);
+                CHECK(log.empty());
+            },
+            [=, &log] {
+                CHECK((log == std::vector<std::string>{"stops", "km", "plain"}));
+                CHECK(!wraps.get() && unit.get() == "km" && look.get() == tone::plain);
+                CHECK(nativane_sample_test_given() == 3);
+                number.wraps(true).unit("s").tone(tone::strong);
+                expect(true, "s", tone::strong);
+            },
+            [=] {
+                number.unit("a unit that is too long").tone(static_cast<tone>(7));
+                expect(true, "s", tone::strong);
+            },
+        });
+    });
+    CHECK(told->size() == 2);
+    CHECK_EQUAL(told->at(0),
+        "stepper.unit: the unit \"a unit that is too long\" is too long");
+    CHECK_EQUAL(told->at(1), "stepper.tone: there is no such tone");
+}
+
+void a_value_that_waited_and_is_refused_changes_nothing()
+{
+    const auto told = run([](nativane::ui ui) {
+        const auto state = ui.state(1.0);
+        const stepper number = stepper(ui).amount(state);
+        number.on_change([=](double now) { state.set(now); });
+        ui.window().child(number);
+        run_steps(ui, {
+            [=] {
+                nativane_sample_test_step(1);
+                number.amount(-1);
+            },
+            [=] {
+                CHECK(nativane_sample_test_amount() == 2);
+                // The signal is still followed.
+                state.set(8);
+            },
+            [] { CHECK(nativane_sample_test_amount() == 8); },
+        });
+    });
+    CHECK(told->size() == 1);
+    CHECK_EQUAL(told->at(0), "stepper.amount: the amount cannot be -1");
+}
+
 void the_instance_is_freed_when_its_node_ends_whatever_ends_that()
 {
     int calls = 0;
@@ -305,6 +382,8 @@ int main()
     RUN(a_property_takes_a_value_or_follows_a_signal_until_the_next_one);
     RUN(a_handler_runs_in_the_turn_after_the_event_and_replaces_the_one_before);
     RUN(what_the_user_does_is_not_overwritten_by_what_the_application_has_heard_before);
+    RUN(properties_events_and_calls_have_every_type_of_value);
+    RUN(a_value_that_waited_and_is_refused_changes_nothing);
     RUN(the_instance_is_freed_when_its_node_ends_whatever_ends_that);
     RUN(an_error_names_the_line_of_the_application);
     RUN(an_agent_enters_a_value_and_clicks_a_part);

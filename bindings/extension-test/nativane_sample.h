@@ -24,7 +24,15 @@ extern "C" {
 /* An instance of the kind Stepper: a number that the user changes with two buttons. */
 typedef struct nativane_sample_stepper nativane_sample_stepper;
 
+/* How the number looks. */
+typedef enum nativane_sample_tone {
+    NATIVANE_SAMPLE_TONE_PLAIN = 0,
+    NATIVANE_SAMPLE_TONE_STRONG = 1
+} nativane_sample_tone;
+
 typedef void (*nativane_sample_f64_fn)(void *user_data, double value);
+typedef void (*nativane_sample_i32_fn)(void *user_data, int32_t value);
+typedef void (*nativane_sample_string_fn)(void *user_data, const char *value, size_t value_len);
 typedef void (*nativane_sample_part_fn)(void *user_data, const char *name, size_t name_len,
         const char *text, size_t text_len, double x, double y, double width, double height);
 
@@ -38,6 +46,27 @@ NATIVANE_SAMPLE_API int32_t nativane_sample_stepper_set_amount(
 NATIVANE_SAMPLE_API int32_t nativane_sample_stepper_on_change(
         nativane_sample_stepper *stepper, nativane_sample_f64_fn function, void *user_data);
 NATIVANE_SAMPLE_API int32_t nativane_sample_stepper_reset(nativane_sample_stepper *stepper);
+/* Whether it goes on from the other end, the unit behind the number, of 15 bytes at most,
+ * and the tone. For each a function sets it, an event tells that it is another one, and a
+ * call does what the user would do to choose it. */
+NATIVANE_SAMPLE_API int32_t nativane_sample_stepper_set_wraps(
+        nativane_sample_stepper *stepper, int32_t wraps);
+NATIVANE_SAMPLE_API int32_t nativane_sample_stepper_on_wraps_change(
+        nativane_sample_stepper *stepper, nativane_sample_i32_fn function, void *user_data);
+NATIVANE_SAMPLE_API int32_t nativane_sample_stepper_wrap(
+        nativane_sample_stepper *stepper, int32_t wraps);
+NATIVANE_SAMPLE_API int32_t nativane_sample_stepper_set_unit(
+        nativane_sample_stepper *stepper, const char *unit, size_t unit_len);
+NATIVANE_SAMPLE_API int32_t nativane_sample_stepper_on_unit_change(
+        nativane_sample_stepper *stepper, nativane_sample_string_fn function, void *user_data);
+NATIVANE_SAMPLE_API int32_t nativane_sample_stepper_rename(
+        nativane_sample_stepper *stepper, const char *unit, size_t unit_len);
+NATIVANE_SAMPLE_API int32_t nativane_sample_stepper_set_tone(
+        nativane_sample_stepper *stepper, int32_t tone);
+NATIVANE_SAMPLE_API int32_t nativane_sample_stepper_on_tone_change(
+        nativane_sample_stepper *stepper, nativane_sample_i32_fn function, void *user_data);
+NATIVANE_SAMPLE_API int32_t nativane_sample_stepper_paint(
+        nativane_sample_stepper *stepper, int32_t tone);
 NATIVANE_SAMPLE_API int32_t nativane_sample_stepper_enter(
         nativane_sample_stepper *stepper, const char *text, size_t text_len);
 NATIVANE_SAMPLE_API int32_t nativane_sample_stepper_parts(
@@ -58,7 +87,10 @@ NATIVANE_SAMPLE_API void nativane_sample_test_step(double by);
 /* The loop comes back to the library. */
 NATIVANE_SAMPLE_API void nativane_sample_test_idle(void);
 NATIVANE_SAMPLE_API double nativane_sample_test_amount(void);
-/* How often `set_amount` has given it another number. */
+NATIVANE_SAMPLE_API int32_t nativane_sample_test_wraps(void);
+NATIVANE_SAMPLE_API const char *nativane_sample_test_unit(void);
+NATIVANE_SAMPLE_API int32_t nativane_sample_test_tone(void);
+/* How often a function that sets a property has given it another value. */
 NATIVANE_SAMPLE_API int32_t nativane_sample_test_given(void);
 
 #ifdef __cplusplus

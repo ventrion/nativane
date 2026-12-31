@@ -8,10 +8,44 @@ use nativane::gtk::gtk4::prelude::*;
 use nativane::gtk::gtk4::{SpinButton, Widget};
 use nativane::{Part, Rect};
 
+use super::stepper::Tone;
+
+/// What the widget does not show: the value and the function that hears of another one.
+#[derive(Default)]
+struct Unshown<T> {
+    value: RefCell<T>,
+    tell: RefCell<Option<Box<dyn Fn(T)>>>,
+}
+
+impl<T: Clone + PartialEq> Unshown<T> {
+    fn set(&self, value: T) -> Result<(), String> {
+        self.value.replace(value);
+        Ok(())
+    }
+
+    /// As if the user had chosen it.
+    fn choose(&self, value: T) -> Result<(), String> {
+        if self.value.replace(value.clone()) != value
+            && let Some(tell) = &*self.tell.borrow()
+        {
+            tell(value);
+        }
+        Ok(())
+    }
+
+    fn on_change(&self, tell: Box<dyn Fn(T)>) -> Result<(), String> {
+        self.tell.replace(Some(tell));
+        Ok(())
+    }
+}
+
 pub struct Control {
     button: SpinButton,
     /// A function sets the number, not the user.
     is_setting: Rc<Cell<bool>>,
+    wraps: Unshown<bool>,
+    unit: Unshown<String>,
+    tone: Unshown<Tone>,
 }
 
 thread_local! {
@@ -26,6 +60,9 @@ impl Control {
         Ok(Control {
             button,
             is_setting: Rc::default(),
+            wraps: Unshown::default(),
+            unit: Unshown::default(),
+            tone: Unshown::default(),
         })
     }
 
@@ -48,6 +85,42 @@ impl Control {
             }
         });
         Ok(())
+    }
+
+    pub fn set_wraps(&self, wraps: bool) -> Result<(), String> {
+        self.wraps.set(wraps)
+    }
+
+    pub fn on_wraps_change(&self, tell: Box<dyn Fn(bool)>) -> Result<(), String> {
+        self.wraps.on_change(tell)
+    }
+
+    pub fn wrap(&self, wraps: bool) -> Result<(), String> {
+        self.wraps.choose(wraps)
+    }
+
+    pub fn set_unit(&self, unit: String) -> Result<(), String> {
+        self.unit.set(unit)
+    }
+
+    pub fn on_unit_change(&self, tell: Box<dyn Fn(String)>) -> Result<(), String> {
+        self.unit.on_change(tell)
+    }
+
+    pub fn rename(&self, unit: &str) -> Result<(), String> {
+        self.unit.choose(unit.into())
+    }
+
+    pub fn set_tone(&self, tone: Tone) -> Result<(), String> {
+        self.tone.set(tone)
+    }
+
+    pub fn on_tone_change(&self, tell: Box<dyn Fn(Tone)>) -> Result<(), String> {
+        self.tone.on_change(tell)
+    }
+
+    pub fn paint(&self, tone: Tone) -> Result<(), String> {
+        self.tone.choose(tone)
     }
 
     pub fn reset(&self) -> Result<(), String> {

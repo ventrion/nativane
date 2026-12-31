@@ -148,10 +148,12 @@ struct tracked {
     /// the type of the property.
     std::shared_ptr<const void> has{};
     /// The effect with which it follows a signal, what that does, and the effect that did it
-    /// once more after the last event. Without an effect, `show` gives a value that waits.
+    /// once more after the last event.
     nva_effect follows = 0;
     std::function<void()> show{};
     nva_effect again = 0;
+    /// Gives a value that waits for the last event.
+    std::function<void()> waits{};
     /// Whether the handler of such an event runs.
     bool is_handled = false;
 };
@@ -266,17 +268,17 @@ struct instance_of : std::enable_shared_from_this<instance_of<Library>> {
             if (const nva_effect one = std::exchange(*effect, 0); one != 0)
                 nva_effect_release(one);
         property.show = nullptr;
+        property.waits = nullptr;
     }
 
     /// Has a property that follows a signal look at it again, after all that the handler of
     /// the last event has caused: the signal may say something else than the widget.
     void compare(tracked& property)
     {
-        if (property.follows == 0) {
-            if (const auto give = std::exchange(property.show, nullptr); give != nullptr)
-                give();
+        if (const auto give = std::exchange(property.waits, nullptr); give != nullptr)
+            give();
+        if (property.follows == 0)
             return;
-        }
         const nva_effect before
             = std::exchange(property.again, make_effect(node, 0, from, property.show));
         if (before != 0)
@@ -456,14 +458,16 @@ protected:
         if (!value.is_followed()) {
             if (!value.is_text()) {
                 detail::complain(held->app, from, "the text is NULL");
-            } else if (property.queued > 0) {
-                held->end(property);
-                // What a handler says of an edit, the next edit makes out of date.
-                if (!property.is_handled)
-                    property.show = [weak = held_, &property, to = value.value(), set, from] {
-                        if (const auto alive = weak.lock(); alive != nullptr)
-                            alive->set(property, to, set, from);
-                    };
+            } else if (property.queued > 0 && !property.is_handled) {
+                property.waits = [weak = held_, &property, to = value.value(), set, from] {
+                    // One that the library refuses changes nothing, so the signal is still
+                    // followed.
+                    if (const auto alive = weak.lock();
+                        alive != nullptr && alive->set(property, to, set, from))
+                        alive->end(property);
+                };
+            // Also while a handler runs with events waiting: what it says of an edit, the next
+            // edit makes out of date, so it is dropped.
             } else if (held->set(property, value.value(), set, from)) {
                 held->end(property);
             }

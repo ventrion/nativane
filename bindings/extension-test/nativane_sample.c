@@ -11,15 +11,26 @@
 #include <gtk/gtk.h>
 #endif
 
-enum { most_waiting = 16 };
+enum { most_waiting = 16, most_of_unit = 15 };
+enum event { amount_event, wraps_event, unit_event, tone_event, events };
+
+/* What has happened before the function for it was given. */
+struct told {
+    enum event of;
+    double amount;
+    int32_t number;
+    char unit[most_of_unit + 1];
+};
 
 struct nativane_sample_stepper {
     double amount;
-    int32_t given;
+    int32_t wraps, tone, given;
+    char unit[most_of_unit + 1];
     nativane_sample_f64_fn on_change;
-    void *user_data;
-    /* What has happened before the function was given. */
-    double waiting[most_waiting];
+    nativane_sample_i32_fn on_wraps_change, on_tone_change;
+    nativane_sample_string_fn on_unit_change;
+    void *user_data[events];
+    struct told waiting[most_waiting];
     int count;
 #ifdef SAMPLE_GTK
     GtkWidget *button;
@@ -44,18 +55,35 @@ const char *nativane_sample_last_error(void) { return message; }
 
 static void tell(nativane_sample_stepper *stepper)
 {
-    int i, told = stepper->on_change != NULL ? stepper->count : 0;
-    for (i = 0; i < told; ++i)
-        stepper->on_change(stepper->user_data, stepper->waiting[i]);
-    stepper->count -= told;
+    int i, kept = 0;
+    for (i = 0; i < stepper->count; ++i) {
+        const struct told *const one = &stepper->waiting[i];
+        void *const to = stepper->user_data[one->of];
+        if (one->of == amount_event && stepper->on_change != NULL)
+            stepper->on_change(to, one->amount);
+        else if (one->of == wraps_event && stepper->on_wraps_change != NULL)
+            stepper->on_wraps_change(to, one->number);
+        else if (one->of == unit_event && stepper->on_unit_change != NULL)
+            stepper->on_unit_change(to, one->unit, strlen(one->unit));
+        else if (one->of == tone_event && stepper->on_tone_change != NULL)
+            stepper->on_tone_change(to, one->number);
+        else
+            stepper->waiting[kept++] = *one;
+    }
+    stepper->count = kept;
 }
 
-/* The number is another one, but not by a function that sets it. */
-static void changed(nativane_sample_stepper *stepper, double amount)
+/* A property is another one, but not by a function that sets it. */
+static void changed(nativane_sample_stepper *stepper, enum event of)
 {
-    stepper->amount = amount;
-    if (stepper->count < most_waiting)
-        stepper->waiting[stepper->count++] = amount;
+    struct told *one;
+    if (stepper->count >= most_waiting)
+        return;
+    one = &stepper->waiting[stepper->count++];
+    one->of = of;
+    one->amount = stepper->amount;
+    one->number = of == wraps_event ? stepper->wraps : stepper->tone;
+    memcpy(one->unit, stepper->unit, sizeof one->unit);
 }
 
 #ifdef SAMPLE_GTK
@@ -72,7 +100,8 @@ static void value_changed(GtkSpinButton *button, gpointer data)
     nativane_sample_stepper *const stepper = data;
     if (stepper->is_setting)
         return;
-    changed(stepper, gtk_spin_button_get_value(button));
+    stepper->amount = gtk_spin_button_get_value(button);
+    changed(stepper, amount_event);
     tell(stepper);
 }
 #endif
@@ -83,7 +112,8 @@ static void choose(nativane_sample_stepper *stepper, double amount)
 #ifdef SAMPLE_GTK
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(stepper->button), amount);
 #else
-    changed(stepper, amount);
+    stepper->amount = amount;
+    changed(stepper, amount_event);
     tell(stepper);
 #endif
 }
@@ -107,8 +137,10 @@ nativane_sample_stepper *nativane_sample_stepper_new(void)
     g_signal_connect(stepper->button, "value-changed", G_CALLBACK(value_changed), stepper);
     stepper->idle = g_idle_add(back_in_loop, stepper);
 #endif
-    if (begins_with >= 0)
-        changed(stepper, begins_with);
+    if (begins_with >= 0) {
+        stepper->amount = begins_with;
+        changed(stepper, amount_event);
+    }
     begins_with = -1;
     last = stepper;
     ++count;
@@ -158,14 +190,127 @@ int32_t nativane_sample_stepper_set_amount(nativane_sample_stepper *stepper, dou
     return 0;
 }
 
+/* A function is given once. */
+static int32_t given_already(void) { return refuse("the function was given already%.*s", "", 0); }
+
 int32_t nativane_sample_stepper_on_change(
         nativane_sample_stepper *stepper, nativane_sample_f64_fn function, void *user_data)
 {
     if (function != NULL && stepper->on_change != NULL)
-        return refuse("the function was given already%.*s", "", 0);
+        return given_already();
     stepper->on_change = function;
-    stepper->user_data = user_data;
+    stepper->user_data[amount_event] = user_data;
     return 0;
+}
+
+int32_t nativane_sample_stepper_on_wraps_change(
+        nativane_sample_stepper *stepper, nativane_sample_i32_fn function, void *user_data)
+{
+    if (function != NULL && stepper->on_wraps_change != NULL)
+        return given_already();
+    stepper->on_wraps_change = function;
+    stepper->user_data[wraps_event] = user_data;
+    return 0;
+}
+
+int32_t nativane_sample_stepper_on_unit_change(
+        nativane_sample_stepper *stepper, nativane_sample_string_fn function, void *user_data)
+{
+    if (function != NULL && stepper->on_unit_change != NULL)
+        return given_already();
+    stepper->on_unit_change = function;
+    stepper->user_data[unit_event] = user_data;
+    return 0;
+}
+
+int32_t nativane_sample_stepper_on_tone_change(
+        nativane_sample_stepper *stepper, nativane_sample_i32_fn function, void *user_data)
+{
+    if (function != NULL && stepper->on_tone_change != NULL)
+        return given_already();
+    stepper->on_tone_change = function;
+    stepper->user_data[tone_event] = user_data;
+    return 0;
+}
+
+int32_t nativane_sample_stepper_set_wraps(nativane_sample_stepper *stepper, int32_t wraps)
+{
+    if (stepper->wraps != (wraps != 0)) {
+        stepper->wraps = wraps != 0;
+        ++stepper->given;
+    }
+    return 0;
+}
+
+int32_t nativane_sample_stepper_wrap(nativane_sample_stepper *stepper, int32_t wraps)
+{
+    if (stepper->wraps != (wraps != 0)) {
+        stepper->wraps = wraps != 0;
+        changed(stepper, wraps_event);
+        tell(stepper);
+    }
+    return 0;
+}
+
+/* 1 if it is another unit, which is taken then. */
+static int32_t take_unit(nativane_sample_stepper *stepper, const char *unit, size_t unit_len)
+{
+    if (unit_len > most_of_unit)
+        return refuse("the unit \"%.*s\" is too long", unit, unit_len);
+    if (strlen(stepper->unit) == unit_len && memcmp(stepper->unit, unit, unit_len) == 0)
+        return 0;
+    memcpy(stepper->unit, unit, unit_len);
+    stepper->unit[unit_len] = 0;
+    return 1;
+}
+
+int32_t nativane_sample_stepper_set_unit(
+        nativane_sample_stepper *stepper, const char *unit, size_t unit_len)
+{
+    const int32_t taken = take_unit(stepper, unit, unit_len);
+    if (taken > 0)
+        ++stepper->given;
+    return taken < 0 ? taken : 0;
+}
+
+int32_t nativane_sample_stepper_rename(
+        nativane_sample_stepper *stepper, const char *unit, size_t unit_len)
+{
+    const int32_t taken = take_unit(stepper, unit, unit_len);
+    if (taken > 0) {
+        changed(stepper, unit_event);
+        tell(stepper);
+    }
+    return taken < 0 ? taken : 0;
+}
+
+/* 1 if it is another tone, which is taken then. */
+static int32_t take_tone(nativane_sample_stepper *stepper, int32_t tone)
+{
+    if (tone != NATIVANE_SAMPLE_TONE_PLAIN && tone != NATIVANE_SAMPLE_TONE_STRONG)
+        return refuse("there is no such tone%.*s", "", 0);
+    if (stepper->tone == tone)
+        return 0;
+    stepper->tone = tone;
+    return 1;
+}
+
+int32_t nativane_sample_stepper_set_tone(nativane_sample_stepper *stepper, int32_t tone)
+{
+    const int32_t taken = take_tone(stepper, tone);
+    if (taken > 0)
+        ++stepper->given;
+    return taken < 0 ? taken : 0;
+}
+
+int32_t nativane_sample_stepper_paint(nativane_sample_stepper *stepper, int32_t tone)
+{
+    const int32_t taken = take_tone(stepper, tone);
+    if (taken > 0) {
+        changed(stepper, tone_event);
+        tell(stepper);
+    }
+    return taken < 0 ? taken : 0;
 }
 
 int32_t nativane_sample_stepper_reset(nativane_sample_stepper *stepper)
@@ -218,4 +363,7 @@ int32_t nativane_sample_test_count(void) { return count; }
 void nativane_sample_test_step(double by) { choose(last, last->amount + by); }
 void nativane_sample_test_idle(void) { tell(last); }
 double nativane_sample_test_amount(void) { return last->amount; }
+int32_t nativane_sample_test_wraps(void) { return last->wraps; }
+const char *nativane_sample_test_unit(void) { return last->unit; }
+int32_t nativane_sample_test_tone(void) { return last->tone; }
 int32_t nativane_sample_test_given(void) { return last->given; }

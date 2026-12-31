@@ -28,5 +28,11 @@ func Idle() { C.nativane_sample_test_idle() }
 // Amount is that of the last instance.
 func Amount() float64 { return float64(C.nativane_sample_test_amount()) }
 
-// Given is how often the last instance was given another number.
+// Has is what the last instance has besides the amount.
+func Has() (wraps bool, unit string, tone Tone) {
+	return C.nativane_sample_test_wraps() != 0, C.GoString(C.nativane_sample_test_unit()),
+		Tone(C.nativane_sample_test_tone())
+}
+
+// Given is how often the last instance was given another value.
 func Given() int { return int(C.nativane_sample_test_given()) }

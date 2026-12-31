@@ -23,6 +23,22 @@ var library = &nativane.ExtensionLibrary{
 	SetContent: setContent,
 }
 
+// Tone is how the number looks.
+type Tone int32
+
+const (
+	TonePlain  Tone = C.NATIVANE_SAMPLE_TONE_PLAIN
+	ToneStrong Tone = C.NATIVANE_SAMPLE_TONE_STRONG
+)
+
+// String is the name of the tone.
+func (t Tone) String() string {
+	if t == ToneStrong {
+		return "strong"
+	}
+	return "plain"
+}
+
 // Stepper is a number that the user changes with two buttons.
 type Stepper struct {
 	nativane.Extension[Stepper]
@@ -48,6 +64,9 @@ func NewStepper(ui nativane.UI) Stepper {
 			return int32(C.nativane_sample_stepper_enter(of, start(text), C.size_t(len(text))))
 		})
 		nativane.ExtensionEdits[float64](s, "amount", "OnChange", s.tellChange)
+		nativane.ExtensionEdits[bool](s, "wraps", "OnWrapsChange", s.tellWrapsChange)
+		nativane.ExtensionEdits[string](s, "unit", "OnUnitChange", s.tellUnitChange)
+		nativane.ExtensionEdits[Tone](s, "tone", "OnToneChange", s.tellToneChange)
 		nativane.ExtensionParts(s, func(function, data unsafe.Pointer) int32 {
 			return int32(C.nativane_sample_stepper_parts(of,
 				C.nativane_sample_part_fn(function), data))
@@ -70,6 +89,106 @@ func (s Stepper) setAmount(amount float64) int32 {
 func (s Stepper) tellChange(function, data unsafe.Pointer) int32 {
 	return int32(C.nativane_sample_stepper_on_change(s.of,
 		C.nativane_sample_f64_fn(function), data))
+}
+
+func flag(is bool) C.int32_t {
+	if is {
+		return 1
+	}
+	return 0
+}
+
+func (s Stepper) setWraps(wraps bool) int32 {
+	return int32(C.nativane_sample_stepper_set_wraps(s.of, flag(wraps)))
+}
+
+func (s Stepper) tellWrapsChange(function, data unsafe.Pointer) int32 {
+	return int32(C.nativane_sample_stepper_on_wraps_change(s.of,
+		C.nativane_sample_i32_fn(function), data))
+}
+
+func (s Stepper) setUnit(unit string) int32 {
+	return int32(C.nativane_sample_stepper_set_unit(s.of, start(unit), C.size_t(len(unit))))
+}
+
+func (s Stepper) tellUnitChange(function, data unsafe.Pointer) int32 {
+	return int32(C.nativane_sample_stepper_on_unit_change(s.of,
+		C.nativane_sample_string_fn(function), data))
+}
+
+func (s Stepper) setTone(tone Tone) int32 {
+	return int32(C.nativane_sample_stepper_set_tone(s.of, C.int32_t(tone)))
+}
+
+func (s Stepper) tellToneChange(function, data unsafe.Pointer) int32 {
+	return int32(C.nativane_sample_stepper_on_tone_change(s.of,
+		C.nativane_sample_i32_fn(function), data))
+}
+
+// Wraps is whether it goes on from the other end.
+func (s Stepper) Wraps(wraps bool) Stepper {
+	return nativane.ExtensionSet(s, "Wraps", "wraps", wraps, s.setWraps)
+}
+
+// BindWraps has it follow a signal.
+func (s Stepper) BindWraps(wraps nativane.Signal[bool]) Stepper {
+	return nativane.ExtensionBind(s, "BindWraps", "wraps", wraps, s.setWraps)
+}
+
+// OnWrapsChange sets what hears that the user has changed it.
+func (s Stepper) OnWrapsChange(handler func(wraps bool)) Stepper {
+	return nativane.ExtensionOn(s, "OnWrapsChange", handler, s.tellWrapsChange)
+}
+
+// Wrap does what the user does to choose it.
+func (s Stepper) Wrap(wraps bool) Stepper {
+	return nativane.ExtensionCall(s, "Wrap", func() int32 {
+		return int32(C.nativane_sample_stepper_wrap(s.of, flag(wraps)))
+	})
+}
+
+// Unit is what stands behind the number.
+func (s Stepper) Unit(unit string) Stepper {
+	return nativane.ExtensionSet(s, "Unit", "unit", unit, s.setUnit)
+}
+
+// BindUnit has it follow a signal.
+func (s Stepper) BindUnit(unit nativane.Signal[string]) Stepper {
+	return nativane.ExtensionBind(s, "BindUnit", "unit", unit, s.setUnit)
+}
+
+// OnUnitChange sets what hears that the user has changed it.
+func (s Stepper) OnUnitChange(handler func(unit string)) Stepper {
+	return nativane.ExtensionOn(s, "OnUnitChange", handler, s.tellUnitChange)
+}
+
+// Rename does what the user does to choose another unit.
+func (s Stepper) Rename(unit string) Stepper {
+	return nativane.ExtensionCall(s, "Rename", func() int32 {
+		return int32(C.nativane_sample_stepper_rename(s.of, start(unit), C.size_t(len(unit))))
+	})
+}
+
+// Tone is how the number looks.
+func (s Stepper) Tone(tone Tone) Stepper {
+	return nativane.ExtensionSet(s, "Tone", "tone", tone, s.setTone)
+}
+
+// BindTone has it follow a signal.
+func (s Stepper) BindTone(tone nativane.Signal[Tone]) Stepper {
+	return nativane.ExtensionBind(s, "BindTone", "tone", tone, s.setTone)
+}
+
+// OnToneChange sets what hears that the user has changed it.
+func (s Stepper) OnToneChange(handler func(tone Tone)) Stepper {
+	return nativane.ExtensionOn(s, "OnToneChange", handler, s.tellToneChange)
+}
+
+// Paint does what the user does to choose a tone.
+func (s Stepper) Paint(tone Tone) Stepper {
+	return nativane.ExtensionCall(s, "Paint", func() int32 {
+		return int32(C.nativane_sample_stepper_paint(s.of, C.int32_t(tone)))
+	})
 }
 
 // Amount is the number.

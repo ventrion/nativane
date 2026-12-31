@@ -147,14 +147,15 @@ struct Tracked {
     /// What the last event said that the widget has, until it is given something else.
     has: RefCell<Option<Box<dyn Any>>>,
     follower: RefCell<Option<Follower>>,
+    /// Gives a value that waits for the last event.
+    waits: RefCell<Option<Rc<dyn Fn()>>>,
     /// Whether the handler of such an event runs.
     is_handled: Cell<bool>,
 }
 
-/// With what a property follows a signal, or gets a value that waits for events.
+/// With what a property follows a signal.
 struct Follower {
-    /// `None` for a value, which is given once.
-    effect: Option<EffectId>,
+    effect: EffectId,
     /// Gives the widget the value of the signal, unless it has it.
     show: Rc<dyn Fn()>,
     /// The effect that has shown it once more after the last event.
@@ -163,7 +164,7 @@ struct Follower {
 
 impl Follower {
     fn release(self, app: &Application) {
-        for effect in self.again.into_iter().chain(self.effect) {
+        for effect in self.again.into_iter().chain([self.effect]) {
             // Cannot fail, the node has them.
             let _ = app.release_effect(effect);
         }
@@ -383,18 +384,26 @@ impl<I: 'static> Extension<I> {
             };
             let set = move |instance: &I, value| set(instance, value).map_err(wrong);
             let follower = match value.0 {
-                Source::Value(value) if tracked.queued.get() > 0 => {
+                Source::Value(value) if tracked.queued.get() > 0 && !tracked.is_handled.get() => {
                     let value = value?;
-                    // What a handler says of an edit, the next edit makes out of date.
-                    (!tracked.is_handled.get()).then(|| {
-                        let show = show(Box::new(move || Some(Ok(value.clone()))));
-                        Follower {
-                            effect: None,
-                            show: Rc::new(move || show(&set)),
-                            again: None,
+                    let (weak, kept) = (Rc::downgrade(&held), Rc::downgrade(&tracked));
+                    let waits = move || {
+                        let (Some(held), Some(tracked)) = (weak.upgrade(), kept.upgrade()) else {
+                            return;
+                        };
+                        // One that the library refuses changes nothing, so the signal is
+                        // still followed.
+                        match held.set(property, &tracked, value.clone(), &set) {
+                            Ok(()) => held.end(&tracked),
+                            Err(error) => ui.report(call.error(error)),
                         }
-                    })
+                    };
+                    let before = tracked.waits.replace(Some(Rc::new(waits)));
+                    drop(before);
+                    return Ok(());
                 }
+                // Also while a handler runs with events waiting: what it says of an edit, the
+                // next edit makes out of date, so it is dropped.
                 Source::Value(value) => {
                     held.set(property, &tracked, value?, &set)?;
                     None
@@ -408,14 +417,14 @@ impl<I: 'static> Extension<I> {
                     let run = Rc::clone(&show);
                     let effect = app.create_effect(id, signal.id.as_slice(), move |_| run())?;
                     Some(Follower {
-                        effect: Some(effect),
+                        effect,
                         show,
                         again: None,
                     })
                 }
             };
-            let before = tracked.follower.replace(follower);
-            before.into_iter().for_each(|before| before.release(app));
+            held.end(&tracked);
+            tracked.follower.replace(follower);
             Ok(())
         });
     }
@@ -533,17 +542,23 @@ impl<I: 'static> Held<I> {
         Ok(())
     }
 
+    /// Takes away what a property follows or waits for.
+    fn end(&self, tracked: &Tracked) {
+        let waits = tracked.waits.take();
+        drop(waits);
+        let follower = tracked.follower.take();
+        if let Some(app) = self.ui.application() {
+            follower.into_iter().for_each(|one| one.release(&app));
+        }
+    }
+
     /// Has a property that follows a signal look at it again, after all that the handler of
     /// the last event has caused: the signal may say something else than the widget.
     fn compare(&self, tracked: &Tracked) -> Result<(), UsageError> {
         let app = self.ui.upgrade()?;
-        let waits = {
-            let mut follower = tracked.follower.borrow_mut();
-            follower.take_if(|one| one.effect.is_none())
-        };
-        if let Some(value) = waits {
-            (value.show)();
-            return Ok(());
+        let waits = tracked.waits.take();
+        if let Some(give) = waits {
+            give();
         }
         let mut follower = tracked.follower.borrow_mut();
         let Some(follower) = &mut *follower else {

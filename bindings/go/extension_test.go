@@ -198,6 +198,58 @@ func TestWhatTheUserDoesWithAnExtensionIsNotOverwritten(t *testing.T) {
 	equal(t, messages(told), "")
 }
 
+func TestPropertiesEventsAndCallsOfAnExtensionHaveEveryTypeOfValue(t *testing.T) {
+	var log []string
+	told := run(t, func(ui nativane.UI) []func() {
+		wraps, unit := nativane.NewState(ui, true), nativane.NewState(ui, "m")
+		look := nativane.NewState(ui, sample.ToneStrong)
+		number := sample.NewStepper(ui).BindWraps(wraps).BindUnit(unit).BindTone(look)
+		number.OnWrapsChange(func(now bool) {
+			log = append(log, fmt.Sprint(now))
+			wraps.Set(now)
+		}).OnUnitChange(func(now string) {
+			log = append(log, now)
+			unit.Set(now)
+		}).OnToneChange(func(now sample.Tone) {
+			log = append(log, now.String())
+			look.Set(now)
+		})
+		ui.Window().Child(number)
+		libraryHas := func(wraps bool, unit string, tone sample.Tone) {
+			t.Helper()
+			isWrapping, found, foundTone := sample.Has()
+			equal(t, isWrapping, wraps)
+			equal(t, found, unit)
+			equal(t, foundTone, tone)
+		}
+		return []func(){
+			func() {
+				libraryHas(true, "m", sample.ToneStrong)
+				number.Wrap(false).Rename("km").Paint(sample.TonePlain)
+				libraryHas(false, "km", sample.TonePlain)
+				equal(t, len(log), 0)
+			},
+			func() {
+				if !slices.Equal(log, []string{"false", "km", "plain"}) {
+					t.Errorf("heard %v", log)
+				}
+				equal(t, wraps.Get(), false)
+				equal(t, unit.Get(), "km")
+				equal(t, look.Get(), sample.TonePlain)
+				equal(t, sample.Given(), 3)
+				number.Wraps(true).Unit("s").Tone(sample.ToneStrong)
+				libraryHas(true, "s", sample.ToneStrong)
+			},
+			func() {
+				number.Unit("a unit that is too long").Tone(sample.Tone(7))
+				libraryHas(true, "s", sample.ToneStrong)
+			},
+		}
+	})
+	equal(t, messages(told), "Stepper.Unit: the unit \"a unit that is too long\" is too long\n"+
+		"Stepper.Tone: there is no such tone\n")
+}
+
 func TestAValueOfAnExtensionThatWaitedAndIsRefusedChangesNothing(t *testing.T) {
 	told := run(t, func(ui nativane.UI) []func() {
 		state := nativane.NewState(ui, 1.0)

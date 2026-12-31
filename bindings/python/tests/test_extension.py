@@ -14,7 +14,7 @@ import weakref
 from collections.abc import Iterator
 from typing import Any
 
-from nativane_sample import Stepper, stepper
+from nativane_sample import Stepper, Tone, stepper
 from support import ID, _function, parts, perform, run, until
 
 from nativane import App, Error, InterfaceError, Node, Ui
@@ -40,6 +40,9 @@ class Sample:
         self.idle = function("idle", None)
         self.amount = function("amount", ctypes.c_double)
         self.given = function("given", ctypes.c_int32)
+        self.wraps = function("wraps", ctypes.c_int32)
+        self.unit = function("unit", ctypes.c_char_p)
+        self.tone = function("tone", ctypes.c_int32)
 
 
 def property_of(node: Node, name: str) -> str:
@@ -245,6 +248,61 @@ class Extensions(unittest.TestCase):
 
         run(interface, told.append)
         self.assertEqual(told_of(told), [])
+
+    def test_properties_events_and_calls_have_every_type_of_value(self) -> None:
+        log: list[object] = []
+        told: list[Error] = []
+
+        def interface(ui: Ui) -> Iterator[None]:
+            wraps, unit = ui.state(True), ui.state("m")
+            look = ui.state(Tone.STRONG)
+            number = stepper(ui).wraps(wraps).unit(unit).tone(look)
+
+            def heard_wraps(now: bool) -> None:
+                log.append(now)
+                wraps.set(now)
+
+            def heard_unit(now: str) -> None:
+                log.append(now)
+                unit.set(now)
+
+            def heard_tone(now: Tone) -> None:
+                log.append(now)
+                look.set(now)
+
+            number.on_wraps_change(heard_wraps).on_unit_change(heard_unit)
+            number.on_tone_change(heard_tone)
+            ui.window().child(number)
+
+            sample = self.library
+
+            def library_has(*expected: object) -> None:
+                found = (sample.wraps(), sample.unit(), sample.tone())
+                self.assertEqual(found, expected)
+
+            yield
+            library_has(1, b"m", 1)
+            number.wrap(False).rename("km").paint(Tone.PLAIN)
+            library_has(0, b"km", 0)
+            self.assertEqual(log, [])
+            yield
+            self.assertEqual(log, [False, "km", Tone.PLAIN])
+            self.assertEqual(
+                (wraps.get(), unit.get(), look.get()), (False, "km", Tone.PLAIN)
+            )
+            self.assertEqual(sample.given(), 3)
+            number.wraps(True).unit("s").tone(Tone.STRONG)
+            yield
+            library_has(1, b"s", 1)
+            number.unit("a unit that is too long")
+            yield
+            library_has(1, b"s", 1)
+
+        run(interface, told.append)
+        self.assertEqual(
+            told_of(told),
+            ['Stepper.unit: the unit "a unit that is too long" is too long'],
+        )
 
     def test_a_value_that_waited_and_is_refused_changes_nothing(self) -> None:
         told: list[Error] = []

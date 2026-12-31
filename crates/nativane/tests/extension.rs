@@ -16,7 +16,7 @@ mod control;
 mod stepper;
 
 use control::{Widget, made};
-use stepper::{Stepper, stepper};
+use stepper::{Stepper, Tone, stepper};
 
 struct Running {
     app: Application,
@@ -135,6 +135,81 @@ fn a_value_that_is_refused_changes_nothing() {
     let errors = running.errors();
     assert_eq!(errors.len(), 1);
     assert!(errors[0].ends_with("Stepper.amount: the amount cannot be -1"));
+}
+
+#[test]
+fn a_value_that_waited_and_is_refused_changes_nothing() {
+    let (running, stepper, state, widget) = following(1.0);
+    stepper.on_change(move |now| state.set(now));
+    widget.step(1.0);
+    stepper.amount(-1);
+    running.turn();
+    assert_eq!(widget.amount.get(), 2.0);
+    state.set(8.0);
+    running.turn();
+    assert_eq!(widget.amount.get(), 8.0, "it still follows the state");
+    let errors = running.errors();
+    assert_eq!(errors.len(), 1);
+    assert!(errors[0].ends_with("Stepper.amount: the amount cannot be -1"));
+}
+
+#[test]
+fn properties_events_and_calls_have_every_type_of_value() {
+    let log: Rc<RefCell<Vec<String>>> = Rc::default();
+    let handled = Rc::clone(&log);
+    let (running, (number, wraps, unit, look)) = start(|ui| {
+        let wraps = ui.state(true);
+        let unit = ui.state(String::from("m"));
+        let look = ui.state(Tone::Strong);
+        let number = stepper(ui).wraps(wraps).unit(unit).tone(look);
+        let (first, second, third) = (handled.clone(), handled.clone(), handled);
+        let other = unit;
+        number
+            .on_wraps_change(move |now| {
+                first.borrow_mut().push(now.to_string());
+                wraps.set(now);
+            })
+            .on_unit_change(move |now| {
+                second.borrow_mut().push(now.clone());
+                other.set(now);
+            })
+            .on_tone_change(move |now| {
+                third.borrow_mut().push(now.to_string());
+                look.set(now);
+            });
+        ui.window().child(number);
+        (number, wraps, unit, look)
+    });
+    let widget = made().pop().unwrap();
+    let has = || {
+        (
+            widget.wraps.get(),
+            widget.unit.borrow().clone(),
+            widget.tone.get(),
+        )
+    };
+    assert_eq!(has(), (true, "m".to_string(), Tone::Strong));
+    let given = widget.others_given.get();
+
+    number.wrap(false).rename("km").paint(Tone::Plain);
+    assert_eq!(has(), (false, "km".to_string(), Tone::Plain));
+    assert_eq!(*log.borrow(), [""; 0]);
+    running.turn();
+    assert_eq!(log.take(), ["false", "km", "plain"]);
+    assert_eq!(
+        (wraps.get(), unit.get(), look.get()),
+        (false, "km".to_string(), Tone::Plain)
+    );
+    assert_eq!(widget.others_given.get(), given);
+
+    number.wraps(true).unit("s").tone(Tone::Strong);
+    assert_eq!(has(), (true, "s".to_string(), Tone::Strong));
+    number.unit("a unit that is too long");
+    running.turn();
+    assert_eq!(has().1, "s");
+    let errors = running.errors();
+    assert_eq!(errors.len(), 1);
+    assert!(errors[0].ends_with("Stepper.unit: the unit \"a unit that is too long\" is too long"));
 }
 
 #[test]
