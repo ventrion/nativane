@@ -307,7 +307,7 @@ public:
     {
         double shapes_ = 0;
         extension::call("count", &nativane_extension_test_stepper_count, where, &shapes_);
-        return {shapes_};
+        return shapes_;
     }
 
     /// Shows this drawing instead of the one before.
