@@ -84,9 +84,6 @@ pub(crate) fn release_groups() {
     LENT.with(|all| all.borrow_mut().extend(lent));
 }
 
-/// Modal windows of the program that a Dialog has come in front of.
-type Older = Rc<RefCell<Vec<glib::WeakRef<gtk4::Window>>>>;
-
 thread_local! {
     /// The number of the last window that has got the grab, of all applications of the
     /// thread.
@@ -102,7 +99,8 @@ pub(crate) struct Opened {
     is_up: bool,
     /// Which of two has got the grab last, the larger one.
     raised: u64,
-    older: Older,
+    /// The modal windows of the program that it has come in front of.
+    older: Vec<glib::WeakRef<gtk4::Window>>,
 }
 
 /// The longest that a key waits before it repeats, or between two repeats, in
@@ -171,7 +169,7 @@ impl Shared {
             owner,
             is_up: false,
             raised: 0,
-            older: Older::default(),
+            older: Vec::new(),
         });
     }
 
@@ -207,34 +205,12 @@ impl Shared {
             last.set(last.get() + 1);
             last.get()
         });
-        let older = {
-            let mut opened = self.opened.borrow_mut();
-            opened.iter_mut().find(|o| o.node == node).map(|dialog| {
-                dialog.raised = raised;
-                Rc::clone(&dialog.older)
-            })
-        };
-        let Some(older) = older else {
-            return;
-        };
-        let shown: Vec<_> = modal_windows_of_the_program().collect();
-        older.replace(shown.iter().map(|window| window.downgrade()).collect());
-        // One that is hidden and shown again is in front.
-        for window in shown {
-            let older = Rc::downgrade(&older);
-            let handler = Rc::new(Cell::new(None));
-            let own = Rc::clone(&handler);
-            let id = window.connect_unmap(move |window| {
-                if let Some(older) = older.upgrade() {
-                    let is_other =
-                        |w: &glib::WeakRef<gtk4::Window>| w.upgrade().is_some_and(|w| w != *window);
-                    older.borrow_mut().retain(is_other);
-                }
-                if let Some(id) = own.take() {
-                    window.disconnect(id);
-                }
-            });
-            handler.set(Some(id));
+        let shown = modal_windows_of_the_program();
+        let older = shown.map(|window| window.downgrade()).collect();
+        let mut opened = self.opened.borrow_mut();
+        if let Some(dialog) = opened.iter_mut().find(|o| o.node == node) {
+            dialog.raised = raised;
+            dialog.older = older;
         }
     }
 
@@ -462,10 +438,11 @@ impl Shared {
         let Some(content) = self.embedded_content(below) else {
             return Ok(());
         };
+        // A Dialog is not on the screen either while its embedded Window is not.
+        if !self.is_up(root) {
+            return Err(ActionError::Hidden);
+        }
         if root == below {
-            if !content.is_mapped() {
-                return Err(ActionError::Hidden);
-            }
             if !content.is_sensitive() && !is_scrolling {
                 return Err(ActionError::Disabled);
             }
@@ -483,11 +460,12 @@ impl Shared {
             let around = content.root().and_downcast::<gtk4::Window>();
             around.is_some_and(|around| is_behind_modal(&around, None))
         } else {
-            let window = self.gtk_window(root).or_else(|| self.files_window(root));
+            // The core answers a dialog for files without asking here.
+            let window = self.gtk_window(root);
             let older = {
                 let opened = self.opened.borrow();
                 let found = opened.iter().find(|o| o.node == root);
-                found.map(|o| o.older.borrow().clone())
+                found.map(|o| o.older.clone())
             };
             window.is_some_and(|window| is_behind_modal(&window, older.as_deref()))
         };
@@ -728,18 +706,25 @@ fn modal_windows_of_the_program() -> impl Iterator<Item = gtk4::Window> {
 }
 
 /// Whether a modal window of the program keeps the user from a window: one of its group
-/// that lies over it, or that has the grab. `older` are those that a Dialog has come in
+/// that lies over it, or that has the grab. GTK lets the user into a window that is
+/// transient for that one, directly or not. `older` are those that a Dialog has come in
 /// front of. Of the window around an embedded Window that is modal itself, nobody knows
 /// which of two has the grab, so only one over it counts.
 fn is_behind_modal(window: &gtk4::Window, older: Option<&[glib::WeakRef<gtk4::Window>]>) -> bool {
     let group = window.group();
+    let below = |window: &gtk4::Window| {
+        std::iter::successors(window.transient_for(), |w| w.transient_for())
+    };
+    let lets_in: Vec<_> = below(window).collect();
     modal_windows_of_the_program().any(|modal| {
-        let mut below = std::iter::successors(modal.transient_for(), |w| w.transient_for());
         let has_grab = match older {
             Some(older) => !older.iter().any(|w| w.upgrade().as_ref() == Some(&modal)),
             None => !window.is_modal(),
         };
-        modal != *window && modal.group() == group && (has_grab || below.any(|w| w == *window))
+        modal != *window
+            && !lets_in.contains(&modal)
+            && modal.group() == group
+            && (has_grab || below(&modal).any(|w| w == *window))
     })
 }
 

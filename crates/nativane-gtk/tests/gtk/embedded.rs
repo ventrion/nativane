@@ -512,6 +512,8 @@ fn a_dialog_is_over_the_window_around_and_goes_with_the_page() {
         stack.set_visible_child_name("other");
         wait_until("the Dialog to go", || !shown.is_visible());
         assert_eq!(page.app.observe(button), Ok(None));
+        let refused = page.app.perform(name, &Action::Focus);
+        assert_eq!(refused, Err(ActionError::Hidden), "nor is the Dialog");
         stack.set_visible_child_name("own");
         wait_until("the Dialog to come back", || page.is_shown(name));
         page.app.close(dialog).unwrap();
@@ -864,10 +866,19 @@ fn a_modal_window_of_the_program_keeps_the_user_out() {
         shown(&asking);
         assert_eq!(
             app.perform(answer, &Action::Click),
+            Ok(()),
+            "one that was there before is not noticed"
+        );
+        asking.destroy();
+        let (later, ..) = modal("Later");
+        own.add_window(&later);
+        shown(&later);
+        assert_eq!(
+            app.perform(answer, &Action::Click),
             Err(ActionError::Disabled),
             "came after"
         );
-        asking.destroy();
+        later.destroy();
         assert_eq!(app.perform(answer, &Action::Click), Ok(()));
         app.close(dialog).unwrap();
         wait_until("the Dialog to close", || app.kind(dialog).is_err());
@@ -887,6 +898,84 @@ fn a_modal_window_of_the_program_keeps_the_user_out() {
         for window in [&window, &without, &child] {
             window.destroy();
         }
+    });
+}
+
+#[test]
+fn a_window_that_is_transient_for_a_modal_one_is_not_kept_from_the_user() {
+    gtk_test(|| {
+        let (window, place) = around();
+        let page = page(|widget| place.append(widget));
+        let save = page.add(WidgetKind::Button, "Save");
+        let saved = clicked(&page.app, save);
+        // The window around is over one over a modal one, so GTK lets the user in.
+        let (asking, ..) = modal("Asking");
+        let between = gtk4::Window::new();
+        between.set_transient_for(Some(&asking));
+        window.set_transient_for(Some(&between));
+        asking.present();
+        between.present();
+        window.present();
+        page.wait_shown(save);
+        let user = User::at(&window);
+        user.move_to(&window, 0, 0);
+        user.click(&window, &page.widget(save));
+        wait_until("the click", || saved.get() == 1);
+        assert_eq!(page.app.perform(save, &Action::Click), Ok(()));
+        for window in [&window, &between, &asking] {
+            window.destroy();
+        }
+    });
+}
+
+#[test]
+fn a_dialog_over_a_window_that_is_over_a_modal_one_is_not_kept_from_the_user() {
+    gtk_test(|| {
+        let (window, place) = around();
+        let page = page(|widget| place.append(widget));
+        let save = page.add(WidgetKind::Button, "Save");
+        let (asking, ..) = modal("Asking");
+        let group = gtk4::WindowGroup::new();
+        group.add_window(&asking);
+        group.add_window(&window);
+        window.set_transient_for(Some(&asking));
+        window.present();
+        page.wait_shown(save);
+        let (app, running) = (page.app.clone(), page.running.clone());
+        let (dialog, answer) = dialog_over(&app, &running, page.window);
+        let answered = clicked(&app, answer);
+        // Shown after the Dialog, which would be behind it.
+        asking.present();
+        wait_until("the modal window", || asking.is_mapped());
+        let shown: gtk4::Window = running.gtk().widget(dialog).unwrap().downcast().unwrap();
+        let user = User::at(&window);
+        user.move_to(&shown, 500, 400);
+        user.click(&shown, &running.gtk().widget(answer).unwrap());
+        wait_until("the Dialog", || answered.get() == 1);
+        assert_eq!(app.perform(answer, &Action::Click), Ok(()));
+        for window in [&window, &asking] {
+            window.destroy();
+        }
+    });
+}
+
+#[test]
+fn a_window_around_that_is_hidden_and_presented_again_keeps_nobody_out() {
+    gtk_test(|| {
+        let (window, place) = around();
+        window.set_modal(true);
+        let page = page(|widget| place.append(widget));
+        let save = page.add(WidgetKind::Button, "Save");
+        window.present();
+        page.wait_shown(save);
+        let (app, running) = (page.app.clone(), page.running.clone());
+        let (_, answer) = dialog_over(&app, &running, page.window);
+        // Before the loop goes on.
+        window.set_visible(false);
+        window.present();
+        wait_until("the Dialog", || app.observe(answer).unwrap().is_some());
+        assert_eq!(app.perform(answer, &Action::Click), Ok(()));
+        window.destroy();
     });
 }
 
