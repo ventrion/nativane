@@ -1,0 +1,81 @@
+//go:build windows && win32
+
+// Package embedtest is a program with windows and a loop of its own for the tests of
+// embedded Windows, with what each platform has for that.
+package embedtest
+
+import (
+	"syscall"
+	"unsafe"
+
+	nativane "github.com/ventrion/nativane/bindings/go"
+	"github.com/ventrion/nativane/bindings/go/win32"
+)
+
+// Available says whether the program is there: the tests are for a backend.
+const Available = true
+
+var (
+	user32          = syscall.NewLazyDLL("user32.dll")
+	createWindow    = user32.NewProc("CreateWindowExW")
+	showWindow      = user32.NewProc("ShowWindow")
+	setParent       = user32.NewProc("SetParent")
+	moveWindow      = user32.NewProc("MoveWindow")
+	destroyWindow   = user32.NewProc("DestroyWindow")
+	waitForMessages = user32.NewProc("MsgWaitForMultipleObjects")
+	peekMessage     = user32.NewProc("PeekMessageW")
+	translate       = user32.NewProc("TranslateMessage")
+	dispatch        = user32.NewProc("DispatchMessageW")
+)
+
+type message struct {
+	window         uintptr
+	message        uint32
+	wparam, lparam uintptr
+	time           uint32
+	x, y           int32
+	private        uint32
+}
+
+// Begin comes before the first window.
+func Begin() {}
+
+// Pass is one round of the loop.
+func Pass() {
+	waitForMessages.Call(0, 0, 0, 10, 0x04FF) // QS_ALLINPUT
+	var next message
+	for {
+		found, _, _ := peekMessage.Call(uintptr(unsafe.Pointer(&next)), 0, 0, 0, 1)
+		if found == 0 {
+			return
+		}
+		translate.Call(uintptr(unsafe.Pointer(&next)))
+		dispatch.Call(uintptr(unsafe.Pointer(&next)))
+	}
+}
+
+// An Around is a window of the program.
+type Around struct{ window uintptr }
+
+// New shows one.
+func New() Around {
+	class, _ := syscall.UTF16PtrFromString("Static")
+	// WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN
+	window, _, _ := createWindow.Call(0, uintptr(unsafe.Pointer(class)),
+		uintptr(unsafe.Pointer(class)), 0x02CF0000, 20, 20, 400, 300, 0, 0, 0, 0)
+	showWindow.Call(window, 4)
+	return Around{window}
+}
+
+// Put puts the widget of a Window into it.
+func (a Around) Put(widget uintptr) {
+	setParent.Call(widget, a.window)
+	moveWindow.Call(widget, 0, 0, 300, 200, 1)
+	showWindow.Call(widget, 5)
+}
+
+// End destroys it.
+func (a Around) End() { destroyWindow.Call(a.window) }
+
+// Widget is that of a Window, as a number, 0 if there is none.
+func Widget(window nativane.Window) uintptr { return win32.Widget(window) }

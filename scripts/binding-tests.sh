@@ -537,6 +537,9 @@ test_go() {
         done
     fi
     examples "$programs"
+    # A page in a program of the platform.
+    [[ $backend == headless ]] ||
+        examples "$programs" the_embedded_page_works_in_the_window_of_another_application
     build_sample
     go -C extensions/sample/go vet ./...
     # No tag for the backend: the binding finds at run time how a widget is shown.
@@ -552,7 +555,7 @@ go_with_static_library() {
     mkdir -p "$static"
     cp "$target/debug/libnativane_ffi.a" "$static/"
     CGO_LDFLAGS="'-L$static' $(pkg-config --libs gtk4) $CGO_LDFLAGS" \
-        go -C bindings/go test -c -o "$static/tests" .
+        go -C bindings/go test -c ${flags[@]+"${flags[@]}"} -o "$static/tests" .
     if ldd "$static/tests" | grep -q libnativane_ffi; then
         echo "the tests are linked with the shared library, not the static one" >&2
         return 1

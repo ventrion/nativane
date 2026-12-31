@@ -3,7 +3,7 @@
 
 The API of Nativane for applications in Go, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application. `nativane skill install` puts this skill into your project; `cargo install --locked nativane-cli` installs the command.
 
-Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other goroutines](#other-goroutines), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+Contents: [Depend on it](#depend-on-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other goroutines](#other-goroutines), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [In an application that you have](#in-an-application-that-you-have), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Depend on it
 
@@ -491,6 +491,69 @@ func Calendar(ui nativane.UI) nativane.NativeHost {
 ```
 
 Any `NSView` that is in no other view will do. Its natural size is what AppKit knows of it, and otherwise the size that it has when it comes, so a view that only draws is made with a frame, or the node gets a width and a height.
+
+## In an application that you have
+
+A program with windows and a loop of its own takes one page or panel from Nativane: `Start` in place of `Run` builds the interface and returns, and the `Widget` function of the platform's package gives what shows a Window, to put where any widget of the platform goes. With GTK4 it is the address of a `GtkWidget`, here with cgo:
+
+```go
+// addAppearance adds the page that Nativane shows.
+func addAppearance(pages *C.GtkStack) (*nativane.Running, error) {
+	return nativane.NewApp("dev.nativane.Embedded").Start(func(ui nativane.UI) error {
+		C.add_page(pages, gtk.Widget(appearance(ui)))
+		return nil
+	})
+}
+```
+
+`Start` returns a `*Running`, with `Quit`, which ends the page; `defer` it where the program ends its loop itself. Nothing ends the page when the `Running` is forgotten: it also ends with the window around it, and `OnClosed` runs in both cases. Errors of the interface are returned by `Start`, as by `Run`.
+
+Call `Start` on the thread of the program's loop, usually the main goroutine after `runtime.LockOSThread` in an `init`. Another goroutine is refused before anything is touched: `Widget` gives nil there, and `Quit` asks the loop to end the page. `Widget` is nil, or 0 on Windows, whenever there is no widget, and `OnError` says why. You get no reference of your own: Nativane keeps the widget until it is put into a container, and then that does. The widget asks for the size of its content, and has the background and the fonts of its place; Tab goes in and out. Dialogs open over the window around it. Menus of the Window are not shown, but context menus are.
+
+On Windows it is an `HWND`, from the package `win32`, here with `syscall`. The program gives it its place, and asks `win32.SizesOf` what the content needs, as Windows asks no window for its size:
+
+```go
+// addAppearance adds the page that Nativane shows.
+func (p *preferences) addAppearance() (*nativane.Running, error) {
+	return nativane.NewApp("dev.nativane.Embedded").Start(func(ui nativane.UI) error {
+		p.page = win32.Widget(appearance(ui))
+		setParent.Call(p.page, p.window)
+		return nil
+	})
+}
+
+// arrange gives the list its place, and the pages theirs: in WM_SIZE, and in a WM_NOTIFY
+// with win32.SizeChanged, when the page needs another size than before.
+func (p *preferences) arrange() {
+	var area struct{ left, top, right, bottom int32 }
+	getClientRect.Call(p.window, uintptr(unsafe.Pointer(&area)))
+	dpi, _, _ := getDpiForWindow.Call(p.window)
+	side := 160 * int32(dpi) / 96
+	moveWindow.Call(p.list, 0, 0, uintptr(side), uintptr(area.bottom), 1)
+	// What does not fit is cut off, so the page is never lower than it has to be.
+	width := area.right - side
+	height := max(area.bottom, int32(win32.SizesOf(p.page, int(width)).LeastHeight))
+	for _, one := range []uintptr{p.general, p.page} {
+		moveWindow.Call(one, uintptr(side), 0, uintptr(width), uintptr(height), 1)
+	}
+}
+```
+
+The page closes with the window around it, or with `DestroyWindow`. Tab goes in and out if the loop calls `IsDialogMessage` for the window around. Start the application with the awareness of the scale that the window around was made with, or `SetParent` fails.
+
+On macOS it is the address of an `NSView`, from the package `appkit`, for constraints or a frame:
+
+```go
+// addAppearance adds the page that Nativane shows, to the right of the list.
+func addAppearance() (*nativane.Running, error) {
+	return nativane.NewApp("dev.nativane.Embedded").Start(func(ui nativane.UI) error {
+		C.add_page(appkit.Widget(appearance(ui)))
+		return nil
+	})
+}
+```
+
+With constraints the page is as high as its width needs, and the window gets no smaller than the page needs. A view in a tab of an `NSTabView` that was never selected has no superview yet, so the page does not end with the window around it. The page also closes when `NSApplication` terminates; a program that ends its loop with `stop` calls `Quit` before.
 
 ## Node kinds
 
