@@ -150,6 +150,7 @@ jobs:
           cargo clippy --locked -p nativane --features inspect --all-targets -- -D warnings
           cargo clippy --locked -p nativane-conformance --all-targets -- -D warnings
           cargo clippy --locked -p nativane-sample --features c-abi --all-targets -- -D warnings
+          cargo clippy --locked -p nativane-canvas --features c-abi --all-targets -- -D warnings
       # A window that never closes ends here, long before the limit of the job.
       - name: Test nativane-win32
         if: "!cancelled()"
@@ -168,6 +169,11 @@ jobs:
         if: "!cancelled()"
         timeout-minutes: 5
         run: cargo test --locked --no-fail-fast -p nativane-sample
+      # And the canvas, with a user and a screen reader.
+      - name: Test the canvas
+        if: "!cancelled()"
+        timeout-minutes: 5
+        run: cargo test --locked --no-fail-fast -p nativane-canvas --features c-abi
       - name: Test the portable crates
         if: "!cancelled()"
         run: cargo test --locked --no-fail-fast $OTHERS --exclude nativane-win32

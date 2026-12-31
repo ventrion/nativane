@@ -1159,9 +1159,15 @@ name = "nativane-canvas"
 version = "0.1.0"
 dependencies = [
  "gtk4",
+ "js-sys",
  "nativane",
  "nativane-inspect",
  "tempfile",
+ "wasm-bindgen",
+ "web-sys",
+ "windows",
+ "windows-core",
+ "windows-numerics",
  "x11rb",
 ]
 

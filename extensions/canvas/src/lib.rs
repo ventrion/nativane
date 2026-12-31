@@ -19,6 +19,8 @@ mod platform;
 /// The drawing on the platform. A build without the feature `widget`, and a platform that
 /// has no line here, takes `view.rs`, which shows nothing.
 #[cfg_attr(all(feature = "widget", target_os = "linux"), path = "gtk.rs")]
+#[cfg_attr(all(feature = "widget", windows), path = "win32.rs")]
+#[cfg_attr(all(feature = "widget", target_arch = "wasm32"), path = "web.rs")]
 mod view;
 
 /// What an application draws with.
