@@ -36,6 +36,7 @@ doc = 'Ends with a backslash \'
 name = "url"
 type = "string"
 default = "a \"*/\" \\ \"\"\" %s {} `\n// \\"
+keeps = true
 doc = 'Ends with """'
 
 [[property]]
@@ -66,6 +67,7 @@ doc = "Two\u2028lines, and ??/"
 name = "which_of_three"
 type = "ThreeWordEnum"
 default = "url_of_id"
+keeps = true
 doc = '""" begins it'
 
 [[event]]

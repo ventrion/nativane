@@ -395,6 +395,65 @@ fn what_the_user_does_is_not_overwritten_by_what_the_application_has_heard_befor
 }
 
 #[test]
+fn an_agent_reads_what_the_widget_keeps_and_not_what_it_was_given() {
+    // The signal says 1, and the widget has gone from there to 8.
+    let (running, number, state, widget) = following(1.0);
+    widget.lead(8.0);
+    running.turn();
+    assert_eq!((widget.kept.get(), widget.amount.get()), (1, 8.0));
+    assert_eq!((state.get(), running.value(number)), (1.0, "8".into()));
+    state.set(2.0);
+    running.turn();
+    assert_eq!(widget.amount.get(), 2.0, "it still follows the state");
+    assert_eq!(running.value(number), "2");
+    // What it was led to is no longer what it has, so it is given that as any other number.
+    state.set(8.0);
+    running.turn();
+    assert_eq!(widget.given.take(), [2.0, 8.0]);
+
+    // A value, at once and after an event that waits. It takes the place of the signal.
+    widget.lead(9.0);
+    running.turn();
+    number.amount(8);
+    assert_eq!((widget.kept.get(), widget.amount.get()), (3, 9.0));
+    assert_eq!(running.value(number), "9");
+    state.set(3.0);
+    running.turn();
+    assert_eq!(widget.amount.get(), 9.0);
+    widget.lead(10.0);
+    number.amount(9);
+    running.turn();
+    assert_eq!((widget.kept.get(), widget.amount.get()), (4, 10.0));
+    assert_eq!(running.value(number), "10");
+    number.amount(4);
+    assert_eq!(running.value(number), "4");
+    assert_eq!(running.errors(), [""; 0]);
+}
+
+#[test]
+fn a_handler_that_takes_over_what_the_widget_keeps_gives_nothing_back() {
+    let (running, number, state, widget) = following(1.0);
+    number.on_change(move |now| state.set(now));
+    widget.lead(8.0);
+    running.turn();
+    assert_eq!((state.get(), running.value(number)), (8.0, "8".into()));
+    // Also after the widget has kept it: it is known to have it still.
+    state.set(1.0);
+    running.turn();
+    assert_eq!((widget.kept.get(), running.value(number)), (1, "8".into()));
+    // Refused, it changes nothing of that.
+    number.amount(-1);
+    assert_eq!(running.errors().len(), 1);
+    assert_eq!(running.value(number), "8");
+    state.set(8.0);
+    running.turn();
+    assert_eq!((widget.kept.get(), widget.amount.get()), (1, 8.0));
+    assert_eq!(widget.given.take(), [0.0; 0]);
+    assert_eq!(widget.calls.get(), 3, "1 twice, and -1");
+    assert_eq!(running.value(number), "8");
+}
+
+#[test]
 fn the_instance_is_freed_when_its_node_ends_whatever_ends_that() {
     // By `destroy`, also in its own handler, with an event that waits.
     let (running, number, _, widget) = following(1.0);

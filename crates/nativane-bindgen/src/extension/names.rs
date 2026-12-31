@@ -156,6 +156,7 @@ const TYPES: &[(&str, &[&str])] = &[
             "c_abi",
             "error",
             "generated",
+            "given",
             "last_error",
             "part",
             "version",

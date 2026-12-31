@@ -265,7 +265,7 @@ fn a_name_that_the_generated_code_uses_is_refused_with_its_language() {
         property.ends_with("that the code for Rust uses"),
         "{property}"
     );
-    for name in ["Result", "Box", "Vec", "Fn", "Float", "Std"] {
+    for name in ["Result", "Box", "Vec", "Fn", "Float", "Std", "Given"] {
         let kind = with(TRIAL, "name = \"Stepper\"", &format!("name = \"{name}\""));
         assert!(
             error(&kind).starts_with(&format!("kind \"{name}\"")),
@@ -304,6 +304,39 @@ fn a_key_that_would_change_nothing_is_refused() {
     assert!(files(&shortcut).contains("`shortcut`"));
     let focusable = with(TRIAL, "value = \"amount\"", "focusable = true");
     assert!(error(&focusable).contains("focusable"));
+}
+
+#[test]
+fn only_a_property_that_an_event_names_can_keep_what_it_shows() {
+    let kept = Extension::parse(TRIAL).unwrap();
+    assert!(kept.property("amount").unwrap().keeps && !kept.property("unit").unwrap().keeps);
+    let refused = "property \"amount\": `keeps` is for an extension, where each kind that has \
+                   the property has an event that names it";
+    let without = with(
+        TRIAL,
+        "  { name = \"change\", property = \"amount\" },\n",
+        "",
+    );
+    assert_eq!(error(&without), refused);
+    // Another kind has it too, and no event.
+    let other = "\n[[kind]]\nname = \"Dial\"\ndoc = \"Another one.\"\nproperties = [\"amount\"]\n";
+    assert_eq!(error(&format!("{TRIAL}{other}")), refused);
+    // Without the key both are as they should be, and the trait has nothing of it.
+    let plain = with(&format!("{without}{other}"), "keeps = true\n", "");
+    let code = made(&plain, "src/generated.rs");
+    assert!(code.contains("fn set_amount(&self, amount: f64) -> Result<(), Error>;"));
+    assert!(!code.contains("Given"), "{code}");
+    // The header says it of each property that an event names, for a library in C.
+    let header = made(TRIAL, "include/nativane_extension_test.h");
+    assert_eq!(
+        header.matches("_KEPT if it keeps what it shows.").count(),
+        4
+    );
+    let header = made(&plain, "include/nativane_extension_test.h");
+    assert_eq!(
+        header.matches("_KEPT if it keeps what it shows.").count(),
+        3
+    );
 }
 
 /// The file of this path that is made from a description.

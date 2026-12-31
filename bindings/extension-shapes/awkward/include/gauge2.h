@@ -5,9 +5,10 @@
  * A "gauge" for C:\Users, with * / and / * and // and `ticks` and %s and {} \
  *
  * What holds for every function: it is called on one thread, which is also where the
- * library calls its functions. A status is 0 or negative, and a call that fails changes
- * nothing. Texts are UTF-8 with their length in bytes, and only valid until the call
- * returns. The whole contract is section 11 of docs/architecture.md of Nativane.
+ * library calls its functions. A status is 0 or negative, or that of a property that
+ * keeps what it shows, and a call that fails changes nothing. Texts are UTF-8 with their
+ * length in bytes, and only valid until the call returns. The whole contract is section
+ * 11 of docs/architecture.md of Nativane.
  */
 #ifndef GAUGE2_H
 #define GAUGE2_H
@@ -43,6 +44,10 @@ extern "C" {
 #define GAUGE2_ERROR_UNSUPPORTED (-11)
 /* It is not possible at this moment. */
 #define GAUGE2_ERROR_STATE (-12)
+/* No error, but what a function that sets a property may return: the widget has understood
+ * the value and keeps what it shows, the other value that its last event for this
+ * property has told. */
+#define GAUGE2_KEPT 1
 
 /* One of "three" */
 typedef enum gauge2_three_word_enum {
@@ -109,13 +114,16 @@ GAUGE2_API gauge2_gauge2 *gauge2_gauge2_new(void);
 /* Its GtkWidget, HWND or NSView, always the same one. */
 GAUGE2_API void *gauge2_gauge2_widget(gauge2_gauge2 *self);
 
-/* Ends with a backslash \ */
+/* Ends with a backslash \
+ * Returns GAUGE2_KEPT if it keeps what it shows. */
 GAUGE2_API int32_t gauge2_gauge2_set_very_long_name(gauge2_gauge2 *self, double very_long_name);
 
-/* Ends with """ */
+/* Ends with """
+ * Returns GAUGE2_KEPT if it keeps what it shows. */
 GAUGE2_API int32_t gauge2_gauge2_set_url(gauge2_gauge2 *self, const char *url, size_t url_len);
 
-/* A name that the browser view has. */
+/* A name that the browser view has.
+ * Returns GAUGE2_KEPT if it keeps what it shows. */
 GAUGE2_API int32_t gauge2_gauge2_set_address(
         gauge2_gauge2 *self, const char *address, size_t address_len);
 
@@ -126,10 +134,12 @@ GAUGE2_API int32_t gauge2_gauge2_set_control(gauge2_gauge2 *self, int32_t contro
 GAUGE2_API int32_t gauge2_gauge2_set_library(
         gauge2_gauge2 *self, const char *library, size_t library_len);
 
-/* Two lines, and ??/ */
+/* Two lines, and ??/
+ * Returns GAUGE2_KEPT if it keeps what it shows. */
 GAUGE2_API int32_t gauge2_gauge2_set_is_very_bright(gauge2_gauge2 *self, int32_t is_very_bright);
 
-/* """ begins it */
+/* """ begins it
+ * Returns GAUGE2_KEPT if it keeps what it shows. */
 GAUGE2_API int32_t gauge2_gauge2_set_which_of_three(gauge2_gauge2 *self, int32_t which_of_three);
 
 /* The number * / is "another" */
@@ -233,7 +243,8 @@ GAUGE2_API gauge2_inner_picture *gauge2_inner_picture_new(void);
 /* Its GtkWidget, HWND or NSView, always the same one. */
 GAUGE2_API void *gauge2_inner_picture_widget(gauge2_inner_picture *self);
 
-/* Ends with """ */
+/* Ends with """
+ * Returns GAUGE2_KEPT if it keeps what it shows. */
 GAUGE2_API int32_t gauge2_inner_picture_set_url(
         gauge2_inner_picture *self, const char *url, size_t url_len);
 

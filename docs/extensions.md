@@ -303,6 +303,7 @@ impl library::Stepper for Stepper {
 The rules that this file keeps, and yours has to keep too:
 
 - `set_...` calls no handler, and no handler hears later of what was there before it. Only what the user does, a call, `enter` and `click_part` do.
+- An agent reads what `set_...` was given last, or a later event has told. If your widget goes on from there by itself, and then keeps what it shows when it is given the same value again, write `keeps = true` at the property. The method then returns `Given::Taken` or `Given::Kept`.
 - What cannot be done is an `Error`, and changes nothing. Do not panic.
 - What happens before `on_...` was called waits, and is told from the loop, not within `on_...`.
 - When the instance is dropped, nobody is called any more.
