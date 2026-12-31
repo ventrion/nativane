@@ -521,6 +521,9 @@ class _Instance:
         if not tracked.follows or tracked.show is None:
             return
         before, tracked.again = tracked.again, self.effect(0, self.made, tracked.show)
+        # The effect runs once the library has the turn again, which is before
+        # anything that was posted after the event.
+        self.ui._posted.settle_first()
         if before and library.nva_effect_release(before) != OK:
             self.ui._refused(self.made)
 

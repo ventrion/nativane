@@ -84,19 +84,14 @@ def told_of(errors: list[Error]) -> list[str]:
 
 
 def run(interface: Callable[[Ui], Iterator[None]]) -> list[Error]:
-    """Runs an interface, with two turns for each `yield`, and returns its errors,
-    all of which name this file."""
+    """Runs an interface, with a turn for each `yield`, and returns its errors, all of
+    which name this file."""
     view()
     was()
     _animated()
     told: list[Error] = []
 
-    def twice(ui: Ui) -> Iterator[None]:
-        for _ in interface(ui):
-            yield
-            yield
-
-    run_steps(twice, told.append)
+    run_steps(interface, told.append)
     for error in told:
         assert error.filename == __file__, error
     return told
@@ -447,6 +442,8 @@ class Drawing(unittest.TestCase):
             self.assertEqual(second.get(), 1)
             value.set(2)
             yield
+            # What the library computes tells its errors in the next turn.
+            yield
 
         told = run(interface)
         read = "Canvas.draw: this state is read but is no input: name it with `combine`"
@@ -505,6 +502,8 @@ class Drawing(unittest.TestCase):
             ui.window().child(ui.column().child(around))
             yield
             value.set(1)
+            yield
+            # What the library computes tells its errors in the next turn.
             yield
 
         self.assertEqual(
@@ -648,6 +647,7 @@ class Drawing(unittest.TestCase):
             yield
             # The drawing is made all the same, as the error is not one of it.
             self.assertEqual((was(), numbers()[-3], second.get()), ((1, 0), 1, 1))
+            yield
 
         told = run(interface)
         self.assertEqual([(e.receiver, e.method) for e in told], [("State", "set")])

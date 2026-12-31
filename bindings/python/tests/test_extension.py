@@ -13,13 +13,12 @@ import threading
 import types
 import unittest
 import weakref
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from typing import Any
 from unittest import mock
 
 from nativane_extension_test import Stepper, StepperDrawing, Tone, stepper
-from support import ID, _function, parts, perform, until
-from support import run as run_steps
+from support import ID, _function, parts, perform, run, until
 
 from nativane import App, Error, InterfaceError, Node, Ui, _library
 from nativane._abi import ERROR_CAPABILITY
@@ -89,21 +88,6 @@ def told_of(errors: list[Error]) -> list[str]:
 
 class Thing:
     """Something that a handler holds."""
-
-
-def run(
-    interface: Callable[[Ui], Iterator[None]], on_error: Callable[[Error], object]
-) -> None:
-    """As that of `support`, with two turns for each `yield`. An event takes its turn
-    among what is posted, as the next step does, and what the event has caused may
-    reach the widget only after all that was posted before that turn has run."""
-
-    def twice(ui: Ui) -> Iterator[None]:
-        for _ in interface(ui):
-            yield
-            yield
-
-    run_steps(twice, on_error)
 
 
 class Extensions(unittest.TestCase):
@@ -257,6 +241,34 @@ class Extensions(unittest.TestCase):
             ui.post(log.append, "after")
             yield
             self.assertEqual(log, ["before", "heard 1", "after"])
+
+        run(interface, told.append)
+        self.assertEqual(told_of(told), [])
+
+    def test_what_is_posted_after_an_event_finds_the_widget_compared(self) -> None:
+        told: list[Error] = []
+        seen: list[float] = []
+        library = self.library
+
+        def interface(ui: Ui) -> Iterator[None]:
+            number = stepper(ui).amount(ui.state(1.0))
+            number.on_change(lambda _now: None)
+            ui.window().child(number)
+            yield
+
+            def look() -> None:
+                seen.append(library.amount())
+
+            # Nobody takes the edits over, so they are undone before what follows
+            # the last of them.
+            library.step(1)
+            ui.post(look)
+            library.step(1)
+            ui.post(look)
+            library.step(1)
+            ui.post(look)
+            yield
+            self.assertEqual(seen, [4, 4, 1])
 
         run(interface, told.append)
         self.assertEqual(told_of(told), [])
