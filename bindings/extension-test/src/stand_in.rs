@@ -75,6 +75,11 @@ impl Widget {
         self.waits.borrow_mut().push(Told::Amount(amount));
     }
 
+    /// What waits to be told of a property is not told once that was set.
+    fn forget(&self, of: fn(&Told) -> bool) {
+        self.waits.borrow_mut().retain(|told| !of(told));
+    }
+
     /// The loop comes back to the library.
     pub fn idle(&self) {
         fn give<T>(tell: &Tell<T>, value: T) -> Option<T> {
@@ -155,6 +160,7 @@ impl library::Stepper for Stepper {
         if amount < 0.0 {
             return Err(Error::Value(format!("the amount cannot be {amount}")));
         }
+        self.0.forget(|told| matches!(told, Told::Amount(_)));
         if self.0.amount.replace(amount) != amount {
             self.0.given.borrow_mut().push(amount);
         }
@@ -166,6 +172,7 @@ impl library::Stepper for Stepper {
     }
 
     fn set_wraps(&self, wraps: bool) -> Result<(), Error> {
+        self.0.forget(|told| matches!(told, Told::Wraps(_)));
         if self.0.wraps.replace(wraps) != wraps {
             self.0.others_given.set(self.0.others_given.get() + 1);
         }
@@ -188,6 +195,7 @@ impl library::Stepper for Stepper {
         if self.take_unit(unit)? {
             self.0.others_given.set(self.0.others_given.get() + 1);
         }
+        self.0.forget(|told| matches!(told, Told::Unit(_)));
         Ok(())
     }
 
@@ -204,6 +212,7 @@ impl library::Stepper for Stepper {
     }
 
     fn set_tone(&self, tone: Tone) -> Result<(), Error> {
+        self.0.forget(|told| matches!(told, Told::Tone(_)));
         if self.0.tone.replace(tone) != tone {
             self.0.others_given.set(self.0.others_given.get() + 1);
         }

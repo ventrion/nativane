@@ -104,4 +104,14 @@ mod tests {
         stepper.0.step(0.0);
         assert_eq!(heard.take(), [2.0]);
     }
+
+    #[test]
+    fn what_the_application_sets_is_not_told_of_what_was_there_before() {
+        let stepper = Stepper::new().unwrap();
+        stepper.click_part("more").unwrap();
+        stepper.set_amount(5.0).unwrap();
+        let heard = heard(&stepper);
+        stepper.0.step(0.0);
+        assert_eq!(heard.take(), [0.0; 0]);
+    }
 }
