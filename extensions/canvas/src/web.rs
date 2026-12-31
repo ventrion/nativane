@@ -1,7 +1,8 @@
 //! The canvas of a browser: an element `canvas` that is painted with Canvas 2D, and above it a
 //! layer, which is what a screen reader knows: a group of radio buttons, or a picture where
 //! there are no parts. Each part is a `button` with the role `radio` that shows nothing but
-//! the ring of the focus.
+//! the ring of the focus. All of it is in a shadow root, as the controls of `nativane-web` are,
+//! so that the style sheets of the page do not reach it.
 //!
 //! The pictures of a browser are made in steps: the callbacks of `requestAnimationFrame`, the
 //! layout, those of `ResizeObserver`, and then the paint. The pen draws in the first for a
@@ -17,7 +18,7 @@ use web_sys::{
     CanvasRenderingContext2d, Document, Element, Event, EventTarget, FocusOptions,
     HtmlCanvasElement, HtmlElement, KeyboardEvent, MediaQueryList, MutationObserver,
     MutationObserverInit, PointerEvent, ResizeObserver, ResizeObserverEntry, ShadowRoot,
-    TransitionEvent, Window,
+    ShadowRootInit, ShadowRootMode, TransitionEvent, Window,
 };
 
 use crate::library::{CanvasShape, Error, Part, ShapeColor};
@@ -32,6 +33,8 @@ struct Inner {
     window: Window,
     document: Document,
     root: HtmlElement,
+    /// What is in the element, where the page does not style it.
+    shadow: ShadowRoot,
     canvas: HtmlCanvasElement,
     context: CanvasRenderingContext2d,
     /// The group of the parts, or the picture.
@@ -138,8 +141,8 @@ fn element(document: &Document, name: &str, style: &str) -> Result<HtmlElement, 
     Ok(element)
 }
 
-/// What the style of each element inside the canvas starts with: the style sheets of the
-/// page apply to them.
+/// What the style of each element inside the canvas starts with, against the style sheet of
+/// the browser. That of the page does not reach into the shadow root.
 const PLAIN: &str = "position: absolute; display: block; box-sizing: border-box; margin: 0; \
     padding: 0; border: 0; min-width: 0; min-height: 0; max-width: none; max-height: none; \
     pointer-events: none; ";
@@ -187,13 +190,16 @@ impl View {
                  transition: color 1ms, font-size 1ms !important"
             ),
         )?;
+        let open = ShadowRootInit::new(ShadowRootMode::Open);
+        let shadow = root.attach_shadow(&open).map_err(failed)?;
         for child in [canvas.unchecked_ref(), &layer, &probe, &watched] {
-            root.append_child(child).map_err(failed)?;
+            shadow.append_child(child).map_err(failed)?;
         }
         let inner = Rc::new(Inner {
             window,
             document,
             root,
+            shadow,
             canvas,
             context,
             layer,
@@ -237,6 +243,11 @@ impl View {
         self.0.shapes.replace(shapes);
         self.0.set_parts(parts, value);
         self.0.paint();
+        // The next picture shows it, so what comes after may glide. A drawing before the
+        // first layout is in none yet.
+        if self.0.size.get().is_some() && self.0.is_laid_out() {
+            self.0.is_seen.set(true);
+        }
     }
 
     /// There was a drawing for this size with an error.
@@ -359,6 +370,10 @@ impl Inner {
         let weak = Rc::downgrade(inner);
         let changed = Closure::<dyn FnMut(Array)>::new(move |_: Array| {
             if let Some(inner) = weak.upgrade() {
+                // What the pointer has begun ends with a canvas that is disabled.
+                if inner.is_disabled() {
+                    inner.pressed.take();
+                }
                 inner.paint();
             }
         });
@@ -687,15 +702,6 @@ impl Inner {
                 },
             };
             let [x, y, width, height] = [part.x, part.y, part.width, part.height];
-            let style = element.style();
-            for (property, length) in [
-                ("left", x),
-                ("top", y),
-                ("width", width),
-                ("height", height),
-            ] {
-                let _ = style.set_property(property, &format!("{length}px"));
-            }
             let _ = element.set_attribute("aria-label", &part.text);
             let _ = element.set_attribute("aria-posinset", &(at + 1).to_string());
             let _ = element.set_attribute("aria-setsize", &count.to_string());
@@ -714,6 +720,27 @@ impl Inner {
         }
         for place in superfluous {
             place.element.remove();
+        }
+    }
+
+    /// Puts the box of each part in its place, cut to a canvas of this size: what sticks out
+    /// would give the page something to scroll to. The ring of the focus is an outline, which
+    /// takes no room.
+    fn place_parts(&self, [wide, high]: [f64; 2]) {
+        for place in self.places() {
+            let [x, y, width, height] = place.frame;
+            let [left, right] = [x, x + width].map(|one| one.clamp(0.0, wide));
+            let [top, bottom] = [y, y + height].map(|one| one.clamp(0.0, high));
+            let style = place.element.style();
+            for (property, length) in [
+                ("left", left),
+                ("top", top),
+                ("width", right - left),
+                ("height", bottom - top),
+            ] {
+                // Cannot fail for a length.
+                let _ = style.set_property(property, &format!("{length}px"));
+            }
         }
     }
 
@@ -748,11 +775,7 @@ impl Inner {
 
     /// Where the keyboard focus is among the parts.
     fn focused(&self) -> Option<usize> {
-        let root = self.root.get_root_node();
-        let active = match root.dyn_ref::<ShadowRoot>() {
-            Some(shadow) => shadow.active_element(),
-            None => self.document.active_element(),
-        }?;
+        let active = self.shadow.active_element()?;
         self.parts
             .borrow()
             .iter()
@@ -858,7 +881,8 @@ impl Inner {
         }
     }
 
-    /// The arrow keys, as in a RadioGroup of a browser: they go around.
+    /// The arrow keys, as in a RadioGroup of a browser: they go around, also with Shift.
+    /// With another modifier they are the page's or the browser's.
     fn key(self: &Rc<Inner>, event: Event) {
         let Ok(key) = event.dyn_into::<KeyboardEvent>() else {
             return;
@@ -874,7 +898,8 @@ impl Inner {
             _ => return,
         };
         let places = self.places();
-        let Some(at) = self.focused().filter(|_| !key.alt_key()) else {
+        let is_other = key.alt_key() || key.ctrl_key() || key.meta_key();
+        let Some(at) = self.focused().filter(|_| !is_other) else {
             return;
         };
         key.prevent_default();
@@ -890,6 +915,7 @@ impl Inner {
     fn paint(&self) {
         self.look_around();
         let [width, height] = self.size_now();
+        self.place_parts([width, height]);
         let palette = self.palette();
         let shapes = self.shapes.borrow();
         let texts: Vec<_> = shapes
@@ -1018,6 +1044,13 @@ impl Inner {
                 ..
             } => {
                 let Some(text) = text else { return };
+                // What is behind has the one grey too, so the text gets a ground of its own,
+                // as the browser gives the texts of a page with forced colours.
+                if width != 0.0 && opacity > 0.0 && palette.hides(color) {
+                    let [left, top, right, bottom] = text.room;
+                    context.set_fill_style_str(&palette.roles[3].0);
+                    context.fill_rect(left, top, right - left, bottom - top);
+                }
                 paint(color, opacity);
                 context.set_font(&text.font);
                 context.set_line_join("round");
@@ -1261,22 +1294,35 @@ impl Text {
     }
 }
 
+/// The number of the role `background`.
+const BACKGROUND: u32 = 4;
+
 /// The colours of one picture.
 struct Palette {
     is_dark: bool,
     is_forced: bool,
     /// Accent, text, muted, background and separator, each with its opacity.
     roles: [(String, f64); 5],
-    /// What everything has, if it has one colour only.
+    /// What everything but the background has, if it has one colour only.
     grey: Option<String>,
 }
 
 impl Palette {
-    fn color(&self, [light, dark]: [ShapeColor; 2]) -> (String, f64) {
-        if let Some(grey) = &self.grey {
+    /// Whether this colour is the grey that everything has.
+    fn hides(&self, color: [ShapeColor; 2]) -> bool {
+        self.grey.is_some() && !matches!(self.one(color), ShapeColor::Role(BACKGROUND))
+    }
+
+    /// That of the look.
+    fn one(&self, [light, dark]: [ShapeColor; 2]) -> ShapeColor {
+        if self.is_dark { dark } else { light }
+    }
+
+    fn color(&self, color: [ShapeColor; 2]) -> (String, f64) {
+        if let Some(grey) = self.grey.as_ref().filter(|_| self.hides(color)) {
             return (grey.clone(), 1.0);
         }
-        match if self.is_dark { dark } else { light } {
+        match self.one(color) {
             // The drawing was refused if there is no such role.
             ShapeColor::Role(role) => {
                 let role = self.roles.get(role.saturating_sub(1) as usize);

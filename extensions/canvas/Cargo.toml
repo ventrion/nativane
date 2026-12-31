@@ -73,6 +73,8 @@ features = [
     "ResizeObserver",
     "ResizeObserverEntry",
     "ShadowRoot",
+    "ShadowRootInit",
+    "ShadowRootMode",
     "TextMetrics",
     "TransitionEvent",
     "Window",

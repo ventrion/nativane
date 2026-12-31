@@ -17,7 +17,7 @@ async function start(page, scenario, { program = 'canvas_fixture', style = '', b
 }
 
 // The element of a canvas, which the NativeHost holds.
-const widget = (page) => page.locator('nativane-app div:has(> canvas)').first();
+const widget = (page) => page.locator('nativane-app > div[slot]').first();
 
 const frames = (page, count = 3) =>
   page.evaluate(async (count) => {
@@ -75,6 +75,8 @@ const computed = (page, color) =>
     return [red, green, blue].map((part, at) => Math.round(part * alpha + back[at] * (1 - alpha)));
   }, color);
 
+// A font of the machine that is wider than that of a Label.
+const LATE_FONT = require('node:child_process').execFileSync('fc-match', ['-f', '%{file}', 'monospace'], { encoding: 'utf8' });
 const WHITE = [255, 255, 255];
 const RED = [255, 0, 0];
 const BLUE = [0, 0, 255];
@@ -177,7 +179,34 @@ test('with forced colours the roles are those of the system', async ({ page }) =
   await page.getByRole('button', { name: 'enable' }).click();
   const grey = await computed(page, 'GrayText');
   await expect.poll(async () => Math.abs((await picture(page)).at(30, 25)[0] - grey[0])).toBeLessThanOrEqual(3);
-  expectColor((await picture(page)).at(30, 25), grey, 'grey');
+  const disabled = await picture(page);
+  expectColor(disabled.at(30, 25), grey, 'grey');
+  // What is behind stays what it is, so that what is on it can be seen.
+  expectColor(disabled.at(110, 180), await computed(page, 'Canvas'), 'background');
+  for (const at of [0, 1, 2, 4, 5]) expectColor(disabled.at(20 + 30 * at, 180), grey, `role ${at}`);
+});
+
+test('with forced colours a text of a disabled canvas is seen on what is filled', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await start(page, 'patches');
+  await page.getByRole('button', { name: 'enable' }).click();
+  const grey = await computed(page, 'GrayText');
+  const back = await computed(page, 'Canvas');
+  const near = (one, other) => one.every((part, at) => Math.abs(part - other[at]) <= 40);
+  await expect.poll(async () => near((await picture(page)).at(15, 15), grey)).toBe(true);
+  const shot = await picture(page);
+  for (const top of [15, 55, 95, 135]) {
+    let found = [0, 0];
+    for (let y = top; y < top + 20; y++) {
+      for (let x = 20; x < 55; x++) {
+        const pixel = shot.at(x + 0.5, y + 0.5);
+        found = [found[0] + near(pixel, grey), found[1] + near(pixel, back)];
+      }
+    }
+    expect(Math.min(...found), `the text at ${top}: ${found}`).toBeGreaterThan(30);
+    // Beside the text the place is filled as before.
+    expectColor(shot.at(100, top + 5), grey, `the place at ${top}`);
+  }
 });
 
 test('a disabled canvas fades', async ({ page }) => {
@@ -238,7 +267,7 @@ test('a text is in the font of a Label, and as wide as it is measured', async ({
 
 test('what a letter has beyond its room is seen at the edge', async ({ page }) => {
   // A font that leans, whose j begins before its place.
-  await start(page, 'letter', { style: 'nativane-app div:has(> canvas) { font-style: italic !important }' });
+  await start(page, 'letter', { style: 'nativane-app > div[slot] { font-style: italic !important }' });
   const shot = await picture(page, 30);
   const ink = shot.where((p) => p[0] > 200 && p[1] < 128);
   expect(ink[0]).toBeLessThan(0);
@@ -369,8 +398,8 @@ test('the ring of the focus is around its part, also beyond the edge', async ({ 
   await start(page, 'parts');
   const beside = async () => {
     const shot = await picture(page, 40);
-    // Left of the third part, and right of it, beyond the canvas.
-    return [[165, 170], [230, 235]].map(([from, to]) =>
+    // Left of the third part, and right of the canvas, which its box ends at.
+    return [[165, 170], [201, 206]].map(([from, to]) =>
       Array.from({ length: to - from }, (_, at) => shot.at(from + at + 0.5, 30))
         .some((p) => p.some((part) => part < 240)));
   };
@@ -382,6 +411,199 @@ test('the ring of the focus is around its part, also beyond the edge', async ({ 
   await page.keyboard.press('ArrowLeft');
   await expect(radio(page, 'c')).toBeFocused();
   await expect.poll(beside).toEqual([true, true]);
+});
+
+test('a part that goes beyond the edge takes no room there', async ({ page }) => {
+  await start(page, 'beyond');
+  await expect(page.getByRole('radio')).toHaveCount(4);
+  await frames(page);
+  // Nothing can be scrolled: neither the page nor a view that the canvas is in.
+  const rooms = () => widget(page).evaluate((root) => {
+    const found = [];
+    for (let at = root; at; at = at.assignedSlot ?? at.parentElement ?? at.getRootNode().host) {
+      if (at !== document.documentElement && getComputedStyle(at).overflow === 'visible') continue;
+      found.push([at.scrollWidth - at.clientWidth, at.scrollHeight - at.clientHeight]);
+    }
+    return found;
+  });
+  const found = await rooms();
+  expect(found.length).toBeGreaterThan(1);
+  expect(found).toEqual(found.map(() => [0, 0]));
+  const room = await widget(page).boundingBox();
+  const over = await page.getByRole('radio', { name: 'over' }).boundingBox();
+  expect([over.x - room.x, over.y - room.y, over.width, over.height]).toEqual([170, 40, 30, 20]);
+  // Those outside are parts all the same, for the keys and for a screen reader.
+  await page.getByRole('radio', { name: 'over' }).focus();
+  for (const name of ['right', 'below', 'before']) {
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByRole('radio', { name })).toBeFocused();
+    await expect(words(page)).toHaveText(`chosen ${name}`);
+  }
+  expect(await rooms()).toEqual(found);
+  const session = await page.context().newCDPSession(page);
+  const { nodes } = await session.send('Accessibility.getFullAXTree');
+  expect(nodes.filter((node) => node.role?.value === 'radio' && !node.ignored).map((node) => node.name.value))
+    .toEqual(['over', 'right', 'below', 'before']);
+});
+
+// 3 and 4.
+
+test('a button that goes up after the canvas was disabled chooses nothing', async ({ page }) => {
+  await start(page, 'parts');
+  const room = await widget(page).boundingBox();
+  const enable = () => press(page, 'enable');
+  for (const is_enabled_again of [false, true]) {
+    await page.mouse.move(room.x + 20, room.y + 30);
+    await page.mouse.down();
+    await enable();
+    await frames(page);
+    if (is_enabled_again) {
+      await enable();
+      await frames(page);
+    }
+    await page.mouse.up();
+    await frames(page);
+    await expect(words(page)).toHaveText('chosen ');
+    if (!is_enabled_again) await enable();
+  }
+  await mouse(page, 20, 30);
+  await expect(words(page)).toHaveText('chosen a');
+});
+
+// As with the radio buttons of the browser, which our RadioGroup has.
+test('an arrow with Ctrl or Meta does nothing, and with Shift what it does alone', async ({ page }) => {
+  await start(page, 'parts');
+  await radio(page, 'b').focus();
+  await page.evaluate(() => {
+    window.taken = [];
+    addEventListener('keydown', (event) => event.key.startsWith('Arrow') && taken.push(event.defaultPrevented));
+  });
+  for (const key of ['Control+ArrowRight', 'Meta+ArrowRight', 'Control+ArrowUp', 'Meta+ArrowLeft']) {
+    await page.keyboard.press(key);
+    await frames(page);
+    await expect(radio(page, 'b'), key).toBeFocused();
+    await expect(words(page), key).toHaveText('chosen ');
+  }
+  // The page keeps them.
+  expect(await page.evaluate(() => window.taken)).toEqual([false, false, false, false]);
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect(words(page)).toHaveText('chosen c');
+  await page.keyboard.press('Shift+ArrowUp');
+  await expect(words(page)).toHaveText('chosen b');
+});
+
+// 5.
+
+test('the style sheets of the page do not reach the parts', async ({ page }) => {
+  await start(page, 'parts', {
+    style: 'button { box-shadow: 0 0 0 6px lime; background: lime !important } button:focus, button:focus-visible { outline: none !important }',
+  });
+  await frames(page);
+  const green = (p) => p[1] > 200 && p[0] < 60 && p[2] < 60;
+  expect((await picture(page, 8)).where(green)[0]).toBe(Infinity);
+  await radio(page, 'a').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(radio(page, 'b')).toBeFocused();
+  expect(await radio(page, 'b').evaluate((part) => getComputedStyle(part).outlineStyle)).not.toBe('none');
+});
+
+// Touch and two canvases.
+
+test.describe('with a finger', () => {
+  test.use({ hasTouch: true });
+
+  test('a tap chooses a part', async ({ page }) => {
+    await start(page, 'parts');
+    const room = await widget(page).boundingBox();
+    await page.touchscreen.tap(room.x + 20, room.y + 30);
+    await expect(words(page)).toHaveText('chosen a');
+    await page.touchscreen.tap(room.x + 80, room.y + 30);
+    await expect(words(page)).toHaveText('chosen b');
+  });
+});
+
+test('two canvases keep their parts apart', async ({ page }) => {
+  await start(page, 'twice');
+  const checked = () => page.getByRole('radio').evaluateAll((all) => all.map((part) => part.ariaChecked === 'true'));
+  const of = (canvas, name) => page.getByRole('radiogroup', { name: canvas }).getByRole('radio', { name });
+  await of('one', 'b').evaluate((part) => part.click());
+  await expect.poll(checked).toEqual([false, true, false, false]);
+  await page.keyboard.press('Tab');
+  await expect(of('other', 'a')).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(checked).toEqual([false, true, false, true]);
+  await page.keyboard.press('Shift+Tab');
+  await expect(of('one', 'b')).toBeFocused();
+});
+
+// A font and the end.
+
+test('a font that the page loads late is drawn with', async ({ page }) => {
+  let arrive;
+  const wanted = new Promise((resolve) => (arrive = resolve));
+  await page.route('**/late.ttf', async (route) => {
+    await wanted;
+    await route.fulfill({ path: LATE_FONT, contentType: 'font/ttf' });
+  });
+  await start(page, 'texts', {
+    style: '@font-face { font-family: Late; src: url(/late.ttf) } nativane-app > div[slot] { font-family: Late, serif !important }',
+  });
+  // Read from the canvas itself, as a screenshot waits for the fonts.
+  const width = () => widget(page).locator('canvas').evaluate((canvas) => {
+    const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+    let right = 0;
+    for (let at = 0; at < data.length; at += 4) {
+      const [red, green, blue, alpha] = data.slice(at, at + 4);
+      if (green > 100 && red < 200 && blue < 200 && alpha > 127) right = Math.max(right, (at / 4) % canvas.width);
+    }
+    return right;
+  });
+  await frames(page);
+  const before = await width();
+  expect(before).toBeGreaterThan(20);
+  arrive();
+  await expect.poll(width).toBeGreaterThan(before);
+});
+
+test('when a canvas ends, so does all that it listens to', async ({ page }) => {
+  await start(page, 'dialog', {
+    before: () => {
+      // What listens to the page, to a query or to the fonts, and each observer.
+      window.live = new Map();
+      const kind = (target) => [Document, MediaQueryList, FontFaceSet].find((one) => target instanceof one)?.name;
+      const add = EventTarget.prototype.addEventListener;
+      const remove = EventTarget.prototype.removeEventListener;
+      EventTarget.prototype.addEventListener = function (type, call, options) {
+        if (kind(this)) live.set(call, `${kind(this)} ${type}`);
+        return add.call(this, type, call, options);
+      };
+      EventTarget.prototype.removeEventListener = function (type, call, options) {
+        live.delete(call);
+        return remove.call(this, type, call, options);
+      };
+      for (const Observer of [ResizeObserver, MutationObserver]) {
+        const observe = Observer.prototype.observe;
+        const disconnect = Observer.prototype.disconnect;
+        Observer.prototype.observe = function (target, options) {
+          live.set(this, Observer.name);
+          return observe.call(this, target, options);
+        };
+        Observer.prototype.disconnect = function () {
+          live.delete(this);
+          return disconnect.call(this);
+        };
+      }
+    },
+  });
+  await frames(page);
+  const all = () => page.evaluate(() => [...live.values()].sort());
+  const before = await all();
+  await page.getByRole('button', { name: 'open' }).click();
+  await expect(page.getByRole('radio', { name: 'a' })).toBeFocused();
+  expect((await all()).length).toBeGreaterThan(before.length + 4);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect.poll(all).toEqual(before);
 });
 
 test('a disabled canvas takes no click and no focus', async ({ page }) => {
@@ -442,7 +664,7 @@ test('no picture is without the drawing, nor has that of another size', async ({
   await widget(page).evaluate((root) => {
     window.seen = [];
     new ResizeObserver(() => {
-      const canvas = root.querySelector('canvas');
+      const canvas = root.shadowRoot.querySelector('canvas');
       const context = canvas.getContext('2d');
       const at = (x) => Array.from(context.getImageData(x, canvas.height / 2, 1, 1).data);
       seen.push([root.offsetWidth, canvas.width, at(canvas.width - 1), at(canvas.width - 2)]);
@@ -589,7 +811,7 @@ test('a glide ends at once when the page is hidden', async ({ page }) => {
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
     window.requestAnimationFrame = () => 0;
     document.dispatchEvent(new Event('visibilitychange'));
-    const canvas = document.querySelector('nativane-app canvas');
+    const canvas = document.querySelector('nativane-app > div[slot]').shadowRoot.querySelector('canvas');
     const now = () => canvas.getContext('2d').getImageData(0, 10, canvas.width, 1).data
       .filter((part, at) => at % 4 === 3 && part > 127).length;
     const until = performance.now() + 400;
@@ -597,6 +819,19 @@ test('a glide ends at once when the page is hidden', async ({ page }) => {
     return now();
   });
   expect(width).toBe(160);
+});
+
+test('a value glides after a first drawing with an error', async ({ page }) => {
+  await start(page, 'wrong-first');
+  await frames(page);
+  await press(page, 'mend');
+  await expect.poll(() => barWidth(page)).toBe(40);
+  await frames(page);
+  await press(page, 'grow');
+  await frames(page);
+  const on_the_way = await barWidth(page);
+  expect(on_the_way).toBeLessThan(160);
+  await expect.poll(() => barWidth(page)).toBe(160);
 });
 
 test('a drawing with an error leaves the one before', async ({ page }) => {

@@ -92,6 +92,45 @@ mod page {
         }
     }
 
+    /// Parts that go beyond the edges, and some that lie wholly outside.
+    fn beyond(pen: &mut Pen, _: &()) {
+        for (name, x, y) in [
+            ("over", 170.0, 40.0),
+            ("right", 3000.0, 10.0),
+            ("below", 10.0, 2000.0),
+            ("before", -500.0, -500.0),
+        ] {
+            let frame = Rect::new(x, y, 60.0, 40.0);
+            pen.part(name, name, frame);
+            pen.fill(Color::Muted).rect(frame);
+        }
+    }
+
+    /// Texts on filled places, in roles and in colours of the application.
+    fn patches(pen: &mut Pen, _: &()) {
+        let white = Color::Own(0xffffff, 0xffffff);
+        for (at, (fill, text)) in [
+            (Color::Accent, Color::Text),
+            (BLUE, white),
+            (Color::Text, Color::Background),
+            (BLUE, Color::Text),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let y = 10.0 + 40.0 * at as f64;
+            pen.fill(fill).rect(Rect::new(10.0, y, 100.0, 30.0));
+            pen.fill(text).text(20.0, y + 5.0, "MMMM");
+        }
+    }
+
+    /// A bar as `bar`, with an error as long as the number is below 0.
+    fn late_bar(pen: &mut Pen, width: &f64) {
+        let wrong = if *width < 0.0 { f64::NAN } else { 0.0 };
+        let now = pen.glide("width", width.max(0.0), 0.5);
+        pen.fill(RED).rect(Rect::new(wrong, 0.0, now, 20.0));
+    }
+
     fn two(pen: &mut Pen, _: &()) {
         for (x, name) in [(5.0, "a"), (60.0, "b")] {
             let frame = Rect::new(x, 5.0, 40.0, 40.0);
@@ -222,6 +261,45 @@ mod page {
                     window.child(column);
                     new.focus();
                     return Ok(());
+                }
+                "beyond" => {
+                    let chosen = ui.state(String::new());
+                    let new = sized(canvas(ui, none, beyond), 200, 60)
+                        .id("c")
+                        .value(chosen)
+                        .on_change(move |name| chosen.set(name));
+                    let (down, across) = (ui.scroll_view(), ui.scroll_view());
+                    across.axis(nativane::ScrollAxis::Horizontal).child(new);
+                    column
+                        .child(down.child(across).width(240).height(100))
+                        .child(label_of(ui, chosen));
+                }
+                "patches" => {
+                    let is_on = ui.state(true);
+                    let new = sized(canvas(ui, none, patches), 200, 200).id("c");
+                    new.enabled(is_on);
+                    column
+                        .child(new)
+                        .child(button(ui, "enable", is_on, |is| *is = !*is));
+                }
+                "twice" => {
+                    for id in ["one", "other"] {
+                        let chosen = ui.state(String::new());
+                        let new = sized(canvas(ui, none, two), 120, 50)
+                            .id(id)
+                            .accessible_label(id)
+                            .value(chosen)
+                            .on_change(move |name| chosen.set(name));
+                        column.child(new);
+                    }
+                }
+                "wrong-first" => {
+                    let width = ui.state(-1.0);
+                    let new = sized(canvas(ui, width, late_bar), 200, 20);
+                    column
+                        .child(new)
+                        .child(button(ui, "mend", width, |width| *width = 40.0))
+                        .child(button(ui, "grow", width, |width| *width = 160.0));
                 }
                 "glide" => {
                     let (width, is_shown) = (ui.state(40.0), ui.state(true));
