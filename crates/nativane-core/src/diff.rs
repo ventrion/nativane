@@ -62,8 +62,8 @@ impl Tree {
             children.retain(|child| !is_left_out(child));
             let menu = self.context_menu(parent);
             let menu = menu.filter(|menu| !is_left_out(menu));
-            let label = self.naming(parent);
-            let label = label.filter(|label| !is_left_out(label));
+            let named_by = self.naming(parent);
+            let named_by = named_by.filter(|(label, _)| !is_left_out(label));
             let is_partial = children.len() < node.children.len();
             let Some(node) = self.nodes.get_mut(parent) else {
                 continue;
@@ -78,21 +78,20 @@ impl Tree {
                 }
                 node.sent.context_menu = menu;
             }
-            if node.sent.named_by != label {
-                if node.sent.named_by.is_some() {
-                    let label = None;
-                    ops.push(Op::SetNamedBy {
-                        node: parent,
-                        label,
-                    });
+            if node.sent.named_by != named_by {
+                let label = |by: Option<(NodeId, bool)>| by.map(|(label, _)| label);
+                let old = label(node.sent.named_by);
+                if old.is_some() && old != label(named_by) {
+                    ops.push(unnamed(parent));
                 }
-                if label.is_some() {
+                if let Some((label, gives_name)) = named_by {
                     named.push(Op::SetNamedBy {
                         node: parent,
-                        label,
+                        label: Some(label),
+                        gives_name,
                     });
                 }
-                node.sent.named_by = label;
+                node.sent.named_by = named_by;
             }
             let Some(old) = node.sent.children.take() else {
                 continue;
@@ -127,7 +126,7 @@ impl Tree {
             let own: HashSet<NodeId> = row.nodes.iter().map(|node| node.node).collect();
             for destroyed in &mut row.nodes {
                 ops.extend(destroyed.parting());
-                (destroyed.context_menu, destroyed.named_by) = (None, None);
+                (destroyed.context_menu, destroyed.is_named) = (None, false);
                 let Destroyed { node, children, .. } = destroyed;
                 let others = children.extract_if(.., |child| !own.contains(child));
                 // One that is destroyed now needs no op of its own for that.
@@ -242,8 +241,17 @@ impl Destroyed {
         let menu = self
             .context_menu
             .map(|_| Op::SetContextMenu { node, menu: None });
-        let label = self.named_by.map(|_| Op::SetNamedBy { node, label: None });
+        let label = self.is_named.then(|| unnamed(node));
         menu.into_iter().chain(label)
+    }
+}
+
+/// No Label names the node any more.
+fn unnamed(node: NodeId) -> Op {
+    Op::SetNamedBy {
+        node,
+        label: None,
+        gives_name: false,
     }
 }
 

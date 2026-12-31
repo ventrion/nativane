@@ -18,6 +18,7 @@ use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 use nativane_win32::windows::core::Interface;
 
 use crate::layout::rescale;
+use crate::slider::with_a_tool;
 use crate::support::{Ui, handled, send};
 use crate::user::{bring_to_front, click, press};
 
@@ -286,6 +287,68 @@ fn heading_level(automation: &IUIAutomation, ui: &Ui, node: NodeId) -> i32 {
         assert_eq!(element.CurrentControlType().unwrap(), UIA_TextControlTypeId);
         let element: IUIAutomationElement8 = element.cast().unwrap();
         element.CurrentHeadingLevel().unwrap().0
+    }
+}
+
+#[test]
+fn ui_automation_has_the_name_that_a_label_gives_the_control_beside_it() {
+    let ui = Ui::new();
+    let pairs = [
+        WidgetKind::TextInput,
+        WidgetKind::TextArea,
+        WidgetKind::Select,
+        WidgetKind::Slider,
+        WidgetKind::ProgressBar,
+        WidgetKind::RadioGroup,
+        WidgetKind::Checkbox,
+        WidgetKind::Toggle,
+        WidgetKind::Button,
+    ]
+    .map(|kind| {
+        let label = ui.text(WidgetKind::Label, "City & country");
+        let node = match kind.has_property(PropertyId::Text) {
+            true => ui.text(kind, "own"),
+            false => ui.node(kind, &[]),
+        };
+        ui.set(label, PropertyId::Names, node);
+        (kind, label, node)
+    });
+    // Windows itself names some controls by a text before them, so all the Labels come last.
+    let mut nodes: Vec<NodeId> = pairs.iter().map(|(_, _, node)| *node).collect();
+    nodes.extend(pairs.iter().map(|(_, label, _)| *label));
+    ui.window(&nodes);
+    ui.settle();
+    for (kind, label, node) in pairs {
+        let name = || {
+            with_a_tool(&ui, node, |_, element| {
+                // SAFETY: a call of an interface that is there.
+                String::from_utf16_lossy(&unsafe { element.CurrentName() }.unwrap())
+            })
+        };
+        assert_eq!(name(), "City & country", "{kind:?}");
+        ui.set(label, PropertyId::Text, "Town");
+        ui.settle();
+        assert_eq!(name(), "Town", "{kind:?}");
+        ui.set(node, PropertyId::AccessibleLabel, "Mine");
+        ui.settle();
+        assert_eq!(name(), "Mine", "{kind:?}");
+        ui.set(node, PropertyId::AccessibleLabel, "");
+        ui.settle();
+        assert_eq!(name(), "Town", "{kind:?}");
+        // A Label that says nothing, and one that is gone, leave the name of its own.
+        let without = |when: &str| match kind.has_property(PropertyId::Text) {
+            true => assert_eq!(name(), "own", "{kind:?} {when}"),
+            false => assert_ne!(name(), "Town", "{kind:?} {when}"),
+        };
+        ui.set(label, PropertyId::Text, "");
+        ui.settle();
+        without("empty");
+        ui.set(label, PropertyId::Text, "Town");
+        ui.settle();
+        assert_eq!(name(), "Town", "{kind:?}");
+        handled(ui.app.destroy(label));
+        ui.settle();
+        without("gone");
     }
 }
 

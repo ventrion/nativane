@@ -756,6 +756,13 @@ fn a_label_names_the_control_beside_it() {
         ui.set(node, PropertyId::AccessibleLabel, "");
         ui.settle();
         assert_eq!(called(), titled("Town"), "{kind:?}");
+        // One that says nothing is no title.
+        ui.set(label, PropertyId::Text, "");
+        ui.settle();
+        assert_eq!(called().1, None, "{kind:?}");
+        ui.set(label, PropertyId::Text, "Town");
+        ui.settle();
+        assert_eq!(called(), titled("Town"), "{kind:?}");
         handled(ui.app.destroy(label));
         ui.settle();
         assert_eq!(called().1, None, "{kind:?}");

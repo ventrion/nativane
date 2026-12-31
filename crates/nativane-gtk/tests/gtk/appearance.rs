@@ -259,10 +259,20 @@ fn a_label_names_the_control_beside_it() {
             ui.set(node, PropertyId::AccessibleLabel, "");
             ui.settle();
             assert_eq!(is(node, c"Town"), (true, true), "{kind:?}");
+            // A Label that says nothing gives no name, and a control with a text of its own
+            // is named by that again.
+            let has_text = kind.has_property(PropertyId::Text);
+            ui.set(label, PropertyId::Text, "");
+            ui.settle();
+            assert_eq!(is(node, c"Town"), (false, has_text), "{kind:?}");
+            if matches!(kind, WidgetKind::Button | WidgetKind::Checkbox) {
+                assert!(is_named_by(&ui.widget(node), c"own"), "{kind:?}");
+            }
+            ui.set(label, PropertyId::Text, "Town");
+            ui.settle();
+            assert_eq!(is(node, c"Town"), (true, true), "{kind:?}");
             ui.app.destroy(label).unwrap();
             ui.settle();
-            // A control with a text of its own is named by that again.
-            let has_text = kind.has_property(PropertyId::Text);
             assert_eq!(is(node, c"Town"), (false, has_text), "{kind:?}");
         }
     });

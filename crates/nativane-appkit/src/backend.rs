@@ -205,7 +205,7 @@ pub(crate) struct Shared {
     pub writing: Cell<Option<NodeId>>,
     /// The RadioGroups with the focus that have got other options.
     pub refocused: RefCell<Vec<NodeId>>,
-    /// The nodes that a Label names, each with that Label.
+    /// The nodes that have their name from a Label, each with that Label.
     titles: RefCell<HashMap<NodeId, NodeId>>,
     /// Real input that arrived during one of the methods.
     held: RefCell<Vec<(NodeId, Signal)>>,
@@ -1115,9 +1115,13 @@ impl Shared {
                 self.with_node(node, |entry| entry.table.next = Some(rows.clone()));
             }
             Op::SetContextMenu { node, menu } => self.set_context_menu(node, menu, batch),
-            Op::SetNamedBy { node, label } => {
+            Op::SetNamedBy {
+                node,
+                label,
+                gives_name,
+            } => {
                 let mut titles = self.titles.borrow_mut();
-                if let Some(label) = label {
+                if let Some(label) = label.filter(|_| gives_name) {
                     titles.insert(node, label);
                 } else if titles.remove(&node).is_some()
                     && let Some((native, label)) = self.native_and_label(node)

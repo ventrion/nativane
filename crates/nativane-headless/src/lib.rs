@@ -822,7 +822,7 @@ impl Headless {
                     control.is_clickable = is_clickable;
                 }
             }
-            Op::SetNamedBy { node, label } => {
+            Op::SetNamedBy { node, label, .. } => {
                 if let Some(control) = controls.get_mut(&node) {
                     control.named_by = label;
                 }
@@ -950,17 +950,24 @@ impl Headless {
                 };
                 require(page.as_ref().is_none_or(is_visible), "it has no such page")
             }
-            Op::SetNamedBy { node, label } => {
+            Op::SetNamedBy {
+                node,
+                label,
+                gives_name,
+            } => {
                 let control = find(node)?;
                 let takes = PropertyId::Names.takes().contains(&control.kind);
                 require(takes, "a Label cannot name this kind")?;
                 let Some(label) = label else {
-                    return require(control.named_by.is_some(), "no Label names the node");
+                    let is_named = control.named_by.is_some() && !gives_name;
+                    return require(is_named, "no Label names the node");
                 };
-                require(control.named_by.is_none(), "another Label names the node")?;
+                let is_next = control.named_by.is_none_or(|by| by == label);
+                require(is_next, "another Label names the node")?;
                 let label_kind = find(label)?.kind;
                 require(label_kind == WidgetKind::Label, "it is no Label")?;
-                let is_free = controls.values().all(|c| c.named_by != Some(label));
+                let is_other = |of: &NodeId, c: &Control| *of != node && c.named_by == Some(label);
+                let is_free = !controls.iter().any(|(of, c)| is_other(of, c));
                 require(is_free, "the Label names another node")
             }
             Op::SetContextMenu { node, menu } => {

@@ -98,12 +98,12 @@ A Label is a text to read. Two of its properties say what it is for ([ADR 0037](
   | macOS | the text style `headline` of the system | `title2` | the role `AXHeading`, with the level as its value, as in a web page. AppKit has a constant for it since macOS 26; the role itself is older |
   | Web | bold, 1.5 times as large, as an `h2` | bold, twice as large, as an `h1` | the role heading with its level |
 
-- **`names`** is the control beside the Label, or a container whose group it names: the text of the Label is then the name of that node for screen readers and for the inspection, and follows the text. If the Label has an `accessible_label`, that is the name, as it is what screen readers say of the Label.
+- **`names`** is the control beside the Label, or a container whose group it names: the text of the Label is then the name of that node for screen readers and for the inspection, and follows the text. If the Label has an `accessible_label`, that is the name, as it is what screen readers say of the Label. While the Label has neither, the node has the name that it would have without the Label.
   - **An `accessible_label` of the node wins,** and the name of the Label is back when that is empty again. A name from either wins over a `text` of the node itself.
   - **One Label names one node, and a node is named by one Label.** A second Label for it is an error, as is a node that has no place in a layout, a Label or a Separator. To name another node, set `names` again, or destroy the Label.
   - **It holds as long as both are alive,** wherever they are: also if the Label is hidden, detached or in another window of the application. When one is destroyed, the name is gone.
   - **It follows no signal,** as a node is no value that a signal could hold.
-  - **A click on the Label** does what the platform does by itself: nothing with GTK4, on Windows and on macOS. In a browser it goes to a TextInput, TextArea, Select or Slider, and switches a Checkbox or Toggle, as `label for` does on every page. It does not press a Button there.
+  - **A click on the Label** does what the platform does by itself, also when the control has an `accessible_label`: nothing with GTK4, on Windows and on macOS. In a browser it goes to a TextInput, TextArea, Select or Slider, and switches a Checkbox or Toggle, as `label for` does on every page. It does not press a Button there.
 
 A TextArea is a text field with several lines, which scrolls by itself ([ADR 0027](adr/0027-text-with-several-lines.md)). What section 3 says of a TextInput in the rules 3 to 5 holds for it as well.
 
@@ -342,7 +342,7 @@ pub enum Op {
     ShowPage { node: NodeId, page: Option<NodeId> }, // of Tabs, whose `value` is not sent
     SetClickable { node: NodeId, is_clickable: bool }, // whether the header reacts
     SetContextMenu { node: NodeId, menu: Option<NodeId> }, // None before another one, and before a Destroy of either
-    SetNamedBy { node: NodeId, label: Option<NodeId> }, // in the same way: the Label whose `names` it is
+    SetNamedBy { node: NodeId, label: Option<NodeId>, gives_name: bool }, // in the same way: the Label whose `names` it is
 }
 
 pub enum InputEvent {
@@ -379,7 +379,7 @@ It must:
 - for a Table, show what the last `SetRows` says: that many rows, the texts of those that it holds, the others empty, and those selected that it names, which the control takes over like any value. It reports the rows in view with `rows_in_view`, and pushes `SelectRows` with all rows that are selected when the user has changed that ([Rows](#rows));
 - show of Tabs the page of the last `ShowPage`, or the one that the user has chosen since, whatever else changes in them, and give the Tabs the focus that was on the page that goes. A platform that shows another page by itself, as when the page moves, is set back without an event. The wheel over the row of tabs changes no page;
 - take Menus among the children of a Window: `Insert` counts all children, also in a Window, and in any order with the content. A backend without `menus` keeps their place and shows nothing;
-- take the name of a node from its `accessible_label` alone: the core sends that of a Label as if the application had set it there. `SetNamedBy` says besides which Label it is, for a platform that can tell a screen reader that the text belongs to the control, and may be ignored. `names` itself is not sent;
+- take the name of a node from its `accessible_label` alone: the core sends that of a Label as if the application had set it there. `SetNamedBy` says besides which Label has the node as its `names`, for a platform that can tell a screen reader that the text belongs to the control, or passes a click on. `gives_name` is false while the name does not come from there, because the node has an `accessible_label` or the Label says nothing: then no screen reader may be sent to the Label. The op comes again when that changes, and may be ignored. `names` itself is not sent;
 - take a node that still has a parent away from it at `Destroy`; there is no `Remove` for it;
 - keep the control and its state, with the whole subtree, between `Remove` and `Insert`: that is how a node moves;
 - leave the window open when the user asks to close it, and push `CloseRequested`;

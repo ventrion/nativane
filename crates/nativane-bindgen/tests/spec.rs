@@ -2,7 +2,9 @@
 
 #![allow(clippy::unwrap_used)]
 
-use nativane_bindgen::{Default, Spec, SpecError, Type, cpp, go, python, rust_binding, rust_core};
+use nativane_bindgen::{
+    Default, Spec, SpecError, Type, blood, c_header, cpp, go, python, rust_binding, rust_core,
+};
 
 const NATIVANE: &str = include_str!("../../../spec/nativane.toml");
 
@@ -505,6 +507,24 @@ fn a_node_names_the_kinds_that_it_can_be_of() {
     ] {
         let error = Spec::parse(&text).unwrap_err().to_string();
         assert!(error.contains(expected), "{error}");
+    }
+}
+
+#[test]
+fn nothing_offers_the_default_of_a_node_as_a_value() {
+    let spec = Spec::parse(NATIVANE).unwrap();
+    for source in [
+        c_header::generate(&spec),
+        rust_binding::generate(&spec).unwrap(),
+        cpp::generate(&spec),
+        python::generate_widgets(&spec),
+        go::generate(&spec),
+        blood::generate(&spec),
+    ] {
+        // The end of what the spec says of `names`.
+        let (_, after) = source.split_once("wins if there is one.").unwrap();
+        let after: String = after.chars().take(60).collect();
+        assert!(!after.contains("Default"), "{after}");
     }
 }
 

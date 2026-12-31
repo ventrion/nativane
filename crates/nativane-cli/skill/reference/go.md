@@ -915,7 +915,7 @@ Leave its height to the layout: what does not fit is cut off, and the inspection
 | `Text(value string)`<br>`BindText(value Signal[string])` | `""` | Text the node shows. |
 | `Wrap(value bool)`<br>`BindWrap(value Signal[bool])` | `true` | Whether the text breaks into several lines when it does not fit. A TextArea without it scrolls sideways. |
 | `Style(value TextStyle)`<br>`BindStyle(value Signal[TextStyle])` | `TextStyleBody` | Whether the text is a heading, for the eyes and for screen readers. |
-| `Names(other Child)`<br>`BindNames(value Signal[Child])` | `none` | The node that the text of the Label names for assistive technology, as if it were its `accessible_label`, which wins if there is one. |
+| `Names(other Child)` | none | The node that the text of the Label names for assistive technology, as if it were its `accessible_label`, which wins if there is one. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 

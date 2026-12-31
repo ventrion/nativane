@@ -859,9 +859,9 @@ static void refuse_enum(nva_node node, const char *name, const char *enumeration
 }
 
 /* The value is another node: one that is there, of this application and of a kind that the
-   property takes, which a Window is not of any so far. */
+   property takes, which a Window is not of any so far. No second node can have the same. */
 static void refuse_node(nva_node node, const char *name, nva_status (*set)(nva_node, nva_node),
-                        nva_node other)
+                        nva_node other, nva_node (*make)(nva_app))
 {
     CHECK(set(node, other) == NVA_OK);
     char before[128];
@@ -874,6 +874,16 @@ static void refuse_node(nva_node node, const char *name, nva_status (*set)(nva_n
     CHECK_REFUSED(set(node, of->app), NVA_ERROR_HANDLE);
     CHECK_REFUSED(set(node, node), NVA_ERROR_KIND);
     CHECK_REFUSED(set(node, of->nodes[KIND_window]), NVA_ERROR_KIND);
+    struct scene foreign = scene_new();
+    CHECK_REFUSED(set(node, foreign.nodes[KIND_button]), NVA_ERROR_OTHER_APPLICATION);
+    CHECK(nva_app_destroy(foreign.app) == NVA_OK);
+    nva_node second = make(of->app);
+    CHECK(second != 0);
+    char without[128];
+    snprintf(without, sizeof without, "%s", nva_test_property(second, name));
+    CHECK_REFUSED(set(second, other), NVA_ERROR_TREE);
+    CHECK_TEXT(nva_test_property(second, name), without);
+    CHECK(nva_node_destroy(second) == NVA_OK);
     CHECK_TEXT(nva_test_property(node, name), before);
 }
 
@@ -938,7 +948,8 @@ static void every_wrong_value_is_refused(void)
 #define INSETS(kind, property, min) \
     refuse_insets(TO(kind, property), nva_##kind##_set_##property, min);
 #define NODE(kind, property, other) \
-    refuse_node(TO(kind, property), nva_##kind##_set_##property, of->nodes[KIND_##other]);
+    refuse_node(TO(kind, property), nva_##kind##_set_##property, of->nodes[KIND_##other], \
+                nva_##kind##_new);
 #define ENUM(kind, property, Of) \
     refuse_enum(TO(kind, property), #Of, nva_##kind##_set_##property);
     EVERY_PROPERTY(BOOL, F64, STRING, LENGTH, INSETS, STRINGS, BYTES, NODE, ENUM)

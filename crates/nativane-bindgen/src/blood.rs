@@ -566,14 +566,10 @@ fn default_value(property: &Property) -> String {
 fn setters(out: &mut String, methods: &Methods, property: &Property) {
     let name = property.name.as_str();
     let ty = &property.ty;
-    let min = property.min.map(|min| format!(" Smallest: {min}."));
-    let limits = format!(
-        "Default: {}.{}",
-        default_value(property),
-        min.unwrap_or_default()
-    );
+    let limits = property.limits(&default_value(property), "");
     let call = |arguments: &str| format!("Lib.{}_set_{name}(node.id, {arguments})", methods.of_c);
     let text = format!("{}\n\n{limits}", property.doc);
+    let text = text.trim_end();
     if *ty == Type::Node {
         let set = methods.done(&call(arguments(ty)), name);
         return methods.generic(out, &text, name, "<C: Item>", ", other: C", &set);

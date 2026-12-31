@@ -2779,10 +2779,7 @@ class Label(HasContextMenu, Child):
 
     def names(self, other: Child) -> Label:
         """The node that the text of the Label names for assistive technology, as if it
-        were its ``accessible_label``, which wins if there is one.
-
-        Default: ``None``.
-        """
+        were its ``accessible_label``, which wins if there is one."""
         set_node(self, "names", library.nva_label_set_names, other)
         return self
 

@@ -97,7 +97,7 @@ test('a Label names the control beside it, and a click on it goes there', async 
     NativeHost: 'group', Image: 'img',
   };
   const texts = { Checkbox: { text: 'own' }, Toggle: { text: 'own' }, Button: { text: 'own' } };
-  await mount(page, ['Window', {}, ['Column', {}, ...Object.keys(kinds).flatMap((kind) => [
+  await mount(page, ['Window', {}, ['Column', { name: 'Column' }, ...Object.keys(kinds).flatMap((kind) => [
     ['Label', { name: `of${kind}`, text: `The ${kind}` }],
     [kind, { name: kind, ...texts[kind] }],
   ])]]);
@@ -142,6 +142,71 @@ test('a Label names the control beside it, and a click on it goes there', async 
   await expect(named('TextArea', 'That TextArea')).toHaveCount(0);
   await of('TextArea').click();
   await expect(named('Select', 'That TextArea')).toBeFocused();
+});
+
+test('a click on a Label goes to a control with a name of its own too', async ({ page }) => {
+  await load(page);
+  const roles = { TextInput: 'textbox', Checkbox: 'checkbox' };
+  // The name of the application comes after the Label, or was there before.
+  for (const [kind, isFirst] of [
+    ['TextInput', false], ['TextInput', true], ['Checkbox', false], ['Checkbox', true],
+  ]) {
+    const own = isFirst ? { accessible_label: 'Mine' } : {};
+    await mount(page, ['Window', {}, ['Column', {},
+      ['Label', { name: 'label', text: 'City' }],
+      [kind, { name: 'control', ...own }],
+      ['Button', { name: 'other', text: 'Other' }],
+    ]]);
+    const label = page.getByText('City', { exact: true });
+    const named = (name) => page.getByRole(roles[kind], { name, exact: true });
+    let isChecked = false;
+    const clickGoes = async (name) => {
+      await page.getByRole('button').click();
+      await label.click();
+      isChecked = !isChecked;
+      if (kind === 'TextInput') await expect(named(name), kind).toBeFocused();
+      else await expect(named(name), kind).toBeChecked({ checked: isChecked });
+    };
+    await set(page, 'label', 'names', '@control');
+    if (!isFirst) {
+      await clickGoes('City');
+      await set(page, 'control', 'accessible_label', 'Mine');
+    }
+    await clickGoes('Mine');
+    await expect(named('Mine')).not.toHaveAttribute('aria-labelledby');
+    await set(page, 'control', 'accessible_label', '');
+    await clickGoes('City');
+    await set(page, 'control', 'accessible_label', 'Mine');
+    await clickGoes('Mine');
+    // It names something else, and the click no longer goes here.
+    await set(page, 'label', 'names', '@other');
+    await expect(label).not.toHaveAttribute('for');
+    await set(page, 'label', 'names', '@control');
+    await clickGoes('Mine');
+    await call(page, 'destroy', '@label');
+    await expect(named('Mine')).toHaveCount(1);
+    await set(page, 'control', 'accessible_label', '');
+    await expect(named('')).toHaveCount(1);
+    await call(page, 'unmount');
+  }
+});
+
+test('a Label without a text leaves a control the name that it has', async ({ page }) => {
+  await load(page);
+  await mount(page, ['Window', {}, ['Column', {}, ...['Button', 'Checkbox'].flatMap((kind) => [
+    ['Label', { name: `of${kind}` }],
+    [kind, { name: kind, text: 'own' }],
+  ])]]);
+  for (const kind of ['Button', 'Checkbox']) {
+    const named = (name) => page.getByRole(kind.toLowerCase(), { name, exact: true });
+    await set(page, `of${kind}`, 'names', `@${kind}`);
+    await expect(named('own'), kind).toHaveCount(1);
+    await expect(named('own'), kind).not.toHaveAttribute('aria-labelledby');
+    await set(page, `of${kind}`, 'text', 'City');
+    await expect(named('City'), kind).toHaveCount(1);
+    await set(page, `of${kind}`, 'text', '');
+    await expect(named('own'), kind).not.toHaveAttribute('aria-labelledby');
+  }
 });
 
 test('destroyed nodes and unmounted applications leave no listener', async ({ page }) => {

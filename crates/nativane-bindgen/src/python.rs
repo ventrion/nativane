@@ -393,8 +393,7 @@ pub(crate) fn handler_parameter(event: &KindEvent) -> String {
 fn setter(out: &mut String, kind: &Kind, property: &Property) {
     let Property { name, doc, ty, .. } = property;
     let default = default_value(property);
-    let min = property.min.map(|min| format!(" Smallest: ``{min}``."));
-    let default = format!("Default: ``{default}``.{}", min.unwrap_or_default());
+    let limits = property.limits(&format!("``{default}``"), "``");
     let method = method(name);
     let _ = write!(
         out,
@@ -402,7 +401,10 @@ fn setter(out: &mut String, kind: &Kind, property: &Property) {
         setter_parameter(property),
         kind.name
     );
-    docstring(out, 8, &[&rst(doc), &default]);
+    let doc = rst(doc);
+    let paragraphs = [doc.as_str(), &limits];
+    let count = if limits.is_empty() { 1 } else { 2 };
+    docstring(out, 8, &paragraphs[..count]);
     let prefix = format!("library.nva_{}", snake(&kind.name));
     let converter = match ty {
         Type::Node => {

@@ -892,7 +892,7 @@ Leave its height to the layout: what does not fit is cut off, and the inspection
 | `text(text: str \| Signal[str])` | `""` | Text the node shows. |
 | `wrap(wrap: bool \| Signal[bool])` | `True` | Whether the text breaks into several lines when it does not fit. A TextArea without it scrolls sideways. |
 | `style(style: TextStyle \| Signal[TextStyle])` | `TextStyle.BODY` | Whether the text is a heading, for the eyes and for screen readers. |
-| `names(other: Child)` | `None` | The node that the text of the Label names for assistive technology, as if it were its `accessible_label`, which wins if there is one. |
+| `names(other: Child)` | none | The node that the text of the Label names for assistive technology, as if it were its `accessible_label`, which wins if there is one. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 

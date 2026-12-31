@@ -354,7 +354,10 @@ pub(crate) fn handler_parameter(event: &KindEvent) -> String {
 fn setter(out: &mut String, kind: &str, property: &Property) {
     let Property { key, name, doc, .. } = property;
     let default = default_text(property, |item| format!("[`{item}`]"));
-    let min = property.min.map(|min| format!(" Smallest: `{min}`."));
+    let mut limits = property.limits(&default, "`");
+    if !limits.is_empty() {
+        limits = format!("///\n/// {limits}\n");
+    }
     let id = pascal(key);
     let set = match property.ty {
         Type::Node => format!("refer(PropertyId::{id}, other.node())"),
@@ -362,11 +365,10 @@ fn setter(out: &mut String, kind: &str, property: &Property) {
     };
     let _ = writeln!(
         out,
-        "/// {doc}\n///\n/// Default: {default}.{}\n\
+        "/// {doc}\n{limits}\
          #[track_caller]\n\
          pub fn {name}(&self, {}) -> {kind} {{\n\
          self.0.{set}; *self }}\n",
-        min.unwrap_or_default(),
         setter_parameter(property),
     );
 }

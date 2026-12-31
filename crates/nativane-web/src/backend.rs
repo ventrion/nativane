@@ -835,7 +835,11 @@ impl Page {
                     tabs.show(page);
                 }
             }
-            Op::SetNamedBy { node, label } => name_by(nodes, node, label)?,
+            Op::SetNamedBy {
+                node,
+                label,
+                gives_name,
+            } => name_by(nodes, node, label, gives_name)?,
             // A browser has no menus.
             Op::SetContextMenu { .. } => {}
             Op::SetClickable { node, is_clickable } => {
@@ -1968,11 +1972,13 @@ fn takes_clicks_of_label(kind: WidgetKind) -> bool {
 
 /// Has the element of a Label name a control, or takes that back. The text itself comes as
 /// the `accessible_label`. It counts where the Label is in no document, as `aria-labelledby`
-/// wins only with an element that is there.
+/// wins only with an element that is there. A Label that does not give the name still passes
+/// its clicks on.
 fn name_by(
     nodes: &mut HashMap<NodeId, Node>,
     id: NodeId,
     label: Option<NodeId>,
+    gives_name: bool,
 ) -> Result<(), BackendError> {
     let node = nodes.get_mut(&id).ok_or_else(|| unknown(id))?;
     let old = std::mem::replace(&mut node.named_by, label);
@@ -1986,7 +1992,11 @@ fn name_by(
     let name = format!("nv-label-{}", label.to_u64());
     let label = nodes.get(&label).ok_or_else(|| unknown(label))?;
     label.element.set_id(&name);
-    set_attribute(&control, "aria-labelledby", &name)?;
+    set_attribute(
+        &control,
+        "aria-labelledby",
+        if gives_name { &name } else { "" },
+    )?;
     if takes_clicks_of_label(kind) {
         let id = format!("nv-control-{}", id.to_u64());
         control.set_id(&id);

@@ -425,8 +425,7 @@ pub(crate) fn handler_signature(event: &KindEvent) -> String {
 
 fn setters(out: &mut String, methods: &Methods, property: &Property) {
     let default = default_value(property, |item| format!("[{item}]"));
-    let min = property.min.map(|min| format!(" Smallest: {min}."));
-    let limits = format!("Default: {default}.{}", min.unwrap_or_default());
+    let limits = property.limits(&default, "");
     let method = name(&property.name);
     let set = format!("set_{}", property.name);
     let (helper, function, argument, pass) = match &property.ty {
@@ -468,7 +467,7 @@ fn setters(out: &mut String, methods: &Methods, property: &Property) {
     } else {
         methods.chained(
             out,
-            &what,
+            what.trim_end(),
             &set_signature(property),
             &methods.call(helper, function, &set, &method, argument),
         );

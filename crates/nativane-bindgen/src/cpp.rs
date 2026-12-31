@@ -649,7 +649,7 @@ pub(crate) fn handler_arguments(event: &KindEvent) -> String {
 
 fn setter(out: &mut String, class: &Class, property: &Property) {
     let default = default_text(property);
-    let min = property.min.map(|min| format!(" Smallest: `{min}`."));
+    let doc = format!("{}\n\n{}", property.doc, property.limits(&default, "`"));
     let method = name(&property.name);
     let (of_c, of_spec, call) = (&class.of_c, &property.name, class.call(&method));
     let body = match property.ty {
@@ -663,11 +663,7 @@ fn setter(out: &mut String, class: &Class, property: &Property) {
     };
     class.method(
         out,
-        &format!(
-            "{}\n\nDefault: {default}.{}",
-            property.doc,
-            min.unwrap_or_default()
-        ),
+        doc.trim_end(),
         "",
         &format!("{method}({},\n        {WHERE})", setter_parameter(property)),
         &body,

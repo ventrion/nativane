@@ -2635,8 +2635,6 @@ public:
     }
 
     /// The node that the text of the Label names for assistive technology, as if it were its `accessible_label`, which wins if there is one.
-    ///
-    /// Default: none.
     nativane::label names(const child& other,
         std::source_location where = std::source_location::current()) const
     {

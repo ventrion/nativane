@@ -6852,8 +6852,6 @@ pub fn Label.bind_style_for<S, Msg>(node: Label, mut ui: Ui<S, Msg>, key: str, o
 }
 
 /// The node that the text of the Label names for assistive technology, as if it were its `accessible_label`, which wins if there is one.
-///
-/// Default: none.
 pub fn Label.names<C: Item>(node: Label, other: C) -> Label needs { Lib } {
     done(Lib.label_set_names(node.id, other.as_child().id), "Label.names")
     node

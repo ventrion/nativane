@@ -48,6 +48,16 @@ impl Form {
     }
 }
 
+/// The Label whose `names` it is, and whether it has its name from there.
+fn named(node: NodeId, label: impl Into<Option<NodeId>>, gives_name: bool) -> Op {
+    let label = label.into();
+    Op::SetNamedBy {
+        node,
+        label,
+        gives_name,
+    }
+}
+
 fn label(node: NodeId, name: &str) -> Op {
     Op::Set {
         node,
@@ -79,14 +89,47 @@ fn a_node_is_called_what_the_label_says_and_the_backend_is_told() {
 
     // The name that the application gives the node itself wins, and leaves the property.
     form.set(node, PropertyId::AccessibleLabel, "Where you live");
-    let named = |label| Op::SetNamedBy { node, label };
-    assert_eq!(form.sent(), [named(None), label(node, "Where you live")]);
+    assert_eq!(
+        form.sent(),
+        [label(node, "Where you live"), named(node, by, false)]
+    );
     form.set(by, PropertyId::Text, "Place");
     assert_eq!(form.sent(), [text("Place")]);
     assert_eq!(form.harness.value(by, PropertyId::Names), node.into());
     form.set(node, PropertyId::AccessibleLabel, "");
-    assert_eq!(form.sent(), [label(node, "Place"), named(Some(by))]);
+    assert_eq!(form.sent(), [label(node, "Place"), named(node, by, true)]);
     assert_eq!(form.name(), "Place");
+}
+
+#[test]
+fn a_label_that_gives_no_name_still_belongs_to_the_node() {
+    let form = Form::new();
+    let (node, by) = (form.input, form.label);
+    // A text from a signal may be empty at first.
+    form.set(by, PropertyId::Text, "");
+    assert!(form.sent().contains(&named(node, by, false)));
+    assert_eq!(form.name(), "");
+    form.set(by, PropertyId::AccessibleLabel, "City");
+    assert!(form.sent().contains(&named(node, by, true)));
+
+    // With a name of its own from the start.
+    let other = form.harness.child(form.column, WidgetKind::Checkbox);
+    form.set(other, PropertyId::AccessibleLabel, "Mine");
+    form.sent();
+    form.names(by, other).unwrap();
+    let ops = form.sent();
+    assert_eq!(
+        ops,
+        [
+            named(node, None, false),
+            label(node, ""),
+            named(other, by, false)
+        ]
+    );
+    // It ends with the Label all the same.
+    form.harness.app.destroy(by).unwrap();
+    let destroy = Op::Destroy { node: by };
+    assert_eq!(form.sent(), [named(other, None, false), destroy]);
 }
 
 #[test]
@@ -106,11 +149,7 @@ fn a_name_that_changes_and_changes_back_within_a_turn_is_right() {
     assert!(form.sent().contains(&label(form.input, "Street")));
     // The same text from another place.
     form.set(form.input, PropertyId::AccessibleLabel, "");
-    let named = Op::SetNamedBy {
-        node: form.input,
-        label: Some(again),
-    };
-    assert_eq!(form.sent(), [named]);
+    assert_eq!(form.sent(), [named(form.input, again, true)]);
     // Nothing changes, so there is nothing to do.
     form.names(again, form.input).unwrap();
     form.set(form.input, PropertyId::AccessibleLabel, "");
@@ -151,9 +190,11 @@ fn the_name_ends_with_the_label_or_when_that_names_another_node() {
     app.destroy(form.label).unwrap();
     assert_eq!(form.name(), "");
     let (node, gone) = (form.input, form.label);
-    let named = Op::SetNamedBy { node, label: None };
     let destroy = Op::Destroy { node: gone };
-    assert_eq!(form.sent(), [named, destroy, label(node, "")]);
+    assert_eq!(
+        form.sent(),
+        [named(node, None, false), destroy, label(node, "")]
+    );
 
     let again = form.harness.child(form.column, WidgetKind::Label);
     form.names(again, form.input).unwrap();
@@ -163,8 +204,8 @@ fn the_name_ends_with_the_label_or_when_that_names_another_node() {
         form.harness.value(again, PropertyId::Names),
         Value::Node(None)
     );
-    let named = Op::SetNamedBy { node, label: None };
-    assert_eq!(form.sent(), [named, Op::Destroy { node }]);
+    let unnamed = named(node, None, false);
+    assert_eq!(form.sent(), [unnamed, Op::Destroy { node }]);
 }
 
 #[test]

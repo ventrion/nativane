@@ -1225,10 +1225,6 @@ fn property_doc(property: &Property) -> String {
             _ => value.clone(),
         },
     };
-    let min = property.min.map(|min| format!(" Smallest: {min}."));
-    format!(
-        "{} Default: {default}.{}",
-        property.doc,
-        min.unwrap_or_default()
-    )
+    let text = format!("{} {}", property.doc, property.limits(&default, ""));
+    text.trim_end().to_owned()
 }

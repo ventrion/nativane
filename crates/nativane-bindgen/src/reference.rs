@@ -29,7 +29,7 @@ use std::io;
 use thiserror::Error;
 
 use crate::rust::{pascal, snake};
-use crate::{Children, Enum, EnumValue, Kind, KindEvent, Property, Spec};
+use crate::{Children, Enum, EnumValue, Kind, KindEvent, Property, Spec, Type};
 use crate::{cpp, go, notes, python, rust_binding};
 
 /// Where the templates are.
@@ -881,7 +881,10 @@ impl Spelling for Python {
     }
 
     fn default(&self, property: &Property) -> String {
-        format!("`{}`", python::default_value(property))
+        match property.ty {
+            Type::Node => "none".to_owned(),
+            _ => format!("`{}`", python::default_value(property)),
+        }
     }
 
     fn handler(&self, event: &KindEvent) -> (String, String) {
@@ -942,12 +945,17 @@ impl Spelling for Go {
     fn setters(&self, property: &Property) -> Vec<String> {
         let mut setters = vec![go::set_signature(property)];
         setters.extend(go::insets_signature(property));
-        setters.push(go::bind_signature(property));
+        if property.ty.can_be_bound() {
+            setters.push(go::bind_signature(property));
+        }
         setters
     }
 
     fn default(&self, property: &Property) -> String {
-        format!("`{}`", go::default_value(property, str::to_owned))
+        match property.ty {
+            Type::Node => "none".to_owned(),
+            _ => format!("`{}`", go::default_value(property, str::to_owned)),
+        }
     }
 
     fn handler(&self, event: &KindEvent) -> (String, String) {
@@ -1010,6 +1018,17 @@ mod tests {
         );
         let marked = "# snippet: c\nx\n\n\n# end: d\n\n\ny\n# end: c\n";
         assert_eq!(snippet(marked, Some("c")).unwrap(), "x\n\n\ny\n");
+    }
+
+    #[test]
+    fn a_node_is_shown_without_a_signal_and_without_a_default_to_set() {
+        let spec = Spec::parse(include_str!("../../../spec/nativane.toml")).unwrap();
+        let names = spec.property("names").unwrap();
+        let languages: [&dyn Spelling; 4] = [&Rust, &Cpp, &Python, &Go];
+        for language in languages {
+            assert_eq!(language.setters(names).len(), 1);
+            assert_eq!(language.default(names), "none");
+        }
     }
 
     #[test]

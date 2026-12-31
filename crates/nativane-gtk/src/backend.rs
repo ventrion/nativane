@@ -1328,7 +1328,12 @@ impl Shared {
                     self.outdate_menus(menu);
                 }
             }
-            Op::SetNamedBy { node, label } => {
+            Op::SetNamedBy {
+                node,
+                label,
+                gives_name,
+            } => {
+                let label = label.filter(|_| gives_name);
                 let widget = self.nodes.borrow_mut().get_mut(&node).map(|entry| {
                     entry.named_by = label;
                     entry.widget.clone()

@@ -92,8 +92,8 @@ pub(crate) struct Sent {
     pub children: Option<Vec<NodeId>>,
     /// The context menu the mirror has.
     pub context_menu: Option<NodeId>,
-    /// The Label that names it in the mirror.
-    pub named_by: Option<NodeId>,
+    /// The Label that names it in the mirror, and whether the name comes from it.
+    pub named_by: Option<(NodeId, bool)>,
     /// Whether the mirror has it open over its owner.
     pub opened: bool,
     /// Whether the mirror knows that a click on this header is heard.
@@ -108,8 +108,8 @@ pub(crate) struct Destroyed {
     pub children: Vec<NodeId>,
     /// The context menu the mirror has.
     pub context_menu: Option<NodeId>,
-    /// The Label that names it in the mirror.
-    pub named_by: Option<NodeId>,
+    /// Whether a Label names it in the mirror.
+    pub is_named: bool,
 }
 
 /// What a row of a List has left in the mirror.
@@ -596,29 +596,30 @@ impl Tree {
     /// What names a node for assistive technology, apart from its own text: its
     /// `accessible_label`, or else what a Label says that `names` it.
     pub fn name(&self, id: NodeId) -> String {
-        let text = |id, property| match self.nodes.get(id).map(|node| node.value(property)) {
-            Some(Value::String(text)) => text,
-            _ => String::new(),
-        };
-        let own = text(id, PropertyId::AccessibleLabel);
-        match self.naming(id) {
-            Some(label) => {
-                let said = text(label, PropertyId::AccessibleLabel);
-                match said.is_empty() {
-                    true => text(label, PropertyId::Text),
-                    false => said,
-                }
-            }
-            None => own,
-        }
+        let label = self.nodes.get(id).and_then(|node| node.named_by);
+        [
+            (Some(id), PropertyId::AccessibleLabel),
+            (label, PropertyId::AccessibleLabel),
+            (label, PropertyId::Text),
+        ]
+        .into_iter()
+        .filter_map(
+            |(id, property)| match self.nodes.get(id?)?.value(property) {
+                Value::String(text) => Some(text),
+                _ => None,
+            },
+        )
+        .find(|text| !text.is_empty())
+        .unwrap_or_default()
     }
 
-    /// The Label that gives a node its name. One with an `accessible_label` has none.
-    pub fn naming(&self, id: NodeId) -> Option<NodeId> {
+    /// The Label whose `names` is this node, and whether the name of the node comes from it.
+    pub fn naming(&self, id: NodeId) -> Option<(NodeId, bool)> {
         let node = self.nodes.get(id)?;
         let is_own = |(property, _): &(_, _)| *property == PropertyId::AccessibleLabel;
         let has_own = node.properties.iter().any(is_own);
-        node.named_by.filter(|_| !has_own)
+        let gives_name = !has_own && !self.name(id).is_empty();
+        node.named_by.map(|label| (label, gives_name))
     }
 
     /// Does what may change the [`name`](Self::name) of a node, and has the mirror told.
@@ -822,7 +823,7 @@ impl Tree {
                     node: id,
                     children: sent.unwrap_or_else(|| mem::take(&mut node.children)),
                     context_menu: node.sent.context_menu,
-                    named_by: node.sent.named_by,
+                    is_named: node.sent.named_by.is_some(),
                 });
             }
             removed.push(node);

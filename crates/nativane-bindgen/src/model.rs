@@ -182,6 +182,19 @@ pub struct Property {
     pub kinds: Vec<String>,
 }
 
+impl Property {
+    /// What the documentation of a language says after that of the property: the default,
+    /// as it is written there, and the smallest number between two marks for code. Empty
+    /// for a node, as no application can set that to none.
+    pub(crate) fn limits(&self, default: &str, mark: &str) -> String {
+        if self.ty == Type::Node {
+            return String::new();
+        }
+        let min = self.min.map(|min| format!(" Smallest: {mark}{min}{mark}."));
+        format!("Default: {default}.{}", min.unwrap_or_default())
+    }
+}
+
 /// A named list of properties.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Group {

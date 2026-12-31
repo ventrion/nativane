@@ -2616,8 +2616,6 @@ impl Label {
     }
 
     /// The node that the text of the Label names for assistive technology, as if it were its `accessible_label`, which wins if there is one.
-    ///
-    /// Default: none.
     #[track_caller]
     pub fn names(&self, other: impl Child) -> Label {
         self.0.refer(PropertyId::Names, other.node());

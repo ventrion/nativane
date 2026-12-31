@@ -15,10 +15,10 @@ The contract is in section 2 of the architecture document, under "First widget s
 - **There is no way to take a name back** but to destroy the Label or to name another node. A word for that can be added when somebody needs it.
 - **A second Label for one node is an error** and does not replace the first. It is nearly always a line that was copied and not changed, which would leave the right control without its name, unseen.
 
-**The core makes the name.** It sends the backend the text of the Label as the `accessible_label` of the node. So the name is the same on every platform and in every case: for a Label that is hidden, in no window or in another one, and one platform cannot forget to follow the text. What a platform knows of the two beyond that it gets with `SetNamedBy`:
+**The core makes the name.** It sends the backend the text of the Label as the `accessible_label` of the node. So the name is the same on every platform and in every case: for a Label that is hidden, in no window or in another one, and one platform cannot forget to follow the text. What a platform knows of the two beyond that it gets with `SetNamedBy`. The op holds as long as `names` does, and says with `gives_name` whether the name comes from the Label. An `accessible_label` of the control takes the name away from the Label but not the click, and a Label without a text yet, from a signal, must not hide the text of a Checkbox. GTK4 and macOS relate the two only while the Label gives the name.
 
 - **GTK4:** the relation "labelled by".
-- **Web:** `aria-labelledby`, and `for` where a click is to go to the control.
+- **Web:** `aria-labelledby` while the Label gives the name, and always `for` where a click is to go to the control.
 - **macOS:** `accessibilityTitleUIElement`, in place of the text, or VoiceOver might read it twice. It is used where the control has no text of its own and the Label is a plain text that is shown in the same window; the value of a heading is its level and not its text. Elsewhere the control has the text as its label.
 - **Windows:** nothing. It takes names as texts.
 
