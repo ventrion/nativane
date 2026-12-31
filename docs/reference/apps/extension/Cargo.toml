@@ -19,8 +19,8 @@ widget = ["dep:gtk4", "dep:windows", "dep:objc2", "dep:objc2-app-kit", "dep:objc
 [dependencies]
 nativane = { path = "../nativane/crates/nativane", optional = true }
 
-# In the versions that Nativane has, so that both have the same type of widget. A platform that
-# you leave out needs none.
+# In the versions that Nativane has, so that both have the same type of widget. Keep all three
+# also if you leave a platform out: `widget` names them, and only that of the target is built.
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk4 = { version = "0.11", features = ["v4_14"], optional = true }
 

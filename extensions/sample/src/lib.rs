@@ -7,19 +7,10 @@ pub use generated::*;
 /// The library, which is the same on every platform.
 mod platform;
 
-/// The controls of the platform.
-#[cfg(all(feature = "widget", target_os = "linux"))]
-#[path = "gtk.rs"]
-mod view;
-#[cfg(all(feature = "widget", windows))]
-#[path = "win32.rs"]
-mod view;
-#[cfg(all(feature = "widget", target_os = "macos"))]
-#[path = "appkit.rs"]
-mod view;
-#[cfg(not(all(
-    feature = "widget",
-    any(target_os = "linux", windows, target_os = "macos")
-)))]
-#[path = "stand_in.rs"]
+/// The controls of the platform. A build without the feature `widget`, and a platform that
+/// has no line here, takes `view.rs`, which shows nothing: deleting its line is all it takes
+/// to leave a platform out.
+#[cfg_attr(all(feature = "widget", target_os = "linux"), path = "gtk.rs")]
+#[cfg_attr(all(feature = "widget", windows), path = "win32.rs")]
+#[cfg_attr(all(feature = "widget", target_os = "macos"), path = "appkit.rs")]
 mod view;

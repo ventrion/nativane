@@ -88,6 +88,8 @@ impl library::Stepper for Stepper {
         let amount = finite(amount)?;
         self.0.began.get_or_init(|| amount);
         self.0.show(amount);
+        // Nobody hears later of what was there before.
+        self.0.is_new.set(false);
         Ok(())
     }
 

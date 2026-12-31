@@ -3,7 +3,10 @@
 cmake_minimum_required(VERSION 3.21)
 project(nativane-sample LANGUAGES CXX)
 
-set(NATIVANE_SAMPLE_LIBRARY "" CACHE FILEPATH "The shared library that Cargo has made")
+# By default where `cargo build --release` leaves it.
+set(NATIVANE_SAMPLE_LIBRARY
+    "${CMAKE_CURRENT_SOURCE_DIR}/target/release/${CMAKE_SHARED_LIBRARY_PREFIX}nativane_sample${CMAKE_SHARED_LIBRARY_SUFFIX}"
+    CACHE FILEPATH "The shared library that Cargo has made")
 if(WIN32)
     set(platform win32)
 elseif(APPLE)

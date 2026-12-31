@@ -221,6 +221,24 @@ class Extensions(unittest.TestCase):
             ["Stepper.on_change: the function has raised RuntimeError: no"],
         )
 
+    def test_an_event_that_waits_ends_with_a_value_that_is_set(self) -> None:
+        told: list[Error] = []
+        log: list[float] = []
+        library = self.library
+
+        def interface(ui: Ui) -> Iterator[None]:
+            library.begin(7, 0)
+            number = stepper(ui).amount(5)
+            number.on_change(log.append)
+            ui.window().child(number)
+            yield
+            library.idle()
+            yield
+            self.assertEqual(log, [])
+
+        run(interface, told.append)
+        self.assertEqual(told_of(told), [])
+
     def test_an_event_takes_its_turn_among_the_posted_functions(self) -> None:
         told: list[Error] = []
         log: list[str] = []

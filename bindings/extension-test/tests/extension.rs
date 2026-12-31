@@ -282,6 +282,21 @@ fn a_handler_runs_in_the_turn_after_the_event_and_replaces_the_one_before() {
 }
 
 #[test]
+fn an_event_that_waits_ends_with_a_value_that_is_set() {
+    let log: Rc<RefCell<Vec<f64>>> = Rc::default();
+    let heard = Rc::clone(&log);
+    let (running, ()) = start(|ui| {
+        platform::BEGINS_WITH.set(Some(7.0));
+        let new = stepper(ui).amount(5);
+        new.on_change(move |now| heard.borrow_mut().push(now));
+        ui.window().child(new);
+    });
+    made().remove(0).idle();
+    running.turn();
+    assert_eq!(log.take(), [0.0; 0]);
+}
+
+#[test]
 fn an_event_takes_its_turn_among_what_is_posted() {
     let log: Rc<RefCell<Vec<&str>>> = Rc::default();
     let (heard, posted) = (Rc::clone(&log), Rc::clone(&log));

@@ -19,6 +19,46 @@ An extension of Nativane. The skill `nativane` says how an application is writte
 
 The tables have the spelling of Rust, C++ and Python. A property takes a value or a signal, and each method returns the node. An `f64` is a `double` in C++ and a `float` in Python. In Go it is a `float64`, names are written `LikeThis`, and a signal goes to a method of its own, whose name begins with `Bind`.
 
+## To begin with
+
+```rust
+use gauge2::gauge2;
+
+gauge2(ui)
+    .id("gauge2")
+    .accessible_label("Gauge2")
+    .very_long_name(1.5)
+    .on_very_big_change(|_| {});
+```
+
+```cpp
+gauge2::gauge2(ui)
+    .id("gauge2")
+    .accessible_label("Gauge2")
+    .very_long_name(1.5)
+    .on_very_big_change([](const auto&) {});
+```
+
+```python
+from gauge2 import gauge2
+
+(
+    gauge2(ui)
+    .id("gauge2")
+    .accessible_label("Gauge2")
+    .very_long_name(1.5)
+    .on_very_big_change(lambda _: None)
+)
+```
+
+```go
+gauge2.New(ui).
+    ID("gauge2").
+    AccessibleLabel("Gauge2").
+    VeryLongName(1.5).
+    OnVeryBigChange(func(float64) {})
+```
+
 ## Gauge2
 
 A "gauge" */ \
