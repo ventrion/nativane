@@ -289,10 +289,12 @@ fn the_window_closes_although_a_turn_waits_as_the_window_around_goes() {
     let has_run = Arc::new(AtomicBool::new(false));
     let ran = Arc::clone(&has_run);
     let poster = page.app.poster();
+    // Nothing else waits, so that the next message is the one that asks for the turn.
+    while step() == Some(true) {}
     poster
         .post(move |_| ran.store(true, Ordering::SeqCst))
         .unwrap();
-    while step() == Some(true) {}
+    assert_eq!(step(), Some(true));
     let waits = !has_run.load(Ordering::SeqCst);
     assert!(waits, "the turn has run already");
     around.destroy();
