@@ -104,6 +104,7 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<String>, Box<dyn Error>> {
     ];
     let read = |path: &str| fs::read_to_string(root.join(path));
     let skill = reference::generate(&spec, &read)?;
+    let extensions = reference::generate_extensions(&spec, &read)?;
     let file = |path| read(path).map_err(|e| format!("{path}: {e}"));
     let readme = notes::readme(&file(README)?, &file(notes::STATE)?)
         .map_err(|e| format!("{README}: {e}"))?;
@@ -111,6 +112,7 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<String>, Box<dyn Error>> {
     let outputs: Vec<(String, String)> = outputs
         .into_iter()
         .chain(skill)
+        .chain([extensions])
         .chain([(README, readme)])
         .map(|(path, content)| (path.to_owned(), content))
         .collect();
@@ -198,6 +200,14 @@ fn guides(
         guides::check_links(&path, &content, &read, &exists)?;
         filled.push((path, content));
     }
+    // The page for whoever writes an extension is no guide, but its links are looked at too.
+    let (_, page) = reference::EXTENSIONS;
+    if let Some((_, content)) = generated.iter().find(|(path, _)| path == page) {
+        let exists = |target: &str| {
+            generated.iter().any(|(name, _)| name == target) || root.join(target).exists()
+        };
+        guides::check_links(page, content, &read, &exists)?;
+    }
     let path = format!("{}/{}", guides::GUIDES, guides::CONTENTS);
     match read(&path) {
         Ok(text) => {
@@ -218,7 +228,7 @@ fn guides(
 mod tests {
     use super::*;
 
-    const ALL: [&str; 39] = [
+    const ALL: [&str; 40] = [
         CORE,
         RUST,
         FFI,
@@ -244,6 +254,7 @@ mod tests {
         "skills/nativane/reference/cpp.md",
         "skills/nativane/reference/python.md",
         "skills/nativane/reference/go.md",
+        "docs/extensions.md",
         README,
         "skills/nativane/reference/own-control-rust.md",
         "skills/nativane/reference/own-control-cpp.md",
@@ -286,6 +297,23 @@ mod tests {
             fs::create_dir_all(to.parent().unwrap()).unwrap();
             fs::copy(repository.join(file), to).unwrap();
         };
+        // What a text in this directory links to, but for the skill, which is generated.
+        let linked = |directory: &str, text: &str| {
+            for link in guides::links(text) {
+                let link = link.split('#').next().unwrap_or_default();
+                let target = repository.join(directory).join(link);
+                let to = root.path().join(directory).join(link);
+                if link.contains("../skills") || link.is_empty() {
+                    continue;
+                }
+                if target.is_dir() {
+                    fs::create_dir_all(to).unwrap();
+                } else {
+                    fs::create_dir_all(to.parent().unwrap()).unwrap();
+                    fs::copy(target, to).unwrap();
+                }
+            }
+        };
         copy(SPEC);
         EXTENSIONS
             .iter()
@@ -309,21 +337,13 @@ mod tests {
                 copy(&format!("{}/{name}/{file}", guides::GUIDES));
             }
             let text = fs::read_to_string(repository.join(&guide)).unwrap();
-            for link in guides::links(&text) {
-                let link = link.split('#').next().unwrap_or_default();
-                let target = repository.join(guides::GUIDES).join(link);
-                let to = root.path().join(guides::GUIDES).join(link);
-                if link.starts_with("../../skills") || link.is_empty() {
-                    continue;
-                }
-                if target.is_dir() {
-                    fs::create_dir_all(to).unwrap();
-                } else {
-                    fs::create_dir_all(to.parent().unwrap()).unwrap();
-                    fs::copy(target, to).unwrap();
-                }
-            }
+            linked(guides::GUIDES, &text);
         }
+        let (template, page) = reference::EXTENSIONS;
+        copy(template);
+        let text = fs::read_to_string(repository.join(template)).unwrap();
+        reference::sources(&text).for_each(copy);
+        linked(Path::new(page).parent().unwrap().to_str().unwrap(), &text);
         let (begin, end) = notes::README_MARKS;
         fs::write(root.path().join(README), format!("{begin}\n{end}\n")).unwrap();
         root

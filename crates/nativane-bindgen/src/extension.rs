@@ -9,6 +9,7 @@ mod go;
 mod names;
 mod python;
 mod rust;
+mod skill;
 mod text;
 
 use std::collections::HashSet;

@@ -374,3 +374,34 @@ fn the_files_do_not_depend_on_where_the_command_runs() {
         generated("")
     );
 }
+
+#[test]
+fn one_page_has_what_an_agent_needs_in_every_language() {
+    let page = |text: &str| {
+        let files = Extension::parse(text).unwrap().files().unwrap();
+        let mut pages = files.into_iter().filter(|(path, _)| path.ends_with(".md"));
+        let page = pages.next().unwrap();
+        assert_eq!(pages.next(), None);
+        page
+    };
+    let (path, text) = page(TRIAL);
+    assert_eq!(path, "skills/nativane-extension-test/SKILL.md");
+    // The front matter comes first, or nothing finds the page.
+    assert!(text.starts_with("---\nname: nativane-extension-test\ndescription: \"A number"));
+    let has = |line: &str| assert!(text.lines().any(|l| l == line), "{line}\n{text}");
+    has("| `unit(string)` | `\"\"` | What stands behind the number, of 15 bytes at most. |");
+    has("| `on_limit(handler)` | The number cannot go on in this direction. |");
+    has(
+        "| strong | `Tone::Strong` | `nativane_extension_test::tone::strong` | `Tone.STRONG` \
+         | `extensiontest.ToneStrong` | In bold. |",
+    );
+    assert!(text.contains("| `step(by: f64, times: f64)` | "), "{text}");
+
+    let without_go: String = TRIAL
+        .lines()
+        .filter(|line| !line.starts_with("go = "))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    let (_, text) = page(&without_go);
+    assert!(!text.contains("| Go |") && !text.contains("n Go "), "{text}");
+}

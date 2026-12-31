@@ -1,0 +1,31 @@
+[package]
+name = "nativane-sample"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+# For applications in Rust, and for all others.
+crate-type = ["rlib", "cdylib"]
+
+[features]
+default = ["nativane", "widget"]
+# The binding for Rust.
+nativane = ["dep:nativane"]
+# The functions for the other languages.
+c-abi = []
+# The controls of the platform, and without it the stand-in for tests.
+widget = ["dep:gtk4"]
+
+[dependencies]
+nativane = { path = "../nativane/crates/nativane", optional = true }
+
+# In the version that Nativane has, so that both have the same type of widget.
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk4 = { version = "0.11", features = ["v4_14"], optional = true }
+
+[dev-dependencies]
+# So that `nativane` can look at the program.
+nativane = { path = "../nativane/crates/nativane", features = ["inspect"] }
+
+[[example]]
+name = "number"

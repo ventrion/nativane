@@ -2,7 +2,7 @@
 
 use std::io;
 
-use super::{Extension, c_header, cpp, go, python, rust};
+use super::{Extension, c_header, cpp, go, python, rust, skill};
 use crate::Type;
 
 /// Why there are no files for a description that is valid.
@@ -39,6 +39,11 @@ impl Extension {
                 format!("# {}\n", self.is_generated()),
             ),
         ];
+        // Where a project that installs the package copies it from, as that of Nativane.
+        files.push((
+            format!("skills/{}/SKILL.md", self.name),
+            skill::generate(self),
+        ));
         if let Some(module) = &self.go {
             files.push(("go/generated.go".to_owned(), go::generate(self, module)));
             // A module of Go has only what is in its own directory, so it has a copy.

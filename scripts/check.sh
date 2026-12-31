@@ -343,6 +343,8 @@ steps_gtk_inside() {
     for language in rust cpp python go; do
         step "reference-setup-$language" timeout --kill-after=10 300 scripts/reference-setup.sh "$language"
     done
+    # So does the page for whoever writes an extension, from an empty directory on.
+    step extension-setup timeout --kill-after=10 900 scripts/extension-setup.sh
 }
 
 wasm_bindgen_version() {

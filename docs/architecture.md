@@ -1241,7 +1241,7 @@ A binding also gives access to the core's handles, for tests and tools. An appli
 
 ## 11. Extensions
 
-An extension is a library of its own that makes a widget, for one or more platforms, and knows nothing of Nativane. A file describes it. `nativane-bindgen` makes from that file the C header, the bindings, and what a library in Rust needs. A library in Rust serves all four languages; one in C serves C, C++, Python and Go, as there is no binding for Rust over it yet, which [ADR 0035](adr/0035-extensions-only-make-a-widget.md) speaks of. A reference and a page for coding agents are not generated yet. In an application its kinds are used like those of Nativane. The reasons, and how a browser view and a canvas fit, are in [ADR 0035](adr/0035-extensions-only-make-a-widget.md).
+An extension is a library of its own that makes a widget, for one or more platforms, and knows nothing of Nativane. A file describes it. `nativane-bindgen` makes from that file the C header, the bindings, and what a library in Rust needs. A library in Rust serves all four languages; one in C serves C, C++, Python and Go, as there is no binding for Rust over it yet, which [ADR 0035](adr/0035-extensions-only-make-a-widget.md) speaks of. From the description it also makes the page of the extension for coding agents, a skill, which is its reference too: one short file for all languages. [extensions.md](extensions.md) shows how to write one. In an application its kinds are used like those of Nativane. The reasons, and how a browser view and a canvas fit, are in [ADR 0035](adr/0035-extensions-only-make-a-widget.md).
 
 ### The description
 
@@ -1364,5 +1364,6 @@ The generator writes nothing into a package but its own files, which nobody edit
 | `src/generated.rs` | `Cargo.toml`, `src/lib.rs` with `mod generated; pub use generated::*;`, and the module `platform` |
 | `python/src/<prefix>/_generated.py` and `py.typed` | `pyproject.toml`, and `__init__.py` with `from ._generated import *` |
 | `go/generated.go` and `go/<prefix>.h` | `go/go.mod` |
+| `skills/<name>/SKILL.md` | |
 
 An application in C++ includes the header of its platform, such as `<nativane/gtk.hpp>`, before that of the extension. Without it a widget cannot be shown, which is an error of `new`.
