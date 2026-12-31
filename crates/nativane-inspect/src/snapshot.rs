@@ -134,13 +134,29 @@ impl Snapshot {
         snapshot
     }
 
-    /// Adds what the platform shows now, and the issues.
-    pub fn look(&mut self, app: &Application) {
-        for entry in &mut self.entries {
-            entry.content = app.content_type(entry.node).ok().flatten();
+    /// A node and all that is reported with it.
+    pub fn subtree(&self, index: usize) -> Vec<usize> {
+        let mut found = vec![index];
+        let mut next = 0;
+        while let Some(entry) = found.get(next).map(|index| &self.entries[*index]) {
+            found.extend(&entry.children);
+            found.extend(entry.context_menu);
+            next += 1;
+        }
+        found
+    }
+
+    /// Adds what the platform shows now, and the issues. The application is asked for
+    /// the parts of the hosts among `reported`, the nodes that the answer tells of.
+    pub fn look(&mut self, app: &Application, reported: &[usize]) {
+        for &index in reported {
+            let entry = &mut self.entries[index];
             if entry.kind == WidgetKind::NativeHost {
                 entry.parts = app.parts(entry.node).ok().flatten().unwrap_or_default();
             }
+        }
+        for entry in &mut self.entries {
+            entry.content = app.content_type(entry.node).ok().flatten();
             entry.observed = app.observe(entry.node).ok().flatten();
             entry.image_error = app.image_error(entry.node).ok().flatten();
             entry.out_of_view = app.is_out_of_view(entry.node) == Ok(true);

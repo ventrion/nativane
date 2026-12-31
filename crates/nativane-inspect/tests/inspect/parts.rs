@@ -1,5 +1,8 @@
 //! What an application tells of the widget in a NativeHost, and what an agent asks of it.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use nativane_core::{EventKind, NodeId, Part, PropertyId, Rect, Value, WidgetKind};
 use nativane_inspect::protocol::{Defect, Issue, MethodResult, Node, Refusal, codes};
 
@@ -98,7 +101,7 @@ fn a_click_needs_a_part_and_somebody_who_hears_it() {
 }
 
 #[test]
-fn a_value_that_the_application_does_not_take_has_failed() {
+fn a_value_that_the_application_does_not_take_yet_is_told() {
     let (ui, host) = chart(Vec::new);
     let app = ui.app.clone();
     let take = move |event: &nativane_core::Event| {
@@ -110,17 +113,97 @@ fn a_value_that_the_application_does_not_take_has_failed() {
         }
     };
     ui.app.set_handler(host, EventKind::SetValue, take).unwrap();
+    let unchanged = |value: &str| {
+        let action = format!(r#"set_value="{value}""#);
+        act(&ui, "sales", &action).unwrap().value_unchanged
+    };
     // A host that tells no value is not judged.
-    act(&ui, "sales", r#"set_value="Dec""#).unwrap();
+    assert_eq!(unchanged("Dec"), None);
 
-    let now = act(&ui, "sales", r#"set_value="Mar""#)
-        .unwrap()
-        .node
-        .unwrap();
-    assert_eq!(now.properties["value"], Value::from("Mar").into());
-    let error = act(&ui, "sales", r#"set_value="Dec""#).unwrap_err();
-    assert_eq!(error.data.unwrap().reason, Some(Refusal::Failed));
-    assert!(error.message.contains("\"Mar\""), "{}", error.message);
+    assert_eq!(unchanged("Mar"), None);
+    // It may take it later, or not at all.
+    assert_eq!(unchanged("Dec").as_deref(), Some("Mar"));
     // It has that already.
-    act(&ui, "sales", r#"set_value="Mar""#).unwrap();
+    assert_eq!(unchanged("Mar"), None);
+}
+
+#[test]
+fn an_empty_value_is_a_value() {
+    for is_bound in [false, true] {
+        let (ui, host) = chart(Vec::new);
+        ui.app
+            .set_handler(host, EventKind::SetValue, |_| {})
+            .unwrap();
+        if is_bound {
+            let empty = |_: &nativane_core::Application| Some(Value::from(""));
+            ui.app
+                .bind(host, PropertyId::HostedValue, &[], empty)
+                .unwrap();
+        } else {
+            ui.set(host, PropertyId::HostedValue, "");
+        }
+        let done = act(&ui, "sales", r#"set_value="Mar""#).unwrap();
+        assert_eq!(done.value_unchanged.as_deref(), Some(""), "{is_bound}");
+    }
+}
+
+#[test]
+fn parts_are_asked_for_only_where_the_answer_tells_of_the_node() {
+    let asked = Rc::new(Cell::new(0));
+    let count = Rc::clone(&asked);
+    let (ui, host) = chart(move || {
+        count.set(count.get() + 1);
+        vec![part("Jan", 0.0)]
+    });
+    let column = ui.app.parent(host).unwrap().unwrap();
+    let button = ui.add(column, WidgetKind::Button, "go", "Go");
+    ui.app
+        .set_handler(button, EventKind::Click, |_| {})
+        .unwrap();
+    ui.app
+        .set_handler(host, EventKind::ClickPart, |_| {})
+        .unwrap();
+    let asks = |answer: &dyn Fn()| {
+        let before = asked.get();
+        answer();
+        asked.get() - before
+    };
+    assert_eq!(asks(&|| drop(node(&ui, "go"))), 0);
+    assert_eq!(asks(&|| drop(node(&ui, "above"))), 0);
+    assert_eq!(asks(&|| drop(act(&ui, "go", "click").unwrap())), 0);
+    assert_eq!(
+        asks(&|| drop(ui.call("screenshot", r#"{"target":"go"}"#))),
+        0
+    );
+    assert_eq!(asks(&|| drop(node(&ui, "sales"))), 1);
+    assert_eq!(asks(&|| drop(node(&ui, "main"))), 1);
+    assert_eq!(asks(&|| drop(ui.call("tree", "{}").unwrap())), 1);
+    // For its wrong parts.
+    assert_eq!(asks(&|| drop(ui.issues())), 1);
+    // To find the part, and to tell of the node afterwards.
+    assert_eq!(
+        asks(&|| drop(act(&ui, "sales", r#"click="Jan""#).unwrap())),
+        2
+    );
+}
+
+#[test]
+fn many_wrong_parts_make_a_short_message() {
+    let many = || {
+        let negative = |n: i32| Part {
+            frame: Rect {
+                width: -1.0,
+                ..Rect::default()
+            },
+            ..part(&format!("bar {n}"), 0.0)
+        };
+        (0..40_000).map(negative).collect()
+    };
+    let (ui, _) = chart(many);
+    let issues = node(&ui, "sales").issues;
+    let wrong = |issue: &&Issue| issue.defect == Defect::WrongParts;
+    let message = &issues.iter().find(wrong).unwrap().message;
+    assert!(message.len() < 500, "{} bytes", message.len());
+    assert!(message.contains("\"bar 0\""), "{message}");
+    assert!(message.contains("40000"), "{message}");
 }

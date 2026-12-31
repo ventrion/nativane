@@ -522,7 +522,7 @@ fn pictures_notes_and_hostile_text() {
         })),
         Some("action") => {
             assert_eq!(request["params"]["target"], PATH);
-            Ok(json!({"node": hidden, "turn_error": "broke\nbadly"}))
+            Ok(json!({"node": hidden, "turn_error": "broke\nbadly", "value_unchanged": "3"}))
         }
         _ => Err(json!({"code": -32601, "message": "no"})),
     });
@@ -561,6 +561,7 @@ fn pictures_notes_and_hostile_text() {
             .await;
         assert!(failed.contains("the action was performed"), "{failed}");
         assert!(failed.contains(r"broke\nbadly"), "{failed}");
+        assert!(failed.contains(r#"the value is still "3";"#), "{failed}");
     });
 }
 

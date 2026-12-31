@@ -71,7 +71,7 @@ fn cause(ui: &mut Driver, node: &SampleNode, event: &SampleEvent) {
         ("submit", None) => ui.submit(id, &[&line]),
         // The program hears it, but gives the host no other value.
         ("set_value", Some("String")) => {
-            ui.refuse_value(id, "asked é", &[&format!("{line}: asked é")]);
+            ui.leave_value(id, "asked é", &[&format!("{line}: asked é")]);
         }
         ("click_part", Some("String")) => {
             let part = samples::PART;

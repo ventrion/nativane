@@ -156,6 +156,13 @@
             "string",
             "null"
           ]
+        },
+        "value_unchanged": {
+          "description": "For `set_value` on a NativeHost whose value is neither another one than before\nnor the one asked for: the value that it still has. The application may take\nthe new one later or not at all. Left out otherwise.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -919,7 +926,7 @@
           "type": "string"
         },
         "window_frame": {
-          "description": "The same relative to the content area of the window. Left out if the host is not\nshown.",
+          "description": "The same relative to the content area of the window; null if the host is not\nshown.",
           "anyOf": [
             {
               "$ref": "#/$defs/Frame"

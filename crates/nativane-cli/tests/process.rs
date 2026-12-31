@@ -850,6 +850,26 @@ fn a_host_is_shown_as_what_the_application_calls_it() {
 }
 
 #[test]
+fn a_value_that_a_host_has_not_taken_is_told() {
+    let place = Place::new();
+    let host = || {
+        let mut node = button("rating", "r/native_host[0]");
+        node["kind"] = json!("NativeHost");
+        node["properties"] = json!({ "value": "3" });
+        node
+    };
+    let _app = FakeApp::start(&place, move |request| match request["method"].as_str() {
+        Some("node") => Ok(host()),
+        _ => Ok(json!({ "node": host(), "value_unchanged": "3" })),
+    });
+    let output = place.run(&["set-value", "rating", "4"]);
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    let note = "the value is still \"3\"; the application may take it later or not at all, \
+                look again";
+    assert!(err(&output).contains(note), "{}", err(&output));
+}
+
+#[test]
 fn a_slider_takes_a_number() {
     let place = Place::new();
     let slider = || {
