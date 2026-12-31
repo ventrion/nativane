@@ -7,10 +7,14 @@ use std::path::Path;
 
 const WORKSPACE: &str = "Cargo.toml";
 const SERVER: &str = "crates/nativane-cli/server.json";
+/// The `Cargo.toml` that an author of an extension begins with.
+const TEMPLATE: &str = "docs/reference/apps/extension/Cargo.toml";
+/// The extensions that are released with Nativane, each in a directory of its own.
+const EXTENSIONS: &str = "extensions";
 
 /// A file, and what is before the version there, from the beginning of a line. The
 /// version goes up to the next `"` or space.
-const PLACES: [(&str, &str); 5] = [
+const PLACES: [(&str, &str); 6] = [
     // First, as this is the version that the others have to have.
     (WORKSPACE, "version = \""),
     ("bindings/python/pyproject.toml", "version = \""),
@@ -18,7 +22,38 @@ const PLACES: [(&str, &str); 5] = [
     // For the MCP Registry: that of the server, and that of its package.
     (SERVER, "  \"version\": \""),
     (SERVER, "      \"version\": \""),
+    (TEMPLATE, "nativane = { version = \""),
 ];
+
+/// What a file of an extension has, if the extension has it.
+const OF_EXTENSIONS: [(&str, &str); 3] = [
+    ("python/pyproject.toml", "version = \""),
+    ("python/pyproject.toml", "dependencies = [\"nativane~="),
+    ("go/go.mod", "require github.com/ventrion/nativane/bindings/go v"),
+];
+
+/// All places: those of Nativane, and those of the extensions that are there.
+fn places(root: &Path) -> Result<Vec<(String, &'static str)>, String> {
+    let mut places: Vec<(String, &str)> = PLACES
+        .iter()
+        .map(|&(path, before)| (path.to_owned(), before))
+        .collect();
+    let mut names = Vec::new();
+    for entry in fs::read_dir(root.join(EXTENSIONS)).map_err(|e| format!("{EXTENSIONS}: {e}"))? {
+        let entry = entry.map_err(|e| format!("{EXTENSIONS}: {e}"))?;
+        names.push(entry.file_name().to_string_lossy().into_owned());
+    }
+    names.sort();
+    for name in names {
+        for (file, before) in OF_EXTENSIONS {
+            let path = format!("{EXTENSIONS}/{name}/{file}");
+            if root.join(&path).is_file() {
+                places.push((path, before));
+            }
+        }
+    }
+    Ok(places)
+}
 
 /// Before the version that the crates want of each other.
 const REQUIREMENT: &str = "version = \"=";
@@ -26,11 +61,12 @@ const REQUIREMENT: &str = "version = \"=";
 /// The version of the workspace. An error names each place that has another one.
 pub fn read(root: &Path) -> Result<String, String> {
     let mut found = Vec::new();
-    for (path, before) in PLACES {
-        let text = text(root, path)?;
-        found.push((path, one(&text, path, before)?.to_owned()));
+    for (path, before) in places(root)? {
+        let text = text(root, &path)?;
+        let version = one(&text, &path, before)?.to_owned();
+        found.push((path.clone(), version));
         if path == WORKSPACE {
-            found.extend(requirements(&text).map(|version| (path, version.to_owned())));
+            found.extend(requirements(&text).map(|version| (path.clone(), version.to_owned())));
         }
     }
     let version = found[0].1.clone();
@@ -63,12 +99,12 @@ pub fn write(root: &Path, version: &str) -> Result<(), String> {
     }
     // All are read before one is written.
     let mut files = BTreeMap::new();
-    for (path, before) in PLACES {
-        let text = match files.remove(path) {
+    for (path, before) in places(root)? {
+        let text = match files.remove(&path) {
             Some(text) => text,
-            None => text(root, path)?,
+            None => text(root, &path)?,
         };
-        let old = one(&text, path, before)?.to_owned();
+        let old = one(&text, &path, before)?.to_owned();
         let mut new = text.replacen(
             &format!("\n{before}{old}"),
             &format!("\n{before}{version}"),
@@ -86,7 +122,7 @@ pub fn write(root: &Path, version: &str) -> Result<(), String> {
         files.insert(path, new);
     }
     for (path, new) in files {
-        fs::write(root.join(path), new).map_err(|e| format!("{path}: {e}"))?;
+        fs::write(root.join(&path), new).map_err(|e| format!("{path}: {e}"))?;
     }
     Ok(())
 }
@@ -115,12 +151,16 @@ fn requirements(text: &str) -> impl Iterator<Item = &str> {
 mod tests {
     use super::*;
 
+    fn checkout() -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
+    }
+
     fn copy() -> tempfile::TempDir {
         let root = tempfile::tempdir().unwrap();
-        for (path, _) in PLACES {
-            let to = root.path().join(path);
+        for (path, _) in places(&checkout()).unwrap() {
+            let to = root.path().join(&path);
             fs::create_dir_all(to.parent().unwrap()).unwrap();
-            let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(path);
+            let from = checkout().join(path);
             fs::copy(from, to).unwrap();
         }
         root
@@ -128,7 +168,7 @@ mod tests {
 
     #[test]
     fn all_places_have_the_version_of_the_workspace() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let root = checkout();
         assert_eq!(read(&root).unwrap(), env!("CARGO_PKG_VERSION"));
     }
 
@@ -145,12 +185,26 @@ mod tests {
         );
 
         write(root.path(), &old).unwrap();
-        for (path, _) in PLACES {
-            let was = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(path);
+        for (path, _) in places(&checkout()).unwrap() {
+            let was = checkout().join(&path);
             assert_eq!(
-                fs::read_to_string(root.path().join(path)).unwrap(),
+                fs::read_to_string(root.path().join(&path)).unwrap(),
                 fs::read_to_string(was).unwrap()
             );
+        }
+    }
+
+    #[test]
+    fn the_packages_of_the_extensions_follow() {
+        let root = copy();
+        write(root.path(), "12.0.345").unwrap();
+        for (file, has) in [
+            ("python/pyproject.toml", "nativane~=12.0.345\""),
+            ("go/go.mod", "bindings/go v12.0.345\n"),
+        ] {
+            let text = fs::read_to_string(root.path().join("extensions/sample").join(file));
+            let text = text.unwrap();
+            assert!(text.contains(has), "{text}");
         }
     }
 

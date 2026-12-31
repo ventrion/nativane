@@ -1,0 +1,333 @@
+#!/usr/bin/env bash
+# The packages of an extension, for the platform on which this runs. Run it in the directory
+# of the extension, or name that:
+#
+#   scripts/release/extension.sh build [directory]    into <target of Cargo>/packages/<name>
+#   scripts/release/extension.sh test [directory]     uses those and those of Nativane, and
+#                                                     nothing else of either but the programs
+#
+# `build` makes the archive for C and C++ with a CMake package, which has the shared library
+# that Go links too, the wheel, the module of Go as a proxy of Go serves it, and the crate.
+# It publishes nothing. It needs what scripts/release/library.sh needs, and packs Nativane's
+# version of the checkout into what the packages want.
+#
+# `test` needs `scripts/release/library.sh build` of the same checkout, a display, and Go. It
+# builds in an empty directory the programs of the extension, `examples/*.{rs,cpp,py}` and
+# `go/examples/*`, starts each and operates it: with `examples/operate.sh`, a script of
+# commands of `nativane`, and else by looking at it. The window is called `main`.
+#
+# NATIVANE_PACKAGES=quick is for the checks: a debug build without the controls, and no
+# build of the crate from its package.
+#
+# It has to work with the Bash of macOS, version 3.2, and with Git Bash.
+set -euo pipefail
+
+usage() {
+    echo "usage: scripts/release/extension.sh build|test [directory]" >&2
+    exit 2
+}
+[[ $# == 1 || $# == 2 ]] || usage
+[[ $1 == build || $1 == test ]] || usage
+action=$1
+directory=$(cd "${2:-.}" && pwd)
+
+# shellcheck source=scripts/release/common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+[[ ! $is_windows ]] || directory=$(cygpath -m "$directory")
+
+python() {
+    uv run --no-project --python '>=3.11' python "$@"
+}
+
+nativane_version=$(cd "$root" && cargo --quiet --locked xtask version | tr -d '\r')
+described=$(python "$root/scripts/release/extension.py" describe "$directory" "$nativane_version" | tr -d '\r')
+eval "$described"
+
+quick=''
+[[ ${NATIVANE_PACKAGES:-} != quick ]] || quick=yes
+library=$prefix$prefixed.$extension
+packages=$cargo_target/packages/$name
+work=$cargo_target/packages-work/$name
+archive=$name-$version-$platform
+crates=(nativane nativane-appkit nativane-core nativane-gtk nativane-headless nativane-inspect
+    nativane-web nativane-win32)
+
+build_library() {
+    local one built=()
+    if [[ $quick ]]; then
+        cargo build --manifest-path "$directory/Cargo.toml" $lock --lib --no-default-features \
+            --features c-abi
+        built=("$cargo_target/debug/$library")
+    else
+        for one in "${targets[@]}"; do
+            cargo build --manifest-path "$directory/Cargo.toml" $lock --release --lib \
+                --no-default-features --features "c-abi widget" --target "$one"
+            built+=("$cargo_target/$one/release/$library")
+        done
+    fi
+    merge_library "$work/lib/$library" "${built[@]}"
+    # Programs find it beside those that link it, wherever that is. Cargo has written the
+    # place where it was built into it.
+    if [[ $is_macos ]]; then
+        install_name_tool -id "@rpath/$library" "$work/lib/$library"
+        codesign --force --sign - "$work/lib/$library"
+    fi
+}
+
+# The licences that go with the library: that of the extension, and of what is in it.
+licences() {
+    local file
+    mkdir -p "$work/licences"
+    for file in "$directory"/LICENSE*; do
+        [[ ! -f $file ]] || cp "$file" "$work/licences"
+    done
+    # An extension in the checkout of Nativane has its licence.
+    if [[ ! -f $work/licences/LICENSE && $directory == "$root"/* ]]; then
+        cp "$root/LICENSE" "$work/licences"
+    fi
+    [[ -n $(ls "$work/licences") ]] ||
+        echo "warning: there is no file LICENSE in $directory, so the packages have none" >&2
+    [[ $quick ]] || python "$root/scripts/release/licences.py" --of "$name" \
+        --manifest-path "$directory/Cargo.toml" --package "$name" --features "c-abi widget" \
+        "$work/licences/THIRD-PARTY.txt" "${targets[@]}"
+}
+
+build_crate() {
+    local crate arguments=() workspace
+    # The crates of Nativane from the checkout, as they may not be on crates.io yet.
+    for crate in "${crates[@]}"; do
+        arguments+=(--config "patch.crates-io.$crate.path='$root/crates/$crate'")
+    done
+    [[ ! $quick ]] || arguments+=(--no-verify)
+    # Cargo would write into the lock file what of these it has not used.
+    workspace=$(cargo locate-project --workspace --message-format plain \
+        --manifest-path "$directory/Cargo.toml" | tr -d '\r')
+    cp "${workspace%Cargo.toml}Cargo.lock" "$work/Cargo.lock"
+    local status=0
+    cargo package --manifest-path "$directory/Cargo.toml" --allow-dirty "${arguments[@]}" ||
+        status=$?
+    cp "$work/Cargo.lock" "${workspace%Cargo.toml}Cargo.lock"
+    ((status == 0)) || exit "$status"
+    cp "$cargo_target/package/$name-$version.crate" "$packages"
+}
+
+build_archive() {
+    cmake_compiler
+    cmake -S "$root/scripts/release/cmake" -B "$work/cmake" \
+        "-DEXTENSION_NAME=$name" "-DEXTENSION_VERSION=$version" \
+        "-DEXTENSION_DIR=$directory" "-DEXTENSION_LIBRARY=$work/lib/$library" \
+        "-DEXTENSION_COMPONENT=$component" "-DNATIVANE_VERSION=$nativane_version"
+    cmake --install "$work/cmake" --prefix "$work/$archive"
+    cp "$work/licences"/* "$work/$archive" 2> /dev/null || true
+    pack "$work" "$archive" "$packages"
+}
+
+build_python() {
+    local project=$work/python
+    cp -R "$directory/python" "$project"
+    find "$project" \( -name __pycache__ -o -name '*.egg-info' \) -prune -exec rm -rf {} +
+    # What puts the library into the wheel of Nativane.
+    cp "$root/bindings/python/hatch_build.py" "$project"
+    grep -q '^\[tool.hatch.build.targets.wheel.hooks.custom\]' "$project/pyproject.toml" ||
+        printf '\n[tool.hatch.build.targets.wheel.hooks.custom]\n' >> "$project/pyproject.toml"
+    (
+        export NATIVANE_LIBRARY=$work/lib/$library NATIVANE_WHEEL_PACKAGE=$prefixed
+        if [[ -f $work/licences/LICENSE ]]; then
+            export NATIVANE_WHEEL_LICENSE=$work/licences/LICENSE
+        fi
+        if [[ -f $work/licences/THIRD-PARTY.txt ]]; then
+            export NATIVANE_THIRD_PARTY=$work/licences/THIRD-PARTY.txt
+        fi
+        build_wheel "$project" "$packages"
+    )
+}
+
+build() {
+    rm -rf "$packages" "$work"
+    mkdir -p "$packages" "$work/lib"
+    build_library
+    licences
+    build_crate
+    build_archive
+    [[ ! $python ]] || build_python
+    [[ ! $module ]] ||
+        python "$root/scripts/release/extension.py" module "$directory/go" "$version" \
+            "$packages/go-proxy"
+    echo "the packages of $name $version are in $packages:"
+    (cd "$packages" && find . -type f -exec ls -l {} + | awk '{ print $5, $NF }')
+}
+
+app=''
+cli=${CARGO_TARGET_DIR:-$target}/debug
+test_directory=''
+
+# operate <what> <program> [argument...]: starts the program, and does with it what an agent
+# would.
+operate() {
+    local what=$1 sockets deadline log=$test_directory/$1.log
+    shift
+    sockets=$(mktemp -d)
+    (
+        export NATIVANE_INSPECT=1 XDG_RUNTIME_DIR=$sockets PATH=$cli:$PATH
+        if [[ $is_windows ]]; then
+            LOCALAPPDATA=$(cygpath -w "$sockets")
+            export LOCALAPPDATA
+        fi
+        "$@" > "$log" 2>&1 &
+        app=$!
+        stop() {
+            kill "$app" 2> /dev/null || true
+            echo "$what: $1" >&2
+            tail -n 30 "$log" >&2
+            exit 1
+        }
+        deadline=$((SECONDS + 60))
+        until nativane tree > /dev/null 2>&1; do
+            kill -0 "$app" 2> /dev/null || stop "the program has ended"
+            ((SECONDS < deadline)) || stop "the program cannot be reached"
+            sleep 0.1
+        done
+        if [[ -f $directory/examples/operate.sh ]]; then
+            bash -euo pipefail "$directory/examples/operate.sh" || stop "operating it has failed"
+        else
+            nativane tree || stop "it cannot be looked at"
+            nativane issues || stop "it has issues"
+        fi
+        nativane close main > /dev/null || stop "its window cannot be closed"
+        deadline=$((SECONDS + 20))
+        while kill -0 "$app" 2> /dev/null; do
+            ((SECONDS < deadline)) || stop "the program does not end"
+            sleep 0.1
+        done
+        wait "$app" || stop "the program has failed"
+        echo "$what: built from the packages, operated and closed"
+    )
+    rm -rf "$sockets"
+}
+
+test_rust() {
+    local crate file examples=$cargo_target/packages-work/rust
+    tar -C "$test_directory" -xzf "$packages/$name-$version.crate"
+    mkdir "$test_directory/.cargo"
+    echo '[patch.crates-io]' > "$test_directory/.cargo/config.toml"
+    for crate in "${crates[@]}"; do
+        echo "$crate = { path = '$root/crates/$crate' }" >> "$test_directory/.cargo/config.toml"
+    done
+    (cd "$test_directory/$name-$version" &&
+        CARGO_TARGET_DIR=$examples cargo build --examples --features nativane/inspect)
+    for file in "$test_directory/$name-$version"/examples/*.rs; do
+        file=${file##*/}
+        operate "rust-${file%.rs}" "$examples/debug/examples/${file%.rs}$suffix"
+    done
+}
+
+test_cpp() {
+    local file one installed=$1 ours=$2 project=$test_directory/cpp
+    mkdir "$project"
+    cp "$directory"/examples/*.cpp "$project"
+    printf '%s\n' 'cmake_minimum_required(VERSION 3.21)' 'project(application LANGUAGES CXX)' \
+        "find_package($name REQUIRED)" > "$project/CMakeLists.txt"
+    for file in "$project"/*.cpp; do
+        one=${file##*/}
+        one=${one%.cpp}
+        cat >> "$project/CMakeLists.txt" <<END
+add_executable($one $one.cpp)
+target_link_libraries($one PRIVATE $name::$name)
+if(WIN32)
+    # Windows looks for the libraries next to the program.
+    add_custom_command(TARGET $one POST_BUILD
+        COMMAND \${CMAKE_COMMAND} -E copy_if_different \$<TARGET_RUNTIME_DLLS:$one>
+            \$<TARGET_FILE_DIR:$one>
+        COMMAND_EXPAND_LISTS)
+endif()
+END
+    done
+    cmake_compiler
+    cmake -S "$project" -B "$project/build" -DCMAKE_BUILD_TYPE=Release \
+        "-DCMAKE_PREFIX_PATH=$installed;$ours"
+    cmake --build "$project/build"
+    for file in "$project"/*.cpp; do
+        one=${file##*/}
+        operate "cpp-${one%.cpp}" "$project/build/${one%.cpp}$suffix"
+    done
+}
+
+test_go() {
+    local program one installed=$1 ours=$2 project=$test_directory/go lib=lib proxy
+    [[ ! $is_windows ]] || lib=bin
+    mkdir "$project"
+    printf '%s\n' 'module application' '' 'go 1.24' > "$project/go.mod"
+    python "$root/scripts/release/extension.py" module "$root/bindings/go" "$nativane_version" \
+        "$test_directory/go-proxy"
+    proxy=file://${is_windows:+/}
+    (
+        cd "$project"
+        export GOWORK=off GOSUMDB=off GOMODCACHE=$test_directory/go-modules
+        export GOFLAGS='-mod=mod -modcacherw'
+        export GOPROXY="$proxy$test_directory/go-proxy,$proxy$packages/go-proxy"
+        export CGO_LDFLAGS="'-L$installed/$lib' '-L$ours/$lib'"
+        [[ $is_windows ]] ||
+            CGO_LDFLAGS+=" '-Wl,-rpath,$installed/$lib' '-Wl,-rpath,$ours/$lib'"
+        go mod edit "-require=$module@v$version" \
+            "-require=github.com/ventrion/nativane/bindings/go@v$nativane_version"
+        for program in "$directory"/go/examples/*/; do
+            one=$(basename "$program")
+            mkdir "$one"
+            cp "$program"*.go "$one"
+            go build -o "$one$suffix" "./$one"
+        done
+    )
+    [[ ! $is_windows ]] || cp "$installed/bin/"*.dll "$ours/bin/"*.dll "$project"
+    for program in "$directory"/go/examples/*/; do
+        one=$(basename "$program")
+        operate "go-$one" "$project/$one$suffix"
+    done
+}
+
+test_python() {
+    local python_3 file installed=$test_directory/python
+    uv python install 3.14
+    python_3=$(uv python find --no-project 3.14)
+    # The wheel names the one of Nativane that it needs, which is found beside it.
+    uv pip install --no-index --find-links "$target/dist" --find-links "$packages" \
+        --python "$python_3" --target "$installed" "$name==$version"
+    cp "$directory"/examples/*.py "$test_directory"
+    for file in "$test_directory"/*.py; do
+        file=${file##*/}
+        (
+            export PYTHONPATH=$installed
+            operate "python-${file%.py}" "$python_3" "$test_directory/$file"
+        )
+    done
+}
+
+test_packages() {
+    local ours=nativane-$nativane_version-$platform place
+    [[ -d $packages ]] || {
+        echo "there are no packages: run \`extension.sh build\` first" >&2
+        exit 1
+    }
+    cargo build --locked --manifest-path "$root/Cargo.toml" -p nativane-cli
+    test_directory=$(mktemp -d)
+    [[ ! $is_windows ]] || test_directory=$(cygpath -m "$test_directory")
+    # With a space, as the name of a user can give a directory one.
+    place="$test_directory/a place"
+    mkdir "$place"
+    unpack "$target/dist" "$ours" "$place"
+    unpack "$packages" "$archive" "$place"
+    unset NATIVANE_LIBRARY LD_LIBRARY_PATH DYLD_LIBRARY_PATH
+    unset "$(printf %s "$prefixed" | tr '[:lower:]' '[:upper:]')_LIBRARY"
+    cd "$test_directory"
+    test_rust
+    ! compgen -G "$directory/examples/*.cpp" > /dev/null ||
+        test_cpp "$place/$archive" "$place/$ours"
+    [[ ! $module ]] || test_go "$place/$archive" "$place/$ours"
+    [[ ! $python ]] || test_python
+    cd "$root"
+    rm -rf "$test_directory"
+}
+
+case $action in
+    build) build ;;
+    test) test_packages ;;
+esac
