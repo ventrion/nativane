@@ -504,6 +504,10 @@ impl Own {
         let pressed = self.pressed.take();
         // SAFETY: takes nothing.
         let _ = unsafe { ReleaseCapture() };
+        // It keeps the mouse also if it was disabled or hidden meanwhile.
+        if !is_enabled(self.window.get()) || !self.is_in_view() {
+            return;
+        }
         // As a button: with the mouse still on it. The parts may have moved meanwhile, and the
         // name that was pressed is what counts.
         if let Some(name) = self

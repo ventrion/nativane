@@ -727,6 +727,18 @@ fn the_mouse_and_the_keys_choose_as_in_a_radio_group() {
     shown.draw(vec![part("above", [0.0, 0.0, 20.0, 40.0])]);
     shown.mouse(wm::WM_LBUTTONUP, 5, 5);
     assert_eq!(shown.choices(), ["above"], "it has moved");
+    // Disabled while the button is down, which ends the click.
+    shown.draw(row(&["a"]));
+    shown.mouse(wm::WM_LBUTTONDOWN, 15, 15);
+    // SAFETY: takes a handle.
+    let _ = unsafe { EnableWindow(shown.widget, false) };
+    shown.mouse(wm::WM_LBUTTONUP, 15, 15);
+    assert_eq!(shown.choices(), [""; 0]);
+    // SAFETY: as above.
+    let _ = unsafe { EnableWindow(shown.widget, true) };
+    shown.mouse(wm::WM_LBUTTONDOWN, 15, 15);
+    shown.mouse(wm::WM_LBUTTONUP, 15, 15);
+    assert_eq!(shown.choices(), ["a"]);
 }
 
 #[test]
