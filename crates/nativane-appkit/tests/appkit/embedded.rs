@@ -495,16 +495,6 @@ fn what_is_below_the_view_moves_with_the_height_for_its_width() {
         let below = below.frameForAlignmentRect(below.alignmentRectForFrame(below.frame()));
         let gap = view.frame().origin.y - (below.origin.y + below.size.height);
         assert!(gap.abs() < 3.0, "{gap}");
-        eprintln!(
-            "at {width}: {:?} asks {:?} least {:?}",
-            view.frame().size,
-            size_of(&view),
-            view.constraints()
-                .to_vec()
-                .iter()
-                .map(|c| c.constant())
-                .collect::<Vec<_>>()
-        );
         view.frame().size.height
     };
     let one = height(600.0);
@@ -617,7 +607,7 @@ fn return_stays_in_the_tree_and_escape_leaves_it() {
         around.tap(RETURN);
         wait_for("the click", || !page.clicked.borrow().is_empty());
         assert_eq!(page.clicked.take(), [primary]);
-        assert!(around.seen.take().is_empty(), "Return has left the tree");
+        assert_eq!(around.seen.take(), [""; 0], "Return has left the tree");
         around.tap(ESCAPE);
         assert_eq!(around.seen.take(), ["escape"]);
         // With Command it is a shortcut of the program.

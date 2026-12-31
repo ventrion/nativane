@@ -1,7 +1,7 @@
 //! The view that a program puts into its window for an embedded Window, and what the backend
 //! has to know of the events there.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ptr::{NonNull, null_mut};
 use std::rc::Weak;
 
@@ -35,6 +35,7 @@ pub(crate) struct OfShell {
     /// Not less wide and not less high than what the content needs. The view holds them, and
     /// they hold what they were made of, which leads back to it.
     least: RefCell<Vec<ObjectWeak<NSLayoutConstraint>>>,
+    least_size: Cell<NSSize>,
 }
 
 define_class!(
@@ -63,6 +64,15 @@ define_class!(
             self.ask((), |shared, node| shared.shell_sized(node));
         }
 
+        /// Not at once: a constraint that changes while AppKit gives the views their frames
+        /// has no effect before something else changes.
+        #[unsafe(method(updateConstraints))]
+        fn update_constraints(&self) {
+            self.follow_least_size();
+            // SAFETY: the method takes nothing.
+            unsafe { msg_send![super(self), updateConstraints] }
+        }
+
         /// The program gives it the focus, which goes on to a control.
         #[unsafe(method(becomeFirstResponder))]
         fn become_first_responder(&self) -> bool {
@@ -77,6 +87,7 @@ impl Shell {
         let this = Shell::alloc(main).set_ivars(OfShell {
             lost: Lost(shared, node),
             least: RefCell::default(),
+            least_size: Cell::new(NSSize::ZERO),
         });
         // SAFETY: the initializer of `NSView`, which the class does not change.
         let shell: Retained<Shell> = unsafe { msg_send![super(this), initWithFrame: NSRect::ZERO] };
@@ -112,21 +123,21 @@ impl Shell {
 
     /// Has Auto Layout ask for the natural size again, and gives it the least one.
     pub fn ask_again(&self, least: NSSize) {
-        let constraints: Vec<_> = {
-            let constraints = self.ivars().least.borrow();
-            constraints.iter().map(ObjectWeak::load).collect()
-        };
-        for (constraint, length) in constraints.into_iter().zip([least.width, least.height]) {
-            let Some(constraint) = constraint else {
-                continue;
-            };
-            if constraint.constant() != length {
+        self.ivars().least_size.set(least);
+        self.invalidateIntrinsicContentSize();
+        self.setNeedsUpdateConstraints(true);
+    }
+
+    fn follow_least_size(&self) {
+        let NSSize { width, height } = self.ivars().least_size.get();
+        let least = self.ivars().least.borrow();
+        for (constraint, length) in least.iter().zip([width, height]) {
+            if let Some(constraint) = constraint.load()
+                && constraint.constant() != length
+            {
                 constraint.setConstant(length);
             }
         }
-        self.invalidateIntrinsicContentSize();
-        // Also in the middle of a pass that has just given it another width.
-        self.setNeedsUpdateConstraints(true);
     }
 }
 
@@ -189,8 +200,11 @@ pub(crate) fn way_from(shell: &NSView) -> Way {
     let mut view = first.clone();
     for _ in 0..MOST {
         if !view.isDescendantOf(shell) {
-            return match view.window() == shell.window() {
+            let window = view.window();
+            return match window == shell.window() {
                 true => Way::Out(view),
+                // A control that has just been taken out.
+                false if window.is_none() => Way::Broken,
                 false => Way::Nowhere,
             };
         }
