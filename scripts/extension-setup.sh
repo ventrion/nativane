@@ -135,6 +135,12 @@ run_go() {
     # end: go
 }
 
+# It writes over nothing that is there.
+mkdir ../taken && touch ../taken/Cargo.toml
+if (cd ../taken && ../nativane/scripts/extension-new.sh a-b Ab a.example/go) > log 2>&1 ||
+    [[ $(ls ../taken) != Cargo.toml ]]; then
+    fail "extension-new.sh writes into a directory that has one of its files"
+fi
 # snippet: copy
 ../nativane/scripts/extension-new.sh acme-gauge Gauge github.com/acme/widgets/go
 # end: copy

@@ -20,7 +20,6 @@ export NAME=$1 KIND=$2 MODULE=$3
 [[ $KIND =~ ^[A-Z][A-Za-z0-9]*$ ]] || fail "the kind is written LikeThis"
 [[ $MODULE =~ ^[A-Za-z0-9._~/-]+$ && $MODULE == */* ]] ||
     fail "the module of Go is a path, such as github.com/acme/widgets/go"
-[[ ! -e extension.toml ]] || fail "there is an extension here already"
 
 # The other spellings, as nativane-bindgen derives them.
 export PREFIX=${NAME//-/_}
@@ -32,18 +31,20 @@ NEW=New$KIND
 [[ ${package##*/} != "$(printf %s "$KIND" | tr '[:upper:]' '[:lower:]')" ]] || NEW=New
 export UPPER FUNCTION NEW
 
-files=()
-for file in extension.toml CMakeLists.txt src/{lib,platform,view,gtk,win32,appkit}.rs \
-    examples/number.{rs,cpp,py} "python/src/nativane_sample/__init__.py" \
-    go/go.mod go/examples/number/main.go; do
-    to=${file/nativane_sample/$PREFIX}
-    mkdir -p "$(dirname "$to")"
-    cp "$sample/$file" "$to"
-    files+=("$to")
+written=(extension.toml CMakeLists.txt src/{lib,platform,view,gtk,win32,appkit}.rs
+    examples/number.{rs,cpp,py} python/src/nativane_sample/__init__.py
+    go/go.mod go/examples/number/main.go)
+files=("${written[@]/nativane_sample/$PREFIX}" Cargo.toml)
+# All before the first is copied, so that nothing is half done.
+for to in "${files[@]}"; do
+    [[ ! -e $to && ! -L $to ]] || fail "$to is there already, and is not written over"
+done
+for i in "${!written[@]}"; do
+    mkdir -p "$(dirname "${files[i]}")"
+    cp "$sample/${written[i]}" "${files[i]}"
 done
 # Not that of the sample, which is a part of the workspace of Nativane.
 cp "$root/docs/reference/apps/extension/Cargo.toml" .
-files+=(Cargo.toml)
 
 perl -pi -e '
     s{\Qgithub.com/ventrion/nativane/extensions/sample/go\E}{$ENV{MODULE}}g;
