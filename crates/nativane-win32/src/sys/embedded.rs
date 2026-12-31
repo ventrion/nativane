@@ -13,8 +13,7 @@ use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId}
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::Controls::{DrawThemeParentBackground, NMHDR};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, MAPVK_VK_TO_VSC, MapVirtualKeyW, VK_CONTROL, VK_DOWN, VK_LEFT, VK_MENU, VK_RETURN,
-    VK_RIGHT, VK_TAB, VK_UP,
+    GetKeyState, VK_CONTROL, VK_DOWN, VK_LEFT, VK_MENU, VK_RETURN, VK_RIGHT, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging as wm;
 use windows::core::{Error, PCWSTR, Result, w};
@@ -262,14 +261,11 @@ impl Taken {
     }
 
     /// The same key as if it was Tab, for the character that Windows makes of Tab where the
-    /// loop has not moved the focus with it.
+    /// loop has not moved the focus with it. Ctrl+I makes the same one, which
+    /// [`is_tab_for_dialog`](Self::is_tab_for_dialog) tells apart.
     pub fn unused_tab(&self) -> Option<Taken> {
         const TAB: usize = 0x09;
-        // SAFETY: takes numbers.
-        let code = unsafe { MapVirtualKeyW(VK_TAB.0.into(), MAPVK_VK_TO_VSC) };
-        // Ctrl+I makes the same character.
-        let is_tab = (self.0.lParam.0 >> 16) as u32 & 0xff == code;
-        let is_unused = self.0.message == wm::WM_CHAR && self.0.wParam.0 == TAB && is_tab;
+        let is_unused = self.0.message == wm::WM_CHAR && self.0.wParam.0 == TAB;
         is_unused.then_some(Taken(wm::MSG {
             message: wm::WM_KEYDOWN,
             wParam: WPARAM(VK_TAB.0.into()),

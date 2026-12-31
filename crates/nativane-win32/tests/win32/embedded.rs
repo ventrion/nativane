@@ -132,8 +132,8 @@ fn tab_goes_into_the_tree_and_out_again_in_both_directions() {
     let first = page.add(WidgetKind::TextInput, "");
     let view = page.add(WidgetKind::ScrollView, "");
     let inner = page.button(view, "inside");
-    page.wait_shown(inner);
     around.come_to_front();
+    page.wait_shown(inner);
     // It has not taken the focus as it was shown.
     assert!(!is_in(page.shell, focus()));
     give_focus(around.edit);
@@ -167,8 +167,8 @@ fn enter_and_the_arrows_stay_in_the_tree_and_escape_leaves_it() {
     let save = page.button(page.column, "save");
     page.set(save, PropertyId::Primary, true);
     let area = page.add(WidgetKind::TextArea, "");
-    page.wait_shown(save);
     around.come_to_front();
+    page.wait_shown(save);
     let commands = &around.state.commands;
     page.app.focus(input).unwrap();
     page.wait_focus(input);
@@ -223,8 +223,8 @@ fn a_loop_that_knows_no_dialogs_has_the_keys_of_the_tree() {
     let area = page.add(WidgetKind::TextArea, "");
     let save = page.button(page.column, "save");
     page.set(save, PropertyId::Primary, true);
-    page.wait_shown(save);
     around.come_to_front();
+    page.wait_shown(save);
     page.app.focus(input).unwrap();
     page.wait_focus(input);
     press(&[], VK_RETURN);
@@ -392,7 +392,7 @@ fn two_dialogs_in_one_window_free_it_when_both_are_gone() {
     let (two, _) = second.dialog();
     assert!(!is_enabled(around.window));
     first.app.close(one).unwrap();
-    wait_for("the first one goes", || first.observe(one).is_none());
+    wait_for("the first one goes", || first.app.observe(one).is_err());
     assert!(!is_enabled(around.window));
     second.app.close(two).unwrap();
     wait_for("the second one goes", || is_enabled(around.window));
@@ -448,25 +448,17 @@ fn it_moves_to_another_window_and_looks_as_it_is_there() {
         .unwrap();
     around.show();
     page.wait_shown(label);
-    // Red, green and blue of the corner, and the brightest of the picture.
-    let seen = || {
-        page.app.request_drawing(page.window).unwrap();
-        let png = page.app.capture(page.window).unwrap().png;
-        let mut reader = png::Decoder::new(std::io::Cursor::new(png))
-            .read_info()
-            .unwrap();
-        let mut bytes = vec![0; reader.output_buffer_size().unwrap()];
-        reader.next_frame(&mut bytes).unwrap();
-        let color = [bytes[0], bytes[1], bytes[2]];
-        (color, bytes.iter().copied().max().unwrap())
-    };
+    let seen = || page.colors();
     wait_for("the colour of the window", || seen().0 == [0xff; 3]);
     let other = Around::new();
     other.state.color.set(DARK);
     other.show();
     let (dialog, _) = page.dialog();
     other.take(page.shell);
-    wait_for("the dark colour", || seen() == ([0x10, 0x20, 0x30], 0xff));
+    wait_for("the dark colour", || {
+        let (corner, _, brightest) = seen();
+        (corner, brightest) == ([0x10, 0x20, 0x30], 0xff)
+    });
     wait_for("the Dialog follows", || {
         // SAFETY: takes a handle.
         let owner = unsafe { wm::GetWindow(page.handle(dialog), wm::GW_OWNER) };
@@ -506,15 +498,11 @@ fn turns_run_in_a_loop_of_windows() {
         });
         done.unwrap();
         let is_done = is_open.recv_timeout(PATIENCE).is_ok();
+        let found = HWND(found as *mut _);
         // SAFETY: the message has no pointers.
-        let answer = nativane_win32::windows::Win32::Foundation::WPARAM(1);
         let _ = unsafe {
-            wm::PostMessageW(
-                Some(HWND(found as *mut _)),
-                wm::WM_COMMAND,
-                answer,
-                Default::default(),
-            )
+            let none = (Default::default(), Default::default());
+            wm::PostMessageW(Some(found), wm::WM_CLOSE, none.0, none.1)
         };
         is_done
     });

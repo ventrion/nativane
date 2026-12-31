@@ -368,6 +368,20 @@ impl Page {
         assert_eq!(self.clicked.take(), [button]);
     }
 
+    /// Red, green and blue of the corner of the Window, and the darkest and the brightest
+    /// of all of it.
+    pub fn colors(&self) -> ([u8; 3], u8, u8) {
+        self.app.request_drawing(self.window).unwrap();
+        let png = self.app.capture(self.window).unwrap().png;
+        let decoder = png::Decoder::new(std::io::Cursor::new(png));
+        let mut reader = decoder.read_info().unwrap();
+        let mut bytes = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut bytes).unwrap();
+        let all = || bytes.iter().copied();
+        let corner = [bytes[0], bytes[1], bytes[2]];
+        (corner, all().min().unwrap(), all().max().unwrap())
+    }
+
     /// A Dialog over the Window, with a button that is the primary one.
     pub fn dialog(&self) -> (NodeId, NodeId) {
         let dialog = self.app.create(WidgetKind::Dialog).unwrap();
@@ -383,15 +397,21 @@ impl Page {
 }
 
 /// One page in one window, with nothing else on the desktop of the test.
-pub struct Scene {
+pub struct Scene<T = MutexGuard<'static, ()>> {
     pub page: Page,
     pub around: Around,
-    _serial: MutexGuard<'static, ()>,
+    _serial: T,
 }
 
 impl Scene {
     pub fn new() -> Scene {
-        let serial = alone();
+        Scene::with(alone())
+    }
+}
+
+impl<T> Scene<T> {
+    /// While this keeps the other tests from running.
+    pub fn with(serial: T) -> Scene<T> {
         be_aware();
         let (page, around) = (page(), Around::new());
         around.take(page.shell);
@@ -403,7 +423,7 @@ impl Scene {
     }
 }
 
-impl Drop for Scene {
+impl<T> Drop for Scene<T> {
     fn drop(&mut self) {
         // Before the window, so that nothing waits for a turn.
         self.page.running.quit();
