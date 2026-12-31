@@ -141,6 +141,55 @@ impl<I> Drop for Held<I> {
     }
 }
 
+thread_local! {
+    /// The instances whose nodes have ended within an internal event.
+    static ENDED: RefCell<Vec<Rc<dyn Any>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Keeps an instance while the library has called an internal event, whatever ends its node
+/// meanwhile: the library goes on with it after that.
+struct Kept {
+    ui: Ui,
+    held: Option<Rc<dyn Any>>,
+}
+
+impl Drop for Kept {
+    /// The function returns to the library next, so the instance is freed later, if this is
+    /// the last one that has it: by a turn, or by the end of the application.
+    fn drop(&mut self) {
+        let last = self.held.take().filter(|held| Rc::strong_count(held) == 1);
+        let Some(held) = last else {
+            return;
+        };
+        // Fails only while the thread ends.
+        let _ = ENDED.try_with(|all| {
+            // Borrowed until this is posted, as the callback is dropped at once if the
+            // application has ended, which is too early. Then the next extension that is made
+            // on this thread frees it, or the end of the thread.
+            let mut all = all.borrow_mut();
+            all.push(held);
+            if let Some(app) = self.ui.application() {
+                let free = FreeEnded;
+                let _ = app.poster().post(move |_| drop(free));
+            }
+        });
+    }
+}
+
+/// Frees these instances when it is dropped, so also with a callback that never ran.
+struct FreeEnded;
+
+impl Drop for FreeEnded {
+    fn drop(&mut self) {
+        let ended = ENDED.try_with(|all| {
+            let all = all.try_borrow_mut();
+            all.map(|mut all| std::mem::take(&mut *all))
+        });
+        // Nothing is borrowed while the libraries end them.
+        drop(ended);
+    }
+}
+
 /// What is known of a property.
 #[derive(Default)]
 struct Tracked {
@@ -335,6 +384,8 @@ impl<I: 'static> Extension<I> {
         widget: impl FnOnce(&I) -> W,
     ) -> Extension<I> {
         let made = ui.call(kind, "new");
+        // Those that no application is left for.
+        drop(FreeEnded);
         let make = |app: &Application| {
             let node = app.create(WidgetKind::NativeHost)?;
             let fill = || {
@@ -565,7 +616,8 @@ impl<I: 'static> Extension<I> {
     /// Sets the function for an event that only the package of the extension hears, such as
     /// that for the next picture. It runs at once, within the library, which waits for it, so
     /// the function may call the library again. It only computes: what it sets is an error,
-    /// and its errors are told of in the next turn.
+    /// and its errors are told of in the next turn. If the node ends within it, the instance
+    /// is dropped after it has returned to the library.
     #[track_caller]
     pub fn hear<T: 'static, E: Display>(
         &self,
@@ -577,7 +629,13 @@ impl<I: 'static> Extension<I> {
             let ui = self.0.node().ui();
             let held = Held::<I>::of(app, ui, id)?;
             let handler = RefCell::new(handler);
+            let weak = Rc::downgrade(&held);
             let run = move |value| {
+                // Until everything else here is done, also after a panic.
+                let _kept = Kept {
+                    ui,
+                    held: weak.upgrade().map(|held| held as Rc<dyn Any>),
+                };
                 // Never within itself, whatever the library does.
                 if let Some(app) = ui.application()
                     && let Ok(mut handler) = handler.try_borrow_mut()
