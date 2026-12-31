@@ -528,6 +528,26 @@ mod tests {
         assert_eq!(at(&mut glides, 7.3, 0.1), (0.1, false));
     }
 
+    /// The pens in the other languages are tested with the same numbers.
+    #[test]
+    fn a_value_glides_as_in_every_language() {
+        let mut glides = Glides::default();
+        let lines = include_str!("../tests/glide.txt").lines();
+        let mut count = 0;
+        for line in lines.filter(|line| !line.starts_with('#')) {
+            let numbers: Vec<f64> = line.split(' ').map(|n| n.parse().unwrap()).collect();
+            let [time, value, seconds, is_animated, shown, is_moving] = numbers[..] else {
+                panic!("{line}");
+            };
+            glides.begin(time, is_animated != 0.0);
+            assert_eq!(glides.glide("a", value, seconds), Some(shown), "{line}");
+            glides.end();
+            assert_eq!(glides.is_moving, is_moving != 0.0, "{line}");
+            count += 1;
+        }
+        assert!(count > 20);
+    }
+
     #[test]
     fn a_new_value_on_the_way_begins_where_it_was() {
         let mut glides = Glides::default();

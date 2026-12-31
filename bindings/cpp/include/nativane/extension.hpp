@@ -40,12 +40,14 @@
 #define NATIVANE_EXTENSION_HPP
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -712,6 +714,18 @@ protected:
                 slot->handler = std::move(now);
         }
         return self();
+    }
+
+    /// The width and the height that the layout of Nativane has given the node, or 0 before
+    /// that. None if the node has ended.
+    std::optional<std::array<double, 2>> given_size() const
+    {
+        std::array<double, 2> size{};
+        if (nva_node_computed_size(this->handle(), &size[0], &size[1]) >= 0)
+            return size;
+        // It is no error to ask.
+        detail::this_thread.told = nullptr;
+        return std::nullopt;
     }
 
     /// Calls the library at once.

@@ -227,11 +227,23 @@ if(NATIVANE_TESTS)
     add_executable(extension-without-exceptions tests/extension.cpp)
     target_compile_options(extension-without-exceptions PRIVATE ${without_exceptions})
     target_link_libraries(extension-without-exceptions PRIVATE nativane_extension_test)
+    # The pen of the canvas, with a library in C in whose hand the clock is.
+    set(canvas "${CMAKE_CURRENT_SOURCE_DIR}/../../extensions/canvas")
+    add_library(nativane_canvas_stand_in OBJECT ${canvas}/tests/stand_in.c)
+    add_executable(pen ${canvas}/tests/pen.cpp)
+    add_executable(pen-without-exceptions ${canvas}/tests/pen.cpp)
+    target_compile_options(pen-without-exceptions PRIVATE ${without_exceptions})
+    foreach(test pen pen-without-exceptions)
+        target_include_directories(${test} PRIVATE ${canvas}/include)
+        target_compile_definitions(${test} PRIVATE "CANVAS_TESTS=\"${canvas}/tests\"")
+        target_link_libraries(${test} PRIVATE nativane_canvas_stand_in)
+    endforeach()
     # The code of the skill for coding agents.
     add_executable(reference tests/reference.cpp)
     set(tests behaviour behaviour-without-exceptions records records-without-exceptions inputs
         inputs-without-exceptions rows rows-without-exceptions keep_sorted
-        keep_sorted-without-exceptions extension extension-without-exceptions reference)
+        keep_sorted-without-exceptions extension extension-without-exceptions pen
+        pen-without-exceptions reference)
     if(NATIVANE_GTK)
         target_compile_definitions(conformance PRIVATE GTK)
         target_link_libraries(conformance PRIVATE nativane::gtk)

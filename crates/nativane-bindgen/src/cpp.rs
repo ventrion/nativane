@@ -27,6 +27,7 @@ const LIST: &str = "List";
 const NAMES: &[&str] = &[
     "app",
     "child",
+    "computed",
     "detail",
     "detail_access",
     "error",

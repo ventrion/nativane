@@ -143,6 +143,33 @@ sample_program() {
     grep -q "^test result: ok. 1 passed" "$out/sample.log"
 }
 
+# The library of the canvas, in the same way.
+canvas=${library/nativane_ffi/nativane_canvas}
+build_canvas() {
+    local features=c-abi
+    [[ $backend == headless ]] || features+=" widget"
+    build_shared "$canvas" -p nativane-canvas --lib --features "$features"
+}
+
+# canvas_programs <chart> <stars>: operates the two programs of the canvas, whose command lines
+# have a `|` between their words, as an agent and with GTK4 as a user does. The canvas is only
+# there with GTK4 yet, so on Windows and macOS nothing of it is run.
+canvas_programs() {
+    local features=(--features c-abi) expected=2
+    local names=(an_agent_operates_the_chart an_agent_operates_the_stars)
+    if [[ $backend == headless ]]; then
+        features=(--no-default-features --features "nativane c-abi")
+    else
+        names+=(a_user_operates_both_with_the_mouse_and_the_keys
+            a_screen_reader_gets_the_parts_and_chooses_one)
+        expected=4
+    fi
+    NATIVANE_CANVAS_CHART=$1 NATIVANE_CANVAS_STARS=$2 timeout --kill-after=10 180 \
+        cargo test --locked -p nativane-canvas "${features[@]}" --test programs \
+        -- --exact "${names[@]}" | tee "$out/canvas.log"
+    grep -q "^test result: ok. $expected passed" "$out/canvas.log"
+}
+
 # Windows has nothing like -rpath: it looks next to the program, and then in PATH.
 find_library_in_path() {
     [[ ! $is_windows ]] || PATH=$(cygpath "$out"):$PATH
@@ -232,6 +259,7 @@ test_cpp() {
         cpp_package "$build" "$prefix" "$components"
         # Without a screen its program would need the headers of one.
         [[ $backend == headless ]] || cpp_sample "$prefix"
+        [[ $backend != gtk ]] || cpp_canvas "$prefix"
     fi
     cpp_refuses "$build" wrong_key "the key of a record is a text"
     find_library_in_path
@@ -300,6 +328,15 @@ cpp_sample() {
     local suffix=''
     [[ ! $is_windows ]] || suffix=.exe
     sample_program "$out/sample/number$suffix"
+}
+
+# The programs of the canvas, in the same way.
+cpp_canvas() {
+    build_canvas
+    cmake -S extensions/canvas -B "$out/canvas" "-DCMAKE_PREFIX_PATH=$1" \
+        "-DNATIVANE_CANVAS_LIBRARY=$canvas"
+    cmake --build "$out/canvas" --parallel
+    canvas_programs "$out/canvas/chart" "$out/canvas/stars"
 }
 
 cpp_pkg_config() {

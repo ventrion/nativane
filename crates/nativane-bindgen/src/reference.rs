@@ -121,22 +121,31 @@ pub fn generate(
         .collect()
 }
 
-/// The page for whoever writes an extension, and its template.
-pub const EXTENSIONS: (&str, &str) = ("docs/reference/extensions.md.in", "docs/extensions.md");
+/// Templates with their pages: that for whoever writes an extension, and that on how an
+/// application makes a canvas, which is part of the skill of its package.
+pub const PAGES: [(&str, &str); 2] = [
+    ("docs/reference/extensions.md.in", "docs/extensions.md"),
+    (
+        "docs/reference/canvas.md.in",
+        "extensions/canvas/skills/nativane-canvas/making.md",
+    ),
+];
 
-/// Generates [`EXTENSIONS`], like the files of [`generate`].
-pub fn generate_extensions(
+/// Generates [`PAGES`], like the files of [`generate`].
+pub fn generate_pages(
     spec: &Spec,
     read: &dyn Fn(&str) -> io::Result<String>,
-) -> Result<(&'static str, String), ReferenceError> {
-    let (template, path) = EXTENSIONS;
-    let page = Page {
-        spec,
-        read,
-        template,
-        language: None,
+) -> Result<Vec<(&'static str, String)>, ReferenceError> {
+    let fill = |(template, path)| {
+        let page = Page {
+            spec,
+            read,
+            template,
+            language: None,
+        };
+        Ok((path, page.fill()?))
     };
-    Ok((path, page.fill()?))
+    PAGES.into_iter().map(fill).collect()
 }
 
 /// The file of the notes on a kind.

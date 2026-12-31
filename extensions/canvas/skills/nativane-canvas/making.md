@@ -1,12 +1,14 @@
+<!-- Generated from the API of Nativane. Do not edit. -->
 # Make a Canvas
 
 `canvas(ui, value, draw)` makes one. `value` is a state or a signal, and `draw` a function of your own that gets a pen and the value. It draws all of it, each time from an empty canvas.
 
-A chart, whose bars the user chooses with the mouse, the arrow keys or a screen reader, in Rust:
+A chart, whose bars the user chooses with the mouse, the arrow keys or a screen reader. `months` is a state with a list, and `chosen` one with a text.
+
+In Rust:
 
 ```rust
-use nativane::{State, Ui};
-use nativane_canvas::{Canvas, Color, Pen, Rect, canvas};
+use nativane_canvas::{Color, Pen, Rect, canvas};
 
 #[derive(Clone, PartialEq)]
 struct Month {
@@ -14,13 +16,18 @@ struct Month {
     sold: f64,
 }
 
+impl Month {
+    fn words(&self) -> String {
+        format!("{}: {}", self.name, self.sold)
+    }
+}
+
 fn draw(pen: &mut Pen, months: &Vec<Month>) {
     let wide = pen.width() / months.len() as f64;
     for (at, month) in months.iter().enumerate() {
         let high = pen.glide(&month.name, month.sold, 0.2);
         let bar = Rect::new(at as f64 * wide, 90.0 - high, wide - 8.0, high);
-        let words = format!("{}: {}", month.name, month.sold);
-        let color = match pen.part(&month.name, &words, bar) {
+        let color = match pen.part(&month.name, &month.words(), bar) {
             true => Color::Accent,
             false => Color::Muted,
         };
@@ -29,31 +36,72 @@ fn draw(pen: &mut Pen, months: &Vec<Month>) {
     }
 }
 
-fn chart(ui: Ui, months: State<Vec<Month>>) -> Canvas {
-    let chosen = ui.state(String::from("Mar"));
-    canvas(ui, months, draw)
-        .value(chosen)
-        .on_change(move |name| chosen.set(name))
-        .accessible_label("Sold in a month")
-        .width(268)
-        .height(112)
-}
+        let chart = canvas(ui, months, draw)
+            .id("sales")
+            .value(chosen)
+            .on_change(move |key| chosen.set(key))
+            .accessible_label("Sold in a month")
+            .width(268)
+            .height(112);
 ```
 
-| Pen | |
-|---|---|
-| `width()`, `height()` | the size of the canvas, in logical pixels like all places and sizes |
-| `fill(paint)`, `stroke(paint, width)` | what draws the next shape: filled, or its outline |
-| `text_size(size)` | the font of the texts that follow; without it, or with 0, that of a Label |
-| `measure(text)` | the size that this text has |
-| `part(name, text, frame)` | makes a place a part that the user can choose, and returns whether it is the chosen one |
-| `glide(name, value, seconds)` | `value`, or a number on the way there from the one that this name had before |
+In C++, where `canvas` is a function whose result has a type for `auto`:
 
-After `fill` or `stroke`: `rect(frame)`, `round_rect(frame, radius)`, `circle(x, y, radius)`, `polyline(points)`, `polygon(points)`, `text(x, y, text)`.
+```cpp
+using nativane_canvas::canvas, nativane_canvas::color, nativane_canvas::pen, nativane_canvas::rect;
+
+struct month {
+    std::string name;
+    double sold;
+
+    std::string words() const { return std::format("{}: {}", name, sold); }
+    bool operator==(const month&) const = default;
+};
+
+void draw(pen& pen, const std::vector<month>& months)
+{
+    const double wide = pen.width() / months.size();
+    double x = 0;
+    for (const month& month : months) {
+        const double high = pen.glide(month.name, month.sold, 0.2);
+        const rect bar{x, 90 - high, wide - 8, high};
+        const bool is_chosen = pen.part(month.name, month.words(), bar);
+        pen.fill(is_chosen ? color::accent : color::muted).round_rect(bar, 3);
+        pen.fill(color::text).text(x, 94, month.name);
+        x += wide;
+    }
+}
+
+        auto chart = canvas(ui, months, draw)
+                         .id("sales")
+                         .value(chosen)
+                         .on_change([=](std::string key) { chosen.set(key); })
+                         .accessible_label("Sold in a month")
+                         .width(268)
+                         .height(112);
+```
+
+| Pen | Rust | C++ |
+|---|---|---|
+| the size of the canvas, in logical pixels like all places and sizes | `width()`, `height()` | `width()`, `height()` |
+| what draws the next shape: filled, or its outline | `fill(paint)`, `stroke(paint, width)` | `fill(paint)`, `stroke(paint, width)` |
+| the font of the texts that follow; without it, or with 0, that of a Label | `text_size(size)` | `text_size(size)` |
+| the size that this text has, with `width` and `height` | `measure(text)` | `measure(text)` |
+| makes a place a part that the user can choose, and returns whether it is the chosen one | `part(name, text, frame)` | `part(name, text, frame)` |
+| `value`, or a number on the way there from the one that this name had before | `glide(name, value, seconds)` | `glide(name, value, seconds)` |
+| **After `fill` or `stroke`** | | |
+| a rectangle, also with round corners | `rect(frame)`, `round_rect(frame, radius)` | `rect(frame)`, `round_rect(frame, radius)` |
+| a circle around a point | `circle(x, y, radius)` | `circle(x, y, radius)` |
+| lines from point to point, and with `polygon` back to the first | `polyline(&[(x, y)])`, `polygon(&[(x, y)])` | `polyline({{x, y}})`, `polygon({{x, y}})` with a vector of `point` |
+| a text, whose upper left corner is there | `text(x, y, text)` | `text(x, y, text)` |
+| **Paints** | | |
+| a role, which follows light, dark and disabled | `Color::Accent`, `Text`, `Muted`, `Background`, `Separator` | `color::accent`, `text`, `muted`, `background`, `separator` |
+| one of your own, for light and for dark | `Color::Own(0x1c71d8, 0x78aeed)` | `color::own(0x1c71d8, 0x78aeed)` |
+| lets something through | `Color::Accent.opacity(0.5)` | `color::accent.opacity(0.5)` |
+| a place | `Rect::new(x, y, width, height)` | `rect{x, y, width, height}` |
 
 - **`draw` only draws.** It runs again when the value changes, the size or the chosen part, and with each picture while something glides. It may not read another state or set one, as in `map`: name several with `combine`.
 - **Give it a size,** with `width` and `height` or `grow`. It has none by itself, and then nothing is drawn.
-- **Colours are roles:** `Accent`, `Text`, `Muted`, `Background`, `Separator`. They follow light, dark and disabled. One of your own is `Color::Own(0x1c71d8, 0x78aeed)`, for light and for dark. `Color::Accent.opacity(0.5)` lets something through.
 - **Parts are the options of a RadioGroup** for the user. `value` is the name of the chosen one. Without an `on_change` that takes the choice over, it is undone.
 - **Each name is there once** in a drawing, for `part` and for `glide`.
 - **What is less than nothing wide or high** shows nothing, so a small window needs no `if`. A number that is infinite or none is an error with its line, and the drawing before stays. So is a place or a size of more than 16,777,216, and a font of more than 8,192.

@@ -3,6 +3,7 @@
 #![allow(clippy::ptr_arg)]
 
 use nativane::{App, RunError};
+// snippet: chart
 use nativane_canvas::{Color, Pen, Rect, canvas};
 
 #[derive(Clone, PartialEq)]
@@ -30,6 +31,7 @@ fn draw(pen: &mut Pen, months: &Vec<Month>) {
         pen.fill(Color::Text).text(bar.x, 94.0, &month.name);
     }
 }
+// end: chart
 
 fn main() -> Result<(), RunError> {
     App::new("dev.nativane.Chart").run(|ui| {
@@ -41,6 +43,7 @@ fn main() -> Result<(), RunError> {
         let months = ui.state(sold.map(month).to_vec());
         let chosen = ui.state(String::from("Mar"));
 
+        // snippet: chart
         let chart = canvas(ui, months, draw)
             .id("sales")
             .value(chosen)
@@ -48,6 +51,7 @@ fn main() -> Result<(), RunError> {
             .accessible_label("Sold in a month")
             .width(268)
             .height(112);
+        // end: chart
 
         let words = months.combine(&chosen, |months, chosen| {
             let month = months.iter().find(|month| month.name == *chosen);
