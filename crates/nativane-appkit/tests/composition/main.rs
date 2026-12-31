@@ -27,7 +27,7 @@ mod composing {
     use std::time::{Duration, Instant};
 
     use block2::RcBlock;
-    use nativane_appkit::objc2_app_kit::{NSTextField, NSTextInputClient, NSTextView};
+    use nativane_appkit::objc2_app_kit::{NSTextField, NSTextInputClient, NSTextView, NSView};
     use nativane_appkit::{AppKit, application, run_until};
     use nativane_core::{Application, Event, EventKind, NodeId, PropertyId, Value, WidgetKind};
     use objc2::rc::Retained;
@@ -234,19 +234,44 @@ mod composing {
                 assert_eq!(TISSelectInputSource(&own), 0);
             }
             assert!(self.wait(|| id(&current()) == wanted), "{wanted} is not on");
-            // Until then the key is a plain letter, so the tries follow each other fast.
+            // What is in the text input from before would pass for what the key shows,
+            // and the key would be under way while the text input is emptied.
+            self.clear();
+            // Until then the key is a plain letter.
             let deadline = Instant::now() + Duration::from_secs(30);
+            let mut tries = Vec::new();
             while Instant::now() < deadline {
                 Self::press(key);
-                let soon = Instant::now() + Duration::from_secs(1);
+                // Each key shows something, so wait for that before the next one.
+                let soon = Instant::now() + Duration::from_secs(5);
                 self.wait_until(soon, &mut || !self.shown().is_empty());
-                let is_on = is_there(&self.shown());
-                self.clear();
-                if is_on {
+                let shown = self.shown();
+                if is_there(&shown) {
+                    self.clear();
                     return;
                 }
+                tries.push(shown);
+                self.clear();
             }
-            panic!("{wanted} composes nothing");
+            panic!(
+                "{wanted} composes nothing: the keys showed {tries:?}; {}",
+                self.state()
+            );
+        }
+
+        /// What tells why an input method does not get the keys.
+        fn state(&self) -> String {
+            let editor = self.editor();
+            let context = NSView::inputContext(&editor);
+            let selected = context.and_then(|context| context.selectedKeyboardInputSource());
+            let window = self.appkit.window(self.window).unwrap();
+            format!(
+                "the source that is on is {}, that of the text input {:?}, \
+                 the window has the keyboard: {}",
+                id(&current()),
+                selected.map(|source| source.to_string()),
+                window.isKeyWindow()
+            )
         }
 
         /// Gives up what is composed, and empties the text input.
