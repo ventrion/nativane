@@ -66,7 +66,8 @@ func runSorted(t *testing.T, build func(s *sortedScene) (steps []func())) string
 		all := []file{{"c", 2}, {"a", 1}, {"d", 1}, {"b", 2}}
 		s := &sortedScene{scene: &scene{T: t, ui: ui, files: nativane.NewRecords(ui, all, nameOf)}}
 		s.name, s.size = ui.TableColumn().Text("Name"), ui.TableColumn().Text("Size")
-		s.table = ui.Table().Multiple(true).Children(s.name, s.size)
+		// As high as all rows: what a Table shows is what is in view.
+		s.table = ui.Table().Multiple(true).Height(400).Children(s.name, s.size)
 		nativane.TableRecords(s.table, s.files, s.texts)
 		ui.Window().Child(s.table)
 		return build(s)

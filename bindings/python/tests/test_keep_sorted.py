@@ -38,7 +38,8 @@ class Scene:
         self.table = self.shows(self.name, self.size)
 
     def shows(self, *columns: TableColumn) -> Table:
-        table = self.ui.table().multiple(True)
+        # As high as all rows: what a Table shows is what is in view.
+        table = self.ui.table().multiple(True).height(400)
         texts = len(columns)
         table.records(self.files, lambda file: [file.name, f"{file.size:g}"][:texts])
         table.children(columns)
