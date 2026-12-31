@@ -5,9 +5,10 @@ backend of the platform: `cargo build --release -p nativane-ffi`. `NATIVANE_THIR
 can name a file with the licences of what is compiled into it, for a wheel that goes to
 others: scripts/release/library.sh.
 
-The wheel of an extension is made with this too: scripts/release/extension.sh puts it next
-to a copy of its project and says with `NATIVANE_WHEEL_PACKAGE` which package the library
-goes into, and with `NATIVANE_WHEEL_LICENSE` which file has its licence.
+The wheel of an extension is made with this too: scripts/release/extension.sh
+puts it next to a copy of its project and says with `NATIVANE_WHEEL_PACKAGE` which
+package the library goes into, and with `NATIVANE_WHEEL_LICENSE` which file has its
+licence.
 """
 
 from __future__ import annotations
