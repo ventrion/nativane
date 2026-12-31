@@ -115,9 +115,11 @@ class KeepSortedTest(unittest.TestCase):
         for is_set_before in (True, False):
             seen: list[str] = []
 
-            def steps(scene: Scene, before: bool = is_set_before) -> Iterator[None]:
+            def steps(
+                scene: Scene, before: bool = is_set_before, into: list[str] = seen
+            ) -> Iterator[None]:
                 def hear() -> None:
-                    seen.append("".join(file.name for file in scene.files.all()))
+                    into.append("".join(file.name for file in scene.files.all()))
 
                 if before:
                     scene.size.on_click(hear)
@@ -255,10 +257,10 @@ class KeepSortedTest(unittest.TestCase):
             before = files.all()
             for change in (
                 lambda: files.put(File("f", None)),  # type: ignore[arg-type]
-                lambda: files.keep_sorted(scene.size, key=lambda file: None),
+                lambda: files.keep_sorted(scene.size, key=lambda file: None),  # type: ignore[arg-type, return-value]
             ):
                 with self.assertRaises(TypeError):
-                    change()
+                    change()  # type: ignore[no-untyped-call]
                 self.assertEqual(files.all(), before)
 
         self.in_app(steps)

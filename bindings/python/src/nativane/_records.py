@@ -183,9 +183,7 @@ class _Sorted(Generic[T]):
 
     __slots__ = ("column", "is_reversed", "key")
 
-    def __init__(
-        self, column: int, key: Callable[[T], Any], is_reversed: bool
-    ) -> None:
+    def __init__(self, column: int, key: Callable[[T], Any], is_reversed: bool) -> None:
         # That which was named or clicked for it. The order stays without it.
         self.column = column
         self.key = key
