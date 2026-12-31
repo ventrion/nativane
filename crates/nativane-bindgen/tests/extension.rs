@@ -552,3 +552,11 @@ fn the_canvas_can_be_generated() {
     let files = Extension::parse(CANVAS).unwrap().files().unwrap();
     assert!(files.iter().any(|(path, _)| path == "src/generated.rs"));
 }
+
+#[test]
+fn a_call_with_one_result_returns_it_without_braces_in_cpp() {
+    let cpp = made(TRIAL, "include/nativane_extension_test.hpp");
+    // Clang refuses braces around a single number with -Werror.
+    assert!(cpp.contains("return shapes_;"), "{cpp}");
+    assert!(cpp.contains("return {at_, is_last_ != 0};"), "{cpp}");
+}

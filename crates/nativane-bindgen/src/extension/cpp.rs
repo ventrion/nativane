@@ -323,17 +323,21 @@ fn class(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
                 let _ = write!(arguments, ", &{own}");
                 values.push(value);
             }
+            // Clang warns of braces around a single number.
+            let result = match &values[..] {
+                [one] => one.clone(),
+                several => format!("{{{}}}", several.join(", ")),
+            };
             let _ = write!(
                 out,
                 "\n{}    {} {}(\n        {parameters}{WHERE}) const\n    {{\n{places}\
                  \x20       extension::call({:?}, {}, where{arguments});\n\
-                 \x20       return {{{}}};\n    }}\n",
+                 \x20       return {result};\n    }}\n",
                 text::parameters(call, "///", text::line),
                 results(call),
                 name(&call.name),
                 call.name,
                 function(&call.name),
-                values.join(", ")
             );
             continue;
         }

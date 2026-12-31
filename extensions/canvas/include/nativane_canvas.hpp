@@ -260,7 +260,7 @@ private:
     {
         std::int32_t is_chosen_ = 0;
         extension::call("is_chosen", &nativane_canvas_canvas_is_chosen, where, name.data(), name.size(), &is_chosen_);
-        return {is_chosen_ != 0};
+        return is_chosen_ != 0;
     }
 
 /// Asks for one `frame` with the next picture.
