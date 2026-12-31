@@ -13,12 +13,13 @@
 //! the backend itself keeps the pointer and the keys from what is covered,
 //! whatever is in front of it.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::mem::ManuallyDrop;
+use std::rc::Rc;
 
 use gtk4::prelude::*;
 use gtk4::{gdk, glib};
-use nativane_core::{Answer, NodeId, WidgetKind};
+use nativane_core::{ActionError, Answer, NodeId, WidgetKind};
 
 use crate::backend::{self, Shared, Signal};
 use crate::host::Host;
@@ -83,13 +84,25 @@ pub(crate) fn release_groups() {
     LENT.with(|all| all.borrow_mut().extend(lent));
 }
 
+/// Modal windows of the program that a Dialog has come in front of.
+type Older = Rc<RefCell<Vec<glib::WeakRef<gtk4::Window>>>>;
+
+thread_local! {
+    /// The number of the last window that has got the grab, of all applications of the
+    /// thread.
+    static RAISED: Cell<u64> = const { Cell::new(0) };
+}
+
 /// A Dialog that is open.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct Opened {
     node: NodeId,
     owner: NodeId,
     /// Whether it is on the screen.
     is_up: bool,
+    /// Which of two has got the grab last, the larger one.
+    raised: u64,
+    older: Older,
 }
 
 /// The longest that a key waits before it repeats, or between two repeats, in
@@ -157,6 +170,8 @@ impl Shared {
             node,
             owner,
             is_up: false,
+            raised: 0,
+            older: Older::default(),
         });
     }
 
@@ -179,6 +194,47 @@ impl Shared {
                 dialog.set_transient_for(Some(&below));
             });
             dialog.set_modal(true);
+            if dialog.is_mapped() {
+                self.note_raised(node);
+            }
+        }
+    }
+
+    /// The window of a Dialog has got the grab of its group: it is in front of all modal
+    /// windows that are on the screen now.
+    fn note_raised(&self, node: NodeId) {
+        let raised = RAISED.with(|last| {
+            last.set(last.get() + 1);
+            last.get()
+        });
+        let older = {
+            let mut opened = self.opened.borrow_mut();
+            opened.iter_mut().find(|o| o.node == node).map(|dialog| {
+                dialog.raised = raised;
+                Rc::clone(&dialog.older)
+            })
+        };
+        let Some(older) = older else {
+            return;
+        };
+        let shown: Vec<_> = modal_windows_of_the_program().collect();
+        older.replace(shown.iter().map(|window| window.downgrade()).collect());
+        // One that is hidden and shown again is in front.
+        for window in shown {
+            let older = Rc::downgrade(&older);
+            let handler = Rc::new(Cell::new(None));
+            let own = Rc::clone(&handler);
+            let id = window.connect_unmap(move |window| {
+                if let Some(older) = older.upgrade() {
+                    let is_other =
+                        |w: &glib::WeakRef<gtk4::Window>| w.upgrade().is_some_and(|w| w != *window);
+                    older.borrow_mut().retain(is_other);
+                }
+                if let Some(id) = own.take() {
+                    window.disconnect(id);
+                }
+            });
+            handler.set(Some(id));
         }
     }
 
@@ -240,7 +296,7 @@ impl Shared {
     pub fn follow_dialogs(&self) {
         let count = self.opened.borrow().len();
         for index in 0..count {
-            let Some(dialog) = self.opened.borrow().get(index).copied() else {
+            let Some(dialog) = self.opened.borrow().get(index).cloned() else {
                 break;
             };
             let is_wanted = self.is_wanted(dialog.node) && self.is_up(dialog.owner);
@@ -263,6 +319,7 @@ impl Shared {
             if let Some(kind) = kind {
                 if is_wanted {
                     self.show_files(dialog.node, kind, dialog.owner);
+                    self.note_raised(dialog.node);
                 } else {
                     self.hide_files(dialog.node);
                 }
@@ -272,6 +329,7 @@ impl Shared {
             if let Some(widget) = widget {
                 widget.set_visible(is_wanted);
                 if is_wanted {
+                    self.note_raised(dialog.node);
                     self.give_first_focus(dialog.node);
                 }
                 self.outdate(dialog.node);
@@ -318,6 +376,7 @@ impl Shared {
                     if index > first {
                         window.set_modal(false);
                         window.set_modal(true);
+                        self.note_raised(node);
                     }
                     window.present();
                 }
@@ -372,6 +431,70 @@ impl Shared {
         let mut over = opened.iter().rev();
         let front = over.find(|o| o.is_up && self.window_of(o.owner) == window);
         front.is_some_and(|front| front.node != root)
+    }
+
+    /// The Dialog over another embedded Window in the same window around that keeps the
+    /// user out of this root, with its application.
+    pub fn front_elsewhere(&self, root: NodeId) -> Option<(u64, NodeId)> {
+        let own = self.window_of(root);
+        let around = self.embedded_content(own)?.root()?;
+        let applications = backend::all();
+        let in_front = applications.iter().flat_map(|shared| {
+            let opened = shared.opened.borrow().clone();
+            let up = opened.into_iter().filter(|o| o.is_up);
+            let around = &around;
+            up.filter_map(move |o| {
+                let below = shared.window_of(o.owner);
+                let content = shared.embedded_content(below)?;
+                (content.root().as_ref() == Some(around))
+                    .then_some((o.raised, shared.id, below, o.node))
+            })
+        });
+        let (_, id, below, dialog) = in_front.max_by_key(|(raised, ..)| *raised)?;
+        // Of its own Dialogs the core knows.
+        (id != self.id || below != own).then_some((id, dialog))
+    }
+
+    /// Why the user cannot do anything in an embedded Window or in what is over it, as far
+    /// as the core does not know it: the application around decides.
+    pub fn check_place(&self, root: NodeId, is_scrolling: bool) -> Result<(), ActionError> {
+        let below = self.window_of(root);
+        let Some(content) = self.embedded_content(below) else {
+            return Ok(());
+        };
+        if root == below {
+            if !content.is_mapped() {
+                return Err(ActionError::Hidden);
+            }
+            if !content.is_sensitive() && !is_scrolling {
+                return Err(ActionError::Disabled);
+            }
+        }
+        if is_scrolling {
+            return Ok(());
+        }
+        match self.front_elsewhere(root) {
+            Some((id, dialog)) if id == self.id => return Err(ActionError::Covered(dialog)),
+            // Of another application there is no node to name.
+            Some(_) => return Err(ActionError::Disabled),
+            None => {}
+        }
+        let is_behind = if root == below {
+            let around = content.root().and_downcast::<gtk4::Window>();
+            around.is_some_and(|around| is_behind_modal(&around, None))
+        } else {
+            let window = self.gtk_window(root).or_else(|| self.files_window(root));
+            let older = {
+                let opened = self.opened.borrow();
+                let found = opened.iter().find(|o| o.node == root);
+                found.map(|o| o.older.borrow().clone())
+            };
+            window.is_some_and(|window| is_behind_modal(&window, older.as_deref()))
+        };
+        match is_behind {
+            true => Err(ActionError::Disabled),
+            false => Ok(()),
+        }
     }
 
     fn give_first_focus(&self, dialog: NodeId) {
@@ -583,6 +706,56 @@ impl Shared {
         }
         glib::Propagation::Stop
     }
+}
+
+/// The modal windows on the screen that are not Dialogs or Messages of ours.
+fn modal_windows_of_the_program() -> impl Iterator<Item = gtk4::Window> {
+    let applications = backend::all();
+    let ours: Vec<gtk4::Window> = applications
+        .iter()
+        .flat_map(|shared| {
+            let opened = shared.opened.borrow().clone();
+            let windows = opened.into_iter().filter_map(|o| {
+                let window = shared.gtk_window(o.node);
+                window.or_else(|| shared.files_window(o.node))
+            });
+            windows.collect::<Vec<_>>()
+        })
+        .collect();
+    let all = gtk4::Window::list_toplevels().into_iter();
+    let all = all.filter_map(|widget| widget.downcast::<gtk4::Window>().ok());
+    all.filter(move |w| w.is_modal() && w.is_mapped() && !ours.contains(w))
+}
+
+/// Whether a modal window of the program keeps the user from a window: one of its group
+/// that lies over it, or that has the grab. `older` are those that a Dialog has come in
+/// front of. Of the window around an embedded Window that is modal itself, nobody knows
+/// which of two has the grab, so only one over it counts.
+fn is_behind_modal(window: &gtk4::Window, older: Option<&[glib::WeakRef<gtk4::Window>]>) -> bool {
+    let group = window.group();
+    modal_windows_of_the_program().any(|modal| {
+        let mut below = std::iter::successors(modal.transient_for(), |w| w.transient_for());
+        let has_grab = match older {
+            Some(older) => !older.iter().any(|w| w.upgrade().as_ref() == Some(&modal)),
+            None => !window.is_modal(),
+        };
+        modal != *window && modal.group() == group && (has_grab || below.any(|w| w == *window))
+    })
+}
+
+/// Has Enter that nobody in an embedded Window takes end there. GTK would give it to the
+/// default button of the window around. With a modifier it presses none, and may be a
+/// shortcut of that window.
+pub(crate) fn keep_enter(content: &impl IsA<gtk4::Widget>) {
+    let keys = gtk4::EventControllerKey::new();
+    keys.connect_key_pressed(|_, key, _, modifiers| {
+        if is_enter(key) && !has_modifier(modifiers) {
+            glib::Propagation::Stop
+        } else {
+            glib::Propagation::Proceed
+        }
+    });
+    content.add_controller(keys);
 }
 
 fn is_enter(key: gdk::Key) -> bool {

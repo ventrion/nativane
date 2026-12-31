@@ -13,6 +13,7 @@ use crate::backend::{MAX_SIZE, Shared, Signal};
 use crate::buffer::LongBuffer;
 use crate::click;
 use crate::container::{Container, Role};
+use crate::dialog;
 use crate::host::Host;
 use crate::image::{self, ImageView};
 use crate::list;
@@ -97,6 +98,7 @@ pub(crate) fn create_embedded(shared: &Weak<Shared>, node: NodeId) -> Container 
     keep_left_to_right(content.upcast_ref());
     content.add_css_class("nativane");
     listen_to_keys(shared, node, WidgetKind::Window, &content);
+    dialog::keep_enter(&content);
     click::watch(shared, node, &content);
     content
 }

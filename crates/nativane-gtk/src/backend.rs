@@ -1857,7 +1857,9 @@ impl Shared {
         let takes_it = host.is_none() || kind == WidgetKind::ScrollView;
         // The keyboard does not reach what is behind a Dialog, though its
         // window keeps the focus inside it.
-        let is_covered = self.top(node).is_some_and(|top| self.is_covered(top));
+        let is_covered = self
+            .top(node)
+            .is_some_and(|top| self.is_covered(top) || self.front_elsewhere(top).is_some());
         let focused = !kind.has_own_window()
             && !is_covered
             && takes_it
@@ -2129,15 +2131,9 @@ impl Shared {
 
     fn act(&self, node: NodeId, action: &Action) -> Result<(), ActionError> {
         let widget = self.widget(node).ok_or(ActionError::StaleNode(node))?;
-        // What the application around an embedded Window does, the core does not know.
-        if let Some(content) = self.top(node).and_then(|top| self.embedded_content(top)) {
-            if !content.is_mapped() {
-                return Err(ActionError::Hidden);
-            }
+        if let Some(top) = self.top(node) {
             let scrolls = matches!(action, Action::ScrollTo | Action::ScrollToRow(_));
-            if !content.is_sensitive() && !scrolls {
-                return Err(ActionError::Disabled);
-            }
+            self.check_place(top, scrolls)?;
         }
         let button = widget.downcast_ref::<gtk4::Button>();
         let check = widget.downcast_ref::<gtk4::CheckButton>();
