@@ -1388,7 +1388,7 @@ As the API is the same in every language, a name in a description is refused if 
 1. Write the description, and choose the platforms.
 2. Run `nativane-bindgen <description> <directory>`. It writes the files, and with `--check` it only says which are out of date.
 3. In Rust implement the trait for each platform; in C write the functions of the header.
-4. Build the shared library, and put it into the package of each language.
+4. Build the shared library, and put it into the package of each language. For a library in Rust, `scripts/release/extension.sh build` does both and makes the packages that others get ([extensions.md](extensions.md#9-make-the-packages)); they are of one platform, and the wheel and the module of Go require the minor version of Nativane that they were made with.
 5. Try it with a program of each language, and with `NATIVANE_INSPECT=1` look at it as an agent does.
 
 The generator writes nothing into a package but its own files, which nobody edits, and it replaces no file that has no line with `@generated`. What is written by hand lies next to them:

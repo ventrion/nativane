@@ -11,7 +11,7 @@
 # that command.
 set -euo pipefail
 
-root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 target=${CARGO_TARGET_DIR:-$root/target}
 session=$root/docs/reference/session/extension.txt
 # With a space, as the name of a user can give a directory one.

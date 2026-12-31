@@ -1,12 +1,15 @@
 """Writes the licences of the crates that are compiled into the shared library.
 
     python3 scripts/release/licences.py <file> <target>...
+    python3 scripts/release/licences.py --of acme-gauge --manifest-path Cargo.toml \
+        --package acme-gauge --features "c-abi widget" <file> <target>...
 
-The library goes to others in an archive and in the wheels, and the licences ask that
+The second is for the library of an extension. The library goes to others in an archive and in the wheels, and the licences ask that
 their texts go with it. A crate whose package has no text gets that of MIT, which all of
 these offer; for any other it is an error.
 """
 
+import argparse
 import json
 import os
 import re
@@ -42,18 +45,24 @@ def cargo(*arguments: str) -> str:
     ).stdout
 
 
-def main(file: str, targets: list[str]) -> None:
+def main(arguments: argparse.Namespace) -> None:
+    file, targets = arguments.file, arguments.targets
+    where = ["--manifest-path", arguments.manifest_path] if arguments.manifest_path else []
+    features = []
+    if arguments.features is not None:
+        features = ["--no-default-features", "--features", arguments.features]
     linked = set()
     for target in targets:
         # What is linked: no build scripts, macros or tests.
         tree = cargo(
-            "tree", "--locked", "-p", "nativane-ffi", "--target", target,
+            "tree", "--locked", *where, *features, "-p", arguments.package, "--target", target,
             "-e", "normal,no-proc-macro", "--prefix", "none", "-f", "{p}",
         )  # fmt: skip
         linked |= {tuple(line.split()[:2]) for line in tree.splitlines() if line}
-    packages = json.loads(cargo("metadata", "--locked", "--format-version", "1"))["packages"]
+    metadata = cargo("metadata", "--locked", *where, "--format-version", "1")
+    packages = json.loads(metadata)["packages"]
     parts = [
-        "The shared library of Nativane contains these works of others, each under the\n"
+        f"The shared library of {arguments.of} contains these works of others, each under the\n"
         "licence that follows its name.\n"
     ]
     for package in sorted(packages, key=lambda package: (package["name"], package["version"])):
@@ -84,6 +93,11 @@ def main(file: str, targets: list[str]) -> None:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 3:
-        sys.exit(__doc__)
-    main(sys.argv[1], sys.argv[2:])
+    parser = argparse.ArgumentParser(usage=__doc__)
+    parser.add_argument("--of", default="Nativane")
+    parser.add_argument("--package", default="nativane-ffi")
+    parser.add_argument("--manifest-path")
+    parser.add_argument("--features")
+    parser.add_argument("file")
+    parser.add_argument("targets", nargs="+")
+    main(parser.parse_args())

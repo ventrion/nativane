@@ -6,7 +6,7 @@
 #   ../nativane/scripts/extension-new.sh acme-gauge Gauge github.com/acme/widgets/go
 set -euo pipefail
 
-root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 sample=$root/extensions/sample
 
 fail() {
@@ -21,6 +21,9 @@ export NAME=$1 KIND=$2 MODULE=$3
 [[ $MODULE =~ ^[A-Za-z0-9._~/-]+$ && $MODULE == */* ]] ||
     fail "the module of Go is a path, such as github.com/acme/widgets/go"
 
+# That of this checkout, which the packages of the extension will want.
+VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$root/Cargo.toml")
+export VERSION
 # The other spellings, as nativane-bindgen derives them.
 export PREFIX=${NAME//-/_}
 UPPER=$(printf %s "$PREFIX" | tr '[:lower:]' '[:upper:]')
@@ -33,7 +36,8 @@ export UPPER FUNCTION NEW
 
 written=(extension.toml CMakeLists.txt src/{lib,platform,view,gtk,win32,appkit}.rs
     examples/number.{rs,cpp,py} python/src/nativane_sample/__init__.py
-    go/go.mod go/examples/number/main.go)
+    go/go.mod go/examples/number/main.go
+    python/pyproject.toml examples/operate.sh)
 files=("${written[@]/nativane_sample/$PREFIX}" Cargo.toml)
 # All before the first is copied, so that nothing is half done.
 for to in "${files[@]}"; do
@@ -56,5 +60,9 @@ perl -pi -e '
     s/Stepper/$ENV{KIND}/g;
     s/\bstepper\b/$ENV{FUNCTION}/g;
     s{\Q../../../bindings/go\E}{../../nativane/bindings/go};
+    s{(bindings/go v)[0-9.]+}{$1$ENV{VERSION}};
+    s{(nativane~=|^version = ")[0-9.]+}{$1$ENV{VERSION}};
+    s/^description = "A number with two buttons"$/description = "$ENV{KIND}, an extension of Nativane"/;
+    s/^license = "Apache-2.0"\n//;
 ' "${files[@]}"
 echo "$NAME with the kind $KIND is here: go on with step 2 of docs/extensions.md"

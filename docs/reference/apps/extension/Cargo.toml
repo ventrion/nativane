@@ -2,6 +2,8 @@
 name = "nativane-sample"
 version = "0.1.0"
 edition = "2024"
+# What goes into the crate: not the other languages, or what has been built here.
+include = ["/src", "/examples/*.rs", "/extension.toml", "/LICENSE*", "/README.md"]
 
 [lib]
 # For applications in Rust, and for all others.
@@ -17,7 +19,7 @@ c-abi = []
 widget = ["dep:gtk4", "dep:windows", "dep:objc2", "dep:objc2-app-kit", "dep:objc2-foundation"]
 
 [dependencies]
-nativane = { path = "../nativane/crates/nativane", optional = true }
+nativane = { version = "0.1.0", path = "../nativane/crates/nativane", optional = true }
 
 # In the versions that Nativane has, so that both have the same type of widget. Keep all three
 # also if you leave a platform out: `widget` names them, and only that of the target is built.
