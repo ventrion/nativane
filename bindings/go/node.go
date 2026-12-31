@@ -104,9 +104,18 @@ func (n node) handler(of, method string, run any, isNil bool) (*callback, bool) 
 }
 
 func (n node) onEvent(function C.nativane_go_event_fn, of, method string, run func()) {
-	if c, isGiven := n.handler(of, method, run, run == nil); isGiven {
-		n.app.check(C.nativane_go_on_event(function, n.id, newHandle(c)), of, method)
+	c, isGiven := n.handler(of, method, run, run == nil)
+	if !isGiven {
+		return
 	}
+	// The click on a header may sort records as well, which the column keeps.
+	if of == "TableColumn" && method == "OnClick" {
+		if click := n.app.columnClick(n.id, c.call); click != nil {
+			click.heard = c
+		}
+		return
+	}
+	n.app.check(C.nativane_go_on_event(function, n.id, newHandle(c)), of, method)
 }
 
 func (n node) onBoolEvent(function C.nativane_go_bool_event_fn, of, method string, run func(bool)) {

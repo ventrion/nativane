@@ -155,6 +155,8 @@ type application struct {
 	held []*Error
 
 	unused unusedSignals
+	// The TableColumns that hear a click or sort.
+	columns map[C.nva_node]*columnClick
 }
 
 // nowhere is the application of what could not be made without one. That was
@@ -421,6 +423,8 @@ type callback struct {
 	call
 	app *application
 	run any
+	// Called when the library releases it, or nil.
+	forget func()
 }
 
 func newHandle(value any) C.uintptr_t { return C.uintptr_t(cgo.NewHandle(value)) }
