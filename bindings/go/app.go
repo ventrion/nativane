@@ -329,7 +329,7 @@ func (app *application) following(by *signalFunction, function func()) {
 // reads is called when the application reads a signal, or records with this one, on its
 // goroutine and before its end. It reports that if the function of another signal does it,
 // which would not learn of a change.
-func (app *application) reads(id C.nva_signal, wrong string) {
+func (app *application) reads(id C.nva_signal, wrong func() string) {
 	if len(app.functions) == 0 {
 		return
 	}
@@ -338,7 +338,7 @@ func (app *application) reads(id C.nva_signal, wrong string) {
 		return
 	}
 	by.isTold = true
-	err := by.call.error(wrong)
+	err := by.call.error(wrong())
 	if err.Line != 0 {
 		line := fmt.Sprint(err.File, ":", err.Line)
 		if app.toldAt[line] {

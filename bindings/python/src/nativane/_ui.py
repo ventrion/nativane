@@ -417,10 +417,12 @@ class UiBase:
         """Reports it if the function that computes a signal reads another one, or
         records with this one, that is no input of it. It would not learn of a change.
         For a caller who has seen that there is such a function."""
-        function = self._functions[-1]
-        # A forked process has only copies, which do not change.
+        # A forked process has only copies, which do not change. A signal that
+        # could not be made may be read on another thread, on which the list of
+        # functions is that of another one.
         if self._ended is not None or not signal:
             return
+        function = self._functions[-1]
         if function.is_told or signal in function.inputs:
             return
         function.is_told = True

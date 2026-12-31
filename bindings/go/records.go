@@ -216,7 +216,7 @@ func (r *Records[T]) Get(key string) (record T, isThere bool) {
 	if !r.app.check(C.nativane_go_refresh(r.id), "Records", "Get") {
 		return record, false
 	}
-	r.app.reads(r.id, noInput)
+	r.app.reads(r.id, func() string { return noInput })
 	if place, isThere := r.items.find(key); isThere {
 		return r.items.all[place], true
 	}
@@ -234,7 +234,7 @@ func (r *Records[T]) All() []T {
 		if !r.app.check(C.nativane_go_refresh(r.id), "Records", "All") {
 			return nil
 		}
-		r.app.reads(r.id, noInput)
+		r.app.reads(r.id, func() string { return noInput })
 	}
 	return slices.Clone(r.items.all)
 }

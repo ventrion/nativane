@@ -79,8 +79,11 @@ func (s *signal[T]) core() *signal[T] { return s }
 func (s *signal[T]) Get() T {
 	if s.isReadable() {
 		if s.id != 0 && !s.app.hasEnded.Load() {
-			s.app.reads(s.id, "this "+strings.ToLower(s.of)+
-				" is read but is no input: name it with nativane.Combine")
+			// The text is built only when somebody is told.
+			s.app.reads(s.id, func() string {
+				return "this " + strings.ToLower(s.of) +
+					" is read but is no input: name it with nativane.Combine"
+			})
 		}
 		return s.cell.value
 	}

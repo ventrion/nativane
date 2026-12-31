@@ -544,8 +544,8 @@ std::vector<T> list_of(R&& range)
 /// that is replaced or removed is destroyed at once, but a row of a List has a copy of
 /// its own, which goes with the row.
 ///
-/// T can be of any type that can be moved and assigned; `get`, `all` and `update` need a
-/// copy.
+/// T can be of any type that can be moved and assigned; `get`, `all`, `selected` and
+/// `update` need a copy.
 template <class T>
 class records {
     static_assert(detail::record<T>, "a record can be moved and assigned, and is no bool");

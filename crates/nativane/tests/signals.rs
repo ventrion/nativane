@@ -330,6 +330,20 @@ fn signals_of_two_applications_are_not_combined() {
     assert_eq!((first.errors(), second.errors()), (vec![], vec![]));
 }
 
+#[test]
+fn a_signal_of_an_ended_application_and_one_of_another_are_one_error() {
+    const NAME: &str = "a_signal_of_an_ended_application_and_one_of_another_are_one_error";
+    let printed = printed::printed_by(NAME, || {
+        let [first, second] = [(); 2].map(|()| Harness::new());
+        let (a, b) = (first.ui.state(1), second.ui.state(2));
+        let Harness { app, .. } = first;
+        drop(app);
+        assert_eq!(a.combine(&b, |a, b| a + b).get(), 3);
+    });
+    let message = UsageError::OtherApplication;
+    assert_eq!(printed, [format!("Signal.combine: {message}")]);
+}
+
 thread_local! {
     /// What the drop of a value and its comparison use.
     static PROBE: RefCell<Option<State<i32>>> = const { RefCell::new(None) };

@@ -207,3 +207,23 @@ func TestAWrongChangeAndAPanicLeaveNoOtherError(t *testing.T) {
 	equal(t, messages(told), "State.Update: nothing can be changed while a signal, a text of a "+
 		"row or an order is computed\nnativane.Map: panic: on purpose\n")
 }
+
+// The text of the error is built only for who is told, which a read in a handler and
+// that of an input are not.
+func TestAReadThatIsNotToldOfAllocatesNothing(t *testing.T) {
+	var outside, asInput float64 = -1, -1
+	run(t, func(ui nativane.UI) []func() {
+		ui.Window()
+		state := nativane.NewState(ui, 1)
+		return []func(){func() {
+			outside = testing.AllocsPerRun(100, func() { state.Get() })
+			nativane.Map(state, func(int) int {
+				asInput = testing.AllocsPerRun(100, func() { state.Get() })
+				return 0
+			})
+		}}
+	})
+	if outside != 0 || asInput != 0 {
+		t.Errorf("a Get allocates %v times in a handler and %v times as an input", outside, asInput)
+	}
+}
