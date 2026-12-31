@@ -2,29 +2,23 @@
    program finds its socket, reads the tree and clicks a button. The library in
    these tests is built with inspection. */
 
-#include "platform.h"
-#include "support.h"
-
-static struct sockaddr_un address = {.sun_family = AF_UNIX};
-
-/* Sends a request and reads the line with its answer. */
-static void ask(socket_type connection, const char *request, char *answer, size_t size)
-{
-    size_t length = 0;
-    CHECK(send(connection, request, (send_size)strlen(request), 0) == (int)strlen(request));
-    while (length == 0 || answer[length - 1] != '\n') {
-        CHECK(length < size - 1);
-        int count = (int)recv(connection, answer + length, (send_size)(size - 1 - length), 0);
-        CHECK(count > 0);
-        length += (size_t)count;
-    }
-    answer[length] = '\0';
-}
+#include "inspecting.h"
 
 static void quit(void *user_data, nva_node button)
 {
     (void)button;
     CHECK(nva_app_quit(*(nva_app *)user_data) == NVA_OK);
+}
+
+static int parts_asked;
+
+/* The inspection asks for them after the turn, when only this call shows that the
+   application is in use. */
+static void parts(void *user_data, nva_value out)
+{
+    (void)out;
+    CHECK_REFUSED(nva_app_destroy(*(nva_app *)user_data), NVA_ERROR_STATE);
+    parts_asked++;
 }
 
 static nva_app app_with_a_button(nva_app *app)
@@ -34,7 +28,11 @@ static nva_app app_with_a_button(nva_app *app)
     CHECK(nva_button_set_id(button, "quit", NVA_STRLEN) == NVA_OK);
     CHECK(nva_button_set_text(button, "Quit", NVA_STRLEN) == NVA_OK);
     CHECK(nva_button_on_click(button, quit, app, NULL) == NVA_OK);
-    CHECK(nva_node_append(window, button) == NVA_OK);
+    nva_node column = nva_column_new(*app), host = nva_native_host_new(*app);
+    CHECK(nva_native_host_set_parts(host, parts, app, NULL) == NVA_OK);
+    CHECK(nva_node_append(column, button) == NVA_OK);
+    CHECK(nva_node_append(column, host) == NVA_OK);
+    CHECK(nva_node_append(window, column) == NVA_OK);
     return *app;
 }
 
@@ -43,9 +41,7 @@ static void *inspect(void *user_data)
 {
     static char answer[1 << 16];
     (void)user_data;
-    socket_type connection = socket(AF_UNIX, SOCK_STREAM, 0);
-    CHECK(is_socket(connection));
-    CHECK(connect(connection, (struct sockaddr *)&address, sizeof address) == 0);
+    socket_type connection = connect_to_inspect();
     ask(connection, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tree\"}\n", answer, sizeof answer);
     CHECK(strstr(answer, "\"kind\":\"Button\"") != NULL);
     CHECK(strstr(answer, "\"text\":\"Quit\"") != NULL);
@@ -91,6 +87,7 @@ int main(void)
         CHECK(nva_app_run(app) == NVA_OK);
         CHECK(pthread_join(thread, NULL) == 0);
         CHECK(!exists(address.sun_path));
+        CHECK(parts_asked > i);
     }
 
     /* Where nobody else can be kept out, it does not start at all. */

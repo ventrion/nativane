@@ -594,7 +594,9 @@ pub fn win32_sections() -> Vec<Section<'static>> {
                  it. Tab goes into it and out again if the loop calls IsDialogMessage for the \
                  window around it. Call this before the turn that shows the Window, best before \
                  nva_app_start. Returns NULL if that is over, if the node is no Window, or if its \
-                 window has gone, with NVA_ERROR_VALUE.",
+                 window has gone, with NVA_ERROR_VALUE. The widget has the awareness of the \
+                 scale that the thread has at nva_app_start, and SetParent fails for a window \
+                 with another one, so the window around is made with the same.",
             ),
             function(
                 "sizes",
@@ -675,8 +677,13 @@ pub fn appkit_sections() -> Vec<Section<'static>> {
                  makes. Every call returns the same one. The program puts it into one of its own, \
                  with a frame or with constraints, and owns no reference: the library retains the \
                  view until it is in another one for the first time, or the Window has gone, and \
-                 from then on its superview does, as for any other. With ARC there is nothing to \
-                 do. With constraints it takes the size of its content where there is room. When \
+                 from then on its superview does, as for any other. That is still to come for \
+                 a view that is only in an NSTabViewItem that has never been selected, which has \
+                 no superview: the library keeps it, and `closed` waits, also after the end of the \
+                 window around, until the application ends, as with nva_app_quit_now or with \
+                 terminate. Call this, and place the view, in an @autoreleasepool: with ARC too, \
+                 a returned view may go into the pool, which holds it until it is emptied, in \
+                 main only after the loop. With constraints it takes the size of its content where there is room. When \
                  nobody holds it any more, as after the end of the window around it, the Window \
                  closes: the handlers for `closed` run in the next turn. So they do when \
                  NSApplication ends the process. When the Window goes first, or the application, the \
@@ -816,7 +823,9 @@ fn by_hand() -> Vec<Section<'static>> {
                      returned. The error of a turn does not end it unless the platform has failed; \
                      the first one is returned at the end. If the environment variable \
                      NATIVANE_INSPECT is 1, other programs of the same user can inspect and operate \
-                     the application while it runs. Not allowed in a callback, nor in a function that the platform calls while the application runs. That error \
+                     the application while it runs. Not allowed in a callback, nor in a function that the platform calls while the application runs, \
+                     and refused with NVA_ERROR_STATE for an application of \
+                     nva_app_new_within, which nva_app_start starts. That error \
                      and all others are only returned, and nva_app_on_error does not learn of them.",
                 ),
                 function(
@@ -854,7 +863,9 @@ fn by_hand() -> Vec<Section<'static>> {
                      handler runs any more, so none for `closed` either, for which there is \
                      nva_app_quit_now. Everything is released when this returns; its widgets stay \
                      where the program has put them, empty. Not allowed in a callback of the application, \
-                     nor in a function that the platform calls in one of its turns or in nva_app_run.",
+                     nor in a function that the platform calls in one of its turns or in nva_app_run. \
+                     Not for an event of a widget in one of its NativeHosts, which would go within \
+                     its own event, though the call is not refused there: call nva_app_quit.",
                 ),
                 function(
                     "app_post",

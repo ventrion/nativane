@@ -11,6 +11,8 @@
 #include <pthread.h>
 #include <time.h>
 
+#include "inspecting.h"
+
 /* Runs the loop of the program until this holds. */
 #define LOOP_UNTIL(condition)                   \
     do {                                        \
@@ -27,25 +29,29 @@ struct page {
     int clicks, closed, tasks;
     /* Its handler for errors is released last. */
     int ended;
+    /* Nothing of it is to run any more. */
+    int is_left;
     /* What a click does. */
     void (*act)(struct page *page);
 };
 
 static void page_error(void *user_data, nva_status status, nva_bool is_returned)
 {
-    (void)user_data;
+    CHECK(!((struct page *)user_data)->is_left);
     (void)status;
     CHECK(is_returned);
 }
 
 static void page_ended(void *user_data)
 {
+    CHECK(!((struct page *)user_data)->is_left);
     ((struct page *)user_data)->ended++;
 }
 
 static void page_closed(void *user_data, nva_node window)
 {
     struct page *page = user_data;
+    CHECK(!page->is_left);
     CHECK(window == page->window);
     CHECK(!page->ended);
     page->closed++;
@@ -393,6 +399,82 @@ static inline void nobody_quits(void)
     static struct page page;
     page_shown(&page);
     page_click(&page);
+    page.is_left = 1;
+}
+
+static void quit_on_an_error(void *user_data, nva_status status, nva_bool is_returned)
+{
+    struct page *page = user_data;
+    (void)status;
+    (void)is_returned;
+    CHECK(nva_app_quit_now(page->app) == NVA_OK);
+    /* This function is one of the page: the end comes after it. */
+    CHECK(!page->closed && !page->ended);
+}
+
+/* The handler for errors of a call that no turn and no other function is around. */
+static void the_handler_for_errors_quits(void)
+{
+    struct page page;
+    AROUND around = page_shown(&page);
+    page_click(&page);
+    CHECK(nva_app_on_error(page.app, quit_on_an_error, &page, page_ended) == NVA_OK);
+    page.ended = 0; /* That of the handler before. */
+    CHECK_REFUSED(nva_label_set_text(page.button, "", 0), NVA_ERROR_KIND);
+    LOOP_UNTIL(page.ended);
+    CHECK(page.closed == 1);
+    around_end(around);
+}
+
+static void parts_that_end(void *user_data, nva_value out)
+{
+    struct page *page = user_data;
+    (void)out;
+    CHECK_REFUSED(nva_app_destroy(page->app), NVA_ERROR_STATE);
+    CHECK_REFUSED(nva_app_start(page->app), NVA_ERROR_STATE);
+    page->clicks++;
+}
+
+static void *read_the_tree(void *user_data)
+{
+    static char answer[1 << 16];
+    struct page *page = user_data;
+    socket_type connection = connect_to_inspect();
+    ask(connection, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tree\"}\n", answer,
+        sizeof answer);
+    CHECK(strstr(answer, "\"kind\":\"NativeHost\"") != NULL);
+    close_socket(connection);
+    CHECK(nva_app_post(page->app, page_task, page, NULL) == NVA_OK);
+    return NULL;
+}
+
+/* The inspection asks a function of the page after the turn, when nothing of the loop
+   shows that the page is in use. It may not end it at once all the same. */
+static void a_function_of_the_inspection_ends_nothing(void)
+{
+    struct page page;
+    pthread_t thread;
+    make_place(address.sun_path, sizeof address.sun_path);
+    set_variable("NATIVANE_INSPECT", "1");
+    page_new(&page);
+    nva_node column = nva_column_new(page.app), host = nva_native_host_new(page.app);
+    CHECK(nva_node_detach(page.button) == NVA_OK);
+    CHECK(nva_native_host_set_parts(host, parts_that_end, &page, NULL) == NVA_OK);
+    CHECK(nva_node_append(column, page.button) == NVA_OK);
+    CHECK(nva_node_append(column, host) == NVA_OK);
+    CHECK(nva_node_append(page.window, column) == NVA_OK);
+    AROUND around = around_new();
+    around_put(around, widget_of(page.window));
+    CHECK(nva_app_start(page.app) == NVA_OK);
+    CHECK(pthread_create(&thread, NULL, read_the_tree, &page) == 0);
+    LOOP_UNTIL(page.tasks == 1);
+    CHECK(pthread_join(thread, NULL) == 0);
+    CHECK(page.clicks > 0 && !page.ended);
+    CHECK(nva_app_quit_now(page.app) == NVA_OK);
+    page_is_over(&page, 1);
+    around_end(around);
+    set_variable("NATIVANE_INSPECT", "");
+    remove_place();
 }
 
 static void test_embedded(void)
@@ -408,6 +490,8 @@ static void test_embedded(void)
     a_widget_that_comes_too_late();
     another_thread_calls();
     two_applications();
+    the_handler_for_errors_quits();
+    a_function_of_the_inspection_ends_nothing();
 }
 
 #endif

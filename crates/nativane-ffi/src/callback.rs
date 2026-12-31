@@ -5,7 +5,9 @@ use std::ffi::{CStr, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use crate::error::{self, Failure, Outcome};
+use crate::application::App;
 use crate::generated::status;
+use crate::handle;
 
 // An exception of C++ may unwind out of these, which would be undefined with
 // the ABI "C".
@@ -136,7 +138,7 @@ impl<F: Copy> Callback<F> {
     /// to tell. `None` if the function is NULL.
     pub fn ask<T>(&self, call: impl FnOnce(F, *mut c_void) -> T) -> Option<Outcome<T>> {
         let function = self.function?;
-        Some(run(|| call(function, self.user_data)))
+        Some(run(self.origin, || call(function, self.user_data)))
     }
 
     /// Tells the application that the function has failed. No call returns it.
@@ -155,7 +157,7 @@ impl<F> Drop for Callback<F> {
     fn drop(&mut self) {
         if let Some(release) = self.release {
             // SAFETY: the caller of `new` has promised this, and `drop` runs once.
-            let result = run(|| unsafe { release(self.user_data) });
+            let result = run(self.origin, || unsafe { release(self.user_data) });
             if let Err(failure) = result {
                 self.origin.tell(failure);
             }
@@ -164,7 +166,11 @@ impl<F> Drop for Callback<F> {
 }
 
 /// Runs code of the program. An error if it says that it has failed.
-fn run<T>(call: impl FnOnce() -> T) -> Outcome<T> {
+fn run<T>(origin: Origin, call: impl FnOnce() -> T) -> Outcome<T> {
+    let application = handle::owner(origin.handle);
+    if let Some(number) = application {
+        App::count_callback(number, 1);
+    }
     RUNNING.set(RUNNING.get() + 1);
     let outer = exchange_failure(None);
     // It could otherwise get into the frames of the platform, which it must not
@@ -178,6 +184,9 @@ fn run<T>(call: impl FnOnce() -> T) -> Outcome<T> {
         std::process::abort();
     };
     RUNNING.set(RUNNING.get() - 1);
+    if let Some(number) = application {
+        App::count_callback(number, -1);
+    }
     match exchange_failure(outer) {
         Some(message) => Err(Failure::new(status::CALLBACK, message)),
         None => Ok(result),
