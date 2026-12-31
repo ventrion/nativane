@@ -73,6 +73,9 @@ pub(crate) struct Node {
     closing: bool,
     /// Only of a NativeHost.
     pub(crate) parts: Option<PartsSource>,
+    /// Only of a NativeHost: its value was set or bound, also to the empty one, which
+    /// is not stored.
+    pub(crate) tells_value: bool,
     /// Only of a Table.
     pub(crate) rows: Option<Box<RowState>>,
     /// Only of a List.
@@ -224,6 +227,7 @@ impl Tree {
             owner: None,
             closing: false,
             parts: None,
+            tells_value: false,
             rows: (kind == WidgetKind::Table).then(Box::default),
             list: (kind == WidgetKind::List).then(Box::default),
             sent: Sent {
@@ -792,6 +796,7 @@ impl Tree {
         node.check_property(property)?;
         property.check(&value)?;
         let value = property.normalize(node.kind, value);
+        node.tells_value |= property == PropertyId::HostedValue;
         let old = node.value(property);
         if old == value {
             return Ok(());

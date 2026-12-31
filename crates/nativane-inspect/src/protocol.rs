@@ -647,7 +647,7 @@ pub struct Part {
     pub text: String,
     /// Where it is in the host.
     pub frame: Frame,
-    /// The same relative to the content area of the window. Left out if the host is not
+    /// The same relative to the content area of the window; null if the host is not
     /// shown.
     pub window_frame: Option<Frame>,
 }
@@ -704,6 +704,11 @@ pub struct ActionResult {
     /// nevertheless.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_error: Option<String>,
+    /// For `set_value` on a NativeHost whose value is neither another one than before
+    /// nor the one asked for: the value that it still has. The application may take
+    /// the new one later or not at all. Left out otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value_unchanged: Option<String>,
 }
 
 /// The result of `screenshot`.

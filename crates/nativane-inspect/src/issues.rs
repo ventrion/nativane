@@ -17,6 +17,9 @@ const TOLERANCE: f64 = 1.0;
 /// What is less wide or high than this cannot be seen or hit.
 const SMALLEST: f64 = 1.0;
 
+/// The most things that are wrong with the parts of a host that a message names.
+const MAX_WRONG_PARTS: usize = 5;
+
 pub(crate) fn find(snapshot: &mut Snapshot) {
     let mut found: Vec<(usize, Issue)> = Vec::new();
     for (index, entry) in snapshot.entries.iter().enumerate() {
@@ -29,11 +32,15 @@ pub(crate) fn find(snapshot: &mut Snapshot) {
         }
     }
     for (index, entry) in snapshot.entries.iter().enumerate() {
-        if !entry.parts.wrong.is_empty() {
-            let message = format!(
-                "What the application tells of the parts is wrong: {}.",
-                entry.parts.wrong.join(", ")
-            );
+        let wrong = &entry.parts.wrong;
+        if !wrong.is_empty() {
+            let first = wrong[..wrong.len().min(MAX_WRONG_PARTS)].join(", ");
+            let more = match wrong.len() {
+                count if count > MAX_WRONG_PARTS => format!(", ... ({count} in all)"),
+                _ => String::new(),
+            };
+            let message =
+                format!("What the application tells of the parts is wrong: {first}{more}.");
             found.push((index, issue(Defect::WrongParts, message)));
         }
     }

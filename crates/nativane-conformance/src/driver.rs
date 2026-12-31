@@ -257,13 +257,19 @@ impl Driver {
         self.expect_refusal(&format!("click {part} on {target}"), call, reason, &[]);
     }
 
-    /// Expects that the application is asked for a value of a widget and does not take it.
+    /// Expects that the application is asked for a value of a widget and does not take it,
+    /// and that the answer tells which one the widget still has.
     #[track_caller]
-    pub fn refuse_value(&mut self, target: &str, value: &str, events: &[&str]) {
+    pub fn leave_value(&mut self, target: &str, value: &str, events: &[&str]) {
         let argument = Some(Argument::String(value.into()));
         let call = action_call(target, ActionKind::SetValue, argument);
-        let what = format!("set_value {value} on {target}");
-        self.expect_refusal(&what, call, Refusal::Failed, events);
+        let result: ActionResult = self.call(call);
+        if result.value_unchanged.is_none() {
+            self.fail(format!(
+                "set_value {value} on {target}: the answer does not say that the value is unchanged"
+            ));
+        }
+        self.expect_caused(events);
     }
 
     /// Expects that a host has these parts: name, text, and how far each is from the left

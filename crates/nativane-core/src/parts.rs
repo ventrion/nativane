@@ -27,7 +27,7 @@ pub struct Part {
 pub struct Parts {
     /// Those that can be used, in their order.
     pub parts: Vec<Part>,
-    /// What is wrong with the others, for the developer.
+    /// What is wrong with the others, for the developer, each thing once.
     pub wrong: Vec<String>,
 }
 
@@ -36,8 +36,9 @@ pub(crate) type PartsSource = Rc<RefCell<dyn FnMut() -> Vec<Part>>>;
 
 impl Application {
     /// Has a function tell the parts of the widget in a NativeHost, in place of the one
-    /// before, or none. It is asked for each request of the inspection that shows the
-    /// node, and only then, so the parts may change without a word.
+    /// before, or none. It is asked for a request of the inspection that tells of the
+    /// node, and to find the part that is clicked, and only then, so the parts may change
+    /// without a word.
     ///
     /// It only [computes](Self::compute).
     pub fn set_parts(
@@ -63,6 +64,7 @@ impl Application {
         let told = self.compute(&mut *tell);
         let mut parts = Parts::default();
         let mut names = HashSet::new();
+        let mut wrongs = HashSet::new();
         for part in told {
             let Rect {
                 x,
@@ -81,12 +83,19 @@ impl Application {
                 None
             };
             match wrong {
-                Some(wrong) if parts.wrong.contains(&wrong) => {}
+                Some(wrong) if !wrongs.insert(wrong.clone()) => {}
                 Some(wrong) => parts.wrong.push(wrong),
                 None => parts.parts.push(part),
             }
         }
         Ok(Some(parts))
+    }
+
+    /// Whether a NativeHost tells what its widget shows: its
+    /// [`value`](crate::PropertyId::HostedValue) has been set or bound, also to an empty
+    /// one. `false` for a node of another kind.
+    pub fn tells_value(&self, host: NodeId) -> Result<bool, UsageError> {
+        Ok(self.inner.tree.borrow().node(host)?.tells_value)
     }
 
     /// What an agent asks of the widget in a host goes to the application, as only that

@@ -245,15 +245,11 @@ impl Handling {
                 }
                 Stage::Acted { node, asked, .. } => {
                     let turn_error = self.turn_error(is_settled);
-                    let refused = asked.filter(|_| is_settled);
-                    if let Some(mut error) = refused.and_then(|asked| asked.refusal(app, node)) {
-                        if let Some(turn_error) = turn_error {
-                            error.message = format!("{}; {turn_error}", error.message);
-                        }
-                        self.answer(Err(error));
-                        return own.with(Progress::Answered);
+                    Question::Action {
+                        node,
+                        turn_error,
+                        asked,
                     }
-                    Question::Action { node, turn_error }
                 }
                 // `New` is over by now.
                 Stage::New(_) | Stage::Over => return own.with(Progress::Answered),
@@ -426,6 +422,8 @@ enum Question {
     Action {
         node: NodeId,
         turn_error: Option<String>,
+        /// What the action was to give the widget in a NativeHost.
+        asked: Option<Asked>,
     },
 }
 
@@ -542,8 +540,21 @@ impl Pending {
         roots.iter().all(|root| app.is_current(*root) != Ok(false))
     }
 
+    /// The nodes that the answer tells of.
+    fn reported(&self) -> Vec<usize> {
+        let snapshot = &self.snapshot;
+        let index = match &self.question {
+            Question::Tree | Question::Issues => return (0..snapshot.entries.len()).collect(),
+            Question::Node(target, _) => snapshot.find(target).ok(),
+            Question::Screenshot(_) => None,
+            Question::Action { node, .. } => snapshot.position(*node),
+        };
+        index.map_or_else(Vec::new, |index| snapshot.subtree(index))
+    }
+
     fn answer(mut self, app: &Application) {
-        self.snapshot.look(app);
+        let reported = self.reported();
+        self.snapshot.look(app, &reported);
         let snapshot = &self.snapshot;
         let result = match self.question {
             // The last action may well be what has ended the application.
@@ -577,11 +588,16 @@ impl Pending {
             Question::Screenshot(params) => {
                 screenshot(app, snapshot, &params).map(MethodResult::Screenshot)
             }
-            Question::Action { node, turn_error } => {
+            Question::Action {
+                node,
+                turn_error,
+                asked,
+            } => {
                 let index = snapshot.position(node);
                 Ok(MethodResult::Action(Box::new(ActionResult {
                     node: index.map(|index| snapshot.report(index)),
                     turn_error,
+                    value_unchanged: asked.and_then(|asked| asked.unchanged(app, node)),
                 })))
             }
         };
@@ -613,10 +629,14 @@ impl Asked {
     /// Before the turn that hands it to the application.
     fn of(app: &Application, node: NodeId, action: Action) -> Option<Asked> {
         match (app.kind(node), action) {
-            (Ok(WidgetKind::NativeHost), Action::SetValue(Value::String(value))) => Some(Asked {
-                value,
-                before: Asked::now(app, node)?,
-            }),
+            (Ok(WidgetKind::NativeHost), Action::SetValue(Value::String(value)))
+                if app.tells_value(node) == Ok(true) =>
+            {
+                Some(Asked {
+                    value,
+                    before: Asked::now(app, node)?,
+                })
+            }
             _ => None,
         }
     }
@@ -628,15 +648,12 @@ impl Asked {
         }
     }
 
-    /// The error, if nothing has come of it. A host that tells no value tells nothing.
-    fn refusal(self, app: &Application, node: NodeId) -> Option<Error> {
+    /// The value that the host still has, if it has neither changed nor is the one
+    /// asked for. That is no error: the application may take it later.
+    fn unchanged(self, app: &Application, node: NodeId) -> Option<String> {
         let Asked { value, before } = self;
         let is_same = Asked::now(app, node).is_some_and(|now| now == before);
-        (is_same && !before.is_empty() && value != before).then(|| {
-            let message =
-                format!("the widget still has the value {before:?} and has not taken {value:?}");
-            refused(Refusal::Failed, message)
-        })
+        (is_same && value != before).then_some(before)
     }
 }
 

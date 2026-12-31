@@ -332,6 +332,12 @@ fn perform(
     if !cli.json && result.node.as_ref().is_some_and(|node| node.outdated) {
         done.add_note(outdated_note(&text::target_argument(cli.front, target)));
     }
+    if let Some(value) = result.value_unchanged.as_ref().filter(|_| !cli.json) {
+        done.add_note(format!(
+            "the value is still {}; the application may take it later or not at all, look again",
+            text::quoted(value)
+        ));
+    }
     if let Some(error) = &result.turn_error {
         done.code = crate::FAILED;
         done.add_note(format!(

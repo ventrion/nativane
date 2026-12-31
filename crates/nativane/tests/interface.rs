@@ -765,3 +765,36 @@ fn a_text_goes_over_the_clipboard() {
     );
     assert_eq!(running.headless.clipboard(), "a link");
 }
+
+/// `parts` only computes, so the error handler waits until it has returned, and may
+/// then set a state.
+#[test]
+fn the_error_of_parts_waits_for_a_handler_that_sets_a_state() {
+    let told: Rc<Cell<Option<State<String>>>> = Rc::default();
+    let shown = Rc::clone(&told);
+    let mut found = None;
+    let (app, headless) = App::new("dev.nativane.Test")
+        .on_error(move |error| {
+            if let Some(state) = shown.get() {
+                state.set(without_location(error));
+            }
+        })
+        .start_headless(|ui| {
+            let error = ui.state(String::new());
+            let other = ui.state(0);
+            told.set(Some(error));
+            let host = ui.native_host().parts(move || {
+                other.set(1);
+                Vec::new()
+            });
+            ui.window().child(host);
+            found = Some((host, error));
+        })
+        .unwrap();
+    headless.run().unwrap();
+    let (host, error) = found.unwrap();
+    app.parts(host.node_id().unwrap()).unwrap();
+    headless.run().unwrap();
+    let refused = UsageError::Recomputing;
+    assert_eq!(error.get(), format!("State.set: {refused}"));
+}
