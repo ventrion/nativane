@@ -3,7 +3,7 @@
 #[derive(Debug, thiserror::Error)]
 pub enum SpecError {
     /// The text is not TOML, or does not have the shape of a spec.
-    #[error("cannot read the spec: {0}")]
+    #[error("cannot read it: {0}")]
     Syntax(#[from] toml::de::Error),
     /// A name has the wrong case, or is reserved.
     #[error("{entry}: the name must be {expected}")]
@@ -12,6 +12,16 @@ pub enum SpecError {
         entry: String,
         /// What a valid name looks like.
         expected: &'static str,
+    },
+    /// A name that a language, or the generated code, has for something else.
+    #[error("{entry}: \"{name}\" is {by}")]
+    TakenName {
+        /// The offending entry.
+        entry: String,
+        /// The name.
+        name: String,
+        /// Who has it.
+        by: &'static str,
     },
     /// A documentation text is empty or longer than one line.
     #[error("{entry}: the doc text must be one non-empty line")]

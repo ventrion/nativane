@@ -12,7 +12,8 @@
 //         static constexpr auto make = &acme_gauge_gauge_new;
 //         static constexpr auto widget = &acme_gauge_gauge_widget;
 //         static constexpr auto free = &acme_gauge_gauge_free;
-//         static constexpr auto show = &nativane::show_widget<>;
+//         // NULL without the header of a platform.
+//         static constexpr nva_status (*show)(nva_node, void*) = &nativane::show_widget<>;
 //     };
 //
 //     class gauge : public nativane::extension<gauge, gauge_library> {
@@ -412,7 +413,8 @@ struct instance_of : std::enable_shared_from_this<instance_of<Library>> {
 
 /// The base of the handle `Self` of an extension, whose functions are in `Library`. `Self`
 /// has `kind_name`, its spelling in errors, and `described_name`, that of the description,
-/// which an agent sees. It has what every `native_host` has. The instance is freed when its node ends, whatever ends
+/// which an agent sees. It has what every `native_host` has. The instance is freed when its
+/// node ends, whatever ends
 /// that.
 ///
 /// The methods report an error with the name that they are given and the place `where`,
@@ -619,7 +621,16 @@ private:
             return false;
         }
         const auto owned = std::make_shared<keeps>(app, node, from, widget);
-        const nva_status shown = Library::show(node, Library::widget(widget));
+        // A stand-in without a screen has none.
+        void* const content = Library::widget(widget);
+        nva_status (*show)(nva_node, void*) = Library::show;
+        if (content != nullptr && show == nullptr) {
+            detail::complain(app, from,
+                "include the header of the platform, such as <nativane/gtk.hpp>, before that of "
+                "the extension");
+            return false;
+        }
+        const nva_status shown = content == nullptr ? NVA_OK : show(node, content);
         if (shown == NVA_ERROR_CAPABILITY)
             // There is no screen, so the widget is not shown.
             detail::this_thread.told = nullptr;

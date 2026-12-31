@@ -46,7 +46,7 @@ const NAMES: &[&str] = &[
 const MEMBERS: &[&str] = &["handle", "make", "parts", "post", "change"];
 
 /// The keywords of C++ in lower case, with the other spellings of operators.
-const KEYWORDS: &[&str] = &[
+pub(crate) const KEYWORDS: &[&str] = &[
     "alignas",
     "alignof",
     "and",

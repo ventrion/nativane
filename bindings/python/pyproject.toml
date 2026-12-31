@@ -37,8 +37,18 @@ packages = ["src/nativane"]
 [tool.mypy]
 strict = true
 python_version = "3.11"
-mypy_path = ["src", "tests", "conformance", "../../docs/guides/own-control", "../../docs/guides/3d"]
-files = ["src", "tests", "conformance", "examples", "../../docs/guides"]
+mypy_path = [
+    "src",
+    "tests",
+    "conformance",
+    "../extension-test/python/src",
+    "../extension-shapes/bare/python/src",
+    "../extension-shapes/awkward/python/src",
+    "../../extensions/sample/python/src",
+    "../../docs/guides/own-control",
+    "../../docs/guides/3d",
+]
+files = ["src", "tests", "conformance", "examples", "../extension-test/python/src", "../extension-shapes/bare/python/src", "../extension-shapes/awkward/python/src", "../../extensions/sample", "../../docs/guides"]
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
@@ -66,8 +76,17 @@ strict = [
     "../../docs/guides/records",
     "../../docs/guides/thread",
 ]
-include = ["src", "conformance", "examples", "../../docs/guides", "tests/types_rejected.py"]
-extraPaths = ["src", "conformance", "../../docs/guides/own-control", "../../docs/guides/3d"]
+include = ["src", "../extension-shapes/bare/python/src", "../extension-shapes/awkward/python/src", "../../extensions/sample", "conformance", "examples", "../../docs/guides", "tests/types_rejected.py"]
+extraPaths = [
+    "src",
+    "conformance",
+    "../extension-test/python/src",
+    "../extension-shapes/bare/python/src",
+    "../extension-shapes/awkward/python/src",
+    "../../extensions/sample/python/src",
+    "../../docs/guides/own-control",
+    "../../docs/guides/3d",
+]
 # PyGObject and PyObjC have no types of their own. Any other import is found by mypy.
 reportMissingImports = false
 # Its own comments only, so that each checker has to find every error.
@@ -76,7 +95,7 @@ reportUnnecessaryTypeIgnoreComment = "error"
 
 [tool.ruff]
 # The generated files look as the generator writes them.
-extend-exclude = ["_abi.py", "_widgets.py", "every.py"]
+extend-exclude = ["_abi.py", "_generated.py", "_widgets.py", "every.py"]
 
 [tool.ruff.lint]
 select = ["B", "E", "F", "I", "RUF", "UP", "W"]

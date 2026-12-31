@@ -17,6 +17,8 @@
 //! | `{{enums}}` | every enum with its values |
 //! | `{{state SECTION}}` | that section of `docs/state.md` |
 //!
+//! The page for whoever writes an extension, `docs/extensions.md`, is made in the same way.
+//!
 //! `{{kind_names}}` and `{{version}}`, that of the framework, are replaced
 //! anywhere in a line. Under each kind, the
 //! references have the notes of [`crate::notes`].
@@ -119,6 +121,24 @@ pub fn generate(
         .collect()
 }
 
+/// The page for whoever writes an extension, and its template.
+pub const EXTENSIONS: (&str, &str) = ("docs/reference/extensions.md.in", "docs/extensions.md");
+
+/// Generates [`EXTENSIONS`], like the files of [`generate`].
+pub fn generate_extensions(
+    spec: &Spec,
+    read: &dyn Fn(&str) -> io::Result<String>,
+) -> Result<(&'static str, String), ReferenceError> {
+    let (template, path) = EXTENSIONS;
+    let page = Page {
+        spec,
+        read,
+        template,
+        language: None,
+    };
+    Ok((path, page.fill()?))
+}
+
 /// The file of the notes on a kind.
 fn note_path(kind: &Kind) -> String {
     format!("{}/{}.md", notes::NOTES, kind.name)
@@ -217,7 +237,7 @@ impl Page<'_> {
                 }
             }
         }
-        Ok(with_note(&out))
+        Ok(with_note(&out, NOTE))
     }
 
     fn error(&self, message: String) -> ReferenceError {
@@ -471,17 +491,17 @@ impl Page<'_> {
     }
 }
 
-/// The note after the front matter, if there is one, and else first.
-fn with_note(text: &str) -> String {
+/// `note` after the front matter, if there is one, and else first.
+pub(crate) fn with_note(text: &str, note: &str) -> String {
     let after = text
         .strip_prefix("---\n")
         .and_then(|rest| rest.find("\n---\n"))
         .map(|end| end + "---\n".len() + "\n---\n".len());
     let (front, rest) = text.split_at(after.unwrap_or(0));
-    format!("{front}{NOTE}\n{rest}")
+    format!("{front}{note}\n{rest}")
 }
 
-fn row(out: &mut String, cells: &[&str]) {
+pub(crate) fn row(out: &mut String, cells: &[&str]) {
     for cell in cells {
         // Also in code, a `|` would end the cell.
         let _ = write!(out, "| {} ", cell.replace('|', "\\|"));
@@ -1057,9 +1077,9 @@ mod tests {
     #[test]
     fn the_note_comes_after_the_front_matter() {
         assert_eq!(
-            with_note("---\nname: a\n---\n# A\n"),
+            with_note("---\nname: a\n---\n# A\n", NOTE),
             format!("---\nname: a\n---\n{NOTE}\n# A\n")
         );
-        assert_eq!(with_note("# A\n"), format!("{NOTE}\n# A\n"));
+        assert_eq!(with_note("# A\n", NOTE), format!("{NOTE}\n# A\n"));
     }
 }

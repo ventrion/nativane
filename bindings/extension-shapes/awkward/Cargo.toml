@@ -1,0 +1,21 @@
+[package]
+name = "gauge2"
+description = "The awkward description of an extension, compiled against the binding for Rust"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["nativane"]
+# The binding for Rust.
+nativane = ["dep:nativane"]
+# The exported functions, as a library in Rust has them for the other languages.
+c-abi = []
+
+[dependencies]
+nativane = { workspace = true, optional = true, features = ["headless"] }

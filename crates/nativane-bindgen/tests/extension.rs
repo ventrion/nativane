@@ -7,6 +7,8 @@ use nativane_bindgen::{Spec, Type};
 
 const BROWSER: &str = include_str!("extensions/browser.toml");
 const CANVAS: &str = include_str!("extensions/canvas.toml");
+/// That of the tests of the bindings.
+const TRIAL: &str = include_str!("../../../bindings/extension-test/extension.toml");
 
 fn error(text: &str) -> String {
     Extension::parse(text).unwrap_err().to_string()
@@ -132,4 +134,292 @@ fn references_and_codes_are_checked() {
     assert!(error(&value).starts_with("kind \"BrowserView\", value"));
     let code = with(CANVAS, "code = 2", "code = 1");
     assert!(error(&code).starts_with("shape \"stroke\""));
+}
+
+#[test]
+fn a_name_of_the_generated_code_is_refused() {
+    for name in ["Error", "Part", "Version", "Match", "Lambda"] {
+        let kind = with(TRIAL, "name = \"Stepper\"", &format!("name = \"{name}\""));
+        assert!(
+            error(&kind).starts_with(&format!("kind \"{name}\"")),
+            "{name}"
+        );
+    }
+    // The members of a class of C++, and a parameter next to the instance in C.
+    for name in ["Amount", "Reset", "By"] {
+        let kind = with(TRIAL, "name = \"Stepper\"", &format!("name = \"{name}\""));
+        assert!(error(&kind).contains("none of its properties"), "{name}");
+    }
+    for name in ["func", "from", "type", "where", "times_len"] {
+        let text = with(TRIAL, "name = \"by\"", &format!("name = \"{name}\""));
+        let text = with(
+            &text,
+            "\"times\", type = \"f64\"",
+            "\"times\", type = \"string\"",
+        );
+        assert!(
+            error(&text).contains(&format!("parameter \"{name}\"")),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn what_cannot_be_generated_yet_is_refused_by_name() {
+    let refused = |text: &str| {
+        let description = Extension::parse(text).unwrap();
+        description.files().unwrap_err().to_string()
+    };
+    assert_eq!(
+        refused(CANVAS),
+        "shape \"fill\": a `[[shape]]` cannot be generated yet"
+    );
+    let returns = with(
+        TRIAL,
+        "name = \"reset\"",
+        "name = \"reset\"\nreturns = [{ name = \"was\", type = \"f64\", doc = \"The last.\" }]",
+    );
+    assert_eq!(
+        refused(&returns),
+        "call \"reset\": `returns` cannot be generated yet"
+    );
+    for (name, default) in [("strings", "[]"), ("bytes", "[]")] {
+        let property = with(TRIAL, "type = \"string\"", &format!("type = \"{name}\""));
+        let property = with(&property, "default = \"\"", &format!("default = {default}"));
+        assert_eq!(
+            refused(&property),
+            format!("property \"unit\": the type `{name}` cannot be generated yet")
+        );
+    }
+}
+
+#[test]
+fn the_command_writes_the_files_and_says_which_are_out_of_date() {
+    let place = tempfile::tempdir().unwrap();
+    let description = place.path().join("gauge.toml");
+    let text = with(TRIAL, "nativane-extension-test", "acme-gauge");
+    std::fs::write(&description, text).unwrap();
+    let run = |arguments: &[&str]| {
+        let command = env!("CARGO_BIN_EXE_nativane-bindgen");
+        let output = std::process::Command::new(command)
+            .args(arguments)
+            .arg(&description)
+            .arg(place.path().join("made"))
+            .output()
+            .unwrap();
+        let text = [output.stdout, output.stderr].concat();
+        (output.status.code(), String::from_utf8(text).unwrap())
+    };
+    let (status, told) = run(&["--check"]);
+    assert_eq!(status, Some(1));
+    assert!(
+        told.contains("out of date: include/acme_gauge.h\n"),
+        "{told}"
+    );
+    assert!(!place.path().join("made").exists());
+
+    let (status, told) = run(&[]);
+    assert_eq!(status, Some(0), "{told}");
+    assert!(told.contains("wrote src/generated.rs\n"), "{told}");
+    assert_eq!(run(&["--check"]), (Some(0), String::new()));
+
+    let header = place.path().join("made/include/acme_gauge.h");
+    std::fs::write(&header, "").unwrap();
+    let stale = "out of date: include/acme_gauge.h\n";
+    assert_eq!(run(&["--check"]), (Some(1), stale.to_owned()));
+
+    std::fs::write(&description, "[extension]").unwrap();
+    let (status, told) = run(&[]);
+    assert_eq!(status, Some(1));
+    assert!(told.contains("gauge.toml: "), "{told}");
+    assert_eq!(run(&["--nonsense"]).0, Some(2));
+}
+
+#[test]
+fn a_word_of_a_language_is_no_name_in_any_of_them() {
+    let named = |from: &str, to: &str| error(&with(TRIAL, from, to));
+    for (word, language) in [
+        ("default", "C"),
+        ("range", "Go"),
+        ("type", "Python"),
+        ("lambda", "Python"),
+        ("match", "Python"),
+        ("template", "C++"),
+        ("namespace", "C++"),
+    ] {
+        let property = named("name = \"unit\"", &format!("name = \"{word}\""));
+        assert_eq!(
+            property,
+            format!("property \"{word}\": \"{word}\" is a word of {language}")
+        );
+    }
+    let value = named("name = \"strong\"", "name = \"select\"");
+    assert_eq!(
+        value,
+        "enum \"Tone\", value \"select\": \"select\" is a word of Go"
+    );
+    let event = named("name = \"limit\"", "name = \"defer\"");
+    assert!(event.ends_with("\"defer\" is a word of Go"), "{event}");
+    let package = named("nativane-extension-test", "default");
+    assert!(package.ends_with("\"default\" is a word of C"), "{package}");
+    let module = named("internal/extensiontest", "internal/func");
+    assert!(module.ends_with("\"func\" is a word of Go"), "{module}");
+}
+
+#[test]
+fn a_name_that_the_generated_code_uses_is_refused_with_its_language() {
+    let parameter = error(&with(TRIAL, "name = \"by\"", "name = \"len\""));
+    assert_eq!(
+        parameter,
+        "call \"step\", parameter \"len\": \"len\" is a name that the code for Go uses"
+    );
+    let property = error(&with(TRIAL, "name = \"unit\"", "name = \"widget_address\""));
+    assert!(
+        property.ends_with("that the code for Rust uses"),
+        "{property}"
+    );
+    for name in ["Result", "Box", "Vec", "Fn", "Float", "Std"] {
+        let kind = with(TRIAL, "name = \"Stepper\"", &format!("name = \"{name}\""));
+        assert!(
+            error(&kind).starts_with(&format!("kind \"{name}\"")),
+            "{name}"
+        );
+    }
+    // Two entries that make one name.
+    let kind = with(TRIAL, "name = \"Stepper\"", "name = \"StringFn\"");
+    assert!(
+        error(&kind).ends_with("made twice in the code for C"),
+        "{}",
+        error(&kind)
+    );
+}
+
+#[test]
+fn a_key_that_would_change_nothing_is_refused() {
+    let files = |text: &str| {
+        Extension::parse(text)
+            .unwrap()
+            .files()
+            .unwrap_err()
+            .to_string()
+    };
+    for (key, what) in [
+        ("min = 0", "a `min`"),
+        ("affects_size = true", "`affects_size`"),
+    ] {
+        let property = with(TRIAL, "default = 0\n", &format!("default = 0\n{key}\n"));
+        assert_eq!(
+            files(&property),
+            format!("property \"amount\": {what} cannot be generated yet")
+        );
+    }
+    let shortcut = with(TRIAL, "type = \"string\"", "type = \"shortcut\"");
+    assert!(files(&shortcut).contains("`shortcut`"));
+    let focusable = with(TRIAL, "value = \"amount\"", "focusable = true");
+    assert!(error(&focusable).contains("focusable"));
+}
+
+/// The file of this path that is made from a description.
+fn made(text: &str, path: &str) -> String {
+    let files = Extension::parse(text).unwrap().files().unwrap();
+    let found = files.into_iter().find(|(one, _)| one == path);
+    found.unwrap().1
+}
+
+#[test]
+fn every_parameter_is_documented_in_every_language() {
+    let text = with(TRIAL, "doc = \"How often.\"", "doc = \"So many times.\"");
+    let prefix = "nativane_extension_test";
+    for path in [
+        format!("include/{prefix}.h"),
+        format!("include/{prefix}.hpp"),
+        "src/generated.rs".to_owned(),
+        format!("python/src/{prefix}/_generated.py"),
+        "go/generated.go".to_owned(),
+    ] {
+        assert!(made(&text, &path).contains("So many times."), "{path}");
+    }
+}
+
+#[test]
+fn a_word_in_capitals_begins_a_parameter_of_go_in_lower_case() {
+    let text = with(TRIAL, "name = \"by\"", "name = \"url_of_id\"");
+    assert!(made(&text, "go/generated.go").contains("Step(urlOfID float64"));
+}
+
+/// The command, run in `place` with this description, for the directory `made` there.
+fn command(place: &std::path::Path, description: &str) -> (Option<i32>, String) {
+    std::fs::write(place.join("gauge.toml"), description).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_nativane-bindgen"))
+        .args(["gauge.toml", "made"])
+        .current_dir(place)
+        .output()
+        .unwrap();
+    let text = [output.stdout, output.stderr].concat();
+    (output.status.code(), String::from_utf8(text).unwrap())
+}
+
+#[test]
+fn a_file_written_by_hand_is_not_replaced_and_nothing_else_is_written() {
+    let place = tempfile::tempdir().unwrap();
+    let by_hand = place.path().join("made/src/generated.rs");
+    std::fs::create_dir_all(by_hand.parent().unwrap()).unwrap();
+    std::fs::write(&by_hand, "fn mine() {}\n").unwrap();
+    let (status, told) = command(place.path(), TRIAL);
+    assert_eq!(status, Some(1), "{told}");
+    assert!(
+        told.contains("src/generated.rs: it has no line with `@generated`"),
+        "{told}"
+    );
+    assert_eq!(std::fs::read_to_string(&by_hand).unwrap(), "fn mine() {}\n");
+    assert!(!place.path().join("made/include").exists());
+}
+
+#[test]
+fn the_files_do_not_depend_on_where_the_command_runs() {
+    let generated = |config: &str| {
+        let place = tempfile::tempdir().unwrap();
+        std::fs::write(place.path().join("rustfmt.toml"), config).unwrap();
+        let (status, told) = command(place.path(), TRIAL);
+        assert_eq!(status, Some(0), "{told}");
+        std::fs::read_to_string(place.path().join("made/src/generated.rs")).unwrap()
+    };
+    assert_eq!(
+        generated("max_width = 40\nhard_tabs = true\n"),
+        generated("")
+    );
+}
+
+#[test]
+fn one_page_has_what_an_agent_needs_in_every_language() {
+    let page = |text: &str| {
+        let files = Extension::parse(text).unwrap().files().unwrap();
+        let mut pages = files.into_iter().filter(|(path, _)| path.ends_with(".md"));
+        let page = pages.next().unwrap();
+        assert_eq!(pages.next(), None);
+        page
+    };
+    let (path, text) = page(TRIAL);
+    assert_eq!(path, "skills/nativane-extension-test/SKILL.md");
+    // The front matter comes first, or nothing finds the page.
+    assert!(text.starts_with("---\nname: nativane-extension-test\ndescription: \"A number"));
+    let has = |line: &str| assert!(text.lines().any(|l| l == line), "{line}\n{text}");
+    has("| `unit(string)` | `\"\"` | What stands behind the number, of 15 bytes at most. |");
+    has("| `on_limit(handler)` | The number cannot go on in this direction. |");
+    has(
+        "| strong | `Tone::Strong` | `nativane_extension_test::tone::strong` | `Tone.STRONG` \
+         | `extensiontest.ToneStrong` | In bold. |",
+    );
+    assert!(text.contains("| `step(by: f64, times: f64)` | "), "{text}");
+
+    let without_go: String = TRIAL
+        .lines()
+        .filter(|line| !line.starts_with("go = "))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    let (_, text) = page(&without_go);
+    assert!(
+        !text.contains("| Go |") && !text.contains("n Go "),
+        "{text}"
+    );
 }

@@ -1,0 +1,500 @@
+//! What a library around a widget gets of the binding: a handle of a type of its own, which
+//! is used like those of Nativane.
+
+#![allow(clippy::unwrap_used)]
+// It looks into the stand-in, which the library with the widget of GTK4 is instead of.
+#![cfg(not(all(target_os = "linux", feature = "gtk")))]
+
+use std::cell::{Cell, RefCell};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::rc::Rc;
+
+use nativane::headless::Headless;
+use nativane::untyped::{Action, Application, PropertyId, Value};
+use nativane::{App, Error, RunError, State, Ui};
+
+use nativane_extension_test::platform::{self, LIMIT, Widget, made};
+use nativane_extension_test::{Stepper, Tone, stepper};
+
+struct Running {
+    app: Application,
+    headless: Headless,
+    errors: Rc<RefCell<Vec<Error>>>,
+}
+
+impl Running {
+    fn turn(&self) {
+        self.headless.run().unwrap();
+    }
+
+    fn errors(&self) -> Vec<String> {
+        self.errors.take().iter().map(Error::to_string).collect()
+    }
+
+    fn property(&self, node: Stepper, property: PropertyId) -> String {
+        match self.app.property(node.node_id().unwrap(), property) {
+            Ok(Value::String(text)) => text,
+            other => format!("{other:?}"),
+        }
+    }
+
+    /// The value for an agent.
+    fn value(&self, node: Stepper) -> String {
+        self.property(node, PropertyId::HostedValue)
+    }
+}
+
+/// An application with what `build` returns.
+fn start<T>(build: impl FnOnce(Ui) -> T) -> (Running, T) {
+    let errors: Rc<RefCell<Vec<Error>>> = Rc::default();
+    let log = Rc::clone(&errors);
+    let mut parts = None;
+    let (app, headless) = App::new("dev.nativane.Test")
+        .on_error(move |error| log.borrow_mut().push(error.clone()))
+        .start_headless(|ui| parts = Some(build(ui)))
+        .unwrap();
+    headless.run().unwrap();
+    let running = Running {
+        app,
+        headless,
+        errors,
+    };
+    (running, parts.unwrap())
+}
+
+/// One with a Stepper that follows a state, and its widget.
+fn following(amount: f64) -> (Running, Stepper, State<f64>, Rc<Widget>) {
+    let (running, (stepper, state)) = start(|ui| {
+        let state = ui.state(amount);
+        let new = stepper(ui).amount(state);
+        ui.window().child(ui.column().child(new));
+        (new, state)
+    });
+    let widget = made().pop().unwrap();
+    widget.given.take();
+    (running, stepper, state, widget)
+}
+
+#[test]
+fn it_has_what_every_node_has() {
+    let (running, new) = start(|ui| {
+        let new = stepper(ui);
+        let menu = ui.menu().child(ui.menu_item().text("Reset"));
+        let is_enabled = ui.state(false);
+        let same = new.id("number").width(120).grow(1).enabled(is_enabled);
+        let same = same.accessible_label("Amount").context_menu(menu);
+        assert_eq!(same.focus().scroll_into_view(), new);
+        ui.window().child(ui.column().children([new]));
+        new
+    });
+    assert_eq!(running.property(new, PropertyId::Id), "number");
+    assert_eq!(running.property(new, PropertyId::KindName), "Stepper");
+    assert_eq!(
+        running.property(new, PropertyId::Enabled),
+        "Ok(Bool(false))"
+    );
+    assert_eq!(running.errors(), [""; 0]);
+}
+
+#[test]
+fn a_property_takes_a_value_at_once_and_follows_a_signal_until_the_next_one() {
+    let (running, (stepper, first, second)) = start(|ui| {
+        let new = stepper(ui).amount(2);
+        ui.window().child(new);
+        assert_eq!(made()[0].amount.get(), 2.0);
+        let (first, second) = (ui.state(3.0), ui.state(4));
+        new.amount(first);
+        assert_eq!(made()[0].amount.get(), 2.0, "it follows from the next turn");
+        (new, first, second)
+    });
+    let widget = made().remove(0);
+    assert_eq!(widget.amount.get(), 3.0);
+    assert_eq!(running.value(stepper), "3");
+
+    stepper.amount(second);
+    first.set(30.0);
+    running.turn();
+    stepper.amount(5.5);
+    assert_eq!(widget.amount.get(), 5.5);
+    second.set(40);
+    running.turn();
+    assert_eq!(widget.given.take(), [2.0, 3.0, 4.0, 5.5]);
+    assert_eq!(running.value(stepper), "5.5");
+    // A number for an agent is written as C writes it, in every language.
+    for (amount, text) in [
+        (0.000_000_1, "1e-07"),
+        (0.0001, "0.0001"),
+        (100.0, "100"),
+        (1.0 / 3.0, "0.3333333333333333"),
+        (1e15, "1e+15"),
+        (123_456.789, "123456.789"),
+        (1.5e300, "1.5e+300"),
+        (f64::INFINITY, "inf"),
+    ] {
+        stepper.amount(amount);
+        assert_eq!(running.value(stepper), text);
+    }
+    assert_eq!(running.errors(), [""; 0]);
+}
+
+#[test]
+fn a_value_that_is_refused_changes_nothing() {
+    let (running, stepper, state, widget) = following(3.0);
+    stepper.amount(-1);
+    state.set(4.0);
+    running.turn();
+    assert_eq!(widget.amount.get(), 4.0, "it still follows the state");
+    let errors = running.errors();
+    assert_eq!(errors.len(), 1);
+    assert!(errors[0].ends_with("Stepper.amount: the amount cannot be -1"));
+}
+
+#[test]
+fn a_value_that_waited_and_is_refused_changes_nothing() {
+    let (running, stepper, state, widget) = following(1.0);
+    stepper.on_change(move |now| state.set(now));
+    widget.step(1.0);
+    stepper.amount(-1);
+    running.turn();
+    assert_eq!(widget.amount.get(), 2.0);
+    state.set(8.0);
+    running.turn();
+    assert_eq!(widget.amount.get(), 8.0, "it still follows the state");
+    let errors = running.errors();
+    assert_eq!(errors.len(), 1);
+    assert!(errors[0].ends_with("Stepper.amount: the amount cannot be -1"));
+}
+
+#[test]
+fn properties_events_and_calls_have_every_type_of_value() {
+    let log: Rc<RefCell<Vec<String>>> = Rc::default();
+    let handled = Rc::clone(&log);
+    let (running, (number, wraps, unit, look)) = start(|ui| {
+        let wraps = ui.state(true);
+        let unit = ui.state(String::from("m"));
+        let look = ui.state(Tone::Strong);
+        let number = stepper(ui).wraps(wraps).unit(unit).tone(look);
+        let (first, second, third) = (handled.clone(), handled.clone(), handled);
+        let other = unit;
+        number
+            .on_wraps_change(move |now| {
+                first.borrow_mut().push(now.to_string());
+                wraps.set(now);
+            })
+            .on_unit_change(move |now| {
+                second.borrow_mut().push(now.clone());
+                other.set(now);
+            })
+            .on_tone_change(move |now| {
+                third.borrow_mut().push(now.to_string());
+                look.set(now);
+            });
+        ui.window().child(number);
+        (number, wraps, unit, look)
+    });
+    let widget = made().pop().unwrap();
+    let has = || {
+        (
+            widget.wraps.get(),
+            widget.unit.borrow().clone(),
+            widget.tone.get(),
+        )
+    };
+    assert_eq!(has(), (true, "m".to_string(), Tone::Strong));
+    let given = widget.others_given.get();
+
+    number.wrap(false).rename("km").paint(Tone::Plain);
+    assert_eq!(has(), (false, "km".to_string(), Tone::Plain));
+    assert_eq!(*log.borrow(), [""; 0]);
+    running.turn();
+    assert_eq!(log.take(), ["false", "km", "plain"]);
+    assert_eq!(
+        (wraps.get(), unit.get(), look.get()),
+        (false, "km".to_string(), Tone::Plain)
+    );
+    assert_eq!(widget.others_given.get(), given);
+
+    number.wraps(true).unit("s").tone(Tone::Strong);
+    assert_eq!(has(), (true, "s".to_string(), Tone::Strong));
+    number.unit("a unit that is too long");
+    running.turn();
+    assert_eq!(has().1, "s");
+    let errors = running.errors();
+    assert_eq!(errors.len(), 1);
+    assert!(errors[0].ends_with("Stepper.unit: the unit \"a unit that is too long\" is too long"));
+}
+
+#[test]
+fn an_event_may_have_no_value_and_a_call_several() {
+    let log: Rc<RefCell<Vec<String>>> = Rc::default();
+    let handled = Rc::clone(&log);
+    let (running, number, state, widget) = following(LIMIT - 4.0);
+    let first = Rc::clone(&log);
+    number.on_change(move |now| {
+        first.borrow_mut().push(now.to_string());
+        state.set(now);
+    });
+    number.on_limit(move || handled.borrow_mut().push("limit".into()));
+    number.step(2.0, 3.0);
+    assert_eq!(widget.amount.get(), LIMIT + 2.0);
+    running.turn();
+    assert_eq!(log.take(), ["98", "100", "limit", "102"]);
+    assert_eq!(running.errors(), [""; 0]);
+}
+
+#[test]
+fn a_handler_runs_in_the_turn_after_the_event_and_replaces_the_one_before() {
+    let log: Rc<RefCell<Vec<String>>> = Rc::default();
+    let handled = Rc::clone(&log);
+    let (running, stepper) = start(|ui| {
+        platform::BEGINS_WITH.set(Some(7.0));
+        let new = stepper(ui).on_change(|_| panic!("it was replaced"));
+        new.on_change(move |now| handled.borrow_mut().push(format!("first {now}")));
+        ui.window().child(new);
+        new
+    });
+    let widget = made().remove(0);
+    widget.idle();
+    widget.step(1.0);
+    assert_eq!(*log.borrow(), [""; 0]);
+    running.turn();
+    assert_eq!(log.take(), ["first 7", "first 8"]);
+    assert_eq!(running.value(stepper), "8");
+
+    // One that replaces itself, and is dropped only once it has returned.
+    let handled = Rc::clone(&log);
+    let held = Rc::new(());
+    let is_held = Rc::downgrade(&held);
+    stepper.on_change(move |_| {
+        let next = Rc::clone(&handled);
+        stepper.on_change(move |now| next.borrow_mut().push(format!("next {now}")));
+        let count = Rc::strong_count(&held);
+        handled.borrow_mut().push(format!("held {count}"));
+    });
+    widget.step(1.0);
+    widget.step(1.0);
+    running.turn();
+    assert_eq!(log.take(), ["held 1", "next 10"]);
+    assert_eq!(widget.functions_given.get(), 4, "each is given once");
+    assert!(is_held.upgrade().is_none());
+    assert_eq!(running.errors(), [""; 0]);
+}
+
+#[test]
+fn an_event_takes_its_turn_among_what_is_posted() {
+    let log: Rc<RefCell<Vec<&str>>> = Rc::default();
+    let (heard, posted) = (Rc::clone(&log), Rc::clone(&log));
+    let (running, sender) = start(|ui| {
+        let new = stepper(ui).on_change(move |_| heard.borrow_mut().push("heard"));
+        ui.window().child(new);
+        ui.sender(move |text| posted.borrow_mut().push(text))
+    });
+    let widget = made().remove(0);
+    sender.send("before").unwrap();
+    widget.step(1.0);
+    sender.send("after").unwrap();
+    running.turn();
+    assert_eq!(*log.borrow(), ["before", "heard", "after"]);
+}
+
+#[test]
+fn a_handler_that_panics_leaves_nothing_behind() {
+    let (running, stepper, state, widget) = following(1.0);
+    stepper.on_change(|_| panic!("no"));
+    widget.step(1.0);
+    assert!(catch_unwind(AssertUnwindSafe(|| running.turn())).is_err());
+    running.turn();
+    // The edit that nobody has taken over is undone, and the signal is still followed.
+    assert_eq!(widget.amount.get(), 1.0);
+    stepper.amount(3);
+    state.set(4.0);
+    running.turn();
+    assert_eq!(widget.amount.get(), 3.0);
+}
+
+#[test]
+fn what_the_user_does_is_not_overwritten_by_what_the_application_has_heard_before() {
+    // The handler sets the state: the widget has it all already.
+    let (running, stepper, state, widget) = following(1.0);
+    stepper.on_change(move |now| state.set(now));
+    widget.step(1.0);
+    widget.step(1.0);
+    running.turn();
+    assert_eq!((state.get(), widget.amount.get()), (3.0, 3.0));
+    assert_eq!(widget.given.take(), [0.0; 0]);
+
+    // It changes the value, here to what the state has already.
+    stepper.on_change(move |now| state.set(now.round()));
+    widget.step(0.2);
+    widget.step(0.2);
+    running.turn();
+    assert_eq!((state.get(), widget.amount.get()), (3.0, 3.0));
+    assert_eq!(widget.given.take(), [3.0]);
+    assert_eq!(running.value(stepper), "3");
+
+    // It gives a value itself: the older of the two is dropped.
+    let (running, stepper, _, widget) = following(1.0);
+    stepper
+        .amount(1)
+        .on_change(move |now| _ = stepper.amount(now * 10.0));
+    widget.step(1.0);
+    widget.step(1.0);
+    running.turn();
+    assert_eq!(widget.given.take(), [30.0]);
+
+    // One that is given after a call waits for the event of that, and is not lost.
+    let (running, stepper, _, widget) = following(1.0);
+    stepper.on_change(|_| {}).reset().amount(4);
+    running.turn();
+    assert_eq!(widget.amount.get(), 4.0);
+    assert_eq!(running.value(stepper), "4");
+    widget.step(1.0);
+    running.turn();
+    assert_eq!(widget.amount.get(), 5.0, "it is given once");
+
+    // There is none: an edit that nobody takes over is undone, if a signal is followed.
+    let (running, stepper, state, widget) = following(1.0);
+    widget.step(1.0);
+    widget.step(1.0);
+    running.turn();
+    assert_eq!(widget.given.take(), [1.0]);
+    assert_eq!(running.value(stepper), "1");
+    state.set(2.0);
+    running.turn();
+    assert_eq!(widget.given.take(), [2.0]);
+    stepper.reset();
+    assert_eq!(
+        widget.amount.get(),
+        0.0,
+        "a call goes to the widget at once"
+    );
+    running.turn();
+    assert_eq!(widget.given.take(), [2.0], "as if the user had done it");
+    stepper.amount(5);
+    widget.step(1.0);
+    running.turn();
+    assert_eq!(widget.amount.get(), 6.0);
+    assert_eq!(running.value(stepper), "6");
+    assert_eq!(running.errors(), [""; 0]);
+}
+
+#[test]
+fn the_instance_is_freed_when_its_node_ends_whatever_ends_that() {
+    // By `destroy`, also in its own handler, with an event that waits.
+    let (running, number, _, widget) = following(1.0);
+    let calls = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&calls);
+    number.on_change(move |_| {
+        counted.set(counted.get() + 1);
+        number.destroy();
+    });
+    widget.step(1.0);
+    widget.step(1.0);
+    assert!(!widget.is_freed.get());
+    running.turn();
+    assert!(widget.is_freed.get());
+    assert_eq!(calls.get(), 1);
+    assert_eq!(Rc::strong_count(&calls), 1, "the handler is dropped");
+    assert_eq!(running.errors(), [""; 0]);
+    let line = line!() + 1;
+    number.amount(2).on_change(|_| {}).reset().width(1);
+    let errors = running.errors();
+    assert_eq!(errors.len(), 4, "{errors:?}");
+    for error in errors {
+        assert!(error.contains(&format!("extension.rs:{line}:")), "{error}");
+        assert!(error.contains(": Stepper."), "{error}");
+        assert!(error.contains("does not exist"), "{error}");
+    }
+
+    // By its window.
+    let (running, window) = start(|ui| {
+        ui.window().child(ui.label());
+        ui.window().child(stepper(ui))
+    });
+    let widget = made().pop().unwrap();
+    window.close();
+    running.turn();
+    assert!(widget.is_freed.get());
+
+    // By the end of the application.
+    let (running, _, state, widget) = following(1.0);
+    assert!(!widget.is_freed.get());
+    drop(running);
+    assert!(widget.is_freed.get());
+    assert_eq!(state.get(), 1.0);
+
+    // By an error while the interface is built, also of one that is in no window.
+    let error = App::new("dev.nativane.Test").start_headless(|ui| {
+        stepper(ui).amount(-1);
+        ui.window();
+    });
+    assert!(matches!(error, Err(RunError::Interface { .. })));
+    drop(error);
+    assert!(made().iter().all(|widget| widget.is_freed.get()));
+}
+
+#[test]
+#[rustfmt::skip]
+fn an_error_names_the_line_of_the_application() {
+    let line = line!() + 5;
+    let built = App::new("dev.nativane.Test").start_headless(|ui| {
+        let new = stepper(ui);
+        ui.window().child(new);
+        // The first one is here.
+        new.amount(-1);
+        new.width(-1);
+        new.follow(ui.state(1), |_| {}).amount(-2);
+        platform::IS_MISSING.set(true);
+        let missing = stepper(ui).amount(-3).on_change(|_| {}).reset().width(-3);
+        ui.column().child(missing);
+    });
+    let Err(RunError::Interface { errors, .. }) = built else {
+        panic!("there are errors");
+    };
+    let told = errors.iter().map(|e| {
+        assert!(e.location.file().ends_with("extension.rs"));
+        (e.location.line(), format!("{}.{}: {}", e.receiver, e.method, e.source))
+    });
+    let expected = [
+        (line, "Stepper.amount: the amount cannot be -1"),
+        (line + 1, "Stepper.width: a length must be a finite number >= 0, not -1"),
+        (line + 2, "Stepper.amount: the amount cannot be -2"),
+        (line + 4, "Stepper.new: the library was not found"),
+    ];
+    let expected = expected.map(|(line, text)| (line, text.to_owned()));
+    assert_eq!(told.collect::<Vec<_>>(), expected);
+
+    // In a later value of a signal, that of the call which was given the signal.
+    platform::IS_MISSING.set(false);
+    let (running, (amount, line)) = start(|ui| {
+        let amount = ui.state(1);
+        ui.window().child(stepper(ui).amount(amount));
+        (amount, line!() - 1)
+    });
+    amount.set(-7);
+    running.turn();
+    let errors = running.errors.take();
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].location.line(), line);
+    assert_eq!((errors[0].receiver, errors[0].method), ("Stepper", "amount"));
+}
+
+#[test]
+fn an_agent_enters_a_value_and_clicks_a_part() {
+    let (running, stepper, state, widget) = following(3.0);
+    stepper.on_change(move |now| state.set(now));
+    let node = stepper.node_id().unwrap();
+    let act = |action| {
+        running.app.perform(node, &action).unwrap();
+        running.turn();
+    };
+    act(Action::SetValue("12".into()));
+    assert_eq!((widget.amount.get(), state.get()), (12.0, 12.0));
+    assert_eq!(running.value(stepper), "12");
+    act(Action::ClickPart("more".into()));
+    assert_eq!(state.get(), 13.0);
+    assert_eq!(running.errors(), [""; 0]);
+    act(Action::SetValue("many".into()));
+    assert_eq!(state.get(), 13.0);
+    assert!(running.errors()[0].ends_with("Stepper.enter: \"many\" is no number"));
+}

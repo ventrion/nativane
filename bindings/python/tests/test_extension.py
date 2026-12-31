@@ -17,7 +17,7 @@ from collections.abc import Callable, Iterator
 from typing import Any
 from unittest import mock
 
-from nativane_sample import Stepper, Tone, stepper
+from nativane_extension_test import Stepper, Tone, stepper
 from support import ID, _function, parts, perform, until
 from support import run as run_steps
 
@@ -29,14 +29,14 @@ from nativane.extension import Extension, Library
 
 
 class Sample:
-    """What the library of the extension has for tests, ``nativane_sample_test_*``."""
+    """What the extension has for tests, ``nativane_extension_test_test_*``."""
 
     def __init__(self) -> None:
-        path = os.environ["NATIVANE_SAMPLE_LIBRARY"]
+        path = os.environ["NATIVANE_EXTENSION_TEST_LIBRARY"]
         loaded = ctypes.CDLL(path)
 
         def function(name: str, returns: Any, *parameters: Any) -> Any:
-            found = getattr(loaded, f"nativane_sample_test_{name}")
+            found = getattr(loaded, f"nativane_extension_test_test_{name}")
             found.restype, found.argtypes = returns, list(parameters)
             return found
 
@@ -50,6 +50,7 @@ class Sample:
         self.wraps = function("wraps", ctypes.c_int32)
         self.unit = function("unit", ctypes.c_char_p)
         self.tone = function("tone", ctypes.c_int32)
+        self.show_something = function("show_something", None, ctypes.c_int32)
 
 
 def property_of(node: Node, name: str) -> str:
@@ -242,13 +243,13 @@ class Extensions(unittest.TestCase):
             ui.window().child(number)
             yield
             library.tell_tone(7)
-            library.tell_tone(1)
+            library.tell_tone(2)
             yield
             self.assertEqual(log, [Tone.STRONG])
             # The signal is compared as after every event.
             library.tell_tone(7)
             yield
-            self.assertEqual(library.tone(), 0)
+            self.assertEqual(library.tone(), Tone.PLAIN.value)
             number.destroy()
             # Without a handler, the line that has made the node.
             made = line() + 1
@@ -332,16 +333,11 @@ class Extensions(unittest.TestCase):
             yield
             self.assertEqual((library.count(), library.amount()), (1, 2))
 
-        with (
-            mock.patch.object(
-                _library.library,
-                f"{_WIDGET.functions}_set_content",
-                nowhere,
-                create=True,
-            ),
-            mock.patch.object(Stepper, "_has_widget", True),
-        ):
+        show = f"{_WIDGET.functions}_set_content"
+        with mock.patch.object(_library.library, show, nowhere, create=True):
+            library.show_something(1)
             run(interface, told.append)
+            library.show_something(0)
         self.assertEqual(told_of(told), [])
         self.assertEqual(len(shown), 1)
 
@@ -355,7 +351,7 @@ class Extensions(unittest.TestCase):
         source = "def fill(number):\n    number.amount(-1)\n"
         exec(compile(source, "helper.py", "exec"), modules["nobody.helper"].__dict__)
         with mock.patch.dict(sys.modules, modules):
-            Library("nobody.binding", "nativane_sample", version=(0, 1))
+            Library("nobody.binding", "nativane_extension_test", version=(0, 1))
             here = 0
 
             def build(ui: Ui) -> None:
@@ -465,9 +461,9 @@ class Extensions(unittest.TestCase):
                 self.assertEqual(found, expected)
 
             yield
-            library_has(1, b"m", 1)
+            library_has(1, b"m", 2)
             number.wrap(False).rename("km").paint(Tone.PLAIN)
-            library_has(0, b"km", 0)
+            library_has(0, b"km", 1)
             self.assertEqual(log, [])
             yield
             self.assertEqual(log, [False, "km", Tone.PLAIN])
@@ -477,16 +473,39 @@ class Extensions(unittest.TestCase):
             self.assertEqual(sample.given(), 3)
             number.wraps(True).unit("s").tone(Tone.STRONG)
             yield
-            library_has(1, b"s", 1)
+            library_has(1, b"s", 2)
             number.unit("a unit that is too long")
             yield
-            library_has(1, b"s", 1)
+            library_has(1, b"s", 2)
 
         run(interface, told.append)
         self.assertEqual(
             told_of(told),
             ['Stepper.unit: the unit "a unit that is too long" is too long'],
         )
+
+    def test_an_event_may_have_no_value_and_a_call_several(self) -> None:
+        log: list[object] = []
+        told: list[Error] = []
+
+        def interface(ui: Ui) -> Iterator[None]:
+            state = ui.state(96.0)
+
+            def heard(now: float) -> None:
+                log.append(now)
+                state.set(now)
+
+            number = stepper(ui).amount(state).on_change(heard)
+            number.on_limit(lambda: log.append("limit"))
+            ui.window().child(number)
+            yield
+            number.step(2, 3)
+            self.assertEqual(self.library.amount(), 102)
+            yield
+            self.assertEqual(log, [98, 100, "limit", 102])
+
+        run(interface, told.append)
+        self.assertEqual(told, [])
 
     def test_a_value_that_waited_and_is_refused_changes_nothing(self) -> None:
         told: list[Error] = []
@@ -596,7 +615,7 @@ class Extensions(unittest.TestCase):
         def build(ui: Ui) -> None:
             # "nobody" is not the module of the caller, whose lines errors name.
             for library in (
-                Library("nobody", "nativane_sample", version=(0, 2)),
+                Library("nobody", "nativane_extension_test", version=(0, 2)),
                 Library("nobody", "nativane_nothing", version=(0, 1)),
             ):
                 Other(ui, library, "stepper").width(1).destroy()

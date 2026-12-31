@@ -57,7 +57,6 @@ parameters = [{ name = "text", type = "string", doc = "What the page gets." }]
 [[kind]]
 name = "BrowserView"
 doc = "A web page."
-focusable = true
 properties = ["address", "html"]
 events = [
   { name = "title", payload = { name = "title", type = "string", doc = "The title." } },

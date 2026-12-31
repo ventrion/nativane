@@ -159,8 +159,8 @@ pub(crate) struct RawEnum {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RawProperty {
-    name: String,
-    spelled: Option<String>,
+    pub(crate) name: String,
+    pub(crate) spelled: Option<String>,
     doc: String,
     #[serde(rename = "type")]
     ty: String,

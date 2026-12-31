@@ -111,10 +111,16 @@ gtk_tests_ran() {
 
 # The crates that need no backend for the target but their own.
 others=(--workspace --exclude nativane --exclude nativane-gtk --exclude nativane-web
-    --exclude nativane-conformance --exclude nativane-ffi --exclude nativane-showcase)
+    --exclude nativane-conformance --exclude nativane-ffi --exclude nativane-showcase
+    --exclude nativane-sample
+    # The library in Rust of the extension for the tests, with its functions for C, and
+    # those of the two descriptions of which what is generated only has to compile.
+    --features nativane-extension-test/c-abi,bare/c-abi,gauge2/c-abi)
 # Without a screen: by default the binding needs the backend of the target.
 binding=(-p nativane --no-default-features --features "headless inspect")
 ffi=(-p nativane-ffi --no-default-features --features "headless inspect test-support")
+# The sample of an extension, with the stand-in for its controls.
+sample=(-p nativane-sample --no-default-features --features "nativane c-abi")
 # The conformance suite without a screen. It always has the inspection.
 conformance_headless=(-p nativane-conformance --no-default-features --features headless)
 
@@ -123,7 +129,7 @@ check_target() {
     local target=$1 status libdir
     cargo check --locked -p nativane-core -p nativane-headless -p nativane-inspect \
         -p nativane-cli -p nativane -p nativane-ffi -p nativane-win32 -p nativane-appkit \
-        --all-targets --all-features --target "$target" \
+        -p nativane-extension-test -p nativane-sample --all-targets --all-features --target "$target" \
         && cargo check --locked "${conformance_headless[@]}" --all-targets --target "$target" \
         && return
     status=$?
@@ -153,6 +159,8 @@ steps_core() {
         --all-targets -- -D warnings
     step binding-test cargo test --locked "${binding[@]}"
     step binding-tests-built all_tests_built "$logs/core/binding-test.log" crates/nativane
+    step sample-clippy cargo clippy --locked "${sample[@]}" --all-targets -- -D warnings
+    step sample-test cargo test --locked "${sample[@]}"
     step ffi-clippy cargo clippy --locked "${ffi[@]}" --all-targets -- -D warnings
     step ffi-test cargo test --locked "${ffi[@]}"
     step ffi-c-tests scripts/c-tests.sh headless
@@ -172,9 +180,11 @@ steps_core() {
     step windows-check check_target x86_64-pc-windows-msvc
     # On this host these crates are empty, so here is where their code is looked at.
     step windows-clippy cargo clippy --locked -p nativane-win32 -p nativane-ffi \
-        -p nativane-conformance --all-targets --target x86_64-pc-windows-msvc -- -D warnings
+        -p nativane-conformance -p nativane-sample --all-targets \
+        --target x86_64-pc-windows-msvc -- -D warnings
     step macos-clippy cargo clippy --locked -p nativane-appkit -p nativane-ffi \
-        -p nativane-conformance --all-targets --target aarch64-apple-darwin -- -D warnings
+        -p nativane-conformance -p nativane-sample --all-targets \
+        --target aarch64-apple-darwin -- -D warnings
     # The command line tool must not depend on the core.
     step inspect-client cargo check --locked -p nativane-inspect --no-default-features
     # Alone and without its tests, the command gets no more of that crate than
@@ -296,7 +306,16 @@ steps_gtk_inside() {
         cargo test --locked -p nativane --features inspect --test examples
     # The widget of GTK that the skill for agents shows.
     step widget-test timeout --kill-after=10 60 \
-        cargo test --locked -p nativane --features inspect --test widget --test extension_gtk
+        cargo test --locked -p nativane --features inspect --test widget
+    # The handle of an extension, around a widget of a library in Rust.
+    step extension-clippy cargo clippy --locked -p nativane-extension-test --features gtk \
+        --all-targets -- -D warnings
+    step extension-test timeout --kill-after=10 120 \
+        cargo test --locked -p nativane-extension-test --features gtk --test extension_gtk
+    # The sample, and its program in Rust. Those in the other languages are with the bindings.
+    step sample-clippy cargo clippy --locked -p nativane-sample --features c-abi --all-targets \
+        -- -D warnings
+    step sample-test timeout --kill-after=10 120 cargo test --locked -p nativane-sample
     step binding-tests-ran some_tests_ran "$logs/gtk/binding-test.log"
     step ffi-clippy cargo clippy --locked -p nativane-ffi --features test-support \
         --all-targets -- -D warnings
@@ -326,6 +345,8 @@ steps_gtk_inside() {
     for language in rust cpp python go; do
         step "reference-setup-$language" timeout --kill-after=10 300 scripts/reference-setup.sh "$language"
     done
+    # So does the page for whoever writes an extension, from an empty directory on.
+    step extension-setup timeout --kill-after=10 900 scripts/extension-setup.sh
 }
 
 wasm_bindgen_version() {
@@ -590,6 +611,11 @@ steps_macos() {
     step appkit-headless-test timeout --kill-after=10 300 \
         cargo test --locked --no-fail-fast -p nativane --features "headless inspect" \
         --test off_the_main_thread
+    # The sample of an extension, and its program in Rust.
+    $lint sample-clippy cargo clippy --locked -p nativane-sample --features c-abi \
+        --all-targets -- -D warnings
+    step sample-test timeout --kill-after=10 300 \
+        cargo test --locked --no-fail-fast -p nativane-sample
 
     step test cargo test --locked --no-fail-fast "${others[@]}" --exclude nativane-appkit
     step binding-test cargo test --locked --no-fail-fast "${binding[@]}"

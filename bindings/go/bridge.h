@@ -152,4 +152,8 @@ int32_t nativane_go_is_in_callback(void);
 void nativane_go_note_main_thread(void);
 int32_t nativane_go_is_main_thread(void);
 
+/* The function of the library that shows a widget of the platform in a host, or NULL if it
+   was built without one, for tests. */
+void *nativane_go_set_content(void);
+
 #endif

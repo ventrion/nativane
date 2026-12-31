@@ -32,7 +32,7 @@ import os
 import sys
 from collections.abc import Callable
 from ctypes import byref, c_uint64
-from typing import Any, ClassVar, Final, NamedTuple, Self, TypeVar
+from typing import Any, Final, NamedTuple, Self, TypeVar
 
 from ._abi import ERROR_CAPABILITY, OK
 from ._callbacks import (
@@ -525,8 +525,6 @@ class Extension(HostProperties, Focusable, HasContextMenu, Child):
     the method that they are given and the line of the application."""
 
     __slots__ = ("_instance", "_kind")
-    _has_widget: ClassVar[bool] = True
-    """Only a stand-in in a test, which has no widget, says otherwise."""
 
     def __init__(self, ui: UiBase, library_: Library, kind: str) -> None:
         """Makes the node and the instance. ``kind`` is that of the functions of the
@@ -557,11 +555,12 @@ class Extension(HostProperties, Focusable, HasContextMenu, Child):
         if not handle:
             raise _Failed(library_.last_error())
         instance = _Instance(self._ui, node, call, library_, self._kind, handle)
-        # Without a screen there is nothing to show the widget in.
+        # Without a screen there is nothing to show the widget in, and a stand-in has
+        # none.
         show = getattr(library, f"{_WIDGET.functions}_set_content", None)
-        if show is not None and self._has_widget:
-            widget = instance.function("widget", ctypes.c_void_p, ctypes.c_void_p)
-            status = show(node, widget(handle))
+        widget = instance.function("widget", ctypes.c_void_p, ctypes.c_void_p)(handle)
+        if show is not None and widget:
+            status = show(node, widget)
             if status != OK and status != ERROR_CAPABILITY:
                 self._ui._refused(call)
                 instance.release()

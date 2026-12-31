@@ -2,16 +2,29 @@
 //! architecture document has the format, which is that of the API spec with calls and
 //! shapes.
 
+mod c_header;
+mod cpp;
+mod files;
+mod go;
+mod names;
+mod python;
+mod rust;
+mod skill;
+mod text;
+
 use std::collections::HashSet;
 
 use serde::Deserialize;
 
+pub use self::files::GenerateError;
 use crate::parse::{
     self, Case, Names, RawEnum, RawKindEvent, RawNamed, RawProperty, check_code, check_name,
     references, value_type,
 };
+
+use self::names::Role;
+use crate::rust::snake;
 use crate::{AbiVersion, Enum, Event, KindEvent, Property, SpecError, Type};
-use crate::{cpp, go, python, rust_binding};
 
 /// The description of an extension. All lists keep the order of the file.
 #[derive(Clone, Debug, PartialEq)]
@@ -110,8 +123,6 @@ pub struct ExtensionKind {
     pub name: String,
     /// One line of documentation.
     pub doc: String,
-    /// Whether the widget can take the keyboard focus.
-    pub focusable: bool,
     /// Names of its properties.
     pub properties: Vec<String>,
     /// The events it emits.
@@ -220,8 +231,6 @@ struct RawKind {
     name: String,
     doc: String,
     #[serde(default)]
-    focusable: bool,
-    #[serde(default)]
     properties: Vec<String>,
     #[serde(default)]
     events: Vec<RawKindEvent>,
@@ -247,19 +256,36 @@ impl Extension {
         package(&name, &doc)?;
         let entry = format!("extension \"{name}\"");
         check_name(&entry, go.as_deref().and_then(go_module))?;
+        names::package(&entry, &name.replace('-', "_"), go.as_deref())?;
 
         let mut codes = HashSet::new();
         let enums = parse::enums(raw.enums, &mut codes)?;
+        for one in &enums {
+            let entry = format!("enum \"{}\"", one.name);
+            names::check(&entry, &one.name, Role::Type)?;
+            for value in &one.values {
+                let entry = format!("{entry}, value \"{}\"", value.name);
+                names::check(&entry, &value.name, Role::Other)?;
+            }
+        }
+        // First, so that the message is that of an extension and not of the core.
+        for property in &raw.properties {
+            let entry = format!("property \"{}\"", property.name);
+            method(&entry, property.spelled.as_ref().unwrap_or(&property.name))?;
+        }
         let properties = parse::properties(raw.properties, &enums)?;
         for property in &properties {
             let entry = format!("property \"{}\"", property.key);
-            method(&entry, &property.name)?;
             allowed(&entry, &property.ty)?;
             if !property.kinds.is_empty() {
                 return Err(SpecError::InvalidKinds { entry });
             }
         }
         let events = parse::events(raw.events)?;
+        for event in &events {
+            let entry = format!("event \"{}\"", event.name);
+            names::check(&entry, &event.name, Role::Other)?;
+        }
 
         let mut names = Names::new("call", Case::Snake);
         let calls = raw
@@ -269,6 +295,15 @@ impl Extension {
                 let entry = names.add(&c.name, &c.doc)?;
                 method(&entry, &c.name)?;
                 let parameters = fields(&entry, "parameter", c.parameters, &enums)?;
+                for one in &parameters {
+                    let entry = format!("{entry}, parameter \"{}\"", one.name);
+                    names::check(&entry, &one.name, Role::Parameter)?;
+                    // A text has its length next to it in C.
+                    let length = one.name.strip_suffix("_len");
+                    let is_length = parameters.iter().any(|p| Some(p.name.as_str()) == length);
+                    let expected = "one that is not the length of a text of the same call";
+                    check_name(&entry, is_length.then_some(expected))?;
+                }
                 let returns = fields(&entry, "result", c.returns, &enums)?;
                 for result in &returns {
                     let entry = format!("{entry}, result \"{}\"", result.name);
@@ -320,6 +355,7 @@ impl Extension {
             let kind = extension.kind(&entry, raw)?;
             extension.kinds.push(kind);
         }
+        names::distinct(&extension)?;
         Ok(extension)
     }
 
@@ -334,17 +370,37 @@ impl Extension {
         self.name.replace('-', "_")
     }
 
+    /// The enum of this name.
+    pub fn enum_named(&self, name: &str) -> Option<&Enum> {
+        self.enums.iter().find(|one| one.name == name)
+    }
+
+    /// The properties of a kind, in its order.
+    pub fn kind_properties<'a>(
+        &'a self,
+        kind: &'a ExtensionKind,
+    ) -> impl Iterator<Item = &'a Property> {
+        kind.properties.iter().filter_map(|key| self.property(key))
+    }
+
+    /// The calls of a kind, in its order.
+    pub fn kind_calls<'a>(&'a self, kind: &'a ExtensionKind) -> impl Iterator<Item = &'a Call> {
+        let named = |name: &String| self.calls.iter().find(|call| call.name == *name);
+        kind.calls.iter().filter_map(named)
+    }
+
+    /// The documentation of an event.
+    pub fn event_doc(&self, name: &str) -> &str {
+        let event = self.events.iter().find(|event| event.name == name);
+        event.map_or("", |event| &event.doc)
+    }
+
     fn kind(&self, entry: &str, raw: RawKind) -> Result<ExtensionKind, SpecError> {
         let of_enum = self.enums.iter().any(|e| e.name == raw.name);
-        let expected = of_enum.then_some("one that no enum has");
-        check_name(
-            entry,
-            expected
-                .or_else(|| rust_binding::expected_type(&raw.name))
-                .or_else(|| cpp::expected_type(&raw.name))
-                .or_else(|| python::expected_type(&raw.name))
-                .or_else(|| go::expected_type(&raw.name)),
-        )?;
+        check_name(entry, of_enum.then_some("one that no enum has"))?;
+        names::check(entry, &raw.name, Role::Type)?;
+        // It is also a function, in Rust and Python.
+        let own = snake(&raw.name);
         let known = self.properties.iter().map(|p| p.key.as_str()).collect();
         references(entry, "property", &raw.properties, &known)?;
         let known = self.calls.iter().map(|c| c.name.as_str()).collect();
@@ -362,11 +418,28 @@ impl Extension {
                 });
             }
         }
+        // What a class of C++ and a parameter in C cannot be called.
+        let called = self
+            .calls
+            .iter()
+            .filter(|call| raw.calls.contains(&call.name));
+        let parameters = called.flat_map(|call| call.parameters.iter().map(|p| &p.name));
+        if methods
+            .iter()
+            .copied()
+            .chain(parameters)
+            .any(|name| *name == own)
+        {
+            let expected = "one that none of its properties, calls and their parameters has";
+            check_name(entry, Some(expected))?;
+        }
         let own: HashSet<&str> = raw.properties.iter().map(String::as_str).collect();
         let (all, enums) = (&self.properties, &self.enums);
         let events = parse::kind_events(entry, raw.events, &self.events, &own, all, enums)?;
         for event in &events {
             if let Some(payload) = &event.payload {
+                let entry = format!("{entry}, payload \"{}\"", payload.name);
+                names::check(&entry, &payload.name, Role::Other)?;
                 allowed(&format!("{entry}, event \"{}\"", event.name), &payload.ty)?;
             }
         }
@@ -385,7 +458,6 @@ impl Extension {
         Ok(ExtensionKind {
             name: raw.name,
             doc: raw.doc,
-            focusable: raw.focusable,
             properties: raw.properties,
             events,
             calls: raw.calls,
@@ -436,14 +508,17 @@ pub fn go_package(path: &str) -> &str {
 fn method(entry: &str, name: &str) -> Result<(), SpecError> {
     let is_shared = SHARED_PROPERTIES.contains(&name);
     let is_function = FUNCTIONS.contains(&name) || name.starts_with("set_");
-    let expected = is_shared
-        .then_some("one that no property of every host has")
-        .or_else(|| is_function.then_some("one that no other function of an instance has"))
-        .or_else(|| rust_binding::expected_property(name))
-        .or_else(|| cpp::expected_property(name))
-        .or_else(|| python::expected_property(name))
-        .or_else(|| go::expected_property(name));
-    check_name(entry, expected)
+    let by = is_shared
+        .then_some("a property of every host, in every language")
+        .or_else(|| is_function.then_some("a function of every instance, in every language"));
+    match by {
+        Some(by) => Err(SpecError::TakenName {
+            entry: entry.to_owned(),
+            name: name.to_owned(),
+            by,
+        }),
+        None => names::check(entry, name, Role::Method),
+    }
 }
 
 /// Refuses the types that only make sense in the layout, and `node`: a widget of a

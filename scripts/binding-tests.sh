@@ -67,9 +67,15 @@ library=$out/libnativane_ffi.so
 [[ ! $is_macos ]] || library=$out/libnativane_ffi.dylib
 
 build_library() {
+    build_shared "$library" -p nativane-ffi --features "$backend inspect test-support"
+}
+
+# build_shared <library> <argument of cargo...>: builds a shared library, and puts it there.
+build_shared() {
+    local library=$1
+    shift
     [[ ! $is_macos ]] || lock_builds "$target"
-    cargo build --locked -p nativane-ffi --no-default-features \
-        --features "$backend inspect test-support"
+    cargo build --locked --no-default-features "$@"
     mkdir -p "$out"
     local file files=("${library##*/}")
     # The import library, which the linker of MSVC takes.
@@ -87,30 +93,54 @@ build_library() {
 
 # The library of the extension that the tests of Python and Go have a handle of: with
 # `gtk` it shows a widget, and else it is a stand-in without one.
-sample=$out/libnativane_sample.so
-[[ ! $is_windows ]] || sample=$out/nativane_sample.dll
-[[ ! $is_macos ]] || sample=$out/libnativane_sample.dylib
-build_sample() {
-    local source=$root/bindings/extension-test/nativane_sample.c flags=()
+extension_test=$out/libnativane_extension_test.so
+[[ ! $is_windows ]] || extension_test=$out/nativane_extension_test.dll
+[[ ! $is_macos ]] || extension_test=$out/libnativane_extension_test.dylib
+build_extension_test() {
+    local source=$root/bindings/extension-test/nativane_extension_test.c flags=()
     if [[ $is_windows ]]; then
         (
             # shellcheck source=scripts/windows/msvc.sh
             source scripts/windows/msvc.sh
             use_msvc
             cd "$out"
-            cl -nologo -LD -O2 "$source" -Fe:nativane_sample.dll
+            cl -nologo -LD -O2 "$source" -Fe:nativane_extension_test.dll
         )
     elif [[ $is_macos ]]; then
-        clang -dynamiclib -O2 -install_name @rpath/libnativane_sample.dylib "$source" -o "$sample"
+        clang -dynamiclib -O2 -install_name @rpath/libnativane_extension_test.dylib "$source" -o "$extension_test"
     else
         if [[ $backend == gtk ]]; then
             local of_gtk
             of_gtk=$(pkg-config --cflags --libs gtk4)
             # They are many words.
-            read -ra flags <<< "-DSAMPLE_GTK $of_gtk"
+            read -ra flags <<< "-DEXTENSION_TEST_GTK $of_gtk"
         fi
-        "${CC:-cc}" -shared -fPIC -O2 "$source" -o "$sample" ${flags[@]+"${flags[@]}"}
+        "${CC:-cc}" -shared -fPIC -O2 "$source" -o "$extension_test" ${flags[@]+"${flags[@]}"}
     fi
+}
+
+# The library of the extension in extensions/sample, with controls of the platform or, with
+# `headless`, a stand-in.
+sample=${library/nativane_ffi/nativane_sample}
+build_sample() {
+    local features=c-abi
+    [[ $backend == headless ]] || features+=" widget"
+    build_shared "$sample" -p nativane-sample --lib --features "$features"
+}
+
+# sample_program <word...>: operates the program of the sample with this command line, as an
+# agent does it.
+sample_program() {
+    local program features=(--features c-abi)
+    program=$(IFS='|' && echo "$*")
+    [[ $backend != headless ]] || features=(--no-default-features --features "nativane c-abi")
+    # Cargo puts another library of the sample where `build_shared` takes one from.
+    [[ ! $is_macos ]] || lock_builds "$target"
+    NATIVANE_SAMPLE_PROGRAM=$program timeout --kill-after=10 120 \
+        cargo test --locked -p nativane-sample "${features[@]}" --test programs \
+        | tee "$out/sample.log"
+    [[ ! $is_macos ]] || unlock_builds
+    grep -q "^test result: ok. 1 passed" "$out/sample.log"
 }
 
 # Windows has nothing like -rpath: it looks next to the program, and then in PATH.
@@ -200,6 +230,8 @@ test_cpp() {
     cmake --build "$build" --parallel "${CARGO_BUILD_JOBS:-$(nproc)}"
     if [[ -z $sanitizer ]]; then
         cpp_package "$build" "$prefix" "$components"
+        # Without a screen its program would need the headers of one.
+        [[ $backend == headless ]] || cpp_sample "$prefix"
     fi
     cpp_refuses "$build" wrong_key "the key of a record is a text"
     find_library_in_path
@@ -256,6 +288,17 @@ cpp_package() {
     cpp_pkg_config "$moved" "$components"
 }
 
+# The sample of an extension, with the installed binding.
+cpp_sample() {
+    build_sample
+    cmake -S extensions/sample -B "$out/sample" "-DCMAKE_PREFIX_PATH=$1" \
+        "-DNATIVANE_SAMPLE_LIBRARY=$sample"
+    cmake --build "$out/sample" --parallel
+    local suffix=''
+    [[ ! $is_windows ]] || suffix=.exe
+    sample_program "$out/sample/number$suffix"
+}
+
 cpp_pkg_config() {
     local prefix=$1 components=$2 flags config libdir with=$out/with-pkg-config
     config=$(find "$prefix" -name nativane.pc -printf '%h')
@@ -279,8 +322,12 @@ cpp_pkg_config() {
 test_python() {
     local files=bindings/python python version versions=(3.14+gil)
     export NATIVANE_LIBRARY=$library PYTHONPATH=$root/$files/src PYTHONPYCACHEPREFIX=$out/pycache
-    build_sample
-    export NATIVANE_SAMPLE_LIBRARY=$sample
+    build_extension_test
+    export NATIVANE_EXTENSION_TEST_LIBRARY=$extension_test
+    # The binding of it, which the generator has made.
+    local separator=:
+    [[ ! $is_windows ]] || separator=';'
+    PYTHONPATH=$PYTHONPATH$separator$root/bindings/extension-test/python/src
     if [[ $backend == headless ]]; then
         # The text that everyone reads first is the example that is tested.
         diff <(sed -n '/^```python$/,/^```$/p' $files/README.md | sed '1d;$d') \
@@ -330,6 +377,10 @@ test_python() {
         NATIVANE_PYTHON=$python examples "$root/docs/guides/own-control" "${drawn_tests[0]}"
         NATIVANE_PYTHON=$python examples "$out/3d" "${drawn_tests[1]}"
     fi
+    build_sample
+    NATIVANE_SAMPLE_LIBRARY=$sample \
+        PYTHONPATH=$PYTHONPATH$separator$root/extensions/sample/python/src \
+        sample_program "$python" "$root/extensions/sample/examples/number.py"
     # Without a console, so with neither stdout nor stderr.
     [[ ! $is_windows ]] || NATIVANE_PYTHON=${python%.exe}w.exe examples \
         "$root/$files/examples" the_counter_counts
@@ -396,6 +447,10 @@ python_checks() (
     # whose blocks are parts of these files.
     python_tool ruff@0.17.8 format --check --config pyproject.toml ../../docs/guides/*/*.py
     python_tool ruff@0.17.8 check --config pyproject.toml ../../docs/guides/*/*.py
+    # The program of the sample of an extension, to which `nativane` is a package of others.
+    python_tool ruff@0.17.8 format --check --config pyproject.toml ../../extensions/sample/examples
+    python_tool ruff@0.17.8 check --config pyproject.toml --extend-ignore I001 \
+        ../../extensions/sample/examples
     python_tool mypy@2.5.0
     python_tool mypy@2.5.0 --platform win32
     python_tool mypy@2.5.0 --platform darwin
@@ -435,14 +490,14 @@ test_go() {
     export CGO_LDFLAGS="'-L$out'"
     [[ $is_windows ]] || CGO_LDFLAGS+=" '-Wl,-rpath,$out'"
     find_library_in_path
-    build_sample
+    build_extension_test
     # Otherwise each program waits a second at its end for further reports.
     export GORACE=atexit_sleep_ms=0
     # The text that everyone reads first is the example that is tested.
     diff <(sed -n '/^```go$/,/^```$/p' bindings/go/README.md | sed '1d;$d') \
         <(sed 1d bindings/go/examples/counter/main.go)
     local unformatted
-    unformatted=$(gofmt -l bindings/go docs/guides)
+    unformatted=$(gofmt -l bindings/go docs/guides extensions/sample/go)
     [[ -z $unformatted ]] || { echo "not as gofmt wants it: $unformatted" >&2; return 1; }
     if [[ -z $sanitizer ]]; then
         go -C bindings/go vet ${flags[@]+"${flags[@]}"} ./...
@@ -454,6 +509,7 @@ test_go() {
     # for the tests alone, as the first build takes a while.
     go -C bindings/go test -timeout 60s -count=1 ${flags[@]+"${flags[@]}"} \
         ${flags_of_tests[@]+"${flags_of_tests[@]}"} "${packages[@]}"
+    [[ $backend != gtk ]] || go_with_static_library
     go -C bindings/go build ${flags[@]+"${flags[@]}"} -o "$programs/" ./examples/... ./conformance
     # The guides are outside the module, so each is built as its files.
     local guide suffix=""
@@ -474,7 +530,28 @@ test_go() {
         done
     fi
     examples "$programs"
+    build_sample
+    go -C extensions/sample/go vet ./...
+    # No tag for the backend: the binding finds at run time how a widget is shown.
+    go -C extensions/sample/go build ${sanitizer:+-race} -o "$programs/number$suffix" ./examples/number
+    sample_program "$programs/number$suffix"
     suite "$programs/conformance"
+}
+
+# The tests of the root package once more, linked with the static library, whose functions
+# a program does not export: what is looked up there at run time is not found.
+go_with_static_library() {
+    local static=$out/static
+    mkdir -p "$static"
+    cp "$target/debug/libnativane_ffi.a" "$static/"
+    CGO_LDFLAGS="'-L$static' $(pkg-config --libs gtk4) $CGO_LDFLAGS" \
+        go -C bindings/go test -c -o "$static/tests" .
+    if ldd "$static/tests" | grep -q libnativane_ffi; then
+        echo "the tests are linked with the shared library, not the static one" >&2
+        return 1
+    fi
+    (cd bindings/go && run 120 "$static/tests" -test.timeout 90s)
+    rm -rf "$static"
 }
 
 # go_with_c <guide> <program> [flag...]: a guide with files in C. Go compiles these only as a

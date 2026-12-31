@@ -96,6 +96,35 @@ pub(crate) fn expected_property(of_spec: &str) -> Option<&'static str> {
         .then_some("one that no other method of a typed handle has in Go")
 }
 
+/// The keywords of Go.
+pub(crate) const KEYWORDS: &[&str] = &[
+    "break",
+    "case",
+    "chan",
+    "const",
+    "continue",
+    "default",
+    "defer",
+    "else",
+    "fallthrough",
+    "for",
+    "func",
+    "go",
+    "goto",
+    "if",
+    "import",
+    "interface",
+    "map",
+    "package",
+    "range",
+    "return",
+    "select",
+    "struct",
+    "switch",
+    "type",
+    "var",
+];
+
 /// A name of the spec in Go: in PascalCase, with `ID` in capitals. No keyword
 /// has this form.
 pub(crate) fn name(of_spec: &str) -> String {
@@ -169,7 +198,7 @@ fn enums(out: &mut String, spec: &Spec) {
 }
 
 /// "A push button." after a colon or an article.
-fn lower_first(doc: &str) -> String {
+pub(crate) fn lower_first(doc: &str) -> String {
     let mut chars = doc.chars();
     let first = chars.next().map(|c| c.to_ascii_lowercase());
     first.into_iter().chain(chars).collect()

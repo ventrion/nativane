@@ -33,6 +33,7 @@ import (
 	"reflect"
 	"runtime/cgo"
 	"strconv"
+	"sync"
 	"unsafe"
 )
 
@@ -44,14 +45,15 @@ type ExtensionLibrary struct {
 	Needs   uint32
 	// LastError says what was wrong with the last call that has failed.
 	LastError func() string
-	// SetContent is the address of nva_gtk_native_host_set_content, or of that of
-	// another platform, and nil if the widget is not shown.
-	SetContent unsafe.Pointer
 }
+
+// setContent returns the function that shows a widget in a host. A program that links it
+// by its name could not use the library that was built without a platform, for tests.
+var setContent = sync.OnceValue(func() unsafe.Pointer { return C.nativane_go_set_content() })
 
 // An ExtensionInstance is one of the library.
 type ExtensionInstance struct {
-	// Widget is its GtkWidget, HWND or NSView.
+	// Widget is its GtkWidget, HWND or NSView, and 0 for a stand-in without one.
 	Widget uintptr
 	// Free is the end of it.
 	Free func()
@@ -203,8 +205,16 @@ func (e *extended) fill(create func() (ExtensionInstance, bool)) bool {
 		return false
 	}
 	e.free = instance.Free
-	if e.library.SetContent != nil {
-		shown := C.nativane_go_pointer(C.nativane_go_pointer_fn(e.library.SetContent), e.node,
+	if instance.Widget != 0 {
+		show := setContent()
+		if show == nil {
+			// Else the widget would be missing and nothing would say so.
+			e.app.report(e.made.error("there is a widget, and the library of Nativane " +
+				"has no function that shows the widget: it is built without the platform"))
+			e.release()
+			return false
+		}
+		shown := C.nativane_go_pointer(C.nativane_go_pointer_fn(show), e.node,
 			C.uintptr_t(instance.Widget))
 		// Without a screen there is nothing to show it in.
 		if shown.status < 0 && shown.status != C.NVA_ERROR_CAPABILITY {

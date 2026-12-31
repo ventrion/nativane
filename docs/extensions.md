@@ -1,0 +1,533 @@
+<!-- Generated from the API of Nativane. Do not edit. -->
+# Write an extension
+
+An extension is a library that makes a widget of the platform, and that applications in Rust, C++, Python and Go use like a kind of node of Nativane. Write one for a widget that several applications need. For one application, a [control of its own](guides/own-control.md) in a NativeHost is less work.
+
+This page goes from an empty directory to a control in all four languages. The control is a number with two buttons, and its files are those of [extensions/sample](../extensions/sample). The checks run these commands with these files on Linux. What holds for every extension is in [section 11 of the architecture document](architecture.md#11-extensions).
+
+**Before you begin:** you need what the [skill](../skills/nativane/SKILL.md) says for each language that you want to try, and the command `nativane`. A checkout of Nativane is in `../nativane`. Choose a name of your own, such as `acme-gauge`, and write it wherever `nativane-sample` stands below, and `acme_gauge` for `nativane_sample`. Names that begin with `nativane` are for this project.
+
+## 1. Describe it
+
+Everything that an application sees is in one file, `extension.toml`:
+
+```toml
+# The sample of docs/extensions.md. `cargo xtask gen` makes the files from it.
+[extension]
+name = "nativane-sample"
+doc = "A number with two buttons."
+version = { major = 0, minor = 1 }
+go = "github.com/ventrion/nativane/extensions/sample/go"
+
+[[property]]
+name = "amount"
+type = "f64"
+default = 0
+doc = "The number."
+
+[[event]]
+name = "change"
+doc = "The number is another one now, by the user or by `reset`."
+
+[[call]]
+name = "reset"
+doc = "Goes back to the number that it began with."
+
+[[kind]]
+name = "Stepper"
+doc = "A number that the user changes with two buttons."
+properties = ["amount"]
+events = [{ name = "change", property = "amount" }]
+calls = ["reset"]
+value = "amount"
+parts = true
+```
+
+The types are `f64`, `bool`, `string` and enums of your own, which are written as in [this description](../bindings/extension-test/extension.toml). Name an event together with its `property` if it tells of a new value of that. `value` and `parts` are for agents, which then read and set the value, and click the parts.
+
+## 2. Generate
+
+```sh
+cargo run --manifest-path ../nativane/Cargo.toml -p nativane-bindgen -- extension.toml .
+```
+
+This writes the C header, the bindings of all languages, the trait for you to implement, and `skills/nativane-sample/SKILL.md`, a page for coding agents that use the extension. Never edit these files: change the description and run the command again. With `--check` it only says which files are out of date.
+
+## 3. Implement it
+
+`Cargo.toml`:
+
+```toml
+[package]
+name = "nativane-sample"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+# For applications in Rust, and for all others.
+crate-type = ["rlib", "cdylib"]
+
+[features]
+default = ["nativane", "widget"]
+# The binding for Rust.
+nativane = ["dep:nativane"]
+# The functions for the other languages.
+c-abi = []
+# The controls of the platform, and without it the stand-in for tests.
+widget = ["dep:gtk4", "dep:windows", "dep:objc2", "dep:objc2-app-kit", "dep:objc2-foundation"]
+
+[dependencies]
+nativane = { path = "../nativane/crates/nativane", optional = true }
+
+# In the versions that Nativane has, so that both have the same type of widget. A platform that
+# you leave out needs none.
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk4 = { version = "0.11", features = ["v4_14"], optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.101", features = [
+    "Win32_Graphics_Gdi",
+    "Win32_System_ApplicationInstallationAndServicing",
+    "Win32_System_LibraryLoader",
+    "Win32_System_SystemServices",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+], optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "0.6.5", optional = true }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSButton",
+    "NSControl",
+    "NSLayoutAnchor",
+    "NSLayoutConstraint",
+    "NSResponder",
+    "NSStackView",
+    "NSText",
+    "NSTextField",
+    "NSView",
+    "objc2-core-foundation",
+], optional = true }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSArray",
+    "NSGeometry",
+    "NSString",
+    "objc2-core-foundation",
+], optional = true }
+
+[dev-dependencies]
+# So that `nativane` can look at the program.
+nativane = { path = "../nativane/crates/nativane", features = ["inspect"] }
+
+[[example]]
+name = "number"
+```
+
+`src/lib.rs` chooses the controls of the platform:
+
+```rust
+//! A number with two buttons: the sample of an extension of Nativane.
+//! docs/extensions.md goes through it file by file.
+
+mod generated;
+pub use generated::*;
+
+/// The library, which is the same on every platform.
+mod platform;
+
+/// The controls of the platform.
+#[cfg(all(feature = "widget", target_os = "linux"))]
+#[path = "gtk.rs"]
+mod view;
+#[cfg(all(feature = "widget", windows))]
+#[path = "win32.rs"]
+mod view;
+#[cfg(all(feature = "widget", target_os = "macos"))]
+#[path = "appkit.rs"]
+mod view;
+#[cfg(not(all(
+    feature = "widget",
+    any(target_os = "linux", windows, target_os = "macos")
+)))]
+#[path = "stand_in.rs"]
+mod view;
+```
+
+`src/platform.rs` implements the trait `library::Stepper`. Nothing in it depends on the platform:
+
+```rust
+//! What is the same on every platform: the number, and who hears of it. The controls are
+//! in the module `view`.
+
+use std::cell::{Cell, OnceCell, RefCell};
+use std::ffi::c_void;
+use std::rc::Rc;
+
+use crate::library::{self, Error, Part};
+use crate::view::{View, Widget};
+
+/// An instance. When it is dropped, the controls lose what they call, so nobody is
+/// called any more.
+pub struct Stepper(pub(crate) Rc<Number>);
+
+type Tell = Box<dyn Fn(f64)>;
+
+pub(crate) struct Number {
+    view: View,
+    now: Cell<f64>,
+    /// The first that it was given.
+    began: OnceCell<f64>,
+    tell: RefCell<Option<Tell>>,
+    /// The user has changed it, and nobody was told yet.
+    is_new: Cell<bool>,
+}
+
+impl Number {
+    fn show(&self, amount: f64) {
+        self.now.set(amount);
+        self.view.show(&amount.to_string());
+    }
+
+    /// What the user does. By 0 it only tells what has waited.
+    pub(crate) fn step(&self, by: f64) {
+        self.change(self.now.get() + by);
+    }
+
+    fn change(&self, amount: f64) {
+        if amount != self.now.get() {
+            self.show(amount);
+            self.is_new.set(true);
+        }
+        if let Some(tell) = &*self.tell.borrow()
+            && self.is_new.take()
+        {
+            tell(amount);
+        }
+    }
+}
+
+fn finite(amount: f64) -> Result<f64, Error> {
+    match amount.is_finite() {
+        true => Ok(amount),
+        false => Err(Error::Value(format!("{amount} is no number to count from"))),
+    }
+}
+
+impl library::Stepper for Stepper {
+    type Widget = Widget;
+
+    fn new() -> Result<Stepper, Error> {
+        let number = Rc::new(Number {
+            view: View::new()?,
+            now: Cell::default(),
+            began: OnceCell::new(),
+            tell: RefCell::default(),
+            is_new: Cell::default(),
+        });
+        number.show(0.0);
+        let of = Rc::downgrade(&number);
+        number.view.connect(move |by| {
+            if let Some(number) = of.upgrade() {
+                number.step(by);
+            }
+        });
+        Ok(Stepper(number))
+    }
+
+    fn widget(&self) -> Widget {
+        self.0.view.widget()
+    }
+
+    fn widget_address(&self) -> *mut c_void {
+        self.0.view.address()
+    }
+
+    fn set_amount(&self, amount: f64) -> Result<(), Error> {
+        let amount = finite(amount)?;
+        self.0.began.get_or_init(|| amount);
+        self.0.show(amount);
+        Ok(())
+    }
+
+    fn on_change(&self, tell: Box<dyn Fn(f64)>) -> Result<(), Error> {
+        self.0.tell.replace(Some(tell));
+        if self.0.is_new.get() {
+            // Not here, but once the loop comes back to the library.
+            self.0.view.later();
+        }
+        Ok(())
+    }
+
+    fn reset(&self) -> Result<(), Error> {
+        self.0.change(*self.0.began.get_or_init(|| 0.0));
+        Ok(())
+    }
+
+    fn enter(&self, text: &str) -> Result<(), Error> {
+        let amount = text.trim().parse();
+        let amount = amount.map_err(|_| Error::Value(format!("{text:?} is no number")))?;
+        self.0.change(finite(amount)?);
+        Ok(())
+    }
+
+    fn parts(&self) -> Vec<Part> {
+        let frames = ["less", "more"].into_iter().zip(self.0.view.frames());
+        frames
+            .map(|(name, [x, y, width, height])| Part {
+                name: name.into(),
+                text: String::new(),
+                x,
+                y,
+                width,
+                height,
+            })
+            .collect()
+    }
+
+    fn click_part(&self, name: &str) -> Result<(), Error> {
+        match name {
+            "less" => self.0.view.click(0),
+            "more" => self.0.view.click(1),
+            _ => return Err(Error::Value(format!("there is no part {name:?}"))),
+        }
+        Ok(())
+    }
+}
+```
+
+The rules that this file keeps, and yours has to keep too:
+
+- `set_...` calls no handler. Only what the user does, a call, `enter` and `click_part` do.
+- What cannot be done is an `Error`, and changes nothing. Do not panic.
+- What happens before `on_...` was called waits, and is told from the loop, not within `on_...`.
+- When the instance is dropped, nobody is called any more.
+
+`src/gtk.rs` has the controls for Linux:
+
+```rust
+//! The controls of GTK4: a button, a label and another button in a box.
+
+use std::cell::OnceCell;
+use std::ffi::c_void;
+use std::rc::Rc;
+
+use gtk4::prelude::*;
+use gtk4::{Button, Label, Orientation, glib};
+
+use crate::library::Error;
+
+pub use gtk4::Widget;
+
+pub struct View {
+    all: gtk4::Box,
+    buttons: [Button; 2],
+    number: Label,
+    step: OnceCell<Rc<dyn Fn(f64)>>,
+}
+
+impl View {
+    pub fn new() -> Result<View, Error> {
+        // The shared library has a `gtk4` of its own, which does not know that the
+        // application has done this already.
+        gtk4::init().map_err(|e| Error::Platform(e.to_string()))?;
+        let buttons = [Button::with_label("Less"), Button::with_label("More")];
+        // As wide as four digits, so that it does not change its size with each number.
+        let number = Label::builder().width_chars(4).build();
+        let all = gtk4::Box::new(Orientation::Horizontal, 6);
+        all.append(&buttons[0]);
+        all.append(&number);
+        all.append(&buttons[1]);
+        Ok(View {
+            all,
+            buttons,
+            number,
+            step: OnceCell::new(),
+        })
+    }
+
+    /// What a click on a button calls.
+    pub fn connect(&self, step: impl Fn(f64) + 'static) {
+        let step = self.step.get_or_init(|| Rc::new(step));
+        for (button, by) in self.buttons.iter().zip([-1.0, 1.0]) {
+            let step = Rc::clone(step);
+            button.connect_clicked(move |_| step(by));
+        }
+    }
+
+    /// Calls that with 0 from the loop.
+    pub fn later(&self) {
+        if let Some(step) = self.step.get().cloned() {
+            glib::idle_add_local_once(move || step(0.0));
+        }
+    }
+
+    pub fn widget(&self) -> Widget {
+        self.all.clone().upcast()
+    }
+
+    pub fn address(&self) -> *mut c_void {
+        self.all.as_ptr().cast()
+    }
+
+    pub fn show(&self, number: &str) {
+        self.number.set_text(number);
+    }
+
+    /// Where the buttons are: x, y, width and height.
+    pub fn frames(&self) -> [[f64; 4]; 2] {
+        self.buttons.each_ref().map(|button| {
+            let frame = button.compute_bounds(&self.all).unwrap_or_default();
+            [frame.x(), frame.y(), frame.width(), frame.height()].map(f64::from)
+        })
+    }
+
+    pub fn click(&self, button: usize) {
+        self.buttons[button].emit_clicked();
+    }
+}
+```
+
+`frames` are in logical pixels from the top left corner of the widget. `gtk4::init` comes first: the shared library has a copy of `gtk4` of its own, which otherwise takes GTK for not started.
+
+The others have the same functions with other controls:
+
+- [src/win32.rs](../extensions/sample/src/win32.rs) for Windows. The buttons are in a window of their own, a child of `HWND_MESSAGE` that has its natural size from the start. Its procedure hears of the clicks, passes the font on to what is in it, and asks the window around it for the colours. The buttons are made with `Styles`, or they look like those of Windows 95. All calls of Win32 are `unsafe`: say above each why it holds.
+- [src/appkit.rs](../extensions/sample/src/appkit.rs) for macOS. A class of Objective-C, defined with `define_class!`, is what the buttons call. AppKit counts from the bottom, so `frames` turns the places around.
+
+`src/stand_in.rs` is for tests without a screen, and for a platform that you leave out: [copy it](../extensions/sample/src/stand_in.rs).
+
+## 4. Show it in Rust
+
+`examples/number.rs`:
+
+```rust
+use nativane::{App, RunError};
+use nativane_sample::stepper;
+
+fn main() -> Result<(), RunError> {
+    App::new("dev.nativane.Sample").run(|ui| {
+        let amount = ui.state(3.0);
+        let number = stepper(ui)
+            .id("number")
+            .accessible_label("Number")
+            .amount(amount)
+            .on_change(move |now| amount.set(now));
+        let text = amount.map(|now| format!("The number is {now}"));
+
+        ui.window().id("main").title("Sample").width(280).child(
+            ui.column()
+                .padding(16)
+                .gap(12)
+                .child(number)
+                .child(ui.label().id("shown").text(text))
+                .child(
+                    ui.button()
+                        .id("ten")
+                        .text("Ten")
+                        .on_click(move || amount.set(10.0)),
+                )
+                .child(
+                    ui.button()
+                        .id("reset")
+                        .text("Reset")
+                        .on_click(move || _ = number.reset()),
+                ),
+        );
+    })
+}
+```
+
+Start it with the inspection:
+
+```sh
+NATIVANE_INSPECT=1 cargo run --example number
+```
+
+In another terminal, look at it and operate it as an agent does:
+
+```text
+$ nativane tree
+main  Window  "Sample"  0,0 280x188
+  'main/column[0]'  Column  0,0 280x188
+    number  Stepper  "Number"  value="3"  16,16 186x34  focused
+      part "less": ""  0,0 67x34
+      part "more": ""  115,0 71x34
+    shown  Label  "The number is 3"  16,62 120x18
+    ten  Button  "Ten"  16,92 59x34
+    reset  Button  "Reset"  16,138 75x34
+$ nativane set-value number 7
+number  Stepper  "Number"  value="7"  16,16 186x34  focused
+$ nativane click number more
+number  Stepper  "Number"  value="8"  16,16 186x34  focused
+$ nativane click reset
+reset  Button  "Reset"  16,138 75x34
+$ nativane issues
+```
+
+If `issues` finds something, or `set-value` does not change the number, correct that before you go on: the other languages use the same code.
+
+## 5. Build the libraries
+
+C++, Python and Go load your extension as a shared library, next to that of Nativane:
+
+```sh
+cargo build --release --lib --no-default-features --features "c-abi widget"
+(cd ../nativane && cargo build -p nativane-ffi)
+```
+
+On macOS the commands of this page are the same, but the libraries end in `.dylib` instead of `.so`. On Windows they are `nativane_sample.dll` and `nativane_ffi.dll`, and [the script of the checks](../scripts/binding-tests.sh) has the commands.
+
+## 6. Show it in C++
+
+Copy [CMakeLists.txt](../extensions/sample/CMakeLists.txt) and [examples/number.cpp](../extensions/sample/examples/number.cpp). An application of others adds your directory with `add_subdirectory` and links `nativane-sample::nativane-sample`.
+
+```sh
+cmake -S ../nativane/bindings/cpp -B build-nativane \
+    -DNATIVANE_LIBRARY="$PWD/../nativane/target/debug/libnativane_ffi.so"
+cmake --install build-nativane --prefix "$PWD/nativane-installed"
+cmake -B build -DCMAKE_PREFIX_PATH="$PWD/nativane-installed" \
+    -DNATIVANE_SAMPLE_LIBRARY="$PWD/target/release/libnativane_sample.so"
+cmake --build build
+```
+
+```sh
+NATIVANE_INSPECT=1 ./build/number
+```
+
+## 7. Show it in Python
+
+Write `python/src/nativane_sample/__init__.py`, and copy [examples/number.py](../extensions/sample/examples/number.py):
+
+```python
+"""A number with two buttons."""
+
+from ._generated import *
+```
+
+```sh
+export PYTHONPATH="$PWD/python/src:$PWD/../nativane/bindings/python/src"
+export NATIVANE_LIBRARY="$PWD/../nativane/target/debug/libnativane_ffi.so"
+export NATIVANE_SAMPLE_LIBRARY="$PWD/target/release/libnativane_sample.so"
+NATIVANE_INSPECT=1 python3 examples/number.py
+```
+
+## 8. Show it in Go
+
+Copy [go/examples/number/main.go](../extensions/sample/go/examples/number/main.go).
+
+```sh
+cd go
+go mod init github.com/ventrion/nativane/extensions/sample/go
+go mod edit -require github.com/ventrion/nativane/bindings/go@v0.0.0 \
+    -replace github.com/ventrion/nativane/bindings/go=../../nativane/bindings/go
+libraries="$PWD/../target/release" nativane="$PWD/../../nativane/target/debug"
+# Go splits it at spaces, but not what is in quotes of its own.
+export CGO_LDFLAGS="'-L$libraries' '-Wl,-rpath,$libraries' '-L$nativane' '-Wl,-rpath,$nativane'"
+NATIVANE_INSPECT=1 go run ./examples/number
+```
+
+In each language, the commands of step 4 print the same.

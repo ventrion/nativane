@@ -15,7 +15,7 @@ pub(crate) const HEADER: &str = "\
 ";
 
 /// The width of a line, as formatters of Python have it.
-const WIDTH: usize = 88;
+pub(crate) const WIDTH: usize = 88;
 
 /// The kinds that show records: each as texts, or each as a row of nodes.
 const TABLE: &str = "Table";
@@ -96,7 +96,7 @@ const HANDLE_METHODS: &[&str] = &[
 
 /// The keywords in lower case. Those that are one only in some places can be the
 /// name of a method.
-const KEYWORDS: &[&str] = &[
+pub(crate) const KEYWORDS: &[&str] = &[
     "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del", "elif",
     "else", "except", "finally", "for", "from", "global", "if", "import", "in", "is", "lambda",
     "nonlocal", "not", "or", "pass", "raise", "return", "try", "while", "with", "yield",
@@ -577,15 +577,20 @@ fn python_type(ty: &Type) -> String {
 }
 
 /// A text of the spec, which marks code as Markdown does, for a docstring.
-fn rst(doc: &str) -> String {
+pub(crate) fn rst(doc: &str) -> String {
     doc.replace('`', "``")
 }
 
 /// A docstring of these paragraphs.
-fn docstring(out: &mut String, indent: usize, paragraphs: &[&str]) {
+pub(crate) fn docstring(out: &mut String, indent: usize, paragraphs: &[&str]) {
     let space = " ".repeat(indent);
     let only = paragraphs.len() == 1;
     for (index, paragraph) in paragraphs.iter().enumerate() {
+        // What would end the docstring, or be read as an escape.
+        let mut paragraph = paragraph.replace('\\', "\\\\");
+        if paragraph.contains("\"\"\"") || paragraph.ends_with('"') {
+            paragraph = paragraph.replace('"', "\\\"");
+        }
         let mut line = space.clone();
         if index == 0 {
             line.push_str("\"\"\"");

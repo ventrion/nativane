@@ -105,7 +105,6 @@ fields = [
 [[kind]]
 name = "Canvas"
 doc = "A drawing."
-focusable = true
 properties = ["chosen"]
 events = [{ name = "change", property = "chosen" }, { name = "picture" }]
 calls = ["state", "measure"]

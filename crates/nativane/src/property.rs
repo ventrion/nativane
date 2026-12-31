@@ -162,6 +162,35 @@ macro_rules! enum_values {
 }
 pub(crate) use enum_values;
 
+/// Has an enum of an extension be the value of its properties and events. In the core it is
+/// its name. `nativane-bindgen` writes this, see [`extension`](crate::extension).
+#[macro_export]
+macro_rules! extension_enum {
+    ($name:ident { $($variant:ident = $text:literal),* }) => {
+        impl $crate::IntoValue<$name> for $name {
+            fn into_value(self) -> Result<$crate::untyped::Value, $crate::InvalidValue> {
+                let text = match self { $($name::$variant => $text),* };
+                Ok($crate::untyped::Value::String(text.into()))
+            }
+        }
+
+        impl $crate::IntoProperty<$name> for $name {
+            fn into_property(self) -> $crate::extension::Property {
+                $crate::extension::Property::from_value($crate::IntoValue::into_value(self))
+            }
+        }
+
+        impl $crate::extension::FromValue for $name {
+            fn from_value(value: $crate::untyped::Value) -> Option<$name> {
+                match <String as $crate::extension::FromValue>::from_value(value)?.as_str() {
+                    $($text => Some($name::$variant),)*
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
 values! {
     String: String => |text| Ok(text.into());
     String: &String => |text| Ok(text.as_str().into());
