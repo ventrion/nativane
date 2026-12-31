@@ -289,7 +289,7 @@ auto table = ui.table().grow(1)
     .on_submit([=] { open(chosen.get()); });
 
 // It follows the selection and the records.
-auto status = ui.label().text(
+auto total = ui.label().text(
     files.selected(chosen).map([](const std::vector<file>& found) {
         int size = 0;
         for (const file& f : found)
