@@ -16,9 +16,10 @@ pub(super) fn plain(doc: &str) -> String {
     doc.chars().map(|c| if odd(c) { ' ' } else { c }).collect()
 }
 
-/// In a comment of C, `/* ... */`, which it cannot end.
+/// In a comment of C, `/* ... */`, which it cannot end. More lines may follow in it, so what
+/// holds for the end of a [`line`] holds here too.
 pub(super) fn block(doc: &str) -> String {
-    plain(doc).replace("*/", "* /").replace("/*", "/ *")
+    line(doc).replace("*/", "* /").replace("/*", "/ *")
 }
 
 /// In a comment to the end of the line, of C++ or Rust. A `\` at the end, also written as

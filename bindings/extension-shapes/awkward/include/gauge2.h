@@ -2,7 +2,7 @@
 /* Do not edit; change the description and run it again. */
 
 /*
- * A "gauge" for C:\Users, with * / and / * and // and `ticks` and %s and {} \
+ * A "gauge" for C:\Users, with * / and / * and // and `ticks` and %s and {} \.
  *
  * What holds for every function: it is called on one thread, which is also where the
  * library calls its functions. A status is 0 or negative, or that of a property that
@@ -53,7 +53,7 @@ extern "C" {
 typedef enum gauge2_three_word_enum {
     /* A "value" * / with """ in it */
     GAUGE2_THREE_WORD_ENUM_ONE_TWO_THREE = 1,
-    /* C:\Users\ */
+    /* C:\Users\. */
     GAUGE2_THREE_WORD_ENUM_URL_OF_ID = 2
 } gauge2_three_word_enum;
 
@@ -72,7 +72,7 @@ typedef enum gauge2_control {
 /* The shapes of a drawing. In its list of numbers each is this number and then its
  * fields in their order, and the texts follow each other in its text. */
 /* A plain "word" * /
- * numbers, how many, and x and y of each: * / """ \
+ * numbers, how many, and x and y of each: * / """ \.
  * text, how many bytes of the text: A plain word.
  * code, a value of its enum: A plain word.
  * reader, 0 or 1: A plain word.
@@ -105,7 +105,7 @@ GAUGE2_API const char *gauge2_last_error(void);
 
 /* ---- Gauge2 ---- */
 
-/* A "gauge" * / \ */
+/* A "gauge" * / \. */
 typedef struct gauge2_gauge2 gauge2_gauge2;
 
 /* Makes one, or returns NULL. */
@@ -114,7 +114,7 @@ GAUGE2_API gauge2_gauge2 *gauge2_gauge2_new(void);
 /* Its GtkWidget, HWND or NSView, always the same one. */
 GAUGE2_API void *gauge2_gauge2_widget(gauge2_gauge2 *self);
 
-/* Ends with a backslash \
+/* Ends with a backslash \.
  * Returns GAUGE2_KEPT if it keeps what it shows. */
 GAUGE2_API int32_t gauge2_gauge2_set_very_long_name(gauge2_gauge2 *self, double very_long_name);
 
@@ -134,7 +134,7 @@ GAUGE2_API int32_t gauge2_gauge2_set_control(gauge2_gauge2 *self, int32_t contro
 GAUGE2_API int32_t gauge2_gauge2_set_library(
         gauge2_gauge2 *self, const char *library, size_t library_len);
 
-/* Two lines, and ??/
+/* Two lines, and ??/.
  * Returns GAUGE2_KEPT if it keeps what it shows. */
 GAUGE2_API int32_t gauge2_gauge2_set_is_very_bright(gauge2_gauge2 *self, int32_t is_very_bright);
 
@@ -146,7 +146,7 @@ GAUGE2_API int32_t gauge2_gauge2_set_which_of_three(gauge2_gauge2 *self, int32_t
 GAUGE2_API int32_t gauge2_gauge2_on_very_big_change(
         gauge2_gauge2 *self, gauge2_f64_fn function, void *user_data);
 
-/* URL ends with a backslash \ */
+/* URL ends with a backslash \. */
 GAUGE2_API int32_t gauge2_gauge2_on_url_change(
         gauge2_gauge2 *self, gauge2_string_fn function, void *user_data);
 
@@ -162,7 +162,7 @@ GAUGE2_API int32_t gauge2_gauge2_on_which_one_change(
 GAUGE2_API int32_t gauge2_gauge2_on_address(
         gauge2_gauge2 *self, gauge2_string_fn function, void *user_data);
 
-/* C:\Users\ */
+/* C:\Users\. */
 GAUGE2_API int32_t gauge2_gauge2_on_nothing_to_tell(
         gauge2_gauge2 *self, gauge2_fn function, void *user_data);
 
@@ -178,10 +178,10 @@ GAUGE2_API int32_t gauge2_gauge2_do_nothing_at_all(gauge2_gauge2 *self);
 GAUGE2_API int32_t gauge2_gauge2_start(
         gauge2_gauge2 *self, int32_t control, const char *start, size_t start_len, int32_t flag, double library, int32_t platform);
 
-/* Takes """ one of each \
+/* Takes """ one of each \.
  * some_long_number: A number * / "
- * url: C:\Users\
- * whether_or_not: """ \
+ * url: C:\Users\.
+ * whether_or_not: """ \.
  * id_of_url: {} %s `x` */
 GAUGE2_API int32_t gauge2_gauge2_take_all_of_them(
         gauge2_gauge2 *self, double some_long_number, const char *url, size_t url_len, int32_t whether_or_not, int32_t id_of_url);
@@ -211,7 +211,7 @@ GAUGE2_API gauge2_small_round_thing *gauge2_small_round_thing_new(void);
 /* Its GtkWidget, HWND or NSView, always the same one. */
 GAUGE2_API void *gauge2_small_round_thing_widget(gauge2_small_round_thing *self);
 
-/* Ends with a backslash \ */
+/* Ends with a backslash \. */
 GAUGE2_API int32_t gauge2_small_round_thing_set_very_long_name(
         gauge2_small_round_thing *self, double very_long_name);
 
@@ -248,7 +248,7 @@ GAUGE2_API void *gauge2_inner_picture_widget(gauge2_inner_picture *self);
 GAUGE2_API int32_t gauge2_inner_picture_set_url(
         gauge2_inner_picture *self, const char *url, size_t url_len);
 
-/* URL ends with a backslash \ */
+/* URL ends with a backslash \. */
 GAUGE2_API int32_t gauge2_inner_picture_on_url_change(
         gauge2_inner_picture *self, gauge2_string_fn function, void *user_data);
 
@@ -256,9 +256,9 @@ GAUGE2_API int32_t gauge2_inner_picture_on_url_change(
 GAUGE2_API int32_t gauge2_inner_picture_on_drawing_wanted(
         gauge2_inner_picture *self, gauge2_fn function, void *user_data);
 
-/* Only for code by hand \
+/* Only for code by hand \.
  * of: A plain word.
- * width: Returned. * / """ \
+ * width: Returned. * / """ \.
  * is_cut_off: Returned. A `value` */
 GAUGE2_API int32_t gauge2_inner_picture_size_of_text(
         gauge2_inner_picture *self, const char *of, size_t of_len, double *width, int32_t *is_cut_off);
@@ -287,9 +287,9 @@ GAUGE2_API gauge2_half_seen *gauge2_half_seen_new(void);
 /* Its GtkWidget, HWND or NSView, always the same one. */
 GAUGE2_API void *gauge2_half_seen_widget(gauge2_half_seen *self);
 
-/* Only for code by hand \
+/* Only for code by hand \.
  * of: A plain word.
- * width: Returned. * / """ \
+ * width: Returned. * / """ \.
  * is_cut_off: Returned. A `value` */
 GAUGE2_API int32_t gauge2_half_seen_size_of_text(
         gauge2_half_seen *self, const char *of, size_t of_len, double *width, int32_t *is_cut_off);
