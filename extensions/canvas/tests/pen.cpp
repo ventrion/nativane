@@ -7,6 +7,7 @@
 #include <clocale>
 #include <fstream>
 #include <limits>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -16,6 +17,7 @@
 
 namespace {
 
+using nativane_canvas::brush;
 using nativane_canvas::canvas;
 using nativane_canvas::color;
 using nativane_canvas::pen;
@@ -121,6 +123,35 @@ void it_draws_when_something_has_changed_and_not_else()
                 value.set(3);
             },
             [] { CHECK(was(0, 0)); },
+        });
+    });
+    CHECK(told.empty());
+}
+
+// A role cannot be built by hand, so that there is no colour that is none.
+static_assert(!std::is_default_constructible_v<color>);
+static_assert(!std::is_constructible_v<color, double, std::uint32_t, std::uint32_t>);
+static_assert(!std::is_aggregate_v<color>);
+
+void a_brush_that_is_kept_does_nothing_in_a_later_drawing()
+{
+    const auto told = errors([](nativane::ui ui) {
+        const auto value = ui.state(0);
+        const auto kept = std::make_shared<std::optional<brush>>();
+        ui.window().child(canvas(ui, value, [kept](pen& pen, int now) {
+            if (now == 0) {
+                kept->emplace(pen.fill(color::text));
+                return;
+            }
+            (*kept)->circle(1, 1, 1);
+            (*kept)->circle(std::nan(""), 1, 1);
+        }));
+        run_steps(ui, {
+            [=] {
+                count_anew();
+                value.set(1);
+            },
+            [] { CHECK(was(1, 0) && numbers().empty()); },
         });
     });
     CHECK(told.empty());
@@ -436,6 +467,36 @@ void an_exception_is_an_error_of_the_drawing()
     CHECK_EQUAL(told[0], std::to_string(line) + " canvas.draw: no");
 }
 
+/// Only one error is told: that the canvas is destroyed only if the drawing has ended without
+/// another.
+void a_drawing_that_destroys_its_canvas_and_then_throws_tells_one_error()
+{
+    for (const bool is_wrong : {false, true}) {
+        int line = 0;
+        const auto told = errors([&](nativane::ui ui) {
+            const auto value = ui.state(0);
+            const auto around = ui.column();
+            line = __LINE__ + 1;
+            around.child(canvas(ui, value, [&line, around, is_wrong](pen& pen, int now) {
+                if (now == 0)
+                    return;
+                if (is_wrong) {
+                    line = __LINE__ + 1;
+                    pen.text_size(-1);
+                }
+                around.destroy();
+                throw std::runtime_error("no");
+            }));
+            ui.window().child(ui.column().child(around));
+            run_steps(ui, {[=] { value.set(1); }, [] {}});
+        });
+        CHECK(told.size() == 1);
+        CHECK_EQUAL(told[0],
+            std::to_string(line)
+                + (is_wrong ? " pen.text_size: a font cannot have the size -1" : " canvas.draw: no"));
+    }
+}
+
 void a_wrong_call_of_the_pen_before_an_exception_is_the_one_that_is_told()
 {
     refuses(__LINE__ + 1, "pen.text_size: a font cannot have the size -1", [](pen& pen) {
@@ -459,6 +520,10 @@ int main(int count, char** arguments)
     RUN(a_drawing_only_draws);
     RUN(a_drawing_that_destroys_its_canvas_is_an_error_at_the_line_that_has_made_it);
     RUN(a_drawing_that_the_library_asks_for_may_destroy_its_canvas);
+    RUN(a_brush_that_is_kept_does_nothing_in_a_later_drawing);
+#ifdef __cpp_exceptions
+    RUN(a_drawing_that_destroys_its_canvas_and_then_throws_tells_one_error);
+#endif
 #ifdef __cpp_exceptions
     RUN(an_exception_is_an_error_of_the_drawing);
     RUN(a_wrong_call_of_the_pen_before_an_exception_is_the_one_that_is_told);

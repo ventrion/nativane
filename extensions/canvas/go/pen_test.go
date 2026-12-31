@@ -162,6 +162,7 @@ func TestADrawingHasEveryShapeWithItsPaint(t *testing.T) {
 				// What was kept of the drawing before does nothing in this one.
 				kept.Fill(canvas.Text).Circle(1, 1, 1)
 				brush.Circle(1, 1, 1)
+				brush.Circle(math.NaN(), 1, 1)
 				return
 			}
 			pen.Fill(canvas.Accent).Rect(canvas.Rect{X: 1, Y: 2, Width: 3, Height: 4})
@@ -429,6 +430,49 @@ func TestADrawingThatDestroysItsCanvasIsAnErrorAtTheLineThatHasMadeIt(t *testing
 		equal(t, told, []string{
 			fmt.Sprintf("%d Canvas.Draw: the drawing has destroyed its canvas", made)})
 	}
+}
+
+// Only one error is told: that the canvas is destroyed only if the drawing has ended
+// without another.
+func TestADrawingThatDestroysItsCanvasAndThenFailsTellsOneError(t *testing.T) {
+	for _, one := range []struct {
+		isWrong  bool
+		expected string
+	}{{false, "Canvas.Draw: panic: no (at "}, {true, "Pen.TextSize: a font cannot have the size -1"}} {
+		var at int
+		told := run(t, func(ui nativane.UI) []func() {
+			value, around := nativane.NewState(ui, 0), ui.Column()
+			made := line() + 1
+			around.Child(canvas.New(ui, value, func(pen *canvas.Pen, now int) {
+				if now == 0 {
+					return
+				}
+				if one.isWrong {
+					at = line() + 1
+					pen.TextSize(-1)
+				}
+				around.Destroy()
+				panic("no")
+			}))
+			if !one.isWrong {
+				at = made
+			}
+			ui.Window().Child(ui.Column().Child(around))
+			return []func(){func() { value.Set(1) }, func() {}}
+		})
+		equal(t, len(told), 1)
+		if len(told) > 0 {
+			equal(t, strings.HasPrefix(told[0], fmt.Sprintf("%d %s", at, one.expected)), true)
+		}
+	}
+}
+
+func TestAColorThatIsNoneIsAnError(t *testing.T) {
+	refuses(t, line()+3, "Pen.Circle: a Color that nobody has made is no colour: take one "+
+		"such as Accent, or one of Own", func(pen *canvas.Pen) {
+		var none canvas.Color
+		pen.Fill(none.Opacity(0.5)).Circle(1, 1, 1)
+	})
 }
 
 func TestAPanicIsAnErrorOfTheDrawing(t *testing.T) {

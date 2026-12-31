@@ -251,9 +251,12 @@ public:
 private:
     friend class pen;
     brush(nativane_canvas::pen& by, const paint& with, double line)
-        : pen_(&by), paint_(with), line_(line)
+        : pen_(&by), paint_(with), line_(line), of_(drawing_of(by))
     {
     }
+
+    /// The number of the drawing that the pen is at.
+    static std::uint64_t drawing_of(const nativane_canvas::pen& by);
 
     /// Adds a shape, unless something is wrong with it, and `why` says what already.
     template <class Numbers, class Add>
@@ -264,6 +267,8 @@ private:
     paint paint_;
     /// The width of the line, or below 0 to fill.
     double line_;
+    /// The drawing that the brush is for.
+    std::uint64_t of_;
 };
 
 /// Draws on a canvas, each shape on top of those before it. All places and sizes are in
@@ -271,7 +276,8 @@ private:
 /// seen.
 ///
 /// A `pen&` and a brush are only for the call of `draw` that has got them: what is kept of
-/// them must not be used later.
+/// them must not be used later. A brush that is kept does nothing in a later drawing, but it
+/// must not outlive the canvas.
 ///
 /// A number that is infinite or none is an error, which names the line, and the drawing
 /// before stays. So it is with a place or a size of more than 16777216 on either side of 0,
@@ -372,6 +378,8 @@ private:
     double width_ = 0;
     double height_ = 0;
     double text_size_ = 0;
+    /// Counts when a call of `draw` begins and when it ends.
+    std::uint64_t drawing_no_ = 0;
     detail::canvas_drawing drawing_{};
     detail::glides glides_{};
     std::optional<mistake> wrong_{};
@@ -419,6 +427,10 @@ struct canvas_internals {
         with.drawing_ = {};
         with.wrong_.reset();
         with.glides_.begin(time, is_animated);
+        ++with.drawing_no_;
+        // Whether there was an exception that is not told, as a call of the pen was wrong
+        // before it.
+        bool has_thrown = false;
         const bool is_done = value.run([&](const T& now) {
 #if defined(__cpp_exceptions) || defined(_CPPUNWIND)
             try {
@@ -427,13 +439,20 @@ struct canvas_internals {
                 // Only the first error is told, and that of the pen was before this one.
                 if (!with.wrong_)
                     throw;
+                has_thrown = true;
             }
 #else
             draw(with, now);
 #endif
         });
+        ++with.drawing_no_;
         if (!is_there(node)) {
-            value.complain("canvas", "draw", with.made_, "the drawing has destroyed its canvas");
+            // Only the first error is told.
+            if (const auto wrong = std::exchange(with.wrong_, std::nullopt); wrong && has_thrown)
+                value.complain("pen", wrong->method, wrong->where, wrong->why);
+            else if (is_done)
+                value.complain(
+                    "canvas", "draw", with.made_, "the drawing has destroyed its canvas");
             return;
         }
         with.glides_.end();
@@ -484,6 +503,11 @@ struct canvas_internals {
 
 } // namespace detail
 
+inline std::uint64_t brush::drawing_of(const nativane_canvas::pen& by)
+{
+    return by.drawing_no_;
+}
+
 inline size pen::measure(std::string_view text, where_t where)
 {
     if (refuses("measure", detail::wrong_text(text), where))
@@ -510,6 +534,9 @@ template <class Numbers, class Add>
 void brush::shape(
     const char* method, const Numbers& numbers, std::string why, where_t where, Add add) const
 {
+    // What is kept from another drawing does nothing.
+    if (of_ != pen_->drawing_no_)
+        return;
     const color& of = paint_.color_;
     if (why.empty())
         why = detail::wrong_place(numbers);

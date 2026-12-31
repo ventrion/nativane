@@ -29,11 +29,13 @@ type Size struct{ Width, Height float64 }
 
 // A Color is a colour by its role, which follows the look of the platform, light or
 // dark, without another drawing, such as [Accent], or one of your own from [Own]. The
-// zero value is black.
+// zero value is no colour, and to draw with it is an error.
 type Color struct {
 	// Below 0, or 0 for one of the application.
 	role        float64
 	light, dark uint32
+	// Whether Own has made it.
+	isOwn bool
 	// How much of what is below it covers, less than all.
 	through float64
 	isSeen  bool
@@ -53,7 +55,7 @@ var (
 )
 
 // Own is a colour of your own, for a light and for a dark look, each as 0xRRGGBB.
-func Own(light, dark uint32) Color { return Color{light: light, dark: dark} }
+func Own(light, dark uint32) Color { return Color{light: light, dark: dark, isOwn: true} }
 
 // Opacity is the colour, through which something is seen: 0 is nothing and 1 the whole
 // colour.
@@ -73,6 +75,10 @@ func (c Color) opacity() float64 {
 func (c Color) codes() ([2]float64, string) {
 	if c.role < 0 {
 		return [2]float64{c.role, c.role}, ""
+	}
+	if !c.isOwn {
+		return [2]float64{}, "a Color that nobody has made is no colour: take one such as " +
+			"Accent, or one of Own"
 	}
 	for _, one := range [2]uint32{c.light, c.dark} {
 		if one > 0xFFFFFF {
@@ -472,13 +478,15 @@ func (p *picture[T]) show() {
 	pen := &Pen{node: p.node, glides: &p.glides, width: width, height: height}
 	pen.drawing = canvasDrawing{make([]float64, 0, p.numbers), make([]byte, 0, p.text)}
 	p.glides.begin(time, isAnimated)
+	// Whether there was a panic that is not told, as a call of the pen was wrong before it.
+	hasPanicked := false
 	isDone := p.value.Run(func(value T) {
 		pen.isOpen = true
 		defer func() {
 			pen.isOpen = false
 			// Only the first error is told, and that of the pen was before a panic.
 			if pen.wrong != nil {
-				recover()
+				hasPanicked = recover() != nil
 			}
 		}()
 		p.draw(pen, value)
@@ -487,7 +495,12 @@ func (p *picture[T]) show() {
 	pen.drawing = canvasDrawing{}
 	p.numbers, p.text = len(drawing.numbers), len(drawing.text)
 	if !pen.isThere() {
-		p.value.Complain("the drawing has destroyed its canvas")
+		// Only the first error is told.
+		if wrong := pen.wrong; wrong != nil && hasPanicked {
+			nativane.ExtensionReport(p.node, wrong.at, wrong.why)
+		} else if isDone {
+			p.value.Complain("the drawing has destroyed its canvas")
+		}
 		return
 	}
 	p.glides.end()
