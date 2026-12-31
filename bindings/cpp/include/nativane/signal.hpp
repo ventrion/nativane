@@ -28,6 +28,8 @@ template <class T>
 class state;
 template <class T>
 class records;
+template <class T>
+class computed;
 
 namespace detail {
 
@@ -404,6 +406,8 @@ private:
     friend class property;
     template <class>
     friend class records;
+    template <class>
+    friend class computed;
     template <class U, class Compute>
     friend signal<U> detail::derive(nva_app, const nva_signal (&)[2], Compute,
         const detail::call&, bool (*)(const U&, const U&));

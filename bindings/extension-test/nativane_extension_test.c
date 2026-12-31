@@ -32,7 +32,8 @@ struct nativane_extension_test_stepper {
     nativane_extension_test_f64_fn on_change;
     nativane_extension_test_i32_fn on_wraps_change, on_tone_change;
     nativane_extension_test_string_fn on_unit_change;
-    nativane_extension_test_fn on_limit;
+    nativane_extension_test_fn on_limit, on_ask;
+    void *ask_data;
     void *user_data[events];
     struct told waiting[most_waiting];
     int count;
@@ -51,6 +52,7 @@ struct nativane_extension_test_stepper {
 static char message[200];
 static nativane_extension_test_stepper *last;
 static int32_t count, fails, tells_on_free, is_something;
+static int32_t is_asking, freed_within = -1;
 static double begins_with = -1;
 
 static int32_t refuse(const char *why, const char *text, size_t length)
@@ -182,6 +184,8 @@ void nativane_extension_test_stepper_free(nativane_extension_test_stepper *stepp
     if (stepper == last)
         last = NULL;
     --count;
+    if (freed_within != 1)
+        freed_within = is_asking;
 #ifdef EXTENSION_TEST_GTK
     if (stepper->idle != 0)
         g_source_remove(stepper->idle);
@@ -513,3 +517,29 @@ size_t nativane_extension_test_test_numbers(const double **numbers)
 }
 const char *nativane_extension_test_test_text(void) { return last->text; }
 int32_t nativane_extension_test_test_given(void) { return last->given; }
+
+int32_t nativane_extension_test_stepper_test_on_ask(
+        nativane_extension_test_stepper *stepper, nativane_extension_test_fn function, void *user_data)
+{
+    if (function != NULL && stepper->on_ask != NULL)
+        return given_already();
+    stepper->on_ask = function;
+    stepper->ask_data = user_data;
+    return 0;
+}
+
+int32_t nativane_extension_test_stepper_test_ask_of(nativane_extension_test_stepper *stepper)
+{
+    const int32_t before = is_asking;
+    is_asking = 1;
+    freed_within = -1;
+    if (stepper->on_ask != NULL)
+        stepper->on_ask(stepper->ask_data);
+    is_asking = before;
+    /* The library still has it. */
+    ++stepper->given;
+    return 0;
+}
+
+void nativane_extension_test_test_ask(void) { nativane_extension_test_stepper_test_ask_of(last); }
+int32_t nativane_extension_test_test_freed_within(void) { return freed_within; }

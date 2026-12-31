@@ -153,6 +153,13 @@ impl ExtensionKind {
         self.internal.iter().any(|one| one == name)
     }
 
+    /// Whether the package answers this event at once. One that names a property waits for
+    /// its turn, also if it is internal.
+    pub fn is_heard(&self, event: &KindEvent) -> bool {
+        let payload = event.payload.as_ref();
+        self.is_internal(&event.name) && payload.is_none_or(|one| one.property.is_none())
+    }
+
     /// Whether it gets drawings.
     pub fn draws(&self) -> bool {
         !self.shapes.is_empty()

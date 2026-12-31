@@ -380,6 +380,142 @@ void the_instance_is_freed_when_its_node_ends_whatever_ends_that()
         CHECK(told->at(i).substr(0, 8) == "stepper.");
 }
 
+/// With an event that only the package hears.
+class asked : public stepper {
+public:
+    using stepper::stepper;
+
+    template <class F>
+    asked on_ask(F&& handler,
+        std::source_location where = std::source_location::current()) const
+    {
+        hear<nativane::nothing>("on_ask", std::forward<F>(handler),
+            &nativane_extension_test_stepper_test_on_ask, where);
+        return *this;
+    }
+
+    void ask(std::source_location where = std::source_location::current()) const
+    {
+        call("ask", &nativane_extension_test_stepper_test_ask_of, where);
+    }
+};
+
+void an_internal_event_is_heard_at_once_and_only_computes()
+{
+    int asked_times = 0;
+    const auto told = run([&](nativane::ui ui) {
+        const auto state = ui.state(0);
+        const asked number = asked(ui);
+        ui.window().child(number);
+        number.on_ask([&, number, state] {
+            // The library may be called, but it is not heard within itself.
+            nativane_extension_test_test_ask();
+            number.amount(++asked_times);
+            // While the interface is built, an error would keep it from being shown.
+            if (asked_times > 1)
+                state.set(1);
+        });
+        nativane_extension_test_test_ask();
+        CHECK(asked_times == 1 && nativane_extension_test_test_amount() == 1);
+        run_steps(ui, {
+            [&, ui] {
+                // Its error comes in the next turn, in which a handler may set a state.
+                nativane_extension_test_test_ask();
+                CHECK(asked_times == 2);
+            },
+            [&, number, state] {
+                CHECK(state.get() == 0);
+#ifdef __cpp_exceptions
+                number.on_ask([] { throw std::runtime_error("no"); });
+                nativane_extension_test_test_ask();
+                nativane_extension_test_test_ask();
+#endif
+            },
+            [&, number] {
+                // Another function takes the place of the one before, also while that runs.
+                number.on_ask([&, number] { number.on_ask([&] { asked_times = 7; }); });
+                nativane_extension_test_test_ask();
+                CHECK(asked_times == 2);
+                nativane_extension_test_test_ask();
+                CHECK(asked_times == 7);
+            },
+        });
+    });
+    const std::string refused
+        = "state.set: nothing can be changed while a signal, a text of a row or an order is "
+          "computed";
+#ifdef __cpp_exceptions
+    CHECK(told->size() == 3);
+    CHECK_EQUAL(told->at(1), "stepper.on_ask: no");
+#else
+    CHECK(told->size() == 1);
+#endif
+    CHECK_EQUAL(told->at(0), refused);
+}
+
+void an_instance_is_never_freed_within_an_internal_event()
+{
+    const auto make = [](nativane::ui ui, bool is_around, bool has_failed) {
+        const auto around = ui.column();
+        const asked number(ui);
+        ui.window().child(ui.column().child(around.child(number)));
+        number.on_ask([=] {
+            is_around ? around.destroy() : number.destroy();
+#ifdef __cpp_exceptions
+            if (has_failed)
+                throw std::runtime_error("a fault");
+#endif
+            (void)has_failed;
+        });
+        return number;
+    };
+    const auto freed_within = &nativane_extension_test_test_freed_within;
+    const auto told = run([&](nativane::ui ui) {
+        ui.window().child(ui.label());
+        run_steps(ui, {
+            [=] {
+                // Its own code has destroyed the node, or what is around it.
+                make(ui, false, false);
+                nativane_extension_test_test_ask();
+                CHECK(freed_within() == -1);
+            },
+            [=] {
+                CHECK(freed_within() == 0);
+                make(ui, true, false);
+                nativane_extension_test_test_ask();
+                CHECK(freed_within() == -1);
+            },
+            [=] {
+                CHECK(freed_within() == 0);
+                make(ui, false, true);
+                nativane_extension_test_test_ask();
+                CHECK(freed_within() == -1);
+            },
+            [=] {
+                CHECK(freed_within() == 0);
+                // In a call of the application the library is not done before that has
+                // returned.
+                make(ui, false, false).ask();
+                CHECK(freed_within() == 0);
+            },
+            [=] {
+                // No turn comes any more.
+                make(ui, false, false);
+                ui.quit();
+                nativane_extension_test_test_ask();
+                CHECK(freed_within() == -1);
+            },
+        });
+    });
+    CHECK(freed_within() == 0 && nativane_extension_test_test_count() == 0);
+#ifdef __cpp_exceptions
+    CHECK(told->size() == 1);
+    CHECK_EQUAL(told->at(0), "stepper.on_ask: a fault");
+#else
+    CHECK(told->empty());
+#endif
+}
+
 void an_error_names_the_line_of_the_application()
 {
     std::vector<std::string> all;
@@ -637,6 +773,8 @@ int main()
     RUN(a_drawing_goes_to_the_library_with_all_that_is_in_it);
     RUN(a_value_that_waited_and_is_refused_changes_nothing);
     RUN(the_instance_is_freed_when_its_node_ends_whatever_ends_that);
+    RUN(an_internal_event_is_heard_at_once_and_only_computes);
+    RUN(an_instance_is_never_freed_within_an_internal_event);
     RUN(an_error_names_the_line_of_the_application);
     RUN(an_agent_enters_a_value_and_clicks_a_part);
     RUN(an_event_takes_its_turn_among_the_posted_functions);

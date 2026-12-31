@@ -212,7 +212,7 @@ private:
     canvas on_frame(
         F&& handler, std::source_location where = std::source_location::current()) const
     {
-        return extension::template on<nativane::nothing>("on_frame", std::forward<F>(handler),
+        return extension::template hear<nativane::nothing>("on_frame", std::forward<F>(handler),
             &nativane_canvas_canvas_on_frame, where);
     }
 

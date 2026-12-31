@@ -478,6 +478,24 @@ void guard(const call& from, F&& run) noexcept
     }
 }
 
+/// The same for one that the library of an extension has called, or nobody: the exception
+/// is an error of the application. Whether there was none.
+template <class F>
+bool attempt(nva_app app, const call& from, F&& run) noexcept
+{
+    const in_callback running;
+    NATIVANE_TRY
+    {
+        run();
+        return true;
+    }
+    NATIVANE_CATCH
+    {
+        complain(app, from, message_of_exception().c_str());
+    }
+    return false;
+}
+
 /// A function of the application that the library calls and releases.
 template <class F>
 struct kept {

@@ -25,6 +25,17 @@ NATIVANE_EXTENSION_TEST_API void nativane_extension_test_test_tell_on_free(void)
 NATIVANE_EXTENSION_TEST_API void nativane_extension_test_test_show_something(int32_t is_there);
 /* The loop comes back to the library. */
 NATIVANE_EXTENSION_TEST_API void nativane_extension_test_test_idle(void);
+/* An event that only the package of an extension hears. The library tells of it in `ask`, for the
+ * instance that was made last, and goes on with that when the function has returned. `ask_of` is
+ * the same as a call of the extension, which has an instance. */
+NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_test_on_ask(
+        nativane_extension_test_stepper *stepper, nativane_extension_test_fn function, void *user_data);
+NATIVANE_EXTENSION_TEST_API void nativane_extension_test_test_ask(void);
+NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_test_ask_of(
+        nativane_extension_test_stepper *stepper);
+/* Since the last `ask`: -1 if no instance was freed, 1 if one was within it, which the contract
+ * forbids, and else 0. */
+NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_test_freed_within(void);
 NATIVANE_EXTENSION_TEST_API double nativane_extension_test_test_amount(void);
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_test_wraps(void);
 NATIVANE_EXTENSION_TEST_API const char *nativane_extension_test_test_unit(void);
