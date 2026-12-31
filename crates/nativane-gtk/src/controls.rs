@@ -694,9 +694,10 @@ fn set_style(label: &gtk4::Label, style: TextStyle) {
     }
     // GTK gives the text the font of the new classes with its next picture, but the layout
     // measures the Label before. A new context has that font already.
-    let font = label.create_pango_context().font_description();
-    label.pango_context().set_font_description(font.as_ref());
-    label.queue_resize();
+    if let Some(font) = label.create_pango_context().font_description() {
+        label.pango_context().set_font_description(&font);
+        label.queue_resize();
+    }
 }
 
 /// GTK names a control by the text it shows, which may have the mark of
