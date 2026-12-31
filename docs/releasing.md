@@ -23,13 +23,13 @@ A run can be repeated after a failure (`gh run rerun --failed`): what is publish
 
 ## Extensions
 
-`scripts/release/extension.sh build` makes the packages of an extension, and `test` tries them ([docs/extensions.md](extensions.md#9-make-the-packages)). `release.yml` runs both for every directory of `extensions/` on each platform, with the label `run-release` or by hand, and keeps them as artifacts `extensions-<platform>`. The sample is tried too and is never published. **Nothing of an extension is published yet.**
+`scripts/release/extension.sh build` makes the packages of an extension, and `test` tries them ([docs/extensions.md](extensions.md#9-make-the-packages)). `release.yml` runs both for every directory of `extensions/` on each platform, with the label `run-release` or by hand, and keeps them as artifacts `extensions-<platform>`. It also does both with `acme-gauge`, which `scripts/extension-outside.sh` begins next to the checkout, as only there an extension is built as others build theirs. The sample is tried too and is never published. **Nothing of an extension is published yet.**
 
 Before the first release of an extension, say `browser` as `nativane-browser`, the owner has to:
 
 - **crates.io:** publish the first version with a token, as a new crate cannot trust a workflow yet. The environment `release` has `CARGO_REGISTRY_TOKEN` for that; the token needs the right to publish new crates. After the first version, add in the settings of the crate the trusted publisher: repository `ventrion/nativane`, workflow `release.yml`, environment `release`.
 - **PyPI:** add a *pending* trusted publisher for the project `nativane-browser`, in the organization `nativane`, with the same repository, workflow and environment. The first upload then creates the project. There is no token.
-- **Its `Cargo.toml`:** delete `publish = false`, give a `description` and a `license`, and give the dependency on Nativane its version. Add it to the list in `scripts/release/crates.sh`, after `nativane`.
+- **Its `Cargo.toml`:** delete `publish = false`, give a `description` and a `license`, and give the dependency on Nativane its version. Its directory needs a file `LICENSE`, and `Cargo.toml` an `include`, as `extensions/sample` has both: else the crate has no licence, and packs `python/`, `go/` and `skills/`. Add it to the list in `scripts/release/crates.sh`, after `nativane`.
 - **GitHub and Go** need nothing new: the archives go to the same release, and the module is found by a tag, `extensions/browser/go/v0.2.0`.
 
 What `release.yml` then gets, for the extensions that are released, by name, so that the sample is not among them:

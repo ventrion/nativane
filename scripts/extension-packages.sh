@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Has scripts/release/extension.sh make the packages of an extension that extension-new.sh has
-# begun next to a checkout, as docs/extensions.md says it, and looks at what is in them. The
+# Has scripts/release/extension.sh make the packages of an extension that
+# scripts/extension-outside.sh has begun next to a checkout, as docs/extensions.md says it, and looks at what is in them. The
 # build is the quick one of the checks: debug, without the controls, and the crate is not
 # built from its package. `extension.sh test` tries real packages, in release.yml.
 #
@@ -15,23 +15,18 @@ target=${CARGO_TARGET_DIR:-$root/target}
 work="$target/extension packages"
 
 rm -rf "$work"
-mkdir -p "$work/acme-gauge"
+mkdir -p "$work"
 ln -s "$root" "$work/nativane"
 # A link from the checkout into itself is not to stay.
 trap 'rm -f "$work/nativane"' EXIT
-unset CARGO_TARGET_DIR
-cd "$work/acme-gauge"
 
 fail() {
     echo "$1" >&2
     exit 1
 }
-../nativane/scripts/extension-new.sh acme-gauge Gauge github.com/acme/widgets/go
-cargo run --locked --quiet --manifest-path "$root/Cargo.toml" --target-dir "$target" \
-    -p nativane-bindgen -- extension.toml .
-# The checkout above has a workspace.
-printf '\n[workspace]\n' >> Cargo.toml
-cp "$root/Cargo.lock" .
+"$root/scripts/extension-outside.sh" "$work/acme-gauge"
+unset CARGO_TARGET_DIR
+cd "$work/acme-gauge"
 
 export NATIVANE_PACKAGES=quick
 # snippet: packages
@@ -62,14 +57,17 @@ with tarfile.open(one("*.tar.gz")) as archive:
     has(archive.getnames(), "/include/acme_gauge.h", "/include/acme_gauge.hpp",
         "/lib/cmake/acme-gauge/acme-gauge-config.cmake", "/lib/libacme_gauge" +
         (".dylib" if sys.platform == "darwin" else ".so"))  # fmt: skip
+    has(archive.getnames(), "/LICENSE-APACHE", "/LICENSE-MIT")
 with zipfile.ZipFile(one("*.whl")) as wheel:
     names = wheel.namelist()
     has(names, "acme_gauge/__init__.py", "acme_gauge/_generated.py")
+    has(names, "acme_gauge/LICENSE-APACHE", "acme_gauge/LICENSE-MIT")
     assert [name for name in names if name.startswith("acme_gauge/libacme_gauge.")], names
     (metadata,) = [name for name in names if name.endswith("/METADATA")]
     assert f"Requires-Dist: nativane~={version}\n" in wheel.read(metadata).decode()
 with tarfile.open(one("*.crate")) as crate:
-    has(crate.getnames(), "/src/generated.rs", "/extension.toml", "/examples/number.rs")
+    has(crate.getnames(), "/src/generated.rs", "/extension.toml", "/examples/number.rs",
+        "/LICENSE-APACHE", "/LICENSE-MIT")  # fmt: skip
     assert not [name for name in crate.getnames() if "/python/" in name], crate.getnames()
 with zipfile.ZipFile(one(f"go-proxy/github.com/acme/widgets/go/@v/v{version}.zip")) as module:
     has(module.namelist(), f"@v{version}/generated.go", f"@v{version}/acme_gauge.h")

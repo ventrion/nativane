@@ -86,7 +86,7 @@ jobs:
           - { os: macos-15-intel, name: macos }
           - { os: windows-2025, name: windows }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -107,6 +107,12 @@ jobs:
           if-no-files-found: error
       # Every extension, the sample too, which is tried and never published.
       - run: for one in extensions/*/; do scripts/release/extension.sh build "$one"; done
+      # And one that is begun outside of the repository, built as the page says it.
+      - run: |
+          scripts/extension-outside.sh ../acme-gauge
+          cd ../acme-gauge
+          ../nativane/scripts/release/extension.sh build
+          cp -R target/packages/acme-gauge "$GITHUB_WORKSPACE/target/packages"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: extensions-${{ matrix.name }}
@@ -127,7 +133,7 @@ jobs:
           - { os: macos-26-intel, name: macos }
           - { os: windows-2025, name: windows }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       NATIVANE_BACKGROUND: "1"
     steps: &try
@@ -167,6 +173,18 @@ jobs:
           done
       - if: runner.os != 'Linux'
         run: for one in extensions/*/; do scripts/release/extension.sh test "$one"; done
+      # The one from outside, begun again, with the packages that were made of it there.
+      - run: |
+          scripts/extension-outside.sh ../acme-gauge
+          mkdir -p ../acme-gauge/target/packages
+          cp -R target/packages/acme-gauge ../acme-gauge/target/packages
+      - if: runner.os == 'Linux'
+        run: |
+          cd ../acme-gauge
+          dbus-run-session -- xvfb-run --auto-servernum \
+              --server-args="-screen 0 1280x1024x24 -noreset" ../nativane/scripts/release/extension.sh test
+      - if: runner.os != 'Linux'
+        run: cd ../acme-gauge && ../nativane/scripts/release/extension.sh test
 
   # The same on a Mac with an ARM processor. GitHub has few of them and gives up after a
   # while, so nothing waits for this: whoever approves the publication looks at it, or
@@ -178,7 +196,7 @@ jobs:
         include:
           - { os: macos-15, name: macos }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       NATIVANE_BACKGROUND: "1"
     steps: *try

@@ -55,6 +55,47 @@ archive=$name-$version-$platform
 crates=(nativane nativane-appkit nativane-core nativane-gtk nativane-headless nativane-inspect
     nativane-web nativane-win32)
 
+# Rust puts the paths of the sources into a library, for what it says when it panics. These
+# are not to be those of the author's computer: has the next builds write others.
+remap=()
+remap_paths() {
+    local one from flags=() quoted=''
+    for one in "$(rustc --print sysroot | tr -d '\r')=/rust" "${CARGO_HOME:-$HOME/.cargo}=/cargo" \
+        "$root=/nativane" "$directory=/$name" "$cargo_target=/target"; do
+        from=${one%=*}
+        [[ ! $is_windows ]] || from=$(cygpath -w "$from")
+        flags+=("--remap-path-prefix=$from=${one##*=}")
+    done
+    # MSVC writes where its file of symbols is.
+    [[ ! $is_windows ]] || flags+=('-Clink-arg=/PDBALTPATH:%_PDB%')
+    if [[ -n ${CARGO_ENCODED_RUSTFLAGS+set}${RUSTFLAGS+set} ]]; then
+        # A variable counts instead of all that the configuration of Cargo says.
+        one=${CARGO_ENCODED_RUSTFLAGS-$(printf %s "${RUSTFLAGS-}" | tr ' ' '\037')}
+        CARGO_ENCODED_RUSTFLAGS=$one$(printf '\037%s' "${flags[@]}")
+        export CARGO_ENCODED_RUSTFLAGS=${CARGO_ENCODED_RUSTFLAGS#$'\037'}
+    else
+        # Added to what the author's configuration says for a target.
+        for one in "${flags[@]}"; do
+            one=${one//\\/\\\\}
+            quoted+="\"${one//\"/\\\"}\","
+        done
+        remap=(--config "target.'cfg(all())'.rustflags=[$quoted]")
+    fi
+}
+
+# What is left would name the author to everybody who gets the library.
+without_home() {
+    local home=$HOME homes
+    homes=("$home/")
+    [[ ! $is_windows ]] || homes=("$(cygpath -w "$home")\\" "$(cygpath -m "$home")/")
+    for home in "${homes[@]}"; do
+        ! LC_ALL=C grep -q -a -F -e "$home" "$1" || {
+            echo "extension: $library names the directory $home" >&2
+            exit 1
+        }
+    done
+}
+
 build_library() {
     local one built=()
     if [[ $quick ]]; then
@@ -62,13 +103,16 @@ build_library() {
             --features c-abi
         built=("$cargo_target/debug/$library")
     else
+        remap_paths
         for one in "${targets[@]}"; do
             cargo build --manifest-path "$directory/Cargo.toml" $lock --release --lib \
-                --no-default-features --features "c-abi widget" --target "$one"
+                --no-default-features --features "c-abi widget" --target "$one" \
+                ${remap[@]+"${remap[@]}"}
             built+=("$cargo_target/$one/release/$library")
         done
     fi
     merge_library "$work/lib/$library" "${built[@]}"
+    [[ $quick ]] || without_home "$work/lib/$library"
     # Programs find it beside those that link it, wherever that is. Cargo has written the
     # place where it was built into it.
     if [[ $is_macos ]]; then
@@ -135,9 +179,7 @@ build_python() {
         printf '\n[tool.hatch.build.targets.wheel.hooks.custom]\n' >> "$project/pyproject.toml"
     (
         export NATIVANE_LIBRARY=$work/lib/$library NATIVANE_WHEEL_PACKAGE=$prefixed
-        if [[ -f $work/licences/LICENSE ]]; then
-            export NATIVANE_WHEEL_LICENSE=$work/licences/LICENSE
-        fi
+        export NATIVANE_WHEEL_LICENSES=$work/licences
         if [[ -f $work/licences/THIRD-PARTY.txt ]]; then
             export NATIVANE_THIRD_PARTY=$work/licences/THIRD-PARTY.txt
         fi
