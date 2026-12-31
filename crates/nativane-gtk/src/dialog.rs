@@ -15,7 +15,6 @@
 
 use std::cell::{Cell, RefCell};
 use std::mem::ManuallyDrop;
-use std::rc::Rc;
 
 use gtk4::prelude::*;
 use gtk4::{gdk, glib};
@@ -442,10 +441,8 @@ impl Shared {
         if !self.is_up(root) {
             return Err(ActionError::Hidden);
         }
-        if root == below {
-            if !content.is_sensitive() && !is_scrolling {
-                return Err(ActionError::Disabled);
-            }
+        if root == below && !content.is_sensitive() && !is_scrolling {
+            return Err(ActionError::Disabled);
         }
         if is_scrolling {
             return Ok(());
