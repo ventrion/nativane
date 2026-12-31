@@ -440,8 +440,9 @@ class Embedded(unittest.TestCase):
         thread = threading.Thread(target=running.quit)
         thread.start()
         thread.join()
-        loop_until(lambda: other.closed == 1)
-        self.assertFalse(running.is_running)
+        # The end comes after the handlers of its windows.
+        loop_until(lambda: not running.is_running)
+        self.assertEqual(other.closed, 1)
 
     def test_a_thread_cannot_ask_for_the_widget(self) -> None:
         page = Page()

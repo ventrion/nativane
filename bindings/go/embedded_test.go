@@ -178,8 +178,9 @@ func TestEmbeddedQuitInAHandlerAndOnAnotherGoroutine(t *testing.T) {
 			done <- 0
 		}()
 		<-done
-		loopUntil(t, func() bool { return other.closed == 1 })
-		check(t, !running.IsRunning())
+		// The end comes after the handlers of its windows.
+		loopUntil(t, func() bool { return !running.IsRunning() })
+		check(t, other.closed == 1)
 	})
 }
 
