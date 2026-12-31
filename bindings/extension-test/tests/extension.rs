@@ -2,6 +2,8 @@
 //! is used like those of Nativane.
 
 #![allow(clippy::unwrap_used)]
+// It looks into the stand-in, which the library with the widget of GTK4 is instead of.
+#![cfg(not(all(target_os = "linux", feature = "gtk")))]
 
 use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind};
