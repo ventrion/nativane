@@ -6,8 +6,8 @@
 //! The crate has a module `platform`, with a type for each kind that implements the
 //! trait of the same name in [`library`].
 
-// Not every description needs all of them.
-#![allow(unused_imports)]
+// Not every description needs all of the imports, and how many fields a shape has is up to it.
+#![allow(unused_imports, clippy::too_many_arguments)]
 
 /// How the number looks.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]

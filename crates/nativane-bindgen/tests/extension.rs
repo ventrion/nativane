@@ -123,7 +123,7 @@ fn a_type_that_does_not_fit_is_refused() {
         "call \"view\", result \"width\": the type \"string\" cannot be used here"
     );
     let shape = with(CANVAS, "type = \"rect\"", "type = \"insets\"");
-    assert!(error(&shape).contains("field \"rect\""));
+    assert!(error(&shape).contains("field \"frame\""));
 }
 
 #[test]

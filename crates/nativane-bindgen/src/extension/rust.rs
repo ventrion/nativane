@@ -17,7 +17,7 @@ pub(super) fn generate(extension: &Extension) -> io::Result<String> {
         "// {}\n// {DO_NOT_EDIT}\n\n//! {}\n//!\n\
          //! The crate has a module `platform`, with a type for each kind that implements the\n\
          //! trait of the same name in [`library`].\n\n\
-         // Not every description needs all of them.\n#![allow(unused_imports)]\n\n",
+         // Not every description needs all of the imports, and how many fields a shape has is up to it.\n#![allow(unused_imports, clippy::too_many_arguments)]\n\n",
         extension.is_generated(),
         text::line(&extension.doc)
     );
