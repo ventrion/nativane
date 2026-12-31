@@ -88,7 +88,7 @@ fn build(ui: Ui) {
     let is_chosen = person.map(|person| !person.key.is_empty());
 
     let page = ui.state(String::from("Details"));
-    let name = ui.text_input().id("name").accessible_label("Name");
+    let name = ui.text_input().id("name");
     let table = people_table(book, name);
 
     let add = move || {
@@ -244,20 +244,17 @@ fn details(book: Book, person: &Signal<Person>, name: TextInput) -> impl Child {
     let city = ui
         .text_input()
         .id("city")
-        .accessible_label("City")
         .value(person.map(|person| person.city.clone()))
         .on_change(move |text| book.edit(|person| person.city = text));
     let country = ui
         .select()
         .id("country")
-        .accessible_label("Country")
         .options(["Germany", "United Kingdom", "United States"])
         .value(person.map(|person| person.country.clone()))
         .on_change(move |chosen| book.edit(|person| person.country = chosen));
     let reach_by = ui
         .radio_group()
         .id("reach-by")
-        .accessible_label("Reach by")
         .options(["Email", "Phone", "Post"])
         .value(person.map(|person| person.reach_by.clone()))
         .on_change(move |chosen| book.edit(|person| person.reach_by = chosen));
@@ -279,13 +276,13 @@ fn details(book: Book, person: &Signal<Person>, name: TextInput) -> impl Child {
         .padding(12)
         .gap(8)
         .align(Align::Center)
-        .child(label("Name"))
+        .child(label("Name").names(name))
         .child(name)
-        .child(label("City"))
+        .child(label("City").names(city))
         .child(city.grow(1))
-        .child(label("Country"))
+        .child(label("Country").names(country))
         .child(country)
-        .child(label("Reach by"))
+        .child(label("Reach by").names(reach_by))
         .child(reach_by)
         .child(picture)
         .child(favorite)
