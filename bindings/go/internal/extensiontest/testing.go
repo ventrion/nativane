@@ -26,6 +26,20 @@ func Count() int { return int(C.nativane_extension_test_test_count()) }
 // Step is what the user does with the buttons.
 func Step(by float64) { C.nativane_extension_test_test_step(C.double(by)) }
 
+// Lead is that the widget goes from the number that it was given on to this one, and keeps it
+// when it is given the former one again.
+func Lead(to float64) { C.nativane_extension_test_test_lead(C.double(to)) }
+
+// KeepWith has the library keep it with this status, until the function that it returns is
+// called.
+func KeepWith(status int32) (restore func()) {
+	C.nativane_extension_test_test_keep_with(C.int32_t(status))
+	return func() { C.nativane_extension_test_test_keep_with(C.NATIVANE_EXTENSION_TEST_KEPT) }
+}
+
+// Calls is how often the last instance was given a number at all.
+func Calls() int { return int(C.nativane_extension_test_test_calls()) }
+
 // Idle is that the loop comes back to the library.
 func Idle() { C.nativane_extension_test_test_idle() }
 

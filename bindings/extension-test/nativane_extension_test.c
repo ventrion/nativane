@@ -27,7 +27,9 @@ struct told {
 
 struct nativane_extension_test_stepper {
     double amount;
-    int32_t wraps, tone, given;
+    /* The number that `lead` has answered, or -1. */
+    double led_from;
+    int32_t wraps, tone, given, calls;
     char unit[most_of_unit + 1];
     nativane_extension_test_f64_fn on_change;
     nativane_extension_test_i32_fn on_wraps_change, on_tone_change;
@@ -51,6 +53,7 @@ struct nativane_extension_test_stepper {
 static char message[200];
 static nativane_extension_test_stepper *last;
 static int32_t count, fails, tells_on_free, is_something;
+static int32_t keeps_with = NATIVANE_EXTENSION_TEST_KEPT;
 static double begins_with = -1;
 
 static int32_t refuse(const char *why, const char *text, size_t length)
@@ -122,12 +125,24 @@ static void value_changed(GtkSpinButton *button, gpointer data)
     if (stepper->is_setting)
         return;
     stepper->amount = gtk_spin_button_get_value(button);
+    stepper->led_from = -1;
     changed(stepper, amount_event);
     if (stepper->amount == LIMIT)
         changed(stepper, limit_event);
     tell(stepper);
 }
 #endif
+
+/* The widget has another number that the user has not chosen. */
+static void show(nativane_extension_test_stepper *stepper, double amount)
+{
+    stepper->amount = amount;
+#ifdef EXTENSION_TEST_GTK
+    stepper->is_setting = TRUE;
+    gtk_spin_button_set_value(GTK_SPIN_BUTTON(stepper->button), amount);
+    stepper->is_setting = FALSE;
+#endif
+}
 
 /* What the user does. */
 static void choose(nativane_extension_test_stepper *stepper, double amount)
@@ -136,6 +151,7 @@ static void choose(nativane_extension_test_stepper *stepper, double amount)
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(stepper->button), amount);
 #else
     stepper->amount = amount;
+    stepper->led_from = -1;
     changed(stepper, amount_event);
     if (amount == LIMIT)
         changed(stepper, limit_event);
@@ -157,6 +173,7 @@ nativane_extension_test_stepper *nativane_extension_test_stepper_new(void)
         return NULL;
     }
     stepper->tone = NATIVANE_EXTENSION_TEST_TONE_PLAIN;
+    stepper->led_from = -1;
 #ifdef EXTENSION_TEST_GTK
     stepper->button = gtk_spin_button_new_with_range(0, 200, 1);
     g_object_ref_sink(stepper->button);
@@ -203,20 +220,19 @@ void *nativane_extension_test_stepper_widget(nativane_extension_test_stepper *st
 int32_t nativane_extension_test_stepper_set_amount(nativane_extension_test_stepper *stepper, double amount)
 {
     char text[40];
+    ++stepper->calls;
     if (!(amount >= 0)) {
         snprintf(text, sizeof text, "%g", amount);
         return refuse("the amount cannot be %.*s", text, strlen(text));
     }
+    if (stepper->led_from == amount)
+        return keeps_with;
+    stepper->led_from = -1;
     forget(stepper, amount_event);
     if (stepper->amount == amount)
         return 0;
-    stepper->amount = amount;
+    show(stepper, amount);
     ++stepper->given;
-#ifdef EXTENSION_TEST_GTK
-    stepper->is_setting = TRUE;
-    gtk_spin_button_set_value(GTK_SPIN_BUTTON(stepper->button), amount);
-    stepper->is_setting = FALSE;
-#endif
     return 0;
 }
 
@@ -494,6 +510,14 @@ nativane_extension_test_stepper *nativane_extension_test_test_last(void) { retur
 int32_t nativane_extension_test_test_count(void) { return count; }
 void nativane_extension_test_test_step(double by) { choose(last, last->amount + by); }
 void nativane_extension_test_test_idle(void) { tell(last); }
+void nativane_extension_test_test_lead(double to)
+{
+    last->led_from = last->amount;
+    show(last, to);
+    changed(last, amount_event);
+    tell(last);
+}
+void nativane_extension_test_test_keep_with(int32_t status) { keeps_with = status; }
 void nativane_extension_test_test_tell_tone(int32_t tone)
 {
     last->tone = tone;
@@ -512,4 +536,5 @@ size_t nativane_extension_test_test_numbers(const double **numbers)
     return last->numbers_len;
 }
 const char *nativane_extension_test_test_text(void) { return last->text; }
+int32_t nativane_extension_test_test_calls(void) { return last->calls; }
 int32_t nativane_extension_test_test_given(void) { return last->given; }
