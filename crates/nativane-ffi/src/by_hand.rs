@@ -12,7 +12,7 @@ use crate::callback::{self, Callback, ErrorFn, TaskFn, TextFn};
 use crate::error::{self, Failure, Outcome};
 use crate::generated::{self, ABI_VERSION, status};
 use crate::handle;
-use crate::node::with_node;
+use crate::node::{same_application, with_node};
 pub(crate) use crate::records::{
     list_set_records, node_reset_records, node_scroll_to, node_update_record, table_set_records,
 };
@@ -192,8 +192,7 @@ fn with_child(
     insert: impl FnOnce(&Application, NodeId, NodeId) -> Result<(), UsageError>,
 ) -> Outcome<()> {
     with_node(parent, |app, parent| {
-        let (number, child) = handle::to_node(child)?;
-        app.check_owns(number)?;
+        let child = same_application(app, child)?;
         Ok(insert(&app.core, parent, child)?)
     })
 }

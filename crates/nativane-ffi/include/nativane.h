@@ -236,6 +236,16 @@ typedef int32_t nva_image_fit;
 /* Stretched to the frame, out of its proportions. */
 #define NVA_IMAGE_FIT_FILL 803
 
+/* What the text of a Label is: how it looks, and what screen readers say of
+   it. */
+typedef int32_t nva_text_style;
+/* A text like any other. */
+#define NVA_TEXT_STYLE_BODY 901
+/* The heading of a section, of level 2. */
+#define NVA_TEXT_STYLE_HEADING 902
+/* The title of a page, a heading of level 1. */
+#define NVA_TEXT_STYLE_TITLE 903
+
 /* Releases the user data of a callback, which is not called again. */
 typedef void (*nva_release_fn)(void *user_data);
 
@@ -2262,6 +2272,20 @@ nva_status nva_label_set_wrap(nva_node node, nva_bool value);
 nva_status nva_label_bind_wrap(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
+
+/* Whether the text is a heading, for the eyes and for screen readers. Default:
+   NVA_TEXT_STYLE_BODY. */
+nva_status nva_label_set_style(nva_node node, nva_text_style value);
+
+/* Has `style` follow signals, through nva_value_set_enum, until it is set or
+   bound again. */
+nva_status nva_label_bind_style(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* The node that the text of the Label names for assistive technology, as if it
+   were its `accessible_label`, which wins if there is one. */
+nva_status nva_label_set_names(nva_node node, nva_node other);
 
 /* ---- Button --------------------------------------------------------------- */
 

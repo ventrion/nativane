@@ -369,6 +369,11 @@ pub struct Node {
     pub path: String,
     /// The widget kind, such as `Button`.
     pub kind: String,
+    /// What names the node for assistive technology if that is a Label, whose property
+    /// `names` it is: the text of the Label. Left out if there is none, and if the node has
+    /// an `accessible_label`, which wins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// For a NativeHost, the type of the platform widget in it, as the platform
     /// names it: `GtkDrawingArea`, or the tag of an element. Left out if there
     /// is none.

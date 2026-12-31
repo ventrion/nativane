@@ -112,6 +112,8 @@ pub(crate) struct Node {
     axis: ScrollAxis,
     label: String,
     description: String,
+    /// The Label that the label comes from.
+    named_by: Option<NodeId>,
     /// The `text` property, if it was set, without what GTK is given in addition.
     text: Option<String>,
     /// The editable value that the core knows: what it last sent or was told.
@@ -1326,6 +1328,21 @@ impl Shared {
                     self.outdate_menus(menu);
                 }
             }
+            Op::SetNamedBy {
+                node,
+                label,
+                gives_name,
+            } => {
+                let label = label.filter(|_| gives_name);
+                let widget = self.nodes.borrow_mut().get_mut(&node).map(|entry| {
+                    entry.named_by = label;
+                    entry.widget.clone()
+                });
+                if let Some(widget) = widget.filter(|_| label.is_none()) {
+                    controls::relate(&widget, None);
+                }
+                self.name(node, PropertyId::AccessibleLabel);
+            }
             Op::SetClickable { node, is_clickable } => {
                 if let Some(column) = self.widget(node).and_downcast::<Column>() {
                     column.set_clickable(is_clickable);
@@ -1445,6 +1462,7 @@ impl Shared {
             axis: ScrollAxis::Vertical,
             label: String::new(),
             description: String::new(),
+            named_by: None,
             text: None,
             known_rows: Arc::default(),
             known_page: None,
@@ -1576,7 +1594,16 @@ impl Shared {
                 | PropertyId::AccessibleDescription
         );
         if renames {
-            let names = self.nodes.borrow().get(&node).map(|entry| {
+            self.name(node, property);
+        }
+    }
+
+    /// Tells assistive technology what a control is called and described with, after a
+    /// change of this property.
+    fn name(&self, node: NodeId, property: PropertyId) {
+        let names = {
+            let nodes = self.nodes.borrow();
+            nodes.get(&node).and_then(|entry| {
                 let is_named = !entry.label.is_empty() || !entry.description.is_empty();
                 let is_embedded =
                     entry.kind == WidgetKind::Window && !entry.widget.is::<gtk4::Window>();
@@ -1586,19 +1613,18 @@ impl Shared {
                     _ => true,
                 };
                 let title = entry.text.clone().filter(|_| is_embedded);
-                changes.then(|| {
-                    (
-                        Some(entry.label.clone())
-                            .filter(|label| !label.is_empty())
-                            .or(title)
-                            .unwrap_or_default(),
-                        entry.description.clone(),
-                        entry.text.clone(),
-                    )
-                })
-            });
-            if let Some(Some((label, description, text))) = names {
-                controls::describe(&widget, &label, &description, text.as_deref());
+                let label = Some(entry.label.clone()).filter(|label| !label.is_empty());
+                let label = label.or(title).unwrap_or_default();
+                let by = entry.named_by.and_then(|label| nodes.get(&label));
+                let by = by.map(|label| label.widget.clone());
+                let names = (label, entry.description.clone(), entry.text.clone(), by);
+                changes.then(|| (entry.widget.clone(), names))
+            })
+        };
+        if let Some((widget, (label, description, text, by))) = names {
+            controls::describe(&widget, &label, &description, text.as_deref());
+            if by.is_some() {
+                controls::relate(&widget, by.as_ref());
             }
         }
     }
@@ -2375,6 +2401,7 @@ fn node_of(op: &Op) -> NodeId {
         | Op::SetListRows { node, .. }
         | Op::SetClickable { node, .. }
         | Op::SetContextMenu { node, .. }
+        | Op::SetNamedBy { node, .. }
         | Op::ShowPage { node, .. } => node,
         Op::Insert { child, .. } | Op::Remove { child, .. } => child,
     }

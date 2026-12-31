@@ -40,7 +40,7 @@ Do not search for these, they do not exist yet:
 3. A node is a handle. Its methods set properties and handlers, while the interface is built and later, from a handler.
 4. What changes lives in a state. Properties follow states, and signals that are computed from them. State goes one way: a control that the user changes, and whose `value`, `checked`, `number` or `selection` follows a state, needs a change handler that sets the state. A signal is computed again when one of its inputs changes. If its function reads another state, that is an error: name it with `combine`.
 5. Give every node that is operated, or whose value you want to check, an `id` of its own. In a list, put the number of the entry into the id, such as `remove-3`.
-6. Give every control without a `text` of its own, such as a TextInput, Select, Table or ProgressBar, an `accessible_label`. A placeholder is not a name.
+6. Give every control without a `text` of its own, such as a TextInput, Select, Table or ProgressBar, a name. If there is a Label beside it, that names it: `names` of the Label takes the control. If not, set `accessible_label`. A placeholder is not a name.
 7. A wrong call does not fail where it is made. The errors of the build function come out of the start together, later ones go to an error handler or stderr. Read them.
 8. Handlers run on the thread of the application, one after the other. Another thread hands its results over (`sender` in Rust, `post` elsewhere).
 
@@ -48,7 +48,7 @@ Do not search for these, they do not exist yet:
 
 | For | Take |
 |---|---|
-| Text that is only read | Label |
+| Text that is only read | Label; with `style` for the title of a page and the heading of a section |
 | Text to type | TextInput for one line, TextArea for several |
 | On or off | Checkbox; Toggle for a setting that takes effect at once |
 | One of a few options, all in sight | RadioGroup; Select for more than about five |
@@ -104,7 +104,7 @@ main  Window  "Tasks"  0,0 360x190
       'main/column[0]/row[1]/button[0]'  Button  "Remove"  234,0 94x34
 $ nativane issues
 hint  text_clipped  At its width of 328 the text needs a height of 35 but the Label is only 20 high: make it at least 35 high or shorten the text.
-new  missing_accessible_name  The TextInput has no name for assistive technology: set accessible_label, as a placeholder is not a name.
+new  missing_accessible_name  The TextInput has no name for assistive technology: set names at the Label beside it, or accessible_label, as a placeholder is not a name.
 'main/column[0]/row[0]/button[0]'  duplicate_id  The id "remove" belongs to 2 nodes: give each of them its own id (main/column[0]/row[0]/button[0], main/column[0]/row[1]/button[0]).
 ```
 
@@ -169,7 +169,7 @@ What is not obvious about the actions:
 | `broken_image` | The `data` of an Image is no PNG or JPEG file that the platform can show. |
 | `duplicate_id` | Give each node its own id. |
 | `duplicate_shortcut` | Give each MenuItem of a Window its own `shortcut`. |
-| `missing_accessible_name` | Set `text`, or `accessible_label`. |
+| `missing_accessible_name` | Set `text`, have a Label name it with `names`, or set `accessible_label`. |
 | `frame_mismatch` | The platform did not give a node the frame of the layout: report it. |
 
 `issues` finds defects of form, not wrong behaviour: operate the interface and compare what it shows with what you expect. A `screenshot` shows what a tree does not say (not in a browser). On macOS its text is heavier than on the screen, which is no fault of the application; of a window that is minimized or hidden, or with a locked screen, the rows of a Table, the moving bar of a ProgressBar without an end and what a view of the application has the graphics card draw may be missing.

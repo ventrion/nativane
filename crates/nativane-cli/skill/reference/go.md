@@ -737,14 +737,16 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 [Other methods](#other-methods): `Child(node)`, `Children(first, second)`, `Insert(index, node)`, `Clear()`, `ScrollIntoView()`, `ContextMenu(menu)`, `RemoveContextMenu()`, `Detach()`, `Destroy()`.
 
 ```go
+name := ui.TextInput()
 column := ui.Column().
 	Padding(16).
 	Gap(8).
 	Align(nativane.AlignStretch).
 	Justify(nativane.JustifyCenter).
 	Children(
-		ui.Label().Text("Name"),
-		ui.TextInput().AccessibleLabel("Name"),
+		// The text of the Label is the name of the field, also for screen readers.
+		ui.Label().Text("Name").Names(name),
+		name,
 		// One node can leave the Align of its container.
 		ui.Button().Text("Save").AlignSelf(nativane.AlignSelfEnd),
 	)
@@ -799,11 +801,12 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 news := nativane.NewState(ui, false)
 // Cells are filled row by row. The column of the fields has Grow and takes
 // the rest of the width, that of the labels is as wide as the widest.
+name, city := ui.TextInput(), ui.TextInput()
 form := ui.Grid().Columns(2).Gap(8).Padding(16).Align(nativane.AlignCenter).Children(
-	ui.Label().Text("Name"),
-	ui.TextInput().AccessibleLabel("Name").Grow(1),
-	ui.Label().Text("City"),
-	ui.TextInput().AccessibleLabel("City").Grow(1),
+	ui.Label().Text("Name").Names(name),
+	name.Grow(1),
+	ui.Label().Text("City").Names(city),
+	city.Grow(1),
 	// Takes both columns of a row of its own, and makes neither wider.
 	ui.Checkbox().Text("Send me news").BindChecked(news).OnChange(func(checked bool) {
 		news.Set(checked)
@@ -906,18 +909,24 @@ A piece of read-only text.
 
 Leave its height to the layout: what does not fit is cut off, and the inspection reports `text_clipped`. An empty Label is one line high and has no width. `wrap` is true by default.
 
+`style` makes it a heading, which screen readers find as one: `title` for that of a page, `heading` for that of a section. `names` takes the control beside it, or a container, whose name for screen readers is then the text of the Label, unless it has an `accessible_label`. A second Label for the same control is an error.
+
 `ui.Label()` makes one, a `nativane.Label`. It has no children.
 
 | Property | Default | What it is |
 |---|---|---|
 | `Text(value string)`<br>`BindText(value Signal[string])` | `""` | Text the node shows. |
 | `Wrap(value bool)`<br>`BindWrap(value Signal[bool])` | `true` | Whether the text breaks into several lines when it does not fit. A TextArea without it scrolls sideways. |
+| `Style(value TextStyle)`<br>`BindStyle(value Signal[TextStyle])` | `TextStyleBody` | Whether the text is a heading, for the eyes and for screen readers. |
+| `Names(other Child)` | none | The node that the text of the Label names for assistive technology, as if it were its `accessible_label`, which wins if there is one. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
 [Other methods](#other-methods): `ScrollIntoView()`, `ContextMenu(menu)`, `RemoveContextMenu()`, `Detach()`, `Destroy()`.
 
 ```go
+// The heading of a page, for the eyes and for screen readers.
+title := ui.Label().Text("Downloads").Style(nativane.TextStyleTitle)
 files := nativane.NewState(ui, 3)
 text := nativane.Map(files, func(count int) string { return fmt.Sprint(count, " files") })
 status := ui.Label().ID("status").BindText(text)
@@ -958,7 +967,7 @@ save := ui.Button().
 
 A single-line text field.
 
-`OnChange` gets the text that the user has made, and `OnSubmit` runs for Enter. A TextInput without a handler for `OnSubmit` leaves Enter to the primary button. It has no `text` of its own, so give it an `accessible_label`: a `placeholder` is not a name.
+`OnChange` gets the text that the user has made, and `OnSubmit` runs for Enter. A TextInput without a handler for `OnSubmit` leaves Enter to the primary button. It has no `text` of its own, so have the Label beside it name it with `names`, or give it an `accessible_label`: a `placeholder` is not a name.
 
 `ui.TextInput()` makes one, a `nativane.TextInput`. It has no children.
 
@@ -1119,7 +1128,7 @@ slider := ui.Slider().
 
 A bar that shows how far some work is.
 
-The part `value` / `maximum` of its bar is filled. With `indeterminate` it shows that something goes on, in the way of the platform, and ignores `value`. It takes no focus. It is 160 pixels wide where nothing else says so, and needs an `accessible_label`.
+The part `value` / `maximum` of its bar is filled. With `indeterminate` it shows that something goes on, in the way of the platform, and ignores `value`. It takes no focus. It is 160 pixels wide where nothing else says so, and needs a name: from a Label that `names` it, or its `accessible_label`.
 
 `ui.ProgressBar()` makes one, a `nativane.ProgressBar`. It has no children.
 
@@ -1202,7 +1211,7 @@ format := ui.Select().
 
 Shows several options one below the other, each with a radio button, of which the user chooses one.
 
-Take it for one of a few options, all in sight. What a Select says of `value`, of the options and of what the application sets holds for it too. `OnChange` comes once for each choice of the user. It has no `text` of its own, so give it an `accessible_label`.
+Take it for one of a few options, all in sight. What a Select says of `value`, of the options and of what the application sets holds for it too. `OnChange` comes once for each choice of the user. It has no `text` of its own, so have the Label beside it name it with `names`, or give it an `accessible_label`.
 
 `ui.RadioGroup()` makes one, a `nativane.RadioGroup`. It has no children.
 
@@ -1621,3 +1630,13 @@ How the picture of an Image lies in a frame of other proportions.
 | `nativane.ImageFitContain` | All of it, as large as fits, in the middle. |
 | `nativane.ImageFitCover` | It fills the frame, and what sticks out of the middle is cut off. |
 | `nativane.ImageFitFill` | Stretched to the frame, out of its proportions. |
+
+### TextStyle
+
+What the text of a Label is: how it looks, and what screen readers say of it.
+
+| Value | What it means |
+|---|---|
+| `nativane.TextStyleBody` | A text like any other. |
+| `nativane.TextStyleHeading` | The heading of a section, of level 2. |
+| `nativane.TextStyleTitle` | The title of a page, a heading of level 1. |

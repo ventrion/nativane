@@ -36,7 +36,7 @@ The objective is the same behaviour on every platform, not the same pixels.
 
 `spec/nativane.toml` defines widget kinds, properties (type, default, doc), events (payload, doc), enums and capabilities. `cargo xtask gen` turns it into code. The generated enums are exhaustive on purpose, so that a new kind fails to compile in every backend until it is handled. Generated files are committed, carry a header naming the generator, and are never edited by hand. `cargo xtask gen --check` fails when they are out of date.
 
-Value types: `bool`, `f64`, `string` (UTF-8), `strings` (a list of texts, [ADR 0021](adr/0021-lists-of-texts.md)), `bytes` (the content of a file, which no message, debug output or inspection shows, only its length), `shortcut` (a `string` that the core checks and stores in one form, see [Menus](#menus)), `length` (`auto` or a finite number of logical pixels, not negative), `insets` (four finite `f64`: top, right, bottom, left), and spec-defined enums. There are no string-typed enums and no free-form attributes. All numbers are finite, an `f64` or `insets` property may set a smallest value (`min`), one of `strings` may demand that its texts are all different and none is empty (`distinct`), an event that reports a user edit names the property it updates, whose new value it carries, and any other event may have a `payload`: a value with a name and a type that is no property, such as the `paths` of an OpenDialog.
+Value types: `bool`, `f64`, `string` (UTF-8), `strings` (a list of texts, [ADR 0021](adr/0021-lists-of-texts.md)), `bytes` (the content of a file, which no message, debug output or inspection shows, only its length), `shortcut` (a `string` that the core checks and stores in one form, see [Menus](#menus)), `node` (another node of the same application, or none; the property lists the `kinds` that it can be of, [ADR 0037](adr/0037-headings-and-names.md)), `length` (`auto` or a finite number of logical pixels, not negative), `insets` (four finite `f64`: top, right, bottom, left), and spec-defined enums. There are no string-typed enums and no free-form attributes. All numbers are finite, an `f64` or `insets` property may set a smallest value (`min`), one of `strings` may demand that its texts are all different and none is empty (`distinct`), an event that reports a user edit names the property it updates, whose new value it carries, and any other event may have a `payload`: a value with a name and a type that is no property, such as the `paths` of an OpenDialog.
 
 Capabilities: `multiple_windows`, `screenshot`, `native_host`, `menus`, `file_dialogs`. What a program describes for one that the backend lacks is no error, so the same program runs on every platform, unless it needs a second window or a widget of the platform: a Menu is not shown, and a dialog for files counts as cancelled ([Menus](#menus), [Dialogs for files](#dialogs-for-files)). An application that has another way for its user asks first: `ui.application()` and then `backend_info().capabilities` in Rust, `nva_app_has` in C.
 
@@ -68,7 +68,7 @@ Every kind has the properties `id` ("", meaning none), `visible` (true), `access
 | ScrollView | one | `axis` (vertical; or horizontal) | |
 | Tabs | Tab only | `value` ("") | `change(value: string)` |
 | Tab | one | `text` (""), `key` ("") | |
-| Label | none | `text` (""), `wrap` (true) | |
+| Label | none | `text` (""), `wrap` (true), `style` (body; or heading, title), `names` (none; or a node) | |
 | Button | none | `text` (""), `primary` (false) | `click` |
 | TextInput | none | `value` (""), `placeholder` ("") | `change(value: string)`, `submit` |
 | TextArea | none | `value` (""), `wrap` (true) | `change(value: string)` |
@@ -86,6 +86,24 @@ Every kind has the properties `id` ("", meaning none), `visible` (true), `access
 | Menu | MenuItem, Menu, Separator | `text` ("") | |
 | MenuItem | none | `text` (""), `checked` (false), `shortcut` (none), `role` (none; or about, settings, quit, undo, redo, cut, copy, paste, select_all) | `click` |
 | NativeHost | none (hosts one platform widget) | | |
+
+A Label is a text to read. Two of its properties say what it is for ([ADR 0037](adr/0037-headings-and-names.md)).
+
+- **`style`** is `body`, `heading` for the heading of a section, or `title` for that of a page. It is the look and the role for screen readers in one: a title is a heading of level 1, a heading one of level 2. Each is measured with its own font.
+
+  | | `heading` | `title` | Screen readers |
+  |---|---|---|---|
+  | GTK4 | the class `heading` of the theme | `title-2` | the role heading with its level |
+  | Windows | the font for messages, semibold | the same, a third larger, as in a Message | a text with the heading level |
+  | macOS | the text style `headline` of the system | `title2` | the role `AXHeading`, with the level as its value, as in a web page. AppKit has a constant for it since macOS 26; the role itself is older |
+  | Web | bold, 1.5 times as large, as an `h2` | bold, twice as large, as an `h1` | the role heading with its level |
+
+- **`names`** is the control beside the Label, or a container whose group it names: the text of the Label is then the name of that node for screen readers and for the inspection, and follows the text. If the Label has an `accessible_label`, that is the name, as it is what screen readers say of the Label. While the Label has neither, the node has the name that it would have without the Label.
+  - **An `accessible_label` of the node wins,** and the name of the Label is back when that is empty again. A name from either wins over a `text` of the node itself.
+  - **One Label names one node, and a node is named by one Label.** A second Label for it is an error, as is a node that has no place in a layout, a Label or a Separator. To name another node, set `names` again, or destroy the Label.
+  - **It holds as long as both are alive,** wherever they are: also if the Label is hidden, detached or in another window of the application. When one is destroyed, the name is gone.
+  - **It follows no signal,** as a node is no value that a signal could hold.
+  - **A click on the Label** does what the platform does by itself, also when the control has an `accessible_label`: nothing with GTK4, on Windows and on macOS. In a browser it goes to a TextInput, TextArea, Select or Slider, and switches a Checkbox or Toggle, as `label for` does on every page. It does not press a Button there.
 
 A TextArea is a text field with several lines, which scrolls by itself ([ADR 0027](adr/0027-text-with-several-lines.md)). What section 3 says of a TextInput in the rules 3 to 5 holds for it as well.
 
@@ -324,6 +342,7 @@ pub enum Op {
     ShowPage { node: NodeId, page: Option<NodeId> }, // of Tabs, whose `value` is not sent
     SetClickable { node: NodeId, is_clickable: bool }, // whether the header reacts
     SetContextMenu { node: NodeId, menu: Option<NodeId> }, // None before another one, and before a Destroy of either
+    SetNamedBy { node: NodeId, label: Option<NodeId>, gives_name: bool }, // in the same way: the Label whose `names` it is
 }
 
 pub enum InputEvent {
@@ -360,6 +379,7 @@ It must:
 - for a Table, show what the last `SetRows` says: that many rows, the texts of those that it holds, the others empty, and those selected that it names, which the control takes over like any value. It reports the rows in view with `rows_in_view`, and pushes `SelectRows` with all rows that are selected when the user has changed that ([Rows](#rows));
 - show of Tabs the page of the last `ShowPage`, or the one that the user has chosen since, whatever else changes in them, and give the Tabs the focus that was on the page that goes. A platform that shows another page by itself, as when the page moves, is set back without an event. The wheel over the row of tabs changes no page;
 - take Menus among the children of a Window: `Insert` counts all children, also in a Window, and in any order with the content. A backend without `menus` keeps their place and shows nothing;
+- take the name of a node from its `accessible_label` alone: the core sends that of a Label as if the application had set it there. `SetNamedBy` says besides which Label has the node as its `names`, for a platform that can tell a screen reader that the text belongs to the control, or passes a click on. `gives_name` is false while the name does not come from there, because the node has an `accessible_label` or the Label says nothing: then no screen reader may be sent to the Label. The op comes again when that changes, and may be ignored. `names` itself is not sent;
 - take a node that still has a parent away from it at `Destroy`; there is no `Remove` for it;
 - keep the control and its state, with the whole subtree, between `Remove` and `Insert`: that is how a node moves;
 - leave the window open when the user asks to close it, and push `CloseRequested`;
@@ -624,6 +644,7 @@ A length above 33,554,432 counts as this number, so that a frame is always finit
 | the same if it fills its container on its axis | `display: flex; flex-direction: row; min-width: 0`; that element has `contain: inline-size; contain-intrinsic-width: 100px` as well, because no content width follows from `flex-basis` |
 | Image | `position: relative; overflow: clip`; in it an element with the `width` of the picture and no height, one with `width: 100%` and its `aspect-ratio`, and over them the `<img>`, `position: absolute` and as large as the element, with `object-fit` for `fit` |
 | `wrap` of a Label | `white-space: pre-wrap`, or `pre` if it is false; `overflow-wrap: normal` |
+| `style` of a Label | `font-size: 1.5em; line-height: 1.25; font-weight: bold` for `heading`, `2em` for `title` |
 
 **Direction.** The locale and the page mirror nothing. Rows run from left to right, a text starts at the left edge, a Checkbox has its box left of its text and a Toggle its switch right of its text, and the base direction of every paragraph is left to right, as with `direction: ltr` in CSS. Right-to-left words are still shaped and ordered as such. The web backend sets this on its host element, the GTK4 backend on each of its widgets; a window's title bar belongs to the platform and follows the locale. The controls of Win32 run from left to right by themselves, and the AppKit backend sets it on each control. Two controls of GTK differ: a TextInput whose content begins with a right-to-left letter is ordered with a right-to-left base direction, and so is each such line of a TextArea; an empty TextInput that has the focus puts its caret at the right while a right-to-left keyboard layout is active.
 
@@ -667,7 +688,7 @@ A page switches an application off with `inert` on a container of it; the user c
 
 ### Core layout
 
-- The core lays out what has been sent to the backend, after the ops of the round, because `measure` asks the real control. Leaves (kinds without children) are measured, containers never, except for the row of tabs of Tabs, whose width by nature the backend is asked for. Nothing invisible is measured but the pages of Tabs that are not shown, and an invisible root is not laid out at all. The backend answers three questions: the `min-content` width, the `max-content` width, and the height at a given width. It does not limit an answer to the available space; the core applies the rules above. Answers are kept until a property changes that the spec marks `affects_size` (`text`, `wrap`, `options`, `data`), until `invalidate_measurement(node)` says that one is out of date, as the content of a NativeHost has changed, or until `invalidate_measurements()` says so of all, after a change of fonts or scale.
+- The core lays out what has been sent to the backend, after the ops of the round, because `measure` asks the real control. Leaves (kinds without children) are measured, containers never, except for the row of tabs of Tabs, whose width by nature the backend is asked for. Nothing invisible is measured but the pages of Tabs that are not shown, and an invisible root is not laid out at all. The backend answers three questions: the `min-content` width, the `max-content` width, and the height at a given width. It does not limit an answer to the available space; the core applies the rules above. Answers are kept until a property changes that the spec marks `affects_size` (`text`, `wrap`, `style`, `options`, `data`), until `invalidate_measurement(node)` says that one is out of date, as the content of a NativeHost has changed, or until `invalidate_measurements()` says so of all, after a change of fonts or scale.
 - **What a container keeps for itself** at each edge, such as the room of a scroll bar, the backend says with `insets(node)`. The children get what is left, and it counts in the size of the container, but not in that from which `shrink` counts, as with the border of a control. A frame stays relative to the outer edge of the parent. The answer depends neither on the size nor on the content of the node. It is kept like a measurement, until the property `axis` changes. Asked are only ScrollViews, Lists and Tabs. Those of Tabs depend on their children, so a Tab that comes, goes, is hidden or has another `text` clears them too.
 - The frames follow from the tree and the sizes of the roots alone, not from what was shown before. A test resizes random trees there and back.
 - `SetFrame` is sent only for a frame that changed. A node keeps its frame until the next one; an invisible node gets none, but what is on a page of Tabs that is not shown does, so that the platform can show it at once. A frame is relative to the parent. A root's frame is the size of its content area at the origin (for a root that is no Window, its own size in that area): the first says which size to open with. Every root gets this first frame, even if the backend has reported the same size before.
@@ -780,6 +801,8 @@ In a ScrollView, `frame` does not change by scrolling, and `window_frame` is whe
 
 A NativeHost with a widget also has `content`, the platform's name of its type, such as `GtkDrawingArea` or `my-element`.
 
+A node that a Label names has the member `name`, the name that the Label gives it. It is left out if the node has an `accessible_label`, which is among its `properties`. The Label has the path of the node as its property `names`, unless that is in no window.
+
 `visible` and `enabled` include the ancestors. `properties` has the node's own values that differ from the default, and always the one the user edits. Of `bytes` they have only the number, as `{"bytes": 5120}`. Frames are those the platform really shows (`observe`), not those the core asked for, rounded to hundredths, and `null` for a node that is not shown, and for a Menu and what is in it.
 
 **Drawing.** An answer tells of what the platform shows after the last turn. A Table that still lacks texts of rows in view, or a List that lacks the rows, does not show it yet, so the answer waits for them too, and is `outdated` if they do not come in time. A platform such as GTK lays out and draws only with its next picture, so the answer waits for that: `tree` and `issues` for the picture of every window, `node`, `action` and `screenshot` for that of the window with the node. This holds from the first request on. Several requests can wait at once, and each answers with the application as it is by then: after a change by another request, or by the application, it waits for the picture of that, and if its node is gone, it says so. An application that changes something for every picture is answered with one of the next pictures, together with the tree of the turn that the picture shows.
@@ -837,7 +860,7 @@ The errors also reach the platform's loop. It has those of the turns that it run
 | `duplicate_shortcut` | several items of a Window that can be operated have the same `shortcut`; at the first one, with the paths of all |
 | `duplicate_id` | several nodes have the same id; at the first one shown, with the paths of all, also of invisible ones |
 | `broken_image` | the `data` of an Image is no picture that the platform can show, or there is no memory for it; the message says why |
-| `missing_accessible_name` | a control has neither `text` nor `accessible_label`; a placeholder or value is not a name |
+| `missing_accessible_name` | a control has neither `text` nor `accessible_label`, and no Label with a text names it; a placeholder or value is not a name |
 | `frame_mismatch` | with core layout, a number of the frame differs by more than one pixel from the one the core has computed |
 
 **Security.** Inspection gives full control of the application. It is compiled in by a cargo feature, which the library of the C ABI has by default (section 8), and even then stays off unless the environment variable `NATIVANE_INSPECT` is `1` when the application starts it. There is no TCP listener. On the web the transport is a function of the page, below. Elsewhere, also on Windows (from Windows 10 1803), it is the Unix socket `<pid>.sock`, which nobody can reach from another computer:
@@ -946,12 +969,13 @@ if (nva_app_run(app) != NVA_OK)
 | a string | `const char *`, `size_t` | UTF-8 and its length in bytes, or `NVA_STRLEN` if it ends with a NUL |
 | `strings` | `const char *const *`, `const size_t *`, `size_t` | the texts, their lengths in bytes and their number. For a length, a string's rules hold; NULL in place of all lengths means that each text ends with a NUL. The list may be NULL with the number 0 |
 | `bytes` | `const void *`, `size_t` | the bytes and their number; they are copied, and may be NULL with the number 0 |
+| a `node` | `nva_node` | another node of the same application; there is no `bind` for it |
 | a list of signals | `const nva_signal *`, `size_t` | handles and their number; it is copied, and may be NULL with the number 0 |
 | a callback | function pointer, `void *`, release function | see below |
 | records | a count, three functions, `void *`, release function | [see below](#records-of-a-table) |
 | a widget of the platform | `GtkWidget *`, `HWND`, `NSView *` | only in the headers for one platform |
 
-**Names.** `nva_<kind>_new`, `nva_<kind>_set_<property>`, `nva_<kind>_bind_<property>` and `nva_<kind>_on_<event>` exist for each kind, and for each property and event it has. What is the same for nodes of every kind is `nva_node_...`: `append`, `insert`, `detach`, `destroy`, `clear`, `focus`, `close`. What exists for one platform only has its name, `nva_gtk_...`, `nva_win32_...` or `nva_appkit_...`. A property has no function that reads it (section 10).
+**Names.** `nva_<kind>_new`, `nva_<kind>_set_<property>`, `nva_<kind>_bind_<property>` and `nva_<kind>_on_<event>` exist for each kind, and for each property and event it has, but no `bind` for a property whose value is a node. What is the same for nodes of every kind is `nva_node_...`: `append`, `insert`, `detach`, `destroy`, `clear`, `focus`, `close`. What exists for one platform only has its name, `nva_gtk_...`, `nva_win32_...` or `nva_appkit_...`. A property has no function that reads it (section 10).
 
 **Handles.** The handle of a node, signal or effect says which application it belongs to, so only the functions that make something without a node take the application. There is one type for nodes of all kinds. Every function checks the handle before anything else: one that is 0, stale, of another kind, of another application or thread, or no handle at all is an error. A number that is a valid handle by accident cannot be noticed. An application holds at most 2^22 nodes at a time, as many signals and as many effects, and a process can make 2^18 - 1 applications in all; one more is an error.
 

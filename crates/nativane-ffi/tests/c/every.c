@@ -116,6 +116,14 @@ static void bytes_arrive(nva_node node, const char *name,
     CHECK_PROPERTY(node, name, "Bytes(<3 bytes>)");
 }
 
+/* How Rust shows a handle is its own business. */
+static void node_arrives(nva_node node, const char *name, nva_status (*set)(nva_node, nva_node),
+                         nva_node other)
+{
+    CHECK(set(node, other) == NVA_OK);
+    CHECK(strncmp(nva_test_property(node, name), "Node(Some(", 10) == 0);
+}
+
 static void strings_arrive(nva_node node, const char *name,
                            nva_status (*set)(nva_node, const char *const *, const size_t *, size_t))
 {
@@ -198,9 +206,11 @@ static void every_property_arrives(const struct scene *scene)
 #define INSETS(kind, property, min) insets_arrive(ARRIVES(kind, property));
 #define STRINGS(kind, property) strings_arrive(ARRIVES(kind, property));
 #define BYTES(kind, property) bytes_arrive(ARRIVES(kind, property));
+#define NODE(kind, property, other) \
+    node_arrives(ARRIVES(kind, property), scene->nodes[KIND_##other]);
 #define ENUM(kind, property, Of) \
     enum_arrives(scene->nodes[KIND_##kind], #property, #Of, USE(nva_##kind##_set_##property));
-    EVERY_PROPERTY(BOOL, F64, STRING, LENGTH, INSETS, STRINGS, BYTES, ENUM)
+    EVERY_PROPERTY(BOOL, F64, STRING, LENGTH, INSETS, STRINGS, BYTES, NODE, ENUM)
 #undef ARRIVES
 #undef BOOL
 #undef F64
@@ -209,6 +219,7 @@ static void every_property_arrives(const struct scene *scene)
 #undef INSETS
 #undef STRINGS
 #undef BYTES
+#undef NODE
 #undef ENUM
 }
 
@@ -533,7 +544,7 @@ static int has_normal_texts(struct run *run)
     CHECK(nva_##kind##_set_##property(run->scene.nodes[KIND_##kind],                   \
                                       is_shortcut(#property) ? "F5" : #property, NVA_STRLEN) \
           == NVA_OK);
-    EVERY_PROPERTY(IGNORE, IGNORE, STRING, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE)
+    EVERY_PROPERTY(IGNORE, IGNORE, STRING, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE)
 #undef IGNORE
 #undef STRING
     /* With most roles, an item does something else than to tell of a click. */
@@ -676,9 +687,11 @@ static struct bound bounds[] = {
 #define ENTRY_INSETS(kind, property, min) ENTRY(INSETS, kind, property, )
 #define ENTRY_STRINGS(kind, property) ENTRY(STRINGS, kind, property, )
 #define ENTRY_BYTES(kind, property) ENTRY(BYTES, kind, property, )
+/* No signal has a node for its value. */
+#define ENTRY_NODE(kind, property, other)
 #define ENTRY_ENUM(kind, property, Of) ENTRY(ENUM, kind, property, Of)
     EVERY_PROPERTY(ENTRY_BOOL, ENTRY_F64, ENTRY_STRING, ENTRY_LENGTH, ENTRY_INSETS,
-                   ENTRY_STRINGS, ENTRY_BYTES, ENTRY_ENUM)
+                   ENTRY_STRINGS, ENTRY_BYTES, ENTRY_NODE, ENTRY_ENUM)
 };
 
 static struct {
@@ -873,7 +886,9 @@ static void every_property_follows_signals(void)
 /* For the list of functions that were called. */
 #define ANY(kind, ...) FIRST(kind, __VA_ARGS__, )
 #define FIRST(kind, property, ...) count_call("nva_" #kind "_bind_" #property);
-    EVERY_PROPERTY(ANY, ANY, ANY, ANY, ANY, ANY, ANY, ANY)
+#define NONE(...)
+    EVERY_PROPERTY(ANY, ANY, ANY, ANY, ANY, ANY, ANY, NONE, ANY)
+#undef NONE
 #undef ANY
 #undef FIRST
     CHECK(nva_window_on_closed(scene.nodes[KIND_window], window_closed, NULL, NULL) == NVA_OK);

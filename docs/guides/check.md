@@ -42,7 +42,7 @@ main  Window  "Split the bill"  0,0 360x180
     tip  Checkbox  "Add 10% tip"  16,108 328x26
     share  Label  "Each pays 20.00"  16,146 328x18
 $ nativane issues
-amount  missing_accessible_name  The TextInput has no name for assistive technology: set accessible_label, as a placeholder is not a name.
+amount  missing_accessible_name  The TextInput has no name for assistive technology: set names at the Label beside it, or accessible_label, as a placeholder is not a name.
 $ nativane set-value amount 50
 amount  TextInput  value="50"  66,0 262x34  focused
 $ nativane toggle tip

@@ -22,6 +22,19 @@ pub enum UsageError {
     /// The property does not allow the value.
     #[error(transparent)]
     InvalidValue(#[from] InvalidValue),
+    /// The property takes nodes of other kinds, see [`PropertyId::takes`].
+    #[error("property \"{}\" takes no {}", property.name(), kind.name())]
+    WrongNode {
+        /// The property.
+        property: PropertyId,
+        /// The kind of the node given.
+        kind: WidgetKind,
+    },
+    /// A node has one name.
+    #[error(
+        "another Label names this {} already: destroy that Label, or have it name another node", .0.name()
+    )]
+    AlreadyNamed(WidgetKind),
     /// The kind does not emit the event.
     #[error("{} has no event \"{}\"", kind.with_article(), event.name())]
     NoSuchEvent {

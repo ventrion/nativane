@@ -1100,6 +1100,9 @@ fn of_kind<'a>(spec: &'a Spec, kind: &'a Kind) -> Section<'a> {
             parameter("signals", CType::Signals),
             parameter("count", CType::Size),
         ];
+        if !property.ty.can_be_bound() {
+            return vec![set];
+        }
         let bind = Function {
             name: format!("{prefix}_bind_{}", property.name),
             doc: format!(
@@ -1116,7 +1119,7 @@ fn of_kind<'a>(spec: &'a Spec, kind: &'a Kind) -> Section<'a> {
             returns: CType::Status,
             body: Body::Bind(kind, property),
         };
-        [set, bind]
+        vec![set, bind]
     }));
     functions.extend(kind.events.iter().map(|event| {
         let doc = spec.events.iter().find(|e| e.name == event.name);
@@ -1167,6 +1170,7 @@ fn value(ty: &Type) -> Vec<Parameter> {
             parameter("data", CType::Data),
             parameter("size", CType::Size),
         ],
+        Type::Node => vec![parameter("other", CType::Node)],
         Type::Enum(name) => vec![parameter("value", CType::Code(snake(name)))],
     }
 }
@@ -1181,6 +1185,8 @@ fn value_setter(ty: &Type) -> &'static str {
         Type::Insets => "nva_value_set_insets",
         Type::Strings => "nva_value_set_strings",
         Type::Bytes => "nva_value_set_bytes",
+        // No signal has one, see `Type::can_be_bound`.
+        Type::Node => "none",
         Type::Enum(_) => "nva_value_set_enum",
     }
 }
@@ -1197,6 +1203,7 @@ fn handler(payload: Option<&Payload>) -> &'static str {
         Some(Type::Insets) => "nva_insets_event_fn",
         Some(Type::Strings) => STRINGS_EVENT,
         Some(Type::Bytes) => "nva_bytes_event_fn",
+        Some(Type::Node) => "nva_node_event_fn",
         Some(Type::Enum(_)) => "nva_code_event_fn",
     }
 }
@@ -1212,16 +1219,12 @@ fn property_doc(property: &Property) -> String {
         Default::Insets([t, r, b, l]) => format!("{t}, {r}, {b}, {l}"),
         Default::Strings(texts) if texts.is_empty() => "none".to_owned(),
         Default::Strings(texts) => format!("{texts:?}"),
-        Default::Bytes => "none".to_owned(),
+        Default::Bytes | Default::Node => "none".to_owned(),
         Default::Enum(value) => match &property.ty {
             Type::Enum(name) => format!("NVA_{}_{value}", snake(name)).to_uppercase(),
             _ => value.clone(),
         },
     };
-    let min = property.min.map(|min| format!(" Smallest: {min}."));
-    format!(
-        "{} Default: {default}.{}",
-        property.doc,
-        min.unwrap_or_default()
-    )
+    let text = format!("{} {}", property.doc, property.limits(&default, ""));
+    text.trim_end().to_owned()
 }

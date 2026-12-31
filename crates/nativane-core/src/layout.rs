@@ -298,6 +298,7 @@ impl Engine {
                 Op::SetRows { .. }
                     | Op::SetClickable { .. }
                     | Op::SetContextMenu { .. }
+                    | Op::SetNamedBy { .. }
                     | Op::ShowPage { .. }
             );
             if self.is_of_menus(op) {
@@ -420,7 +421,8 @@ impl Engine {
                 | Op::SetMinSize { .. }
                 | Op::SetRows { .. }
                 | Op::SetClickable { .. }
-                | Op::SetContextMenu { .. } => {}
+                | Op::SetContextMenu { .. }
+                | Op::SetNamedBy { .. } => {}
             }
         }
         self.place_cells();

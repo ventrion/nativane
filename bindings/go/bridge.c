@@ -303,6 +303,12 @@ nativane_go_result nativane_go_set_string(nativane_go_string_fn function, nva_no
     return finish(function(node, value, size));
 }
 
+nativane_go_result nativane_go_set_node(nativane_go_node_value_fn function, nva_node node,
+        nva_node other)
+{
+    return finish(function(node, other));
+}
+
 nativane_go_result nativane_go_set_bytes(nativane_go_bytes_fn function, nva_node node,
         const void *data, size_t size)
 {

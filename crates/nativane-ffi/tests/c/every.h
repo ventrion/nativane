@@ -42,8 +42,8 @@
     KIND(list, List, 0, 1) \
     KIND(native_host, NativeHost, 0, 1)
 
-/* BOOL(kind, property) and so on; F64 and INSETS also get the smallest value, and ENUM the name of the enum */
-#define EVERY_PROPERTY(BOOL, F64, STRING, LENGTH, INSETS, STRINGS, BYTES, ENUM) \
+/* BOOL(kind, property) and so on; F64 and INSETS also get the smallest value, ENUM the name of the enum, and NODE a kind that the other node can be of */
+#define EVERY_PROPERTY(BOOL, F64, STRING, LENGTH, INSETS, STRINGS, BYTES, NODE, ENUM) \
     STRING(window, id) \
     BOOL(window, visible) \
     STRING(window, accessible_label) \
@@ -195,6 +195,8 @@
     F64(label, column_span, 1.0) \
     STRING(label, text) \
     BOOL(label, wrap) \
+    ENUM(label, style, TextStyle) \
+    NODE(label, names, column) \
     STRING(button, id) \
     BOOL(button, visible) \
     STRING(button, accessible_label) \
@@ -524,7 +526,10 @@
     CODE(MenuRole, SelectAll, NVA_MENU_ROLE_SELECT_ALL) \
     CODE(ImageFit, Contain, NVA_IMAGE_FIT_CONTAIN) \
     CODE(ImageFit, Cover, NVA_IMAGE_FIT_COVER) \
-    CODE(ImageFit, Fill, NVA_IMAGE_FIT_FILL)
+    CODE(ImageFit, Fill, NVA_IMAGE_FIT_FILL) \
+    CODE(TextStyle, Body, NVA_TEXT_STYLE_BODY) \
+    CODE(TextStyle, Heading, NVA_TEXT_STYLE_HEADING) \
+    CODE(TextStyle, Title, NVA_TEXT_STYLE_TITLE)
 
 /* FUNCTION(name) */
 #define EVERY_FUNCTION(FUNCTION) \
@@ -899,6 +904,9 @@
     FUNCTION(nva_label_bind_text) \
     FUNCTION(nva_label_set_wrap) \
     FUNCTION(nva_label_bind_wrap) \
+    FUNCTION(nva_label_set_style) \
+    FUNCTION(nva_label_bind_style) \
+    FUNCTION(nva_label_set_names) \
     FUNCTION(nva_button_new) \
     FUNCTION(nva_button_set_id) \
     FUNCTION(nva_button_bind_id) \

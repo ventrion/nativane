@@ -168,6 +168,8 @@ struct RawProperty {
     distinct: bool,
     #[serde(default)]
     affects_size: bool,
+    #[serde(default)]
+    kinds: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -242,6 +244,7 @@ impl Spec {
 
         let enums = enums(raw.enums, &mut codes)?;
 
+        let kind_names: Vec<String> = raw.kinds.iter().map(|kind| kind.name.clone()).collect();
         let mut names = Names::new("property", Case::Snake);
         let properties: Vec<Property> = raw
             .properties
@@ -264,6 +267,11 @@ impl Spec {
                 let default = default(&entry, &ty, &p.default, &enums)?;
                 let min = min(&entry, &ty, p.min.as_ref(), &default)?;
                 distinct(&entry, p.distinct, &default)?;
+                let known = kind_names.iter().map(String::as_str).collect();
+                references(&entry, "kind", &p.kinds, &known)?;
+                if (ty == Type::Node) == p.kinds.is_empty() {
+                    return Err(SpecError::InvalidKinds { entry });
+                }
                 Ok(Property {
                     key: p.name,
                     name,
@@ -274,6 +282,7 @@ impl Spec {
                     distinct: p.distinct,
                     is_shortcut: p.ty == "shortcut",
                     affects_size: p.affects_size,
+                    kinds: p.kinds,
                 })
             })
             .collect::<Result<_, SpecError>>()?;
@@ -308,7 +317,6 @@ impl Spec {
             .collect::<Result<_, SpecError>>()?;
 
         let mut names = Names::new("kind", Case::Pascal);
-        let kind_names: Vec<String> = raw.kinds.iter().map(|kind| kind.name.clone()).collect();
         let kinds = raw
             .kinds
             .into_iter()
@@ -459,6 +467,9 @@ fn kind(
                     let mut names = Names::new("payload", Case::Snake).within(&event);
                     let entry = names.add(&p.name, &p.doc)?;
                     let ty = value_type(&entry, &p.ty, enums)?;
+                    if ty == Type::Node {
+                        return Err(SpecError::NodeInEvent { entry });
+                    }
                     Some(Payload {
                         name: p.name,
                         doc: p.doc,
@@ -551,6 +562,7 @@ fn value_type(entry: &str, name: &str, enums: &[Enum]) -> Result<Type, SpecError
         "insets" => Type::Insets,
         "strings" => Type::Strings,
         "bytes" => Type::Bytes,
+        "node" => Type::Node,
         _ if enums.iter().any(|e| e.name == name) => Type::Enum(name.to_owned()),
         _ => {
             return Err(SpecError::UnknownType {
@@ -608,6 +620,9 @@ fn default(entry: &str, ty: &Type, value: &Value, enums: &[Enum]) -> Result<Defa
                 .then_some(Default::Bytes)
                 .ok_or_else(|| mismatch("[], as only none can be the default"))?
         }
+        Type::Node => (value.as_str() == Some("none"))
+            .then_some(Default::Node)
+            .ok_or_else(|| mismatch("\"none\", as there is no node yet"))?,
         Type::Enum(name) => {
             let value = value
                 .as_str()

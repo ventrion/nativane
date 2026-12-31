@@ -1,0 +1,84 @@
+---
+source: crates/nativane-inspect/tests/inspect/format.rs
+expression: "json(&ui, \"node\", params)"
+---
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "id": "",
+    "path": "main/column[0]",
+    "kind": "Column",
+    "visible": true,
+    "enabled": true,
+    "focused": false,
+    "frame": [
+      0,
+      0,
+      160,
+      40
+    ],
+    "window_frame": [
+      0,
+      0,
+      160,
+      40
+    ],
+    "properties": {},
+    "issues": [],
+    "children": [
+      {
+        "id": "",
+        "path": "main/column[0]/text_input[0]",
+        "kind": "TextInput",
+        "name": "City",
+        "visible": true,
+        "enabled": true,
+        "focused": false,
+        "frame": [
+          0,
+          0,
+          160,
+          24
+        ],
+        "window_frame": [
+          0,
+          0,
+          160,
+          24
+        ],
+        "properties": {
+          "value": ""
+        },
+        "issues": [],
+        "children": []
+      },
+      {
+        "id": "of",
+        "path": "main/column[0]/label[0]",
+        "kind": "Label",
+        "visible": true,
+        "enabled": true,
+        "focused": false,
+        "frame": [
+          0,
+          24,
+          32,
+          16
+        ],
+        "window_frame": [
+          0,
+          24,
+          32,
+          16
+        ],
+        "properties": {
+          "names": "main/column[0]/text_input[0]",
+          "text": "City"
+        },
+        "issues": [],
+        "children": []
+      }
+    ]
+  }
+}

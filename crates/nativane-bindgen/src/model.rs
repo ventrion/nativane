@@ -118,8 +118,18 @@ pub enum Type {
     Strings,
     /// `bytes`: the content of a file.
     Bytes,
+    /// `node`: another node, of one of the [`kinds`](Property::kinds) of the property.
+    Node,
     /// The enum of this name.
     Enum(String),
+}
+
+impl Type {
+    /// Whether a property of it can follow a signal, which holds a value of the
+    /// application. A node is none.
+    pub(crate) fn can_be_bound(&self) -> bool {
+        *self != Type::Node
+    }
 }
 
 /// The default of a property, already checked against its type.
@@ -139,6 +149,8 @@ pub enum Default {
     Strings(Vec<String>),
     /// Default of `bytes`, which is always none.
     Bytes,
+    /// Default of a `node`, which is always none.
+    Node,
     /// Name of the default value of the property's enum.
     Enum(String),
 }
@@ -166,6 +178,21 @@ pub struct Property {
     pub is_shortcut: bool,
     /// Whether the value changes the natural size of a leaf.
     pub affects_size: bool,
+    /// The kinds of the nodes that a `node` can be. Empty for any other type.
+    pub kinds: Vec<String>,
+}
+
+impl Property {
+    /// What the documentation of a language says after that of the property: the default,
+    /// as it is written there, and the smallest number between two marks for code. Empty
+    /// for a node, as no application can set that to none.
+    pub(crate) fn limits(&self, default: &str, mark: &str) -> String {
+        if self.ty == Type::Node {
+            return String::new();
+        }
+        let min = self.min.map(|min| format!(" Smallest: {mark}{min}{mark}."));
+        format!("Default: {default}.{}", min.unwrap_or_default())
+    }
 }
 
 /// A named list of properties.

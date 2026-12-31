@@ -368,8 +368,8 @@ impl Shared {
                 }
                 let label = self.control(node)?;
                 self.theme_of(node).prepare_disabled(context, area);
-                let (font, look) = (self.fonts(label.dpi), label.look);
-                sys::draw_text(context, &font.font, &look.text, look.wraps, area);
+                let (fonts, look) = (self.fonts(label.dpi), label.look);
+                sys::draw_text(context, fonts.of(&look), &look.text, look.wraps, area);
                 return Some(1);
             }
             Message::BorderDrawn => {

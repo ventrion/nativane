@@ -21,6 +21,7 @@ from ._node import (
     TakesChildren,
     create,
     set_handler,
+    set_node,
     set_property,
 )
 from ._records import ShowsRecords, ShowsRows
@@ -64,6 +65,7 @@ __all__ = [
     "TextAlign",
     "TextArea",
     "TextInput",
+    "TextStyle",
     "Toggle",
     "Ui",
     "Window",
@@ -195,6 +197,19 @@ class ImageFit(enum.Enum):
     """Stretched to the frame, out of its proportions."""
 
 
+class TextStyle(enum.Enum):
+    """What the text of a Label is: how it looks, and what screen readers say of it."""
+
+    __module__ = "nativane"
+
+    BODY = 901
+    """A text like any other."""
+    HEADING = 902
+    """The heading of a section, of level 2."""
+    TITLE = 903
+    """The title of a page, a heading of level 1."""
+
+
 _ALIGN = enum_type(Align)
 _ALIGN_SELF = enum_type(AlignSelf)
 _JUSTIFY = enum_type(Justify)
@@ -203,6 +218,7 @@ _TEXT_ALIGN = enum_type(TextAlign)
 _SORT_ORDER = enum_type(SortOrder)
 _MENU_ROLE = enum_type(MenuRole)
 _IMAGE_FIT = enum_type(ImageFit)
+_TEXT_STYLE = enum_type(TextStyle)
 
 
 class Window(TakesChild, Closable):
@@ -2744,6 +2760,27 @@ class Label(HasContextMenu, Child):
             library.nva_label_bind_wrap,
             wrap,
         )
+        return self
+
+    def style(self, style: TextStyle | Signal[TextStyle]) -> Label:
+        """Whether the text is a heading, for the eyes and for screen readers.
+
+        Default: ``TextStyle.BODY``.
+        """
+        set_property(
+            self,
+            "style",
+            _TEXT_STYLE,
+            library.nva_label_set_style,
+            library.nva_label_bind_style,
+            style,
+        )
+        return self
+
+    def names(self, other: Child) -> Label:
+        """The node that the text of the Label names for assistive technology, as if it
+        were its ``accessible_label``, which wins if there is one."""
+        set_node(self, "names", library.nva_label_set_names, other)
         return self
 
 

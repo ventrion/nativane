@@ -49,6 +49,7 @@ features = [
     "DomException",
     "DomRect",
     "DomRectList",
+    "DomTokenList",
     "Element",
     "Event",
     "EventInit",

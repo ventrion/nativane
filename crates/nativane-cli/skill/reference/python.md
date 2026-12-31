@@ -696,14 +696,16 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 [Other methods](#other-methods): `child(node)`, `children([first, second])`, `insert(index, node)`, `clear()`, `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```python
+name = ui.text_input()
 column = (
     ui.column()
     .padding(16)
     .gap(8)
     .align(Align.STRETCH)
     .justify(Justify.CENTER)
-    .child(ui.label().text("Name"))
-    .child(ui.text_input().accessible_label("Name"))
+    # The text of the Label is the name of the field, also for screen readers.
+    .child(ui.label().text("Name").names(name))
+    .child(name)
     # One node can leave the `align` of its container.
     .child(ui.button().text("Save").align_self(AlignSelf.END))
 )
@@ -761,16 +763,17 @@ Shared properties: [common](#shared-common), [control](#shared-control), [item](
 news = ui.state(False)
 # Cells are filled row by row. The column of the fields has `grow` and takes
 # the rest of the width, that of the labels is as wide as the widest.
+name, city = ui.text_input(), ui.text_input()
 form = (
     ui.grid()
     .columns(2)
     .gap(8)
     .padding(16)
     .align(Align.CENTER)
-    .child(ui.label().text("Name"))
-    .child(ui.text_input().accessible_label("Name").grow(1))
-    .child(ui.label().text("City"))
-    .child(ui.text_input().accessible_label("City").grow(1))
+    .child(ui.label().text("Name").names(name))
+    .child(name.grow(1))
+    .child(ui.label().text("City").names(city))
+    .child(city.grow(1))
     # Takes both columns of a row of its own, and makes neither wider.
     .child(
         ui.checkbox()
@@ -883,18 +886,24 @@ A piece of read-only text.
 
 Leave its height to the layout: what does not fit is cut off, and the inspection reports `text_clipped`. An empty Label is one line high and has no width. `wrap` is true by default.
 
+`style` makes it a heading, which screen readers find as one: `title` for that of a page, `heading` for that of a section. `names` takes the control beside it, or a container, whose name for screen readers is then the text of the Label, unless it has an `accessible_label`. A second Label for the same control is an error.
+
 `ui.label()` makes one, a `Label`. It has no children.
 
 | Property | Default | What it is |
 |---|---|---|
 | `text(text: str \| Signal[str])` | `""` | Text the node shows. |
 | `wrap(wrap: bool \| Signal[bool])` | `True` | Whether the text breaks into several lines when it does not fit. A TextArea without it scrolls sideways. |
+| `style(style: TextStyle \| Signal[TextStyle])` | `TextStyle.BODY` | Whether the text is a heading, for the eyes and for screen readers. |
+| `names(other: Child)` | none | The node that the text of the Label names for assistive technology, as if it were its `accessible_label`, which wins if there is one. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
 [Other methods](#other-methods): `scroll_into_view()`, `context_menu(menu)`, `remove_context_menu()`, `detach()`, `destroy()`.
 
 ```python
+# The heading of a page, for the eyes and for screen readers.
+title = ui.label().text("Downloads").style(TextStyle.TITLE)
 files = ui.state(3)
 status = ui.label().id("status").text(files.map(lambda files: f"{files} files"))
 ```
@@ -935,7 +944,7 @@ save = (
 
 A single-line text field.
 
-`on_change` gets the text that the user has made, and `on_submit` runs for Enter. A TextInput without a handler for `on_submit` leaves Enter to the primary button. It has no `text` of its own, so give it an `accessible_label`: a `placeholder` is not a name.
+`on_change` gets the text that the user has made, and `on_submit` runs for Enter. A TextInput without a handler for `on_submit` leaves Enter to the primary button. It has no `text` of its own, so have the Label beside it name it with `names`, or give it an `accessible_label`: a `placeholder` is not a name.
 
 `ui.text_input()` makes one, a `TextInput`. It has no children.
 
@@ -1102,7 +1111,7 @@ slider = (
 
 A bar that shows how far some work is.
 
-The part `value` / `maximum` of its bar is filled. With `indeterminate` it shows that something goes on, in the way of the platform, and ignores `value`. It takes no focus. It is 160 pixels wide where nothing else says so, and needs an `accessible_label`.
+The part `value` / `maximum` of its bar is filled. With `indeterminate` it shows that something goes on, in the way of the platform, and ignores `value`. It takes no focus. It is 160 pixels wide where nothing else says so, and needs a name: from a Label that `names` it, or its `accessible_label`.
 
 `ui.progress_bar()` makes one, a `ProgressBar`. It has no children.
 
@@ -1184,7 +1193,7 @@ format = (
 
 Shows several options one below the other, each with a radio button, of which the user chooses one.
 
-Take it for one of a few options, all in sight. What a Select says of `value`, of the options and of what the application sets holds for it too. `on_change` comes once for each choice of the user. It has no `text` of its own, so give it an `accessible_label`.
+Take it for one of a few options, all in sight. What a Select says of `value`, of the options and of what the application sets holds for it too. `on_change` comes once for each choice of the user. It has no `text` of its own, so have the Label beside it name it with `names`, or give it an `accessible_label`.
 
 `ui.radio_group()` makes one, a `RadioGroup`. It has no children.
 
@@ -1625,3 +1634,13 @@ How the picture of an Image lies in a frame of other proportions.
 | `ImageFit.CONTAIN` | All of it, as large as fits, in the middle. |
 | `ImageFit.COVER` | It fills the frame, and what sticks out of the middle is cut off. |
 | `ImageFit.FILL` | Stretched to the frame, out of its proportions. |
+
+### TextStyle
+
+What the text of a Label is: how it looks, and what screen readers say of it.
+
+| Value | What it means |
+|---|---|
+| `TextStyle.BODY` | A text like any other. |
+| `TextStyle.HEADING` | The heading of a section, of level 2. |
+| `TextStyle.TITLE` | The title of a page, a heading of level 1. |

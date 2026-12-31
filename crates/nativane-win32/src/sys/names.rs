@@ -12,10 +12,10 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::NotifyWinEvent;
 use windows::Win32::UI::Accessibility::{
-    CAccPropServices, FullDescription_Property_GUID, IAccPropServices, PROPID_ACC_DESCRIPTION,
-    PROPID_ACC_NAME, PROPID_ACC_ROLE, PROPID_ACC_VALUE, PositionInSet_Property_GUID,
-    ROLE_SYSTEM_BORDER, ROLE_SYSTEM_GRAPHIC, ROLE_SYSTEM_GROUPING, ROLE_SYSTEM_LIST,
-    ROLE_SYSTEM_LISTITEM, ROLE_SYSTEM_PROPERTYPAGE, SizeOfSet_Property_GUID,
+    CAccPropServices, FullDescription_Property_GUID, HeadingLevel_None, HeadingLevel_Property_GUID,
+    IAccPropServices, PROPID_ACC_DESCRIPTION, PROPID_ACC_NAME, PROPID_ACC_ROLE, PROPID_ACC_VALUE,
+    PositionInSet_Property_GUID, ROLE_SYSTEM_BORDER, ROLE_SYSTEM_GRAPHIC, ROLE_SYSTEM_GROUPING,
+    ROLE_SYSTEM_LIST, ROLE_SYSTEM_LISTITEM, ROLE_SYSTEM_PROPERTYPAGE, SizeOfSet_Property_GUID,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, EVENT_OBJECT_VALUECHANGE, OBJID_CLIENT, OBJID_WINDOW,
@@ -151,6 +151,17 @@ impl Names {
         self.set_place(window, place, count);
     }
 
+    /// Says that a Label is a heading of this level, or that it is none.
+    pub fn set_heading_level(&self, label: HWND, level: Option<u8>) {
+        match level {
+            Some(level) => {
+                let level = HeadingLevel_None.0 + i32::from(level);
+                self.set_number(label, HeadingLevel_Property_GUID, level);
+            }
+            None => self.set_one(label, &[HeadingLevel_Property_GUID], ""),
+        }
+    }
+
     /// Says that a window is only a line around another one.
     pub fn set_border(&self, window: HWND) {
         self.set_number(window, PROPID_ACC_ROLE, ROLE_SYSTEM_BORDER as i32);
@@ -196,6 +207,7 @@ impl Names {
     /// Takes everything back, which Windows wants before a control goes.
     pub fn forget(&self, window: HWND) {
         self.set(window, "", "");
+        self.set_heading_level(window, None);
         let slider = self.sliders.borrow_mut().remove(&(window.0 as isize));
         if slider.is_some() {
             self.set_one(window, &[PROPID_ACC_VALUE], "");

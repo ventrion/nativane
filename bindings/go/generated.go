@@ -124,6 +124,18 @@ const (
 	ImageFitFill ImageFit = C.NVA_IMAGE_FIT_FILL
 )
 
+// TextStyle is an enum: what the text of a Label is: how it looks, and what screen readers say of it.
+type TextStyle int32
+
+const (
+	// A text like any other.
+	TextStyleBody TextStyle = C.NVA_TEXT_STYLE_BODY
+	// The heading of a section, of level 2.
+	TextStyleHeading TextStyle = C.NVA_TEXT_STYLE_HEADING
+	// The title of a page, a heading of level 1.
+	TextStyleTitle TextStyle = C.NVA_TEXT_STYLE_TITLE
+)
+
 // Window makes a node of the kind [Window]: a top-level window of the application.
 //
 // It is shown when the function that makes it has returned.
@@ -3084,6 +3096,27 @@ func (n Label) Wrap(value bool) Label {
 // another signal is bound.
 func (n Label) BindWrap(value Signal[bool]) Label {
 	bind(n.node, C.nativane_go_bind_fn(C.nva_label_bind_wrap), "Label", "BindWrap", value, passBool)
+	return n
+}
+
+// Style sets a property: whether the text is a heading, for the eyes and for screen readers.
+//
+// Default: [TextStyleBody].
+func (n Label) Style(value TextStyle) Label {
+	n.setEnum(C.nativane_go_enum_fn(C.nva_label_set_style), "Label", "Style", int32(value))
+	return n
+}
+
+// BindStyle has the property of [Label.Style] follow a signal, until that is called or
+// another signal is bound.
+func (n Label) BindStyle(value Signal[TextStyle]) Label {
+	bind(n.node, C.nativane_go_bind_fn(C.nva_label_bind_style), "Label", "BindStyle", value, passEnum)
+	return n
+}
+
+// Names sets a property: the node that the text of the Label names for assistive technology, as if it were its `accessible_label`, which wins if there is one.
+func (n Label) Names(other Child) Label {
+	n.setNode(C.nativane_go_node_value_fn(C.nva_label_set_names), "Label", "Names", other)
 	return n
 }
 

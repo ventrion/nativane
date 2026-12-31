@@ -6,7 +6,8 @@ use std::rc::{Rc, Weak};
 use gtk4::prelude::*;
 use gtk4::{Adjustment, accessible, gdk, glib, pango};
 use nativane_core::{
-    EnumValue, Insets, MeasureRequest, NodeId, PropertyId, ScrollAxis, Size, Value, WidgetKind,
+    EnumValue, Insets, MeasureRequest, NodeId, PropertyId, ScrollAxis, Size, TextStyle, Value,
+    WidgetKind,
 };
 
 use crate::backend::{MAX_SIZE, Shared, Signal};
@@ -566,6 +567,13 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
                 area.set_wrap(is_on);
             }
         }
+        PropertyId::Style => {
+            if let Some(label) = widget.downcast_ref::<gtk4::Label>()
+                && let &Value::Enum(EnumValue::TextStyle(style)) = value
+            {
+                set_style(label, style);
+            }
+        }
         PropertyId::Value => {
             // Only if it differs, so that caret and preedit survive.
             if let Some(entry) = widget.downcast_ref::<gtk4::Entry>() {
@@ -649,6 +657,49 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
     }
 }
 
+/// Gives a Label the look and the role of a heading, or takes them away. The classes are
+/// those of the theme.
+///
+/// GTK fixes the role of a widget once a screen reader may have seen it, until the widget
+/// leaves its window. So a Label in one leaves its place for that, and comes back to it at
+/// once: it never has the focus, and all that others know of it stays.
+fn set_style(label: &gtk4::Label, style: TextStyle) {
+    for (class, of) in [
+        ("heading", TextStyle::Heading),
+        ("title-2", TextStyle::Title),
+    ] {
+        match style == of {
+            true => label.add_css_class(class),
+            false => label.remove_css_class(class),
+        }
+    }
+    let (role, level) = match style {
+        TextStyle::Body => (gtk4::AccessibleRole::Label, None),
+        TextStyle::Heading => (gtk4::AccessibleRole::Heading, Some(2)),
+        TextStyle::Title => (gtk4::AccessibleRole::Heading, Some(1)),
+    };
+    if label.accessible_role() != role {
+        let place = label.parent().map(|parent| (parent, label.prev_sibling()));
+        if place.is_some() {
+            label.unparent();
+        }
+        label.set_accessible_role(role);
+        if let Some((parent, previous)) = place {
+            label.insert_after(&parent, previous.as_ref());
+        }
+    }
+    match level {
+        Some(level) => label.update_property(&[accessible::Property::Level(level)]),
+        None => label.reset_property(gtk4::AccessibleProperty::Level),
+    }
+    // GTK gives the text the font of the new classes with its next picture, but the layout
+    // measures the Label before. A new context has that font already.
+    if let Some(font) = label.create_pango_context().font_description() {
+        label.pango_context().set_font_description(&font);
+        label.queue_resize();
+    }
+}
+
 /// GTK names a control by the text it shows, which may have the mark of
 /// [`left_to_right`] in it. Names it by the text of the application: the
 /// widget, if GTK has named it itself, and the label inside it. A label of the
@@ -680,60 +731,62 @@ pub(crate) fn take_focus_from(widget: &gtk4::Widget) {
     }
 }
 
+/// The widgets by which assistive technology knows a control: for most the widget itself.
+/// None for a TableColumn, which names its header itself.
+fn told(widget: &gtk4::Widget) -> Vec<gtk4::Widget> {
+    let one = |part: &gtk4::Widget| vec![part.clone()];
+    if let Some(toggle) = widget.downcast_ref::<Toggle>() {
+        return one(toggle.switch().upcast_ref());
+    }
+    if let Some(separator) = widget.downcast_ref::<Separator>() {
+        return one(separator.line().upcast_ref());
+    }
+    // The keyboard focus of a Select is on the button inside it.
+    if let Some(select) = widget.downcast_ref::<Select>() {
+        let mut parts = one(select.drop_down().upcast_ref());
+        parts.extend(select.button());
+        return parts;
+    }
+    if let Some(table) = widget.downcast_ref::<Table>() {
+        return one(table.view().upcast_ref());
+    }
+    if let Some(tabs) = widget.downcast_ref::<Tabs>() {
+        return tabs.told();
+    }
+    if let Some(area) = widget.downcast_ref::<TextArea>() {
+        return one(area.view().upcast_ref());
+    }
+    if let Some(rows) = list::rows_of(widget) {
+        return one(rows.upcast_ref());
+    }
+    if widget.is::<Column>() {
+        return Vec::new();
+    }
+    if let Some(progress) = widget.downcast_ref::<Progress>() {
+        return one(progress.bar().upcast_ref());
+    }
+    let mut parts = one(widget);
+    // The keyboard focus of an Entry is on the GtkText inside it.
+    if let Some(entry) = widget.downcast_ref::<gtk4::Entry>() {
+        let inner = entry.delegate().and_downcast::<gtk4::Text>();
+        parts.extend(inner.map(Cast::upcast));
+    }
+    parts
+}
+
 /// Gives GTK's accessibility API the label and the description. An empty one
 /// leaves what GTK derives from the control itself, but for the label of a
 /// control that has a `text`, which is named by it.
 pub(crate) fn describe(widget: &gtk4::Widget, label: &str, description: &str, text: Option<&str>) {
-    if let Some(toggle) = widget.downcast_ref::<Toggle>() {
-        describe_toggle(toggle, label, description, text);
-        return;
-    }
-    if let Some(separator) = widget.downcast_ref::<Separator>() {
-        describe_one(separator.line().upcast_ref(), label, description);
-        return;
-    }
-    // The keyboard focus of a Select is on the button inside it.
-    if let Some(select) = widget.downcast_ref::<Select>() {
-        describe_one(select.drop_down().upcast_ref(), label, description);
-        if let Some(button) = select.button() {
-            describe_one(&button, label, description);
-        }
-        return;
-    }
-    if let Some(table) = widget.downcast_ref::<Table>() {
-        describe_one(table.view().upcast_ref(), label, description);
-        return;
-    }
-    if let Some(tabs) = widget.downcast_ref::<Tabs>() {
-        tabs.describe(label, description);
-        return;
-    }
-    if let Some(area) = widget.downcast_ref::<TextArea>() {
-        describe_one(area.view().upcast_ref(), label, description);
-        return;
-    }
-    if let Some(rows) = list::rows_of(widget) {
-        describe_one(rows.upcast_ref(), label, description);
-        return;
-    }
-    // Names its header itself.
-    if widget.is::<Column>() {
-        return;
-    }
-    if let Some(progress) = widget.downcast_ref::<Progress>() {
-        describe_one(progress.bar().upcast_ref(), label, description);
-        return;
-    }
     if let Some(view) = widget.downcast_ref::<ImageView>() {
         view.set_named(!label.is_empty());
     }
-    describe_one(widget, label, description);
-    // The keyboard focus of an Entry is on the GtkText inside it.
-    if let Some(entry) = widget.downcast_ref::<gtk4::Entry>()
-        && let Some(inner) = entry.delegate()
-        && let Some(inner) = inner.downcast_ref::<gtk4::Text>()
-    {
-        describe_one(inner.upcast_ref(), label, description);
+    for part in told(widget) {
+        describe_one(&part, label, description);
+    }
+    if let Some(toggle) = widget.downcast_ref::<Toggle>() {
+        name_toggle(toggle, label, text);
+        return;
     }
     // A button and a check button say that their text names them, which wins
     // over a label. Take that back while there is a label of the application.
@@ -755,11 +808,24 @@ pub(crate) fn describe(widget: &gtk4::Widget, label: &str, description: &str, te
     }
 }
 
-/// What assistive technology is told of a Toggle is told of its switch, which
-/// its text names unless the application has a label of its own for it.
-fn describe_toggle(toggle: &Toggle, label: &str, description: &str, text: Option<&str>) {
+/// Says that this Label names a control, or that none does. So a screen reader knows that
+/// the text belongs to the control, and does not read it out as one of its own.
+pub(crate) fn relate(widget: &gtk4::Widget, label: Option<&gtk4::Widget>) {
+    for part in told(widget) {
+        match label {
+            Some(label) => {
+                let label: &gtk4::Accessible = label.upcast_ref();
+                part.update_relation(&[accessible::Relation::LabelledBy(&[label])]);
+            }
+            None => part.reset_relation(gtk4::AccessibleRelation::LabelledBy),
+        }
+    }
+}
+
+/// The switch of a Toggle is named by the text before it unless the application has a label
+/// of its own for it.
+fn name_toggle(toggle: &Toggle, label: &str, text: Option<&str>) {
     let switch = toggle.switch();
-    describe_one(switch.upcast_ref(), label, description);
     if label.is_empty() {
         let shown: &gtk4::Accessible = toggle.label().upcast_ref();
         switch.update_relation(&[accessible::Relation::LabelledBy(&[shown])]);

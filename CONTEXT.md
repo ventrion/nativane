@@ -138,6 +138,10 @@ _Avoid_: default button
 The application-chosen string that names a node for tests and agents. Not the handle.
 _Avoid_: Name, key, test id
 
+**Name**:
+What screen readers call a node: its `accessible_label`, or else the text of the Label whose `names` it is, or else its own `text`.
+_Avoid_: Id (which is for tests and agents), caption, buddy
+
 **Handle**:
 The opaque number that refers to a node across the API. It goes stale when the node is destroyed.
 _Avoid_: Pointer, reference

@@ -255,6 +255,7 @@ fn setter(ty: &Type) -> &'static str {
         Type::Insets => "set_insets",
         Type::Strings => "set_strings",
         Type::Bytes => "set_bytes",
+        Type::Node => "set_node",
         Type::Enum(_) => "set_enum",
     }
 }
@@ -270,6 +271,7 @@ fn handler(payload: Option<&Payload>) -> &'static str {
         Some(Type::Insets) => "on_insets",
         Some(Type::Strings) => "on_strings",
         Some(Type::Bytes) => "on_bytes",
+        Some(Type::Node) => "on_node",
         Some(Type::Enum(_)) => "on_enum",
     }
 }

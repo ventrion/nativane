@@ -621,7 +621,7 @@ pub(crate) fn default_text(property: &Property) -> String {
         Default::Insets([t, r, b, l]) => format!("`{t}`, `{r}`, `{b}`, `{l}`"),
         Default::Strings(texts) if texts.is_empty() => "none".into(),
         Default::Strings(texts) => format!("`{texts:?}`"),
-        Default::Bytes => "none".into(),
+        Default::Bytes | Default::Node => "none".into(),
         Default::Enum(value) => match &property.ty {
             Type::Enum(of) => format!("`{}::{}`", name(of), name(value)),
             _ => format!("`{value}`"),
@@ -631,6 +631,9 @@ pub(crate) fn default_text(property: &Property) -> String {
 
 /// The parameter of the method of a property, before the place of the call.
 pub(crate) fn setter_parameter(property: &Property) -> String {
+    if property.ty == Type::Node {
+        return "const child& other".into();
+    }
     format!(
         "const property<{}>& {}",
         cpp_type(&property.ty),
@@ -646,27 +649,24 @@ pub(crate) fn handler_arguments(event: &KindEvent) -> String {
 
 fn setter(out: &mut String, class: &Class, property: &Property) {
     let default = default_text(property);
-    let min = property.min.map(|min| format!(" Smallest: `{min}`."));
+    let doc = format!("{}\n\n{}", property.doc, property.limits(&default, "`"));
     let method = name(&property.name);
+    let (of_c, of_spec, call) = (&class.of_c, &property.name, class.call(&method));
+    let body = match property.ty {
+        Type::Node => {
+            format!("        detail::refer(&nva_{of_c}_set_{of_spec}, handle(), other, {call});\n")
+        }
+        _ => format!(
+            "        {method}.apply(handle(), &nva_{of_c}_set_{of_spec}, &nva_{of_c}_bind_{of_spec},\n            \
+             {call});\n"
+        ),
+    };
     class.method(
         out,
-        &format!(
-            "{}\n\nDefault: {default}.{}",
-            property.doc,
-            min.unwrap_or_default()
-        ),
+        doc.trim_end(),
         "",
-        &format!(
-            "{method}({},\n        {WHERE})",
-            setter_parameter(property)
-        ),
-        &format!(
-            "        {method}.apply(handle(), &nva_{of_c}_set_{of_spec}, &nva_{of_c}_bind_{of_spec},\n            \
-             {});\n",
-            class.call(&method),
-            of_c = class.of_c,
-            of_spec = property.name,
-        ),
+        &format!("{method}({},\n        {WHERE})", setter_parameter(property)),
+        &body,
     );
 }
 
@@ -785,6 +785,7 @@ pub(crate) fn cpp_type(ty: &Type) -> String {
         Type::Insets => "nativane::insets".into(),
         Type::Strings => "std::vector<std::string>".into(),
         Type::Bytes => "std::span<const std::byte>".into(),
+        Type::Node => "nativane::child".into(),
         Type::Enum(of) => format!("nativane::{}", name(of)),
     }
 }
