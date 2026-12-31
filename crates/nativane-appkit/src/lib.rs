@@ -298,12 +298,6 @@ pub fn widget(app: &Application, window: NodeId) -> Result<Retained<NSView>, Usa
     embedded::widget(app, window)
 }
 
-/// A view with nothing in it, for the crate `nativane`.
-#[doc(hidden)]
-pub fn empty_view() -> Retained<NSView> {
-    sys::empty_view()
-}
-
 thread_local! {
     /// What [`start`] has started. This is what keeps it.
     static STARTED: RefCell<HashMap<u64, Started>> = RefCell::default();
@@ -368,11 +362,7 @@ fn start_in_pool(
     let number = Rc::new(Cell::new(None));
     let id = appkit.be_guest({
         let number = Rc::clone(&number);
-        move |has_failed| {
-            if let Some(id) = number.get() {
-                end_if_over(id, has_failed);
-            }
-        }
+        move |has_failed| number.get().is_some_and(|id| end_if_over(id, has_failed))
     })?;
     build(&app).map_err(RunError::Build)?;
     number.set(Some(id));
@@ -386,17 +376,24 @@ fn start_in_pool(
     Ok(Running { appkit, id })
 }
 
-fn end_if_over(id: u64, has_failed: bool) {
+/// Ends an application that has nothing more to do. Returns whether it is over.
+fn end_if_over(id: u64, has_failed: bool) -> bool {
     let started = STARTED.try_with(|all| {
         let mut all = all.borrow_mut();
-        let started = all.get(&id)?;
+        let Some(started) = all.get(&id) else {
+            return (None, true);
+        };
         let is_finished = started.app.as_ref().is_none_or(Application::is_finished);
-        (has_failed || is_finished).then(|| all.remove(&id))?
+        let is_over = has_failed || is_finished;
+        (is_over.then(|| all.remove(&id)).flatten(), is_over)
     });
+    // Fails only while the thread ends.
+    let (started, is_over) = started.unwrap_or((None, true));
     // No borrow is held while anything of the application runs.
-    if let Some(started) = started.ok().flatten() {
+    if let Some(started) = started {
         started.end();
     }
+    is_over
 }
 
 /// An application that [`start`] has started. Clones refer to the same one.

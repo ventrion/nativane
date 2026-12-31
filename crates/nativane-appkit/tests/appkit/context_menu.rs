@@ -154,6 +154,14 @@ pub fn stand_in() {
 
 static CANCEL: OnceLock<Imp> = OnceLock::new();
 
+/// Runs `step` while the menu that opens next is there, until it says that it is done or the
+/// menu is told to close, for as long as what comes back is there.
+#[must_use]
+pub fn while_open(step: impl FnMut(&NSMenu) -> bool + 'static) -> impl Drop {
+    STEP.set(Some(Box::new(step)));
+    Closing::noted()
+}
+
 /// The texts of the menus that were opened since the last call.
 pub fn take_opened() -> Vec<Vec<String>> {
     OPENED.take().into_iter().map(|(texts, _)| texts).collect()

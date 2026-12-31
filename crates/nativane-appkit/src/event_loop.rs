@@ -105,10 +105,12 @@ impl Shared {
         self.after_turn();
     }
 
+    /// Once it has said that the application is over, it is not called again: the loop would
+    /// wake for it for ever, as long as somebody keeps the application.
     fn after_turn(&self) {
         let after = self.after_turn.borrow().clone();
-        if let Some(after) = after {
-            after();
+        if after.is_some_and(|after| after()) {
+            self.after_turn.take();
         }
     }
 

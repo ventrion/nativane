@@ -21,6 +21,9 @@ use nativane_core::{
 use objc2::rc::{Retained, Weak, autoreleasepool};
 use objc2::runtime::{AnyClass, AnyObject, Imp, NSObject, NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{ClassType, DefinedClass, MainThreadOnly, define_class, msg_send, sel};
+use objc2_core_foundation::{
+    CFRunLoop, CFRunLoopActivity, CFRunLoopObserver, kCFRunLoopCommonModes,
+};
 use objc2_foundation::{
     NSDate, NSDefaultRunLoopMode, NSPoint, NSRect, NSRunLoop, NSRunLoopMode, NSSize, NSString,
 };
@@ -60,6 +63,15 @@ tests![
     a_window_that_is_destroyed_at_once_leaves_an_empty_view,
     the_program_keeps_what_it_has_set_up,
     the_end_of_the_process_closes_the_window,
+    the_loop_sleeps_after_the_end_while_the_application_is_held,
+    a_modal_window_of_the_program_keeps_the_user_out,
+    the_application_ends_with_a_dialog_open,
+    the_application_ends_with_a_panel_open,
+    the_application_ends_with_a_context_menu_open,
+    terminate_in_a_handler_ends_the_process,
+    terminate_with_a_dialog_open,
+    terminate_with_a_panel_open,
+    terminate_with_a_context_menu_open,
 ];
 
 /// Those that need a process of their own.
@@ -68,6 +80,11 @@ pub const CHILDREN: &[Test] = &[
     ("copy_and_paste", copy_and_paste),
     ("keep_what_is_set_up", keep_what_is_set_up),
     ("end_with_terminate", end_with_terminate),
+    ("quit_with_a_panel", quit_with_a_panel),
+    ("terminate_in_a_handler", terminate_in_a_handler),
+    ("terminate_with_a_dialog", terminate_with_a_dialog),
+    ("terminate_with_a_panel", terminate_with_a_panel),
+    ("terminate_with_a_menu", terminate_with_a_menu),
 ];
 
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -101,6 +118,11 @@ define_class!(
         #[unsafe(method(pressed:))]
         fn pressed(&self, _: Option<&AnyObject>) {
             self.ivars().borrow_mut().push("default");
+        }
+
+        #[unsafe(method(worksWhenModal))]
+        fn works_when_modal(&self) -> bool {
+            WORKS_WHEN_MODAL.get()
         }
     }
 );
@@ -909,6 +931,12 @@ fn dialogs_of_two_views_in_one_window_come_one_after_the_other() {
     page.app.close(later).unwrap();
     page.settle();
     assert!(page.is_over(first, &around.window));
+    page.app.close(first).unwrap();
+    wait_for("the end of it", || around.window.attachedSheet().is_none());
+    page.settle();
+    assert!(around.window.attachedSheet().is_none());
+    page.app.perform(button, &Action::Click).unwrap();
+    wait_for("the click", || page.clicked.take() == [button]);
 }
 
 fn a_sheet_of_the_program_keeps_the_user_out() {
@@ -1280,4 +1308,302 @@ fn end_with_terminate() {
     let print = |_: &nativane_core::Event| println!("{}", crate::support::DONE);
     handled(page.app.set_handler(window, EventKind::Closed, print));
     platform().terminate(None);
+}
+
+/// How often the loop is about to sleep in some rounds of the loop of a program.
+fn sleeps() -> u32 {
+    let count = Rc::new(Cell::new(0));
+    let own = Rc::clone(&count);
+    let block = block2::RcBlock::new(move |_, _| own.set(own.get() + 1));
+    let activity = CFRunLoopActivity::BeforeWaiting.0;
+    // SAFETY: the block is called with these two arguments on this thread, the main one.
+    let observer =
+        unsafe { CFRunLoopObserver::with_handler(None, activity, true, 0, Some(&block)) };
+    let observer = observer.expect("an observer");
+    let main = CFRunLoop::main().expect("the loop");
+    // SAFETY: a constant of the system.
+    main.add_observer(Some(&observer), unsafe { kCFRunLoopCommonModes });
+    (0..20).for_each(|_| turn_loop());
+    observer.invalidate();
+    count.get()
+}
+
+/// A program may keep the application, which `Ui::application` and the closure of `start` give
+/// it. That costs nothing once it has ended.
+fn the_loop_sleeps_after_the_end_while_the_application_is_held() {
+    for is_quit in [true, false] {
+        let page = page();
+        let around = Around::new();
+        around.put(&page);
+        around.show();
+        page.settle();
+        if is_quit {
+            page.running.quit();
+        } else {
+            page.app.close(page.window).unwrap();
+            wait_for("the end", || !page.running.is_running());
+        }
+        (0..3).for_each(|_| turn_loop());
+        // A few for each round, and thousands if the backend wakes the loop for ever.
+        let count = sleeps();
+        assert!(
+            count < 200,
+            "the loop went to sleep {count} times, quit: {is_quit}"
+        );
+    }
+}
+
+thread_local! {
+    /// What the window of a test answers to `worksWhenModal`.
+    static WORKS_WHEN_MODAL: Cell<bool> = const { Cell::new(false) };
+    /// What `NSApplication` answers to `modalWindow`.
+    static MODAL: RefCell<Option<Retained<NSWindow>>> = const { RefCell::new(None) };
+}
+
+extern "C-unwind" fn modal_window(_: &NSApplication, _: Sel) -> *mut NSWindow {
+    MODAL.with_borrow(|modal| {
+        modal
+            .clone()
+            .map_or(std::ptr::null_mut(), Retained::autorelease_return)
+    })
+}
+
+/// A modal window of the program, as `runModal` of an alert makes one, without one that comes
+/// to the front: `NSApplication` only says that there is one. AppKit keeps the events of the
+/// mouse from other windows before anybody sees them, so this is about `perform`, and about
+/// events that the program hands on itself.
+struct Modal(Imp);
+
+impl Modal {
+    fn stand_in() -> Modal {
+        let method = NSApplication::class()
+            .instance_method(sel!(modalWindow))
+            .unwrap();
+        // SAFETY: only the type of the pointer changes, and the function has the signature of
+        // the method.
+        let new = unsafe { std::mem::transmute::<*const (), Imp>(modal_window as *const ()) };
+        // SAFETY: as above.
+        Modal(unsafe { method.set_implementation(new) })
+    }
+}
+
+impl Drop for Modal {
+    fn drop(&mut self) {
+        MODAL.take();
+        WORKS_WHEN_MODAL.set(false);
+        let method = NSApplication::class()
+            .instance_method(sel!(modalWindow))
+            .unwrap();
+        // SAFETY: what was there before.
+        unsafe { method.set_implementation(self.0) };
+    }
+}
+
+fn a_modal_window_of_the_program_keeps_the_user_out() {
+    context_menu::stand_in();
+    let page = page();
+    let around = Around::new();
+    let label = page.add(WidgetKind::Label, "Text");
+    let button = page.button(page.column, "Button");
+    let menu = page.app.create(WidgetKind::Menu).unwrap();
+    page.node(menu, WidgetKind::MenuItem, "Open");
+    page.app.set_context_menu(label, Some(menu)).unwrap();
+    around.put(&page);
+    around.show();
+    page.settle();
+    let native = page.running.appkit().view(label).unwrap();
+    let on_label = native.convertPoint_toView(NSPoint::new(5.0, 5.0), None);
+    let click = || {
+        let number = around.window.windowNumber();
+        let none = NSEventModifierFlags::empty();
+        let event = click_event(number, NSEventType::RightMouseDown, on_label, none, 1);
+        passes(&event)
+    };
+    let own = Around::new();
+    let _modal = Modal::stand_in();
+    MODAL.set(Some(own.window.clone().into_super()));
+
+    let refused = page.app.perform(button, &Action::Click);
+    assert_eq!(refused, Err(ActionError::Disabled));
+    assert!(click(), "the event was taken");
+    assert!(context_menu::take_opened().is_empty());
+    // A window that works then, and the modal window itself, can be used.
+    for (works, modal) in [(true, &own.window), (false, &around.window)] {
+        WORKS_WHEN_MODAL.set(works);
+        MODAL.set(Some(modal.clone().into_super()));
+        page.app.perform(button, &Action::Click).unwrap();
+        wait_for("the click", || page.clicked.take() == [button]);
+        assert!(!click(), "the event went on");
+        assert_eq!(context_menu::take_opened(), [["Open"]]);
+    }
+    // Also behind a Dialog over the page.
+    let (dialog, in_dialog) = page.dialog("Over it");
+    wait_for("the Dialog", || page.is_over(dialog, &around.window));
+    wait_for("it is seen", || page.observe(in_dialog).is_some());
+    MODAL.set(Some(own.window.clone().into_super()));
+    let refused = page.app.perform(in_dialog, &Action::Click);
+    assert_eq!(refused, Err(ActionError::Disabled));
+}
+
+/// A page with a Dialog over it, whose `closed` is counted like that of the Window.
+fn page_with(kind: WidgetKind) -> (Page, Around, Rc<Cell<u32>>) {
+    let page = page();
+    let around = Around::new();
+    around.put(&page);
+    around.show();
+    page.settle();
+    let node = page.app.create(kind).unwrap();
+    page.set(node, PropertyId::Title, "Over it");
+    let closed = Rc::new(Cell::new(0));
+    let count = Rc::clone(&closed);
+    if kind == WidgetKind::Dialog {
+        handled(page.app.set_handler(node, EventKind::Closed, move |_| {
+            count.set(count.get() + 1);
+        }));
+    }
+    page.app.open(node, page.window).unwrap();
+    wait_for("it is there", || {
+        let sheet = around.window.attachedSheet();
+        sheet.is_some_and(|sheet| sheet.isVisible())
+    });
+    (page, around, closed)
+}
+
+fn the_application_ends_with_a_dialog_open() {
+    let (page, around, closed) = page_with(WidgetKind::Dialog);
+    page.running.quit();
+    assert!(!page.running.is_running());
+    assert_eq!((page.closed.get(), closed.get()), (1, 1));
+    wait_for("the sheet goes", || around.window.attachedSheet().is_none());
+}
+
+fn the_application_ends_with_a_panel_open() {
+    // As for all tests with panels.
+    in_its_own_process("quit_with_a_panel", true);
+}
+
+fn quit_with_a_panel() {
+    let (page, around, _) = page_with(WidgetKind::OpenDialog);
+    page.running.quit();
+    assert!(!page.running.is_running());
+    assert_eq!(page.closed.get(), 1);
+    wait_for("the panel goes", || around.window.attachedSheet().is_none());
+}
+
+/// A page whose context menu is opened with a right click, and `step` runs while it is there.
+/// A menu of AppKit itself would come up in front of whoever runs the tests.
+fn open_a_menu_of(
+    running: &RefCell<Option<Running>>,
+    step: impl FnMut(&NSMenu) -> bool + 'static,
+) -> (Page, Around) {
+    context_menu::stand_in();
+    let page = page();
+    let around = Around::new();
+    let label = page.add(WidgetKind::Label, "Text");
+    let menu = page.app.create(WidgetKind::Menu).unwrap();
+    page.node(menu, WidgetKind::MenuItem, "Open");
+    page.app.set_context_menu(label, Some(menu)).unwrap();
+    around.put(&page);
+    around.show();
+    page.settle();
+    running.replace(Some(page.running.clone()));
+    let native = page.running.appkit().view(label).unwrap();
+    let place = native.convertPoint_toView(NSPoint::new(5.0, 5.0), None);
+    let number = around.window.windowNumber();
+    let none = NSEventModifierFlags::empty();
+    let event = click_event(number, NSEventType::RightMouseDown, place, none, 1);
+    let _noted = context_menu::while_open(step);
+    assert!(!passes(&event), "the event went on");
+    assert_eq!(context_menu::take_opened(), [["Open"]]);
+    (page, around)
+}
+
+fn the_application_ends_with_a_context_menu_open() {
+    let running = Rc::<RefCell<Option<Running>>>::default();
+    let quits = Rc::new(Cell::new(0));
+    let (own, count) = (Rc::clone(&running), Rc::clone(&quits));
+    // The step runs in the loop of the menu, and the application is made before the click.
+    let (page, _around) = open_a_menu_of(&running, move |_| {
+        count.set(count.get() + 1);
+        if let Some(running) = own.borrow().as_ref() {
+            running.quit();
+        }
+        // The menu is closed by the backend, not by the step.
+        false
+    });
+    assert_eq!(quits.get(), 1);
+    assert!(!page.running.is_running());
+    assert_eq!(page.closed.get(), 1);
+}
+
+fn terminate_in_a_handler_ends_the_process() {
+    in_its_own_process("terminate_in_a_handler", true);
+}
+
+fn terminate_with_a_dialog_open() {
+    in_its_own_process("terminate_with_a_dialog", true);
+}
+
+fn terminate_with_a_panel_open() {
+    in_its_own_process("terminate_with_a_panel", true);
+}
+
+fn terminate_with_a_context_menu_open() {
+    in_its_own_process("terminate_with_a_menu", true);
+}
+
+/// Nothing runs after a handler that has called `terminate`, also not `closed`.
+fn terminate_in_a_handler() {
+    let page = page();
+    let around = Around::new();
+    around.put(&page);
+    around.show();
+    let abort = |_: &nativane_core::Event| std::process::abort();
+    handled(page.app.set_handler(page.window, EventKind::Closed, abort));
+    let button = page.add(WidgetKind::Button, "End");
+    let end = |_: &nativane_core::Event| {
+        println!("{}", crate::support::DONE);
+        platform().terminate(None);
+        std::process::abort();
+    };
+    handled(page.app.set_handler(button, EventKind::Click, end));
+    page.settle();
+    page.app.perform(button, &Action::Click).unwrap();
+    wait_for("the end of the process", || false);
+}
+
+fn print_when_closed(page: &Page) {
+    let print = |_: &nativane_core::Event| println!("{}", crate::support::DONE);
+    handled(page.app.set_handler(page.window, EventKind::Closed, print));
+}
+
+/// AppKit refuses `terminate` while a sheet is open, as it does for "Quit".
+fn terminate_with_a_dialog() {
+    let (page, around, closed) = page_with(WidgetKind::Dialog);
+    platform().terminate(None);
+    turn_loop();
+    assert!(page.running.is_running());
+    assert!(around.window.attachedSheet().is_some());
+    assert_eq!((page.closed.get(), closed.get()), (0, 0));
+}
+
+/// A panel for files does not keep the process.
+fn terminate_with_a_panel() {
+    let (page, _around, _) = page_with(WidgetKind::OpenDialog);
+    print_when_closed(&page);
+    platform().terminate(None);
+    // The process is still there, so it was refused.
+    std::process::abort();
+}
+
+fn terminate_with_a_menu() {
+    let running = Rc::<RefCell<Option<Running>>>::default();
+    let own = Rc::clone(&running);
+    open_a_menu_of(&running, move |_| {
+        let running = own.borrow();
+        let running = running.as_ref().expect("the application");
+        running.at_end(|| println!("{}", crate::support::DONE));
+        platform().terminate(None);
+        std::process::abort();
+    });
 }

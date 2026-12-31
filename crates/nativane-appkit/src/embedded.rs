@@ -11,8 +11,9 @@
 use std::cell::RefCell;
 
 use nativane_core::{ActionError, Application, NodeId, RootSizes, UsageError, WidgetKind};
+use objc2::MainThreadMarker;
 use objc2::rc::{Retained, Weak, autoreleasepool};
-use objc2_app_kit::{NSAccessibility, NSColor, NSEvent, NSScreen, NSView, NSWindow};
+use objc2_app_kit::{NSAccessibility, NSApplication, NSColor, NSEvent, NSScreen, NSView, NSWindow};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
 use crate::backend::{Shared, all_backends};
@@ -108,8 +109,9 @@ fn is_taken(event: &NSEvent) -> bool {
         shared.finish_tab();
         !roots.is_empty()
     });
-    // Nothing gets behind a sheet.
-    if concerned.is_empty() || window.attachedSheet().is_some() {
+    // Nothing gets behind a sheet, or behind a modal window of the program.
+    let is_covered = window.attachedSheet().is_some() || is_behind_modal(shared.main, &window);
+    if concerned.is_empty() || is_covered {
         return false;
     }
     if sys::is_tab(event) {
@@ -120,6 +122,16 @@ fn is_taken(event: &NSEvent) -> bool {
     }
     let mut concerned = concerned.into_iter();
     concerned.any(|(shared, roots)| shared.is_event_taken(&roots, &window, event))
+}
+
+/// Whether a modal window of the program keeps the user from this one, or from the window
+/// that it is a sheet of.
+fn is_behind_modal(main: MainThreadMarker, window: &NSWindow) -> bool {
+    let Some(modal) = NSApplication::sharedApplication(main).modalWindow() else {
+        return false;
+    };
+    let mut over = std::iter::successors(Some(sys::retain_window(window)), |w| w.sheetParent());
+    !window.worksWhenModal() && !over.any(|over| std::ptr::eq(&*over, &*modal))
 }
 
 impl Shared {
@@ -377,6 +389,10 @@ impl Shared {
         let is_up = root == below || self.is_shown(&self.nodes.borrow(), root);
         if !self.is_place_shown(below) || !is_up {
             return Err(ActionError::Hidden);
+        }
+        let around = self.shell(below).and_then(|shell| shell.window());
+        if around.is_some_and(|around| is_behind_modal(self.main, &around)) {
+            return Err(ActionError::Disabled);
         }
         // What is behind its own Dialogs the core knows.
         let window = self.window(below).and_then(|window| window.attachedSheet());

@@ -183,7 +183,7 @@ pub(crate) struct Shared {
     /// Whether the loop is that of a program, see [`start`](crate::start).
     pub is_guest: Cell<bool>,
     /// Is called after a turn, outside of it.
-    pub after_turn: RefCell<Option<Rc<dyn Fn()>>>,
+    pub after_turn: RefCell<Option<Rc<dyn Fn() -> bool>>>,
     /// This.
     pub own: Weak<Shared>,
     pub main: MainThreadMarker,
@@ -294,8 +294,11 @@ impl AppKit {
     }
 
     /// Has the loop of a program run the turns. `after` is called after each, with whether the
-    /// backend has failed.
-    pub(crate) fn be_guest(&self, after: impl Fn(bool) + 'static) -> Result<u64, BackendError> {
+    /// backend has failed, until it returns that the application is over.
+    pub(crate) fn be_guest(
+        &self,
+        after: impl Fn(bool) -> bool + 'static,
+    ) -> Result<u64, BackendError> {
         let shared = self.0.upgrade();
         let shared = shared.ok_or_else(|| BackendError::new("the application has ended"))?;
         shared.is_guest.set(true);
@@ -303,9 +306,7 @@ impl AppKit {
         let after = move || {
             // Not kept, as the backend may end.
             let has_failed = weak.upgrade().map(|shared| shared.has_failed.get());
-            if let Some(has_failed) = has_failed {
-                after(has_failed);
-            }
+            has_failed.is_none_or(&after)
         };
         shared.after_turn.replace(Some(Rc::new(after)));
         Ok(shared.id)
