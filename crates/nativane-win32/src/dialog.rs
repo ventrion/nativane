@@ -328,12 +328,17 @@ impl Shared {
         }
     }
 
-    /// The window of the Dialog in front of a Window.
-    pub fn dialog_in_front_of(&self, node: NodeId) -> Option<HWND> {
+    /// The Dialog or Message in front of a Window.
+    pub fn front_of(&self, node: NodeId) -> Option<NodeId> {
         let mut groups = self.groups().into_iter();
         let group = groups.find(|group| group.window == node)?;
         let front = group.shown.iter().rev().find(|(_, is_up)| *is_up);
-        front.and_then(|(front, _)| self.window_on_screen(*front))
+        front.map(|(front, _)| *front)
+    }
+
+    /// The window of that.
+    pub fn dialog_in_front_of(&self, node: NodeId) -> Option<HWND> {
+        self.window_on_screen(self.front_of(node)?)
     }
 
     /// What gets the focus when a Dialog comes up.

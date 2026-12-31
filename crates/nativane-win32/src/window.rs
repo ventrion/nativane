@@ -240,6 +240,7 @@ impl Shared {
             // done to a window of the application in it.
             Message::Ending if self.with_window(node, |_| ()).is_some() => {
                 self.release_in(node);
+                self.close_left_behind(node);
                 return None;
             }
             Message::Sized => self.sized(node),

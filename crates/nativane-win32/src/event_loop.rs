@@ -253,7 +253,7 @@ pub(crate) fn is_taken(message: &sys::Taken) -> bool {
     if crate::embedded::is_kept_out(target) {
         return true;
     }
-    if sys::is_in_menu() {
+    if sys::has_windows_the_keys() {
         return false;
     }
     let backends = all_backends();

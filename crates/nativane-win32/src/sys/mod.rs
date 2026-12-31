@@ -72,8 +72,8 @@ pub(crate) use edit::{
 };
 pub use embedded::SIZE_CHANGED;
 pub(crate) use embedded::{
-    Watch, color_behind, create_shell, draw_behind, is_dark_color, is_enabled_within,
-    is_in_a_window, is_in_menu, is_shell, owner, tell_size_changed, window_around,
+    Watch, color_behind, create_shell, draw_behind, has_windows_the_keys, is_dark_color,
+    is_enabled_within, is_in_a_window, is_shell, owner, tell_size_changed, window_around,
 };
 pub(crate) use files::{OpenFiles, Wish, wait_for};
 pub(crate) use host::{

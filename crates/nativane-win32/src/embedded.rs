@@ -37,6 +37,8 @@ pub(crate) struct Embedded {
     answers: Vec<(Option<i32>, RootSizes)>,
     /// What had the focus in the window around as a Dialog came up.
     returns_to: Option<HWND>,
+    /// Which of those of the application it is, in the order in which they were made.
+    number: usize,
 }
 
 /// What the window around a shell gives it.
@@ -103,7 +105,13 @@ pub(crate) fn widget(app: &Application, window: NodeId) -> Result<HWND, UsageErr
     let failed = |_| UsageError::NotEmbeddable("Windows cannot make a window for it");
     shared.watch().map_err(failed)?;
     let (shell, content) = sys::create_shell().map_err(failed)?;
+    let number = {
+        let all = shared.embedded.borrow();
+        let last = all.values().map(|embedded| embedded.number).max();
+        last.map_or(0, |last| last + 1)
+    };
     let embedded = Embedded {
+        number,
         shell,
         content,
         is_gone: false,
@@ -278,12 +286,29 @@ impl Shared {
         if !sys::is_visible(shell) {
             return Err(ActionError::Hidden);
         }
-        // Behind a Dialog of ours the core refuses, or not, by itself.
-        let is_ours = sys::window_around(shell).is_some_and(is_covered);
-        if !is_scrolling && !sys::is_enabled_within(shell, is_ours) {
+        if is_scrolling {
+            return Ok(());
+        }
+        // Behind a Dialog over it the core refuses by itself. One over another embedded
+        // Window in the same window disables that, and so this one. Of another application
+        // there is no node to name.
+        let cover = sys::window_around(shell).and_then(|around| self.covering(around));
+        if let Some(front) = cover.and_then(|by| self.front_of(by)) {
+            return Err(ActionError::Covered(front));
+        }
+        if !sys::is_enabled_within(shell) {
             return Err(ActionError::Disabled);
         }
         Ok(())
+    }
+
+    /// The embedded Window of this application over which something disables a window.
+    fn covering(&self, window: HWND) -> Option<NodeId> {
+        COVERS.with_borrow(|covers| {
+            let mut all = covers.iter().filter(|cover| cover.window == window);
+            let found = all.find(|cover| cover.by.0 == self.id);
+            found.map(|cover| cover.by.1)
+        })
     }
 
     /// What the shell is told by Windows.
@@ -354,8 +379,32 @@ impl Shared {
             lost.map(|(node, _)| *node).collect()
         };
         for node in lost {
-            self.is_losing.set(true);
-            self.sink.close(node);
+            self.close_at_once(node);
+        }
+    }
+
+    /// Closes what the program around has taken away. Its loop may be about to end, so the
+    /// turn cannot wait for a timer, also if one is waiting for it already.
+    fn close_at_once(&self, node: NodeId) {
+        self.is_losing.set(true);
+        self.sink.close(node);
+        self.requests.ask();
+    }
+
+    /// Windows destroys a window of the backend with its owner. For a Dialog over an
+    /// embedded Window that is a window of the program, which may have moved that Window to
+    /// another one, and the loop has not moved the Dialog after it yet. It closes then, as
+    /// nothing would be in front of the other window.
+    pub fn close_left_behind(&self, dialog: NodeId) {
+        let below = self
+            .owner_of(dialog)
+            .filter(|owner| self.is_embedded(*owner));
+        if let (Some(below), Some(handle)) = (below, self.window(dialog))
+            && self.busy.get() == 0
+            // Also where the Window is in no window for now.
+            && sys::owner(handle) != self.ground(below)
+        {
+            self.close_at_once(dialog);
         }
     }
 
@@ -404,7 +453,9 @@ impl Shared {
             self.sized(node);
             self.sink.invalidate_measurements();
         }
-        if before.and_then(|before| before.color) != now.color {
+        // Also where there is none now, as with a contrast theme: what is worn may be of
+        // before.
+        if before.map(|before| before.color) != Some(now.color) {
             self.wear(node, now.color);
         }
         let place = |around: Around| (around.top, around.is_visible);
@@ -422,7 +473,7 @@ impl Shared {
             let embedded = self.embedded.borrow();
             let mut all: Vec<_> = embedded.values().collect();
             // The first one, whatever the order of the map.
-            all.sort_by_key(|embedded| embedded.shell.0 as isize);
+            all.sort_by_key(|embedded| embedded.number);
             let mut colors = all.into_iter().map(|embedded| embedded.around?.color);
             colors.find_map(|color| color)
         };

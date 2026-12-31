@@ -80,9 +80,8 @@ pub(crate) fn owner(window: HWND) -> Option<HWND> {
     unsafe { wm::GetWindow(window, wm::GW_OWNER) }.ok()
 }
 
-/// Whether nothing around a window is disabled, up to that on the screen, which does not
-/// count with `is_top_free`.
-pub(crate) fn is_enabled_within(window: HWND, is_top_free: bool) -> bool {
+/// Whether nothing around a window is disabled, up to that on the screen.
+pub(crate) fn is_enabled_within(window: HWND) -> bool {
     let end = top(window);
     let mut next = window;
     while next != end {
@@ -91,7 +90,7 @@ pub(crate) fn is_enabled_within(window: HWND, is_top_free: bool) -> bool {
         }
         next = parent(next);
     }
-    is_top_free || super::is_enabled(end)
+    super::is_enabled(end)
 }
 
 /// The code of the `WM_NOTIFY` that says that the content asks for another size.
@@ -290,13 +289,16 @@ impl Taken {
     }
 }
 
-/// Whether the user has a menu open in a window of this thread, whose keys these are then.
-pub(crate) fn is_in_menu() -> bool {
+/// Whether the keys of this thread are those of Windows: while the user has a menu open, or
+/// moves or sizes a window.
+pub(crate) fn has_windows_the_keys() -> bool {
+    let modes =
+        wm::GUI_INMENUMODE | wm::GUI_SYSTEMMENUMODE | wm::GUI_POPUPMENUMODE | wm::GUI_INMOVESIZE;
     let mut info = wm::GUITHREADINFO {
         cbSize: size_of::<wm::GUITHREADINFO>() as u32,
         ..Default::default()
     };
     // SAFETY: `info` says how large it is, and is there for the call to write into.
     let is_known = unsafe { wm::GetGUIThreadInfo(GetCurrentThreadId(), &mut info) };
-    is_known.is_ok() && info.flags.contains(wm::GUI_INMENUMODE)
+    is_known.is_ok() && info.flags.0 & modes.0 != 0
 }
