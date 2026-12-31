@@ -85,12 +85,14 @@ remap_paths() {
 
 # What is left would name the author to everybody who gets the library.
 without_home() {
-    local home=$HOME homes
+    local home=$HOME homes found
     homes=("$home/")
     [[ ! $is_windows ]] || homes=("$(cygpath -w "$home")\\" "$(cygpath -m "$home")/")
     for home in "${homes[@]}"; do
         ! LC_ALL=C grep -q -a -F -e "$home" "$1" || {
-            echo "extension: $library names the directory $home" >&2
+            echo "extension: $library names the directory $home, as here:" >&2
+            found=$(LC_ALL=C tr -c '[:print:]' '\n' < "$1" | grep -F -e "$home" | head -n 3) || true
+            printf '%s\n' "$found" >&2
             exit 1
         }
     done
@@ -112,13 +114,14 @@ build_library() {
         done
     fi
     merge_library "$work/lib/$library" "${built[@]}"
-    [[ $quick ]] || without_home "$work/lib/$library"
     # Programs find it beside those that link it, wherever that is. Cargo has written the
     # place where it was built into it.
     if [[ $is_macos ]]; then
         install_name_tool -id "@rpath/$library" "$work/lib/$library"
         codesign --force --sign - "$work/lib/$library"
     fi
+    # Last, as on macOS the lines above replace such a path.
+    [[ $quick ]] || without_home "$work/lib/$library"
 }
 
 # The licences that go with the library: that of the extension, and of what is in it.
