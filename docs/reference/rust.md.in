@@ -75,12 +75,15 @@ The function of `records(files, ...)` returns the texts of one record, in the or
 | `update(key, \|record\| ...)` | Changes one in place, and returns whether there was one. The key stays the same. |
 | `remove(key)` | Takes it out, and returns whether there was one. |
 | `sort_by(\|a, b\| ...)` | Sorts them. Records that come later are not sorted in. |
+| `keep_sorted(column, \|a, b\| ...)` | A click on the header of the column sorts them by this order, and they stay sorted, see below. |
 | `set(records)` | Replaces all. |
 | `all()` | A copy of all of them, a `Vec<T>` in their order, as to save them. |
 | `map(\|records\| ...)` | A signal of all of them, a slice, for example for their number. |
 | `selected(&keys)` | A signal of the records with the keys of another signal, a `Vec<T>` in their order. What is gone is not in it. |
 
 Two records with the same key, or an empty key, are an error, which changes nothing, and so is an `update` of a record that was replaced while its function ran. `get`, `update` and `remove` of a key that is gone do nothing. `insert` and `remove` move every record after theirs, so take many out with one `set` of those that stay.
+
+**Kept sorted.** Call `keep_sorted` once for each column. The first one named sorts at the start; a click on another sorts by that, a second click on the same one reverses, and the arrow shows it. Equal records keep their order, also reversed, the selection stays with its records, and the column's own click handler runs after the sort. A new, changed or replaced record goes to its place, so `sort_by` and `insert` are errors from then on. Do not sort by hand.
 
 A [List](#list) shows the same records as rows of nodes:
 
@@ -158,7 +161,13 @@ On Windows `widget` is an `HWND` for `SetParent`, from the trait `EmbeddedWindow
 
 The page closes with the window around it. Destroy that before the loop ends, or call `quit`. Tab goes in and out if the loop calls `IsDialogMessage` for the window around, and has the page at its place in the Z order, which is the first after `SetParent`; without that call it goes around in the page. The background is the colour with which the window around erases its own, and where that is dark the page is, too. The font is that of the user. Call `start` with the awareness of the scale that the window around was made with, or `SetParent` fails.
 
-On macOS there is no `start` yet. In a page of the web an application is always in an element.
+On macOS `widget` is an `Option` of an `NSView`, without one only where an error is reported, from the trait `EmbeddedWindow` in `nativane::appkit`, for constraints or a frame:
+
+{{snippet crates/nativane/examples/embedded/program_appkit.rs embedded-appkit}}
+
+With constraints the page is as high as its width needs, and the window gets no smaller than the page needs. With frames the program asks `intrinsicContentSize`. Tab goes in and out by `nextKeyView`, or by the places if the window finds its order itself. The page also closes when `NSApplication` terminates; a program that ends its loop with `stop` calls `quit` before. Dialogs are sheets, of which a window shows one at a time. Create your own subclass of `NSApplication`, if you have one, before you call `start`.
+
+In a page of the web an application is always in an element.
 
 ## Node kinds
 

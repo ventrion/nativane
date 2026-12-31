@@ -5789,7 +5789,7 @@ public:
         return *this;
     }
 
-    /// The arrow in the header. The rows are as the records are: the application sorts these.
+    /// The arrow in the header. The rows are as the records are, which the application sorts, unless the records are kept sorted: then they set this.
     ///
     /// Default: `sort_order::none`.
     nativane::table_column sort(const property<nativane::sort_order>& sort,

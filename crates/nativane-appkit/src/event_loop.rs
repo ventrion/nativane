@@ -58,32 +58,93 @@ thread_local! {
 impl Shared {
     /// The loop is about to sleep, or a run of a foreign one ends.
     pub fn pass(&self) {
+        if self.is_following.get() {
+            // A sheet slides, in the middle of what is under way.
+            return;
+        }
         // Turns may follow each other without an event, after which AppKit empties
         // its pool. macOS 15 and 26 empty one between two turns already, which is
         // nowhere promised.
         autoreleasepool(|_| {
             self.release_the_dead();
+            self.close_lost();
             self.look_at_contents();
             self.take_pictures();
             self.flush();
-            if self.requests.take() {
-                let result = self.sink.run_turn();
-                // A handler runs a loop of its own. The core asks again afterwards.
-                let is_refused = matches!(result, Err(TurnError::Reentrant));
-                if let Err(error) = result
-                    && !is_refused
-                {
-                    self.report(error);
-                }
-                // What was destroyed before its first turn the core has not mentioned.
-                self.release_destroyed();
-                self.keep_minimum_sizes();
-                if !is_refused {
-                    self.open_asked_menu();
-                }
-            }
+            self.run_requested_turn();
+            self.follow_embedded();
             self.tell_drawn();
         });
+        if self.after_turn.borrow().is_some() {
+            // The end of the application is that of what has called this.
+            let own = self.own.clone();
+            if self.sink.is_finished() || self.has_failed.get() {
+                sys::later(move || {
+                    if let Some(shared) = own.upgrade() {
+                        shared.after_turn();
+                    }
+                });
+            }
+        }
+    }
+
+    /// Without the loop: what waits for it, and then the turns that are asked for.
+    pub fn run_turns_now(&self) {
+        // One more for the sizes that the first one has given, and so on, but not for ever.
+        const MOST: usize = 4;
+        autoreleasepool(|_| {
+            self.close_lost();
+            self.flush();
+            for _ in 0..MOST {
+                if !self.requests.is_asked() || !self.run_requested_turn() {
+                    break;
+                }
+                self.follow_embedded();
+            }
+        });
+        self.after_turn();
+    }
+
+    /// Once it has said that the application is over, it is not called again: the loop would
+    /// wake for it for ever, as long as somebody keeps the application.
+    fn after_turn(&self) {
+        let after = self.after_turn.borrow().clone();
+        if after.is_some_and(|after| after()) {
+            self.after_turn.take();
+        }
+    }
+
+    /// The program ends without a loop that would run another turn.
+    pub fn end_as_guest(&self) {
+        if self.is_guest.get() {
+            self.sink.quit();
+            self.run_turns_now();
+        }
+    }
+
+    /// Returns whether it was not refused, as within another one.
+    fn run_requested_turn(&self) -> bool {
+        if !self.requests.take() {
+            return true;
+        }
+        let result = self.sink.run_turn();
+        // A handler runs a loop of its own. The core asks again afterwards.
+        let is_refused = matches!(result, Err(TurnError::Reentrant));
+        if let Err(error) = result
+            && !is_refused
+        {
+            self.report(error);
+        }
+        // What was destroyed before its first turn the core has not mentioned.
+        self.release_destroyed();
+        if !is_refused {
+            self.drop_unused_embedded();
+        }
+        self.keep_minimum_sizes();
+        if !is_refused {
+            self.open_asked_menu();
+        }
+        !is_refused
     }
 }
 

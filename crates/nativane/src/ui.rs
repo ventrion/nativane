@@ -14,6 +14,7 @@ use crate::node::Node;
 use crate::records::Records;
 use crate::sender::Sender;
 use crate::signal::State;
+use crate::sorted::Columns;
 
 pub(crate) type ErrorHandler = Box<dyn FnMut(&Error)>;
 
@@ -49,10 +50,21 @@ struct Shared {
     computing: Cell<usize>,
     /// Those of them that compute a signal, the innermost last.
     functions: RefCell<Vec<Rc<Function>>>,
+<<<<<<< HEAD
     /// The instances of extensions, by their nodes, which own them.
     instances: RefCell<HashMap<NodeId, Weak<dyn Any>>>,
+=======
+    /// The TableColumns that hear a click or sort.
+    columns: Columns,
+>>>>>>> extensions
     /// Tells the handler in the next turn of the errors that wait.
     tell_held: Sender<()>,
+}
+
+/// The columns of an application whose clicks are heard or sort. No method of [`Ui`],
+/// whose names a widget kind cannot have.
+pub(crate) fn column_clicks(ui: Ui) -> &'static Columns {
+    &ui.0.columns
 }
 
 /// The handler for errors and what waits for it.
@@ -189,7 +201,11 @@ impl Ui {
             on_error: weak,
             computing: Cell::new(0),
             functions: RefCell::default(),
+<<<<<<< HEAD
             instances: RefCell::default(),
+=======
+            columns: Columns::default(),
+>>>>>>> extensions
             // Cannot fail in an application that has just been made. Otherwise the
             // errors that wait would be told of before the next one, or printed.
             tell_held: tell_held.unwrap_or_else(|_| Sender::refused()),

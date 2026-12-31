@@ -16,6 +16,8 @@ A derived signal is computed again when one of its named inputs has changed (ADR
 - It is a break: a program that did this has an error now, and does not start if the read is made while the interface is built.
 - A function may still use a variable of the program that changes, and no binding can notice that.
 - A state of another application, which only a program with several has, is not noticed either. It cannot be an input at all.
+- In Python, a finalizer that the collector happens to run while a signal is computed counts as a part of its function, so what it reads is reported as that of the function.
+- In Python, code that two `exec` calls compile from strings shares the name of its file, so the same line in both counts as one line.
 
 ## Considered options
 

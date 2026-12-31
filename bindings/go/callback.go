@@ -26,6 +26,9 @@ func nativaneGoRelease(handle C.uintptr_t) {
 	if rows, isRows := cgo.Handle(handle).Value().(rowSource); isRows {
 		rows.released()
 	}
+	if c, isCallback := cgo.Handle(handle).Value().(*callback); isCallback && c.forget != nil {
+		c.forget()
+	}
 	cgo.Handle(handle).Delete()
 }
 

@@ -302,7 +302,9 @@ fn derive_if<U: 'static>(
     let id = match result {
         Ok(id) => Some(id),
         Err(error) => {
-            if is_whole {
+            // Else it has been told: why a part could not be made, or that
+            // the two are of different applications.
+            if is_whole && follows {
                 ui.report(call.error(error));
             }
             // The core refuses it before it runs the callback.

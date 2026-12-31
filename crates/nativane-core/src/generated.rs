@@ -593,7 +593,7 @@ pub enum PropertyId {
     TextAlign,
     /// Height of each row in logical pixels; `auto` is that of the first row that the List makes, at the width that it has then, and stays so. A row that needs more is cut off, and its own size has no effect.
     RowHeight,
-    /// The arrow in the header. The rows are as the records are: the application sorts these.
+    /// The arrow in the header. The rows are as the records are, which the application sorts, unless the records are kept sorted: then they set this.
     Sort,
     /// Keys that choose the item while its menu is closed, such as "Ctrl+S": Ctrl, Alt, Shift, then a letter, a digit, F1 to F12 or a named key such as Delete, Up or Plus. Ctrl is Command on macOS. Empty means none.
     Shortcut,

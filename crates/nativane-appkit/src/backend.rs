@@ -32,6 +32,7 @@ use crate::controls::{
     radio_target, whole_area,
 };
 use crate::dialog::{Opened, Sheets};
+use crate::embedded::{self, Embedded, Tabbed};
 use crate::event_loop::{self, Requests};
 use crate::files::FileDialog;
 use crate::host::{self, Content};
@@ -60,6 +61,7 @@ pub(crate) fn is_unfinished(kind: WidgetKind) -> bool {
 }
 
 thread_local! {
+    static NUMBERS: Cell<u64> = const { Cell::new(0) };
     /// The backends of this thread, for the menu and for NativeHosts.
     static BACKENDS: RefCell<Vec<Weak<Shared>>> = const { RefCell::new(Vec::new()) };
 }
@@ -168,6 +170,20 @@ impl Node {
 }
 
 pub(crate) struct Shared {
+    /// The backends of a process count from 0.
+    pub id: u64,
+    /// The Windows that are in a window of a program, also before the turn that creates them.
+    pub embedded: RefCell<HashMap<NodeId, Embedded>>,
+    /// Those whose shells are gone, until they close.
+    pub lost: RefCell<Vec<NodeId>>,
+    /// Whether the sheets follow what is around an embedded Window.
+    pub is_following: Cell<bool>,
+    /// Tab in a window of a program.
+    pub tabbed: RefCell<Option<Tabbed>>,
+    /// Whether the loop is that of a program, see [`start`](crate::start).
+    pub is_guest: Cell<bool>,
+    /// Is called after a turn, outside of it.
+    pub after_turn: RefCell<Option<Rc<dyn Fn() -> bool>>>,
     /// This.
     pub own: Weak<Shared>,
     pub main: MainThreadMarker,
@@ -185,8 +201,9 @@ pub(crate) struct Shared {
     /// The context menu that is open.
     pub open_menu: RefCell<Option<Open>>,
     pub asked_menu: RefCell<Option<Asked>>,
-    /// The window in which the last row of clicks has begun, or `None` after a key.
-    pub first_click: Cell<Option<NodeId>>,
+    /// The number of the window in which the last row of clicks has begun, or `None` after a
+    /// key.
+    pub first_click: Cell<Option<usize>>,
     /// The nodes of the controls and windows, by the address of the object.
     objects: RefCell<HashMap<usize, NodeId>>,
     pub listener: Retained<Listener>,
@@ -218,7 +235,7 @@ pub(crate) struct Shared {
     pub dead: RefCell<Vec<Retained<NSObject>>>,
     errors: RefCell<Vec<TurnError>>,
     on_error: RefCell<Option<ErrorHandler>>,
-    has_failed: Cell<bool>,
+    pub has_failed: Cell<bool>,
     /// How many windows were made.
     pub windows_made: Cell<u64>,
     /// Where the next window goes. `None` before the first.
@@ -276,6 +293,40 @@ impl AppKit {
         }
     }
 
+    /// Has the loop of a program run the turns. `after` is called after each, with whether the
+    /// backend has failed, until it returns that the application is over.
+    pub(crate) fn be_guest(
+        &self,
+        after: impl Fn(bool) -> bool + 'static,
+    ) -> Result<u64, BackendError> {
+        let shared = self.0.upgrade();
+        let shared = shared.ok_or_else(|| BackendError::new("the application has ended"))?;
+        shared.is_guest.set(true);
+        let weak = Rc::downgrade(&shared);
+        let after = move || {
+            // Not kept, as the backend may end.
+            let has_failed = weak.upgrade().map(|shared| shared.has_failed.get());
+            has_failed.is_none_or(&after)
+        };
+        shared.after_turn.replace(Some(Rc::new(after)));
+        Ok(shared.id)
+    }
+
+    /// Runs the turns that are asked for without waiting for the loop. Within a turn that is
+    /// refused, and the loop runs one after it.
+    pub(crate) fn run_turns_now(&self) {
+        if let Some(shared) = self.0.upgrade() {
+            shared.run_turns_now();
+        }
+    }
+
+    pub(crate) fn quit_now(&self) {
+        if let Some(shared) = self.0.upgrade() {
+            shared.sink.quit();
+            shared.run_turns_now();
+        }
+    }
+
     /// Whether the loop for this application has to end.
     pub(crate) fn is_over(&self, app: &Application) -> bool {
         let shared = self.0.upgrade();
@@ -308,6 +359,13 @@ impl AppKitBackend {
         let _ = objc2_app_kit::NSApplication::sharedApplication(main);
         let shared = autoreleasepool(|_| {
             Rc::new_cyclic(|shared| Shared {
+                id: NUMBERS.replace(NUMBERS.get() + 1),
+                embedded: RefCell::default(),
+                lost: RefCell::default(),
+                is_following: Cell::new(false),
+                tabbed: RefCell::default(),
+                is_guest: Cell::new(false),
+                after_turn: RefCell::default(),
                 own: Weak::clone(shared),
                 main,
                 sink,
@@ -385,6 +443,11 @@ impl Drop for AppKitBackend {
             self.shared.release_all();
             self.shared.opened.take();
             self.shared.take_sheets_down();
+            // The shells belong to the program, and are empty from now on.
+            for embedded in self.shared.embedded.take().into_values() {
+                embedded.empty();
+            }
+            embedded::leave_events();
             let nodes = self.shared.nodes.take();
             for node in nodes.into_values() {
                 self.shared.bury(node);
@@ -485,9 +548,28 @@ impl Shared {
         std::iter::successors(Some(node), parent).last()
     }
 
+    /// The window of a node, and for an embedded Window that of the program, if it is in one.
     pub fn window(&self, node: NodeId) -> Option<Retained<NSWindow>> {
         let nodes = self.nodes.borrow();
-        Some(nodes.get(&node)?.window.as_ref()?.native.clone())
+        self.native_window(node, nodes.get(&node)?.window.as_ref()?)
+    }
+
+    fn native_window(&self, node: NodeId, window: &Window) -> Option<Retained<NSWindow>> {
+        match &window.native {
+            Some(native) => Some(native.clone()),
+            None => self.shell(node)?.window(),
+        }
+    }
+
+    /// The Window or Dialog with this content view.
+    pub fn root_of_content(&self, content: &NSView) -> Option<NodeId> {
+        let nodes = self.nodes.borrow();
+        let mut windows = nodes.iter();
+        let found = windows.find(|(_, entry)| {
+            let window = entry.window.as_ref();
+            window.is_some_and(|window| std::ptr::eq(&*window.content, content))
+        });
+        found.map(|(node, _)| *node)
     }
 
     /// The node of a window or a control.
@@ -495,7 +577,7 @@ impl Shared {
         self.objects.borrow().get(&sys::number(object)).copied()
     }
 
-    /// All Windows and Dialogs, the oldest first.
+    /// All Windows and Dialogs that are in a window, the oldest first.
     pub fn windows(&self) -> Vec<(NodeId, Retained<NSWindow>)> {
         let nodes = self.nodes.borrow();
         let windows = nodes.iter();
@@ -505,7 +587,7 @@ impl Shared {
         windows.sort_by_key(|(_, window)| window.number);
         let windows = windows.into_iter();
         windows
-            .map(|(node, window)| (node, window.native.clone()))
+            .filter_map(|(node, window)| Some((node, self.native_window(node, window)?)))
             .collect()
     }
 
@@ -590,6 +672,8 @@ impl Shared {
     fn wanted(&self, node: NodeId) -> (Vec<Wanted>, Option<Retained<NSView>>) {
         let nodes = self.nodes.borrow();
         let around = Self::surroundings(&nodes, node);
+        let root = Self::top(&nodes, node);
+        let is_in_program = root.is_some_and(|root| self.is_embedded(root));
         let mut all = Vec::new();
         let mut waiting = vec![Step {
             node,
@@ -640,6 +724,7 @@ impl Shared {
                         text: entry.text.clone(),
                         wraps: entry.wraps,
                         is_primary: entry.is_primary,
+                        is_in_program,
                         is_upright: entry
                             .parent
                             .and_then(|parent| nodes.get(&parent))
@@ -824,7 +909,10 @@ impl Shared {
         for (node, _) in views.unwrap_or_default() {
             let is_primary = self.with_node(node, |entry| entry.is_primary);
             if let Some((native, is_primary)) = self.native(node).zip(is_primary) {
-                native.color(is_primary);
+                match self.is_embedded(window) {
+                    true => native.tint(is_primary),
+                    false => native.color(is_primary),
+                }
             }
         }
     }
@@ -933,6 +1021,12 @@ impl Shared {
         // The content view does not take the focus. It stands for the place before
         // the first control and after the last, where Tab begins.
         let mut last = content.clone();
+        // That of the program stands around it, and leads on to what comes after.
+        let shell = self.shell(window);
+        let exit = shell.as_ref().and_then(|_| self.exit_of(window));
+        if let Some(shell) = &shell {
+            host::link(shell, &content);
+        }
         let mut entered = Vec::new();
         self.choose_stops(&views);
         for (node, view) in views {
@@ -965,7 +1059,8 @@ impl Shared {
                 last = view;
             }
         }
-        host::link(&last, &content);
+        // Without anything after a shell, Tab goes around in it.
+        host::link_anew(&last, exit.as_deref().unwrap_or(&content));
         entered.into_iter().for_each(|node| self.note_order(node));
     }
 
@@ -1009,12 +1104,16 @@ impl Shared {
         }
         if let Some(window) = node.window {
             menu_bar::outdate();
-            self.objects
-                .borrow_mut()
-                .remove(&sys::number(&window.native));
-            window.native.setDelegate(None);
-            window.native.close();
-            let window = window.native.into_super().into_super();
+            let Some(native) = window.native else {
+                self.dead
+                    .borrow_mut()
+                    .push(window.content.into_super().into_super());
+                return;
+            };
+            self.objects.borrow_mut().remove(&sys::number(&native));
+            native.setDelegate(None);
+            native.close();
+            let window = native.into_super().into_super();
             self.dead.borrow_mut().push(window);
         }
     }
@@ -1122,10 +1221,14 @@ impl Shared {
     fn create(&self, node: NodeId, kind: WidgetKind) {
         let window = (kind.has_own_window() && !kind.is_file_dialog()).then(|| {
             let number = self.windows_made.get();
-            let window = Window::new(self.main, &self.listener, number, kind);
+            let is_embedded = self.is_embedded(node);
+            let window = Window::new(self.main, &self.listener, number, kind, is_embedded);
             self.windows_made.set(self.windows_made.get() + 1);
-            let number = sys::number(&window.native);
-            self.objects.borrow_mut().insert(number, node);
+            if let Some(native) = &window.native {
+                let number = sys::number(native);
+                self.objects.borrow_mut().insert(number, node);
+            }
+            self.fill_shell(node, &window.content);
             window
         });
         let own = Entry::new(self.main, &self.listener, kind);
@@ -1273,8 +1376,19 @@ impl Shared {
                 batch.retitled.push(node);
             }
             PropertyId::AccessibleLabel => window.set_name(name),
-            PropertyId::AccessibleDescription => window.native.setAccessibilityHelp(name),
+            PropertyId::AccessibleDescription => match &window.native {
+                Some(native) => native.setAccessibilityHelp(name),
+                None => {
+                    if let Some(shell) = self.shell(node) {
+                        shell.setAccessibilityHelp(name);
+                    }
+                }
+            },
             _ => batch.toggled.push(node),
+        }
+        if let Some(shell) = self.shell(node) {
+            let name = window.name_in_program();
+            shell.setAccessibilityLabel(name.as_deref());
         }
     }
 
@@ -1333,6 +1447,7 @@ impl Shared {
         // Before a window is chained anew, which leaves out what is gone.
         for (node, entry) in batch.destroyed {
             self.release(node);
+            self.leave_shell(node);
             self.bury(entry);
         }
         let mut windows = batch.left;
@@ -1411,8 +1526,13 @@ impl Shared {
             let Some(owner) = self.focus_in(&native) else {
                 continue;
             };
-            let is_kept =
-                self.keeps_focus(owner) && Self::top(&self.nodes.borrow(), owner) == Some(window);
+            let top = Self::top(&self.nodes.borrow(), owner);
+            // A program may have several embedded Windows in one window.
+            let is_here = top == Some(window)
+                || top.is_some_and(|top| {
+                    self.is_embedded(top) && self.window(top).as_ref() == Some(&native)
+                });
+            let is_kept = self.keeps_focus(owner) && is_here;
             if !is_kept {
                 native.makeFirstResponder(None);
             }
@@ -1422,8 +1542,10 @@ impl Shared {
     pub fn give_focus(&self, node: NodeId) -> Result<(), ActionError> {
         let (window, view) = {
             let nodes = self.nodes.borrow();
-            let window = Self::top(&nodes, node).and_then(|window| nodes.get(&window));
-            let window = window.and_then(|window| Some(window.window.as_ref()?.native.clone()));
+            let window = Self::top(&nodes, node);
+            let window = window.and_then(|window| Some((window, nodes.get(&window)?)));
+            let window =
+                window.and_then(|(node, window)| self.native_window(node, window.window.as_ref()?));
             let control = nodes.get(&node).and_then(|entry| entry.control.as_ref());
             let view = control.map(|control| control.native.keyed());
             window.zip(view).ok_or(ActionError::Hidden)?
@@ -1828,9 +1950,10 @@ impl Shared {
             return false;
         };
         let window = nodes.get(&root).and_then(|top| top.window.as_ref());
+        let window = window.and_then(|window| self.native_window(root, window));
         // Most have it not, and then nothing else has to be looked at. A window behind a
         // Dialog remembers its focus, and no key reaches it.
-        window.is_some_and(|window| self.focus_in(&window.native) == Some(node))
+        window.is_some_and(|window| self.focus_in(&window) == Some(node))
             && !self.is_covered(root)
             && self.is_shown(nodes, root)
             && entry.visible
@@ -1840,6 +1963,16 @@ impl Shared {
     fn act(&self, node: NodeId, action: &Action) -> Result<(), ActionError> {
         let kind = self.with_node(node, |entry| entry.kind);
         let kind = kind.ok_or(ActionError::StaleNode(node))?;
+        let root = Self::top(&self.nodes.borrow(), node);
+        if let Some(root) = root {
+            let is_scrolling = matches!(action, Action::ScrollTo | Action::ScrollToRow(_));
+            self.check_place(root, is_scrolling)?;
+            // The program around does both.
+            let is_its = matches!(action, Action::Close | Action::Resize { .. });
+            if is_its && self.is_embedded(node) {
+                return Err(ActionError::Unsupported);
+            }
+        }
         let send = |control: &NSControl| match sys::send_action(control) {
             true => Ok(()),
             false => Err(ActionError::Failed("the control has told nobody".into())),

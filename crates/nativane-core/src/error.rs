@@ -173,6 +173,12 @@ pub enum UsageError {
          the change in one `update`"
     )]
     ReplacedWhileUpdated(String),
+    /// The records have an order of their own, which nothing else gives them.
+    #[error(
+        "these records are kept sorted: put gives a record its place, and a click on a \
+         column sorts them"
+    )]
+    KeptSorted,
     /// A record that is changed keeps its key.
     #[error("the key of a record cannot change from {from:?} to {to:?}, put another record in")]
     ChangedKey {

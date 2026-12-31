@@ -509,6 +509,41 @@ func TestOtherGoroutines(t *testing.T) {
 	}
 }
 
+// A column keeps its handler where the binding can reach it, which only the goroutine
+// of the application may do.
+func TestAColumnTakesNoClickHandlerOfAnotherGoroutine(t *testing.T) {
+	var ran []string
+	told := runSorted(t, func(s *sortedScene) []func() {
+		hears := func(name string) func() {
+			return func() { ran = append(ran, name) }
+		}
+		// One has a handler, the other is kept sorted as well.
+		s.name.OnClick(hears("name"))
+		s.size.OnClick(hears("size"))
+		s.files.KeepSorted(s.size, bySize)
+		return []func(){func() {
+			text := printed(t, func() {
+				done := make(chan bool)
+				go func() {
+					defer close(done)
+					for range 100 {
+						s.name.OnClick(hears("elsewhere"))
+						s.size.OnClick(hears("elsewhere"))
+					}
+				}()
+				// Meanwhile the application makes columns.
+				for range 100 {
+					s.ui.TableColumn().OnClick(func() {})
+				}
+				<-done
+			})
+			contains(t, text, "TableColumn.OnClick: this belongs to the goroutine")
+		}, func() { s.click(0); s.click(1) }, func() {}}
+	})
+	equal(t, told, "")
+	equal(t, strings.Join(ran, " "), "name size")
+}
+
 func TestPostRunsInOrder(t *testing.T) {
 	var got []int
 	told := run(t, func(ui nativane.UI) []func() {

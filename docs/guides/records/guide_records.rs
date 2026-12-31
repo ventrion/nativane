@@ -1,6 +1,6 @@
 //! The program of the guide "Many records": the stock of a warehouse.
 
-use nativane::{Align, App, Records, RunError, SortOrder, TableColumn, TextAlign, Ui};
+use nativane::{Align, App, RunError, TextAlign, Ui};
 
 // snippet: record
 #[derive(Clone)]
@@ -49,8 +49,8 @@ fn build(ui: Ui) {
     // end: table
 
     // snippet: sort
-    sort_by(items, by_name, by_count, |a, b| a.name.cmp(&b.name));
-    sort_by(items, by_count, by_name, |a, b| a.count.cmp(&b.count));
+    items.keep_sorted(by_name, |a, b| a.name.cmp(&b.name));
+    items.keep_sorted(by_count, |a, b| a.count.cmp(&b.count));
     // end: sort
 
     // snippet: selection
@@ -114,19 +114,3 @@ fn build(ui: Ui) {
         );
     // end: window
 }
-
-// snippet: sort-by
-/// A click on the header of `column` sorts the records and moves the arrow.
-fn sort_by(
-    items: Records<Item>,
-    column: TableColumn,
-    other: TableColumn,
-    order: fn(&Item, &Item) -> std::cmp::Ordering,
-) {
-    column.on_click(move || {
-        items.sort_by(order);
-        column.sort(SortOrder::Ascending);
-        other.sort(SortOrder::None);
-    });
-}
-// end: sort-by

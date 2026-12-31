@@ -192,16 +192,15 @@ impl Example {
     /// Has the user do something at a node, if there is one here, until the Label
     /// `rating` has this text.
     fn user_acts(&mut self, target: &str, does: user::Does, expected: &str) {
-        self.user_acts_until(target, does, "rating", |text| text == expected);
+        self.user_acts_until(target, does, |it| it.text("rating") == expected);
     }
 
-    /// The same with another Label, and a text that is as expected.
+    /// The same until something else is as expected.
     fn user_acts_until(
         &mut self,
         target: &str,
         does: user::Does,
-        label: &str,
-        is_expected: impl Fn(&str) -> bool,
+        mut is_done: impl FnMut(&mut Example) -> bool,
     ) {
         let window = first_drawn(|| self.node("main"), |node| !node.outdated);
         let node = self.node(target).window_frame.unwrap();
@@ -214,7 +213,7 @@ impl Example {
         while user::acts(place, does) {
             // It takes the program a moment.
             for _ in 0..20 {
-                if is_expected(&self.text(label)) {
+                if is_done(self) {
                     return;
                 }
             }
@@ -307,7 +306,7 @@ fn the_counter_counts() {
     counter.close();
 }
 
-/// With GTK4 and on Windows the window and the list around it are those of another application.
+/// With GTK4, on Windows and on macOS the window and the list around it are those of another application.
 /// Elsewhere the same page is a program of its own.
 #[test]
 fn the_embedded_page_works_in_the_window_of_another_application() {
@@ -334,6 +333,9 @@ fn the_embedded_page_works_in_the_window_of_another_application() {
         // Of 560 by 320 physical pixels the frame and the list take their part.
         assert!(width > 150.0 && width < 400.0, "{width}");
         assert!(height > 100.0 && height < 320.0, "{height}");
+    }
+    if cfg!(all(target_os = "macos", feature = "appkit")) {
+        assert_eq!([width, height], [400.0, 320.0]);
     }
     // Between the paddings, whatever the window around it gives.
     assert_eq!(page.size("name")[0], width - 32.0);
@@ -523,8 +525,9 @@ fn the_contacts_are_edited_saved_and_opened_again() {
     book.act("country", ActionKind::SetValue, text("Germany"));
     book.act("reach-by", ActionKind::SetValue, text("Post"));
     book.act("favorite", ActionKind::Toggle, None);
-    assert_eq!(book.column("people", 0)[1], "★ Ada Lovelace");
-    assert_eq!(book.column("people", 1)[1], "Paris");
+    // Sorted by city, Paris comes after New York.
+    assert_eq!(book.column("people", 0)[2], "★ Ada Lovelace");
+    assert_eq!(book.column("people", 1)[2], "Paris");
     assert_eq!(book.title(), "Address book (changed)");
 
     // A row for each number, with its own input and button.
@@ -577,7 +580,7 @@ fn the_contacts_are_edited_saved_and_opened_again() {
     assert_eq!(book.title(), "friends.book");
     assert_eq!(book.column("people", 0).len(), 3);
     assert!(!book.node("name").enabled);
-    let ada = book.keys("people")[1].clone();
+    let ada = book.keys("people")[2].clone();
     book.act("people", ActionKind::SetValue, select(&ada));
     assert_eq!(book.value("name"), "Ada Lovelace");
     assert_eq!(book.value("city"), "Paris");
@@ -667,7 +670,7 @@ fn the_guide_records_are_sorted_selected_and_read() {
     assert_eq!(stock.text("total"), total);
     assert!(!stock.node("restock").enabled);
     stock.act("report", ActionKind::Click, None);
-    assert_eq!(stock.text("ends"), "From Bolt 00000 to Hinge 09999");
+    assert_eq!(stock.text("ends"), "From Bolt 00000 to Washer 09997");
 
     stock.act("by-count", ActionKind::Click, None);
     assert_eq!(stock.column("stock", 1)[..3], ["0", "0", "0"]);
@@ -688,7 +691,20 @@ fn the_guide_records_are_sorted_selected_and_read() {
     stock.act("restock", ActionKind::Click, None);
     assert_eq!(stock.text("total"), "10000 items, 2495400 pieces");
     stock.act("report", ActionKind::Click, None);
-    assert_eq!(stock.text("ends"), "From Bolt 00000 to Washer 09527");
+    // The second of them now has the most, and went to the end.
+    assert_eq!(stock.text("ends"), "From Bolt 00000 to Bolt 00010");
+
+    // A second click on the same header reverses.
+    stock.act("by-count", ActionKind::Click, None);
+    assert_eq!(stock.column("stock", 1)[0], "570");
+
+    // A click of a real user on a header sorts too. Only Linux has one here who
+    // can: on Windows `user` reaches controls of the application's own only.
+    if cfg!(target_os = "linux") {
+        stock.user_acts_until("by-name", user::Does::Click(20.0), |it| {
+            it.column("stock", 0)[0] == "Bolt 00000"
+        });
+    }
     stock.close();
 }
 
@@ -1064,7 +1080,7 @@ fn the_guide_3d_is_turned_by_nodes_by_the_user_and_by_itself() {
     // more than once, so the text is only another one.
     for does in [user::Does::Drag(40.0), user::Does::Right] {
         let before = crystal.text("degrees");
-        crystal.user_acts_until("solid", does, "degrees", |text| text != before);
+        crystal.user_acts_until("solid", does, |it| it.text("degrees") != before);
     }
     if let Some(first) = &first {
         // What is still to come of the user comes first.

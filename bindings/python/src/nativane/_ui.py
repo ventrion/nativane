@@ -6,7 +6,8 @@ import time
 from collections import deque
 from collections.abc import Callable, Iterable
 from threading import RLock, get_ident
-from typing import Final, TypeVar, TypeVarTuple
+from typing import TYPE_CHECKING, Final, TypeVar, TypeVarTuple
+from weakref import WeakValueDictionary
 
 from ._abi import ERROR_ENDED, ERROR_THREAD, OK
 from ._callbacks import Queue, hold, leave_queues_to_parent, release, run_text
@@ -29,6 +30,9 @@ from ._library import last_error, library
 from ._records import Records
 from ._signal import Recomputation, State
 from ._values import Refused, kind_of, shown, utf8
+
+if TYPE_CHECKING:
+    from ._node import _ColumnClick
 
 T = TypeVar("T")
 Ts = TypeVarTuple("Ts")
@@ -56,6 +60,7 @@ class UiBase:
         "__weakref__",
         "_app",
         "_collected",
+        "_columns",
         "_ended",
         "_functions",
         "_held",
@@ -89,6 +94,8 @@ class UiBase:
         # Those of them that compute a signal, the innermost last, and the lines whose
         # signals have read what is no input of them. Each is told of once.
         self._functions: list[Recomputation] = []
+        # The TableColumns that hear a click or sort, by their node.
+        self._columns: WeakValueDictionary[int, _ColumnClick] = WeakValueDictionary()
         self._told_at: set[tuple[str, int]] = set()
         # The errors that wait until the library computes nothing any more.
         self._held: deque[Error] = deque()
@@ -417,10 +424,12 @@ class UiBase:
         """Reports it if the function that computes a signal reads another one, or
         records with this one, that is no input of it. It would not learn of a change.
         For a caller who has seen that there is such a function."""
-        function = self._functions[-1]
-        # A forked process has only copies, which do not change.
+        # A forked process has only copies, which do not change. A signal that
+        # could not be made may be read on another thread, on which the list of
+        # functions is that of another one.
         if self._ended is not None or not signal:
             return
+        function = self._functions[-1]
         if function.is_told or signal in function.inputs:
             return
         function.is_told = True

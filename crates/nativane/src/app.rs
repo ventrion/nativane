@@ -157,13 +157,16 @@ impl App {
     /// The application ends when its last window has closed, as after the one around the
     /// widget was destroyed, or with [`Running::quit`]. The handle need not be kept.
     ///
-    /// On Windows it is an `HWND` for `SetParent`, see `nativane::win32::EmbeddedWindow`.
+    /// On Windows it is an `HWND` for `SetParent`, see `nativane::win32::EmbeddedWindow`, and on
+    /// macOS an `NSView` for `addSubview`, see `nativane::appkit::EmbeddedWindow`.
     ///
-    /// The errors are those of [`run`](Self::run). Those of turns are only printed. So far
-    /// this is there with GTK4 and on Windows.
+    /// The errors are those of [`run`](Self::run). Those of turns are only printed. It is
+    /// not there in a page of the web, where an application is always in an element, nor with
+    /// the headless backend.
     #[cfg(any(
         all(target_os = "linux", feature = "gtk"),
-        all(windows, feature = "win32")
+        all(windows, feature = "win32"),
+        all(target_os = "macos", feature = "appkit")
     ))]
     pub fn start<R: BuildResult>(self, build: impl FnOnce(Ui) -> R) -> Result<Running, RunError> {
         check_id(&self.id)?;
@@ -223,14 +226,16 @@ impl App {
 /// An application that [`App::start`] has started. Clones refer to the same one.
 #[cfg(any(
     all(target_os = "linux", feature = "gtk"),
-    all(windows, feature = "win32")
+    all(windows, feature = "win32"),
+    all(target_os = "macos", feature = "appkit")
 ))]
 #[derive(Clone)]
 pub struct Running(platform::Running);
 
 #[cfg(any(
     all(target_os = "linux", feature = "gtk"),
-    all(windows, feature = "win32")
+    all(windows, feature = "win32"),
+    all(target_os = "macos", feature = "appkit")
 ))]
 impl Running {
     /// Whether it has not ended yet.

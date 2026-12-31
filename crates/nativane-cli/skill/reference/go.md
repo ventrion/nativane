@@ -317,12 +317,15 @@ files.Update("src/main.rs", func(f *File) { f.Size = 14 })
 | `Update(key, func(record *T) { ... })` | Changes one in place, and returns whether there was one. The key stays the same. |
 | `Remove(key)` | Takes it out, and returns whether there was one. |
 | `SortFunc(func(a, b T) int { ... })` | Sorts them. Records that come later are not sorted in. |
+| `KeepSorted(column, func(a, b T) int { ... })` | A click on the header of the column sorts them by this order, and they stay sorted, see below. |
 | `Set(records)` | Replaces all by the elements of a slice, which it copies. |
 | `All()` | A copy of all of them, a `[]T` in their order, as to save them. |
 | `nativane.MapRecords(files, func(records []T) R { ... })` | A signal of all of them, for example for their number. The function neither changes nor keeps the slice. |
 | `Selected(keys)` | A signal of the records with the keys of another signal, a `[]T` in their order. What is gone is not in it. |
 
 Two records with the same key, or an empty key, are an error, which changes nothing, and so is an `Update` of a record that was replaced while its function ran. `Get`, `Update` and `Remove` of a key that is gone do nothing. If the function for the texts panics, or returns another number of them, the rows stay empty and the handler of `App.OnError` learns of it. `Insert` and `Remove` move every record after theirs, so take many out with one `Set` of those that stay.
+
+**Kept sorted.** Call `KeepSorted` once for each column. The first one named sorts at the start; a click on another sorts by that, a second click on the same one reverses, and the arrow shows it. Equal records keep their order, also reversed, the selection stays with its records, and the column's own click handler runs after the sort. A new, changed or replaced record goes to its place, so `SortFunc` and `Insert` are errors from then on. Do not sort by hand.
 
 A [List](#list) shows the same records as rows of nodes:
 
@@ -1285,7 +1288,7 @@ table.ContextMenu(ui.Menu().Child(remove))
 
 A column of a Table, with its header.
 
-`text` is its header. The Table does not sort: the application does, in `OnClick` of the TableColumn, and `sort` shows the arrow. A column is 120 pixels wide where `width` says nothing else, and what is left of the width of the Table is shared by `grow`. The user may drag its width, and the application does not learn of that.
+`text` is its header. The Table does not sort: name the column to the records with `keep_sorted`, and a click on it sorts them and keeps them so. Else the application sorts, in `OnClick` of the TableColumn, and `sort` shows the arrow. A column is 120 pixels wide where `width` says nothing else, and what is left of the width of the Table is shared by `grow`. The user may drag its width, and the application does not learn of that.
 
 `ui.TableColumn()` makes one, a `nativane.TableColumn`. It has no children.
 
@@ -1295,7 +1298,7 @@ A column of a Table, with its header.
 | `Width(value Length)`<br>`BindWidth(value Signal[Length])` | `Auto` | Width in logical pixels; for a Window or Dialog, the initial content width. |
 | `Grow(value float64)`<br>`BindGrow(value Signal[float64])` | `0` | Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width. Smallest: `0`. |
 | `TextAlign(value TextAlign)`<br>`BindTextAlign(value Signal[TextAlign])` | `TextAlignStart` | Where the texts of the column and its header are. |
-| `Sort(value SortOrder)`<br>`BindSort(value Signal[SortOrder])` | `SortOrderNone` | The arrow in the header. The rows are as the records are: the application sorts these. |
+| `Sort(value SortOrder)`<br>`BindSort(value Signal[SortOrder])` | `SortOrderNone` | The arrow in the header. The rows are as the records are, which the application sorts, unless the records are kept sorted: then they set this. |
 
 Shared properties: [common](#shared-common).
 

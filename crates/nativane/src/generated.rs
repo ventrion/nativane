@@ -5542,7 +5542,7 @@ impl TableColumn {
         *self
     }
 
-    /// The arrow in the header. The rows are as the records are: the application sorts these.
+    /// The arrow in the header. The rows are as the records are, which the application sorts, unless the records are kept sorted: then they set this.
     ///
     /// Default: [`SortOrder::None`].
     #[track_caller]
