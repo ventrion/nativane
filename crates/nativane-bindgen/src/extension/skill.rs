@@ -73,6 +73,9 @@ pub(super) fn generate(extension: &Extension) -> String {
         );
     }
     out.push('\n');
+    if let Some(kind) = extension.kinds.first() {
+        chains(&mut out, extension, kind);
+    }
     for kind in &extension.kinds {
         section(&mut out, extension, kind);
     }
@@ -80,6 +83,118 @@ pub(super) fn generate(extension: &Extension) -> String {
         values(&mut out, extension, one);
     }
     with_note(&out, &format!("<!-- {} -->", extension.is_generated()))
+}
+
+/// In each language, a node of the first kind with several methods in a chain: what every
+/// host has, its first property and its first event.
+fn chains(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
+    let (own, prefix) = (make(kind), extension.prefix());
+    let label = &kind.name;
+    let property = extension.kind_properties(kind).next();
+    let event = kind.events.first();
+    let takes = event.is_some_and(|event| event.payload.is_some());
+
+    let mut rust = vec![
+        format!("id(\"{own}\")"),
+        format!("accessible_label(\"{label}\")"),
+    ];
+    let (mut cpp, mut python) = (rust.clone(), rust.clone());
+    if let Some(property) = property {
+        let of = &property.name;
+        rust.push(format!(
+            "{of}({})",
+            literal(property, |of, value| {
+                rust_binding::enum_value(of, value)
+            })
+        ));
+        cpp.push(format!(
+            "{of}({})",
+            literal(property, |of, value| {
+                format!("{prefix}::{}::{}", cpp::name(of), cpp::name(value))
+            })
+        ));
+        let value = match property.default {
+            Default::Bool(true) => "True".to_owned(),
+            Default::Bool(false) => "False".to_owned(),
+            _ => literal(property, python::enum_value),
+        };
+        python.push(format!("{of}({value})"));
+    }
+    if let Some(event) = event {
+        let on = format!("on_{}", event.name);
+        let (closure, lambda, function) = match takes {
+            true => ("|_| {}", "[](const auto&) {}", "lambda _: None"),
+            false => ("|| {}", "[] {}", "lambda: None"),
+        };
+        rust.push(format!("{on}({closure})"));
+        cpp.push(format!("{on}({lambda})"));
+        python.push(format!("{on}({function})"));
+    }
+    // The type of an enum is imported with the function.
+    let names = match property.map(|property| &property.ty) {
+        Some(Type::Enum(of)) => format!("{of}, {own}"),
+        _ => own.clone(),
+    };
+    let in_braces = match names == own {
+        true => names.clone(),
+        false => format!("{{{names}}}"),
+    };
+    let _ = write!(
+        out,
+        "\n## To begin with\n\n```rust\nuse {prefix}::{in_braces};\n\n{own}(ui)\n    .{};\n```\n\n\
+         ```cpp\n{prefix}::{}(ui)\n    .{};\n```\n\n\
+         ```python\nfrom {prefix} import {names}\n\n(\n    {own}(ui)\n    .{}\n)\n```\n",
+        rust.join("\n    ."),
+        cpp::name(&kind.name),
+        cpp.join("\n    ."),
+        python.join("\n    ."),
+    );
+    let Some(module) = &extension.go else {
+        return;
+    };
+    let (package, ty) = (go_package(module), go_name(&kind.name));
+    let mut go = vec![
+        format!("{}(ui)", go_new(&package, &ty)),
+        format!("ID(\"{own}\")"),
+        format!("AccessibleLabel(\"{label}\")"),
+    ];
+    if let Some(property) = property {
+        let value = literal(property, |of, value| {
+            format!("{package}.{}", constant(of, value))
+        });
+        go.push(format!("{}({value})", go_name(&property.name)));
+    }
+    if let Some(event) = event {
+        let gets = event
+            .payload
+            .as_ref()
+            .map_or(String::new(), |payload| match &payload.ty {
+                Type::F64 => "float64".to_owned(),
+                Type::Enum(of) => format!("{package}.{}", go_name(of)),
+                ty => spelled(ty).to_owned(),
+            });
+        go.push(format!("On{}(func({gets}) {{}})", go_name(&event.name)));
+    }
+    let _ = write!(out, "\n```go\n{package}.{}\n```\n", go.join(".\n    "));
+}
+
+/// A value of the property: its default, but for a string.
+fn literal(property: &Property, of_enum: impl Fn(&str, &str) -> String) -> String {
+    match (&property.default, &property.ty) {
+        (Default::Bool(value), _) => value.to_string(),
+        (Default::F64(value), _) => format!("{value:?}"),
+        (Default::Enum(value), Type::Enum(of)) => of_enum(of, value),
+        // Not every language escapes alike.
+        _ => "\"text\"".to_owned(),
+    }
+}
+
+/// The name of the function of Go that makes a node of this type.
+fn go_new(package: &str, ty: &str) -> String {
+    match ty.to_lowercase() == package {
+        true => "New".to_owned(),
+        false => format!("New{ty}"),
+    }
 }
 
 /// The function that makes a node, but for Go.
@@ -99,11 +214,7 @@ fn section(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
     );
     if let Some(module) = &extension.go {
         let (package, ty) = (go_package(module), go_name(&kind.name));
-        let new = match ty.to_lowercase() == package {
-            true => "New".to_owned(),
-            false => format!("New{ty}"),
-        };
-        let _ = write!(out, ", in Go `{package}.{new}(ui)`");
+        let _ = write!(out, ", in Go `{package}.{}(ui)`", go_new(&package, &ty));
     }
     out.push_str(
         ". It has the properties that a NativeHost shares with other kinds, such as `id`, `width` \

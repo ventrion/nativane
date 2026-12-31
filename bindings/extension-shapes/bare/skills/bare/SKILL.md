@@ -19,6 +19,42 @@ An extension of Nativane. The skill `nativane` says how an application is writte
 
 The tables have the spelling of Rust, C++ and Python. A property takes a value or a signal, and each method returns the node. An `f64` is a `double` in C++ and a `float` in Python. In Go it is a `float64`, names are written `LikeThis`, and a signal goes to a method of its own, whose name begins with `Bind`.
 
+## To begin with
+
+```rust
+use bare::dial;
+
+dial(ui)
+    .id("dial")
+    .accessible_label("Dial")
+    .level(0.0);
+```
+
+```cpp
+bare::dial(ui)
+    .id("dial")
+    .accessible_label("Dial")
+    .level(0.0);
+```
+
+```python
+from bare import dial
+
+(
+    dial(ui)
+    .id("dial")
+    .accessible_label("Dial")
+    .level(0.0)
+)
+```
+
+```go
+bare.NewDial(ui).
+    ID("dial").
+    AccessibleLabel("Dial").
+    Level(0.0)
+```
+
 ## Dial
 
 A dial.
