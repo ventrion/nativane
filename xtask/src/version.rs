@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::ErrorKind;
 use std::path::Path;
 
 const WORKSPACE: &str = "Cargo.toml";
@@ -42,7 +43,13 @@ fn places(root: &Path) -> Result<Vec<(String, &'static str)>, String> {
         .map(|&(path, before)| (path.to_owned(), before))
         .collect();
     let mut names = Vec::new();
-    for entry in fs::read_dir(root.join(EXTENSIONS)).map_err(|e| format!("{EXTENSIONS}: {e}"))? {
+    let entries = match fs::read_dir(root.join(EXTENSIONS)) {
+        Ok(entries) => Some(entries),
+        // A checkout without extensions.
+        Err(error) if error.kind() == ErrorKind::NotFound => None,
+        Err(error) => return Err(format!("{EXTENSIONS}: {error}")),
+    };
+    for entry in entries.into_iter().flatten() {
         let entry = entry.map_err(|e| format!("{EXTENSIONS}: {e}"))?;
         names.push(entry.file_name().to_string_lossy().into_owned());
     }

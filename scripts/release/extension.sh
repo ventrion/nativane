@@ -162,6 +162,8 @@ build() {
 
 app=''
 cli=${CARGO_TARGET_DIR:-$target}/debug
+# In PATH, where the `:` of `D:` would divide it.
+[[ ! $is_windows ]] || cli=$(cygpath -u "$cli")
 test_directory=''
 
 # operate <what> <program> [argument...]: starts the program, and does with it what an agent
