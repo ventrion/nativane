@@ -2,7 +2,8 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 use std::time::Instant;
 
 use nativane_core::{
@@ -14,14 +15,17 @@ use nativane_win32::windows::Win32::UI::HiDpi::{
     SetThreadDpiAwarenessContext,
 };
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
-    EnableWindow, IsWindowEnabled, SetFocus, VK_DOWN, VK_ESCAPE, VK_RETURN, VK_SHIFT, VK_TAB, VK_UP,
+    EnableWindow, IsWindowEnabled, SetFocus, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_RETURN, VK_RIGHT,
+    VK_SHIFT, VK_TAB, VK_UP,
 };
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
 use nativane_win32::windows::core::w;
 use nativane_win32::{Sizes, attach, control, sizes};
 
 use crate::around::{Around, DEFAULT, Page, Scene, be_aware, focus, is_in, page, step, wait_for};
-use crate::support::{PATIENCE, alone, client, content, is_in_menu, outer, thread};
+use crate::support::{
+    PATIENCE, alone, client, content, is_dragging, is_in_menu, outer, post, thread,
+};
 use crate::user::{click, middle, press, right_click_at, type_text};
 
 const ESCAPED: usize = wm::IDCANCEL.0 as usize;
@@ -180,6 +184,9 @@ fn enter_and_the_arrows_stay_in_the_tree_and_escape_leaves_it() {
     page.wait_focus(other);
     press(&[], VK_RETURN);
     page.wait_click(other);
+    // As in a Window of its own.
+    press(&[VK_CONTROL], VK_RETURN);
+    page.wait_click(other);
     page.app.focus(area).unwrap();
     page.wait_focus(area);
     press(&[], VK_RETURN);
@@ -269,6 +276,31 @@ fn the_window_closes_with_the_window_around_it() {
     assert!(is_window(own));
     // SAFETY: takes a handle.
     unsafe { wm::DestroyWindow(own) }.unwrap();
+}
+
+/// The message that asks for the turn is taken, and the turn waits for its timer.
+#[test]
+fn the_window_closes_although_a_turn_waits_as_the_window_around_goes() {
+    let scene = Scene::new();
+    let (page, around) = (&scene.page, &scene.around);
+    around.show();
+    page.wait_shown(page.column);
+    around.state.is_last.set(true);
+    let has_run = Arc::new(AtomicBool::new(false));
+    let ran = Arc::clone(&has_run);
+    let poster = page.app.poster();
+    poster
+        .post(move |_| ran.store(true, Ordering::SeqCst))
+        .unwrap();
+    while step() == Some(true) {}
+    let waits = !has_run.load(Ordering::SeqCst);
+    assert!(waits, "the turn has run already");
+    around.destroy();
+    let since = Instant::now();
+    while step().is_some() {
+        assert!(since.elapsed() < PATIENCE);
+    }
+    assert_eq!(page.closed.get(), 1);
 }
 
 #[test]
@@ -429,7 +461,12 @@ fn two_dialogs_in_one_window_free_it_when_both_are_gone() {
         wm::MoveWindow(second.shell, 200, 0, 100, 35, true).unwrap();
     }
     around.show();
+    let behind = second.button(second.column, "behind");
+    second.wait_shown(behind);
     let (one, _) = first.dialog();
+    // Of the other application there is no node to name.
+    let click = second.app.perform(behind, &Action::Click);
+    assert_eq!(click, Err(ActionError::Disabled));
     let (two, _) = second.dialog();
     assert!(!is_enabled(around.window));
     first.app.close(one).unwrap();
@@ -441,6 +478,136 @@ fn two_dialogs_in_one_window_free_it_when_both_are_gone() {
     assert!(first.running.is_running());
     let label = first.add(WidgetKind::Label, "still there");
     first.wait_shown(label);
+}
+
+/// Another embedded Window of the same application, with a button, at the right of the
+/// window around.
+fn another(page: &Page, around: &Around) -> (NodeId, NodeId) {
+    let window = page.app.create(WidgetKind::Window).unwrap();
+    let column = page.app.create(WidgetKind::Column).unwrap();
+    page.app.append(window, column).unwrap();
+    let button = page.button(column, "beside");
+    let shell = nativane_win32::widget(&page.app, window).unwrap();
+    // SAFETY: takes handles and numbers.
+    unsafe {
+        wm::SetParent(shell, Some(around.window)).unwrap();
+        wm::MoveWindow(shell, 200, 0, 100, 35, true).unwrap();
+    }
+    (window, button)
+}
+
+#[test]
+fn a_dialog_over_one_embedded_window_covers_the_others_in_that_window() {
+    let scene = Scene::new();
+    let (page, around) = (&scene.page, &scene.around);
+    around.show();
+    let (_, beside) = another(page, around);
+    page.wait_shown(beside);
+    let click = |button| page.app.perform(button, &Action::Click);
+    assert_eq!(click(beside), Ok(()));
+    page.wait_click(beside);
+    let (dialog, accept) = page.dialog();
+    assert_eq!(click(beside), Err(ActionError::Covered(dialog)));
+    assert_eq!(click(accept), Ok(()));
+    page.wait_click(accept);
+    page.app.close(dialog).unwrap();
+    wait_for("it is free", || is_enabled(around.window));
+    assert_eq!(click(beside), Ok(()));
+}
+
+/// Windows destroys a Dialog with its owner. The loop has not run since the page has left
+/// that, so it has not given the Dialog to the other window.
+#[test]
+fn a_page_that_moves_as_its_window_goes_leaves_the_new_one_free() {
+    let scene = Scene::new();
+    let (page, around) = (&scene.page, &scene.around);
+    let button = page.button(page.column, "press");
+    around.show();
+    page.wait_shown(button);
+    let (dialog, _) = page.dialog();
+    let other = Around::new();
+    other.show();
+    other.take(page.shell);
+    around.destroy();
+    wait_for("the end of the Dialog", || {
+        page.app.observe(dialog).is_err() && is_enabled(other.window)
+    });
+    page.wait_shown(button);
+    assert_eq!(page.app.perform(button, &Action::Click), Ok(()));
+    assert_eq!(page.closed.get(), 0);
+}
+
+/// As the window around the first one is, not as the one that happens to have the lowest
+/// number: Windows gives the numbers of windows that are gone to new ones.
+#[test]
+fn it_is_dark_as_the_window_around_the_first_one_is() {
+    const DARK: u32 = 0x0030_2010;
+    let scene = Scene::new();
+    let (page, around) = (&scene.page, &scene.around);
+    around.state.color.set(DARK);
+    let number = |window: HWND| window.0 as usize;
+    let mut later = None;
+    for _ in 0..64 {
+        let window = page.app.create(WidgetKind::Window).unwrap();
+        let column = page.app.create(WidgetKind::Column).unwrap();
+        page.app.append(window, column).unwrap();
+        let shell = nativane_win32::widget(&page.app, window).unwrap();
+        later = Some((column, shell));
+        if number(shell) < number(page.shell) {
+            break;
+        }
+    }
+    let (column, shell) = later.unwrap();
+    let light = Around::new();
+    light.take(shell);
+    around.show();
+    light.show();
+    page.wait_shown(column);
+    let (dialog, _) = page.dialog();
+    wait_for("a dark Dialog", || {
+        page.app.request_drawing(dialog).unwrap();
+        let png = page.app.capture(dialog).unwrap().png;
+        let decoder = png::Decoder::new(std::io::Cursor::new(png));
+        let mut reader = decoder.read_info().unwrap();
+        let mut bytes = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut bytes).unwrap();
+        bytes[0] < 0x80
+    });
+}
+
+/// Alt+Space, Size, the arrows and Enter.
+#[test]
+fn the_keys_are_those_of_windows_while_the_user_sizes_the_window_around() {
+    let scene = Scene::new();
+    let (page, around) = (&scene.page, &scene.around);
+    let first = page.button(page.column, "first");
+    let save = page.button(page.column, "save");
+    page.set(save, PropertyId::Primary, true);
+    around.come_to_front();
+    page.wait_shown(save);
+    page.app.focus(first).unwrap();
+    page.wait_focus(first);
+    let width = || outer(around.window).right - outer(around.window).left;
+    let before = width();
+    post(around.window, wm::WM_SYSCOMMAND, wm::SC_SIZE as usize, 0);
+    let own = thread();
+    // Windows runs the loop while it lasts. Escape ends it if it has not got Enter.
+    let user = std::thread::spawn(move || {
+        let since = Instant::now();
+        while !is_dragging(own) {
+            assert!(since.elapsed() < PATIENCE, "no loop");
+            std::thread::yield_now();
+        }
+        for key in [VK_RIGHT, VK_RIGHT, VK_RETURN, VK_ESCAPE] {
+            press(&[], key);
+        }
+    });
+    let commands = &around.state.commands;
+    wait_for("Escape", || !commands.borrow().is_empty());
+    user.join().unwrap();
+    assert!(width() > before, "{} {before}", width());
+    assert!(page.has_focus(first));
+    assert!(page.clicked.borrow().is_empty());
 }
 
 #[test]

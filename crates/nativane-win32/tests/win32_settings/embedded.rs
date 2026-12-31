@@ -29,6 +29,20 @@ fn in_a_light_window_it_is_light_where_applications_are_dark() {
 }
 
 #[test]
+fn a_contrast_theme_that_is_chosen_while_the_page_is_open_has_its_colours() {
+    let scene = scene(Ui::new());
+    let corner = || scene.page.colors().0;
+    wait_for("the colours of the window", || corner() == [0xff; 3]);
+    scene.serial.choose_contrast(true);
+    // SAFETY: takes a constant.
+    let color = unsafe { GetSysColor(COLOR_BTNFACE) }.to_le_bytes();
+    assert_ne!(color[..3], [0xff; 3]);
+    wait_for("the colours of the theme", || corner() == color[..3]);
+    scene.serial.choose_contrast(false);
+    wait_for("those of the window again", || corner() == [0xff; 3]);
+}
+
+#[test]
 fn a_contrast_theme_has_its_own_colours() {
     let scene = scene(Ui::high_contrast());
     // SAFETY: takes a constant.

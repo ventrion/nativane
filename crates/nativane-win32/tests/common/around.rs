@@ -400,7 +400,9 @@ impl Page {
 pub struct Scene<T = MutexGuard<'static, ()>> {
     pub page: Page,
     pub around: Around,
-    _serial: T,
+    // Only the tests that change settings ask it for more.
+    #[allow(dead_code)]
+    pub serial: T,
 }
 
 impl Scene {
@@ -418,7 +420,7 @@ impl<T> Scene<T> {
         Scene {
             page,
             around,
-            _serial: serial,
+            serial,
         }
     }
 }
