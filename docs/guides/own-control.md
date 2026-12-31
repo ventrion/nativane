@@ -2863,7 +2863,7 @@ host.kind_name("Rating")
             rating.set(value[0] - '0');
     })
     .parts([star] { return std::views::iota(1, 6) | std::views::transform(star); })
-    .on_click_part([rating](const std::string& star) { rating.set(std::stoi(star)); });
+    .on_click_part([rating](const std::string& name) { rating.set(std::stoi(name)); });
 ```
 
 **Python**
@@ -2916,9 +2916,18 @@ host.KindName("Rating").
 
 ```text
 $ nativane node stars
+stars  Rating  value="3"  0,0 136x24  focused
+  part "1": "1 star"  0,0 24x24
+  part "2": "2 stars"  28,0 24x24
+  part "3": "3 stars"  56,0 24x24
+  part "4": "4 stars"  84,0 24x24
+  part "5": "5 stars"  112,0 24x24
 $ nativane click stars 4
+stars  Rating  value="4"  0,0 136x24  focused
 $ nativane set-value stars 2
+stars  Rating  value="2"  0,0 136x24  focused
 $ nativane node rating
+rating  Label  "2 stars"  148,3 51x18
 ```
 
 <!-- end file -->
@@ -3121,7 +3130,7 @@ void build(nativane::ui ui)
                 rating.set(value[0] - '0');
         })
         .parts([star] { return std::views::iota(1, 6) | std::views::transform(star); })
-        .on_click_part([rating](const std::string& star) { rating.set(std::stoi(star)); });
+        .on_click_part([rating](const std::string& name) { rating.set(std::stoi(name)); });
 
     auto lock = ui.checkbox()
                     .id("locked")

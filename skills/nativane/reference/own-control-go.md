@@ -911,9 +911,18 @@ host.KindName("Rating").
 
 ```text
 $ nativane node stars
+stars  Rating  value="3"  0,0 136x24  focused
+  part "1": "1 star"  0,0 24x24
+  part "2": "2 stars"  28,0 24x24
+  part "3": "3 stars"  56,0 24x24
+  part "4": "4 stars"  84,0 24x24
+  part "5": "5 stars"  112,0 24x24
 $ nativane click stars 4
+stars  Rating  value="4"  0,0 136x24  focused
 $ nativane set-value stars 2
+stars  Rating  value="2"  0,0 136x24  focused
 $ nativane node rating
+rating  Label  "2 stars"  148,3 51x18
 ```
 
 The picture that an agent takes shows the stars, as they are at that moment, also in the middle of an animation. It does not show what another part of the system draws into the window, such as a video or a page of the web on some platforms.

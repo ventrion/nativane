@@ -80,7 +80,7 @@ void build(nativane::ui ui)
                 rating.set(value[0] - '0');
         })
         .parts([star] { return std::views::iota(1, 6) | std::views::transform(star); })
-        .on_click_part([rating](const std::string& star) { rating.set(std::stoi(star)); });
+        .on_click_part([rating](const std::string& name) { rating.set(std::stoi(name)); });
     // end: agent
 
     auto lock = ui.checkbox()
