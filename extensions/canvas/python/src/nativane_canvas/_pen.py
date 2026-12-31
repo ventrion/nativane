@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, ClassVar, Final, NamedTuple, TypeVar, final
 
 from nativane import Rect, Signal, Ui
@@ -40,6 +40,8 @@ class Color:
     _role: float
     _light: int = 0
     _dark: int = 0
+    # As the numbers of the drawing, or why it is no colour.
+    _codes: tuple[float, float] | str = field(init=False, repr=False, compare=False)
 
     ACCENT: ClassVar[Color]
     """What is chosen or stands out."""
@@ -58,14 +60,16 @@ class Color:
         ``0xRRGGBB``."""
         return Color(0, light, dark)
 
-    def _codes(self) -> tuple[float, float] | str:
-        """As the numbers of the drawing, or why it is no colour."""
-        if self._role < 0:
-            return (self._role, self._role)
-        for one in (self._light, self._dark):
-            if not 0 <= one <= 0xFFFFFF:
-                return f"{one:#x} is no colour of the form 0xRRGGBB"
-        return (self._light * 256.0 + 255, self._dark * 256.0 + 255)
+    def __post_init__(self) -> None:
+        # Once, and not for each shape that is drawn with it.
+        codes: tuple[float, float] | str = (self._role, self._role)
+        if self._role >= 0:
+            codes = (self._light * 256.0 + 255, self._dark * 256.0 + 255)
+            for one in (self._light, self._dark):
+                if not 0 <= one <= 0xFFFFFF:
+                    codes = f"{one:#x} is no colour of the form 0xRRGGBB"
+                    break
+        object.__setattr__(self, "_codes", codes)
 
 
 Color.ACCENT = Color(-1)
@@ -138,7 +142,7 @@ class Brush:
         self._opacity = opacity
         # The width of the line, or below 0 to fill.
         self._line = line
-        codes = color._codes()
+        codes = color._codes
         # What is wrong with the paint is told by the shape that is drawn with it.
         self._is_fine = (
             not isinstance(codes, str)
@@ -237,7 +241,7 @@ class Brush:
     def _refuse(self, method: str, why: str) -> None:
         """``why`` says what is wrong with the shape itself, if something is, else
         it is the paint."""
-        codes = self._color._codes()
+        codes = self._color._codes
         why = (
             why
             or _wrong_number(self._opacity)
