@@ -349,7 +349,8 @@ impl Drop for Started {
 /// they have to go through `NSApplication`, as they do in every usual loop.
 ///
 /// When `NSApplication` is about to end the process (`terminate`), the application ends as with
-/// `quit`. A program that ends its loop in another way calls that itself.
+/// `quit`, but not out of a handler of the application itself, after which nothing runs any
+/// more. A program that ends its loop in another way calls `quit` itself.
 ///
 /// A panic of a handler does not leave the loop: it is only printed.
 pub fn start(

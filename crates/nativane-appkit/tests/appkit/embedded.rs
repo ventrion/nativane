@@ -64,6 +64,7 @@ tests![
 
 /// Those that need a process of their own.
 pub const CHILDREN: &[Test] = &[
+    ("open_a_message_and_a_panel", open_a_message_and_a_panel),
     ("keep_what_is_set_up", keep_what_is_set_up),
     ("end_with_terminate", end_with_terminate),
 ];
@@ -822,6 +823,11 @@ fn a_dialog_goes_with_the_window_around() {
 }
 
 fn a_message_and_a_dialog_for_files_are_over_the_window_around() {
+    // As for all tests with panels.
+    in_its_own_process("open_a_message_and_a_panel", true);
+}
+
+fn open_a_message_and_a_panel() {
     let page = page();
     let around = Around::new();
     around.put(&page);
@@ -1155,13 +1161,16 @@ fn turns_run_in_the_loops_of_appkit() {
 
 fn the_clipboard_answers_in_the_loop_of_the_program() {
     let page = page();
-    let pasted = Rc::new(Cell::new(false));
+    let pasted = Rc::<RefCell<Option<String>>>::default();
     page.app.copy_text("from the tree").unwrap();
     let own = Rc::clone(&pasted);
     page.app
-        .paste_text(move |text| own.set(text == "from the tree"))
+        .paste_text(move |text| {
+            own.replace(Some(text));
+        })
         .unwrap();
-    wait_for("the text", || pasted.get());
+    wait_for("an answer", || pasted.borrow().is_some());
+    assert_eq!(pasted.take().as_deref(), Some("from the tree"));
 }
 
 fn what_cannot_be_embedded_is_refused() {
