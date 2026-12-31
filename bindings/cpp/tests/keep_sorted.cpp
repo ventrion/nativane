@@ -300,12 +300,14 @@ void an_order_only_computes()
 {
     run_scene([](scene at) {
         auto files = at.files;
-        // Not `files`: its order is kept with it, and would hold it for good.
+        // Not `files`, nor `at` which has them: the order is kept with `files`, and
+        // would hold them for good.
+        auto size = at.size;
         auto others = at.ui.records(std::vector<file>{{"e", 1}}, &file::name);
         return steps{
             [=] {
                 files.keep_sorted(at.name, [=](const file& a, const file& b) {
-                    others.keep_sorted(at.size, &file::size);
+                    others.keep_sorted(size, &file::size);
                     return a.name < b.name;
                 });
                 CHECK_EQUAL(at.names(), std::string("abcd"));
