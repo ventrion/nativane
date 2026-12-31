@@ -36,12 +36,22 @@ struct stepper_library {
 /// How the number looks.
 enum class tone : std::int32_t { plain, strong };
 
-inline const char* name_of(tone of) { return of == tone::strong ? "strong" : "plain"; }
+inline const char* name_of(tone of)
+{
+    switch (of) {
+    case tone::plain:
+        return "plain";
+    case tone::strong:
+        return "strong";
+    }
+    return nullptr;
+}
 
 /// A number that the user changes with two buttons.
 class stepper : public nativane::extension<stepper, detail::stepper_library> {
 public:
     static constexpr const char* kind_name = "stepper";
+    static constexpr const char* described_name = "Stepper";
 
     explicit stepper(const nativane::ui& ui,
         std::source_location where = std::source_location::current())

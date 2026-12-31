@@ -4,9 +4,11 @@
 
 #include "nativane_sample.hpp"
 
+#include <cmath>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -31,7 +33,7 @@ void it_has_what_every_node_has()
         ui.window().child(ui.column().children({number}));
         run_steps(ui, {[=] {
             CHECK_EQUAL(property(number, "id"), "String(\"number\")");
-            CHECK_EQUAL(property(number, "kind_name"), "String(\"stepper\")");
+            CHECK_EQUAL(property(number, "kind_name"), "String(\"Stepper\")");
             CHECK_EQUAL(property(number, "enabled"), "Bool(false)");
             CHECK(std::string(nva_test_parts(number.handle())).find("more") != std::string::npos);
         }});
@@ -70,7 +72,14 @@ void a_property_takes_a_value_or_follows_a_signal_until_the_next_one()
                 // One that is refused changes nothing.
                 number.amount(second).amount(-1);
             },
-            [=] { CHECK(nativane_sample_test_amount() == 40); },
+            [=] {
+                CHECK(nativane_sample_test_amount() == 40);
+                // A number for an agent is written as C writes it, in every language.
+                number.amount(0.0000001);
+                CHECK_EQUAL(property(number, "value"), "String(\"1e-07\")");
+                number.amount(HUGE_VAL);
+                CHECK_EQUAL(property(number, "value"), "String(\"inf\")");
+            },
         });
     });
     CHECK(told->size() == 1);
@@ -374,6 +383,177 @@ void an_agent_enters_a_value_and_clicks_a_part()
     CHECK_EQUAL(told->at(0), "stepper.enter: \"many\" is no number");
 }
 
+void an_event_takes_its_turn_among_the_posted_functions()
+{
+    std::vector<std::string> log;
+    const auto told = run([&](nativane::ui ui) {
+        const stepper number = stepper(ui).on_change([&](double) { log.push_back("heard"); });
+        ui.window().child(number);
+        run_steps(ui, {
+            [&, ui] {
+                ui.post([&] { log.push_back("before"); });
+                nativane_sample_test_step(1);
+                ui.post([&] { log.push_back("after"); });
+            },
+            [&] { CHECK((log == std::vector<std::string>{"before", "heard", "after"})); },
+        });
+    });
+    CHECK(told->empty());
+}
+
+void a_value_of_an_enum_that_is_unknown_runs_no_handler()
+{
+    using nativane_sample::tone;
+    std::vector<std::string> log;
+    std::vector<std::string> all;
+    unsigned handled = 0, made = 0;
+    nativane::app app("org.example.Test");
+    app.on_error([&](const nativane::error& one) {
+        all.push_back(std::to_string(one.where().line()) + " " + one.type() + "." + one.method()
+            + ": " + one.message());
+    });
+    const int status = app.run([&](nativane::ui ui) {
+        const stepper number = stepper(ui).tone(ui.state(tone::plain));
+        handled = __LINE__ + 1;
+        number.on_tone_change([&](tone now) { log.push_back(name_of(now)); });
+        ui.window().child(number);
+        run_steps(ui, {
+            [] {
+                nativane_sample_test_tell_tone(7);
+                nativane_sample_test_tell_tone(1);
+            },
+            [&] {
+                CHECK((log == std::vector<std::string>{"strong"}));
+                // The signal is compared as after every event.
+                nativane_sample_test_tell_tone(7);
+            },
+            [&, ui, number] {
+                CHECK(nativane_sample_test_tone() == 0);
+                number.destroy();
+                // Without a handler, the line that has made the node.
+                made = __LINE__ + 1;
+                const stepper other(ui);
+                ui.window().child(other);
+                nativane_sample_test_tell_tone(8);
+            },
+            [] {},
+        });
+    });
+    CHECK(status == 0 && all.size() == 3);
+    const auto expected = [](unsigned line, const char* value) {
+        return std::to_string(line) + " stepper.on_tone_change: the library tells the value "
+            + value + ", which this binding does not know";
+    };
+    CHECK_EQUAL(all[0], expected(handled, "7"));
+    CHECK_EQUAL(all[1], expected(handled, "7"));
+    CHECK_EQUAL(all[2], expected(made, "8"));
+}
+
+/// The contract forbids a call of a function within `free`, which must not end the program.
+void a_library_that_tells_within_free_is_tolerated()
+{
+    const auto told = run([](nativane::ui ui) {
+        const stepper number = stepper(ui).on_change([](double) { CHECK(false); });
+        ui.window().child(number);
+        run_steps(ui, {
+            [=] {
+                nativane_sample_test_tell_on_free();
+                number.destroy();
+            },
+            [] { CHECK(nativane_sample_test_count() == 0); },
+        });
+    });
+    CHECK(told->empty());
+}
+
+void another_thread_is_refused_before_anything_is_touched()
+{
+    const auto told = run([](nativane::ui ui) {
+        const stepper number = stepper(ui).amount(2);
+        ui.window().child(number);
+        run_steps(ui, {
+            [=] {
+                const std::string text = printed([&] {
+                    std::thread([=] { number.amount(3).reset().on_change([](double) {}); }).join();
+                });
+                for (const char* method : {"stepper.amount: ", "stepper.reset: ",
+                         "stepper.on_change: "})
+                    CHECK(text.find(method) != std::string::npos);
+            },
+            [] { CHECK(nativane_sample_test_amount() == 2); },
+        });
+    });
+    CHECK(told->empty());
+}
+
+/// A binding that was written for the next version of the library.
+struct newer_library : nativane_sample::detail::stepper_library {
+    static constexpr std::uint32_t needs = NATIVANE_SAMPLE_VERSION + 1;
+};
+
+struct newer : nativane::extension<newer, newer_library> {
+    static constexpr const char* kind_name = "newer";
+    static constexpr const char* described_name = "Newer";
+    explicit newer(const nativane::ui& ui,
+        std::source_location where = std::source_location::current())
+        : extension(ui, where)
+    {
+    }
+};
+
+void a_library_that_does_not_serve_is_an_error_of_new()
+{
+    const auto told = run([](nativane::ui ui) {
+        ui.window();
+        run_steps(ui, {[=] {
+            newer(ui).width(1).destroy();
+            CHECK(nativane_sample_test_count() == 0);
+        }});
+    });
+    CHECK(told->size() == 1);
+    CHECK_EQUAL(told->at(0), "newer.new: the library has the version 0.1, and this needs 0.2");
+}
+
+/// One whose widget is shown by a function that says that there is no screen.
+struct unseen_library : nativane_sample::detail::stepper_library {
+    static nva_status show(nva_node, void*) { return NVA_ERROR_CAPABILITY; }
+};
+
+struct unseen : nativane::extension<unseen, unseen_library> {
+    static constexpr const char* kind_name = "unseen";
+    static constexpr const char* described_name = "Unseen";
+    explicit unseen(const nativane::ui& ui,
+        std::source_location where = std::source_location::current())
+        : extension(ui, where)
+    {
+    }
+};
+
+void without_a_screen_the_instance_is_made_and_its_widget_is_not_shown()
+{
+    const auto told = run([](nativane::ui ui) {
+        ui.window().child(unseen(ui));
+        run_steps(ui, {[] { CHECK(nativane_sample_test_count() == 1); }});
+    });
+    CHECK(told->empty());
+}
+
+void it_follows_a_signal_of_the_application()
+{
+    std::vector<int> followed;
+    const auto told = run([&](nativane::ui ui) {
+        const auto level = ui.state(2);
+        const stepper number = stepper(ui);
+        CHECK(number.follow(level, [&](int now) { followed.push_back(now); }).amount(1) == number);
+        ui.window().child(number);
+        run_steps(ui, {
+            [=] { level.set(3); },
+            [&] { CHECK((followed == std::vector<int>{2, 3})); },
+        });
+    });
+    CHECK(told->empty());
+}
+
 } // namespace
 
 int main()
@@ -387,4 +567,11 @@ int main()
     RUN(the_instance_is_freed_when_its_node_ends_whatever_ends_that);
     RUN(an_error_names_the_line_of_the_application);
     RUN(an_agent_enters_a_value_and_clicks_a_part);
+    RUN(an_event_takes_its_turn_among_the_posted_functions);
+    RUN(a_value_of_an_enum_that_is_unknown_runs_no_handler);
+    RUN(a_library_that_tells_within_free_is_tolerated);
+    RUN(another_thread_is_refused_before_anything_is_touched);
+    RUN(a_library_that_does_not_serve_is_an_error_of_new);
+    RUN(without_a_screen_the_instance_is_made_and_its_widget_is_not_shown);
+    RUN(it_follows_a_signal_of_the_application);
 }
