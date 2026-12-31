@@ -18,7 +18,8 @@
 
     App("org.example.Counter").run(build)
 
-``App`` starts an application, ``Ui`` makes its nodes, states and records, and each
+``App`` starts an application, in a loop of its own with ``run`` or in that of
+a program with ``start``, ``Ui`` makes its nodes, states and records, and each
 widget kind is a class whose methods build and change a node.
 
 Handlers. ``on_click`` and the others take a function. One that needs statements is
@@ -45,7 +46,7 @@ other thread hands its results over with ``Ui.post``, and ends when that returns
 """
 
 from . import _widgets
-from ._app import App
+from ._app import App, Running
 from ._errors import Error, InterfaceError, RunError
 from ._host import Part, Rect
 from ._node import Child, Node
@@ -67,6 +68,7 @@ __all__ = [
     "Records",
     "Rect",
     "RunError",
+    "Running",
     "Signal",
     "State",
     "Texts",

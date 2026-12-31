@@ -41,6 +41,7 @@ mypy_path = [
     "src",
     "tests",
     "conformance",
+    "examples",
     "../extension-test/python/src",
     "../extension-shapes/bare/python/src",
     "../extension-shapes/awkward/python/src",
@@ -80,6 +81,7 @@ include = ["src", "../extension-shapes/bare/python/src", "../extension-shapes/aw
 extraPaths = [
     "src",
     "conformance",
+    "examples",
     "../extension-test/python/src",
     "../extension-shapes/bare/python/src",
     "../extension-shapes/awkward/python/src",

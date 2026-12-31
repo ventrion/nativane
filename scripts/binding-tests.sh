@@ -368,6 +368,10 @@ test_python() {
         python=$(command -v python3)
         python_tests
     fi
+    # A page in a program of the platform. On macOS its program needs PyObjC.
+    [[ $backend == headless ]] ||
+        NATIVANE_PYTHON=$python examples "$root/$files/examples" \
+            the_embedded_page_works_in_the_window_of_another_application
     NATIVANE_PYTHON=$python examples "$root/$files/examples" the_counter_counts \
         the_form_greets_whoever_accepts_the_terms the_tasks_are_added_ticked_off_and_removed
     # Each guide has its programs in a directory of its own.

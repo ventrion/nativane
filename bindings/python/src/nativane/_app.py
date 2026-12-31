@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import sys
 import threading
+import weakref
 from collections.abc import Callable
 from typing import Self
 
 from ._abi import ABI_VERSION, ERROR_CALLBACK, ERROR_INTERFACE, ERROR_LIMIT, OK
-from ._callbacks import hold, is_in_callback, release, run_error
+from ._callbacks import hold, is_in_callback, release, release_owner, run_error
+from ._embedded import autorelease_pool
 from ._errors import (
     Call,
     Error,
@@ -27,9 +29,69 @@ from ._values import kind_of, shown
 from ._widgets import Ui
 
 
+class Running:
+    """An application that ``App.start`` has started within a program that has the
+    loop. ``quit`` ends it, and so does the end of a ``with`` statement::
+
+        with app.start(build):
+            run_the_loop_of_the_program()
+
+    Nothing else does: it goes on if this object is let go, until its last window has
+    closed, as after the end of the window around it.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ("__weakref__", "_ui")
+
+    def __init__(self, ui: Ui) -> None:
+        self._ui = ui
+
+    @property
+    def is_running(self) -> bool:
+        """Whether the application has not ended."""
+        return self._ui._ended is None
+
+    def quit(self) -> None:
+        """Ends the application as ``Ui.quit`` does, and at once: the ``on_closed``
+        of its windows have run when this returns. Call it before the program ends
+        its loop, as no turn comes after that.
+
+        In a handler of the application, or another function that it runs, the end
+        comes after that and this returns before. So it does on another thread than
+        the one that has started the application, where the loop ends it. Not for an
+        event of a widget in one of its native hosts, which would go within its own
+        event: call ``Ui.quit`` there. Once the application has ended, this does
+        nothing.
+
+        A ``SystemExit`` or ``KeyboardInterrupt`` of a handler ends the application,
+        and the loop of the program goes on. This raises it, and so does the end of
+        the ``with`` statement.
+        """
+        ui = self._ui
+        if ui._is_other_thread:
+            ui.quit()
+            return
+        if ui._ended is None:
+            ui._posted.quit()
+            library.nva_app_quit_now(ui._app)
+        outcome, ui._outcome = ui._outcome, None
+        if outcome is not None:
+            try:
+                raise outcome
+            finally:
+                # Its traceback has this frame, which would keep both.
+                del outcome
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_exception: object) -> None:
+        self.quit()
+
+
 class App:
     """An application: its id, and what it does with errors. ``run`` shows its
-    interface::
+    interface, and ``start`` does so within a program that has the loop::
 
         def build(ui: Ui) -> None:
             ui.window().title("Hello").child(ui.label().text("Hello"))
@@ -159,15 +221,77 @@ class App:
         if status != OK:
             raise RunError(message)
 
+    @edge
+    def start(self, build: Callable[[Ui], object]) -> Running:
+        """Builds the interface with ``build`` within a program that has windows and
+        a loop of its own, and returns after the first turn. The program gets the
+        widget of a window from the module of its platform, such as
+        ``nativane.gtk``, and puts it where it likes::
 
-def _new(id: str) -> int:
+            from nativane import gtk
+
+            def build(ui: Ui) -> None:
+                window = ui.window().child(ui.checkbox().text("Show hidden files"))
+                stack.add_child(gtk.widget(window))
+
+            page = App("org.example.Files").start(build)
+
+        The loop of the program runs the application, until its last window has
+        closed, as after the end of the window around it, or until ``quit`` of what
+        this returns. A variable that holds the widget keeps the window around from
+        letting it go.
+
+        The errors are those of ``run``, and are raised. Those of later turns go to
+        the handler of ``on_error``. It may be called in a handler of another
+        application.
+        """
+        call = Call("App", "start")
+        if not callable(build):
+            raise RunError(
+                "`start` takes the function that builds the interface, not "
+                f"{shown(build)}"
+            )
+        ui = Ui(self._on_error)
+        ui._collected = self._wrong.copy()
+        entry = _Started(ui)
+        status, message = OK, ""
+        try:
+            ui._open(_new(self._id, "nva_app_new_within"))
+            library.nva_app_on_error(ui._app, run_error, hold(entry), release_owner)
+            with autorelease_pool():
+                _build(ui, Given(call, build))
+            if ui._outcome is None:
+                status = library.nva_app_start(ui._app)
+                message = last_error()
+        except BaseException:
+            ui._end()
+            raise
+        if status == ERROR_INTERFACE:
+            message = message.replace("nva_window_new", "`ui.window()`")
+        if status != OK or (ui._outcome is not None and ui._ended is None):
+            outcome, ui._outcome = ui._outcome, None
+            ui._end()
+            if outcome is None:
+                raise RunError(message)
+            if status != OK:
+                tell(message)
+            try:
+                raise outcome
+            finally:
+                del outcome
+        running = Running(ui)
+        entry.handle = weakref.ref(running)
+        return running
+
+
+def _new(id: str, function: str = "nva_app_new") -> int:
     app = 0
     try:
         data = id.encode()
     except (AttributeError, UnicodeEncodeError):
         message = f"the id is a text such as 'org.example.Notes', not {shown(id)}"
     else:
-        app = library.nva_app_new(ABI_VERSION, data, len(data))
+        app = getattr(library, function)(ABI_VERSION, data, len(data))
         message = "" if app else last_error()
     if not app:
         raise RunError(f"the application cannot start: {message}")
@@ -226,3 +350,22 @@ class _Errors:
             ui._report(error, is_computed=True)
         else:
             tell(last_error())
+
+
+class _Started(_Errors):
+    """The same for an application of `App.start`, which also learns of its end."""
+
+    __slots__ = ("handle",)
+
+    def __init__(self, ui: Ui) -> None:
+        super().__init__(ui)
+        self.handle: weakref.ref[Running] | None = None
+
+    def release(self) -> None:
+        ui = self._ui
+        ui._end_of_started()
+        # Nobody is left to raise it.
+        is_kept = self.handle is not None and self.handle() is not None
+        if ui._outcome is not None and self.handle is not None and not is_kept:
+            outcome, ui._outcome = ui._outcome, None
+            tell("a handler has ended the application with", describe(outcome))
