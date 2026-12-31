@@ -138,7 +138,7 @@ fn library(extension: &Extension) -> String {
              fn new() -> Result<Self, Error>;\n\n\
              /// The widget, always the same one.\nfn widget(&self) -> Self::Widget;\n\n\
              /// Its address for the other languages, `GtkWidget`, `HWND` or `NSView`, or null for\n\
-             /// a stand-in.\nfn address(&self) -> *mut std::ffi::c_void;\n\n",
+             /// a stand-in.\nfn widget_address(&self) -> *mut std::ffi::c_void;\n\n",
             text::line(&kind.doc),
             kind.name
         );
@@ -216,9 +216,9 @@ fn binding(extension: &Extension) -> String {
 fn set(name: &str, ty: &Type) -> String {
     match ty {
         Type::String => {
-            format!("|control: &Control, {name}: String| Library::set_{name}(control, &{name})")
+            format!("|control_: &Control_, {name}: String| Library_::set_{name}(control_, &{name})")
         }
-        _ => format!("Library::set_{name}"),
+        _ => format!("Library_::set_{name}"),
     }
 }
 
@@ -226,10 +226,10 @@ fn set(name: &str, ty: &Type) -> String {
 fn tell(event: &KindEvent) -> String {
     let name = &event.name;
     match event.payload {
-        Some(_) => format!("Library::on_{name}"),
+        Some(_) => format!("Library_::on_{name}"),
         None => {
             let tell = "Box::new(move || tell(()))";
-            format!("|control: &Control, tell| Library::on_{name}(control, {tell})")
+            format!("|control_: &Control_, tell| Library_::on_{name}(control_, {tell})")
         }
     }
 }
@@ -242,15 +242,15 @@ fn handle(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
         out,
         "pub use of_{function}::*;\n\nmod of_{function} {{\n\
          use nativane::extension::Extension;\nuse nativane::{{IntoProperty, Ui}};\n\n\
-         use super::library::{name} as Library;\nuse super::*;\n\n\
-         type Control = crate::platform::{name};\n\n\
-         nativane::extension! {{\n/// {doc}\npub struct {name}(Control);\n}}\n\n\
+         use super::library::{name} as Library_;\nuse super::*;\n\n\
+         type Control_ = crate::platform::{name};\n\n\
+         nativane::extension! {{\n/// {doc}\npub struct {name}(Control_);\n}}\n\n\
          /// Makes {} [`{name}`].\n#[track_caller]\npub fn {function}(ui: Ui) -> {name} {{\n\
-         {name}(Extension::new(ui, {name:?}, <Control as Library>::new, Library::widget)",
+         {name}(Extension::new(ui, {name:?}, <Control_ as Library_>::new, Library_::widget)",
         crate::rust::article(name)
     );
     if let Some(value) = kind.value.as_ref().and_then(|key| extension.property(key)) {
-        let _ = write!(out, "\n.value({:?}, Library::enter)", value.name);
+        let _ = write!(out, "\n.value({:?}, Library_::enter)", value.name);
     }
     for event in &kind.events {
         let of = event.payload.as_ref().and_then(|p| p.property.as_ref());
@@ -266,11 +266,11 @@ fn handle(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
     }
     if kind.parts {
         out.push_str(
-            "\n.parts(|control: &Control| {\n\
-             let parts = Library::parts(control).into_iter();\n\
+            "\n.parts(|control_: &Control_| {\n\
+             let parts = Library_::parts(control_).into_iter();\n\
              parts.map(|one| nativane::Part {\nname: one.name,\ntext: one.text,\n\
              frame: nativane::Rect { x: one.x, y: one.y, width: one.width, height: one.height },\n\
-             }).collect()\n}, Library::click_part)",
+             }).collect()\n}, Library_::click_part)",
         );
     }
     let _ = writeln!(out, ")\n}}\n\nimpl {name} {{");
@@ -313,8 +313,8 @@ fn handle(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
             .map(|p| format!(", {}", p.name))
             .collect();
         let run = match given.is_empty() {
-            true => format!("Library::{}", call.name),
-            false => format!("|control| Library::{}(control{given})", call.name),
+            true => format!("Library_::{}", call.name),
+            false => format!("|control_| Library_::{}(control_{given})", call.name),
         };
         let _ = write!(
             out,
@@ -559,7 +559,7 @@ fn exports(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
         "",
         " -> *mut c_void",
         &format!(
-            "let address = |one: &platform::{name}| run(|| Ok(library::{name}::address(one)));\n\
+            "let address = |one: &platform::{name}| run(|| Ok(library::{name}::widget_address(one)));\n\
              find(of).and_then(|one| address(&one)).unwrap_or(std::ptr::null_mut())"
         ),
     );

@@ -47,6 +47,72 @@ impl std::fmt::Display for ThreeWordEnum {
     }
 }
 
+/// A plain word.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+pub enum Platform {
+    /// A plain word.
+    #[default]
+    Flag,
+}
+
+impl Platform {
+    /// Its number in C.
+    pub fn code(self) -> i32 {
+        match self {
+            Platform::Flag => 11,
+        }
+    }
+
+    /// The value with this number in C, if there is one.
+    pub fn from_code(code: i32) -> Option<Platform> {
+        match code {
+            11 => Some(Platform::Flag),
+            _ => None,
+        }
+    }
+}
+
+impl std::fmt::Display for Platform {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Platform::Flag => "flag",
+        })
+    }
+}
+
+/// A plain word.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+pub enum Control {
+    /// A plain word.
+    #[default]
+    Start,
+}
+
+impl Control {
+    /// Its number in C.
+    pub fn code(self) -> i32 {
+        match self {
+            Control::Start => 12,
+        }
+    }
+
+    /// The value with this number in C, if there is one.
+    pub fn from_code(code: i32) -> Option<Control> {
+        match code {
+            12 => Some(Control::Start),
+            _ => None,
+        }
+    }
+}
+
+impl std::fmt::Display for Control {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Control::Start => "start",
+        })
+    }
+}
+
 /// What the widgets do. The type `platform::X` of this crate implements the trait `X`
 /// for each platform that it is for, and its end is that of the widget.
 ///
@@ -116,13 +182,22 @@ pub mod library {
 
         /// Its address for the other languages, `GtkWidget`, `HWND` or `NSView`, or null for
         /// a stand-in.
-        fn address(&self) -> *mut std::ffi::c_void;
+        fn widget_address(&self) -> *mut std::ffi::c_void;
 
         /// Ends with a backslash \.
         fn set_very_long_name(&self, very_long_name: f64) -> Result<(), Error>;
 
         /// Ends with """
         fn set_url(&self, url: &str) -> Result<(), Error>;
+
+        /// A name that the browser view has.
+        fn set_address(&self, address: &str) -> Result<(), Error>;
+
+        /// A plain word.
+        fn set_control(&self, control: bool) -> Result<(), Error>;
+
+        /// A plain word.
+        fn set_library(&self, library: &str) -> Result<(), Error>;
 
         /// Two lines, and ??/.
         fn set_is_very_bright(&self, is_very_bright: bool) -> Result<(), Error>;
@@ -142,11 +217,34 @@ pub mod library {
         /// 100% {other} %s
         fn on_which_one_change(&self, tell: Box<dyn Fn(ThreeWordEnum)>) -> Result<(), Error>;
 
+        /// The value has changed.
+        fn on_address(&self, tell: Box<dyn Fn(String)>) -> Result<(), Error>;
+
         /// C:\Users\.
         fn on_nothing_to_tell(&self, tell: Box<dyn Fn()>) -> Result<(), Error>;
 
         /// */ "
         fn do_nothing_at_all(&self) -> Result<(), Error>;
+
+        /// A call whose parameters are plain words.
+        ///
+        /// `control`: A plain word.
+        ///
+        /// `start`: A plain word.
+        ///
+        /// `flag`: A plain word.
+        ///
+        /// `library`: A plain word.
+        ///
+        /// `platform`: A plain word.
+        fn start(
+            &self,
+            control: bool,
+            start: &str,
+            flag: bool,
+            library: f64,
+            platform: Platform,
+        ) -> Result<(), Error>;
 
         /// Takes """ one of each \.
         ///
@@ -189,10 +287,27 @@ pub mod library {
 
         /// Its address for the other languages, `GtkWidget`, `HWND` or `NSView`, or null for
         /// a stand-in.
-        fn address(&self) -> *mut std::ffi::c_void;
+        fn widget_address(&self) -> *mut std::ffi::c_void;
 
         /// Ends with a backslash \.
         fn set_very_long_name(&self, very_long_name: f64) -> Result<(), Error>;
+    }
+
+    /// A plain word.
+    pub trait Library: Sized + 'static {
+        /// What the Rust binding shows: `gtk4::Widget`, `HWND`, `Retained<NSView>`, or `()`
+        /// for a stand-in without a screen.
+        type Widget;
+
+        /// Makes one, also if something that it needs is not there yet.
+        fn new() -> Result<Self, Error>;
+
+        /// The widget, always the same one.
+        fn widget(&self) -> Self::Widget;
+
+        /// Its address for the other languages, `GtkWidget`, `HWND` or `NSView`, or null for
+        /// a stand-in.
+        fn widget_address(&self) -> *mut std::ffi::c_void;
     }
 }
 
@@ -206,47 +321,52 @@ mod binding {
 
     nativane::extension_enum!(ThreeWordEnum { OneTwoThree = "one_two_three", UrlOfId = "url_of_id" });
 
+    nativane::extension_enum!(Platform { Flag = "flag" });
+
+    nativane::extension_enum!(Control { Start = "start" });
+
     pub use of_gauge2::*;
 
     mod of_gauge2 {
         use nativane::extension::Extension;
         use nativane::{IntoProperty, Ui};
 
-        use super::library::Gauge2 as Library;
+        use super::library::Gauge2 as Library_;
         use super::*;
 
-        type Control = crate::platform::Gauge2;
+        type Control_ = crate::platform::Gauge2;
 
         nativane::extension! {
         /// A "gauge" */ \.
-        pub struct Gauge2(Control);
+        pub struct Gauge2(Control_);
         }
 
         /// Makes a [`Gauge2`].
         #[track_caller]
         pub fn gauge2(ui: Ui) -> Gauge2 {
             Gauge2(
-                Extension::new(ui, "Gauge2", <Control as Library>::new, Library::widget)
-                    .value("url", Library::enter)
+                Extension::new(ui, "Gauge2", <Control_ as Library_>::new, Library_::widget)
+                    .value("address", Library_::enter)
                     .edits(
                         "very_long_name",
                         "on_very_big_change",
-                        Library::on_very_big_change,
+                        Library_::on_very_big_change,
                     )
-                    .edits("url", "on_url_change", Library::on_url_change)
+                    .edits("url", "on_url_change", Library_::on_url_change)
                     .edits(
                         "is_very_bright",
                         "on_bright_light_change",
-                        Library::on_bright_light_change,
+                        Library_::on_bright_light_change,
                     )
                     .edits(
                         "which_of_three",
                         "on_which_one_change",
-                        Library::on_which_one_change,
+                        Library_::on_which_one_change,
                     )
+                    .edits("address", "on_address", Library_::on_address)
                     .parts(
-                        |control: &Control| {
-                            let parts = Library::parts(control).into_iter();
+                        |control_: &Control_| {
+                            let parts = Library_::parts(control_).into_iter();
                             parts
                                 .map(|one| nativane::Part {
                                     name: one.name,
@@ -260,7 +380,7 @@ mod binding {
                                 })
                                 .collect()
                         },
-                        Library::click_part,
+                        Library_::click_part,
                     ),
             )
         }
@@ -274,7 +394,7 @@ mod binding {
                 self.0.set(
                     "very_long_name",
                     very_long_name,
-                    Library::set_very_long_name,
+                    Library_::set_very_long_name,
                 );
                 *self
             }
@@ -284,9 +404,48 @@ mod binding {
             /// Default: `"a \"*/\" \\ \"\"\" %s {} `\n// \\"`.
             #[track_caller]
             pub fn url(&self, url: impl IntoProperty<String>) -> Gauge2 {
-                self.0.set("url", url, |control: &Control, url: String| {
-                    Library::set_url(control, &url)
+                self.0.set("url", url, |control_: &Control_, url: String| {
+                    Library_::set_url(control_, &url)
                 });
+                *self
+            }
+
+            /// A name that the browser view has.
+            ///
+            /// Default: `""`.
+            #[track_caller]
+            pub fn address(&self, address: impl IntoProperty<String>) -> Gauge2 {
+                self.0.set(
+                    "address",
+                    address,
+                    |control_: &Control_, address: String| {
+                        Library_::set_address(control_, &address)
+                    },
+                );
+                *self
+            }
+
+            /// A plain word.
+            ///
+            /// Default: `false`.
+            #[track_caller]
+            pub fn control(&self, control: impl IntoProperty<bool>) -> Gauge2 {
+                self.0.set("control", control, Library_::set_control);
+                *self
+            }
+
+            /// A plain word.
+            ///
+            /// Default: `""`.
+            #[track_caller]
+            pub fn library(&self, library: impl IntoProperty<String>) -> Gauge2 {
+                self.0.set(
+                    "library",
+                    library,
+                    |control_: &Control_, library: String| {
+                        Library_::set_library(control_, &library)
+                    },
+                );
                 *self
             }
 
@@ -298,7 +457,7 @@ mod binding {
                 self.0.set(
                     "is_very_bright",
                     is_very_bright,
-                    Library::set_is_very_bright,
+                    Library_::set_is_very_bright,
                 );
                 *self
             }
@@ -314,7 +473,7 @@ mod binding {
                 self.0.set(
                     "which_of_three",
                     which_of_three,
-                    Library::set_which_of_three,
+                    Library_::set_which_of_three,
                 );
                 *self
             }
@@ -323,14 +482,14 @@ mod binding {
             #[track_caller]
             pub fn on_very_big_change(&self, handler: impl FnMut(f64) + 'static) -> Gauge2 {
                 self.0
-                    .on("on_very_big_change", handler, Library::on_very_big_change);
+                    .on("on_very_big_change", handler, Library_::on_very_big_change);
                 *self
             }
 
             /// URL ends with a backslash \.
             #[track_caller]
             pub fn on_url_change(&self, handler: impl FnMut(String) + 'static) -> Gauge2 {
-                self.0.on("on_url_change", handler, Library::on_url_change);
+                self.0.on("on_url_change", handler, Library_::on_url_change);
                 *self
             }
 
@@ -340,7 +499,7 @@ mod binding {
                 self.0.on(
                     "on_bright_light_change",
                     handler,
-                    Library::on_bright_light_change,
+                    Library_::on_bright_light_change,
                 );
                 *self
             }
@@ -351,8 +510,18 @@ mod binding {
                 &self,
                 handler: impl FnMut(ThreeWordEnum) + 'static,
             ) -> Gauge2 {
-                self.0
-                    .on("on_which_one_change", handler, Library::on_which_one_change);
+                self.0.on(
+                    "on_which_one_change",
+                    handler,
+                    Library_::on_which_one_change,
+                );
+                *self
+            }
+
+            /// The value has changed.
+            #[track_caller]
+            pub fn on_address(&self, handler: impl FnMut(String) + 'static) -> Gauge2 {
+                self.0.on("on_address", handler, Library_::on_address);
                 *self
             }
 
@@ -362,8 +531,8 @@ mod binding {
                 self.0.on(
                     "on_nothing_to_tell",
                     move |()| handler(),
-                    |control: &Control, tell| {
-                        Library::on_nothing_to_tell(control, Box::new(move || tell(())))
+                    |control_: &Control_, tell| {
+                        Library_::on_nothing_to_tell(control_, Box::new(move || tell(())))
                     },
                 );
                 *self
@@ -372,7 +541,34 @@ mod binding {
             /// */ "
             #[track_caller]
             pub fn do_nothing_at_all(&self) -> Gauge2 {
-                self.0.call("do_nothing_at_all", Library::do_nothing_at_all);
+                self.0
+                    .call("do_nothing_at_all", Library_::do_nothing_at_all);
+                *self
+            }
+
+            /// A call whose parameters are plain words.
+            ///
+            /// `control`: A plain word.
+            ///
+            /// `start`: A plain word.
+            ///
+            /// `flag`: A plain word.
+            ///
+            /// `library`: A plain word.
+            ///
+            /// `platform`: A plain word.
+            #[track_caller]
+            pub fn start(
+                &self,
+                control: bool,
+                start: &str,
+                flag: bool,
+                library: f64,
+                platform: Platform,
+            ) -> Gauge2 {
+                self.0.call("start", |control_| {
+                    Library_::start(control_, control, start, flag, library, platform)
+                });
                 *self
             }
 
@@ -393,9 +589,9 @@ mod binding {
                 whether_or_not: bool,
                 id_of_url: ThreeWordEnum,
             ) -> Gauge2 {
-                self.0.call("take_all_of_them", |control| {
-                    Library::take_all_of_them(
-                        control,
+                self.0.call("take_all_of_them", |control_| {
+                    Library_::take_all_of_them(
+                        control_,
                         some_long_number,
                         url,
                         whether_or_not,
@@ -413,14 +609,14 @@ mod binding {
         use nativane::extension::Extension;
         use nativane::{IntoProperty, Ui};
 
-        use super::library::SmallRoundThing as Library;
+        use super::library::SmallRoundThing as Library_;
         use super::*;
 
-        type Control = crate::platform::SmallRoundThing;
+        type Control_ = crate::platform::SmallRoundThing;
 
         nativane::extension! {
         /// """ and "
-        pub struct SmallRoundThing(Control);
+        pub struct SmallRoundThing(Control_);
         }
 
         /// Makes a [`SmallRoundThing`].
@@ -429,8 +625,8 @@ mod binding {
             SmallRoundThing(Extension::new(
                 ui,
                 "SmallRoundThing",
-                <Control as Library>::new,
-                Library::widget,
+                <Control_ as Library_>::new,
+                Library_::widget,
             ))
         }
 
@@ -446,11 +642,41 @@ mod binding {
                 self.0.set(
                     "very_long_name",
                     very_long_name,
-                    Library::set_very_long_name,
+                    Library_::set_very_long_name,
                 );
                 *self
             }
         }
+    }
+
+    pub use of_library::*;
+
+    mod of_library {
+        use nativane::extension::Extension;
+        use nativane::{IntoProperty, Ui};
+
+        use super::library::Library as Library_;
+        use super::*;
+
+        type Control_ = crate::platform::Library;
+
+        nativane::extension! {
+        /// A plain word.
+        pub struct Library(Control_);
+        }
+
+        /// Makes a [`Library`].
+        #[track_caller]
+        pub fn library(ui: Ui) -> Library {
+            Library(Extension::new(
+                ui,
+                "Library",
+                <Control_ as Library_>::new,
+                Library_::widget,
+            ))
+        }
+
+        impl Library {}
     }
 }
 
@@ -593,7 +819,7 @@ mod c_abi {
 
     #[unsafe(no_mangle)]
     extern "C" fn gauge2_gauge2_widget(of: *mut platform::Gauge2) -> *mut c_void {
-        let address = |one: &platform::Gauge2| run(|| Ok(library::Gauge2::address(one)));
+        let address = |one: &platform::Gauge2| run(|| Ok(library::Gauge2::widget_address(one)));
         find(of)
             .and_then(|one| address(&one))
             .unwrap_or(std::ptr::null_mut())
@@ -618,6 +844,41 @@ mod c_abi {
         // SAFETY: the header demands texts and functions as they are used here.
         call(of, |control| {
             library::Gauge2::set_url(control, unsafe { utf8(given_url, given_url_len) }?)
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn gauge2_gauge2_set_address(
+        of: *mut platform::Gauge2,
+        given_address: *const c_char,
+        given_address_len: usize,
+    ) -> i32 {
+        // SAFETY: the header demands texts and functions as they are used here.
+        call(of, |control| {
+            library::Gauge2::set_address(control, unsafe {
+                utf8(given_address, given_address_len)
+            }?)
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn gauge2_gauge2_set_control(of: *mut platform::Gauge2, given_control: i32) -> i32 {
+        call(of, |control| {
+            library::Gauge2::set_control(control, given_control != 0)
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn gauge2_gauge2_set_library(
+        of: *mut platform::Gauge2,
+        given_library: *const c_char,
+        given_library_len: usize,
+    ) -> i32 {
+        // SAFETY: the header demands texts and functions as they are used here.
+        call(of, |control| {
+            library::Gauge2::set_library(control, unsafe {
+                utf8(given_library, given_library_len)
+            }?)
         })
     }
 
@@ -724,6 +985,25 @@ mod c_abi {
     }
 
     #[unsafe(no_mangle)]
+    unsafe extern "C" fn gauge2_gauge2_on_address(
+        of: *mut platform::Gauge2,
+        function: Option<unsafe extern "C" fn(*mut c_void, *const c_char, usize)>,
+        user_data: *mut c_void,
+    ) -> i32 {
+        // SAFETY: the header demands texts and functions as they are used here.
+        call(of, |control| {
+            library::Gauge2::on_address(
+                control,
+                Box::new(move |value: String| {
+                    if let Some(function) = function {
+                        unsafe { function(user_data, value.as_ptr().cast(), value.len()) };
+                    }
+                }),
+            )
+        })
+    }
+
+    #[unsafe(no_mangle)]
     unsafe extern "C" fn gauge2_gauge2_on_nothing_to_tell(
         of: *mut platform::Gauge2,
         function: Option<unsafe extern "C" fn(*mut c_void)>,
@@ -745,6 +1025,29 @@ mod c_abi {
     #[unsafe(no_mangle)]
     extern "C" fn gauge2_gauge2_do_nothing_at_all(of: *mut platform::Gauge2) -> i32 {
         call(of, library::Gauge2::do_nothing_at_all)
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn gauge2_gauge2_start(
+        of: *mut platform::Gauge2,
+        given_control: i32,
+        given_start: *const c_char,
+        given_start_len: usize,
+        given_flag: i32,
+        given_library: f64,
+        given_platform: i32,
+    ) -> i32 {
+        // SAFETY: the header demands texts and functions as they are used here.
+        call(of, |control| {
+            library::Gauge2::start(
+                control,
+                given_control != 0,
+                unsafe { utf8(given_start, given_start_len) }?,
+                given_flag != 0,
+                given_library,
+                known(Platform::from_code(given_platform), given_platform)?,
+            )
+        })
     }
 
     #[unsafe(no_mangle)]
@@ -837,8 +1140,9 @@ mod c_abi {
     extern "C" fn gauge2_small_round_thing_widget(
         of: *mut platform::SmallRoundThing,
     ) -> *mut c_void {
-        let address =
-            |one: &platform::SmallRoundThing| run(|| Ok(library::SmallRoundThing::address(one)));
+        let address = |one: &platform::SmallRoundThing| {
+            run(|| Ok(library::SmallRoundThing::widget_address(one)))
+        };
         find(of)
             .and_then(|one| address(&one))
             .unwrap_or(std::ptr::null_mut())
@@ -856,6 +1160,24 @@ mod c_abi {
 
     #[unsafe(no_mangle)]
     extern "C" fn gauge2_small_round_thing_free(of: *mut platform::SmallRoundThing) {
+        free(of)
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn gauge2_library_new() -> *mut platform::Library {
+        make(<platform::Library as library::Library>::new)
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn gauge2_library_widget(of: *mut platform::Library) -> *mut c_void {
+        let address = |one: &platform::Library| run(|| Ok(library::Library::widget_address(one)));
+        find(of)
+            .and_then(|one| address(&one))
+            .unwrap_or(std::ptr::null_mut())
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn gauge2_library_free(of: *mut platform::Library) {
         free(of)
     }
 }

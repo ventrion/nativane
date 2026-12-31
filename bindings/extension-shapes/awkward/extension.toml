@@ -15,6 +15,17 @@ values = [
   { name = "url_of_id", code = 2, doc = 'C:\Users\' },
 ]
 
+# Plain words that authors want, which the generator has to leave to them.
+[[enum]]
+name = "Platform"
+doc = "A plain word."
+values = [{ name = "flag", code = 11, doc = "A plain word." }]
+
+[[enum]]
+name = "Control"
+doc = "A plain word."
+values = [{ name = "start", code = 12, doc = "A plain word." }]
+
 [[property]]
 name = "very_long_name"
 type = "f64"
@@ -26,6 +37,24 @@ name = "url"
 type = "string"
 default = "a \"*/\" \\ \"\"\" %s {} `\n// \\"
 doc = 'Ends with """'
+
+[[property]]
+name = "address"
+type = "string"
+default = ""
+doc = "A name that the browser view has."
+
+[[property]]
+name = "control"
+type = "bool"
+default = false
+doc = "A plain word."
+
+[[property]]
+name = "library"
+type = "string"
+default = ""
+doc = "A plain word."
 
 [[property]]
 name = "is_very_bright"
@@ -56,12 +85,27 @@ name = "which_one_change"
 doc = "100% {other} %s"
 
 [[event]]
+name = "address"
+doc = "The value has changed."
+
+[[event]]
 name = "nothing_to_tell"
 doc = 'C:\Users\'
 
 [[call]]
 name = "do_nothing_at_all"
 doc = '*/ "'
+
+[[call]]
+name = "start"
+doc = "A call whose parameters are plain words."
+parameters = [
+  { name = "control", type = "bool", doc = "A plain word." },
+  { name = "start", type = "string", doc = "A plain word." },
+  { name = "flag", type = "bool", doc = "A plain word." },
+  { name = "library", type = "f64", doc = "A plain word." },
+  { name = "platform", type = "Platform", doc = "A plain word." },
+]
 
 [[call]]
 name = "take_all_of_them"
@@ -76,19 +120,32 @@ parameters = [
 [[kind]]
 name = "Gauge2"
 doc = 'A "gauge" */ \'
-properties = ["very_long_name", "url", "is_very_bright", "which_of_three"]
+properties = [
+  "very_long_name",
+  "url",
+  "address",
+  "control",
+  "library",
+  "is_very_bright",
+  "which_of_three",
+]
 events = [
   { name = "very_big_change", property = "very_long_name" },
   { name = "url_change", property = "url" },
   { name = "bright_light_change", property = "is_very_bright" },
   { name = "which_one_change", property = "which_of_three" },
+  { name = "address", property = "address" },
   { name = "nothing_to_tell" },
 ]
-calls = ["do_nothing_at_all", "take_all_of_them"]
-value = "url"
+calls = ["do_nothing_at_all", "start", "take_all_of_them"]
+value = "address"
 parts = true
 
 [[kind]]
 name = "SmallRoundThing"
 doc = '""" and "'
 properties = ["very_long_name"]
+
+[[kind]]
+name = "Library"
+doc = "A plain word."

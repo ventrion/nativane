@@ -116,7 +116,7 @@ pub mod library {
 
         /// Its address for the other languages, `GtkWidget`, `HWND` or `NSView`, or null for
         /// a stand-in.
-        fn address(&self) -> *mut std::ffi::c_void;
+        fn widget_address(&self) -> *mut std::ffi::c_void;
 
         /// The number.
         fn set_amount(&self, amount: f64) -> Result<(), Error>;
@@ -197,29 +197,29 @@ mod binding {
         use nativane::extension::Extension;
         use nativane::{IntoProperty, Ui};
 
-        use super::library::Stepper as Library;
+        use super::library::Stepper as Library_;
         use super::*;
 
-        type Control = crate::platform::Stepper;
+        type Control_ = crate::platform::Stepper;
 
         nativane::extension! {
         /// A number that the user changes with two buttons.
-        pub struct Stepper(Control);
+        pub struct Stepper(Control_);
         }
 
         /// Makes a [`Stepper`].
         #[track_caller]
         pub fn stepper(ui: Ui) -> Stepper {
             Stepper(
-                Extension::new(ui, "Stepper", <Control as Library>::new, Library::widget)
-                    .value("amount", Library::enter)
-                    .edits("amount", "on_change", Library::on_change)
-                    .edits("wraps", "on_wraps_change", Library::on_wraps_change)
-                    .edits("unit", "on_unit_change", Library::on_unit_change)
-                    .edits("tone", "on_tone_change", Library::on_tone_change)
+                Extension::new(ui, "Stepper", <Control_ as Library_>::new, Library_::widget)
+                    .value("amount", Library_::enter)
+                    .edits("amount", "on_change", Library_::on_change)
+                    .edits("wraps", "on_wraps_change", Library_::on_wraps_change)
+                    .edits("unit", "on_unit_change", Library_::on_unit_change)
+                    .edits("tone", "on_tone_change", Library_::on_tone_change)
                     .parts(
-                        |control: &Control| {
-                            let parts = Library::parts(control).into_iter();
+                        |control_: &Control_| {
+                            let parts = Library_::parts(control_).into_iter();
                             parts
                                 .map(|one| nativane::Part {
                                     name: one.name,
@@ -233,7 +233,7 @@ mod binding {
                                 })
                                 .collect()
                         },
-                        Library::click_part,
+                        Library_::click_part,
                     ),
             )
         }
@@ -244,7 +244,7 @@ mod binding {
             /// Default: `0`.
             #[track_caller]
             pub fn amount(&self, amount: impl IntoProperty<f64>) -> Stepper {
-                self.0.set("amount", amount, Library::set_amount);
+                self.0.set("amount", amount, Library_::set_amount);
                 *self
             }
 
@@ -253,7 +253,7 @@ mod binding {
             /// Default: `false`.
             #[track_caller]
             pub fn wraps(&self, wraps: impl IntoProperty<bool>) -> Stepper {
-                self.0.set("wraps", wraps, Library::set_wraps);
+                self.0.set("wraps", wraps, Library_::set_wraps);
                 *self
             }
 
@@ -262,9 +262,10 @@ mod binding {
             /// Default: `""`.
             #[track_caller]
             pub fn unit(&self, unit: impl IntoProperty<String>) -> Stepper {
-                self.0.set("unit", unit, |control: &Control, unit: String| {
-                    Library::set_unit(control, &unit)
-                });
+                self.0
+                    .set("unit", unit, |control_: &Control_, unit: String| {
+                        Library_::set_unit(control_, &unit)
+                    });
                 *self
             }
 
@@ -273,14 +274,14 @@ mod binding {
             /// Default: `Tone::Plain`.
             #[track_caller]
             pub fn tone(&self, tone: impl IntoProperty<Tone>) -> Stepper {
-                self.0.set("tone", tone, Library::set_tone);
+                self.0.set("tone", tone, Library_::set_tone);
                 *self
             }
 
             /// The user has changed the number.
             #[track_caller]
             pub fn on_change(&self, handler: impl FnMut(f64) + 'static) -> Stepper {
-                self.0.on("on_change", handler, Library::on_change);
+                self.0.on("on_change", handler, Library_::on_change);
                 *self
             }
 
@@ -288,7 +289,7 @@ mod binding {
             #[track_caller]
             pub fn on_wraps_change(&self, handler: impl FnMut(bool) + 'static) -> Stepper {
                 self.0
-                    .on("on_wraps_change", handler, Library::on_wraps_change);
+                    .on("on_wraps_change", handler, Library_::on_wraps_change);
                 *self
             }
 
@@ -296,7 +297,7 @@ mod binding {
             #[track_caller]
             pub fn on_unit_change(&self, handler: impl FnMut(String) + 'static) -> Stepper {
                 self.0
-                    .on("on_unit_change", handler, Library::on_unit_change);
+                    .on("on_unit_change", handler, Library_::on_unit_change);
                 *self
             }
 
@@ -304,7 +305,7 @@ mod binding {
             #[track_caller]
             pub fn on_tone_change(&self, handler: impl FnMut(Tone) + 'static) -> Stepper {
                 self.0
-                    .on("on_tone_change", handler, Library::on_tone_change);
+                    .on("on_tone_change", handler, Library_::on_tone_change);
                 *self
             }
 
@@ -314,8 +315,8 @@ mod binding {
                 self.0.on(
                     "on_limit",
                     move |()| handler(),
-                    |control: &Control, tell| {
-                        Library::on_limit(control, Box::new(move || tell(())))
+                    |control_: &Control_, tell| {
+                        Library_::on_limit(control_, Box::new(move || tell(())))
                     },
                 );
                 *self
@@ -324,7 +325,7 @@ mod binding {
             /// Goes back to the number that it began with.
             #[track_caller]
             pub fn reset(&self) -> Stepper {
-                self.0.call("reset", Library::reset);
+                self.0.call("reset", Library_::reset);
                 *self
             }
 
@@ -333,7 +334,8 @@ mod binding {
             /// `wraps`: Whether it does.
             #[track_caller]
             pub fn wrap(&self, wraps: bool) -> Stepper {
-                self.0.call("wrap", |control| Library::wrap(control, wraps));
+                self.0
+                    .call("wrap", |control_| Library_::wrap(control_, wraps));
                 *self
             }
 
@@ -343,7 +345,7 @@ mod binding {
             #[track_caller]
             pub fn rename(&self, unit: &str) -> Stepper {
                 self.0
-                    .call("rename", |control| Library::rename(control, unit));
+                    .call("rename", |control_| Library_::rename(control_, unit));
                 *self
             }
 
@@ -353,7 +355,7 @@ mod binding {
             #[track_caller]
             pub fn paint(&self, tone: Tone) -> Stepper {
                 self.0
-                    .call("paint", |control| Library::paint(control, tone));
+                    .call("paint", |control_| Library_::paint(control_, tone));
                 *self
             }
 
@@ -365,7 +367,7 @@ mod binding {
             #[track_caller]
             pub fn step(&self, by: f64, times: f64) -> Stepper {
                 self.0
-                    .call("step", |control| Library::step(control, by, times));
+                    .call("step", |control_| Library_::step(control_, by, times));
                 *self
             }
         }
@@ -513,7 +515,7 @@ mod c_abi {
     extern "C" fn nativane_extension_test_stepper_widget(
         of: *mut platform::Stepper,
     ) -> *mut c_void {
-        let address = |one: &platform::Stepper| run(|| Ok(library::Stepper::address(one)));
+        let address = |one: &platform::Stepper| run(|| Ok(library::Stepper::widget_address(one)));
         find(of)
             .and_then(|one| address(&one))
             .unwrap_or(std::ptr::null_mut())

@@ -2,8 +2,8 @@
 
 use std::ffi::c_void;
 
-use crate::ThreeWordEnum;
 use crate::library::{self, Error, Part};
+use crate::{Platform, ThreeWordEnum};
 
 pub struct Gauge2;
 
@@ -16,7 +16,7 @@ impl library::Gauge2 for Gauge2 {
 
     fn widget(&self) {}
 
-    fn address(&self) -> *mut c_void {
+    fn widget_address(&self) -> *mut c_void {
         std::ptr::null_mut()
     }
 
@@ -25,6 +25,18 @@ impl library::Gauge2 for Gauge2 {
     }
 
     fn set_url(&self, _: &str) -> Result<(), Error> {
+        Ok(())
+    }
+
+    fn set_address(&self, _: &str) -> Result<(), Error> {
+        Ok(())
+    }
+
+    fn set_control(&self, _: bool) -> Result<(), Error> {
+        Ok(())
+    }
+
+    fn set_library(&self, _: &str) -> Result<(), Error> {
         Ok(())
     }
 
@@ -52,11 +64,19 @@ impl library::Gauge2 for Gauge2 {
         Ok(())
     }
 
+    fn on_address(&self, _: Box<dyn Fn(String)>) -> Result<(), Error> {
+        Ok(())
+    }
+
     fn on_nothing_to_tell(&self, _: Box<dyn Fn()>) -> Result<(), Error> {
         Ok(())
     }
 
     fn do_nothing_at_all(&self) -> Result<(), Error> {
+        Ok(())
+    }
+
+    fn start(&self, _: bool, _: &str, _: bool, _: f64, _: Platform) -> Result<(), Error> {
         Ok(())
     }
 
@@ -88,11 +108,27 @@ impl library::SmallRoundThing for SmallRoundThing {
 
     fn widget(&self) {}
 
-    fn address(&self) -> *mut c_void {
+    fn widget_address(&self) -> *mut c_void {
         std::ptr::null_mut()
     }
 
     fn set_very_long_name(&self, _: f64) -> Result<(), Error> {
         Ok(())
+    }
+}
+
+pub struct Library;
+
+impl library::Library for Library {
+    type Widget = ();
+
+    fn new() -> Result<Library, Error> {
+        Ok(Library)
+    }
+
+    fn widget(&self) {}
+
+    fn widget_address(&self) -> *mut c_void {
+        std::ptr::null_mut()
     }
 }

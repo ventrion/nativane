@@ -10,17 +10,21 @@ from collections.abc import Callable
 from typing import Self
 
 from nativane import Signal, Ui
-from nativane.extension import Extension, Library
+from nativane.extension import Extension, Library as _Library
 
 __all__ = [
+    "Control",
     "Gauge2",
+    "Library",
+    "Platform",
     "SmallRoundThing",
     "ThreeWordEnum",
     "gauge2",
+    "library",
     "small_round_thing",
 ]
 
-_LIBRARY = Library(__name__, "gauge2", version=(0, 1))
+_LIBRARY = _Library(__name__, "gauge2", version=(0, 1))
 
 
 class ThreeWordEnum(enum.Enum):
@@ -33,6 +37,20 @@ class ThreeWordEnum(enum.Enum):
     """C:\\Users\\"""
 
 
+class Platform(enum.Enum):
+    """A plain word."""
+
+    FLAG = 11
+    """A plain word."""
+
+
+class Control(enum.Enum):
+    """A plain word."""
+
+    START = 12
+    """A plain word."""
+
+
 class Gauge2(Extension):
     """A "gauge" */ \\"""
 
@@ -40,11 +58,12 @@ class Gauge2(Extension):
 
     def __init__(self, ui: Ui) -> None:
         super().__init__(ui, _LIBRARY, "gauge2")
-        self._value_for_agent("url")
+        self._value_for_agent("address")
         self._edits("very_long_name", "on_very_big_change", builtins.float)
         self._edits("url", "on_url_change", builtins.str)
         self._edits("is_very_bright", "on_bright_light_change", builtins.bool)
         self._edits("which_of_three", "on_which_one_change", ThreeWordEnum)
+        self._edits("address", "on_address", builtins.str)
         self._parts()
 
     def very_long_name(
@@ -62,6 +81,27 @@ class Gauge2(Extension):
         Default: ``"a \\"*/\\" \\\\ \\"\\"\\" %s {} `\\n// \\\\"``.
         """
         return self._set("url", builtins.str, url)
+
+    def address(self, address: builtins.str | Signal[builtins.str]) -> Self:
+        """A name that the browser view has.
+
+        Default: ``""``.
+        """
+        return self._set("address", builtins.str, address)
+
+    def control(self, control: builtins.bool | Signal[builtins.bool]) -> Self:
+        """A plain word.
+
+        Default: ``False``.
+        """
+        return self._set("control", builtins.bool, control)
+
+    def library(self, library: builtins.str | Signal[builtins.str]) -> Self:
+        """A plain word.
+
+        Default: ``""``.
+        """
+        return self._set("library", builtins.str, library)
 
     def is_very_bright(
         self, is_very_bright: builtins.bool | Signal[builtins.bool]
@@ -99,6 +139,10 @@ class Gauge2(Extension):
         """100% {other} %s"""
         return self._on("on_which_one_change", ThreeWordEnum, handler)
 
+    def on_address(self, handler: Callable[[builtins.str], object]) -> Self:
+        """The value has changed."""
+        return self._on("on_address", builtins.str, handler)
+
     def on_nothing_to_tell(self, handler: Callable[[], object]) -> Self:
         """C:\\Users\\"""
         return self._on("on_nothing_to_tell", None, handler)
@@ -106,6 +150,25 @@ class Gauge2(Extension):
     def do_nothing_at_all(self) -> Self:
         """*/ \""""
         return self._invoke("do_nothing_at_all")
+
+    def start(
+        self, control: builtins.bool, start: builtins.str, flag: builtins.bool, library: builtins.float, platform: Platform
+    ) -> Self:
+        """A call whose parameters are plain words.
+
+        ``control``: A plain word.
+
+        ``start``: A plain word.
+
+        ``flag``: A plain word.
+
+        ``library``: A plain word.
+
+        ``platform``: A plain word.
+        """
+        return self._invoke(
+            "start", (builtins.bool, control), (builtins.str, start), (builtins.bool, flag), (builtins.float, library), (Platform, platform)
+        )
 
     def take_all_of_them(
         self, some_long_number: builtins.float, url: builtins.str, whether_or_not: builtins.bool, id_of_url: ThreeWordEnum
@@ -151,3 +214,17 @@ class SmallRoundThing(Extension):
 def small_round_thing(ui: Ui) -> SmallRoundThing:
     """Makes a ``SmallRoundThing``."""
     return SmallRoundThing(ui)
+
+
+class Library(Extension):
+    """A plain word."""
+
+    __slots__ = ()
+
+    def __init__(self, ui: Ui) -> None:
+        super().__init__(ui, _LIBRARY, "library")
+
+
+def library(ui: Ui) -> Library:
+    """Makes a ``Library``."""
+    return Library(ui)

@@ -17,7 +17,7 @@ import "unsafe"
 
 // Begin has the next NewStepper find out this number, or fail.
 func Begin(amount float64, fails bool) {
-	C.nativane_extension_test_test_begin(C.double(amount), flag(fails))
+	C.nativane_extension_test_test_begin(C.double(amount), flag_(fails))
 }
 
 // Count is how many instances there are.
@@ -52,7 +52,7 @@ func Need(version uint32) (restore func()) {
 }
 
 // ShowSomething says whether the stand-in has a widget.
-func ShowSomething(isThere bool) { C.nativane_extension_test_test_show_something(flag(isThere)) }
+func ShowSomething(isThere bool) { C.nativane_extension_test_test_show_something(flag_(isThere)) }
 
 // NoScreen shows a widget in a host as if there were no screen.
 var NoScreen = unsafe.Pointer(C.nativane_extension_test_no_screen)

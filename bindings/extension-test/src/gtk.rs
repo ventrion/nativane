@@ -76,7 +76,7 @@ impl library::Stepper for Stepper {
         self.button.clone().upcast()
     }
 
-    fn address(&self) -> *mut c_void {
+    fn widget_address(&self) -> *mut c_void {
         self.button.as_ptr().cast()
     }
 

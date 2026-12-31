@@ -47,7 +47,7 @@ pub(super) fn generate(extension: &Extension) -> String {
     let _ = write!(
         out,
         "from typing import Self\n\nfrom nativane import {signal}Ui\n\
-         from nativane.extension import Extension, Library\n\n__all__ = [\n"
+         from nativane.extension import Extension, Library as _Library\n\n__all__ = [\n"
     );
     let mut names: Vec<_> = extension.enums.iter().map(|one| one.name.clone()).collect();
     for kind in &extension.kinds {
@@ -59,7 +59,7 @@ pub(super) fn generate(extension: &Extension) -> String {
     }
     let _ = write!(
         out,
-        "]\n\n_LIBRARY = Library(__name__, {}, version=({}, {}))\n",
+        "]\n\n_LIBRARY = _Library(__name__, {}, version=({}, {}))\n",
         string(&extension.prefix()),
         version.major,
         version.minor

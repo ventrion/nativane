@@ -10,7 +10,7 @@ from collections.abc import Callable
 from typing import Self
 
 from nativane import Signal, Ui
-from nativane.extension import Extension, Library
+from nativane.extension import Extension, Library as _Library
 
 __all__ = [
     "Stepper",
@@ -18,7 +18,7 @@ __all__ = [
     "stepper",
 ]
 
-_LIBRARY = Library(__name__, "nativane_extension_test", version=(0, 1))
+_LIBRARY = _Library(__name__, "nativane_extension_test", version=(0, 1))
 
 
 class Tone(enum.Enum):

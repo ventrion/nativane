@@ -52,6 +52,18 @@ typedef enum gauge2_three_word_enum {
     GAUGE2_THREE_WORD_ENUM_URL_OF_ID = 2
 } gauge2_three_word_enum;
 
+/* A plain word. */
+typedef enum gauge2_platform {
+    /* A plain word. */
+    GAUGE2_PLATFORM_FLAG = 11
+} gauge2_platform;
+
+/* A plain word. */
+typedef enum gauge2_control {
+    /* A plain word. */
+    GAUGE2_CONTROL_START = 12
+} gauge2_control;
+
 /* An event without a value, and one with a truth value or an enum, a number or a
  * text. */
 typedef void (*gauge2_fn)(void *user_data);
@@ -86,6 +98,17 @@ GAUGE2_API int32_t gauge2_gauge2_set_very_long_name(gauge2_gauge2 *self, double 
 /* Ends with """ */
 GAUGE2_API int32_t gauge2_gauge2_set_url(gauge2_gauge2 *self, const char *url, size_t url_len);
 
+/* A name that the browser view has. */
+GAUGE2_API int32_t gauge2_gauge2_set_address(
+        gauge2_gauge2 *self, const char *address, size_t address_len);
+
+/* A plain word. */
+GAUGE2_API int32_t gauge2_gauge2_set_control(gauge2_gauge2 *self, int32_t control);
+
+/* A plain word. */
+GAUGE2_API int32_t gauge2_gauge2_set_library(
+        gauge2_gauge2 *self, const char *library, size_t library_len);
+
 /* Two lines, and ??/ */
 GAUGE2_API int32_t gauge2_gauge2_set_is_very_bright(gauge2_gauge2 *self, int32_t is_very_bright);
 
@@ -108,12 +131,25 @@ GAUGE2_API int32_t gauge2_gauge2_on_bright_light_change(
 GAUGE2_API int32_t gauge2_gauge2_on_which_one_change(
         gauge2_gauge2 *self, gauge2_i32_fn function, void *user_data);
 
+/* The value has changed. */
+GAUGE2_API int32_t gauge2_gauge2_on_address(
+        gauge2_gauge2 *self, gauge2_string_fn function, void *user_data);
+
 /* C:\Users\ */
 GAUGE2_API int32_t gauge2_gauge2_on_nothing_to_tell(
         gauge2_gauge2 *self, gauge2_fn function, void *user_data);
 
 /* * / " */
 GAUGE2_API int32_t gauge2_gauge2_do_nothing_at_all(gauge2_gauge2 *self);
+
+/* A call whose parameters are plain words.
+ * control: A plain word.
+ * start: A plain word.
+ * flag: A plain word.
+ * library: A plain word.
+ * platform: A plain word. */
+GAUGE2_API int32_t gauge2_gauge2_start(
+        gauge2_gauge2 *self, int32_t control, const char *start, size_t start_len, int32_t flag, double library, int32_t platform);
 
 /* Takes """ one of each \
  * some_long_number: A number * / "
@@ -154,6 +190,20 @@ GAUGE2_API int32_t gauge2_small_round_thing_set_very_long_name(
 
 /* The end of it. Afterwards it calls nobody any more. */
 GAUGE2_API void gauge2_small_round_thing_free(gauge2_small_round_thing *self);
+
+/* ---- Library ---- */
+
+/* A plain word. */
+typedef struct gauge2_library gauge2_library;
+
+/* Makes one, or returns NULL. */
+GAUGE2_API gauge2_library *gauge2_library_new(void);
+
+/* Its GtkWidget, HWND or NSView, always the same one. */
+GAUGE2_API void *gauge2_library_widget(gauge2_library *self);
+
+/* The end of it. Afterwards it calls nobody any more. */
+GAUGE2_API void gauge2_library_free(gauge2_library *self);
 
 #ifdef __cplusplus
 }

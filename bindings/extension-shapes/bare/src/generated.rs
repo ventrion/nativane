@@ -93,7 +93,7 @@ pub mod library {
 
         /// Its address for the other languages, `GtkWidget`, `HWND` or `NSView`, or null for
         /// a stand-in.
-        fn address(&self) -> *mut std::ffi::c_void;
+        fn widget_address(&self) -> *mut std::ffi::c_void;
 
         /// Where it points.
         fn set_level(&self, level: f64) -> Result<(), Error>;
@@ -116,14 +116,14 @@ mod binding {
         use nativane::extension::Extension;
         use nativane::{IntoProperty, Ui};
 
-        use super::library::Dial as Library;
+        use super::library::Dial as Library_;
         use super::*;
 
-        type Control = crate::platform::Dial;
+        type Control_ = crate::platform::Dial;
 
         nativane::extension! {
         /// A dial.
-        pub struct Dial(Control);
+        pub struct Dial(Control_);
         }
 
         /// Makes a [`Dial`].
@@ -132,8 +132,8 @@ mod binding {
             Dial(Extension::new(
                 ui,
                 "Dial",
-                <Control as Library>::new,
-                Library::widget,
+                <Control_ as Library_>::new,
+                Library_::widget,
             ))
         }
 
@@ -143,7 +143,7 @@ mod binding {
             /// Default: `0`.
             #[track_caller]
             pub fn level(&self, level: impl IntoProperty<f64>) -> Dial {
-                self.0.set("level", level, Library::set_level);
+                self.0.set("level", level, Library_::set_level);
                 *self
             }
         }
@@ -262,7 +262,7 @@ mod c_abi {
 
     #[unsafe(no_mangle)]
     extern "C" fn bare_dial_widget(of: *mut platform::Dial) -> *mut c_void {
-        let address = |one: &platform::Dial| run(|| Ok(library::Dial::address(one)));
+        let address = |one: &platform::Dial| run(|| Ok(library::Dial::widget_address(one)));
         find(of)
             .and_then(|one| address(&one))
             .unwrap_or(std::ptr::null_mut())

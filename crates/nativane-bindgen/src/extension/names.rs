@@ -95,10 +95,7 @@ const WORDS: &[(&str, &[&str])] = &[
 /// Names that the generated code or the frame uses, for a method of a handle. Those that
 /// the frames have as methods the generators of the core know.
 const METHODS: &[(&str, &[&str])] = &[
-    (
-        "a name that the code for Rust uses",
-        &["address", "control"],
-    ),
+    ("a name that the code for Rust uses", &["widget_address"]),
     (
         "a name that the code for C++ uses",
         &[
@@ -122,12 +119,9 @@ const METHODS: &[(&str, &[&str])] = &[
 
 /// The same for a parameter of a call.
 const PARAMETERS: &[(&str, &[&str])] = &[
-    ("a name that the code for Rust uses", &["control"]),
     (
         "a name that the code for Go uses",
-        &[
-            "flag", "int32", "len", "library", "nativane", "s", "start", "uintptr", "unsafe",
-        ],
+        &["int32", "len", "nativane", "s"],
     ),
     (
         "a name that the code for Python uses",
@@ -150,9 +144,7 @@ const TYPES: &[(&str, &[&str])] = &[
             "error",
             "generated",
             "last_error",
-            "library",
             "part",
-            "platform",
             "version",
         ],
     ),
@@ -163,7 +155,6 @@ const TYPES: &[(&str, &[&str])] = &[
             "AssertUnwindSafe",
             "Box",
             "CString",
-            "Control",
             "Extension",
             "Fn",
             "HashMap",

@@ -42,6 +42,38 @@ inline const char* name_of(three_word_enum value)
     return nullptr;
 }
 
+/// A plain word.
+enum class platform : std::int32_t {
+    /// A plain word.
+    flag = 11,
+};
+
+/// Its name for an agent, and null for a value that it does not have.
+inline const char* name_of(platform value)
+{
+    switch (value) {
+    case platform::flag:
+        return "flag";
+    }
+    return nullptr;
+}
+
+/// A plain word.
+enum class control : std::int32_t {
+    /// A plain word.
+    start = 12,
+};
+
+/// Its name for an agent, and null for a value that it does not have.
+inline const char* name_of(control value)
+{
+    switch (value) {
+    case control::start:
+        return "start";
+    }
+    return nullptr;
+}
+
 namespace detail {
 
 struct gauge2_library {
@@ -70,7 +102,7 @@ public:
         std::source_location where = std::source_location::current())
         : extension(ui, where)
     {
-        extension::value("url", &gauge2_gauge2_enter);
+        extension::value("address", &gauge2_gauge2_enter);
         extension::template edits<double>(
             "very_long_name", "on_very_big_change", &gauge2_gauge2_on_very_big_change);
         extension::template edits<std::string>(
@@ -79,6 +111,8 @@ public:
             "is_very_bright", "on_bright_light_change", &gauge2_gauge2_on_bright_light_change);
         extension::template edits<::gauge2::three_word_enum>(
             "which_of_three", "on_which_one_change", &gauge2_gauge2_on_which_one_change);
+        extension::template edits<std::string>(
+            "address", "on_address", &gauge2_gauge2_on_address);
         extension::parts(&gauge2_gauge2_parts, &gauge2_gauge2_click_part);
     }
 
@@ -98,6 +132,33 @@ public:
         std::source_location where = std::source_location::current()) const
     {
         return extension::set("url", url, &gauge2_gauge2_set_url, where);
+    }
+
+    /// A name that the browser view has.
+    ///
+    /// Default: `""`.
+    gauge2 address(const nativane::property<std::string>& address,
+        std::source_location where = std::source_location::current()) const
+    {
+        return extension::set("address", address, &gauge2_gauge2_set_address, where);
+    }
+
+    /// A plain word.
+    ///
+    /// Default: `false`.
+    gauge2 control(const nativane::property<bool>& control,
+        std::source_location where = std::source_location::current()) const
+    {
+        return extension::set("control", control, &gauge2_gauge2_set_control, where);
+    }
+
+    /// A plain word.
+    ///
+    /// Default: `""`.
+    gauge2 library(const nativane::property<std::string>& library,
+        std::source_location where = std::source_location::current()) const
+    {
+        return extension::set("library", library, &gauge2_gauge2_set_library, where);
     }
 
     /// Two lines, and ??/.
@@ -158,6 +219,16 @@ public:
             &gauge2_gauge2_on_which_one_change, where);
     }
 
+/// The value has changed.
+    template <class F>
+        requires nativane::detail::handler_of<F, const std::string&>
+    gauge2 on_address(
+        F&& handler, std::source_location where = std::source_location::current()) const
+    {
+        return extension::template on<std::string>("on_address", std::forward<F>(handler),
+            &gauge2_gauge2_on_address, where);
+    }
+
 /// C:\Users\.
     template <class F>
         requires nativane::detail::handler_of<F>
@@ -173,6 +244,23 @@ public:
         std::source_location where = std::source_location::current()) const
     {
         return extension::call("do_nothing_at_all", &gauge2_gauge2_do_nothing_at_all, where);
+    }
+
+/// A call whose parameters are plain words.
+///
+/// `control`: A plain word.
+///
+/// `start`: A plain word.
+///
+/// `flag`: A plain word.
+///
+/// `library`: A plain word.
+///
+/// `platform`: A plain word.
+    gauge2 start(
+        bool control, std::string_view start, bool flag, double library, ::gauge2::platform platform, std::source_location where = std::source_location::current()) const
+    {
+        return extension::call("start", &gauge2_gauge2_start, where, control ? 1 : 0, start.data(), start.size(), flag ? 1 : 0, library, static_cast<std::int32_t>(platform));
     }
 
 /// Takes """ one of each \.
@@ -228,6 +316,37 @@ public:
         std::source_location where = std::source_location::current()) const
     {
         return extension::set("very_long_name", very_long_name, &gauge2_small_round_thing_set_very_long_name, where);
+    }
+};
+
+namespace detail {
+
+struct library_library {
+    static constexpr auto version = &gauge2_version;
+    static constexpr std::uint32_t needs = GAUGE2_VERSION;
+    static constexpr auto last_error = &gauge2_last_error;
+    static constexpr auto make = &gauge2_library_new;
+    static constexpr auto widget = &gauge2_library_widget;
+    static constexpr auto free = &gauge2_library_free;
+#if defined(NATIVANE_GTK_HPP) || defined(NATIVANE_WIN32_HPP) || defined(NATIVANE_APPKIT_HPP)
+    static constexpr nva_status (*show)(nva_node, void*) = &nativane::show_widget<>;
+#else
+    static constexpr nva_status (*show)(nva_node, void*) = nullptr;
+#endif
+};
+
+} // namespace detail
+
+/// A plain word.
+class library : public nativane::extension<library, detail::library_library> {
+public:
+    static constexpr const char* kind_name = "library";
+    static constexpr const char* described_name = "Library";
+
+    explicit library(const nativane::ui& ui,
+        std::source_location where = std::source_location::current())
+        : extension(ui, where)
+    {
     }
 };
 

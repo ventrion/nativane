@@ -44,6 +44,40 @@ func (value ThreeWordEnum) String() string {
 	return ""
 }
 
+// Platform is an enum: a plain word.
+type Platform int32
+
+const (
+	// A plain word.
+	PlatformFlag Platform = C.GAUGE2_PLATFORM_FLAG
+)
+
+// String returns the name in the description, and "" for a value that there is not.
+func (value Platform) String() string {
+	switch value {
+	case PlatformFlag:
+		return "flag"
+	}
+	return ""
+}
+
+// Control is an enum: a plain word.
+type Control int32
+
+const (
+	// A plain word.
+	ControlStart Control = C.GAUGE2_CONTROL_START
+)
+
+// String returns the name in the description, and "" for a value that there is not.
+func (value Control) String() string {
+	switch value {
+	case ControlStart:
+		return "start"
+	}
+	return ""
+}
+
 // Gauge2 is a kind: a "gauge" */ \
 type Gauge2 struct {
 	nativane.Extension[Gauge2]
@@ -64,17 +98,18 @@ func New(ui nativane.UI) Gauge2 {
 	}, func(e nativane.Extension[Gauge2], of *C.gauge2_gauge2) Gauge2 {
 		return Gauge2{e, of}
 	})
-	nativane.ExtensionValueForAgent(s, "url", func(text string) int32 {
-		return int32(C.gauge2_gauge2_enter(s.of, start(text), C.size_t(len(text))))
+	nativane.ExtensionValueForAgent(s, "address", func(text string) int32 {
+		return int32(C.gauge2_gauge2_enter(s.of, start_(text), C.size_t(len(text))))
 	})
 	nativane.ExtensionEdits[float64](s, "very_long_name", "OnVeryBigChange", s.tellVeryBigChange)
 	nativane.ExtensionEdits[string](s, "url", "OnURLChange", s.tellURLChange)
 	nativane.ExtensionEdits[bool](s, "is_very_bright", "OnBrightLightChange", s.tellBrightLightChange)
 	nativane.ExtensionEdits[ThreeWordEnum](s, "which_of_three", "OnWhichOneChange", s.tellWhichOneChange)
+	nativane.ExtensionEdits[string](s, "address", "OnAddress", s.tellAddress)
 	nativane.ExtensionParts(s, func(function, data unsafe.Pointer) int32 {
 		return int32(C.gauge2_gauge2_parts(s.of, C.gauge2_part_fn(function), data))
 	}, func(name string) int32 {
-		return int32(C.gauge2_gauge2_click_part(s.of, start(name), C.size_t(len(name))))
+		return int32(C.gauge2_gauge2_click_part(s.of, start_(name), C.size_t(len(name))))
 	})
 	return s
 }
@@ -110,7 +145,58 @@ func (s Gauge2) BindURL(value nativane.Signal[string]) Gauge2 {
 }
 
 func (s Gauge2) setURL(value string) int32 {
-	return int32(C.gauge2_gauge2_set_url(s.of, start(value), C.size_t(len(value))))
+	return int32(C.gauge2_gauge2_set_url(s.of, start_(value), C.size_t(len(value))))
+}
+
+// Address sets a property: a name that the browser view has.
+//
+// Default: "".
+func (s Gauge2) Address(value string) Gauge2 {
+	return nativane.ExtensionSet(s, "Address", "address", value, s.setAddress)
+}
+
+// BindAddress has the property of [Gauge2.Address] follow a signal, until that is called or
+// another signal is bound.
+func (s Gauge2) BindAddress(value nativane.Signal[string]) Gauge2 {
+	return nativane.ExtensionBind(s, "BindAddress", "address", value, s.setAddress)
+}
+
+func (s Gauge2) setAddress(value string) int32 {
+	return int32(C.gauge2_gauge2_set_address(s.of, start_(value), C.size_t(len(value))))
+}
+
+// Control sets a property: a plain word.
+//
+// Default: false.
+func (s Gauge2) Control(value bool) Gauge2 {
+	return nativane.ExtensionSet(s, "Control", "control", value, s.setControl)
+}
+
+// BindControl has the property of [Gauge2.Control] follow a signal, until that is called or
+// another signal is bound.
+func (s Gauge2) BindControl(value nativane.Signal[bool]) Gauge2 {
+	return nativane.ExtensionBind(s, "BindControl", "control", value, s.setControl)
+}
+
+func (s Gauge2) setControl(value bool) int32 {
+	return int32(C.gauge2_gauge2_set_control(s.of, flag_(value)))
+}
+
+// Library sets a property: a plain word.
+//
+// Default: "".
+func (s Gauge2) Library(value string) Gauge2 {
+	return nativane.ExtensionSet(s, "Library", "library", value, s.setLibrary)
+}
+
+// BindLibrary has the property of [Gauge2.Library] follow a signal, until that is called or
+// another signal is bound.
+func (s Gauge2) BindLibrary(value nativane.Signal[string]) Gauge2 {
+	return nativane.ExtensionBind(s, "BindLibrary", "library", value, s.setLibrary)
+}
+
+func (s Gauge2) setLibrary(value string) int32 {
+	return int32(C.gauge2_gauge2_set_library(s.of, start_(value), C.size_t(len(value))))
 }
 
 // IsVeryBright sets a property: two lines, and ??/
@@ -127,7 +213,7 @@ func (s Gauge2) BindIsVeryBright(value nativane.Signal[bool]) Gauge2 {
 }
 
 func (s Gauge2) setIsVeryBright(value bool) int32 {
-	return int32(C.gauge2_gauge2_set_is_very_bright(s.of, flag(value)))
+	return int32(C.gauge2_gauge2_set_is_very_bright(s.of, flag_(value)))
 }
 
 // WhichOfThree sets a property: """ begins it
@@ -191,6 +277,17 @@ func (s Gauge2) tellWhichOneChange(function, data unsafe.Pointer) int32 {
 	return int32(C.gauge2_gauge2_on_which_one_change(s.of, C.gauge2_i32_fn(function), data))
 }
 
+// OnAddress sets the handler of an event: the value has changed.
+//
+// It replaces the handler set before.
+func (s Gauge2) OnAddress(handler func(address string)) Gauge2 {
+	return nativane.ExtensionOn(s, "OnAddress", handler, s.tellAddress)
+}
+
+func (s Gauge2) tellAddress(function, data unsafe.Pointer) int32 {
+	return int32(C.gauge2_gauge2_on_address(s.of, C.gauge2_string_fn(function), data))
+}
+
 // OnNothingToTell sets the handler of an event: c:\Users\
 //
 // It replaces the handler set before.
@@ -209,6 +306,23 @@ func (s Gauge2) DoNothingAtAll() Gauge2 {
 	})
 }
 
+// Start calls the widget: a call whose parameters are plain words.
+//
+// control: A plain word.
+//
+// start: A plain word.
+//
+// flag: A plain word.
+//
+// library: A plain word.
+//
+// platform: A plain word.
+func (s Gauge2) Start(control bool, start string, flag bool, library float64, platform Platform) Gauge2 {
+	return nativane.ExtensionCall(s, "Start", func() int32 {
+		return int32(C.gauge2_gauge2_start(s.of, flag_(control), start_(start), C.size_t(len(start)), flag_(flag), C.double(library), C.int32_t(platform)))
+	})
+}
+
 // TakeAllOfThem calls the widget: takes """ one of each \
 //
 // some_long_number: A number */ "
@@ -220,7 +334,7 @@ func (s Gauge2) DoNothingAtAll() Gauge2 {
 // id_of_url: {} %s `x`
 func (s Gauge2) TakeAllOfThem(someLongNumber float64, url string, whetherOrNot bool, idOfURL ThreeWordEnum) Gauge2 {
 	return nativane.ExtensionCall(s, "TakeAllOfThem", func() int32 {
-		return int32(C.gauge2_gauge2_take_all_of_them(s.of, C.double(someLongNumber), start(url), C.size_t(len(url)), flag(whetherOrNot), C.int32_t(idOfURL)))
+		return int32(C.gauge2_gauge2_take_all_of_them(s.of, C.double(someLongNumber), start_(url), C.size_t(len(url)), flag_(whetherOrNot), C.int32_t(idOfURL)))
 	})
 }
 
@@ -264,12 +378,35 @@ func (s SmallRoundThing) setVeryLongName(value float64) int32 {
 	return int32(C.gauge2_small_round_thing_set_very_long_name(s.of, C.double(value)))
 }
 
-// start is that of a text for the library, which copies it.
-func start(text string) *C.char {
+// Library is a kind: a plain word.
+type Library struct {
+	nativane.Extension[Library]
+	of *C.gauge2_library
+}
+
+// NewLibrary makes a Library.
+func NewLibrary(ui nativane.UI) Library {
+	s := nativane.NewExtension(ui, library, func() (*C.gauge2_library, nativane.ExtensionInstance, bool) {
+		of := C.gauge2_library_new()
+		if of == nil {
+			return nil, nativane.ExtensionInstance{}, false
+		}
+		return of, nativane.ExtensionInstance{
+			Widget: uintptr(C.gauge2_library_widget(of)),
+			Free:   func() { C.gauge2_library_free(of) },
+		}, true
+	}, func(e nativane.Extension[Library], of *C.gauge2_library) Library {
+		return Library{e, of}
+	})
+	return s
+}
+
+// start_ is that of a text for the library, which copies it.
+func start_(text string) *C.char {
 	return (*C.char)(unsafe.Pointer(unsafe.StringData(text)))
 }
 
-func flag(is bool) C.int32_t {
+func flag_(is bool) C.int32_t {
 	if is {
 		return 1
 	}

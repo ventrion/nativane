@@ -26,7 +26,7 @@ fn the_browser_view_and_the_canvas_can_be_described() {
     assert_eq!(browser.prefix(), "nativane_browser");
     let view = &browser.kinds[0];
     assert_eq!(view.calls, ["back", "forward", "reload", "send"]);
-    assert_eq!(view.value.as_deref(), Some("url"));
+    assert_eq!(view.value.as_deref(), Some("address"));
     assert_eq!(view.events[1].payload.as_ref().unwrap().ty, Type::String);
     assert_eq!(browser.calls[3].parameters[0].name, "text");
 
@@ -96,7 +96,7 @@ fn a_type_that_does_not_fit_is_refused() {
     let layout = with(&layout, "default = \"\"", "default = \"auto\"");
     assert_eq!(
         error(&layout),
-        "property \"url\": the type \"length\" cannot be used here"
+        "property \"address\": the type \"length\" cannot be used here"
     );
     let result = with(
         CANVAS,
@@ -115,7 +115,7 @@ fn a_type_that_does_not_fit_is_refused() {
 fn references_and_codes_are_checked() {
     let call = with(BROWSER, "calls = [\"back\"", "calls = [\"up\"");
     assert_eq!(error(&call), "kind \"BrowserView\": unknown call \"up\"");
-    let value = with(BROWSER, "value = \"url\"", "value = \"title\"");
+    let value = with(BROWSER, "value = \"address\"", "value = \"title\"");
     assert!(error(&value).starts_with("kind \"BrowserView\", value"));
     let code = with(CANVAS, "code = 2", "code = 1");
     assert!(error(&code).starts_with("shape \"stroke\""));
@@ -123,7 +123,7 @@ fn references_and_codes_are_checked() {
 
 #[test]
 fn a_name_of_the_generated_code_is_refused() {
-    for name in ["Error", "Part", "Library", "Match", "Lambda"] {
+    for name in ["Error", "Part", "Version", "Match", "Lambda"] {
         let kind = with(TRIAL, "name = \"Stepper\"", &format!("name = \"{name}\""));
         assert!(
             error(&kind).starts_with(&format!("kind \"{name}\"")),
@@ -258,12 +258,12 @@ fn a_name_that_the_generated_code_uses_is_refused_with_its_language() {
         parameter,
         "call \"step\", parameter \"len\": \"len\" is a name that the code for Go uses"
     );
-    let property = error(&with(TRIAL, "name = \"unit\"", "name = \"address\""));
+    let property = error(&with(TRIAL, "name = \"unit\"", "name = \"widget_address\""));
     assert!(
         property.ends_with("that the code for Rust uses"),
         "{property}"
     );
-    for name in ["Control", "Result", "Box", "Vec", "Fn", "Float", "Std"] {
+    for name in ["Result", "Box", "Vec", "Fn", "Float", "Std"] {
         let kind = with(TRIAL, "name = \"Stepper\"", &format!("name = \"{name}\""));
         assert!(
             error(&kind).starts_with(&format!("kind \"{name}\"")),

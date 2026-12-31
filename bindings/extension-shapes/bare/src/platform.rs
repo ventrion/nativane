@@ -15,7 +15,7 @@ impl library::Dial for Dial {
 
     fn widget(&self) {}
 
-    fn address(&self) -> *mut c_void {
+    fn widget_address(&self) -> *mut c_void {
         std::ptr::null_mut()
     }
 

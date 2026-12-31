@@ -9,7 +9,7 @@ import enum
 from typing import Self
 
 from nativane import Signal, Ui
-from nativane.extension import Extension, Library
+from nativane.extension import Extension, Library as _Library
 
 __all__ = [
     "Dial",
@@ -17,7 +17,7 @@ __all__ = [
     "dial",
 ]
 
-_LIBRARY = Library(__name__, "bare", version=(0, 1))
+_LIBRARY = _Library(__name__, "bare", version=(0, 1))
 
 
 class Only(enum.Enum):

@@ -65,7 +65,7 @@ func NewStepper(ui nativane.UI) Stepper {
 		return Stepper{e, of}
 	})
 	nativane.ExtensionValueForAgent(s, "amount", func(text string) int32 {
-		return int32(C.nativane_extension_test_stepper_enter(s.of, start(text), C.size_t(len(text))))
+		return int32(C.nativane_extension_test_stepper_enter(s.of, start_(text), C.size_t(len(text))))
 	})
 	nativane.ExtensionEdits[float64](s, "amount", "OnChange", s.tellChange)
 	nativane.ExtensionEdits[bool](s, "wraps", "OnWrapsChange", s.tellWrapsChange)
@@ -74,7 +74,7 @@ func NewStepper(ui nativane.UI) Stepper {
 	nativane.ExtensionParts(s, func(function, data unsafe.Pointer) int32 {
 		return int32(C.nativane_extension_test_stepper_parts(s.of, C.nativane_extension_test_part_fn(function), data))
 	}, func(name string) int32 {
-		return int32(C.nativane_extension_test_stepper_click_part(s.of, start(name), C.size_t(len(name))))
+		return int32(C.nativane_extension_test_stepper_click_part(s.of, start_(name), C.size_t(len(name))))
 	})
 	return s
 }
@@ -110,7 +110,7 @@ func (s Stepper) BindWraps(value nativane.Signal[bool]) Stepper {
 }
 
 func (s Stepper) setWraps(value bool) int32 {
-	return int32(C.nativane_extension_test_stepper_set_wraps(s.of, flag(value)))
+	return int32(C.nativane_extension_test_stepper_set_wraps(s.of, flag_(value)))
 }
 
 // Unit sets a property: what stands behind the number, of 15 bytes at most.
@@ -127,7 +127,7 @@ func (s Stepper) BindUnit(value nativane.Signal[string]) Stepper {
 }
 
 func (s Stepper) setUnit(value string) int32 {
-	return int32(C.nativane_extension_test_stepper_set_unit(s.of, start(value), C.size_t(len(value))))
+	return int32(C.nativane_extension_test_stepper_set_unit(s.of, start_(value), C.size_t(len(value))))
 }
 
 // Tone sets a property: how the number looks.
@@ -214,7 +214,7 @@ func (s Stepper) Reset() Stepper {
 // wraps: Whether it does.
 func (s Stepper) Wrap(wraps bool) Stepper {
 	return nativane.ExtensionCall(s, "Wrap", func() int32 {
-		return int32(C.nativane_extension_test_stepper_wrap(s.of, flag(wraps)))
+		return int32(C.nativane_extension_test_stepper_wrap(s.of, flag_(wraps)))
 	})
 }
 
@@ -223,7 +223,7 @@ func (s Stepper) Wrap(wraps bool) Stepper {
 // unit: The unit.
 func (s Stepper) Rename(unit string) Stepper {
 	return nativane.ExtensionCall(s, "Rename", func() int32 {
-		return int32(C.nativane_extension_test_stepper_rename(s.of, start(unit), C.size_t(len(unit))))
+		return int32(C.nativane_extension_test_stepper_rename(s.of, start_(unit), C.size_t(len(unit))))
 	})
 }
 
@@ -247,12 +247,12 @@ func (s Stepper) Step(by float64, times float64) Stepper {
 	})
 }
 
-// start is that of a text for the library, which copies it.
-func start(text string) *C.char {
+// start_ is that of a text for the library, which copies it.
+func start_(text string) *C.char {
 	return (*C.char)(unsafe.Pointer(unsafe.StringData(text)))
 }
 
-func flag(is bool) C.int32_t {
+func flag_(is bool) C.int32_t {
 	if is {
 		return 1
 	}

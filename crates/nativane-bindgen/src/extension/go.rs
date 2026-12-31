@@ -56,16 +56,16 @@ pub(super) fn generate(extension: &Extension, module: &str) -> String {
         handle(&mut out, extension, kind, package);
     }
     // A function that nothing uses is no error in Go, but looks like one.
-    if out.contains("start(") {
+    if out.contains("start_(") {
         out.push_str(
-            "\n// start is that of a text for the library, which copies it.\n\
-             func start(text string) *C.char {\n\
+            "\n// start_ is that of a text for the library, which copies it.\n\
+             func start_(text string) *C.char {\n\
              \treturn (*C.char)(unsafe.Pointer(unsafe.StringData(text)))\n}\n",
         );
     }
-    if out.contains("flag(") {
+    if out.contains("flag_(") {
         out.push_str(
-            "\nfunc flag(is bool) C.int32_t {\n\tif is {\n\t\treturn 1\n\t}\n\treturn 0\n}\n",
+            "\nfunc flag_(is bool) C.int32_t {\n\tif is {\n\t\treturn 1\n\t}\n\treturn 0\n}\n",
         );
     }
     // Go refuses an import that nothing uses.
@@ -107,9 +107,9 @@ fn go_type(ty: &Type) -> String {
 fn to_c(of: &str, ty: &Type) -> String {
     match ty {
         Type::F64 => format!("C.double({of})"),
-        Type::Bool => format!("flag({of})"),
+        Type::Bool => format!("flag_({of})"),
         Type::Enum(_) => format!("C.int32_t({of})"),
-        _ => format!("start({of}), C.size_t(len({of}))"),
+        _ => format!("start_({of}), C.size_t(len({of}))"),
     }
 }
 
@@ -144,7 +144,7 @@ fn handle(out: &mut String, extension: &Extension, kind: &ExtensionKind, package
         lower(&kind.doc),
         article(&ty)
     );
-    let text = |of: &str| format!("start({of}), C.size_t(len({of}))");
+    let text = |of: &str| format!("start_({of}), C.size_t(len({of}))");
     if let Some(value) = kind.value.as_ref().and_then(|key| extension.property(key)) {
         let _ = write!(
             out,
