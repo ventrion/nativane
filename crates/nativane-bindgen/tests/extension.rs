@@ -499,6 +499,21 @@ fn an_application_does_not_see_what_is_internal() {
             && !page.contains("StepperDrawing")
             && !page.contains("stepper(ui)")
     );
+    // The example has the first event that an application sees.
+    let text = with(
+        TRIAL,
+        "parts = true",
+        "parts = true\ninternal = [\"change\"]",
+    );
+    let page = made(&text, "skills/nativane-extension-test/SKILL.md");
+    assert!(
+        page.contains("stepper(ui)") && page.contains(".on_wraps_change("),
+        "{page}"
+    );
+    assert!(
+        !page.contains("on_change(") && !page.contains("OnChange("),
+        "{page}"
+    );
 }
 
 #[test]

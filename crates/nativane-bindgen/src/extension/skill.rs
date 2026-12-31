@@ -74,7 +74,8 @@ pub(super) fn generate(extension: &Extension) -> String {
         );
     }
     out.push('\n');
-    if let Some(kind) = extension.kinds.first() {
+    // How one is made by hand is in `making.md`, with an example.
+    if let Some(kind) = extension.kinds.iter().find(|k| !k.is_internal(NEW)) {
         chains(&mut out, extension, kind);
     }
     for kind in &extension.kinds {
@@ -86,13 +87,13 @@ pub(super) fn generate(extension: &Extension) -> String {
     with_note(&out, &format!("<!-- {} -->", extension.is_generated()))
 }
 
-/// In each language, a node of the first kind with several methods in a chain: what every
-/// host has, its first property and its first event.
+/// In each language, a node of this kind with several methods in a chain: what every host
+/// has, its first property and its first event that an application sees.
 fn chains(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
     let (own, prefix) = (make(kind), extension.prefix());
     let label = &kind.name;
     let property = extension.kind_properties(kind).next();
-    let event = kind.events.first();
+    let event = kind.events.iter().find(|e| !kind.is_internal(&e.name));
     let takes = event.is_some_and(|event| event.payload.is_some());
 
     let mut rust = vec![
