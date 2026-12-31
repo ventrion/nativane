@@ -703,3 +703,80 @@ func TestAnotherGoroutineIsRefusedBeforeAnExtensionIsTouched(t *testing.T) {
 	})
 	equal(t, messages(told), "")
 }
+
+func TestAnInternalEventRunsAtOnceAndOnlyComputes(t *testing.T) {
+	var at, calls, seen int
+	var count *nativane.State[int]
+	var inTurn []int
+	told := run(t, func(ui nativane.UI) []func() {
+		count = nativane.NewState(ui, 0)
+		number := extensiontest.NewStepper(ui)
+		ui.Window().Child(number)
+		at = line() + 1
+		number.OnAsk(func() {
+			calls++
+			// Never within itself.
+			extensiontest.Ask()
+			if calls == 1 {
+				count.Set(1)
+			} else {
+				panic("no")
+			}
+		})
+		return []func(){func() {
+			extensiontest.Ask()
+			// At once, and told in a turn that comes.
+			inTurn = []int{calls, count.Get()}
+		}, func() {
+			extensiontest.Ask()
+			seen = calls
+		}, func() {}}
+	})
+	equal(t, slices.Equal(inTurn, []int{1, 0}), true)
+	equal(t, seen, 2)
+	equal(t, len(told), 2)
+	equal(t, told[0].Method, "Set")
+	equal(t, told[0].Message,
+		"nothing can be changed while a signal, a text of a row or an order is computed")
+	equal(t, told[1].Type+"."+told[1].Method, "Stepper.test_on_ask")
+	contains(t, told[1].Message, "panic: no")
+	equal(t, told[1].Line, at)
+}
+
+func TestAnInstanceIsNeverFreedWithinAnInternalEvent(t *testing.T) {
+	var states []int
+	look := func() { states = append(states, extensiontest.Count(), extensiontest.FreedWithin()) }
+	told := run(t, func(ui nativane.UI) []func() {
+		column := ui.Column()
+		ui.Window().Child(column)
+		var steps []func()
+		for _, isOfTheExtension := range []bool{false, true} {
+			var number extensiontest.Stepper
+			steps = append(steps, func() {
+				number = extensiontest.NewStepper(ui)
+				column.Child(number)
+				number.OnAsk(number.Destroy)
+			}, func() {
+				if isOfTheExtension {
+					extensiontest.AskOf(number)
+				} else {
+					extensiontest.Ask()
+				}
+				// Kept until the library is through with it.
+				look()
+			}, look)
+		}
+		return append(steps, func() {
+			number := extensiontest.NewStepper(ui)
+			column.Child(number)
+			number.OnAsk(number.Destroy)
+			// The application ends before the turn that would free it.
+			extensiontest.Ask()
+			ui.Quit()
+		})
+	})
+	equal(t, messages(told), "")
+	equal(t, fmt.Sprint(states), "[1 -1 0 0 1 -1 0 0]")
+	equal(t, extensiontest.Count(), 0)
+	equal(t, extensiontest.FreedWithin(), 0)
+}
