@@ -85,6 +85,9 @@ the window when the first one goes. A primary Button has the key equivalent Retu
 which gives it its colour, in the window that has the keyboard only. It never answers
 to it, as the core says which Button Return presses.
 
+In a window of a program, see [`widget`], a primary Button has the accent colour instead, as
+the default button is that of the program, and a Dialog is a sheet of that window.
+
 A dialog for files offers the files with one of its `extensions` and all folders, and adds
 the first one to a name without any before macOS asks whether to replace a file. A process
 of macOS draws the panel.

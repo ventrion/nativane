@@ -506,7 +506,47 @@ fn arrange(window: HWND) {
 
 The page closes with the window around it. Destroy that before the loop ends, or call `quit`. Tab goes in and out if the loop calls `IsDialogMessage` for the window around, and has the page at its place in the Z order, which is the first after `SetParent`; without that call it goes around in the page. The background is the colour with which the window around erases its own, and where that is dark the page is, too. The font is that of the user. Call `start` with the awareness of the scale that the window around was made with, or `SetParent` fails.
 
-On macOS there is no `start` yet. In a page of the web an application is always in an element.
+On macOS `widget` is an `NSView`, from the trait `EmbeddedWindow` in `nativane::appkit`, for constraints or a frame:
+
+```rust
+/// Adds the page that Nativane shows, to the right of the list.
+fn add_appearance(
+    content: &NSView,
+    list: &NSView,
+) -> Result<(Retained<NSView>, Running), RunError> {
+    let mut page = None;
+    let running = App::new("dev.nativane.Embedded").start(|ui| {
+        let view = appearance(ui).widget();
+        content.addSubview(&view);
+        arrange(content, list, &view);
+        page = Some(view);
+    })?;
+    // The function above has run.
+    let page = page.unwrap_or_else(|| content.into());
+    Ok((page, running))
+}
+
+/// Gives a page the room beside the list. The window gets no smaller than the page needs.
+fn arrange(content: &NSView, list: &NSView, page: &NSView) {
+    page.setTranslatesAutoresizingMaskIntoConstraints(false);
+    for side in [
+        page.leadingAnchor()
+            .constraintEqualToAnchor(&list.trailingAnchor()),
+        page.trailingAnchor()
+            .constraintEqualToAnchor(&content.trailingAnchor()),
+        page.topAnchor()
+            .constraintEqualToAnchor(&content.topAnchor()),
+        page.bottomAnchor()
+            .constraintEqualToAnchor(&content.bottomAnchor()),
+    ] {
+        side.setActive(true);
+    }
+}
+```
+
+With constraints the page is as high as its width needs, and the window gets no smaller than the page needs. With frames the program asks `intrinsicContentSize`. Tab goes in and out by `nextKeyView`, or by the places if the window finds its order itself. The page also closes when `NSApplication` terminates; a program that ends its loop with `stop` calls `quit` before. Dialogs are sheets, of which a window shows one at a time. Create your own subclass of `NSApplication`, if you have one, before you call `start`.
+
+In a page of the web an application is always in an element.
 
 ## Node kinds
 
