@@ -35,6 +35,36 @@ func TestAnExtensionHasWhatEveryNodeHas(t *testing.T) {
 	equal(t, sample.Count(), 0)
 }
 
+func TestSharedAndOwnMethodsOfAnExtensionChainInAnyOrder(t *testing.T) {
+	var followed []float64
+	told := run(t, func(ui nativane.UI) []func() {
+		number := sample.NewStepper(ui)
+		copied := number
+		// A shared one, an own one, a shared one, an own one.
+		chained := number.Width(200).Amount(5).Grow(1).Unit("m").Focus().Wrap(true)
+		equal(t, chained, number)
+		equal(t, number.ID("number").Amount(6), copied)
+		ui.Window().Child(chained)
+		signal := nativane.NewState(ui, 2.0)
+		equal(t, nativane.Follow(number.Width(100), signal, func(value float64) {
+			followed = append(followed, value)
+		}).Amount(7), number)
+		return []func(){func() {
+			equal(t, sample.Amount(), 7)
+			signal.Set(3)
+			copied.Visible(true).Amount(8)
+			equal(t, sample.Amount(), 8)
+		}, func() {
+			// The handle after the end of the node: each of the two is refused.
+			number.Destroy()
+			number.Width(1).Amount(9).Grow(1).Reset().Amount(10)
+			equal(t, sample.Count(), 0)
+		}}
+	})
+	equal(t, slices.Equal(followed, []float64{2, 3}), true)
+	equal(t, len(told), 5)
+}
+
 func TestAPropertyOfAnExtensionTakesAValueOrFollowsASignal(t *testing.T) {
 	told := run(t, func(ui nativane.UI) []func() {
 		number := sample.NewStepper(ui).Amount(2)

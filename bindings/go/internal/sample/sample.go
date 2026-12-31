@@ -47,33 +47,33 @@ type Stepper struct {
 
 // NewStepper makes a node of the kind Stepper.
 func NewStepper(ui nativane.UI) Stepper {
-	var of *C.nativane_sample_stepper
-	s := nativane.NewExtension(ui, library, func() (nativane.ExtensionInstance, bool) {
-		of = C.nativane_sample_stepper_new()
+	s := nativane.NewExtension(ui, library, func() (*C.nativane_sample_stepper,
+		nativane.ExtensionInstance, bool,
+	) {
+		of := C.nativane_sample_stepper_new()
 		if of == nil {
-			return nativane.ExtensionInstance{}, false
+			return nil, nativane.ExtensionInstance{}, false
 		}
-		return nativane.ExtensionInstance{
+		return of, nativane.ExtensionInstance{
 			Widget: uintptr(C.nativane_sample_stepper_widget(of)),
 			Free:   func() { C.nativane_sample_stepper_free(of) },
 		}, true
-	}, func(e nativane.Extension[Stepper]) Stepper { return Stepper{e, nil} })
-	s.of = of
-	if of != nil {
-		nativane.ExtensionValueForAgent(s, "amount", func(text string) int32 {
-			return int32(C.nativane_sample_stepper_enter(of, start(text), C.size_t(len(text))))
-		})
-		nativane.ExtensionEdits[float64](s, "amount", "OnChange", s.tellChange)
-		nativane.ExtensionEdits[bool](s, "wraps", "OnWrapsChange", s.tellWrapsChange)
-		nativane.ExtensionEdits[string](s, "unit", "OnUnitChange", s.tellUnitChange)
-		nativane.ExtensionEdits[Tone](s, "tone", "OnToneChange", s.tellToneChange)
-		nativane.ExtensionParts(s, func(function, data unsafe.Pointer) int32 {
-			return int32(C.nativane_sample_stepper_parts(of,
-				C.nativane_sample_part_fn(function), data))
-		}, func(name string) int32 {
-			return int32(C.nativane_sample_stepper_click_part(of, start(name), C.size_t(len(name))))
-		})
-	}
+	}, func(e nativane.Extension[Stepper], of *C.nativane_sample_stepper) Stepper {
+		return Stepper{e, of}
+	})
+	nativane.ExtensionValueForAgent(s, "amount", func(text string) int32 {
+		return int32(C.nativane_sample_stepper_enter(s.of, start(text), C.size_t(len(text))))
+	})
+	nativane.ExtensionEdits[float64](s, "amount", "OnChange", s.tellChange)
+	nativane.ExtensionEdits[bool](s, "wraps", "OnWrapsChange", s.tellWrapsChange)
+	nativane.ExtensionEdits[string](s, "unit", "OnUnitChange", s.tellUnitChange)
+	nativane.ExtensionEdits[Tone](s, "tone", "OnToneChange", s.tellToneChange)
+	nativane.ExtensionParts(s, func(function, data unsafe.Pointer) int32 {
+		return int32(C.nativane_sample_stepper_parts(s.of,
+			C.nativane_sample_part_fn(function), data))
+	}, func(name string) int32 {
+		return int32(C.nativane_sample_stepper_click_part(s.of, start(name), C.size_t(len(name))))
+	})
 	return s
 }
 

@@ -136,43 +136,52 @@ type eventSlot struct {
 }
 
 // NewExtension makes a node of the kind Self and its instance, for the constructor in the
-// binding of an extension. wrap makes the handle from what Self embeds, and make an
-// instance, or nil if the library cannot, which then says why.
+// binding of an extension. create makes an instance I, or returns false if the library
+// cannot, which then says why. wrap makes the handle from what Self embeds and from that
+// instance, which is the zero value if there is none. It is called last, so that every
+// handle has it, also those that the shared methods return.
 //
 // An error is one of the method "New", and the handle can be used without another one.
-func NewExtension[Self ExtensionHandle](ui UI, library *ExtensionLibrary,
-	make func() (ExtensionInstance, bool), wrap func(Extension[Self]) Self,
+func NewExtension[Self ExtensionHandle, I any](ui UI, library *ExtensionLibrary,
+	create func() (I, ExtensionInstance, bool), wrap func(Extension[Self], I) Self,
 ) Self {
 	of := reflect.TypeFor[Self]()
 	bindings.Store(of.PkgPath()+".", nil)
 	kind := of.Name()
 	ref := &extended{kind: kind, library: library}
-	handle := func(id C.nva_node) Self {
-		self := wrap(Extension[Self]{item{node{ui.app, id}}, ref})
-		ref.self, ref.node = self, id
+	handle := func(id C.nva_node, instance I) Self {
+		self := wrap(Extension[Self]{item{node{ui.app, id}}, ref}, instance)
+		ref.self = self
 		return self
 	}
+	var none I
 	if !ui.isUsable(kind, "New") {
-		return handle(0)
+		return handle(0, none)
 	}
 	ref.app, ref.made = ui.app, call{kind, "New", here()}
 	// Checked first, as it also says that this is the goroutine of the application.
 	made := C.nativane_go_make(C.nativane_go_make_fn(C.nva_native_host_new), ui.app.id)
 	if made.status < 0 {
 		ui.app.reportResult(made, &ref.made)
-		return handle(0)
+		return handle(0, none)
 	}
-	id := C.nva_node(made.handle)
-	self := handle(id)
-	if !ref.fill(make) {
-		ui.app.check(C.nativane_go_node(C.nativane_go_node_fn(C.nva_node_destroy), id), kind, "New")
-		return handle(0)
+	ref.node = C.nva_node(made.handle)
+	var instance I
+	isFilled := ref.fill(func() (ExtensionInstance, bool) {
+		of, shared, isMade := create()
+		instance = of
+		return shared, isMade
+	})
+	if !isFilled {
+		ui.app.check(C.nativane_go_node(C.nativane_go_node_fn(C.nva_node_destroy), ref.node),
+			kind, "New")
+		return handle(0, none)
 	}
-	return self
+	return handle(ref.node, instance)
 }
 
 // fill puts an instance into the new node. It reports what is wrong.
-func (e *extended) fill(make func() (ExtensionInstance, bool)) bool {
+func (e *extended) fill(create func() (ExtensionInstance, bool)) bool {
 	version, needs := e.library.Version(), e.library.Needs
 	// Before 1.0 nothing is promised, as in the C ABI.
 	major := needs >> 16
@@ -182,7 +191,7 @@ func (e *extended) fill(make func() (ExtensionInstance, bool)) bool {
 			version>>16, version&0xFFFF, needs>>16, needs&0xFFFF)))
 		return false
 	}
-	instance, isMade := make()
+	instance, isMade := create()
 	if !isMade {
 		e.app.report(e.made.error(e.library.LastError()))
 		return false
