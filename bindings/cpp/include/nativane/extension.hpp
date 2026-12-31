@@ -446,9 +446,9 @@ struct instance_of : std::enable_shared_from_this<instance_of<Library>> {
             if (held == nullptr || held->has_ended || is_running)
                 return;
             // Read before: the arguments of a call are made in no set order.
-            const nva_app app = held->app;
+            const nva_app its_app = held->app;
             // Until everything else here is done.
-            const kept_instance kept(app, std::move(held));
+            const kept_instance kept(its_app, std::move(held));
             // Kept while it runs, as it may set another one.
             const std::shared_ptr<handler_base<T>> now = handler;
             if (now == nullptr)
