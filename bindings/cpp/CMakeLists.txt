@@ -205,13 +205,8 @@ if(NATIVANE_TESTS)
     # The code of the skill for coding agents.
     add_executable(reference tests/reference.cpp)
     set(tests behaviour behaviour-without-exceptions records records-without-exceptions inputs
-<<<<<<< HEAD
-        inputs-without-exceptions rows rows-without-exceptions
-        extension extension-without-exceptions reference)
-=======
-        inputs-without-exceptions rows rows-without-exceptions reference keep_sorted
-        keep_sorted-without-exceptions)
->>>>>>> extensions
+        inputs-without-exceptions rows rows-without-exceptions keep_sorted
+        keep_sorted-without-exceptions extension extension-without-exceptions reference)
     if(NATIVANE_GTK)
         target_compile_definitions(conformance PRIVATE GTK)
         target_link_libraries(conformance PRIVATE nativane::gtk)

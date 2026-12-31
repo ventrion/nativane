@@ -24,13 +24,9 @@ pub use nativane_appkit::{objc2, objc2_app_kit, objc2_foundation};
 use objc2::rc::Retained;
 use objc2_app_kit::NSView;
 
-<<<<<<< HEAD
 use nativane_core::{Application, NodeId, UsageError};
 
-use crate::{Child, NativeHost};
-=======
 use crate::{Child, NativeHost, Owner, Window};
->>>>>>> extensions
 
 /// What a [`NativeHost`] can do on this platform.
 ///
@@ -75,11 +71,12 @@ impl HostContent for NativeHost {
     }
 }
 
-<<<<<<< HEAD
 impl crate::extension::Widget for objc2::rc::Retained<NSView> {
     fn attach(&self, app: &Application, host: NodeId) -> Result<(), UsageError> {
         nativane_appkit::attach(app, host, self)
-=======
+    }
+}
+
 /// What a [`Window`] can do in a program that has windows of its own, see
 /// [`App::start`](crate::App::start).
 pub trait EmbeddedWindow {
@@ -110,6 +107,5 @@ impl EmbeddedWindow for Window {
             Ok(())
         });
         widget
->>>>>>> extensions
     }
 }

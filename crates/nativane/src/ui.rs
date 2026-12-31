@@ -50,13 +50,10 @@ struct Shared {
     computing: Cell<usize>,
     /// Those of them that compute a signal, the innermost last.
     functions: RefCell<Vec<Rc<Function>>>,
-<<<<<<< HEAD
     /// The instances of extensions, by their nodes, which own them.
     instances: RefCell<HashMap<NodeId, Weak<dyn Any>>>,
-=======
     /// The TableColumns that hear a click or sort.
     columns: Columns,
->>>>>>> extensions
     /// Tells the handler in the next turn of the errors that wait.
     tell_held: Sender<()>,
 }
@@ -201,11 +198,8 @@ impl Ui {
             on_error: weak,
             computing: Cell::new(0),
             functions: RefCell::default(),
-<<<<<<< HEAD
             instances: RefCell::default(),
-=======
             columns: Columns::default(),
->>>>>>> extensions
             // Cannot fail in an application that has just been made. Otherwise the
             // errors that wait would be told of before the next one, or printed.
             tell_held: tell_held.unwrap_or_else(|_| Sender::refused()),

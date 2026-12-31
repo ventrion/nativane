@@ -108,7 +108,7 @@ impl Node {
         mut handler: impl FnMut() + 'static,
     ) {
         // The click on a header may sort records as well, which the column keeps.
-        if self.kind == WidgetKind::TableColumn && event == EventKind::Click {
+        if self.name == WidgetKind::TableColumn.name() && event == EventKind::Click {
             let ui = self.ui;
             self.change(method, |app, id, _| {
                 column_clicks(ui).hear(app, id, handler)
