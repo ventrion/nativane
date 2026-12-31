@@ -1,15 +1,17 @@
-# The canvas of docs/proposals/m5-extensions.md, to see that the format holds it.
+# What the canvas is, is in section 11 of docs/architecture.md. The pen and the function that
+# makes one are written by hand in each language. `cargo xtask gen` makes the rest from this.
 [extension]
 name = "nativane-canvas"
-doc = "A drawing by the application."
+doc = "A drawing by the application, with parts that the user can choose, for charts, ratings and diagrams."
 version = { major = 0, minor = 1 }
+go = "github.com/ventrion/nativane/extensions/canvas/go"
 
 [[property]]
 name = "chosen"
 spelled = "value"
 type = "string"
 default = ""
-doc = "The name of the chosen part."
+doc = "The name of the chosen part. With one that no part has, none is chosen."
 
 [[event]]
 name = "change"
@@ -54,15 +56,16 @@ returns = [
   { name = "height", type = "f64", doc = "The height." },
 ]
 
-# Each has its paint, so that no shape depends on the one before.
+# Each has its paint, so that no shape depends on the one before. One that is less than nothing
+# wide or high, or has a radius below 0, shows nothing: that comes of itself in a small window.
 [[shape]]
 name = "rect"
 code = 1
 doc = "A rectangle."
 fields = [
   { name = "color", type = "color", doc = "The colour, whose roles are 1 to 5: accent, text, muted, background and separator." },
-  { name = "opacity", type = "f64", doc = "From 0 to 1." },
-  { name = "width", type = "f64", doc = "That of the line, or 0 to fill it." },
+  { name = "opacity", type = "f64", doc = "From 0 to 1, and what is outside is taken as the nearer of the two." },
+  { name = "width", type = "f64", doc = "That of the line. A number below 0 fills it instead." },
   { name = "frame", type = "rect", doc = "Where." },
 ]
 
@@ -72,10 +75,10 @@ code = 2
 doc = "A rectangle with round corners."
 fields = [
   { name = "color", type = "color", doc = "The colour, whose roles are 1 to 5: accent, text, muted, background and separator." },
-  { name = "opacity", type = "f64", doc = "From 0 to 1." },
-  { name = "width", type = "f64", doc = "That of the line, or 0 to fill it." },
+  { name = "opacity", type = "f64", doc = "From 0 to 1, and what is outside is taken as the nearer of the two." },
+  { name = "width", type = "f64", doc = "That of the line. A number below 0 fills it instead." },
   { name = "frame", type = "rect", doc = "Where." },
-  { name = "radius", type = "f64", doc = "That of the corners." },
+  { name = "radius", type = "f64", doc = "That of the corners, at most half of the shorter side." },
 ]
 
 [[shape]]
@@ -84,8 +87,8 @@ code = 3
 doc = "A circle."
 fields = [
   { name = "color", type = "color", doc = "The colour, whose roles are 1 to 5: accent, text, muted, background and separator." },
-  { name = "opacity", type = "f64", doc = "From 0 to 1." },
-  { name = "width", type = "f64", doc = "That of the line, or 0 to fill it." },
+  { name = "opacity", type = "f64", doc = "From 0 to 1, and what is outside is taken as the nearer of the two." },
+  { name = "width", type = "f64", doc = "That of the line. A number below 0 fills it instead." },
   { name = "center", type = "point", doc = "Where." },
   { name = "radius", type = "f64", doc = "The radius." },
 ]
@@ -93,22 +96,22 @@ fields = [
 [[shape]]
 name = "polyline"
 code = 4
-doc = "Lines from point to point."
+doc = "Lines from point to point, with round joints."
 fields = [
   { name = "color", type = "color", doc = "The colour, whose roles are 1 to 5: accent, text, muted, background and separator." },
-  { name = "opacity", type = "f64", doc = "From 0 to 1." },
-  { name = "width", type = "f64", doc = "That of the line, or 0 to fill it." },
+  { name = "opacity", type = "f64", doc = "From 0 to 1, and what is outside is taken as the nearer of the two." },
+  { name = "width", type = "f64", doc = "That of the line. A number below 0 fills it instead." },
   { name = "points", type = "points", doc = "The points." },
 ]
 
 [[shape]]
 name = "polygon"
 code = 5
-doc = "Lines from point to point, and back to the first."
+doc = "Lines from point to point and back to the first, with round joints."
 fields = [
   { name = "color", type = "color", doc = "The colour, whose roles are 1 to 5: accent, text, muted, background and separator." },
-  { name = "opacity", type = "f64", doc = "From 0 to 1." },
-  { name = "width", type = "f64", doc = "That of the line, or 0 to fill it." },
+  { name = "opacity", type = "f64", doc = "From 0 to 1, and what is outside is taken as the nearer of the two." },
+  { name = "width", type = "f64", doc = "That of the line. A number below 0 fills it instead." },
   { name = "points", type = "points", doc = "The points." },
 ]
 
@@ -118,8 +121,8 @@ code = 6
 doc = "A text."
 fields = [
   { name = "color", type = "color", doc = "The colour, whose roles are 1 to 5: accent, text, muted, background and separator." },
-  { name = "opacity", type = "f64", doc = "From 0 to 1." },
-  { name = "width", type = "f64", doc = "That of the line, or 0 to fill it." },
+  { name = "opacity", type = "f64", doc = "From 0 to 1, and what is outside is taken as the nearer of the two." },
+  { name = "width", type = "f64", doc = "That of the line. A number below 0 fills it instead." },
   { name = "at", type = "point", doc = "Its upper left corner." },
   { name = "size", type = "f64", doc = "The size of the font, or 0 for that of a Label." },
   { name = "text", type = "string", doc = "The text." },
@@ -128,16 +131,16 @@ fields = [
 [[shape]]
 name = "part"
 code = 7
-doc = "A place that the user can choose. It shows nothing."
+doc = "A place that the user can choose. It shows nothing but the ring of the focus."
 fields = [
-  { name = "name", type = "string", doc = "Its name." },
+  { name = "name", type = "string", doc = "Its name. One without a name, or with that of a part before it, cannot be chosen." },
   { name = "text", type = "string", doc = "Its name for people." },
   { name = "frame", type = "rect", doc = "Where." },
 ]
 
 [[kind]]
 name = "Canvas"
-doc = "A drawing."
+doc = "A drawing that a function of the application makes."
 properties = ["chosen"]
 events = [{ name = "change", property = "chosen" }, { name = "frame" }]
 calls = ["view", "is_chosen", "animate", "measure"]

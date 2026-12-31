@@ -189,7 +189,7 @@ impl<T: 'static> Signal<T> {
         }))
     }
 
-    fn shared(&self) -> Rc<T> {
+    pub(crate) fn shared(&self) -> Rc<T> {
         if let (Some(app), Some(id)) = (self.0.ui.application(), self.0.id) {
             // Cannot fail, this handle keeps the signal.
             let _ = app.refresh(id);

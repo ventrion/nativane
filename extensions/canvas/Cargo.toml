@@ -1,0 +1,64 @@
+[package]
+name = "nativane-canvas"
+description = "A drawing by the application, for Nativane: charts, ratings and diagrams"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+# For applications in Rust, and for all others.
+crate-type = ["rlib", "cdylib"]
+
+[features]
+default = ["nativane", "widget"]
+# The binding for Rust.
+nativane = ["dep:nativane"]
+# The functions for the other languages.
+c-abi = []
+# The controls of the platform. Without it there is a stand-in for tests without a screen.
+widget = ["dep:gtk4", "nativane?/gtk", "nativane?/win32", "nativane?/appkit"]
+
+[dependencies]
+nativane = { workspace = true, optional = true }
+
+# In the version that Nativane has, so that both have the same type of widget.
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk4 = { version = "0.11", features = ["v4_14"], optional = true }
+
+[dev-dependencies]
+nativane = { workspace = true, features = ["headless", "inspect"] }
+nativane-inspect = { workspace = true, default-features = true }
+tempfile.workspace = true
+
+# A user with a mouse, a keyboard and a screen reader.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+x11rb = { version = "0.13", features = ["xtest"] }
+
+[[example]]
+name = "chart"
+required-features = ["nativane"]
+
+[[example]]
+name = "stars"
+required-features = ["nativane"]
+
+[[example]]
+name = "times"
+required-features = ["nativane"]
+
+[[test]]
+name = "programs"
+required-features = ["nativane"]
+
+[[test]]
+name = "pen"
+required-features = ["nativane"]
+
+[[test]]
+name = "glide"
+required-features = ["nativane"]

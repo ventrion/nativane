@@ -54,6 +54,11 @@ const EXTENSIONS: &[(&str, &str, &str)] = &[
         "extensions/sample",
         "extensions/sample/go",
     ),
+    (
+        "extensions/canvas/extension.toml",
+        "extensions/canvas",
+        "extensions/canvas/go",
+    ),
     // Descriptions that are only compiled.
     (
         "bindings/extension-shapes/bare/extension.toml",

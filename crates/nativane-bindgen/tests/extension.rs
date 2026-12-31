@@ -6,7 +6,7 @@ use nativane_bindgen::extension::{Extension, SHARED_PROPERTIES, ShapeType, go_pa
 use nativane_bindgen::{Spec, Type};
 
 const BROWSER: &str = include_str!("extensions/browser.toml");
-const CANVAS: &str = include_str!("extensions/canvas.toml");
+const CANVAS: &str = include_str!("../../../extensions/canvas/extension.toml");
 /// That of the tests of the bindings.
 const TRIAL: &str = include_str!("../../../bindings/extension-test/extension.toml");
 

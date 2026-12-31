@@ -55,7 +55,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::fmt::{self, Display};
 use std::marker::PhantomData;
-use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::panic::{AssertUnwindSafe, Location, catch_unwind, resume_unwind};
 use std::rc::{Rc, Weak};
 
 use nativane_core::{
@@ -68,7 +68,8 @@ pub use crate::node::Node;
 pub use crate::property::{FromValue, Property};
 use crate::property::{IntoProperty, Source};
 use crate::sender::Sender;
-use crate::ui::{Ui, instances};
+use crate::signal::Signal;
+use crate::ui::{Function, Ui, following, instances};
 use crate::{Child, NativeHost};
 
 /// A widget of the platform, as the module for each platform shows it in a
@@ -253,6 +254,67 @@ fn general(number: f64, precision: i32) -> String {
     } else {
         let decimals = usize::try_from(precision - 1 - exponent).unwrap_or_default();
         trimmed(&format!("{number:.decimals$}"))
+    }
+}
+
+/// Reports what the application does wrong with something of the extension that is no
+/// property, event or call of a node, as with the pen of a drawing.
+pub fn report(
+    ui: Ui,
+    receiver: &'static str,
+    method: &'static str,
+    location: &'static Location<'static>,
+    error: impl Display,
+) {
+    let call = Call {
+        receiver,
+        method,
+        location,
+    };
+    ui.report(call.error(wrong(error)));
+}
+
+/// A function of the application that computes something from the value of a signal, such as
+/// a drawing, at times that the extension chooses.
+///
+/// What holds for [`Signal::map`] holds for it: it is an error if it reads another state or
+/// signal, at the line that has made this, or sets a state.
+pub struct Computed<T> {
+    signal: Signal<T>,
+    function: Rc<Function>,
+    /// The value that it was run with last.
+    seen: RefCell<Option<Rc<T>>>,
+}
+
+impl<T: 'static> Computed<T> {
+    /// One that errors know as the method of `kind`, called by the application.
+    #[track_caller]
+    pub fn new(kind: &'static str, method: &'static str, signal: Signal<T>) -> Computed<T> {
+        let inputs = signal.signal_id().into_iter().collect();
+        Computed {
+            function: Function::new(signal.ui().call(kind, method), inputs),
+            signal,
+            seen: RefCell::default(),
+        }
+    }
+
+    /// Whether the signal has another value than when this was run last, or it never was.
+    pub fn is_outdated(&self) -> bool {
+        let now = self.signal.shared();
+        let seen = self.seen.borrow();
+        seen.as_ref().is_none_or(|seen| !Rc::ptr_eq(seen, &now))
+    }
+
+    /// Runs `compute` with the present value.
+    pub fn run<R>(&self, compute: impl FnOnce(&T) -> R) -> R {
+        let (ui, value) = (self.signal.ui(), self.signal.shared());
+        let before = self.seen.replace(Some(Rc::clone(&value)));
+        drop(before);
+        let run = || following(ui, &self.function, || compute(&value));
+        match ui.application() {
+            Some(app) => app.compute(run),
+            None => run(),
+        }
     }
 }
 
