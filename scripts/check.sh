@@ -459,6 +459,17 @@ signup_page() {
         "$out/wasm32-unknown-unknown/debug/examples/signup.wasm"
 }
 
+# The programs of the canvas and the page of its tests. Not built with the others, as its
+# dev-dependencies would switch on the inspection in their examples too.
+canvas_pages() {
+    local bindgen=$1 out=$2 name
+    cargo build --locked -p nativane-canvas --target wasm32-unknown-unknown --examples || return
+    for name in canvas_fixture chart stars; do
+        "$bindgen" --target web --out-dir "$out/pkg" \
+            "$out/wasm32-unknown-unknown/debug/examples/$name.wasm" || return
+    done
+}
+
 # The checks run here, on the host; only the applications are in the browser.
 conformance_tests() {
     NATIVANE_WEB_PKG=$1/pkg \
@@ -495,6 +506,9 @@ steps_web() {
         --target wasm32-unknown-unknown --lib --bins -- -D warnings
     step conformance-page conformance_page "$bindgen/bin/wasm-bindgen" "$out"
     step signup-page signup_page "$bindgen/bin/wasm-bindgen" "$out"
+    step canvas-clippy cargo clippy --locked -p nativane-canvas \
+        --target wasm32-unknown-unknown --lib --examples -- -D warnings
+    step canvas-pages canvas_pages "$bindgen/bin/wasm-bindgen" "$out"
     step conformance-build cargo test --locked "${conformance_headless[@]}" --no-run
     step npm install_node_modules
     step browser install_browser

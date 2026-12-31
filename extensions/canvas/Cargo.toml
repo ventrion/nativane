@@ -21,7 +21,16 @@ nativane = ["dep:nativane"]
 # The functions for the other languages.
 c-abi = []
 # The controls of the platform. Without it there is a stand-in for tests without a screen.
-widget = ["dep:gtk4", "nativane?/gtk", "nativane?/win32", "nativane?/appkit"]
+widget = [
+    "dep:gtk4",
+    "dep:js-sys",
+    "dep:wasm-bindgen",
+    "dep:web-sys",
+    "nativane?/gtk",
+    "nativane?/web",
+    "nativane?/win32",
+    "nativane?/appkit",
+]
 
 [dependencies]
 nativane = { workspace = true, optional = true }
@@ -30,8 +39,49 @@ nativane = { workspace = true, optional = true }
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk4 = { version = "0.11", features = ["v4_14"], optional = true }
 
+# The browser, in the versions that `nativane-web` has, so that both have the same type of
+# element.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = { version = "0.3.108", optional = true }
+wasm-bindgen = { version = "0.2.131", optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies.web-sys]
+version = "0.3.108"
+optional = true
+features = [
+    "CanvasRenderingContext2d",
+    "CssStyleDeclaration",
+    "Document",
+    "DomRect",
+    "DomRectList",
+    "DomRectReadOnly",
+    "Element",
+    "Event",
+    "EventTarget",
+    "FocusOptions",
+    "FontFaceSet",
+    "HtmlCanvasElement",
+    "HtmlElement",
+    "HtmlSlotElement",
+    "KeyboardEvent",
+    "MediaQueryList",
+    "MutationObserver",
+    "MutationObserverInit",
+    "Node",
+    "Performance",
+    "PointerEvent",
+    "ResizeObserver",
+    "ResizeObserverEntry",
+    "ShadowRoot",
+    "TextMetrics",
+    "TransitionEvent",
+    "Window",
+]
+
 [dev-dependencies]
 nativane = { workspace = true, features = ["headless", "inspect"] }
+
+[target.'cfg(any(unix, windows))'.dev-dependencies]
 nativane-inspect = { workspace = true, default-features = true }
 tempfile.workspace = true
 
@@ -49,6 +99,12 @@ required-features = ["nativane"]
 
 [[example]]
 name = "times"
+required-features = ["nativane"]
+
+# The page for the browser tests, `canvas.spec.js` of `nativane-web`.
+[[example]]
+name = "canvas_fixture"
+path = "tests/web/fixture.rs"
 required-features = ["nativane"]
 
 [[test]]
