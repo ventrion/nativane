@@ -12,7 +12,7 @@ use nativane_core::{
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSAccessibility, NSBezelStyle, NSBox, NSBoxType, NSButton, NSColor, NSControl,
+    NSAccessibility, NSBezelStyle, NSBox, NSBoxType, NSButton, NSCell, NSColor, NSControl,
     NSControlStateValue, NSControlStateValueOff, NSControlStateValueOn, NSLineBreakMode,
     NSPopUpButton, NSProgressIndicator, NSSwitch, NSTextAlignment, NSTextField,
     NSUserInterfaceLayoutDirection, NSView, NSWritingDirection,
@@ -233,6 +233,31 @@ impl Native {
             Native::Table(table) => Some(table.table()),
             Native::Tabs(tabs) => Some(tabs.row()),
         }
+    }
+
+    /// Has a screen reader find the name of the control in the text of this Label, or in
+    /// the label of its own again. One with a text of its own keeps the latter, as AppKit
+    /// would take that text first.
+    pub fn entitle(&self, label: &str, title: Option<&NSCell>) {
+        let view: &NSView = match self {
+            Native::Table(table) => table.table(),
+            Native::TextArea(frame) => frame.area(),
+            Native::View(view) if view.content().is_list() => view.content(),
+            Native::ProgressBar(bar) => bar,
+            Native::RadioGroup(group) => group,
+            Native::TextInput(_) | Native::Select(_) | Native::Slider(_) => {
+                if let Some(cell) = self.control().and_then(NSControl::cell) {
+                    sys::set_title(&*cell, title);
+                    let label = name(label).filter(|_| title.is_none());
+                    cell.setAccessibilityLabel(label.as_deref());
+                }
+                return;
+            }
+            _ => return,
+        };
+        sys::set_title(view, title);
+        let label = name(label).filter(|_| title.is_none());
+        view.setAccessibilityLabel(label.as_deref());
     }
 
     /// Whether `focus` is for it, but for a NativeHost, whose content gets it.

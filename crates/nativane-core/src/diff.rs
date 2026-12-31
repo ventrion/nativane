@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::mem;
 
 use crate::tree::{Destroyed, Tree};
-use crate::{NodeId, Op, PropertyId, WidgetKind};
+use crate::{NodeId, Op, PropertyId, Value, WidgetKind};
 
 impl Tree {
     /// The ops that make the mirror equal to the tree, and from now on counts
@@ -32,13 +32,8 @@ impl Tree {
         let unsent = mem::take(&mut self.unsent);
         let destroyed = mem::take(&mut self.destroyed);
         let mut ops = Vec::new();
-        // Before its Menu may go, or move.
-        ops.extend(destroyed.iter().filter_map(|node| {
-            node.context_menu.map(|_| Op::SetContextMenu {
-                node: node.node,
-                menu: None,
-            })
-        }));
+        // Before its Menu may go, or move, or the Label that names it.
+        ops.extend(destroyed.iter().flat_map(Destroyed::parting));
         let destroyed: Vec<_> = destroyed
             .into_iter()
             .map(|node| (node.node, node.children))
@@ -51,6 +46,7 @@ impl Tree {
 
         let mut inserts = Vec::new();
         let mut menus = Vec::new();
+        let mut named = Vec::new();
         let mut shown = Vec::new();
         for &parent in &unsent {
             let Some(node) = self.nodes.get(parent) else {
@@ -66,6 +62,8 @@ impl Tree {
             children.retain(|child| !is_left_out(child));
             let menu = self.context_menu(parent);
             let menu = menu.filter(|menu| !is_left_out(menu));
+            let label = self.naming(parent);
+            let label = label.filter(|label| !is_left_out(label));
             let is_partial = children.len() < node.children.len();
             let Some(node) = self.nodes.get_mut(parent) else {
                 continue;
@@ -79,6 +77,22 @@ impl Tree {
                     menus.push(Op::SetContextMenu { node: parent, menu });
                 }
                 node.sent.context_menu = menu;
+            }
+            if node.sent.named_by != label {
+                if node.sent.named_by.is_some() {
+                    let label = None;
+                    ops.push(Op::SetNamedBy {
+                        node: parent,
+                        label,
+                    });
+                }
+                if label.is_some() {
+                    named.push(Op::SetNamedBy {
+                        node: parent,
+                        label,
+                    });
+                }
+                node.sent.named_by = label;
             }
             let Some(old) = node.sent.children.take() else {
                 continue;
@@ -111,16 +125,10 @@ impl Tree {
         for row in self.leaving.iter_mut().filter(|row| !row.is_apart) {
             row.is_apart = true;
             let own: HashSet<NodeId> = row.nodes.iter().map(|node| node.node).collect();
-            for Destroyed {
-                node,
-                children,
-                context_menu,
-            } in &mut row.nodes
-            {
-                if context_menu.take().is_some() {
-                    let menu = None;
-                    ops.push(Op::SetContextMenu { node: *node, menu });
-                }
+            for destroyed in &mut row.nodes {
+                ops.extend(destroyed.parting());
+                (destroyed.context_menu, destroyed.named_by) = (None, None);
+                let Destroyed { node, children, .. } = destroyed;
                 let others = children.extract_if(.., |child| !own.contains(child));
                 // One that is destroyed now needs no op of its own for that.
                 let others = others.filter(|child| !is_destroyed(child));
@@ -140,24 +148,31 @@ impl Tree {
                 let page = self.nodes.get(*page);
                 !finished || page.is_some_and(|page| page.sent.created)
             });
+            // A Label may give it one.
+            let name = self.naming(id).map(|_| self.name(id));
             let Some(node) = self.nodes.get_mut(id) else {
                 continue;
             };
+            let properties = mem::take(&mut node.sent.properties);
             node.sent.queued = false;
             if finished && !node.sent.created {
-                node.sent.properties.clear();
                 continue;
             }
             if !mem::replace(&mut node.sent.created, true) {
                 let kind = node.kind();
                 ops.push(Op::Create { node: id, kind });
             }
-            for (property, old) in mem::take(&mut node.sent.properties) {
+            for (property, old) in properties {
                 if held.contains(&(id, property)) {
                     node.sent.properties.push((property, old));
                     continue;
                 }
-                let value = node.value(property);
+                let value = match &name {
+                    Some(name) if property == PropertyId::AccessibleLabel => {
+                        Value::String(name.clone())
+                    }
+                    _ => node.value(property),
+                };
                 if value != old {
                     ops.push(Op::Set {
                         node: id,
@@ -204,6 +219,7 @@ impl Tree {
 
         ops.extend(inserts);
         ops.extend(menus);
+        ops.extend(named);
         // They are about the children that are there now.
         ops.extend(shown);
         for id in self.roots().to_vec() {
@@ -216,6 +232,18 @@ impl Tree {
             }
         }
         ops
+    }
+}
+
+impl Destroyed {
+    /// What ends the ties that it still has in the mirror, before either of the two goes.
+    fn parting(&self) -> impl Iterator<Item = Op> + use<> {
+        let node = self.node;
+        let menu = self
+            .context_menu
+            .map(|_| Op::SetContextMenu { node, menu: None });
+        let label = self.named_by.map(|_| Op::SetNamedBy { node, label: None });
+        menu.into_iter().chain(label)
     }
 }
 

@@ -254,6 +254,7 @@ pub(super) fn set(style: &mut tf::Style, kind: WidgetKind, property: PropertyId,
         | PropertyId::Text
         | PropertyId::Wrap
         | PropertyId::Style
+        | PropertyId::Names
         | PropertyId::Value
         | PropertyId::Key
         | PropertyId::Number

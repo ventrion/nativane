@@ -2634,6 +2634,16 @@ public:
         return *this;
     }
 
+    /// The node that the text of the Label names for assistive technology, as if it were its `accessible_label`, which wins if there is one.
+    ///
+    /// Default: none.
+    nativane::label names(const child& other,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::refer(&nva_label_set_names, handle(), other, {"label", "names", where});
+        return *this;
+    }
+
     /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
     /// changes made so far are shown. In each ScrollView the last call before that
     /// counts. Without effect if it is not shown by then.

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use nativane_appkit::objc2_app_kit::{
     NSAccessibility, NSAccessibilityButtonRole, NSAccessibilityRoleDescription,
     NSAccessibilityStaticTextRole, NSAccessibilityUnignoredDescendant, NSCell,
-    NSEventModifierFlags, NSEventType, NSMenu,
+    NSEventModifierFlags, NSEventType, NSMenu, NSScrollView,
 };
 use nativane_core::{Action, Application, EventKind, NodeId, PropertyId, TextStyle, WidgetKind};
 use objc2::rc::Retained;
@@ -38,6 +38,7 @@ crate::tests![
     voice_over_has_the_names,
     a_heading_has_the_font_and_the_role_of_one_also_when_its_style_changes,
     a_column_or_row_with_a_name_is_a_group,
+    a_label_names_the_control_beside_it,
 ];
 
 const NONE: NSEventModifierFlags = NSEventModifierFlags::empty();
@@ -675,4 +676,95 @@ fn a_column_or_row_with_a_name_is_a_group() {
     ui.settle();
     assert_eq!(seen(), "(three one four)");
     assert_eq!(around(one), Vec::<String>::new());
+}
+
+/// The name of a control as a screen reader finds it: its own, or the text of the element
+/// that is its title.
+fn called(ui: &Ui, node: NodeId) -> (Option<String>, Option<String>) {
+    // The text of a TextArea is in what scrolls.
+    let view = match ui.view(node).downcast::<NSScrollView>() {
+        Ok(scroll) => scroll.documentView().unwrap(),
+        Err(view) => view,
+    };
+    // SAFETY: a view takes part in the accessibility.
+    let element = unsafe { NSAccessibilityUnignoredDescendant(&view) }.unwrap();
+    let string = |object: Option<Retained<AnyObject>>| {
+        object.map(|object| object.downcast::<NSString>().unwrap().to_string())
+    };
+    // SAFETY: both are methods of `NSAccessibility` without arguments, which return an
+    // object.
+    unsafe {
+        let name: Option<Retained<AnyObject>> = msg_send![&*element, accessibilityLabel];
+        let title: Option<Retained<AnyObject>> = msg_send![&*element, accessibilityTitleUIElement];
+        let title = title.and_then(|title| msg_send![&*title, accessibilityValue]);
+        (string(name), string(title))
+    }
+}
+
+fn a_label_names_the_control_beside_it() {
+    let ui = Ui::new();
+    let own = |text: &str| (Some(text.to_string()), None);
+    let titled = |text: &str| (None, Some(text.to_string()));
+    let with_title = [
+        WidgetKind::TextInput,
+        WidgetKind::TextArea,
+        WidgetKind::Select,
+        WidgetKind::Slider,
+        WidgetKind::ProgressBar,
+    ];
+    let with_text = [WidgetKind::Checkbox, WidgetKind::Button, WidgetKind::Toggle];
+    let pair = |kind: WidgetKind| {
+        let label = ui.text(WidgetKind::Label, "City");
+        let node = ui.node(kind, &[]);
+        if kind.has_property(PropertyId::Text) {
+            ui.set(node, PropertyId::Text, "own");
+        }
+        ui.set(label, PropertyId::Names, node);
+        (kind, label, node)
+    };
+    let (titles, texts) = (with_title.map(pair), with_text.map(pair));
+    // The control comes before its Label, which is not made yet then.
+    let all: Vec<NodeId> = titles
+        .iter()
+        .chain(&texts)
+        .flat_map(|(_, label, node)| [*node, *label])
+        .collect();
+    let (_, column) = ui.window(&all);
+    ui.settle();
+    for (kind, label, node) in titles {
+        let called = || called(&ui, node);
+        assert_eq!(called(), titled("City"), "{kind:?}");
+        ui.set(label, PropertyId::Text, "Town");
+        ui.settle();
+        assert_eq!(called(), titled("Town"), "{kind:?}");
+        // The value of a heading is its level.
+        ui.set(label, PropertyId::Style, TextStyle::Heading);
+        ui.settle();
+        assert_eq!(called(), own("Town"), "{kind:?}");
+        ui.set(label, PropertyId::Style, TextStyle::Body);
+        ui.set(label, PropertyId::Visible, false);
+        ui.settle();
+        assert_eq!(called(), own("Town"), "{kind:?}");
+        ui.set(label, PropertyId::Visible, true);
+        handled(ui.app.detach(label));
+        ui.settle();
+        assert_eq!(called(), own("Town"), "{kind:?}");
+        handled(ui.app.append(column, label));
+        ui.set(node, PropertyId::AccessibleLabel, "Mine");
+        ui.settle();
+        assert_eq!(called(), own("Mine"), "{kind:?}");
+        ui.set(node, PropertyId::AccessibleLabel, "");
+        ui.settle();
+        assert_eq!(called(), titled("Town"), "{kind:?}");
+        handled(ui.app.destroy(label));
+        ui.settle();
+        assert_eq!(called().1, None, "{kind:?}");
+        assert_ne!(called().0.as_deref(), Some("Town"), "{kind:?}");
+    }
+    for (kind, label, node) in texts {
+        assert_eq!(called(&ui, node), own("City"), "{kind:?}");
+        ui.set(label, PropertyId::Text, "Town");
+        ui.settle();
+        assert_eq!(called(&ui, node), own("Town"), "{kind:?}");
+    }
 }

@@ -140,6 +140,8 @@ pub(crate) struct Node {
     pub(crate) control: HtmlElement,
     /// The title in a Dialog.
     heading: Option<HtmlElement>,
+    /// The Label that names it.
+    named_by: Option<NodeId>,
     /// What else is in a Message.
     pub(crate) message: Option<Message>,
     /// The text next to the `input` of a Checkbox or a Toggle, or in the header
@@ -694,6 +696,7 @@ impl Page {
             image,
             text,
             heading,
+            named_by: None,
             message,
             description: None,
             parent: None,
@@ -832,6 +835,7 @@ impl Page {
                     tabs.show(page);
                 }
             }
+            Op::SetNamedBy { node, label } => name_by(nodes, node, label)?,
             // A browser has no menus.
             Op::SetContextMenu { .. } => {}
             Op::SetClickable { node, is_clickable } => {
@@ -1112,8 +1116,8 @@ impl Page {
             PropertyId::Selection | PropertyId::RowHeight => {}
             // Of a TableColumn, which has taken it.
             PropertyId::TextAlign | PropertyId::Sort | PropertyId::Shortcut | PropertyId::Role => {}
-            // The core finds the page.
-            PropertyId::Key => {}
+            // The core finds the page, and says which node a Label names.
+            PropertyId::Key | PropertyId::Names => {}
             // Of dialogs that a page does not have.
             PropertyId::Extensions | PropertyId::Folder | PropertyId::FileName => {}
             PropertyId::Align => {
@@ -1946,6 +1950,49 @@ fn set_heading(node: &Node) -> Result<(), BackendError> {
     }
     let level = level.map(|level| level.to_string()).unwrap_or_default();
     set_attribute(&node.element, "aria-level", &level)
+}
+
+/// Whether a click on a `label` for this control goes to it, as it does in a page. A Button
+/// would be pressed, which nobody expects of a text beside it.
+fn takes_clicks_of_label(kind: WidgetKind) -> bool {
+    matches!(
+        kind,
+        WidgetKind::TextInput
+            | WidgetKind::TextArea
+            | WidgetKind::Checkbox
+            | WidgetKind::Toggle
+            | WidgetKind::Slider
+            | WidgetKind::Select
+    )
+}
+
+/// Has the element of a Label name a control, or takes that back. The text itself comes as
+/// the `accessible_label`. It counts where the Label is in no document, as `aria-labelledby`
+/// wins only with an element that is there.
+fn name_by(
+    nodes: &mut HashMap<NodeId, Node>,
+    id: NodeId,
+    label: Option<NodeId>,
+) -> Result<(), BackendError> {
+    let node = nodes.get_mut(&id).ok_or_else(|| unknown(id))?;
+    let old = std::mem::replace(&mut node.named_by, label);
+    let (kind, control) = (node.kind, node.control.clone());
+    let Some(label) = label else {
+        let old = old.and_then(|old| nodes.get(&old));
+        old.map_or(Ok(()), |old| set_attribute(&old.element, "for", ""))?;
+        return set_attribute(&control, "aria-labelledby", "");
+    };
+    // Unique within the shadow root, which is their scope.
+    let name = format!("nv-label-{}", label.to_u64());
+    let label = nodes.get(&label).ok_or_else(|| unknown(label))?;
+    label.element.set_id(&name);
+    set_attribute(&control, "aria-labelledby", &name)?;
+    if takes_clicks_of_label(kind) {
+        let id = format!("nv-control-{}", id.to_u64());
+        control.set_id(&id);
+        set_attribute(&label.element, "for", &id)?;
+    }
+    Ok(())
 }
 
 /// The accessible name, and a role that may have one where the element has

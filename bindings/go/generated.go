@@ -3114,6 +3114,14 @@ func (n Label) BindStyle(value Signal[TextStyle]) Label {
 	return n
 }
 
+// Names sets a property: the node that the text of the Label names for assistive technology, as if it were its `accessible_label`, which wins if there is one.
+//
+// Default: none.
+func (n Label) Names(other Child) Label {
+	n.setNode(C.nativane_go_node_value_fn(C.nva_label_set_names), "Label", "Names", other)
+	return n
+}
+
 // ScrollIntoView scrolls every [ScrollView] that it is in, as far as needed to show it,
 // when all changes made so far are shown. In each ScrollView the last call before that
 // counts. Without effect if it is not shown by then.

@@ -23,6 +23,8 @@ enum Step {
     Detach(usize),
     AddRoot(usize),
     SetContextMenu(usize, Option<usize>),
+    /// A Label, which is a new one if there is none here, names a node.
+    Name(Option<usize>, Option<usize>),
     Destroy(usize),
     Close(usize),
     Edit(usize, usize),
@@ -66,6 +68,8 @@ fn steps() -> impl Strategy<Value = Vec<Step>> {
         // Few of all kinds are a Menu, so most of them get a new one.
         2 => (node(), prop::option::weighted(0.8, node()))
             .prop_map(|(n, m)| Step::SetContextMenu(n, m)),
+        6 => (prop::option::of(node()), prop::option::weighted(0.8, node()))
+            .prop_map(|(l, n)| Step::Name(l, n)),
         2 => node().prop_map(Step::Destroy),
         1 => node().prop_map(Step::Close),
         8 => (node(), 0..4_usize).prop_map(|(n, v)| Step::Edit(n, v)),
@@ -92,6 +96,7 @@ fn value(property: PropertyId, choice: usize) -> Value {
             Strings::from_iter(texts[choice].clone()).into()
         }
         ValueType::Bytes => Bytes::from(vec![choice as u8]).into(),
+        ValueType::Node => Value::Node(None),
         ValueType::Enum(_) => Justify::ALL[choice].into(),
     }
 }
@@ -140,6 +145,20 @@ impl World {
                 };
                 before = self.snapshot();
                 app.set_context_menu(self.node(node)?, menu)
+            }
+            Step::Name(label, node) => {
+                let label = match label {
+                    Some(label) => self.node(label)?,
+                    None => {
+                        let label = app.create(WidgetKind::Label).unwrap();
+                        app.set(label, PropertyId::Text, "name").unwrap();
+                        self.nodes.borrow_mut().push(label);
+                        label
+                    }
+                };
+                before = self.snapshot();
+                let node = node.and_then(|node| self.node(node));
+                app.set(label, PropertyId::Names, Value::Node(node))
             }
             Step::Destroy(node) => app.destroy(self.node(node)?),
             Step::Close(node) => app.close(self.node(node)?),
@@ -217,6 +236,7 @@ impl World {
             let events = kind.events().iter();
             let handlers: Vec<_> = events.map(|e| app.has_handler(node, e.kind)).collect();
             let links = (app.parent(node), app.children(node), app.context_menu(node));
+            let links = (links, app.name(node));
             Some((node, kind, links, values, handlers))
         });
         format!("{:?} {:?}", app.roots(), states.collect::<Vec<_>>())

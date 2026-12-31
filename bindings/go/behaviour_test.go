@@ -98,6 +98,7 @@ func TestNilIsAnError(t *testing.T) {
 			column.Child((*nativane.Label)(nil))
 			column.Insert(0, struct{ *nativane.Label }{})
 			column.Insert(-1, ui.Label())
+			label.Names(nil)
 			label.BindText(nil)
 			label.BindWidth((*nativane.State[nativane.Length])(nil))
 			nativane.Map(none, func(n int) int { return n })
@@ -118,6 +119,7 @@ Column.Children: the child is nil
 Column.Child: the child is nil
 Column.Insert: the child is nil
 Column.Insert: there is no position -1
+Label.Names: the node is nil
 Label.BindText: the signal is nil
 Label.BindWidth: the signal is nil
 nativane.Map: the signal is nil

@@ -5,9 +5,7 @@ use nativane_core::PropertyId::{
     self, AlignSelf as Own, Gap, Grow, Height, MaxHeight, MaxWidth, MinHeight, MinWidth, Padding,
     Shrink, Visible, Width, Wrap,
 };
-use nativane_core::{
-    Align, AlignSelf, Insets, Justify, TextStyle, UsageError, Value, WidgetKind,
-};
+use nativane_core::{Align, AlignSelf, Insets, Justify, TextStyle, UsageError, Value, WidgetKind};
 
 use crate::support::{Set, Ui, length, number, px, size, text};
 

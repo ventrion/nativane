@@ -88,6 +88,62 @@ test('a heading has the look and the role of one, also when its style changes', 
   await expect(page.getByText('Volume')).not.toHaveAttribute('aria-level');
 });
 
+test('a Label names the control beside it, and a click on it goes there', async ({ page }) => {
+  await load(page);
+  const kinds = {
+    TextInput: 'textbox', TextArea: 'textbox', Select: 'combobox', Slider: 'slider',
+    Checkbox: 'checkbox', Toggle: 'switch', Button: 'button', ProgressBar: 'progressbar',
+    RadioGroup: 'radiogroup', Table: 'grid', List: 'list', Tabs: 'tablist', Row: 'group',
+    NativeHost: 'group', Image: 'img',
+  };
+  const texts = { Checkbox: { text: 'own' }, Toggle: { text: 'own' }, Button: { text: 'own' } };
+  await mount(page, ['Window', {}, ['Column', {}, ...Object.keys(kinds).flatMap((kind) => [
+    ['Label', { name: `of${kind}`, text: `The ${kind}` }],
+    [kind, { name: kind, ...texts[kind] }],
+  ])]]);
+  const named = (kind, name) => page.getByRole(kinds[kind], { name, exact: true });
+  for (const kind of Object.keys(kinds)) {
+    await set(page, `of${kind}`, 'names', `@${kind}`);
+    await expect(named(kind, `The ${kind}`), kind).toHaveCount(1);
+    await set(page, `of${kind}`, 'text', `That ${kind}`);
+    await expect(named(kind, `That ${kind}`), kind).toHaveCount(1);
+  }
+  const of = (kind) => page.getByText(`That ${kind}`, { exact: true });
+  await call(page, 'on', '@Button', 'click');
+  await call(page, 'on', '@Checkbox', 'change');
+  for (const kind of ['TextInput', 'TextArea', 'Select', 'Slider']) {
+    await of(kind).click();
+    await expect(named(kind, `That ${kind}`), kind).toBeFocused();
+  }
+  // A click on it is one on the box, and presses no button.
+  await of('Checkbox').click();
+  await expect(named('Checkbox', 'That Checkbox')).toBeChecked();
+  await of('Button').click();
+  expect(await log(page)).toEqual(['change Checkbox true']);
+
+  // The name of the application wins, and comes back when that goes.
+  await set(page, 'TextInput', 'accessible_label', 'Mine');
+  await expect(named('TextInput', 'Mine')).toHaveCount(1);
+  await set(page, 'TextInput', 'accessible_label', '');
+  await expect(named('TextInput', 'That TextInput')).toHaveCount(1);
+  // Hidden or out of the page, the Label still gives the name.
+  await set(page, 'ofTextInput', 'visible', false);
+  await expect(named('TextInput', 'That TextInput')).toHaveCount(1);
+  await call(page, 'detach', '@ofTextInput');
+  await set(page, 'ofTextInput', 'text', 'Away');
+  await expect(named('TextInput', 'Away')).toHaveCount(1);
+  // One goes, and another takes its place.
+  await set(page, 'ofSlider', 'names', '@Column');
+  await call(page, 'destroy', '@ofSelect');
+  await expect(named('Select', 'That Select')).toHaveCount(0);
+  await expect(named('Select', '')).toHaveCount(1);
+  await set(page, 'ofTextArea', 'names', '@Select');
+  await expect(named('Select', 'That TextArea')).toHaveCount(1);
+  await expect(named('TextArea', 'That TextArea')).toHaveCount(0);
+  await of('TextArea').click();
+  await expect(named('Select', 'That TextArea')).toBeFocused();
+});
+
 test('destroyed nodes and unmounted applications leave no listener', async ({ page }) => {
   await load(page);
   await mount(page, ['Window', {}, ['Column', {},

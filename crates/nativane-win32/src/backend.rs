@@ -1390,6 +1390,8 @@ impl Shared {
                     entry.table.next = Some(rows.clone());
                 }
             }
+            // Windows takes the name of a control as a text, which comes as its label.
+            Op::SetNamedBy { .. } => {}
             Op::SetContextMenu { node, menu } => {
                 self.set_context_menu(node, menu);
                 batch.menus.extend(menu);

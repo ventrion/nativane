@@ -93,6 +93,20 @@ impl Node {
         });
     }
 
+    /// Sets a property whose value is another node.
+    #[track_caller]
+    pub(crate) fn refer(&self, property: PropertyId, other: &Node) {
+        let of_this = other.ui == self.ui;
+        // One that could not be made was reported.
+        let Some(other) = other.id else {
+            return;
+        };
+        self.change(property.name(), |app, id, _| match of_this {
+            true => app.set(id, property, other),
+            false => Err(UsageError::OtherApplication),
+        });
+    }
+
     /// Sets the handler of an event without a value.
     #[track_caller]
     pub(crate) fn on(

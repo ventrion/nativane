@@ -383,7 +383,7 @@ pub(crate) fn default_value(property: &Property, link: fn(&str) -> String) -> St
         Default::Insets([t, r, b, l]) => format!("Insets{{{t}, {r}, {b}, {l}}}"),
         Default::Strings(texts) if texts.is_empty() => "none".into(),
         Default::Strings(texts) => format!("{texts:?}"),
-        Default::Bytes => "none".into(),
+        Default::Bytes | Default::Node => "none".into(),
         Default::Enum(value) => match &property.ty {
             Type::Enum(of) => link(&constant(of, value)),
             _ => value.clone(),
@@ -397,6 +397,7 @@ pub(crate) fn set_signature(property: &Property) -> String {
     match property.ty {
         Type::Insets => format!("{method}(all float64)"),
         Type::Strings => format!("{method}(texts ...string)"),
+        Type::Node => format!("{method}(other Child)"),
         _ => format!("{method}(value {})", go_type(&property.ty)),
     }
 }
@@ -436,6 +437,7 @@ fn setters(out: &mut String, methods: &Methods, property: &Property) {
         Type::Strings => ("setStrings", "strings", "texts", "passStrings"),
         Type::Bytes => ("setBytes", "bytes", "value", "passBytes"),
         Type::String => ("setString", "string", "value", "passString"),
+        Type::Node => ("setNode", "node_value", "other", "none"),
         Type::Enum(_) => ("setEnum", "enum", "int32(value)", "passEnum"),
     };
     let what = format!(
@@ -470,6 +472,9 @@ fn setters(out: &mut String, methods: &Methods, property: &Property) {
             &set_signature(property),
             &methods.call(helper, function, &set, &method, argument),
         );
+    }
+    if !property.ty.can_be_bound() {
+        return;
     }
     let bind = format!("Bind{method}");
     methods.chained(
@@ -591,6 +596,7 @@ fn go_type(ty: &Type) -> String {
         Type::Insets => "Insets".into(),
         Type::Strings => "[]string".into(),
         Type::Bytes => "[]byte".into(),
+        Type::Node => "Child".into(),
         Type::Enum(of) => name(of),
     }
 }

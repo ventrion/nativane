@@ -25,6 +25,13 @@ pub(crate) fn with_node<T>(
     call(&app, node)
 }
 
+/// The node of a handle that has to belong to this application.
+pub(crate) fn same_application(app: &App, handle: u64) -> Outcome<NodeId> {
+    let (number, node) = handle::to_node(handle)?;
+    app.check_owns(number)?;
+    Ok(node)
+}
+
 /// The same with a node of one kind.
 pub(crate) fn with_kind(
     kind: WidgetKind,
@@ -104,6 +111,19 @@ pub(crate) fn set_bytes(
     data: Data,
 ) -> Outcome<()> {
     set(kind, property, node, || Ok(data.read()?.into()))
+}
+
+/// The value is another node, of the same application.
+pub(crate) fn set_node(
+    kind: WidgetKind,
+    property: PropertyId,
+    node: u64,
+    other: u64,
+) -> Outcome<()> {
+    with_kind(kind, node, |app, node| {
+        let other = same_application(app, other)?;
+        Ok(app.core.set(node, property, Value::Node(Some(other)))?)
+    })
 }
 
 pub(crate) fn set_length(

@@ -39,14 +39,16 @@ func settingsWindow(ui nativane.UI) nativane.Window {
 
 func exampleColumn(ui nativane.UI) nativane.Child {
 	// snippet: Column
+	name := ui.TextInput()
 	column := ui.Column().
 		Padding(16).
 		Gap(8).
 		Align(nativane.AlignStretch).
 		Justify(nativane.JustifyCenter).
 		Children(
-			ui.Label().Text("Name"),
-			ui.TextInput().AccessibleLabel("Name"),
+			// The text of the Label is the name of the field, also for screen readers.
+			ui.Label().Text("Name").Names(name),
+			name,
 			// One node can leave the Align of its container.
 			ui.Button().Text("Save").AlignSelf(nativane.AlignSelfEnd),
 		)
@@ -69,11 +71,12 @@ func exampleGrid(ui nativane.UI) nativane.Child {
 	news := nativane.NewState(ui, false)
 	// Cells are filled row by row. The column of the fields has Grow and takes
 	// the rest of the width, that of the labels is as wide as the widest.
+	name, city := ui.TextInput(), ui.TextInput()
 	form := ui.Grid().Columns(2).Gap(8).Padding(16).Align(nativane.AlignCenter).Children(
-		ui.Label().Text("Name"),
-		ui.TextInput().AccessibleLabel("Name").Grow(1),
-		ui.Label().Text("City"),
-		ui.TextInput().AccessibleLabel("City").Grow(1),
+		ui.Label().Text("Name").Names(name),
+		name.Grow(1),
+		ui.Label().Text("City").Names(city),
+		city.Grow(1),
 		// Takes both columns of a row of its own, and makes neither wider.
 		ui.Checkbox().Text("Send me news").BindChecked(news).OnChange(func(checked bool) {
 			news.Set(checked)
@@ -130,11 +133,13 @@ func exampleTab(ui nativane.UI) nativane.Child {
 
 func exampleLabel(ui nativane.UI) nativane.Child {
 	// snippet: Label
+	// The heading of a page, for the eyes and for screen readers.
+	title := ui.Label().Text("Downloads").Style(nativane.TextStyleTitle)
 	files := nativane.NewState(ui, 3)
 	text := nativane.Map(files, func(count int) string { return fmt.Sprint(count, " files") })
 	status := ui.Label().ID("status").BindText(text)
 	// end: Label
-	return status
+	return ui.Column().Children(title, status)
 }
 
 func exampleButton(ui nativane.UI) nativane.Child {

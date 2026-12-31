@@ -167,6 +167,10 @@ const NO_EFFECT: &[(&str, &str)] = &[
         "accessible_label",
         "missing_accessible_name goes by the value of the core",
     ),
+    (
+        "names",
+        "the core gives the node the name, and the inspection tells that one",
+    ),
 ];
 
 /// Why it cannot be noticed that a backend ignores this property, such as

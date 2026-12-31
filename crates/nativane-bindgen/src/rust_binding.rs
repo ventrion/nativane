@@ -325,7 +325,7 @@ pub(crate) fn default_text(property: &Property, link: fn(&str) -> String) -> Str
         Default::Insets([t, r, b, l]) => format!("`{t}`, `{r}`, `{b}`, `{l}`"),
         Default::Strings(texts) if texts.is_empty() => "none".into(),
         Default::Strings(texts) => format!("`{texts:?}`"),
-        Default::Bytes => "none".into(),
+        Default::Bytes | Default::Node => "none".into(),
         Default::Enum(value) => link(&enum_value(rust_type(&property.ty), value)),
     }
 }
@@ -338,7 +338,10 @@ pub(crate) fn enum_value(of: &str, value: &str) -> String {
 /// The parameter of the method of a property.
 pub(crate) fn setter_parameter(property: &Property) -> String {
     let name = &property.name;
-    format!("{name}: impl IntoProperty<{}>", rust_type(&property.ty))
+    match property.ty {
+        Type::Node => "other: impl Child".into(),
+        _ => format!("{name}: impl IntoProperty<{}>", rust_type(&property.ty)),
+    }
 }
 
 /// The parameter of the method that sets the handler of an event.
@@ -352,15 +355,19 @@ fn setter(out: &mut String, kind: &str, property: &Property) {
     let Property { key, name, doc, .. } = property;
     let default = default_text(property, |item| format!("[`{item}`]"));
     let min = property.min.map(|min| format!(" Smallest: `{min}`."));
+    let id = pascal(key);
+    let set = match property.ty {
+        Type::Node => format!("refer(PropertyId::{id}, other.node())"),
+        _ => format!("set(PropertyId::{id}, {name}.into_property())"),
+    };
     let _ = writeln!(
         out,
         "/// {doc}\n///\n/// Default: {default}.{}\n\
          #[track_caller]\n\
          pub fn {name}(&self, {}) -> {kind} {{\n\
-         self.0.set(PropertyId::{}, {name}.into_property()); *self }}\n",
+         self.0.{set}; *self }}\n",
         min.unwrap_or_default(),
         setter_parameter(property),
-        pascal(key),
     );
 }
 
@@ -523,6 +530,7 @@ fn rust_type(ty: &Type) -> &str {
         Type::Insets => "Insets",
         Type::Strings => "Vec<String>",
         Type::Bytes => "Bytes",
+        Type::Node => "Node",
         Type::Enum(name) => name,
     }
 }

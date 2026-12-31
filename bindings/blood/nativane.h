@@ -2283,6 +2283,10 @@ nva_status nva_label_bind_style(nva_node node, const nva_signal *signals,
         size_t count, nva_value_fn value, void *user_data,
         nva_release_fn release);
 
+/* The node that the text of the Label names for assistive technology, as if it
+   were its `accessible_label`, which wins if there is one. Default: none. */
+nva_status nva_label_set_names(nva_node node, nva_node other);
+
 /* ---- Button --------------------------------------------------------------- */
 
 /* A push button. */

@@ -409,6 +409,7 @@ pub extern service Lib {
     fn label_bind_wrap(p0: u64, p1: [u64], p2: std.ffi.CFn<fn(u64, u64)>, p3: u64, p4: std.ffi.CFn<fn(u64)>) -> i32 = "nva_label_bind_wrap"
     fn label_set_style(p0: u64, p1: i32) -> i32 = "nva_label_set_style"
     fn label_bind_style(p0: u64, p1: [u64], p2: std.ffi.CFn<fn(u64, u64)>, p3: u64, p4: std.ffi.CFn<fn(u64)>) -> i32 = "nva_label_bind_style"
+    fn label_set_names(p0: u64, p1: u64) -> i32 = "nva_label_set_names"
     fn button_new(p0: u64) -> u64 = "nva_button_new"
     fn button_set_id(p0: u64, p1: [u8]) -> i32 = "nva_button_set_id"
     fn button_bind_id(p0: u64, p1: [u64], p2: std.ffi.CFn<fn(u64, u64)>, p3: u64, p4: std.ffi.CFn<fn(u64)>) -> i32 = "nva_button_bind_id"
@@ -6847,6 +6848,14 @@ pub fn Label.bind_style_for<S, Msg>(node: Label, mut ui: Ui<S, Msg>, key: str, o
         let token = keep(mut ui, .ValueFor { method, key: key.clone(), of: .TextStyle { of } })
         done(Lib.label_bind_style(node.id, [ui.follows], Lib.on_value(), token, Lib.on_release()), "Label.bind_style_for")
     }
+    node
+}
+
+/// The node that the text of the Label names for assistive technology, as if it were its `accessible_label`, which wins if there is one.
+///
+/// Default: none.
+pub fn Label.names<C: Item>(node: Label, other: C) -> Label needs { Lib } {
+    done(Lib.label_set_names(node.id, other.as_child().id), "Label.names")
     node
 }
 

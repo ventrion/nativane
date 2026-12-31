@@ -497,6 +497,14 @@ impl Driver {
         self.expect_equal("the nodes with the focus", &focused, &Vec::new());
     }
 
+    /// Expects what a Label calls a node, or nothing if none does, or if the node has an
+    /// `accessible_label` of its own.
+    #[track_caller]
+    pub fn expect_name(&mut self, target: &str, name: &str) {
+        let found = self.node(target).name.unwrap_or_default();
+        self.expect_equal(&format!("the name of {target}"), &found, &name.to_owned());
+    }
+
     /// Expects that a NativeHost has a widget, or not. Its type is the
     /// platform's own business.
     #[track_caller]

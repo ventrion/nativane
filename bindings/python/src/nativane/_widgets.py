@@ -21,6 +21,7 @@ from ._node import (
     TakesChildren,
     create,
     set_handler,
+    set_node,
     set_property,
 )
 from ._records import ShowsRecords, ShowsRows
@@ -2774,6 +2775,15 @@ class Label(HasContextMenu, Child):
             library.nva_label_bind_style,
             style,
         )
+        return self
+
+    def names(self, other: Child) -> Label:
+        """The node that the text of the Label names for assistive technology, as if it
+        were its ``accessible_label``, which wins if there is one.
+
+        Default: ``None``.
+        """
+        set_node(self, "names", library.nva_label_set_names, other)
         return self
 
 

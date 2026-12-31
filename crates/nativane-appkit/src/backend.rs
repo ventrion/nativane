@@ -205,6 +205,8 @@ pub(crate) struct Shared {
     pub writing: Cell<Option<NodeId>>,
     /// The RadioGroups with the focus that have got other options.
     pub refocused: RefCell<Vec<NodeId>>,
+    /// The nodes that a Label names, each with that Label.
+    titles: RefCell<HashMap<NodeId, NodeId>>,
     /// Real input that arrived during one of the methods.
     held: RefCell<Vec<(NodeId, Signal)>>,
     /// What the application has put into NativeHosts.
@@ -331,6 +333,7 @@ impl AppKitBackend {
                 resizing: Cell::new(0),
                 writing: Cell::new(None),
                 refocused: RefCell::default(),
+                titles: RefCell::default(),
                 held: RefCell::default(),
                 contents: RefCell::default(),
                 is_placing: Cell::new(false),
@@ -1112,6 +1115,16 @@ impl Shared {
                 self.with_node(node, |entry| entry.table.next = Some(rows.clone()));
             }
             Op::SetContextMenu { node, menu } => self.set_context_menu(node, menu, batch),
+            Op::SetNamedBy { node, label } => {
+                let mut titles = self.titles.borrow_mut();
+                if let Some(label) = label {
+                    titles.insert(node, label);
+                } else if titles.remove(&node).is_some()
+                    && let Some((native, label)) = self.native_and_label(node)
+                {
+                    native.entitle(&label, None);
+                }
+            }
             Op::SetListRows { node, ref rows } => {
                 self.with_node(node, |entry| entry.list.rows = rows.clone());
             }
@@ -1363,6 +1376,7 @@ impl Shared {
         named
             .into_iter()
             .for_each(|window| self.arrange_groups(window));
+        self.entitle();
         for window in batch.menus {
             self.write_menus(window);
         }
@@ -1392,6 +1406,37 @@ impl Shared {
             self.keep_minimum_sizes();
         }
         Ok(())
+    }
+
+    /// Has each control that a Label names point a screen reader to that text, which then
+    /// belongs to it. Where the Label is no plain text beside it, as it is in another
+    /// window, hidden, a heading or called otherwise, the text alone is the name.
+    fn entitle(&self) {
+        let titles: Vec<_> = {
+            let (nodes, titles) = (self.nodes.borrow(), self.titles.borrow());
+            let title = |node: &NodeId, label: &NodeId| {
+                let named = nodes.get(label)?;
+                let is_plain = named.style == TextStyle::Body && named.label.is_empty();
+                let is_beside = Self::top(&nodes, *node) == Self::top(&nodes, *label);
+                let title = named.control.as_ref()?;
+                let is_title = is_plain && is_beside && title.is_visible;
+                title.native.control()?.cell().filter(|_| is_title)
+            };
+            let titles = titles.iter();
+            titles.map(|(node, of)| (*node, title(node, of))).collect()
+        };
+        for (node, title) in titles {
+            if let Some((native, label)) = self.native_and_label(node) {
+                native.entitle(&label, title.as_deref());
+            }
+        }
+    }
+
+    /// The view of a node, and what it is called.
+    fn native_and_label(&self, node: NodeId) -> Option<(Native, String)> {
+        let nodes = self.nodes.borrow();
+        let entry = nodes.get(&node)?;
+        Some((entry.control.as_ref()?.native.clone(), entry.label.clone()))
     }
 
     // ----------------------------------------------------- the focus -----

@@ -7090,6 +7090,13 @@ unsafe extern "C" fn nva_label_bind_style(
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn nva_label_set_names(node: u64, other: u64) -> i32 {
+    export(c"nva_label_set_names", node, move || {
+        node::set_node(WidgetKind::Label, PropertyId::Names, node, other)
+    })
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn nva_button_new(app: u64) -> u64 {
     export(c"nva_button_new", app, move || {
         node::create(app, WidgetKind::Button)

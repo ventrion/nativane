@@ -111,6 +111,11 @@ def every(ui: Ui) -> None:
         )
         .child(everything)
     )
+    referred = (
+        ui.column()
+        .id("referred")
+    )
+    everything.child(referred)
     everything.child(
         ui.column()
         .id("column")
@@ -249,6 +254,7 @@ def every(ui: Ui) -> None:
         .text("text of Label é🙂")
         .wrap(False)
         .style(TextStyle.HEADING)
+        .names(referred)
     )
     everything.child(
         ui.button()
@@ -369,10 +375,10 @@ def every(ui: Ui) -> None:
         .shrink(14)
         .align_self(AlignSelf.START)
         .column_span(23)
-        .value(33)
-        .minimum(34)
-        .maximum(35)
-        .step(36)
+        .value(34)
+        .minimum(35)
+        .maximum(36)
+        .step(37)
         .on_change(
             lambda value: log.event_with("slider", "change", value)
         )
@@ -392,8 +398,8 @@ def every(ui: Ui) -> None:
         .shrink(14)
         .align_self(AlignSelf.START)
         .column_span(23)
-        .value(33)
-        .maximum(35)
+        .value(34)
+        .maximum(36)
         .indeterminate(True)
     )
     everything.child(
@@ -561,7 +567,7 @@ def every(ui: Ui) -> None:
         .shrink(14)
         .align_self(AlignSelf.START)
         .column_span(23)
-        .row_height(141)
+        .row_height(142)
         .records(
             ui.records(["a", "b"], str), lambda key: ui.label().text(key)
         )

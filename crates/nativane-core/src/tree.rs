@@ -59,6 +59,8 @@ pub(crate) struct Node {
     pub(crate) children: Vec<NodeId>,
     /// The Menu that opens at this node. It is none of the children.
     context_menu: Option<NodeId>,
+    /// The Label whose `names` is this node.
+    named_by: Option<NodeId>,
     /// Only values that differ from the default.
     properties: Vec<(PropertyId, Value)>,
     handlers: Vec<(EventKind, Handler)>,
@@ -90,6 +92,8 @@ pub(crate) struct Sent {
     pub children: Option<Vec<NodeId>>,
     /// The context menu the mirror has.
     pub context_menu: Option<NodeId>,
+    /// The Label that names it in the mirror.
+    pub named_by: Option<NodeId>,
     /// Whether the mirror has it open over its owner.
     pub opened: bool,
     /// Whether the mirror knows that a click on this header is heard.
@@ -104,6 +108,8 @@ pub(crate) struct Destroyed {
     pub children: Vec<NodeId>,
     /// The context menu the mirror has.
     pub context_menu: Option<NodeId>,
+    /// The Label that names it in the mirror.
+    pub named_by: Option<NodeId>,
 }
 
 /// What a row of a List has left in the mirror.
@@ -214,6 +220,7 @@ impl Tree {
             parent: None,
             children: Vec::new(),
             context_menu: None,
+            named_by: None,
             properties: Vec::new(),
             handlers: Vec::new(),
             effects: Vec::new(),
@@ -228,6 +235,7 @@ impl Tree {
                 properties: Vec::new(),
                 children: Some(Vec::new()),
                 context_menu: None,
+                named_by: None,
                 opened: false,
                 is_clickable: false,
                 page: None,
@@ -585,6 +593,101 @@ impl Tree {
         Ok(old)
     }
 
+    /// What names a node for assistive technology, apart from its own text: its
+    /// `accessible_label`, or else what a Label says that `names` it.
+    pub fn name(&self, id: NodeId) -> String {
+        let text = |id, property| match self.nodes.get(id).map(|node| node.value(property)) {
+            Some(Value::String(text)) => text,
+            _ => String::new(),
+        };
+        let own = text(id, PropertyId::AccessibleLabel);
+        match self.naming(id) {
+            Some(label) => {
+                let said = text(label, PropertyId::AccessibleLabel);
+                match said.is_empty() {
+                    true => text(label, PropertyId::Text),
+                    false => said,
+                }
+            }
+            None => own,
+        }
+    }
+
+    /// The Label that gives a node its name. One with an `accessible_label` has none.
+    pub fn naming(&self, id: NodeId) -> Option<NodeId> {
+        let node = self.nodes.get(id)?;
+        let is_own = |(property, _): &(_, _)| *property == PropertyId::AccessibleLabel;
+        let has_own = node.properties.iter().any(is_own);
+        node.named_by.filter(|_| !has_own)
+    }
+
+    /// Does what may change the [`name`](Self::name) of a node, and has the mirror told.
+    fn rename(&mut self, id: NodeId, change: impl FnOnce(&mut Tree)) {
+        let old = (self.name(id), self.naming(id));
+        change(self);
+        if (self.name(id), self.naming(id)) == old {
+            return;
+        }
+        let Some(node) = self.nodes.get_mut(id) else {
+            return;
+        };
+        let (label, sent) = (PropertyId::AccessibleLabel, &mut node.sent.properties);
+        if !sent.iter().any(|(sent, _)| *sent == label) {
+            sent.push((label, Value::String(old.0)));
+        }
+        self.mark(id);
+    }
+
+    /// The application says which node a Label names.
+    fn set_names(&mut self, label: NodeId, node: Option<NodeId>) -> Result<(), UsageError> {
+        if self.node(label)?.names() == node {
+            return Ok(());
+        }
+        if let Some(node) = node {
+            let node = self.node(node)?;
+            let property = PropertyId::Names;
+            if !property.takes().contains(&node.kind) {
+                let kind = node.kind;
+                return Err(UsageError::WrongNode { property, kind });
+            }
+            if node.named_by.is_some() {
+                return Err(UsageError::AlreadyNamed(node.kind));
+            }
+        }
+        self.let_name_go(label);
+        self.node_mut(label)?
+            .store(PropertyId::Names, Value::Node(node));
+        if let Some(node) = node {
+            self.rename(node, |tree| {
+                if let Some(node) = tree.nodes.get_mut(node) {
+                    node.named_by = Some(label);
+                }
+            });
+        }
+        Ok(())
+    }
+
+    /// Ends what a node has to do with names: the one that it gives as a Label, and the one
+    /// that it has from one.
+    fn let_name_go(&mut self, id: NodeId) {
+        let Some(node) = self.nodes.get(id) else {
+            return;
+        };
+        for (label, node) in [(Some(id), node.names()), (node.named_by, Some(id))] {
+            let (Some(label), Some(node)) = (label, node) else {
+                continue;
+            };
+            self.rename(node, |tree| {
+                if let Some(node) = tree.nodes.get_mut(node) {
+                    node.named_by = None;
+                }
+                if let Some(label) = tree.nodes.get_mut(label) {
+                    label.store(PropertyId::Names, Value::Node(None));
+                }
+            });
+        }
+    }
+
     pub fn context_menu(&self, id: NodeId) -> Option<NodeId> {
         self.nodes.get(id)?.context_menu
     }
@@ -699,6 +802,7 @@ impl Tree {
             self.unlink(*root);
         }
         while let Some(id) = waiting.pop() {
+            self.let_name_go(id);
             let Some(mut node) = self.nodes.remove(id) else {
                 continue;
             };
@@ -718,6 +822,7 @@ impl Tree {
                     node: id,
                     children: sent.unwrap_or_else(|| mem::take(&mut node.children)),
                     context_menu: node.sent.context_menu,
+                    named_by: node.sent.named_by,
                 });
             }
             removed.push(node);
@@ -784,9 +889,35 @@ impl Tree {
         property: PropertyId,
         value: Value,
     ) -> Result<(), UsageError> {
-        let node = self.node_mut(id)?;
+        let node = self.node(id)?;
         node.check_property(property)?;
         property.check(&value)?;
+        if let Value::Node(node) = value {
+            return self.set_names(id, node);
+        }
+        let named = match property {
+            PropertyId::AccessibleLabel if node.kind != WidgetKind::Label => Some(id),
+            PropertyId::AccessibleLabel | PropertyId::Text => node.names(),
+            _ => None,
+        };
+        match named {
+            Some(named) => {
+                let mut result = Ok(());
+                self.rename(named, |tree| result = tree.set_own(id, property, value));
+                result
+            }
+            None => self.set_own(id, property, value),
+        }
+    }
+
+    /// The same for a property that is not about names, or no more than that of the node.
+    fn set_own(
+        &mut self,
+        id: NodeId,
+        property: PropertyId,
+        value: Value,
+    ) -> Result<(), UsageError> {
+        let node = self.node_mut(id)?;
         let value = property.normalize(node.kind, value);
         let old = node.value(property);
         if old == value {
@@ -811,8 +942,10 @@ impl Tree {
         }
         // It may decide which page its Tabs show.
         let tabs = node.parent.filter(|_| node.kind == WidgetKind::Tab);
+        // What the mirror has for this one may come from a Label, see `rename`.
+        let is_name = property == PropertyId::AccessibleLabel && node.kind != WidgetKind::Label;
         let sent = &mut node.sent.properties;
-        if !sent.iter().any(|(sent, _)| *sent == property) {
+        if !is_name && !sent.iter().any(|(sent, _)| *sent == property) {
             sent.push((property, old));
         }
         self.mark(id);
@@ -1063,6 +1196,14 @@ impl Node {
         properties
             .find(|(stored, _)| *stored == property)
             .map_or_else(|| property.default_value(), |(_, value)| value.clone())
+    }
+
+    /// The node that it names, as a Label.
+    fn names(&self) -> Option<NodeId> {
+        match self.value(PropertyId::Names) {
+            Value::Node(node) => node,
+            _ => None,
+        }
     }
 
     /// Of a MenuItem.

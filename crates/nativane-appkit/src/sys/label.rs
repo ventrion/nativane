@@ -3,10 +3,10 @@
 use nativane_core::TextStyle;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject};
-use objc2::{ClassType, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2::{ClassType, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
-    NSAccessibilityRole, NSCell, NSFont, NSFontTextStyleHeadline, NSFontTextStyleTitle2,
-    NSTextField, NSTextFieldCell,
+    NSAccessibility, NSAccessibilityRole, NSCell, NSFont, NSFontTextStyleHeadline,
+    NSFontTextStyleTitle2, NSTextField, NSTextFieldCell,
 };
 use objc2_foundation::{NSDictionary, NSNumber, NSString};
 
@@ -79,6 +79,12 @@ pub(crate) fn new_label(main: MainThreadMarker) -> Retained<NSTextField> {
     let label: Retained<LabelField> =
         unsafe { msg_send![LabelField::class(), labelWithString: &*text] };
     label.into_super()
+}
+
+/// Says which text is the title of a control, or that none is.
+pub(crate) fn set_title(control: &(impl NSAccessibility + Message), title: Option<&NSCell>) {
+    // SAFETY: a cell takes part in the accessibility.
+    unsafe { control.setAccessibilityTitleUIElement(title.map(AsRef::as_ref)) };
 }
 
 /// Gives a Label the look and the role of a heading, or takes them away.

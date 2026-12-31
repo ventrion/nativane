@@ -236,16 +236,26 @@ fn name(entry: &Entry) -> Option<Issue> {
             || entry.kind == WidgetKind::Tab
             || is_of_menu(entry.kind) && !has_role)
         && is_blank(PropertyId::Text)
-        && is_blank(PropertyId::AccessibleLabel);
+        && is_blank(PropertyId::AccessibleLabel)
+        && entry
+            .name
+            .as_ref()
+            .is_none_or(|name| name.trim().is_empty());
     let advice = match entry.kind {
-        WidgetKind::TextInput => "set accessible_label, as a placeholder is not a name",
-        WidgetKind::Select => "set accessible_label, as the chosen option is not a name",
-        WidgetKind::RadioGroup => "set accessible_label, as its options are not its name",
+        WidgetKind::TextInput => {
+            "set names at the Label beside it, or accessible_label, as a placeholder is not a name"
+        }
+        WidgetKind::Select => {
+            "set names at the Label beside it, or accessible_label, as the chosen option is not a name"
+        }
+        WidgetKind::RadioGroup => {
+            "set names at the Label beside it, or accessible_label, as its options are not its name"
+        }
         WidgetKind::TextArea
         | WidgetKind::Slider
         | WidgetKind::ProgressBar
         | WidgetKind::Table
-        | WidgetKind::List => "set accessible_label",
+        | WidgetKind::List => "set names at the Label beside it, or accessible_label",
         _ => "set text or accessible_label",
     };
     is_nameless.then(|| {

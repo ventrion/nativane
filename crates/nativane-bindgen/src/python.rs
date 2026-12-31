@@ -222,7 +222,7 @@ pub fn generate_widgets(spec: &Spec) -> String {
          from ._host import HostContent\n\
          from ._library import library\n\
          from ._node import (\n    Child,\n    Closable,\n    Destroyable,\n    Focusable,\n    HasContextMenu,\n    Openable,\n    TakesChild,\n    \
-         TakesChildren,\n    create,\n    set_handler,\n    set_property,\n)\n\
+         TakesChildren,\n    create,\n    set_handler,\n    set_node,\n    set_property,\n)\n\
          from ._records import ShowsRecords, ShowsRows\n\
          from ._signal import Signal\n\
          from ._ui import UiBase\n\
@@ -357,6 +357,7 @@ pub(crate) fn default_value(property: &Property) -> String {
             format!("[{}]", texts.join(", "))
         }
         Default::Bytes => "b\"\"".to_owned(),
+        Default::Node => "None".to_owned(),
         Default::Enum(value) => match &property.ty {
             Type::Enum(name) => enum_value(name, value),
             _ => value.clone(),
@@ -372,6 +373,9 @@ pub(crate) fn enum_value(of: &str, value: &str) -> String {
 /// The parameter of the method of a property.
 pub(crate) fn setter_parameter(property: &Property) -> String {
     let one = python_type(&property.ty);
+    if property.ty == Type::Node {
+        return format!("other: {one}");
+    }
     format!("{}: {one} | Signal[{one}]", method(&property.name))
 }
 
@@ -399,7 +403,17 @@ fn setter(out: &mut String, kind: &Kind, property: &Property) {
         kind.name
     );
     docstring(out, 8, &[&rst(doc), &default]);
+    let prefix = format!("library.nva_{}", snake(&kind.name));
     let converter = match ty {
+        Type::Node => {
+            let set = format!("{prefix}_set_{name}");
+            let method = format!("\"{method}\"");
+            return call(
+                out,
+                "set_node",
+                &["self".into(), method, set, "other".into()],
+            );
+        }
         Type::Bool => "BOOL".to_owned(),
         Type::F64 => "F64".to_owned(),
         Type::String => "STRING".to_owned(),
@@ -409,7 +423,6 @@ fn setter(out: &mut String, kind: &Kind, property: &Property) {
         Type::Bytes => "BYTES".to_owned(),
         Type::Enum(name) => converter(name),
     };
-    let prefix = format!("library.nva_{}", snake(&kind.name));
     let arguments = [
         "self".to_owned(),
         format!("\"{method}\""),
@@ -523,6 +536,7 @@ fn python_type(ty: &Type) -> String {
         Type::Insets => "float | Insets",
         Type::Strings => "Texts",
         Type::Bytes => "Data",
+        Type::Node => "Child",
         Type::Enum(name) => name,
     }
     .to_owned()

@@ -51,6 +51,7 @@ pub struct Control {
     pub parent: Option<NodeId>,
     pub children: Vec<NodeId>,
     pub context_menu: Option<NodeId>,
+    pub named_by: Option<NodeId>,
     pub properties: HashMap<PropertyId, Value>,
     /// Of a text control: the position of the caret in bytes.
     pub caret: usize,
@@ -110,6 +111,11 @@ impl Harness {
                 assert_eq!(app.shown_page(node), Ok(control.page));
             }
             assert_eq!(app.context_menu(node), Ok(control.context_menu));
+            if let Some(label) = control.named_by {
+                let names = app.property(label, PropertyId::Names);
+                assert_eq!(names, Ok(node.into()), "{label:?}");
+                assert_eq!(self.value(node, PropertyId::AccessibleLabel), "".into());
+            }
             for (&property, value) in &control.properties {
                 // The backend is sent the page instead.
                 if control.kind == WidgetKind::Tabs && property == PropertyId::Value {
@@ -117,6 +123,24 @@ impl Harness {
                 }
                 // It holds keys, and the backend is sent the places of these.
                 if matches!(property, PropertyId::Selection | PropertyId::RowHeight) {
+                    continue;
+                }
+                if property == PropertyId::AccessibleLabel {
+                    let name = app.name(node).map(Value::String);
+                    assert_eq!(name.as_ref(), Ok(value));
+                    continue;
+                }
+                // The backend is told of the node that has the name.
+                if let Value::Node(None) = value {
+                    let named = match app.property(node, property) {
+                        Ok(Value::Node(named)) => named,
+                        other => panic!("{other:?}"),
+                    };
+                    let has_own =
+                        |named| self.value(named, PropertyId::AccessibleLabel) != "".into();
+                    let named = named.filter(|named| !has_own(*named));
+                    let told = |named| controls[&named].named_by == Some(node);
+                    assert!(named.is_none_or(told), "{node:?} names {named:?}");
                     continue;
                 }
                 assert_eq!(app.property(node, property).as_ref(), Ok(value));
@@ -306,6 +330,7 @@ impl Platform {
                     parent: None,
                     children: Vec::new(),
                     context_menu: None,
+                    named_by: None,
                     properties: properties.map(|p| (*p, p.default_value())).collect(),
                     caret: 0,
                     composing: false,
@@ -379,6 +404,16 @@ impl Platform {
                 }
                 controls.get_mut(&node).unwrap().context_menu = menu;
             }
+            Op::SetNamedBy { node, label } => {
+                known(&controls, node)?;
+                label.map_or(Ok(()), |label| known(&controls, label))?;
+                let is_new = controls[&node].named_by.is_none();
+                let names = |c: &Control| label.is_some() && c.named_by == label;
+                if label.is_some() != is_new || controls.values().any(names) {
+                    return Err(format!("{node:?} cannot get the name of {label:?} now"));
+                }
+                controls.get_mut(&node).unwrap().named_by = label;
+            }
             Op::Open { node, owner } => {
                 known(&controls, node)?;
                 known(&controls, owner)?;
@@ -399,6 +434,10 @@ impl Platform {
                 let has_node = |c: &Control| c.context_menu == Some(node);
                 if controls[&node].context_menu.is_some() || controls.values().any(has_node) {
                     return Err(format!("{node:?} is destroyed with a context menu"));
+                }
+                let is_named = |c: &Control| c.named_by == Some(node);
+                if controls[&node].named_by.is_some() || controls.values().any(is_named) {
+                    return Err(format!("{node:?} is destroyed with a name"));
                 }
                 unlink(&mut controls, node);
                 controls.remove(&node);

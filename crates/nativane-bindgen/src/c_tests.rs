@@ -57,15 +57,16 @@ pub fn generate(spec: &Spec) -> String {
                 Type::Insets => format!("INSETS({of}, {min})"),
                 Type::Strings => format!("STRINGS({of})"),
                 Type::Bytes => format!("BYTES({of})"),
+                Type::Node => format!("NODE({of}, {})", snake(&property.kinds[0])),
                 Type::Enum(name) => format!("ENUM({of}, {name})"),
             }
         })
     });
     list(
         &mut out,
-        "BOOL(kind, property) and so on; F64 and INSETS also get the smallest value, and ENUM \
-         the name of the enum",
-        "EVERY_PROPERTY(BOOL, F64, STRING, LENGTH, INSETS, STRINGS, BYTES, ENUM)",
+        "BOOL(kind, property) and so on; F64 and INSETS also get the smallest value, ENUM the \
+         name of the enum, and NODE a kind that the other node can be of",
+        "EVERY_PROPERTY(BOOL, F64, STRING, LENGTH, INSETS, STRINGS, BYTES, NODE, ENUM)",
         properties,
     );
     let events = spec.kinds.iter().flat_map(|kind| {
@@ -85,6 +86,7 @@ pub fn generate(spec: &Spec) -> String {
                 Type::Insets => "INSETS",
                 Type::Strings => "STRINGS",
                 Type::Bytes => "BYTES",
+                Type::Node => "NODE",
                 Type::Enum(_) => "ENUM",
             };
             format!("{ty}({of}, \"{property}\")")

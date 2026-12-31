@@ -51,7 +51,7 @@ pub(crate) use files::{Panel, Wish};
 pub(crate) use group::{Group, put_into_group, told, told_around};
 pub(crate) use host::{HostView, class_name, next_in_chain};
 pub(crate) use image::{ImageView, Picture, decode};
-pub(crate) use label::{new_label, set_font, set_style};
+pub(crate) use label::{new_label, set_font, set_style, set_title};
 pub(crate) use list::RowView;
 pub(crate) use menu::{
     EditKeys, asks_for_menu, can_edit, choose_entry, edit, edit_of, is_composing, is_on_bar,

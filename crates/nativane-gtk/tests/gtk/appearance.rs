@@ -186,6 +186,88 @@ fn a_label_of_the_application_wins_over_the_text_of_a_button() {
     });
 }
 
+/// The widget that a screen reader comes to for a control: the one that has the focus, or
+/// the control itself.
+fn told(ui: &Ui, node: NodeId) -> gtk4::Widget {
+    let widget: gtk4::Widget = ui.widget(node);
+    let mut waiting = vec![widget.clone()];
+    while let Some(inside) = waiting.pop() {
+        if inside.is::<gtk4::Text>() || inside.is::<gtk4::TextView>() || inside.is::<gtk4::Switch>()
+        {
+            return inside;
+        }
+        waiting.extend(std::iter::successors(
+            inside.first_child(),
+            WidgetExt::next_sibling,
+        ));
+    }
+    widget
+}
+
+#[test]
+fn a_label_names_the_control_beside_it() {
+    use gtk4::AccessibleProperty::Label;
+    use gtk4::AccessibleRelation::LabelledBy;
+    gtk_test(|| {
+        let ui = Ui::new();
+        let window = ui.window(400.0, 600.0);
+        let column = ui.add(window, WidgetKind::Column, &[]);
+        let pairs = [
+            WidgetKind::TextInput,
+            WidgetKind::TextArea,
+            WidgetKind::Slider,
+            WidgetKind::Toggle,
+            WidgetKind::Checkbox,
+            WidgetKind::Button,
+            WidgetKind::Row,
+        ]
+        .map(|kind| {
+            let label = ui.add(
+                column,
+                WidgetKind::Label,
+                &[(PropertyId::Text, text("City"))],
+            );
+            let has_text = kind.has_property(PropertyId::Text);
+            let own = (PropertyId::Text, text("own"));
+            let node = ui.add(
+                column,
+                kind,
+                if has_text {
+                    std::slice::from_ref(&own)
+                } else {
+                    &[]
+                },
+            );
+            ui.set(label, PropertyId::Names, node);
+            (kind, label, node)
+        });
+        ui.settle();
+        let is = |node, name| {
+            let told = told(&ui, node);
+            (has(&told, Label, name), is_related(&told, LabelledBy))
+        };
+        for (kind, label, node) in pairs {
+            assert_eq!(is(node, c"City"), (true, true), "{kind:?}");
+            ui.set(label, PropertyId::Text, "Town");
+            // Its role changes, for which it leaves its place.
+            ui.set(label, PropertyId::Style, TextStyle::Heading);
+            ui.settle();
+            assert_eq!(is(node, c"Town"), (true, true), "{kind:?}");
+            ui.set(node, PropertyId::AccessibleLabel, "Mine");
+            ui.settle();
+            assert_eq!(is(node, c"Mine"), (true, false), "{kind:?}");
+            ui.set(node, PropertyId::AccessibleLabel, "");
+            ui.settle();
+            assert_eq!(is(node, c"Town"), (true, true), "{kind:?}");
+            ui.app.destroy(label).unwrap();
+            ui.settle();
+            // A control with a text of its own is named by that again.
+            let has_text = kind.has_property(PropertyId::Text);
+            assert_eq!(is(node, c"Town"), (false, has_text), "{kind:?}");
+        }
+    });
+}
+
 /// Whether `text` is what names a control in GTK's accessibility API: a Label
 /// and a Checkbox by their own label property, a Button and a Checkbox also by
 /// the label inside, which they say names them.
@@ -453,8 +535,7 @@ fn a_heading_has_the_look_and_the_role_of_one_and_keeps_its_place_when_that_chan
             let set = [(PropertyId::Text, text(name))];
             ui.add(column, WidgetKind::Label, &set)
         });
-        let heading = (PropertyId::Style, TextStyle::Heading.into());
-        ui.set(labels[0], heading.0, heading.1);
+        ui.set(labels[0], PropertyId::Style, TextStyle::Heading);
         ui.settle();
         let widgets = labels.map(|label| ui.widget::<gtk4::Label>(label));
         let role = |place: usize| widgets[place].accessible_role();

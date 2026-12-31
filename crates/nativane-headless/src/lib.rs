@@ -167,6 +167,8 @@ struct Control {
     context_menu: Option<NodeId>,
     /// The node whose context menu it is.
     menu_of: Option<NodeId>,
+    /// The Label that names it.
+    named_by: Option<NodeId>,
     properties: Properties,
     frame: Rect,
     /// Whether a `SetFrame` has arrived.
@@ -719,6 +721,7 @@ impl Headless {
             | Op::SetClickable { node, .. }
             | Op::ShowPage { node, .. }
             | Op::SetContextMenu { node, .. }
+            | Op::SetNamedBy { node, .. }
             | Op::SetFrame { node, .. }
             | Op::SetMinSize { node, .. } => node,
             Op::Insert { child, .. } | Op::Remove { child, .. } => child,
@@ -759,6 +762,7 @@ impl Headless {
                     children: Vec::new(),
                     context_menu: None,
                     menu_of: None,
+                    named_by: None,
                     properties: properties.map(|p| (*p, p.default_value())).collect(),
                     frame: Rect::default(),
                     has_frame: false,
@@ -816,6 +820,11 @@ impl Headless {
             Op::SetClickable { node, is_clickable } => {
                 if let Some(control) = controls.get_mut(&node) {
                     control.is_clickable = is_clickable;
+                }
+            }
+            Op::SetNamedBy { node, label } => {
+                if let Some(control) = controls.get_mut(&node) {
+                    control.named_by = label;
                 }
             }
             Op::SetContextMenu { node, menu } => {
@@ -941,6 +950,19 @@ impl Headless {
                 };
                 require(page.as_ref().is_none_or(is_visible), "it has no such page")
             }
+            Op::SetNamedBy { node, label } => {
+                let control = find(node)?;
+                let takes = PropertyId::Names.takes().contains(&control.kind);
+                require(takes, "a Label cannot name this kind")?;
+                let Some(label) = label else {
+                    return require(control.named_by.is_some(), "no Label names the node");
+                };
+                require(control.named_by.is_none(), "another Label names the node")?;
+                let label_kind = find(label)?.kind;
+                require(label_kind == WidgetKind::Label, "it is no Label")?;
+                let is_free = controls.values().all(|c| c.named_by != Some(label));
+                require(is_free, "the Label names another node")
+            }
             Op::SetContextMenu { node, menu } => {
                 let control = find(node)?;
                 require(control.kind.is_item(), "the kind has no context menu")?;
@@ -964,6 +986,9 @@ impl Headless {
                 let control = find(node)?;
                 let is_apart = control.context_menu.is_none() && control.menu_of.is_none();
                 require(is_apart, "the node has a context menu, or is one")?;
+                let has_name = control.named_by.is_some()
+                    || controls.values().any(|c| c.named_by == Some(node));
+                require(!has_name, "a Label still names the node, or it names one")?;
                 let is_owner = controls.values().any(|c| c.owner == Some(node));
                 require(!is_owner, "a Dialog is still open over the node")
             }

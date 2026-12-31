@@ -71,6 +71,18 @@ pub enum SpecError {
         /// The offending entry.
         entry: String,
     },
+    /// `kinds` on a type other than node, or a node without.
+    #[error("{entry}: a node, and nothing else, names the `kinds` that it can be of")]
+    InvalidKinds {
+        /// The offending entry.
+        entry: String,
+    },
+    /// An event with a node, for which there is no use so far.
+    #[error("{entry}: an event carries no node")]
+    NodeInEvent {
+        /// The offending entry.
+        entry: String,
+    },
     /// A default is smaller than the `min` of its property.
     #[error("{entry}: the default must not be less than {min}")]
     DefaultBelowMin {

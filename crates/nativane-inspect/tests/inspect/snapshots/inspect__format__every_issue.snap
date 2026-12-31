@@ -110,7 +110,7 @@ expression: text
         "path": "main/column[0]/text_input[0]",
         "kind": "TextInput",
         "type": "missing_accessible_name",
-        "message": "The TextInput has no name for assistive technology: set accessible_label, as a placeholder is not a name."
+        "message": "The TextInput has no name for assistive technology: set names at the Label beside it, or accessible_label, as a placeholder is not a name."
       },
       {
         "id": "",

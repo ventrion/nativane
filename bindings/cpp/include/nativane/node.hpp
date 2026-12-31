@@ -149,6 +149,14 @@ inline void context_menu(nva_node node, const child& menu, const call& from)
         check(nva_node_set_context_menu(node, menu.handle()), from);
 }
 
+/// Sets a property whose value is another node.
+inline void refer(nva_status (*set)(nva_node, nva_node), nva_node node, const child& other,
+    const call& from)
+{
+    if (node != 0 && other.handle() != 0)
+        check(set(node, other.handle()), from);
+}
+
 inline void append(nva_node parent, const child& child, const call& from)
 {
     if (parent != 0 && child.handle() != 0)

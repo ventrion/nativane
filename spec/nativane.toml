@@ -2,8 +2,9 @@
 # enums and capabilities. `cargo xtask gen` turns it into code.
 #
 # Types: bool, f64, string, strings (a list of texts), bytes, length, insets, shortcut (a
-# string that the core checks), or the name of an enum below.
-# Defaults: bytes are always [], none; a length is "auto" or a number >= 0; insets are one number for all
+# string that the core checks), node (another node, which is of one of the `kinds`), or the
+# name of an enum below.
+# Defaults: bytes are always [], none, and a node is "none"; a length is "auto" or a number >= 0; insets are one number for all
 # four sides, or [top, right, bottom, left]; an enum default is a value name.
 # f64 and insets properties may set `min`; all numbers are finite anyway.
 # `distinct = true` marks strings that must all be different, and none empty.
@@ -317,6 +318,32 @@ type = "TextStyle"
 default = "body"
 affects_size = true
 doc = "Whether the text is a heading, for the eyes and for screen readers."
+
+[[property]]
+name = "names"
+type = "node"
+default = "none"
+kinds = [
+  "Column",
+  "Row",
+  "Grid",
+  "ScrollView",
+  "Tabs",
+  "Button",
+  "TextInput",
+  "TextArea",
+  "Checkbox",
+  "Toggle",
+  "Slider",
+  "ProgressBar",
+  "Image",
+  "Select",
+  "RadioGroup",
+  "Table",
+  "List",
+  "NativeHost",
+]
+doc = "The node that the text of the Label names for assistive technology, as if it were its `accessible_label`, which wins if there is one."
 
 [[property]]
 name = "primary"
@@ -651,7 +678,7 @@ name = "Label"
 doc = "A piece of read-only text."
 children = "none"
 groups = ["common", "control", "item"]
-properties = ["text", "wrap", "style"]
+properties = ["text", "wrap", "style", "names"]
 
 [[kind]]
 name = "Button"
