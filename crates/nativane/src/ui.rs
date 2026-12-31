@@ -1,12 +1,13 @@
 //! What an interface is built with.
 
+use std::any::Any;
 use std::cell::{Cell, RefCell};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::panic::Location;
 use std::rc::{Rc, Weak};
 
-use nativane_core::{Application, SignalId, UsageError, WeakApplication, WidgetKind};
+use nativane_core::{Application, NodeId, SignalId, UsageError, WeakApplication, WidgetKind};
 
 use crate::error::{Call, Error};
 use crate::node::Node;
@@ -48,6 +49,8 @@ struct Shared {
     computing: Cell<usize>,
     /// Those of them that compute a signal, the innermost last.
     functions: RefCell<Vec<Rc<Function>>>,
+    /// The instances of extensions, by their nodes, which own them.
+    instances: RefCell<HashMap<NodeId, Weak<dyn Any>>>,
     /// Tells the handler in the next turn of the errors that wait.
     tell_held: Sender<()>,
 }
@@ -186,6 +189,7 @@ impl Ui {
             on_error: weak,
             computing: Cell::new(0),
             functions: RefCell::default(),
+            instances: RefCell::default(),
             // Cannot fail in an application that has just been made. Otherwise the
             // errors that wait would be told of before the next one, or printed.
             tell_held: tell_held.unwrap_or_else(|_| Sender::refused()),
@@ -410,6 +414,11 @@ impl Ui {
     pub(crate) fn finish(&self) -> Vec<Error> {
         self.0.collected.take().unwrap_or_default()
     }
+}
+
+/// The instances of extensions, by their nodes. Not a method either, see below.
+pub(crate) fn instances(ui: Ui) -> &'static RefCell<HashMap<NodeId, Weak<dyn Any>>> {
+    &ui.0.instances
 }
 
 /// Runs one of the application's functions with which a signal, a row, texts, a

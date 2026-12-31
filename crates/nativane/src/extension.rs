@@ -1,0 +1,555 @@
+//! What the binding of an extension is made with: a library of its own that makes a
+//! widget, whose handle is one of its own type and is used like those of Nativane.
+//!
+//! `nativane-bindgen` writes such a binding from the description of the extension, so an
+//! application needs nothing of this module. It looks like this, with a trait for the
+//! functions of the library, of which `Control` is an implementation:
+//!
+//! ```
+//! # use nativane::extension::Extension;
+//! # use nativane::{IntoProperty, Ui};
+//! # struct Control;
+//! # impl Control {
+//! #     fn new() -> Result<Control, String> { Ok(Control) }
+//! #     fn widget(&self) {}
+//! #     fn set_level(&self, _: f64) -> Result<(), String> { Ok(()) }
+//! #     fn on_empty(&self, _: impl Fn(()) + 'static) -> Result<(), String> { Ok(()) }
+//! #     fn refill(&self) -> Result<(), String> { Ok(()) }
+//! # }
+//! nativane::extension! {
+//!     /// Shows how much there is.
+//!     pub struct Gauge(Control);
+//! }
+//!
+//! #[track_caller]
+//! pub fn gauge(ui: Ui) -> Gauge {
+//!     Gauge(Extension::new(ui, "Gauge", Control::new, Control::widget))
+//! }
+//!
+//! impl Gauge {
+//!     #[track_caller]
+//!     pub fn level(&self, level: impl IntoProperty<f64>) -> Gauge {
+//!         self.0.set("level", level, Control::set_level);
+//!         *self
+//!     }
+//!
+//!     #[track_caller]
+//!     pub fn on_empty(&self, mut handler: impl FnMut() + 'static) -> Gauge {
+//!         self.0.on("on_empty", move |()| handler(), |control, send| control.on_empty(send));
+//!         *self
+//!     }
+//!
+//!     #[track_caller]
+//!     pub fn refill(&self) -> Gauge {
+//!         self.0.call("refill", Control::refill);
+//!         *self
+//!     }
+//! }
+//! # fn build(ui: Ui) {
+//! ui.window().child(gauge(ui).level(0.5).width(200));
+//! # }
+//! ```
+
+use std::any::Any;
+use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::HashMap;
+use std::fmt::{self, Display};
+use std::marker::PhantomData;
+use std::rc::{Rc, Weak};
+
+use nativane_core::{
+    Application, Capability, EffectId, EventKind, NodeId, Part, PropertyId, UsageError, WidgetKind,
+};
+
+use crate::error::Call;
+pub use crate::node::Node;
+pub use crate::property::{FromValue, Property};
+use crate::property::{IntoProperty, Source};
+use crate::sender::Sender;
+use crate::ui::{Ui, instances};
+use crate::{Child, NativeHost};
+
+/// A widget of the platform, as the module for each platform shows it in a
+/// [`NativeHost`]. `()` is that of a stand-in in a test, which shows nothing.
+pub trait Widget {
+    #[doc(hidden)]
+    fn attach(&self, app: &Application, host: NodeId) -> Result<(), UsageError>;
+}
+
+impl Widget for () {
+    fn attach(&self, _: &Application, _: NodeId) -> Result<(), UsageError> {
+        Ok(())
+    }
+}
+
+/// The node of an extension, and with it the instance `I` of its library, which is
+/// dropped when the node ends, whatever ends that. The handle that
+/// [`extension!`](crate::extension!) makes has it as its field.
+///
+/// The methods report an error with the name that they are given and the line of the
+/// application, as long as whatever calls them has `#[track_caller]`.
+pub struct Extension<I>(NativeHost, PhantomData<fn() -> I>);
+
+impl<I> Clone for Extension<I> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<I> Copy for Extension<I> {}
+
+impl<I> PartialEq for Extension<I> {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
+
+impl<I> Eq for Extension<I> {}
+
+impl<I> fmt::Debug for Extension<I> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl<I> Child for Extension<I> {
+    fn node(&self) -> &Node {
+        self.0.node()
+    }
+}
+
+/// An instance with what the binding keeps for it. An effect of the node owns it.
+struct Held<I> {
+    ui: Ui,
+    node: NodeId,
+    /// The call that has made it, for what is wrong later without the application.
+    made: Call,
+    /// The property that is the value for an agent.
+    value: Cell<Option<&'static str>>,
+    properties: RefCell<HashMap<&'static str, Rc<Tracked>>>,
+    /// The [`Slot`] of each event that the library tells of.
+    slots: RefCell<HashMap<&'static str, Rc<dyn Any>>>,
+    instance: I,
+}
+
+impl<I> Drop for Held<I> {
+    fn drop(&mut self) {
+        instances(self.ui).borrow_mut().remove(&self.node);
+    }
+}
+
+/// What is known of a property.
+#[derive(Default)]
+struct Tracked {
+    /// How many events wait that tell of a change of it.
+    queued: Cell<usize>,
+    /// What the last event said that the widget has, until it is given something else.
+    has: RefCell<Option<Box<dyn Any>>>,
+    follower: RefCell<Option<Follower>>,
+}
+
+/// The effect with which a property follows a signal, and what makes it.
+struct Follower {
+    effect: EffectId,
+    make: Rc<Make>,
+}
+
+type Make = dyn Fn(&Application) -> Result<EffectId, UsageError>;
+
+type Handler<T> = Rc<RefCell<dyn FnMut(T)>>;
+
+/// The handler of an event. The library is given a function once, which finds it here.
+struct Slot<T> {
+    handler: RefCell<Option<Handler<T>>>,
+    /// Run before and after the handler, for an event that tells of a property.
+    around: OnceCell<(Before<T>, After)>,
+}
+
+type Before<T> = Box<dyn Fn(&T)>;
+type After = Box<dyn Fn()>;
+
+impl<T> Slot<T> {
+    fn run(&self, value: T) {
+        let around = self.around.get();
+        if let Some((before, _)) = around {
+            before(&value);
+        }
+        // Not borrowed while it runs, as it may set another one.
+        let handler = self.handler.borrow().clone();
+        // Never borrowed already, as the core does not run a turn inside a turn.
+        if let Some(handler) = handler
+            && let Ok(mut handler) = handler.try_borrow_mut()
+        {
+            handler(value);
+        }
+        if let Some((_, after)) = around {
+            after();
+        }
+    }
+}
+
+fn wrong(error: impl Display) -> UsageError {
+    UsageError::Extension(error.to_string())
+}
+
+impl<I: 'static> Extension<I> {
+    /// Makes the node, which errors and agents know as `kind`, and the instance.
+    ///
+    /// If there is an error, it is that of `kind` and the method `new`, and the handle can
+    /// be used without another one. Without a screen the widget is not asked for.
+    #[track_caller]
+    pub fn new<W: Widget, E: Display>(
+        ui: Ui,
+        kind: &'static str,
+        new: impl FnOnce() -> Result<I, E>,
+        widget: impl FnOnce(&I) -> W,
+    ) -> Extension<I> {
+        let made = ui.call(kind, "new");
+        let make = |app: &Application| {
+            let node = app.create(WidgetKind::NativeHost)?;
+            let fill = || {
+                let held = Rc::new(Held {
+                    ui,
+                    node,
+                    made,
+                    value: Cell::default(),
+                    properties: RefCell::default(),
+                    slots: RefCell::default(),
+                    instance: new().map_err(wrong)?,
+                });
+                let known: Weak<dyn Any> = Rc::downgrade(&(Rc::clone(&held) as Rc<dyn Any>));
+                instances(ui).borrow_mut().insert(node, known);
+                if app
+                    .backend_info()
+                    .capabilities
+                    .contains(&Capability::NativeHost)
+                {
+                    widget(&held.instance).attach(app, node)?;
+                }
+                app.set(node, PropertyId::KindName, kind)?;
+                // Runs once and does nothing. It ends with the node, and the instance with it.
+                app.create_effect(node, &[], move |_| {
+                    let _ = &held;
+                })
+            };
+            fill().map(|_| node).inspect_err(|_| {
+                // Cannot fail, the node is new.
+                let _ = app.destroy(node);
+            })
+        };
+        let node = ui.upgrade().and_then(|app| make(&app));
+        let node = node.map_err(|error| ui.report(made.error(error))).ok();
+        Extension(NativeHost(Node::named(ui, kind, node)), PhantomData)
+    }
+
+    /// Makes `property` the value for an agent, and has `enter` do what the user does to
+    /// choose another one.
+    pub fn value<E: Display>(
+        &self,
+        property: &'static str,
+        enter: impl Fn(&I, &str) -> Result<(), E> + 'static,
+    ) -> Extension<I> {
+        self.prepare(|app, held| {
+            held.value.set(Some(property));
+            let weak = Rc::downgrade(held);
+            app.set_handler(held.node, EventKind::SetValue, move |event| {
+                act(&weak, "enter", event.value.clone(), &enter);
+            })
+        })
+    }
+
+    /// Has the event with the method `method` tell of the changes of `property` that the
+    /// widget shows already. While one of them waits for its turn, the widget is not given
+    /// the value of a signal, which would be older than what the user sees.
+    pub fn edits<T, E>(
+        &self,
+        property: &'static str,
+        method: &'static str,
+        tell: impl FnOnce(&I, Box<dyn Fn(T)>) -> Result<(), E>,
+    ) -> Extension<I>
+    where
+        T: Clone + Display + PartialEq + Send + 'static,
+        E: Display,
+    {
+        self.prepare(|app, held| {
+            let tracked = held.property(property);
+            let counted = Rc::clone(&tracked);
+            let slot = held.slot(app, method, |instance, send| {
+                tell(
+                    instance,
+                    Box::new(move |value| {
+                        counted.queued.set(counted.queued.get() + 1);
+                        send(value);
+                    }),
+                )
+            })?;
+            let (weak, after) = (Rc::downgrade(held), Rc::downgrade(held));
+            let done = Rc::clone(&tracked);
+            let before = move |value: &T| {
+                tracked.queued.set(tracked.queued.get().saturating_sub(1));
+                let before = tracked.has.replace(Some(Box::new(value.clone())));
+                drop(before);
+                if let Some(held) = weak.upgrade().filter(|held| held.is_value(property)) {
+                    held.show(value);
+                }
+            };
+            let after = move || {
+                if let Some(held) = after.upgrade()
+                    && done.queued.get() == 0
+                    && let Err(error) = held.compare(&done)
+                {
+                    held.ui.report(held.made.error(error));
+                }
+            };
+            // Given once, by the function that makes the handle.
+            let _ = slot.around.set((Box::new(before), Box::new(after)));
+            Ok(())
+        })
+    }
+
+    /// Has an agent know the parts of the widget, and click them.
+    pub fn parts<E: Display>(
+        &self,
+        parts: impl Fn(&I) -> Vec<Part> + 'static,
+        click: impl Fn(&I, &str) -> Result<(), E> + 'static,
+    ) -> Extension<I> {
+        self.prepare(|app, held| {
+            let weak = Rc::downgrade(held);
+            let all = move || weak.upgrade().map(|held| parts(&held.instance));
+            app.set_parts(held.node, Some(Box::new(move || all().unwrap_or_default())))?;
+            let weak = Rc::downgrade(held);
+            app.set_handler(held.node, EventKind::ClickPart, move |event| {
+                act(&weak, "click_part", event.value.clone(), &click);
+            })
+        })
+    }
+
+    /// Sets a property to a value at once, or has it follow a signal, in place of what it
+    /// was given before. A value is dropped if an event waits that tells of a later one.
+    #[track_caller]
+    pub fn set<T, E>(
+        &self,
+        property: &'static str,
+        value: impl IntoProperty<T>,
+        set: impl Fn(&I, T) -> Result<(), E> + 'static,
+    ) where
+        T: FromValue + Display + PartialEq + 'static,
+        E: Display,
+    {
+        let value = value.into_property();
+        let ui = self.0.node().ui();
+        if let Source::Signal(signal) = &value.0
+            && signal.id.is_none()
+            && ui.application().is_none()
+        {
+            // The signal was refused for the same reason, and reported.
+            return;
+        }
+        self.0.node().change(property, |app, id, call| {
+            let held = Held::<I>::of(app, ui, id)?;
+            let tracked = held.property(property);
+            let follower = match value.0 {
+                Source::Value(value) => {
+                    held.set(property, &tracked, value?, &set)?;
+                    None
+                }
+                Source::Signal(signal) => {
+                    if signal.id.is_some() && signal.ui != ui {
+                        return Err(UsageError::OtherApplication);
+                    }
+                    let (weak, tracked) = (Rc::downgrade(&held), Rc::downgrade(&tracked));
+                    let read = RefCell::new(signal.read);
+                    let follow = Rc::new(move || {
+                        let (Some(held), Some(tracked)) = (weak.upgrade(), tracked.upgrade())
+                        else {
+                            return;
+                        };
+                        let value = (read.borrow_mut())();
+                        let set = |value| held.set(property, &tracked, value, &set);
+                        let result = value.map(|v| v.map_err(UsageError::from).and_then(set));
+                        if let Some(Err(error)) = result {
+                            ui.report(call.error(error));
+                        }
+                    });
+                    let make = move |app: &Application| {
+                        let follow = Rc::clone(&follow);
+                        app.create_effect(id, signal.id.as_slice(), move |_| follow())
+                    };
+                    let effect = make(app)?;
+                    let make = Rc::new(make);
+                    Some(Follower { effect, make })
+                }
+            };
+            let before = tracked.follower.replace(follower);
+            // Cannot fail, the node has it.
+            before.map_or(Ok(()), |before| app.release_effect(before.effect))
+        });
+    }
+
+    /// Sets the handler of an event, in place of the one before. It runs in the turn after
+    /// the event. `tell` gives the library a function for the event, and is called once.
+    #[track_caller]
+    pub fn on<T: Send + 'static, E: Display>(
+        &self,
+        method: &'static str,
+        handler: impl FnMut(T) + 'static,
+        tell: impl FnOnce(&I, Box<dyn Fn(T)>) -> Result<(), E>,
+    ) {
+        self.0.node().change(method, |app, id, _| {
+            let held = Held::<I>::of(app, self.0.node().ui(), id)?;
+            let slot = held.slot(app, method, tell)?;
+            let before = slot.handler.replace(Some(Rc::new(RefCell::new(handler))));
+            drop(before);
+            Ok(())
+        });
+    }
+
+    /// Calls the library at once.
+    #[track_caller]
+    pub fn call<E: Display>(&self, method: &'static str, call: impl FnOnce(&I) -> Result<(), E>) {
+        self.0.node().change(method, |app, id, _| {
+            let held = Held::<I>::of(app, self.0.node().ui(), id)?;
+            call(&held.instance).map_err(wrong)
+        });
+    }
+
+    /// The host that the widget is in, for the methods of [`extension!`](crate::extension!).
+    #[doc(hidden)]
+    pub fn host(&self) -> NativeHost {
+        self.0
+    }
+
+    /// Does something with the instance while the handle is made. An error is one of that.
+    fn prepare(
+        &self,
+        prepare: impl FnOnce(&Application, &Rc<Held<I>>) -> Result<(), UsageError>,
+    ) -> Extension<I> {
+        let ui = self.0.node().ui();
+        // Without both, making it has failed and was reported.
+        if let (Some(app), Some(id)) = (ui.application(), self.0.node_id())
+            && let Ok(held) = Held::<I>::of(&app, ui, id)
+            && let Err(error) = prepare(&app, &held)
+        {
+            ui.report(held.made.error(error));
+        }
+        *self
+    }
+}
+
+/// What an agent does, which the library does as if it were the user.
+fn act<I: 'static, E: Display>(
+    held: &Weak<Held<I>>,
+    method: &'static str,
+    value: Option<nativane_core::Value>,
+    act: &impl Fn(&I, &str) -> Result<(), E>,
+) {
+    if let (Some(held), Some(text)) = (held.upgrade(), value.and_then(String::from_value))
+        && let Err(error) = act(&held.instance, &text)
+    {
+        let call = Call {
+            method,
+            ..held.made
+        };
+        held.ui.report(call.error(wrong(error)));
+    }
+}
+
+impl<I: 'static> Held<I> {
+    /// The instance of a node.
+    fn of(app: &Application, ui: Ui, id: NodeId) -> Result<Rc<Held<I>>, UsageError> {
+        // Tells of a node that was destroyed.
+        app.kind(id)?;
+        let known = instances(ui).borrow().get(&id).and_then(Weak::upgrade);
+        let held = known.and_then(|any| any.downcast().ok());
+        // Always there: it ends with the node.
+        held.ok_or(UsageError::StaleNode(id))
+    }
+
+    fn property(&self, name: &'static str) -> Rc<Tracked> {
+        Rc::clone(self.properties.borrow_mut().entry(name).or_default())
+    }
+
+    fn is_value(&self, property: &str) -> bool {
+        self.value.get() == Some(property)
+    }
+
+    fn set<T: FromValue + Display + PartialEq + 'static, E: Display>(
+        &self,
+        property: &'static str,
+        tracked: &Tracked,
+        value: nativane_core::Value,
+        set: &impl Fn(&I, T) -> Result<(), E>,
+    ) -> Result<(), UsageError> {
+        if tracked.queued.get() > 0 {
+            // The widget has something newer, and the last event of it compares.
+            return Ok(());
+        }
+        // Always of the type, which `IntoProperty` has.
+        let Some(value) = T::from_value(value) else {
+            return Ok(());
+        };
+        let has = tracked.has.take();
+        if has.as_ref().and_then(|has| has.downcast_ref()) == Some(&value) {
+            tracked.has.replace(has);
+            return Ok(());
+        }
+        let text = self.is_value(property).then(|| value.to_string());
+        set(&self.instance, value).map_err(wrong)?;
+        text.into_iter().for_each(|text| self.show(&text));
+        Ok(())
+    }
+
+    /// Has a property that follows a signal look at it again, after all that the handler of
+    /// the last event has caused: the signal may say something else than the widget.
+    fn compare(&self, tracked: &Tracked) -> Result<(), UsageError> {
+        let app = self.ui.upgrade()?;
+        let follower = tracked.follower.take();
+        let Some(Follower { effect, make }) = follower else {
+            return Ok(());
+        };
+        // Cannot fail, the node has it.
+        let _ = app.release_effect(effect);
+        let effect = make(&app)?;
+        tracked.follower.replace(Some(Follower { effect, make }));
+        Ok(())
+    }
+
+    /// Tells an agent the value that the widget has.
+    fn show(&self, value: &impl Display) {
+        if let Some(app) = self.ui.application() {
+            // Cannot fail, the node has it.
+            let _ = app.set(self.node, PropertyId::HostedValue, value.to_string());
+        }
+    }
+
+    /// The slot of an event. If it is new, `tell` gives the library a function for it.
+    fn slot<T: Send + 'static, E: Display>(
+        &self,
+        app: &Application,
+        method: &'static str,
+        tell: impl FnOnce(&I, Box<dyn Fn(T)>) -> Result<(), E>,
+    ) -> Result<Rc<Slot<T>>, UsageError> {
+        let known = self.slots.borrow().get(method).cloned();
+        if let Some(slot) = known.and_then(|slot| slot.downcast().ok()) {
+            return Ok(slot);
+        }
+        let slot = Rc::new(Slot::<T> {
+            handler: RefCell::default(),
+            around: OnceCell::new(),
+        });
+        let weak = Rc::downgrade(&slot);
+        let sender = Sender::open(app, move |value| {
+            // Gone with the node.
+            if let Some(slot) = weak.upgrade() {
+                slot.run(value);
+            }
+        })?;
+        let send = move |value| {
+            // Fails only once the application has ended.
+            let _ = sender.send(value);
+        };
+        tell(&self.instance, Box::new(send)).map_err(wrong)?;
+        self.slots.borrow_mut().insert(method, slot.clone());
+        Ok(slot)
+    }
+}

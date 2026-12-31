@@ -193,6 +193,7 @@ mod app;
 #[cfg(all(target_os = "macos", feature = "appkit"))]
 pub mod appkit;
 mod error;
+pub mod extension;
 mod generated;
 #[cfg(all(target_os = "linux", feature = "gtk"))]
 pub mod gtk;

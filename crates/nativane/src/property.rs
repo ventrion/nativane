@@ -59,7 +59,7 @@ pub trait IntoProperty<T> {
 pub struct Property(pub(crate) Source);
 
 impl Property {
-    pub(crate) fn from_value(value: Result<Value, InvalidValue>) -> Property {
+    pub fn from_value(value: Result<Value, InvalidValue>) -> Property {
         Property(Source::Value(value))
     }
 }
@@ -90,8 +90,9 @@ pub trait IntoValue<T> {
     fn into_value(self) -> Result<Value, InvalidValue>;
 }
 
-/// The other direction, for what an event carries.
-pub(crate) trait FromValue: Sized {
+/// The other direction, for what an event carries and for a property of an extension.
+pub trait FromValue: Sized {
+    #[doc(hidden)]
     fn from_value(value: Value) -> Option<Self>;
 }
 
