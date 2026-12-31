@@ -320,8 +320,8 @@ func (r *Records[T]) Put(record T) {
 
 // Insert puts another record in, so that it is at index afterwards, counted from 0.
 //
-// It is an error, which changes nothing, if there is one with the same key, or if index
-// is past the end.
+// It is an error, which changes nothing, if there is one with the same key, if index
+// is past the end, or if the records are kept sorted.
 func (r *Records[T]) Insert(index int, record T) {
 	if !r.isChangeable("Insert") {
 		return

@@ -110,6 +110,10 @@ func (n node) onEvent(function C.nativane_go_event_fn, of, method string, run fu
 	}
 	// The click on a header may sort records as well, which the column keeps.
 	if of == "TableColumn" && method == "OnClick" {
+		// What it keeps is not to be looked at on another goroutine.
+		if !n.app.check(C.nativane_go_app_check(n.app.id), of, method) {
+			return
+		}
 		if click := n.app.columnClick(n.id, c.call); click != nil {
 			click.heard = c
 		}

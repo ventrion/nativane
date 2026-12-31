@@ -415,8 +415,8 @@ class Records(Generic[T]):
         """Puts another record in, so that it is at ``index`` afterwards, counted from
         0.
 
-        An error, which changes nothing, if there is one with the same key, or if
-        ``index`` is past the end.
+        An error, which changes nothing, if there is one with the same key, if
+        ``index`` is past the end, or if the records are kept sorted.
         """
         if not self._is_open("insert"):
             return

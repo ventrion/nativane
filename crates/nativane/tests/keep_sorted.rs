@@ -7,6 +7,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
 use nativane::headless::Headless;
@@ -396,6 +397,44 @@ fn one_change_is_no_new_sort() {
     numbers.update("500", |number| number.1 = 90_000);
     numbers.put((200_000, 3));
     assert!(compared.get() <= 45, "{}", compared.get());
+}
+
+#[test]
+fn an_order_that_panics_changes_nothing() {
+    let scene = scene();
+    let fails: Rc<Cell<bool>> = Rc::default();
+    let failing = Rc::clone(&fails);
+    let files = scene.files;
+    files.keep_sorted(scene.name, by_name);
+    files.keep_sorted(scene.size, move |a, b| {
+        assert!(!failing.get(), "no order");
+        by_size(a, b)
+    });
+    let unchanged = |scene: &Scene| {
+        assert_eq!(scene.shown(), "a1 b2 c2 d1");
+        assert_eq!(scene.both(), "^-");
+        let names: String = files.all().into_iter().map(|file| file.name).collect();
+        assert_eq!(names, "abcd");
+    };
+    fails.set(true);
+    // The click that would sort by size.
+    assert!(catch_unwind(AssertUnwindSafe(|| scene.click(scene.size))).is_err());
+    unchanged(&scene);
+    // It is still by name, and the other order works once it does not fail.
+    files.put(file("e", 0));
+    assert_eq!(scene.shown(), "a1 b2 c2 d1 e0");
+    fails.set(false);
+    scene.click(scene.size);
+    assert_eq!(scene.shown(), "e0 a1 d1 b2 c2");
+
+    // So does a change of a record, where the order is that which fails.
+    fails.set(true);
+    let put = AssertUnwindSafe(|| files.put(file("f", 1)));
+    assert!(catch_unwind(put).is_err());
+    fails.set(false);
+    assert_eq!(scene.shown(), "e0 a1 d1 b2 c2");
+    assert_eq!(files.all().len(), 5);
+    assert_eq!(scene.both(), "-^");
 }
 
 #[test]
