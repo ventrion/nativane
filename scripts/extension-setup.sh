@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Follows docs/extensions.md, the page for whoever writes an extension: makes the sample in an
-# empty directory next to a checkout, with the files of extensions/sample that are written by
-# hand, and has a program in each language show its control. `cargo xtask gen` copies the
-# steps between the markers into the page, so what it says is what is run here.
+# Follows docs/extensions.md, the page for whoever writes an extension, as an author does: in an
+# empty directory next to a checkout, under a name of its own, `acme-gauge` with the kind
+# `Gauge`, and without Windows. A program in each language then shows its control. `cargo xtask
+# gen` copies the steps between the markers into the page, so what it says is what is run here.
 #
 #   scripts/extension-setup.sh
 #
@@ -13,37 +13,27 @@ set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 target=${CARGO_TARGET_DIR:-$root/target}
-sample=$root/extensions/sample
 session=$root/docs/reference/session/extension.txt
 # With a space, as the name of a user can give a directory one.
 work="$target/extension setup"
 
 # A checkout of its own with links into this one, and one target directory.
 rm -rf "$work"
-mkdir -p "$work/nativane" "$work/stepper" "$work/run"
+mkdir -p "$work/nativane" "$work/acme-gauge" "$work/run"
 chmod 700 "$work/run"
 for entry in "$root"/*; do
     [[ ${entry##*/} == target ]] || ln -s "$entry" "$work/nativane/"
 done
 ln -s "$target" "$work/nativane/target"
 # Here the build for others is the debug build, where everything is built already.
-mkdir -p "$work/stepper/target" "$target/debug"
-ln -s "$target/debug" "$work/stepper/target/debug"
-ln -s "$target/debug" "$work/stepper/target/release"
+mkdir -p "$work/acme-gauge/target" "$target/debug"
+ln -s "$target/debug" "$work/acme-gauge/target/debug"
+ln -s "$target/debug" "$work/acme-gauge/target/release"
 export CARGO_NET_OFFLINE=true XDG_RUNTIME_DIR=$work/run
 export GOCACHE=$target/go-cache GOTOOLCHAIN=local GOPROXY=off
 unset CARGO_TARGET_DIR
 PATH=$target/debug:$PATH
-cd "$work/stepper"
-
-# What the author writes.
-copy() {
-    local file
-    for file in "$@"; do
-        mkdir -p "$(dirname "$file")"
-        cp "$sample/$file" "$file"
-    done
-}
+cd "$work/acme-gauge"
 
 app=''
 fail() {
@@ -83,10 +73,11 @@ operate() {
     nativane close main > /dev/null
     wait "$app" || fail "the program has failed"
     app=''
+    # The page shows that of the sample, whose kind has another name.
     if [[ $1 == run_rust && ${UPDATE_SESSION:-} ]]; then
-        cp seen "$session"
+        sed s/Gauge/Stepper/g seen > "$session"
     fi
-    diff "$session" seen || fail "the page shows something else"
+    diff <(sed s/Stepper/Gauge/g "$session") seen || fail "the page shows something else"
     echo "$1: the program was built, operated and closed"
 }
 
@@ -113,8 +104,7 @@ build_cpp() {
     cmake -S ../nativane/bindings/cpp -B build-nativane \
         -DNATIVANE_LIBRARY="$PWD/../nativane/target/debug/libnativane_ffi.so"
     cmake --install build-nativane --prefix "$PWD/nativane-installed"
-    cmake -B build -DCMAKE_PREFIX_PATH="$PWD/nativane-installed" \
-        -DNATIVANE_SAMPLE_LIBRARY="$PWD/target/release/libnativane_sample.so"
+    cmake -B build -DCMAKE_PREFIX_PATH="$PWD/nativane-installed"
     cmake --build build
     # end: cpp
 }
@@ -129,7 +119,8 @@ run_python() {
     # snippet: python
     export PYTHONPATH="$PWD/python/src:$PWD/../nativane/bindings/python/src"
     export NATIVANE_LIBRARY="$PWD/../nativane/target/debug/libnativane_ffi.so"
-    export NATIVANE_SAMPLE_LIBRARY="$PWD/target/release/libnativane_sample.so"
+    # Where the library of the extension is.
+    export LD_LIBRARY_PATH="$PWD/target/release"
     NATIVANE_INSPECT=1 python3 examples/number.py
     # end: python
 }
@@ -137,9 +128,6 @@ run_python() {
 run_go() {
     # snippet: go
     cd go
-    go mod init github.com/ventrion/nativane/extensions/sample/go
-    go mod edit -require github.com/ventrion/nativane/bindings/go@v0.0.0 \
-        -replace github.com/ventrion/nativane/bindings/go=../../nativane/bindings/go
     libraries="$PWD/../target/release" nativane="$PWD/../../nativane/target/debug"
     # Go splits it at spaces, but not what is in quotes of its own.
     export CGO_LDFLAGS="'-L$libraries' '-Wl,-rpath,$libraries' '-L$nativane' '-Wl,-rpath,$nativane'"
@@ -147,21 +135,21 @@ run_go() {
     # end: go
 }
 
-copy extension.toml
+# snippet: copy
+../nativane/scripts/extension-new.sh acme-gauge Gauge github.com/acme/widgets/go
+# end: copy
+# Windows is left out, as the page says it is done.
+sed -i '/"win32.rs"/d' src/lib.rs
+rm src/win32.rs
 # snippet: generate
 cargo run --manifest-path ../nativane/Cargo.toml -p nativane-bindgen -- extension.toml .
 # end: generate
-cp "$root/docs/reference/apps/extension/Cargo.toml" .
 # Not for the reader: the checkout above has a workspace, on the host.
 printf '\n[workspace]\n' >> Cargo.toml
 cp "$root/Cargo.lock" .
-copy src/{lib,platform,gtk,stand_in}.rs examples/number.rs
 operate run_rust
 build_libraries
-copy CMakeLists.txt examples/number.cpp
 build_cpp
 operate run_cpp
-copy python/src/nativane_sample/__init__.py examples/number.py
 operate run_python
-copy go/examples/number/main.go
 operate run_go

@@ -1,4 +1,5 @@
-//! What there is without a screen: no control, but all else is as it is with one.
+//! What there is without a screen, and on a platform that is left out: no control, but all
+//! else is as it is with one.
 
 use std::cell::OnceCell;
 use std::ffi::c_void;
