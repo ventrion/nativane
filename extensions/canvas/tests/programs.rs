@@ -148,6 +148,13 @@ impl Program {
     }
 }
 
+/// There is one keyboard, and one window has it, so the tests with a user run one by one.
+#[cfg(all(any(target_os = "linux", windows), feature = "widget"))]
+fn alone() -> std::sync::MutexGuard<'static, ()> {
+    static USER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    USER.lock().unwrap_or_else(|failed| failed.into_inner())
+}
+
 /// Whether a user can be at the program here.
 const HAS_USER: bool = cfg!(all(any(target_os = "linux", windows), feature = "widget"));
 
@@ -233,6 +240,7 @@ fn an_agent_operates_the_stars() {
 fn a_user_operates_both_with_the_mouse_and_the_keys() {
     use user::{Key, User};
 
+    let _alone = alone();
     let mut chart = Program::start("chart", "NATIVANE_CANVAS_CHART");
     chart.shows("sales", "Mar", "Mar: 82");
     soon("a drawing", || {
@@ -311,6 +319,7 @@ fn a_user_operates_both_with_the_mouse_and_the_keys() {
 fn a_screen_reader_gets_the_parts_and_chooses_one() {
     use user::{Heard, reader};
 
+    let _alone = alone();
     let mut stars = Program::start("stars", "NATIVANE_CANVAS_STARS");
     stars.shows("rating", "3", "3 stars");
     let process = stars.process.id();
