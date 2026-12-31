@@ -135,10 +135,12 @@ impl App {
     }
 
     /// Builds the interface within a program that has windows and a loop of its own, and
-    /// returns. The program gets the widget of a window with
-    /// [`widget`](crate::gtk::EmbeddedWindow::widget), and puts it where it likes:
+    /// returns. The program gets the widget of a window with the method `widget` of the trait
+    /// `EmbeddedWindow`, which is in the module of the platform, and puts it where it likes.
+    /// With GTK4 it is a `gtk4::Widget`:
     ///
-    /// ```no_run
+    #[cfg_attr(all(target_os = "linux", feature = "gtk"), doc = "```no_run")]
+    #[cfg_attr(not(all(target_os = "linux", feature = "gtk")), doc = "```ignore")]
     /// use nativane::App;
     /// use nativane::gtk::EmbeddedWindow;
     /// use nativane::gtk::gtk4::prelude::*;
@@ -155,9 +157,14 @@ impl App {
     /// The application ends when its last window has closed, as after the one around the
     /// widget was destroyed, or with [`Running::quit`]. The handle need not be kept.
     ///
+    /// On Windows it is an `HWND` for `SetParent`, see `nativane::win32::EmbeddedWindow`.
+    ///
     /// The errors are those of [`run`](Self::run). Those of turns are only printed. So far
-    /// this is there with GTK4 only.
-    #[cfg(all(target_os = "linux", feature = "gtk"))]
+    /// this is there with GTK4 and on Windows.
+    #[cfg(any(
+        all(target_os = "linux", feature = "gtk"),
+        all(windows, feature = "win32")
+    ))]
     pub fn start<R: BuildResult>(self, build: impl FnOnce(Ui) -> R) -> Result<Running, RunError> {
         check_id(&self.id)?;
         #[cfg(feature = "inspect")]
@@ -214,11 +221,17 @@ impl App {
 }
 
 /// An application that [`App::start`] has started. Clones refer to the same one.
-#[cfg(all(target_os = "linux", feature = "gtk"))]
+#[cfg(any(
+    all(target_os = "linux", feature = "gtk"),
+    all(windows, feature = "win32")
+))]
 #[derive(Clone)]
 pub struct Running(platform::Running);
 
-#[cfg(all(target_os = "linux", feature = "gtk"))]
+#[cfg(any(
+    all(target_os = "linux", feature = "gtk"),
+    all(windows, feature = "win32")
+))]
 impl Running {
     /// Whether it has not ended yet.
     pub fn is_running(&self) -> bool {

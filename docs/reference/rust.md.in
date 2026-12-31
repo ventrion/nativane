@@ -145,7 +145,15 @@ A GTK4 application with windows and a loop of its own takes one page or panel fr
 
 {{snippet crates/nativane/examples/embedded/program.rs embedded}}
 
-The window closes, with `on_closed`, when nobody holds the widget any more. An application that keeps it in a variable, or that ends its loop itself, calls `quit` on what `start` has returned: `on_closed` has run when it returns, and the widget stays, empty. Dialogs open over the window around the widget. Menus of the `Window` are not shown, but context menus are. On Windows and macOS there is no `start` yet. In a page of the web an application is always in an element.
+The window closes, with `on_closed`, when nobody holds the widget any more. An application that keeps it in a variable, or that ends its loop itself, calls `quit` on what `start` has returned: `on_closed` has run when it returns, and the widget stays, empty. Dialogs open over the window around the widget. Menus of the `Window` are not shown, but context menus are.
+
+On Windows `widget` is an `HWND` for `SetParent`, from the trait `EmbeddedWindow` in `nativane::win32`. The program gives it its place, and asks `sizes` what the content needs, as Windows asks no window for its size:
+
+{{snippet crates/nativane/examples/embedded/program_win32.rs embedded-win32}}
+
+The page closes with the window around it. Destroy that before the loop ends, or call `quit`. Tab goes in and out if the loop calls `IsDialogMessage` for the window around, and has the page at its place in the Z order, which is the first after `SetParent`; without that call it goes around in the page. The background is the colour with which the window around erases its own, and where that is dark the page is, too. The font is that of the user. Call `start` with the awareness of the scale that the window around was made with, or `SetParent` fails.
+
+On macOS there is no `start` yet. In a page of the web an application is always in an element.
 
 ## Node kinds
 

@@ -307,7 +307,7 @@ fn the_counter_counts() {
     counter.close();
 }
 
-/// With GTK4 the window, the bar and the list around it are those of another application.
+/// With GTK4 and on Windows the window and the list around it are those of another application.
 /// Elsewhere the same page is a program of its own.
 #[test]
 fn the_embedded_page_works_in_the_window_of_another_application() {
@@ -329,6 +329,11 @@ fn the_embedded_page_works_in_the_window_of_another_application() {
         // Of 560 by 320 the list and the bar take their part.
         assert!(width > 300.0 && width < 500.0, "{width}");
         assert!(height > 200.0 && height < 320.0, "{height}");
+    }
+    if cfg!(all(windows, feature = "win32")) {
+        // Of 560 by 320 physical pixels the frame and the list take their part.
+        assert!(width > 150.0 && width < 400.0, "{width}");
+        assert!(height > 100.0 && height < 320.0, "{height}");
     }
     // Between the paddings, whatever the window around it gives.
     assert_eq!(page.size("name")[0], width - 32.0);

@@ -461,7 +461,52 @@ fn add_appearance(pages: &Stack) -> Result<Running, RunError> {
 }
 ```
 
-The window closes, with `on_closed`, when nobody holds the widget any more. An application that keeps it in a variable, or that ends its loop itself, calls `quit` on what `start` has returned: `on_closed` has run when it returns, and the widget stays, empty. Dialogs open over the window around the widget. Menus of the `Window` are not shown, but context menus are. On Windows and macOS there is no `start` yet. In a page of the web an application is always in an element.
+The window closes, with `on_closed`, when nobody holds the widget any more. An application that keeps it in a variable, or that ends its loop itself, calls `quit` on what `start` has returned: `on_closed` has run when it returns, and the widget stays, empty. Dialogs open over the window around the widget. Menus of the `Window` are not shown, but context menus are.
+
+On Windows `widget` is an `HWND` for `SetParent`, from the trait `EmbeddedWindow` in `nativane::win32`. The program gives it its place, and asks `sizes` what the content needs, as Windows asks no window for its size:
+
+```rust
+/// Adds the page that Nativane shows.
+fn add_appearance(window: HWND) -> std::result::Result<Running, RunError> {
+    App::new("dev.nativane.Embedded").start(|ui| {
+        let page = appearance(ui).widget();
+        // SAFETY: takes handles.
+        unsafe { wm::SetParent(page, Some(window)) }?;
+        PARTS.set(Parts {
+            appearance: page,
+            ..PARTS.get()
+        });
+        Ok(())
+    })
+}
+
+/// Gives the list its place, and the pages theirs: in `WM_SIZE`, and in a `WM_NOTIFY` with
+/// `SIZE_CHANGED`, when the page needs another size than before.
+fn arrange(window: HWND) {
+    let Parts {
+        list,
+        general,
+        appearance,
+    } = PARTS.get();
+    // SAFETY: takes handles, valid or not, and numbers. The rectangle is there for the call.
+    unsafe {
+        let mut area = Default::default();
+        let _ = wm::GetClientRect(window, &mut area);
+        let side = 160 * GetDpiForWindow(window) as i32 / 96;
+        let _ = wm::MoveWindow(list, 0, 0, side, area.bottom, true);
+        // What does not fit is cut off, so the page is never lower than it has to be.
+        let width = area.right - side;
+        let height = area.bottom.max(sizes(appearance, Some(width)).least.1);
+        for page in [general, appearance] {
+            let _ = wm::MoveWindow(page, side, 0, width, height, true);
+        }
+    }
+}
+```
+
+The page closes with the window around it. Destroy that before the loop ends, or call `quit`. Tab goes in and out if the loop calls `IsDialogMessage` for the window around, and has the page at its place in the Z order, which is the first after `SetParent`; without that call it goes around in the page. The background is the colour with which the window around erases its own, and where that is dark the page is, too. The font is that of the user. Call `start` with the awareness of the scale that the window around was made with, or `SetParent` fails.
+
+On macOS there is no `start` yet. In a page of the web an application is always in an element.
 
 ## Node kinds
 
