@@ -310,8 +310,6 @@ The rules that this file keeps, and yours has to keep too:
 `src/gtk.rs` has the controls for Linux:
 
 ```rust
-//! The controls of GTK4: a button, a label and another button in a box.
-
 use std::cell::OnceCell;
 use std::ffi::c_void;
 use std::rc::Rc;

@@ -3,8 +3,9 @@
 // Win32 is called with `unsafe`: it has pointers, and handles that may be gone.
 #![allow(unsafe_code)]
 
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::ffi::c_void;
+use std::rc::Rc;
 
 use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::MapWindowPoints;
@@ -35,12 +36,12 @@ const HEIGHT: i32 = 26;
 
 pub struct View {
     all: HWND,
-    /// Boxed, as the window has its address.
-    own: Box<Own>,
+    /// Shared, as the window has its address.
+    own: Rc<Own>,
 }
 
 struct Own {
-    parts: [HWND; 3],
+    parts: Cell<[HWND; 3]>,
     step: OnceCell<Box<dyn Fn(f64)>>,
 }
 
@@ -146,23 +147,24 @@ impl View {
             WS_EX_CONTROLPARENT,
         )?;
         // Ends the window also if something below fails.
-        let mut view = View {
+        let view = View {
             all,
-            own: Box::new(Own {
-                parts: [HWND::default(); 3],
+            own: Rc::new(Own {
+                parts: Cell::default(),
                 step: OnceCell::new(),
             }),
         };
         let _styles = Styles::activate();
         let plain = WINDOW_EX_STYLE::default();
         let centered = WINDOW_STYLE(SS_CENTER.0 | SS_CENTERIMAGE.0);
-        view.own.parts = [
+        view.own.parts.set([
             child(all, w!("BUTTON"), w!("Less"), WS_TABSTOP, plain)?,
             child(all, w!("STATIC"), w!(""), centered, plain)?,
             child(all, w!("BUTTON"), w!("More"), WS_TABSTOP, plain)?,
-        ];
-        let own = &raw const *view.own;
-        // SAFETY: the window ends before `own` does, when the view is dropped.
+        ]);
+        let own = Rc::as_ptr(&view.own);
+        // SAFETY: an Rc keeps `Own` where it is while the view is moved, and the view lets go
+        // of it only after it has destroyed the window.
         let is_ours = unsafe { SetWindowSubclass(all, Some(procedure), 1, own as usize) };
         is_ours.ok().map_err(failed)?;
         // Its natural size, which it keeps until it is in a node.
@@ -191,13 +193,14 @@ impl View {
 
     pub fn show(&self, number: &str) {
         // SAFETY: the text lives until the call returns.
-        let _ = unsafe { SetWindowTextW(self.own.parts[1], &HSTRING::from(number)) };
+        let _ = unsafe { SetWindowTextW(self.own.parts.get()[1], &HSTRING::from(number)) };
     }
 
     /// Where the buttons are: x, y, width and height.
     pub fn frames(&self) -> [[f64; 4]; 2] {
         let scale = scale(self.all);
-        [self.own.parts[0], self.own.parts[2]].map(|button| {
+        let [less, _, more] = self.own.parts.get();
+        [less, more].map(|button| {
             let mut frame = RECT::default();
             // SAFETY: both write into `frame`, of which the second takes two points.
             unsafe {
@@ -216,7 +219,7 @@ impl View {
 
     pub fn click(&self, button: usize) {
         // What a button sends when it is clicked. BM_CLICK would also take the focus.
-        let from = self.own.parts[button * 2];
+        let from = self.own.parts.get()[button * 2];
         send(self.all, WM_COMMAND, WPARAM(0), LPARAM(from.0 as isize));
     }
 }
@@ -229,7 +232,7 @@ impl Drop for View {
 }
 
 fn send(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    // SAFETY: the messages above and below have no pointers of ours.
+    // SAFETY: the callers send numbers, handles, and what Windows has given to a procedure.
     unsafe { SendMessageW(window, message, Some(wparam), Some(lparam)) }
 }
 
@@ -242,17 +245,25 @@ unsafe extern "system" fn procedure(
     _: usize,
     own: usize,
 ) -> LRESULT {
-    // SAFETY: `View::new` has given this address, and the view outlives the window.
-    let own = unsafe { &*(own as *const Own) };
+    let own = own as *const Own;
+    // SAFETY: `View::new` has given the address of an Rc that the view holds as long as the
+    // window lives. This is one more of it, so that `Own` stays also if what is called here
+    // drops the view.
+    let own = unsafe {
+        Rc::increment_strong_count(own);
+        Rc::from_raw(own)
+    };
     match message {
-        // A click: the upper half of `wparam` is BN_CLICKED, which is 0.
+        // A click: the upper half of `wparam` is BN_CLICKED, which is 0, and `lparam` the
+        // button. A menu and a key send the same with neither.
         WM_COMMAND if wparam.0 >> 16 == 0 => {
-            let by = if lparam.0 == own.parts[0].0 as isize {
-                -1.0
-            } else {
-                1.0
+            let [less, _, more] = own.parts.get().map(|part| part.0 as isize);
+            let by = match lparam.0 {
+                from if from == less => Some(-1.0),
+                from if from == more => Some(1.0),
+                _ => None,
             };
-            if let Some(step) = own.step.get() {
+            if let (Some(step), Some(by)) = (own.step.get(), by) {
                 step(by);
             }
             LRESULT(0)
@@ -264,14 +275,14 @@ unsafe extern "system" fn procedure(
             LRESULT(0)
         }
         WM_SIZE => {
-            for (part, (x, width)) in own.parts.into_iter().zip(PLACES) {
+            for (part, (x, width)) in own.parts.get().into_iter().zip(PLACES) {
                 place(part, x, width, scale(window));
             }
             LRESULT(0)
         }
         // The font of Nativane, for all of them.
         WM_SETFONT => {
-            for part in own.parts {
+            for part in own.parts.get() {
                 send(part, message, wparam, lparam);
             }
             // SAFETY: passes on what it was called with.
@@ -293,7 +304,66 @@ unsafe extern "system" fn procedure(
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+
+    use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, MSG, PM_REMOVE, PeekMessageW};
+
     use super::*;
+    use crate::library::Stepper as _;
+    use crate::platform::Stepper;
+
+    type Heard = Rc<RefCell<Vec<f64>>>;
+
+    /// One whose user has clicked before anybody listens, and what the one hears who does
+    /// then.
+    fn waiting() -> Result<(Stepper, Heard), Error> {
+        let stepper = Stepper::new()?;
+        stepper.click_part("more")?;
+        let heard = Heard::default();
+        let log = Rc::clone(&heard);
+        stepper.on_change(Box::new(move |amount| log.borrow_mut().push(amount)))?;
+        Ok((stepper, heard))
+    }
+
+    fn run_loop() {
+        let mut message = MSG::default();
+        // SAFETY: writes into `message`.
+        while unsafe { PeekMessageW(&mut message, None, 0, 0, PM_REMOVE) }.as_bool() {
+            // SAFETY: passes on what Windows has just given.
+            unsafe { DispatchMessageW(&message) };
+        }
+    }
+
+    #[test]
+    fn a_change_that_waits_is_told_from_the_loop_while_the_instance_lives() -> Result<(), Error> {
+        let (_stepper, heard) = waiting()?;
+        assert_eq!(heard.take(), [0.0; 0], "not within `on_change`");
+        run_loop();
+        assert_eq!(heard.take(), [1.0]);
+
+        let (stepper, heard) = waiting()?;
+        drop(stepper);
+        run_loop();
+        assert_eq!(heard.take(), [0.0; 0]);
+        Ok(())
+    }
+
+    #[test]
+    fn only_the_two_buttons_change_the_number() -> Result<(), Error> {
+        let view = View::new()?;
+        let steps: Rc<RefCell<Vec<f64>>> = Rc::default();
+        let log = Rc::clone(&steps);
+        view.connect(move |by| log.borrow_mut().push(by));
+        let number = view.own.parts.get()[1].0 as isize;
+        for other in [0, number] {
+            send(view.all, WM_COMMAND, WPARAM(0), LPARAM(other));
+        }
+        assert_eq!(steps.take(), [0.0; 0]);
+        view.click(1);
+        view.click(0);
+        assert_eq!(steps.take(), [1.0, -1.0]);
+        Ok(())
+    }
 
     #[test]
     fn the_buttons_are_those_of_today() -> Result<(), Error> {
@@ -301,7 +371,9 @@ mod tests {
         // BCM_GETIDEALSIZE, which those of Windows 95 do not know.
         let mut size = [0_i32; 2];
         let place = LPARAM((&raw mut size) as isize);
-        let is_known = send(view.own.parts[0], 0x1601, WPARAM(0), place);
+        let button = view.own.parts.get()[0];
+        // SAFETY: the message writes two numbers to `size`, which lives until it returns.
+        let is_known = unsafe { SendMessageW(button, 0x1601, None, Some(place)) };
         assert_eq!(is_known.0, 1);
         assert!(size[0] > 20 && size[1] > 10, "{size:?}");
         Ok(())

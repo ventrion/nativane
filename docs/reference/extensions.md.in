@@ -49,7 +49,7 @@ The rules that this file keeps, and yours has to keep too:
 
 `src/gtk.rs` has the controls for Linux:
 
-{{file extensions/sample/src/gtk.rs}}
+{{snippet extensions/sample/src/gtk.rs controls}}
 
 `frames` are in logical pixels from the top left corner of the widget. `gtk4::init` comes first: the shared library has a copy of `gtk4` of its own, which otherwise takes GTK for not started.
 
