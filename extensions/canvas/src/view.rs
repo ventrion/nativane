@@ -30,6 +30,9 @@ impl View {
 
     pub fn show(&self, _: Vec<CanvasShape>, _: Vec<Part>, _: &str) {}
 
+    /// The size is always the same.
+    pub fn tried(&self, _: [f64; 2]) {}
+
     pub fn choose(&self, _: &str) {}
 
     /// There is no loop, and no picture either.

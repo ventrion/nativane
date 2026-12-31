@@ -389,8 +389,15 @@ pub mod library {
         ///
         /// `is_animated`: Returned. Whether the user wants animations and sees a drawing already. Else a value is at its end at once.
         ///
-        /// `is_outdated`: Returned. Whether something has changed since the last drawing.
+        /// `is_outdated`: Returned. Whether something has changed since the last drawing, or since the last one that was `tried`.
         fn view(&self) -> Result<(f64, f64, f64, bool, bool), Error>;
+
+        /// The drawing has an error, and the one before stays. No other one is wanted until something changes.
+        ///
+        /// `width`: The width that it was for.
+        ///
+        /// `height`: The height.
+        fn tried(&self, width: f64, height: f64) -> Result<(), Error>;
 
         /// Whether this is the chosen part, also if the application has not heard of it yet.
         ///
@@ -522,10 +529,22 @@ mod binding {
             ///
             /// `is_animated`: Returned. Whether the user wants animations and sees a drawing already. Else a value is at its end at once.
             ///
-            /// `is_outdated`: Returned. Whether something has changed since the last drawing.
+            /// `is_outdated`: Returned. Whether something has changed since the last drawing, or since the last one that was `tried`.
             #[track_caller]
             pub(crate) fn view(&self) -> (f64, f64, f64, bool, bool) {
                 self.0.ask("view", Library_::view)
+            }
+
+            /// The drawing has an error, and the one before stays. No other one is wanted until something changes.
+            ///
+            /// `width`: The width that it was for.
+            ///
+            /// `height`: The height.
+            #[track_caller]
+            pub(crate) fn tried(&self, width: f64, height: f64) -> Canvas {
+                self.0
+                    .call("tried", |control_| Library_::tried(control_, width, height));
+                *self
             }
 
             /// Whether this is the chosen part, also if the application has not heard of it yet.
@@ -985,6 +1004,17 @@ mod c_abi {
                 to_is_outdated.write(i32::from(is_is_outdated));
             };
             Ok(())
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn nativane_canvas_canvas_tried(
+        of: *mut platform::Canvas,
+        given_width: f64,
+        given_height: f64,
+    ) -> i32 {
+        call(of, |control| {
+            library::Canvas::tried(control, given_width, given_height)
         })
     }
 

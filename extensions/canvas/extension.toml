@@ -18,8 +18,9 @@ name = "change"
 doc = "The user has chosen another part."
 
 # Only for the pen, which draws before it returns: it is told right before the picture, and
-# before somebody gives the canvas the focus for the first time. `view` says whether there is really something to draw, as the drawing may
-# have been made for another reason since the event.
+# before somebody gives the canvas the focus for the first time. `view` says whether there is
+# really something to draw, as the drawing may have been made for another reason since the event.
+# A pen that finds an error in the drawing says `tried` instead of `draw`.
 [[event]]
 name = "frame"
 doc = "Another drawing may be needed: the size or the chosen part is another one, or the time has come that `animate` has asked for."
@@ -32,7 +33,15 @@ returns = [
   { name = "height", type = "f64", doc = "The height, in the same way." },
   { name = "time", type = "f64", doc = "That of the clock of the pictures, in seconds." },
   { name = "is_animated", type = "bool", doc = "Whether the user wants animations and sees a drawing already. Else a value is at its end at once." },
-  { name = "is_outdated", type = "bool", doc = "Whether something has changed since the last drawing." },
+  { name = "is_outdated", type = "bool", doc = "Whether something has changed since the last drawing, or since the last one that was `tried`." },
+]
+
+[[call]]
+name = "tried"
+doc = "The drawing has an error, and the one before stays. No other one is wanted until something changes."
+parameters = [
+  { name = "width", type = "f64", doc = "The width that it was for." },
+  { name = "height", type = "f64", doc = "The height." },
 ]
 
 [[call]]
@@ -146,8 +155,8 @@ name = "Canvas"
 doc = "A drawing that a function of the application makes."
 properties = ["chosen"]
 events = [{ name = "change", property = "chosen" }, { name = "frame" }]
-calls = ["view", "is_chosen", "animate", "measure"]
+calls = ["view", "tried", "is_chosen", "animate", "measure"]
 shapes = ["rect", "round_rect", "circle", "polyline", "polygon", "text", "part"]
 value = "chosen"
 parts = true
-internal = ["new", "draw", "frame", "view", "is_chosen", "animate", "measure"]
+internal = ["new", "draw", "frame", "view", "tried", "is_chosen", "animate", "measure"]

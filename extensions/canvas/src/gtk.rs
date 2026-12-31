@@ -38,6 +38,9 @@ mod imp {
         pub size: Cell<Option<[i32; 2]>>,
         /// The font at the last layout, on which what `measure` returns depends.
         pub font: RefCell<Option<pango::FontDescription>>,
+        /// The size and the font of a drawing with an error before the first layout, which is
+        /// no reason for another one if it brings the same.
+        pub tried: RefCell<Option<([f64; 2], Option<pango::FontDescription>)>>,
         /// Whether a picture has shown a drawing since the widget came up.
         pub is_seen: Cell<bool>,
         /// The name of the part that the button of the mouse went down on.
@@ -104,8 +107,13 @@ mod imp {
             let size = Some([width, height]);
             let font = self.obj().pango_context().font_description();
             // GTK lays out anew after a change of the font, too.
+            // GTK may have made whole pixels of it.
+            let is_near = |of: f64, now: i32| (of - f64::from(now)).abs() < 1.0;
+            let is_tried = self.tried.take().is_some_and(|([wide, high], with)| {
+                is_near(wide, width) && is_near(high, height) && with == font
+            });
             let is_another = self.size.replace(size) != size;
-            if self.font.replace(font.clone()) != font || is_another {
+            if (self.font.replace(font.clone()) != font || is_another) && !is_tried {
                 self.obj().outdate();
             }
         }
@@ -334,9 +342,19 @@ impl View {
 
     /// Shows another drawing.
     pub fn show(&self, shapes: Vec<CanvasShape>, parts: Vec<Part>, value: &str) {
+        self.0.imp().tried.take();
         self.0.imp().shapes.replace(shapes);
         self.0.set_parts(parts, value);
         self.0.queue_draw();
+    }
+
+    /// There was a drawing for this size with an error.
+    pub fn tried(&self, size: [f64; 2]) {
+        let canvas = self.0.imp();
+        if canvas.size.get().is_none() {
+            let font = self.0.pango_context().font_description();
+            canvas.tried.replace(Some((size, font)));
+        }
     }
 
     /// Shows which part is chosen, as far as the drawing does not.

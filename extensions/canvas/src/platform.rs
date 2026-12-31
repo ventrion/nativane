@@ -22,10 +22,12 @@ pub(crate) struct Drawing {
     parts: RefCell<Vec<Part>>,
     change: Event<dyn Fn(String)>,
     frame: Event<dyn Fn()>,
-    /// Whether something has changed since the last drawing.
+    /// Whether something has changed since the last drawing, also one with an error.
     is_outdated: Cell<bool>,
     /// Whether there was a drawing already.
     is_drawn: Cell<bool>,
+    /// Whether there was one with an error, after which nobody asks for the first one again.
+    is_tried: Cell<bool>,
 }
 
 /// Who is told, and whether something waits to be told.
@@ -109,7 +111,7 @@ impl Drawing {
     /// The same before the widget has a place, for whoever wants to know the parts.
     #[allow(dead_code)]
     pub(crate) fn draw_first(&self) {
-        if !self.is_drawn() {
+        if !self.is_drawn() && !self.is_tried.get() {
             self.set_outdated();
             self.draw();
         }
@@ -274,6 +276,7 @@ impl library::Canvas for Canvas {
             frame: Event::default(),
             is_outdated: Cell::new(true),
             is_drawn: Cell::default(),
+            is_tried: Cell::default(),
         });
         drawing.view.connect(Rc::downgrade(&drawing));
         Ok(Canvas(drawing))
@@ -323,6 +326,13 @@ impl library::Canvas for Canvas {
         let [width, height] = view.size();
         let is_outdated = self.0.is_outdated.get();
         Ok((width, height, view.time(), view.is_animated(), is_outdated))
+    }
+
+    fn tried(&self, width: f64, height: f64) -> Result<(), Error> {
+        self.0.is_outdated.set(false);
+        self.0.is_tried.set(true);
+        self.0.view.tried([width, height]);
+        Ok(())
     }
 
     fn is_chosen(&self, name: &str) -> Result<bool, Error> {

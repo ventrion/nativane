@@ -224,7 +224,7 @@ func (s Canvas) tellFrame(function, data unsafe.Pointer) int32 {
 //
 // isAnimated: Returned. Whether the user wants animations and sees a drawing already. Else a value is at its end at once.
 //
-// isOutdated: Returned. Whether something has changed since the last drawing.
+// isOutdated: Returned. Whether something has changed since the last drawing, or since the last one that was `tried`.
 func (s Canvas) view() (float64, float64, float64, bool, bool) {
 	var width_ C.double
 	var height_ C.double
@@ -235,6 +235,17 @@ func (s Canvas) view() (float64, float64, float64, bool, bool) {
 		return int32(C.nativane_canvas_canvas_view(s.of, &width_, &height_, &time_, &isAnimated_, &isOutdated_))
 	})
 	return float64(width_), float64(height_), float64(time_), isAnimated_ != 0, isOutdated_ != 0
+}
+
+// tried calls the widget: the drawing has an error, and the one before stays. No other one is wanted until something changes.
+//
+// width: The width that it was for.
+//
+// height: The height.
+func (s Canvas) tried(width float64, height float64) Canvas {
+	return nativane.ExtensionCall(s, "Tried", func() int32 {
+		return int32(C.nativane_canvas_canvas_tried(s.of, C.double(width), C.double(height)))
+	})
 }
 
 // isChosen calls the widget: whether this is the chosen part, also if the application has not heard of it yet.

@@ -239,12 +239,23 @@ class Canvas(Extension):
         ``is_animated``: Returned. Whether the user wants animations and sees a drawing
         already. Else a value is at its end at once.
 
-        ``is_outdated``: Returned. Whether something has changed since the last drawing.
+        ``is_outdated``: Returned. Whether something has changed since the last drawing,
+        or since the last one that was ``tried``.
         """
         width_, height_, time_, is_animated_, is_outdated_ = self._ask(
             "view", (builtins.float, builtins.float, builtins.float, builtins.bool, builtins.bool)
         )
         return width_, height_, time_, is_animated_, is_outdated_
+
+    def tried_(self, width: builtins.float, height: builtins.float) -> Self:
+        """The drawing has an error, and the one before stays. No other one is wanted
+        until something changes.
+
+        ``width``: The width that it was for.
+
+        ``height``: The height.
+        """
+        return self._invoke("tried", (builtins.float, width), (builtins.float, height))
 
     def is_chosen_(self, name: builtins.str) -> builtins.bool:
         """Whether this is the chosen part, also if the application has not heard of it

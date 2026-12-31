@@ -226,7 +226,7 @@ private:
 ///
 /// `is_animated`: Returned. Whether the user wants animations and sees a drawing already. Else a value is at its end at once.
 ///
-/// `is_outdated`: Returned. Whether something has changed since the last drawing.
+/// `is_outdated`: Returned. Whether something has changed since the last drawing, or since the last one that was `tried`.
     std::tuple<double, double, double, bool, bool> view(
         std::source_location where = std::source_location::current()) const
     {
@@ -237,6 +237,17 @@ private:
         std::int32_t is_outdated_ = 0;
         extension::call("view", &nativane_canvas_canvas_view, where, &width_, &height_, &time_, &is_animated_, &is_outdated_);
         return {width_, height_, time_, is_animated_ != 0, is_outdated_ != 0};
+    }
+
+/// The drawing has an error, and the one before stays. No other one is wanted until something changes.
+///
+/// `width`: The width that it was for.
+///
+/// `height`: The height.
+    canvas tried(
+        double width, double height, std::source_location where = std::source_location::current()) const
+    {
+        return extension::call("tried", &nativane_canvas_canvas_tried, where, width, height);
     }
 
 /// Whether this is the chosen part, also if the application has not heard of it yet.

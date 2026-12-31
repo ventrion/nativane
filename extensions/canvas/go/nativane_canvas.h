@@ -137,9 +137,15 @@ NATIVANE_CANVAS_API int32_t nativane_canvas_canvas_on_frame(
  * height: Returned. The height, in the same way.
  * time: Returned. That of the clock of the pictures, in seconds.
  * is_animated: Returned. Whether the user wants animations and sees a drawing already. Else a value is at its end at once.
- * is_outdated: Returned. Whether something has changed since the last drawing. */
+ * is_outdated: Returned. Whether something has changed since the last drawing, or since the last one that was `tried`. */
 NATIVANE_CANVAS_API int32_t nativane_canvas_canvas_view(
         nativane_canvas_canvas *self, double *width, double *height, double *time, int32_t *is_animated, int32_t *is_outdated);
+
+/* The drawing has an error, and the one before stays. No other one is wanted until something changes.
+ * width: The width that it was for.
+ * height: The height. */
+NATIVANE_CANVAS_API int32_t nativane_canvas_canvas_tried(
+        nativane_canvas_canvas *self, double width, double height);
 
 /* Whether this is the chosen part, also if the application has not heard of it yet.
  * name: The name of the part.

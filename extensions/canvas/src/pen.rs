@@ -95,6 +95,7 @@ impl<T: 'static, F: FnMut(&mut Pen, &T)> Picture<T, F> {
         if let Some((method, location, why)) = pen.wrong.take() {
             // The drawing before stays, until there is another reason to draw.
             pen.glides.get_mut().is_moving = false;
+            pen.node.tried(width, height);
             report(pen.ui, "Pen", method, location, why);
             return;
         }

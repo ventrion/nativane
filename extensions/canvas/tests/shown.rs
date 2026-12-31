@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 use nativane::gtk::gtk4::glib::{self, MainContext};
 use nativane::gtk::gtk4::prelude::*;
 use nativane::gtk::gtk4::{self, Window};
-use nativane::{App, Running, State, Ui};
-use nativane_canvas::{Canvas, Color, Pen, Rect, canvas};
+use nativane::{App, Column, Running, State, Ui};
+use nativane_canvas::{Color, Pen, Rect, canvas};
 
 mod user;
 use user::User;
@@ -241,59 +241,114 @@ fn a_click_counts_for_the_name_that_was_pressed() {
     });
 }
 
+type Draw = fn(&mut Pen, &());
+
+/// The buttons of a question, of which the primary one gets the first focus.
+fn keep_or_delete(ui: Ui, all: Column) {
+    let delete = ui.button().text("Delete").primary(true);
+    all.child(ui.button().text("Keep")).child(delete);
+}
+
+/// What has the focus, as [`focus`] says, or the text of a Button.
+fn focused(of: &Window) -> String {
+    let button = gtk4::prelude::GtkWindowExt::focus(of).and_downcast::<gtk4::Button>();
+    let label = button.and_then(|button| button.label());
+    // Nativane has marks for the direction around it.
+    let plain = |label: gtk4::glib::GString| label.replace(|one: char| !one.is_alphabetic(), "");
+    label.map_or_else(|| focus(of), plain)
+}
+
 #[test]
 fn it_takes_the_first_focus_of_a_dialog() {
     gtk4::test_synced(|| {
         let title = "Behind";
-        /// Opens a Dialog with a canvas that draws this, and then other controls.
-        fn dialog(
-            ui: Ui,
-            title: &str,
-            draw: fn(&mut Pen, &()),
-            is_question: bool,
-        ) -> nativane::Dialog {
-            let drawing: Canvas = canvas(ui, ui.state(()), draw).width(120).height(50);
-            let all = ui.column().child(drawing);
+        type Work = Box<dyn FnOnce()>;
+        let work: Rc<RefCell<Option<Work>>> = Rc::default();
+        let next = Rc::clone(&work);
+        // Opens a Dialog with a canvas for each of these, and then other controls.
+        let dialog = |ui: Ui, title: &str, drawings: &[Draw], is_question: bool| {
+            let all = ui.column();
+            for draw in drawings {
+                all.child(canvas(ui, ui.state(()), *draw).width(120).height(50));
+            }
             match is_question {
-                true => all
-                    .child(ui.button().text("Keep"))
-                    .child(ui.button().text("Delete").primary(true)),
-                false => all.child(ui.text_input().width(200)),
-            };
+                true => keep_or_delete(ui, all),
+                false => _ = all.child(ui.text_input().width(200)),
+            }
             ui.dialog().title(title).child(all)
-        }
-        let (running, (ui, main, early), window_behind) = start(title, |ui| {
+        };
+        // With what they draw, whether there are buttons below, and what gets the focus.
+        let kinds: [(&str, &'static [Draw], bool, &str); 6] = [
+            ("Parts", &[two], false, "a part"),
+            ("No parts", &[nothing_to_choose], false, "GtkText"),
+            ("Question", &[nothing_to_choose], true, "Delete"),
+            (
+                "Two",
+                &[nothing_to_choose, nothing_to_choose],
+                true,
+                "Delete",
+            ),
+            ("Later parts", &[nothing_to_choose, two], true, "a part"),
+            ("Parts in question", &[two], true, "a part"),
+        ];
+        let (running, (ui, main, early), behind) = start(title, |ui| {
+            let open = move || {
+                let work = next.take();
+                work.into_iter().for_each(|work| work());
+            };
             let main = ui.window().title(title).width(300).height(200);
-            let early = [
-                dialog(ui, "Parts", two, false),
-                dialog(ui, "No parts", nothing_to_choose, false),
-                dialog(ui, "Question", nothing_to_choose, true),
-            ];
+            main.child(ui.button().text("Open").on_click(open));
+            let early = kinds
+                .map(|(title, drawings, is_question, _)| dialog(ui, title, drawings, is_question));
             (ui, main, early)
         });
-        pictures(&window_behind, 2);
-        let first_focus = |dialog: nativane::Dialog, title: &str| {
-            dialog.open(main);
+        pictures(&behind, 2);
+        let in_a_handler = |handler: Work| {
+            work.replace(Some(handler));
+            let button = find(behind.upcast_ref(), "GtkButton").unwrap();
+            button.downcast::<gtk4::Button>().unwrap().emit_clicked();
+        };
+        let expect = |title: &str, expected: &str, when: &str| {
             wait_until("the dialog", || window(title).is_some());
             let shown = window(title).unwrap();
             pictures(&shown, 3);
-            let found = focus(&shown);
-            let label = gtk4::prelude::GtkWindowExt::focus(&shown)
-                .and_downcast::<gtk4::Button>()
-                .and_then(|button| button.label());
-            dialog.close();
+            assert_eq!(focused(&shown), expected, "{title}, {when}");
+            shown.close();
             wait_until("the end of it", || window(title).is_none());
-            label.map_or(found, |label| label.to_string())
         };
-        assert_eq!(first_focus(early[0], "Parts"), "a part");
-        assert_eq!(first_focus(early[1], "No parts"), "GtkText");
-        assert!(first_focus(early[2], "Question").contains("Delete"));
-        // One that is made when it is opened.
-        let late = |title: &str, draw: fn(&mut Pen, &())| {
-            first_focus(dialog(ui, title, draw, false), title)
+        for ((title, drawings, is_question, expected), early) in kinds.into_iter().zip(early) {
+            early.open(main);
+            expect(title, expected, "made before");
+            // As most are: made and opened in one turn.
+            in_a_handler(Box::new(move || {
+                dialog(ui, title, drawings, is_question).open(main);
+            }));
+            expect(title, expected, "made in a handler");
+        }
+
+        // The question of the platform has its own first focus, also if what it is over is made
+        // in the same turn, and leaves the right one behind.
+        in_a_handler(Box::new(move || {
+            let below = dialog(ui, "Below", &[nothing_to_choose], true);
+            below.open(main);
+            let message = ui.message().title("Erase all?");
+            message.confirm("Erase").cancel("Stop").open(below);
+        }));
+        wait_until("both", || window("Below").is_some());
+        let below = window("Below").unwrap();
+        let question = || {
+            let all = Window::list_toplevels().into_iter();
+            let mut all = all.filter_map(|one| one.downcast::<Window>().ok());
+            all.find(|one| one.is_mapped() && *one != below && *one != behind)
         };
-        assert_eq!(late("Late parts", two), "a part");
-        assert_eq!(late("No late parts", nothing_to_choose), "GtkText");
+        wait_until("the question", || question().is_some());
+        let asked = question().unwrap();
+        pictures(&asked, 3);
+        assert_eq!(focused(&asked), "Erase");
+        let erase = gtk4::prelude::GtkWindowExt::focus(&asked).unwrap();
+        erase.downcast::<gtk4::Button>().unwrap().emit_clicked();
+        wait_until("the answer", || question().is_none());
+        expect("Below", "Delete", "after the question");
         end(running, title);
     });
 }
@@ -465,6 +520,56 @@ fn an_error_in_the_drawing_for_a_new_size_is_told_in_a_turn() {
         assert_eq!(heard.borrow().unwrap().get(), 2);
         // The drawing before stays.
         assert_eq!(blue_and_green(&User::at(std::process::id())).2, 10);
+        end(running, title);
+    });
+}
+
+#[test]
+fn a_drawing_with_an_error_is_tried_once_for_a_state_a_size_and_a_choice() {
+    gtk4::test_synced(|| {
+        let title = "Fails";
+        let told = Rc::new(RefCell::new(0));
+        let log = Rc::clone(&told);
+        let mut made = None;
+        let running = App::new("dev.nativane.Shown")
+            .on_error(move |error| {
+                assert_eq!((error.receiver, error.method), ("Pen", "circle"));
+                *log.borrow_mut() += 1;
+            })
+            .start(|ui| {
+                let (state, chosen) = (ui.state(0), ui.state(String::new()));
+                let new = canvas(ui, state, |pen, _| {
+                    pen.part("a", "a", Rect::new(0.0, 0.0, 10.0, 10.0));
+                    pen.fill(BLUE).circle(f64::NAN, 0.0, 1.0);
+                });
+                let all = ui.column().child(new.value(chosen).width(100).grow(1.0));
+                all.child(ui.button().text("A"))
+                    .child(ui.button().text("B"));
+                ui.window().title(title).width(300).height(200).child(all);
+                made = Some((state, chosen));
+            })
+            .unwrap();
+        let (state, chosen) = made.unwrap();
+        wait_until("the window", || window(title).is_some());
+        let window = window(title).unwrap();
+        let expect = |count: usize, what: &str| {
+            pictures(&window, 3);
+            assert_eq!(told.take(), count, "{what}");
+        };
+        expect(1, "at the start");
+        for _ in 0..4 {
+            window.child_focus(gtk4::DirectionType::TabForward);
+            expect(0, "Tab passes");
+        }
+        state.set(1);
+        expect(1, "another state");
+        chosen.set("a".into());
+        expect(1, "another choice");
+        window.set_default_size(300, 280);
+        wait_until("the new size", || window.height() == 280);
+        expect(1, "another size");
+        window.child_focus(gtk4::DirectionType::TabForward);
+        expect(0, "nothing else");
         end(running, title);
     });
 }
