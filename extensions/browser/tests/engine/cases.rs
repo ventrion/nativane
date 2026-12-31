@@ -49,6 +49,7 @@ tests! {
     html_that_is_loaded_again_by_itself_stays,
     no_window_opens,
     nothing_is_downloaded,
+    a_pdf_is_no_page_on_macos,
     no_file_is_shown,
     nothing_of_the_user_is_given,
     nothing_is_kept,
@@ -883,6 +884,39 @@ fn nothing_is_downloaded() {
     };
     let kept: Vec<_> = files().into_iter().filter(mark).collect();
     assert_eq!(kept, [""; 0].map(std::path::PathBuf::from));
+}
+
+/// The view of WebKit for PDFs has a button there that writes the file and starts Preview.
+fn a_pdf_is_no_page_on_macos() {
+    if !cfg!(target_os = "macos") {
+        println!("  left out, as WebKitGTK shows it with a page of its own");
+        return;
+    }
+    let server = Server::start();
+    let pdf = "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n\
+        2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n\
+        3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 300]>>endobj\n\
+        trailer<</Size 4/Root 1 0 R>>\n%%EOF";
+    server.page("/file.pdf", 200, "Content-Type: application/pdf", pdf);
+    let all = shown();
+    all.browser.set_address(&server.at("/file.pdf")).unwrap();
+    let error = all.fails();
+    assert!(error.contains("/file.pdf is a file to download"), "{error}");
+    // Nor in a frame, of which nobody is told.
+    server.html(
+        "/page",
+        "<iframe src='/file.pdf' onload=\"document.title =
+        contentDocument ? 'Nothing' : 'Shown'\"></iframe>",
+    );
+    let asked = server.asked("/file.pdf").len();
+    all.told.take();
+    all.browser.set_address(&server.at("/page")).unwrap();
+    wait_until("the frame", || server.asked("/file.pdf").len() > asked);
+    let begin = Instant::now();
+    wait_until("what it causes", || {
+        begin.elapsed() > Duration::from_millis(300)
+    });
+    assert!(!all.has_told("title Shown"), "{:?}", all.told.borrow());
 }
 
 fn no_file_is_shown() {

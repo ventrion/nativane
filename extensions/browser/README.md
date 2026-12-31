@@ -64,12 +64,14 @@ The user may choose a file for a page, or drop one into it, which gives it to a 
 | a page that asks for a `file:` address | the engine ignores it, and nobody hears of it | the same |
 | the camera, the microphone and the screen | WebKit asks the library, which refuses | pages have no functions for them, as macOS would ask the user before WebKit asks the library |
 | `navigator.permissions.query` for the place | "denied" | "prompt" on macOS 15, but nobody is asked and it is refused |
-| a PDF | shown by a page of the engine | refused as a download, as the view for it has a button that writes the file and opens Preview |
+| a PDF | shown by a page of the engine | refused as a download, also in an `<iframe>`, as the view for it has a button that writes the file and opens Preview |
 | Tab in the page | goes to all fields, buttons and links | to buttons and links only with the setting "Keyboard navigation" |
 
-**What the headers of WebKit do not have.** On macOS the library takes the camera, the microphone, the screen, the recognition of speech and the view for PDFs away with `mediaDevicesEnabled`, `speechRecognitionEnabled` and `PDFPluginEnabled`, which it sets by name if they are there. It lets a link go on with `_WKNavigationActionPolicyAllowWithoutTryingAppLink`, or macOS could open an `https` link in an installed program. It kills the process of a page that is taken away with `_killWebContentProcessAndResetState`. Whoever gives an application to the App Store should know that Apple may object to such names.
+**What the headers of WebKit do not have.** On macOS the library takes the camera, the microphone, the screen and the recognition of speech away with `mediaDevicesEnabled` and `speechRecognitionEnabled`, which it sets by name if they are there. It lets a link go on with `_WKNavigationActionPolicyAllowWithoutTryingAppLink`, or macOS could open an `https` link in an installed program. It kills the process of a page that is taken away with `_killWebContentProcessAndResetState`. Whoever gives an application to the App Store should know that Apple may object to such names.
 
-If a later WebKit drops the last, a page is taken away all the same, but a busy script in it may go on unseen for a while. If it drops the settings, a script still takes the functions out of each page, but not out of an empty frame inside one. macOS would then ask the user, if the application has `NSCameraUsageDescription` or `NSMicrophoneUsageDescription`, before the library refuses.
+If a later WebKit drops the last, a page is taken away all the same, but a busy script in it may go on unseen for a while. If it drops the settings, a script still takes the functions out of each page, but not out of an empty frame inside one. macOS could then ask the user before the library refuses.
+
+**What is left on macOS:** a PDF that a page embeds with `<embed>` or `<object>` is shown, as WebKit asks nobody about it. If the user presses "Open with Preview" there, WebKit writes the file and starts Preview.
 
 ## Tried
 

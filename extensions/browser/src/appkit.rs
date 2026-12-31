@@ -50,13 +50,12 @@ const INTERRUPTED: isize = 102;
 const ALLOW_HERE: WKNavigationActionPolicy =
     WKNavigationActionPolicy(WKNavigationActionPolicy::Allow.0 + 2);
 
-/// Takes out of every page and every frame what would ask the user before the application, or
-/// starts another program: the camera, the microphone and the screen, the recognition of
-/// speech, and the view for PDFs, with its button for Preview. A script like `refuse.js` does
-/// not reach the empty document that a frame begins with.
+/// Takes out of every page and every frame what would ask the user before the application: the
+/// camera, the microphone and the screen, and the recognition of speech. A script like
+/// `refuse.js` does not reach the empty document that a frame begins with.
 ///
 /// The settings are not in the headers of WebKit, so each is asked for first. Without them
-/// `refuse.js` and [`takes`] remain.
+/// `refuse.js` remains.
 fn take_away(preferences: &WKPreferences) {
     for (setter, key) in [
         (sel!(_setMediaDevicesEnabled:), "mediaDevicesEnabled"),
@@ -64,7 +63,6 @@ fn take_away(preferences: &WKPreferences) {
             sel!(_setSpeechRecognitionEnabled:),
             "speechRecognitionEnabled",
         ),
-        (sel!(_setPDFPluginEnabled:), "PDFPluginEnabled"),
     ] {
         if preferences.respondsToSelector(setter) {
             let (off, key) = (NSNumber::new_bool(false), NSString::from_str(key));
