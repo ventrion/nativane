@@ -14,7 +14,8 @@ pub(super) fn generate(extension: &Extension) -> io::Result<String> {
     let mut out = format!(
         "// {}\n// {DO_NOT_EDIT}\n\n//! {}\n//!\n\
          //! The crate has a module `platform`, with a type for each kind that implements the\n\
-         //! trait of the same name in [`library`].\n\n",
+         //! trait of the same name in [`library`].\n\n\
+         // Not every description needs all of them.\n#![allow(unused_imports)]\n\n",
         extension.is_generated(),
         extension.doc
     );

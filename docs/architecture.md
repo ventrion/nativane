@@ -1241,7 +1241,7 @@ A binding also gives access to the core's handles, for tests and tools. An appli
 
 ## 11. Extensions
 
-An extension is a library of its own that makes a widget, for one or more platforms, and knows nothing of Nativane. A file describes it. `nativane-bindgen` makes from that file the C header, the bindings, what a library in Rust needs, the reference and a page for coding agents. In an application its kinds are used like those of Nativane. The reasons, and how a browser view and a canvas fit, are in [ADR 0035](adr/0035-extensions-only-make-a-widget.md).
+An extension is a library of its own that makes a widget, for one or more platforms, and knows nothing of Nativane. A file describes it. `nativane-bindgen` makes from that file the C header, the bindings, what a library in Rust needs, the reference and a page for coding agents (those two not yet). In an application its kinds are used like those of Nativane. The reasons, and how a browser view and a canvas fit, are in [ADR 0035](adr/0035-extensions-only-make-a-widget.md).
 
 ### The description
 
@@ -1283,7 +1283,7 @@ It has these functions, with the name of the package in `snake_case` as prefix, 
 | `uint32_t nativane_sample_version(void)` | the version that it was built with, major part times 65536 plus minor |
 | `const char *nativane_sample_last_error(void)` | what was wrong with the last call that has failed on this thread |
 | `nativane_sample_stepper *nativane_sample_stepper_new(void)` | an instance, or NULL with an error |
-| `void *..._widget(stepper)` | its `GtkWidget`, `HWND` or `NSView`, always the same one |
+| `void *..._widget(stepper)` | its `GtkWidget`, `HWND` or `NSView`, always the same one, or NULL if there is nothing to show, as with a stand-in for tests without a screen |
 | `int32_t ..._set_amount(stepper, value)` | for each property |
 | `int32_t ..._on_change(stepper, function, user_data)` | for each event; the function gets `user_data` and the value |
 | `int32_t ..._reset(stepper)` | for each call; what it returns goes to pointers at the end |
@@ -1306,7 +1306,7 @@ typedef void (*prefix_part_fn)(void *user_data, const char *name, size_t name_le
 ```
 
 - **Places and sizes** are in logical pixels from the top left corner of the widget on every platform, also with Win32 and AppKit: the frames of parts, the fields of a drawing, and what a call returns.
-- **Errors.** A status is 0 or negative, with the numbers of `nva_status`: `value`, `state`, `platform`, `unsupported` and `internal` are what a library needs. A call that fails changes nothing. `new` works without the engine of the widget if that can be missing: the instance says so with an event.
+- **Errors.** A status is 0 or negative, with the numbers of `nva_status`, and the header has those that a library needs: `VALUE`, `STATE`, `PLATFORM`, `UNSUPPORTED` (that of `NVA_ERROR_CAPABILITY`) and `INTERNAL`, and `HANDLE` for an instance that is not there. A call that fails changes nothing. `new` works without the engine of the widget if that can be missing: the instance says so with an event.
 - **The widget** belongs to the instance, and whoever shows it may hold it too, as its platform counts that. With GTK the instance has a reference of its own, and no floating one is left. A window of Win32 is made as a child of `HWND_MESSAGE` with its natural size, in the pixels of the scale that it has there. It is a leaf with a natural size as any content of a NativeHost (section 6).
 - **`free`** may come at any time but while a function of the instance runs, also while the widget is shown or while something is loading. The instance gives up its widget, on Win32 it destroys the window, and calls nobody any more.
 - **Threads.** Everything happens on the thread that has called `new`, also the events. A library that works on other threads brings the result back itself.
@@ -1316,7 +1316,7 @@ typedef void (*prefix_part_fn)(void *user_data, const char *name, size_t name_le
 - **What the user has not done** the library does not do: it prints nothing, and it does not take the focus.
 - **Version.** A binding asks for it before anything else and refuses a library that does not serve it, by the rules of section 8: the same major version and at least the minor one, and before 1.0 the same of both.
 
-**In Rust** the author does not write these functions but implements the trait `Stepper` that is generated, with one method for each. The crate has the feature `c-abi`, which adds the exported functions made from the trait, and the feature `nativane`, on by default, which adds the binding for Rust and is off for the shared library.
+**In Rust** the author does not write these functions but implements the trait `library::Stepper` that is generated, with one method for each, and `address`, which is the widget as the other languages get it. The type that implements it is `platform::Stepper` of the same crate, and its end is `free`. A function that takes NULL away is one that does nothing there. A panic is the error `internal`, and an instance that was freed or belongs to another thread is an error too. The crate has the feature `c-abi`, which adds the exported functions made from the trait, and the feature `nativane`, on by default, which adds the binding for Rust and is off for the shared library.
 
 ### In an application
 
@@ -1328,7 +1328,7 @@ typedef void (*prefix_part_fn)(void *user_data, const char *name, size_t name_le
 - **What the user does wins over what is older,** as with "Fast typing" in section 3. While an event that names a property waits for its turn, the binding gives the widget no value of this property. After the handler of the last one, and all that this has caused, it compares the signal that the property follows with what the event said that the widget has, and gives the value to the widget if it is another one. So a handler that rounds a number is seen, and an edit that no handler takes over is undone. A plain value that is given while an event waits is given after the last one too, as in `reset().amount(4)`, whose call causes an event. It is dropped if the handler of an older event has given it, as the next one tells of something newer. Without a signal or such a value the edit stays.
 - **A call** goes to the widget at once, and returns the handle if the description has no result for it.
 - **Errors** are collected or told like those of any other method: with the type of the extension, the method, and the line of the application, never one in the extension: in Go and Python no line of the whole package of the binding is named, and in C++ and Rust the line is that of the call of the method, so a function of the extension that wraps one passes `where` on, or has `#[track_caller]`. If the node cannot be made, because the library is missing for example, the method is `new`, and the handle can be used without further errors. What a library refuses that an agent has asked for is `enter` or `click_part`, with the line that has made the node.
-- **Without a screen** the instance is made, but its widget is not shown.
+- **Without a screen,** or without a widget, the instance is made, but nothing is shown.
 - **The end.** The instance is freed when its node ends, whatever ends that.
 - **For an agent** the type of the node is the name in the description, such as `Stepper`, in every language, also in C++, whose errors have its own spelling, as for our own kinds. It is shown with its value and its parts, and `set_value` and `click` on a part are `enter` and `click_part` (section 7). A number as value is written as `%.15g` of C writes it, with up to 17 digits if fewer do not give it back, such as `1e-07`, and infinity as `inf`; a value of an enum that the binding does not know is its number.
 
@@ -1354,4 +1354,13 @@ Names that begin with `nativane` are for the extensions of this project. In Go, 
 4. Build the shared library, and put it into the package of each language.
 5. Try it with a program of each language, and with `NATIVANE_INSPECT=1` look at it as an agent does.
 
-The generator writes nothing into a package but its own files, which nobody edits. What is written by hand lies next to them.
+The generator writes nothing into a package but its own files, which nobody edits. What is written by hand lies next to them:
+
+| Generated | Next to it, by hand |
+|---|---|
+| `include/<prefix>.h` and `.hpp` | `CMakeLists.txt` |
+| `src/generated.rs` | `Cargo.toml`, `src/lib.rs` with `mod generated; pub use generated::*;`, and the module `platform` |
+| `python/src/<prefix>/_generated.py` and `py.typed` | `pyproject.toml`, and `__init__.py` with `from ._generated import *` |
+| `go/generated.go` and `go/<prefix>.h` | `go/go.mod` |
+
+An application in C++ includes the header of its platform, such as `<nativane/gtk.hpp>`, before that of the extension. Without it a widget cannot be shown, which is an error of `new`.

@@ -111,7 +111,9 @@ gtk_tests_ran() {
 
 # The crates that need no backend for the target but their own.
 others=(--workspace --exclude nativane --exclude nativane-gtk --exclude nativane-web
-    --exclude nativane-conformance --exclude nativane-ffi --exclude nativane-showcase)
+    --exclude nativane-conformance --exclude nativane-ffi --exclude nativane-showcase
+    # The library in Rust of the extension for the tests, with its functions for C.
+    --features nativane-extension-test/c-abi)
 # Without a screen: by default the binding needs the backend of the target.
 binding=(-p nativane --no-default-features --features "headless inspect")
 ffi=(-p nativane-ffi --no-default-features --features "headless inspect test-support")
@@ -123,7 +125,7 @@ check_target() {
     local target=$1 status libdir
     cargo check --locked -p nativane-core -p nativane-headless -p nativane-inspect \
         -p nativane-cli -p nativane -p nativane-ffi -p nativane-win32 -p nativane-appkit \
-        --all-targets --all-features --target "$target" \
+        -p nativane-extension-test --all-targets --all-features --target "$target" \
         && cargo check --locked "${conformance_headless[@]}" --all-targets --target "$target" \
         && return
     status=$?
@@ -296,7 +298,12 @@ steps_gtk_inside() {
         cargo test --locked -p nativane --features inspect --test examples
     # The widget of GTK that the skill for agents shows.
     step widget-test timeout --kill-after=10 60 \
-        cargo test --locked -p nativane --features inspect --test widget --test extension_gtk
+        cargo test --locked -p nativane --features inspect --test widget
+    # The handle of an extension, around a widget of a library in Rust.
+    step extension-clippy cargo clippy --locked -p nativane-extension-test --features gtk \
+        --all-targets -- -D warnings
+    step extension-test timeout --kill-after=10 120 \
+        cargo test --locked -p nativane-extension-test --features gtk --test extension_gtk
     step binding-tests-ran some_tests_ran "$logs/gtk/binding-test.log"
     step ffi-clippy cargo clippy --locked -p nativane-ffi --features test-support \
         --all-targets -- -D warnings

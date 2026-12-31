@@ -112,6 +112,7 @@ jobs:
       OTHERS: >-
         --workspace --exclude nativane --exclude nativane-gtk --exclude nativane-web
         --exclude nativane-conformance --exclude nativane-ffi --exclude nativane-showcase
+        --features nativane-extension-test/c-abi
       BINDING: -p nativane --no-default-features --features headless,inspect
       CONFORMANCE: -p nativane-conformance --no-default-features --features headless
       FFI: -p nativane-ffi --no-default-features --features headless,inspect,test-support
