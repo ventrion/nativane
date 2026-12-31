@@ -85,6 +85,34 @@ build_library() {
     [[ ! $is_macos ]] || unlock_builds
 }
 
+# The library of the extension that the tests of Python and Go have a handle of: with
+# `gtk` it shows a widget, and else it is a stand-in without one.
+sample=$out/libnativane_sample.so
+[[ ! $is_windows ]] || sample=$out/nativane_sample.dll
+[[ ! $is_macos ]] || sample=$out/libnativane_sample.dylib
+build_sample() {
+    local source=$root/bindings/extension-test/nativane_sample.c flags=()
+    if [[ $is_windows ]]; then
+        (
+            # shellcheck source=scripts/windows/msvc.sh
+            source scripts/windows/msvc.sh
+            use_msvc
+            cd "$out"
+            cl -nologo -LD -O2 "$source" -Fe:nativane_sample.dll
+        )
+    elif [[ $is_macos ]]; then
+        clang -dynamiclib -O2 -install_name @rpath/libnativane_sample.dylib "$source" -o "$sample"
+    else
+        if [[ $backend == gtk ]]; then
+            local of_gtk
+            of_gtk=$(pkg-config --cflags --libs gtk4)
+            # They are many words.
+            read -ra flags <<< "-DSAMPLE_GTK $of_gtk"
+        fi
+        "${CC:-cc}" -shared -fPIC -O2 "$source" -o "$sample" ${flags[@]+"${flags[@]}"}
+    fi
+}
+
 # Windows has nothing like -rpath: it looks next to the program, and then in PATH.
 find_library_in_path() {
     [[ ! $is_windows ]] || PATH=$(cygpath "$out"):$PATH
@@ -251,6 +279,8 @@ cpp_pkg_config() {
 test_python() {
     local files=bindings/python python version versions=(3.14+gil)
     export NATIVANE_LIBRARY=$library PYTHONPATH=$root/$files/src PYTHONPYCACHEPREFIX=$out/pycache
+    build_sample
+    export NATIVANE_SAMPLE_LIBRARY=$sample
     if [[ $backend == headless ]]; then
         # The text that everyone reads first is the example that is tested.
         diff <(sed -n '/^```python$/,/^```$/p' $files/README.md | sed '1d;$d') \

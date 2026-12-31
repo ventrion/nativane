@@ -6,7 +6,7 @@ from __future__ import annotations
 import sys
 from collections.abc import Callable, Iterable
 from ctypes import byref, c_uint64
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any, Self, TypeVar
 
 from ._abi import OK
 from ._callbacks import (
@@ -29,6 +29,8 @@ if TYPE_CHECKING:
     from ._widgets import Menu
 
     Function = Callable[..., Any]
+
+T = TypeVar("T")
 
 
 class Node:
@@ -203,6 +205,34 @@ class Focusable(Node):
         last call before that counts. Without effect if it is not shown or not
         enabled by then."""
         self._change("focus", library.nva_node_focus)
+        return self
+
+
+class Followable(Node):
+    """The kinds that hold a widget of the platform, which can follow a signal."""
+
+    __slots__ = ()
+
+    def follow(self, signal: Signal[T], function: Callable[[T], object]) -> Self:
+        """Has the widget in it follow a state or a signal: the function gets the value
+        and shows it in the widget, whose properties Nativane does not know::
+
+            level = ui.state(0.5)
+            bar = Gtk.LevelBar()
+            ui.native_host().content(bar).follow(level, bar.set_value)
+
+        It never runs inside this call: first after the function or handler that makes
+        it, in the turn that shows the interface or the change. Then it runs after each
+        handler that has changed the signal, once, with the value of that moment.
+
+        The function may do whatever a handler may. Nothing but the signal is followed,
+        so ``combine`` several, or call this for each: a second call adds a function and
+        replaces none.
+
+        It ends with the node. Until then it also runs while the host is hidden, is in
+        no window or has no widget.
+        """
+        follow(self, "follow", signal, function)
         return self
 
 

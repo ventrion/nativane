@@ -193,7 +193,18 @@ def edge(function: F) -> F:
 def is_ours(frame: FrameType) -> bool:
     """Whether the code that runs in a frame is that of this package."""
     name = frame.f_globals.get("__name__")
-    return isinstance(name, str) and name.startswith(_PACKAGE)
+    if not isinstance(name, str):
+        return False
+    return name.startswith(_PACKAGE) or name in _BINDINGS
+
+
+# The modules of the bindings of extensions, whose frames are no more those of the
+# application than those of this package are.
+_BINDINGS: Final[set[str]] = set()
+
+
+def add_binding(module: str) -> None:
+    _BINDINGS.add(module)
 
 
 def _is_of_standard_library(frame: FrameType) -> bool:

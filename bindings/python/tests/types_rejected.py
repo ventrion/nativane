@@ -2,6 +2,8 @@
 this. Each wrong line says which error it gives; both checkers fail if it gives
 another one or none."""
 
+from nativane_sample import stepper
+
 from nativane import (
     Align,
     App,
@@ -171,3 +173,13 @@ def accepted(ui: Ui, title: str | Signal[str], part: Child) -> None:
 
     ui.list().records(words, row).scroll_to("a").row_height(30)
     ui.list().records(words, lambda word: ui.button().text(word.map(str.upper)))
+
+
+def extensions(ui: Ui) -> None:
+    number = stepper(ui)
+    number.amount("1")  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+    number.amount(ui.state("1"))  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+    number.on_change(str.upper)  # type: ignore[arg-type] # pyright: ignore[reportArgumentType]
+    number.content(0)  # type: ignore[attr-defined] # pyright: ignore[reportAttributeAccessIssue]
+    number.kind_name("Rating")  # type: ignore[attr-defined] # pyright: ignore[reportAttributeAccessIssue]
+    number.width(1).txt("")  # type: ignore[attr-defined] # pyright: ignore[reportAttributeAccessIssue]

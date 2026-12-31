@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import enum
 from collections.abc import Callable
+from typing import Self
 
 from ._callbacks import run_bool_event, run_event, run_f64_event, run_string_event, run_strings_event
 from ._host import HostContent
@@ -15,6 +16,7 @@ from ._node import (
     Closable,
     Destroyable,
     Focusable,
+    Followable,
     HasContextMenu,
     Openable,
     TakesChild,
@@ -6800,17 +6802,13 @@ class List(ShowsRows, Focusable, HasContextMenu, Child):
         return self
 
 
-class NativeHost(HostContent, Focusable, HasContextMenu, Child):
-    """Hosts one platform widget supplied by the application.
+class HostProperties(Followable):
+    """What the handle of a ``NativeHost`` and that of an extension have, whatever
+    widget is in it."""
 
-    Made by ``Ui.native_host``. This is a handle: every method changes the node at once,
-    while the interface is built and later.
-    """
-
-    __module__ = "nativane"
     __slots__ = ()
 
-    def id(self, id: str | Signal[str]) -> NativeHost:
+    def id(self, id: str | Signal[str]) -> Self:
         """Application-chosen name of the node for tests and agents; empty means none.
 
         Default: ``""``.
@@ -6825,7 +6823,7 @@ class NativeHost(HostContent, Focusable, HasContextMenu, Child):
         )
         return self
 
-    def visible(self, visible: bool | Signal[bool]) -> NativeHost:
+    def visible(self, visible: bool | Signal[bool]) -> Self:
         """Whether the node is shown; an invisible node takes no space.
 
         Default: ``True``.
@@ -6840,7 +6838,7 @@ class NativeHost(HostContent, Focusable, HasContextMenu, Child):
         )
         return self
 
-    def accessible_label(self, accessible_label: str | Signal[str]) -> NativeHost:
+    def accessible_label(self, accessible_label: str | Signal[str]) -> Self:
         """Name of the node for assistive technology.
 
         Default: ``""``.
@@ -6855,7 +6853,7 @@ class NativeHost(HostContent, Focusable, HasContextMenu, Child):
         )
         return self
 
-    def accessible_description(self, accessible_description: str | Signal[str]) -> NativeHost:
+    def accessible_description(self, accessible_description: str | Signal[str]) -> Self:
         """Longer description of the node for assistive technology.
 
         Default: ``""``.
@@ -6870,7 +6868,7 @@ class NativeHost(HostContent, Focusable, HasContextMenu, Child):
         )
         return self
 
-    def enabled(self, enabled: bool | Signal[bool]) -> NativeHost:
+    def enabled(self, enabled: bool | Signal[bool]) -> Self:
         """Whether the user can operate the node.
 
         Default: ``True``.
@@ -6885,7 +6883,7 @@ class NativeHost(HostContent, Focusable, HasContextMenu, Child):
         )
         return self
 
-    def width(self, width: float | Length | Signal[float | Length]) -> NativeHost:
+    def width(self, width: float | Length | Signal[float | Length]) -> Self:
         """Width in logical pixels; for a Window or Dialog, the initial content width.
 
         Default: ``Length.AUTO``.
@@ -6900,7 +6898,7 @@ class NativeHost(HostContent, Focusable, HasContextMenu, Child):
         )
         return self
 
-    def height(self, height: float | Length | Signal[float | Length]) -> NativeHost:
+    def height(self, height: float | Length | Signal[float | Length]) -> Self:
         """Height in logical pixels; for a Window or Dialog, the initial content height.
 
         Default: ``Length.AUTO``.
@@ -6915,7 +6913,7 @@ class NativeHost(HostContent, Focusable, HasContextMenu, Child):
         )
         return self
 
-    def min_width(self, min_width: float | Length | Signal[float | Length]) -> NativeHost:
+    def min_width(self, min_width: float | Length | Signal[float | Length]) -> Self:
         """Smallest width the layout may give the node.
 
         Default: ``Length.AUTO``.
@@ -6930,7 +6928,7 @@ class NativeHost(HostContent, Focusable, HasContextMenu, Child):
         )
         return self
 
-    def min_height(self, min_height: float | Length | Signal[float | Length]) -> NativeHost:
+    def min_height(self, min_height: float | Length | Signal[float | Length]) -> Self:
         """Smallest height the layout may give the node.
 
         Default: ``Length.AUTO``.
@@ -6945,7 +6943,7 @@ class NativeHost(HostContent, Focusable, HasContextMenu, Child):
         )
         return self
 
-    def max_width(self, max_width: float | Length | Signal[float | Length]) -> NativeHost:
+    def max_width(self, max_width: float | Length | Signal[float | Length]) -> Self:
         """Largest width the layout may give the node.
 
         Default: ``Length.AUTO``.
@@ -6960,7 +6958,7 @@ class NativeHost(HostContent, Focusable, HasContextMenu, Child):
         )
         return self
 
-    def max_height(self, max_height: float | Length | Signal[float | Length]) -> NativeHost:
+    def max_height(self, max_height: float | Length | Signal[float | Length]) -> Self:
         """Largest height the layout may give the node.
 
         Default: ``Length.AUTO``.
@@ -6975,7 +6973,7 @@ class NativeHost(HostContent, Focusable, HasContextMenu, Child):
         )
         return self
 
-    def grow(self, grow: float | Signal[float]) -> NativeHost:
+    def grow(self, grow: float | Signal[float]) -> Self:
         """Share of the container's free space the node takes. In a Grid, it fills its
         cell, and its column takes the rest of the width.
 
@@ -6991,7 +6989,7 @@ class NativeHost(HostContent, Focusable, HasContextMenu, Child):
         )
         return self
 
-    def shrink(self, shrink: float | Signal[float]) -> NativeHost:
+    def shrink(self, shrink: float | Signal[float]) -> Self:
         """How readily the node gives up size when space is short.
 
         Default: ``1``. Smallest: ``0``.
@@ -7006,7 +7004,7 @@ class NativeHost(HostContent, Focusable, HasContextMenu, Child):
         )
         return self
 
-    def align_self(self, align_self: AlignSelf | Signal[AlignSelf]) -> NativeHost:
+    def align_self(self, align_self: AlignSelf | Signal[AlignSelf]) -> Self:
         """Placement on the cross axis, overriding the container's ``align``.
 
         Default: ``AlignSelf.AUTO``.
@@ -7021,7 +7019,7 @@ class NativeHost(HostContent, Focusable, HasContextMenu, Child):
         )
         return self
 
-    def column_span(self, column_span: float | Signal[float]) -> NativeHost:
+    def column_span(self, column_span: float | Signal[float]) -> Self:
         """How many columns of a Grid the node takes. It counts only in a Grid. The
         whole part counts, and more than the Grid has counts as all of them.
 
@@ -7036,6 +7034,17 @@ class NativeHost(HostContent, Focusable, HasContextMenu, Child):
             column_span,
         )
         return self
+
+
+class NativeHost(HostContent, HostProperties, Focusable, HasContextMenu, Child):
+    """Hosts one platform widget supplied by the application.
+
+    Made by ``Ui.native_host``. This is a handle: every method changes the node at once,
+    while the interface is built and later.
+    """
+
+    __module__ = "nativane"
+    __slots__ = ()
 
     def value(self, value: str | Signal[str]) -> NativeHost:
         """What the widget shows, as a text for an agent, such as "3" for a rating. The

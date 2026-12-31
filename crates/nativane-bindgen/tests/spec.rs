@@ -861,6 +861,7 @@ fn a_name_that_the_binding_for_python_has_itself_is_refused() {
         "Child",
         "Closable",
         "Focusable",
+        "Followable",
         "HostContent",
         "Node",
         "TakesChild",
