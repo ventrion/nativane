@@ -20,6 +20,8 @@ type Rgb = [u8; 3];
 thread_local! {
     /// What the windows of the test think that the scale is.
     pub static DPI: Cell<Option<u32>> = const { Cell::new(None) };
+    /// What the user wants, whatever the settings of this Windows are.
+    pub static WANTS_ANIMATION: Cell<Option<bool>> = const { Cell::new(Some(true)) };
     /// Those of the window around the canvas, for a text and behind it.
     static LOOK: Cell<[Rgb; 2]> = const { Cell::new([[0; 3], [240; 3]]) };
 }
@@ -522,11 +524,15 @@ fn a_text_is_that_of_a_label() {
     let [left, top, right, bottom] = shown.picture().ink().map(|edge| edge as f64);
     assert!(left >= 8.0 && top >= 5.0 && bottom <= 5.0 + high);
     assert!(right <= 12.0 + wide && right > 5.0 + wide, "{right} {wide}");
-    shown.draw(vec![text("I", 1.0, [10.0, 0.0], 30.0)]);
+    shown.draw(vec![text("I", 1.0, [10.0, -20.0], 80.0)]);
     let outline = shown.picture();
     let [left, top, right, bottom] = outline.ink();
-    assert!(left >= 10 && right > left + 3 && bottom > top + 15);
-    let middle = outline.at((left + right) / 2, (top + bottom) / 2);
+    assert!(
+        left >= 10 && right > left + 3 && right < 40,
+        "{left} {right}"
+    );
+    assert!(top < 25 && bottom == 40, "{top} {bottom}");
+    let middle = outline.at((left + right) / 2, 30);
     assert_eq!(middle, LOOK.get()[1]);
     // Nothing of these is in the way of C.
     let one = shown.canvas.measure("ab", 0.0).unwrap();
@@ -581,7 +587,10 @@ fn a_drawing_is_wanted_for_a_reason_only() {
     assert!(shown.heard.take().is_empty());
 
     // Hidden on the way, it is told that it is over.
-    assert!(shown.view().3);
+    assert!(shown.view().3, "{} {}", own.is_seen.get(), own.is_in_view());
+    WANTS_ANIMATION.set(Some(false));
+    assert!(!shown.view().3);
+    WANTS_ANIMATION.set(Some(true));
     shown.canvas.animate().unwrap();
     // SAFETY: takes a handle.
     let _ = unsafe { wm::ShowWindow(shown.widget, wm::SW_HIDE) };
@@ -639,6 +648,7 @@ fn a_picture_never_lacks_the_drawing() {
             .unwrap();
     };
     shown.canvas.on_frame(Box::new(frame)).unwrap();
+    shown.canvas.set_value("a").unwrap();
     // Before the loop has run.
     assert_eq!(shown.picture().at(59, 39), RED);
     place(shown.widget, [10, 10, 90, 40]);

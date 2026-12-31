@@ -69,6 +69,22 @@ tempfile.workspace = true
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 x11rb = { version = "0.13", features = ["xtest"] }
 
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.101", features = [
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_Xps",
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_UI_Accessibility",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows-core = "0.101"
+
 [[example]]
 name = "chart"
 required-features = ["nativane"]
@@ -95,4 +111,12 @@ required-features = ["nativane"]
 
 [[test]]
 name = "shown"
+required-features = ["nativane"]
+
+[[test]]
+name = "shown_win32"
+required-features = ["nativane"]
+
+[[test]]
+name = "win32_settings"
 required-features = ["nativane"]

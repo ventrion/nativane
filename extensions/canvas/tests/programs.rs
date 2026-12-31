@@ -13,7 +13,8 @@ use nativane_inspect::protocol::{
     ActionKind, ActionParams, ActionResult, Argument, Call, Issues, Node, NodeParams, PropertyValue,
 };
 
-#[cfg(all(target_os = "linux", feature = "widget"))]
+#[cfg_attr(windows, path = "user/windows.rs")]
+#[cfg(all(any(target_os = "linux", windows), feature = "widget"))]
 mod user;
 
 struct Program {
@@ -148,7 +149,7 @@ impl Program {
 }
 
 /// Whether a user can be at the program here.
-const HAS_USER: bool = cfg!(all(target_os = "linux", feature = "widget"));
+const HAS_USER: bool = cfg!(all(any(target_os = "linux", windows), feature = "widget"));
 
 #[test]
 fn an_agent_operates_the_chart() {
@@ -227,7 +228,7 @@ fn an_agent_operates_the_stars() {
     stars.close();
 }
 
-#[cfg(all(target_os = "linux", feature = "widget"))]
+#[cfg(all(any(target_os = "linux", windows), feature = "widget"))]
 #[test]
 fn a_user_operates_both_with_the_mouse_and_the_keys() {
     use user::{Key, User};
@@ -254,12 +255,19 @@ fn a_user_operates_both_with_the_mouse_and_the_keys() {
     chart.shows("sales", "Feb", "Feb: 65");
     // Above a bar is no part.
     user.click([feb[0], feb[1] - 60.0], height);
+    // At the end it does what the platform does: GTK stays, Windows goes around.
+    let [before, back] = match cfg!(windows) {
+        true => ["Apr: 54", "Jan: 40"],
+        false => ["Jan: 40", "Jan: 40"],
+    };
+    let back_key = if cfg!(windows) { Key::Right } else { Key::Left };
     for (key, value) in [
         (Key::Right, "Mar: 82"),
         (Key::Up, "Feb: 65"),
         (Key::Left, "Jan: 40"),
-        // It stays at the end, and these are none of its keys.
-        (Key::Left, "Jan: 40"),
+        (Key::Left, before),
+        (back_key, back),
+        // These are none of its keys.
         (Key::End, "Jan: 40"),
         (Key::Home, "Jan: 40"),
         // Nor of the primary button, as the canvas is the widget of a NativeHost.
@@ -296,8 +304,9 @@ fn a_user_operates_both_with_the_mouse_and_the_keys() {
     stars.close();
 }
 
-/// Not what our own inspection says, but what comes over the bus of AT-SPI.
-#[cfg(all(target_os = "linux", feature = "widget"))]
+/// Not what our own inspection says, but what comes over the bus of AT-SPI, or with UI
+/// Automation.
+#[cfg(all(any(target_os = "linux", windows), feature = "widget"))]
 #[test]
 fn a_screen_reader_gets_the_parts_and_chooses_one() {
     use user::{Heard, reader};
@@ -330,9 +339,32 @@ fn a_screen_reader_gets_the_parts_and_chooses_one() {
         roles,
         ["radio group", "radio", "radio", "radio", "radio", "radio"]
     );
+    #[cfg(windows)]
+    let ears = reader::Listener::at(process);
     reader::choose(process, "Rating", 3);
     stars.shows("rating", "4", "4 stars");
     assert_eq!(reader::parts_of(process, "Rating"), expected(4));
+    #[cfg(windows)]
+    {
+        let places: Vec<_> = (1..=5).map(|place| [place, 5]).collect();
+        assert_eq!(reader::places(process, "Rating"), places);
+        soon("the event of the choice", || {
+            ears.has_heard("chosen \"4 stars\"").then_some(())
+        });
+        let user = user::User::at(process);
+        reader::give_focus(process, "Rating", 1);
+        soon("the event of the focus", || {
+            ears.has_heard("focus \"2 stars\"").then_some(())
+        });
+        assert_eq!(reader::focused(), "2 stars");
+        // The focus alone chooses nothing, and the arrow goes on from there.
+        stars.shows("rating", "4", "4 stars");
+        user.press(user::Key::Right);
+        stars.shows("rating", "3", "3 stars");
+        soon("the event of the arrow", || {
+            ears.has_heard("focus \"3 stars\"").then_some(())
+        });
+    }
     stars.act("open", ActionKind::Toggle, None).unwrap();
     soon("disabled parts", || {
         let parts = reader::parts_of(process, "Rating");
@@ -342,7 +374,7 @@ fn a_screen_reader_gets_the_parts_and_chooses_one() {
 }
 
 /// No test, but the program of the next one: a gauge, which gets parts and loses them.
-#[cfg(all(target_os = "linux", feature = "widget"))]
+#[cfg(all(any(target_os = "linux", windows), feature = "widget"))]
 #[test]
 #[ignore = "a program, which the test after it runs"]
 fn program_with_a_gauge() {
@@ -369,7 +401,7 @@ fn program_with_a_gauge() {
     done.unwrap();
 }
 
-#[cfg(all(target_os = "linux", feature = "widget"))]
+#[cfg(all(any(target_os = "linux", windows), feature = "widget"))]
 #[test]
 fn a_screen_reader_gets_a_picture_where_nothing_can_be_chosen() {
     use user::reader;
@@ -380,7 +412,11 @@ fn a_screen_reader_gets_a_picture_where_nothing_can_be_chosen() {
     let process = gauge.process.id();
     let picture = [("image".to_owned(), "Fuel".to_owned())];
     let group = [
-        ("radio group".to_owned(), String::new()),
+        // With GTK only the widget around the group has the name.
+        (
+            "radio group".to_owned(),
+            if cfg!(windows) { "Fuel" } else { "" }.to_owned(),
+        ),
         ("radio".to_owned(), "All of it".to_owned()),
     ];
     let hears = |what: &str, expected: &[(String, String)]| {

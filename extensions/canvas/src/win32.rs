@@ -140,6 +140,10 @@ fn scale_of(dpi: u32) -> f64 {
 
 /// Whether the user wants things to move.
 fn wants_animation() -> bool {
+    #[cfg(test)]
+    if let Some(wants) = tests::WANTS_ANIMATION.get() {
+        return wants;
+    }
     let mut is_on = BOOL::from(true);
     // SAFETY: the setting is a `BOOL`, which lives until the call returns.
     let _ = unsafe {
