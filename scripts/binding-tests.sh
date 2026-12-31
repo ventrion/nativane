@@ -535,9 +535,10 @@ python_checks() (
     python_tool ruff@0.17.8 check --config pyproject.toml --extend-ignore I001 \
         ../../extensions/sample/examples
     # The pen of the canvas, with its tests and programs, in the same way.
-    python_tool ruff@0.17.8 format --check --config pyproject.toml ../../extensions/canvas
-    python_tool ruff@0.17.8 check --config pyproject.toml --extend-ignore I001 \
-        ../../extensions/canvas
+    # Not the whole directory, whose page for agents has parts of these files.
+    local of_canvas=(../../extensions/canvas/{python,examples,tests})
+    python_tool ruff@0.17.8 format --check --config pyproject.toml "${of_canvas[@]}"
+    python_tool ruff@0.17.8 check --config pyproject.toml --extend-ignore I001 "${of_canvas[@]}"
     python_tool mypy@2.5.0
     python_tool mypy@2.5.0 --platform win32
     python_tool mypy@2.5.0 --platform darwin
