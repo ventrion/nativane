@@ -572,7 +572,7 @@ fn setters(out: &mut String, methods: &Methods, property: &Property) {
     let text = text.trim_end();
     if *ty == Type::Node {
         let set = methods.done(&call(arguments(ty)), name);
-        return methods.generic(out, &text, name, "<C: Item>", ", other: C", &set);
+        return methods.generic(out, text, name, "<C: Item>", ", other: C", &set);
     }
     if *ty == Type::Insets {
         methods.chained(
@@ -592,7 +592,7 @@ fn setters(out: &mut String, methods: &Methods, property: &Property) {
     } else {
         methods.chained(
             out,
-            &text,
+            text,
             name,
             &format!(", value: {}", blood_type(ty)),
             &methods.done(&call(arguments(ty)), name),

@@ -692,9 +692,11 @@ fn set_style(label: &gtk4::Label, style: TextStyle) {
         Some(level) => label.update_property(&[accessible::Property::Level(level)]),
         None => label.reset_property(gtk4::AccessibleProperty::Level),
     }
-    // GTK finds the font of the new classes with its next picture, but the layout measures
-    // the Label before. To ask for anything of the style has it done now.
-    label.color();
+    // GTK gives the text the font of the new classes with its next picture, but the layout
+    // measures the Label before. A new context has that font already.
+    let font = label.create_pango_context().font_description();
+    label.pango_context().set_font_description(font.as_ref());
+    label.queue_resize();
 }
 
 /// GTK names a control by the text it shows, which may have the mark of

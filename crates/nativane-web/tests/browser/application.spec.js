@@ -69,12 +69,16 @@ test('a heading has the look and the role of one, also when its style changes', 
     const style = getComputedStyle(e);
     return [parseFloat(style.fontSize), style.fontWeight];
   });
+  // The lines grow with the letters.
+  const height = async (element) => (await element.boundingBox()).height;
   const plain = page.getByText('Sound');
   await expect(page.getByRole('heading')).toHaveCount(2);
   const [size, weight] = await font(plain);
   expect(weight).toBe('400');
   expect(await font(heading(2, 'Volume'))).toEqual([size * 1.5, '700']);
   expect(await font(heading(1, 'All settings'))).toEqual([size * 2, '700']);
+  expect(await height(heading(2, 'Volume'))).toBeGreaterThanOrEqual(size * 1.5);
+  expect(await height(heading(1, 'All settings'))).toBeGreaterThanOrEqual(size * 2);
 
   await set(page, 'plain', 'style', 'title');
   await set(page, 'heading', 'style', 'body');
