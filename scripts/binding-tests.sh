@@ -170,6 +170,28 @@ canvas_programs() {
     grep -q "^test result: ok. $expected passed" "$out/canvas.log"
 }
 
+# The library in whose hand a test has the clock of the canvas, for the tests of the pens.
+canvas_stand_in=$out/libnativane_canvas_stand_in.so
+[[ ! $is_windows ]] || canvas_stand_in=$out/nativane_canvas_stand_in.dll
+[[ ! $is_macos ]] || canvas_stand_in=$out/libnativane_canvas_stand_in.dylib
+build_canvas_stand_in() {
+    local source=$root/extensions/canvas/tests/stand_in.c
+    if [[ $is_windows ]]; then
+        (
+            # shellcheck source=scripts/windows/msvc.sh
+            source scripts/windows/msvc.sh
+            use_msvc
+            cd "$out"
+            cl -nologo -LD -O2 "$source" -Fe:nativane_canvas_stand_in.dll
+        )
+    elif [[ $is_macos ]]; then
+        clang -dynamiclib -O2 -install_name @rpath/libnativane_canvas_stand_in.dylib "$source" \
+            -o "$canvas_stand_in"
+    else
+        "${CC:-cc}" -shared -fPIC -O2 "$source" -o "$canvas_stand_in"
+    fi
+}
+
 # Windows has nothing like -rpath: it looks next to the program, and then in PATH.
 find_library_in_path() {
     [[ ! $is_windows ]] || PATH=$(cygpath "$out"):$PATH
@@ -368,6 +390,7 @@ test_python() {
     local separator=:
     [[ ! $is_windows ]] || separator=';'
     PYTHONPATH=$PYTHONPATH$separator$root/bindings/extension-test/python/src
+    build_canvas_stand_in
     if [[ $backend == headless ]]; then
         # The text that everyone reads first is the example that is tested.
         diff <(sed -n '/^```python$/,/^```$/p' $files/README.md | sed '1d;$d') \
@@ -421,6 +444,7 @@ test_python() {
         NATIVANE_PYTHON=$python examples "$root/docs/guides/own-control" "${drawn_tests[0]}"
         NATIVANE_PYTHON=$python examples "$out/3d" "${drawn_tests[1]}"
     fi
+    [[ $backend != gtk ]] || python_canvas "$python" "$separator"
     build_sample
     NATIVANE_SAMPLE_LIBRARY=$sample \
         PYTHONPATH=$PYTHONPATH$separator$root/extensions/sample/python/src \
@@ -429,6 +453,14 @@ test_python() {
     [[ ! $is_windows ]] || NATIVANE_PYTHON=${python%.exe}w.exe examples \
         "$root/$files/examples" the_counter_counts
     suite "$python" "$root/$files/conformance"
+}
+
+# The two programs of the canvas, with GTK4, which alone shows one yet.
+python_canvas() {
+    local python=$1 files=$root/extensions/canvas
+    build_canvas
+    NATIVANE_CANVAS_LIBRARY=$canvas PYTHONPATH=$PYTHONPATH$2$files/python/src \
+        canvas_programs "$python|$files/examples/chart.py" "$python|$files/examples/stars.py"
 }
 
 # The guide on 3D as somebody has it who follows it: on Windows and macOS with the file in C
@@ -456,6 +488,13 @@ python_library() {
 python_tests() {
     # All tests are one program, which takes a minute on a slow machine.
     run 240 "$python" -W error -m unittest discover -s "$files/tests"
+    # The pen of the canvas, with what the tests of the binding share.
+    local separator=:
+    [[ ! $is_windows ]] || separator=';'
+    local of_canvas=$root/extensions/canvas
+    NATIVANE_CANVAS_LIBRARY=$canvas_stand_in \
+        PYTHONPATH=$PYTHONPATH$separator$of_canvas/python/src$separator$root/$files/tests \
+        run 120 "$python" -W error "$of_canvas/tests/pen.py"
 }
 
 is_new_enough() {
@@ -495,6 +534,10 @@ python_checks() (
     python_tool ruff@0.17.8 format --check --config pyproject.toml ../../extensions/sample/examples
     python_tool ruff@0.17.8 check --config pyproject.toml --extend-ignore I001 \
         ../../extensions/sample/examples
+    # The pen of the canvas, with its tests and programs, in the same way.
+    python_tool ruff@0.17.8 format --check --config pyproject.toml ../../extensions/canvas
+    python_tool ruff@0.17.8 check --config pyproject.toml --extend-ignore I001 \
+        ../../extensions/canvas
     python_tool mypy@2.5.0
     python_tool mypy@2.5.0 --platform win32
     python_tool mypy@2.5.0 --platform darwin
