@@ -18,7 +18,7 @@ native = ["nativane/gtk", "nativane/web", "nativane/win32", "nativane/appkit"]
 inspect = ["nativane/inspect"]
 
 [dependencies]
-nativane = { path = "../../crates/nativane", default-features = false, features = ["headless"] }
+nativane = { workspace = true, features = ["headless"] }
 
 # Of `tremor`: the packed catalogue, and the map that it draws.
 flate2 = "1.1"

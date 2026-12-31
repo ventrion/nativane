@@ -30,9 +30,9 @@ name = "bindings"
 harness = false
 
 [dependencies]
-nativane = { path = "../nativane", default-features = false, features = ["inspect"] }
-nativane-headless = { path = "../nativane-headless", features = ["fault"], optional = true }
-nativane-inspect = { path = "../nativane-inspect" }
+nativane = { workspace = true, features = ["inspect"] }
+nativane-headless = { workspace = true, features = ["fault"], optional = true }
+nativane-inspect = { workspace = true, default-features = true }
 serde.workspace = true
 serde_json = "1.0.157"
 

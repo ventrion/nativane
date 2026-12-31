@@ -58,6 +58,8 @@ The format of the inspection protocol has snapshots and a published schema. Afte
 
 Keep the test suites quick. No test may sleep for a fixed time; wait for a condition with a timeout.
 
+**Releases:** [docs/releasing.md](docs/releasing.md). `scripts/release/crates.sh check` builds the crates that are published from their packages alone; run it after a change of a manifest, or of a file that a crate takes from outside of its directory. `scripts/release/library.sh build` and `test` make and try the archives and wheels. `cargo xtask version` changes the version in all places.
+
 ## Tickets and branches
 
 Tickets live in `.rohrpost/`. The orchestrating session is the only one that changes them. Work happens on one branch per ticket, in its own worktree under `.worktrees/`. Commit messages say what changed and why.

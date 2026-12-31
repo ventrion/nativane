@@ -2,13 +2,13 @@
 
 `nativane skill install` puts the skill for coding agents into the project of an application. `nativane skill` says what is there.
 
-**The command carries the skill.** The files of `skills/nativane/` are compiled into it, so what is installed fits the installed version and no network is needed. It is the command, not the library, because an agent has the command to look at the application anyway.
+**The command carries the skill.** The files of `skills/nativane/` are compiled into it, from a copy in `crates/nativane-cli/skill/` that `cargo xtask gen` writes, as a package of Cargo has only what is in its own directory, so what is installed fits the installed version and no network is needed. It is the command, not the library, because an agent has the command to look at the application anyway.
 
 **`.agents/skills/nativane` of the project**, which is the nearest folder above with a `.git`, else the present one. Agents that do not read this folder get a relative link in their own, so there is one copy to keep up to date. A link is only made for an agent that the project shows signs of, or with `--agent`. Where no link can be made, as on a Windows without the developer mode, or with `--copy`, there is a copy, which is updated like the first installation. A junction would need an absolute path, which holds in no other checkout. Git on Windows writes a committed link as a file unless `core.symlinks` is on; `--copy` is for teams that have this.
 
 **Hashes, not a question.** `.installed.json` in the folder names each file with its SHA-256, taken without the CR of CRLF, which git may add. A file that is as it was installed is updated or removed without a question. Any other stops the whole command before it writes anything, and `--force` replaces it. Nothing is written through a link, and a folder that is a link is used only if it stays in the project.
 
-**Older and newer.** The record has the version of the command. A higher one is not replaced without `--force`. While nothing is released every build is 0.0.0, so an installation of the same version that differs from what the command carries is called older: nearly always it is, and it was not changed by anybody, so replacing it loses nothing.
+**Older and newer.** The record has the version of the command. A higher one is not replaced without `--force`. Between two releases every build has the version of the last one, so an installation of the same version that differs from what the command carries is called older: nearly always it is, and it was not changed by anybody, so replacing it loses nothing.
 
 **Only the references in use.** `--language`, else what was asked for the last time, else what `Cargo.toml`, `CMakeLists.txt`, `pyproject.toml` and `go.mod` in the present folder and those above it, up to the root, show, else all four. `SKILL.md` loses the lines that link to the others.
 
