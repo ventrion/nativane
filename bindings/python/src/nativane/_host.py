@@ -217,7 +217,8 @@ class _Widget(NamedTuple):
 
 def _gtk_widget(widget: object) -> int | None:
     """The `GtkWidget *` of a widget of PyGObject, or an address that is said to be one,
-    whose type the library checks. Not a plain number, which would get there by mistake."""
+    whose type the library checks. Not a plain number, which would get there by
+    mistake."""
     if isinstance(widget, ctypes.c_void_p):
         return widget.value or 0
     # A widget exists only if the application has imported this. The module does
