@@ -85,6 +85,7 @@ public:
     /// `on_closed` have run when this returns. In a handler of the application, or on
     /// another thread, that happens a little later. A program that ends its loop itself
     /// calls it before that, or lets go of the handle, as nothing runs after the loop.
+    /// Not for an event of a widget in one of its native hosts, where `ui::quit` does.
     /// Does nothing after the end.
     void quit() noexcept
     {

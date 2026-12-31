@@ -408,10 +408,11 @@ nva_status nva_app_start(nva_app app);
    this returns, the handlers for `closed` have run and everything is released.
    In a callback or a turn of the application that happens after it instead, and
    this returns before. A program that ends its loop itself calls it before
-   that, as no turn comes any more. On the thread of the application only.
-   Refused with NVA_ERROR_STATE for an application that was not started with
-   nva_app_start; after the end it fails with NVA_ERROR_ENDED, which a program
-   may ignore. */
+   that, as no turn comes any more. Not for an event of a widget in one of its
+   NativeHosts, which would go within its own event: call nva_app_quit there. On
+   the thread of the application only. Refused with NVA_ERROR_STATE for an
+   application that was not started with nva_app_start; after the end it fails
+   with NVA_ERROR_ENDED, which a program may ignore. */
 nva_status nva_app_quit_now(nva_app app);
 
 /* Ends an application that is not to run, or one of nva_app_start at once: no

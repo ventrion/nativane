@@ -841,7 +841,8 @@ fn by_hand() -> Vec<Section<'static>> {
                      this returns, the handlers for `closed` have run and everything is released. In \
                      a callback or a turn of the application that happens after it instead, and \
                      this returns before. A program that ends its loop itself calls it before that, \
-                     as no turn comes any more. On the thread of the application only. Refused with \
+                     as no turn comes any more. Not for an event of a widget in one of its \
+                     NativeHosts, which would go within its own event: call nva_app_quit there. On the thread of the application only. Refused with \
                      NVA_ERROR_STATE for an application that was not started with nva_app_start; \
                      after the end it fails with NVA_ERROR_ENDED, which a program may ignore.",
                 ),
