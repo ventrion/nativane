@@ -1,0 +1,44 @@
+[package]
+name = "nativane-sample"
+description = "A number with two buttons: the sample of an extension of Nativane"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+# For applications in Rust, and for all others.
+crate-type = ["rlib", "cdylib"]
+
+[features]
+default = ["nativane", "widget"]
+# The binding for Rust.
+nativane = ["dep:nativane"]
+# The functions for the other languages.
+c-abi = []
+# The controls of the platform. Without it there is a stand-in for tests without a screen.
+widget = ["dep:gtk4", "nativane?/gtk"]
+
+[dependencies]
+nativane = { workspace = true, optional = true }
+
+# The version that Nativane has, so that both have the same type of widget.
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk4 = { version = "0.11", features = ["v4_14"], optional = true }
+
+[dev-dependencies]
+nativane = { workspace = true, features = ["headless", "inspect"] }
+nativane-inspect = { workspace = true, default-features = true }
+tempfile.workspace = true
+
+[[example]]
+name = "number"
+required-features = ["nativane"]
+
+[[test]]
+name = "programs"
+required-features = ["nativane"]

@@ -67,9 +67,15 @@ library=$out/libnativane_ffi.so
 [[ ! $is_macos ]] || library=$out/libnativane_ffi.dylib
 
 build_library() {
+    build_shared "$library" -p nativane-ffi --features "$backend inspect test-support"
+}
+
+# build_shared <library> <argument of cargo...>: builds a shared library, and puts it there.
+build_shared() {
+    local library=$1
+    shift
     [[ ! $is_macos ]] || lock_builds "$target"
-    cargo build --locked -p nativane-ffi --no-default-features \
-        --features "$backend inspect test-support"
+    cargo build --locked --no-default-features "$@"
     mkdir -p "$out"
     local file files=("${library##*/}")
     # The import library, which the linker of MSVC takes.
@@ -111,6 +117,27 @@ build_extension_test() {
         fi
         "${CC:-cc}" -shared -fPIC -O2 "$source" -o "$extension_test" ${flags[@]+"${flags[@]}"}
     fi
+}
+
+# The library of the extension in extensions/sample, with controls of the platform or, with
+# `headless`, a stand-in.
+sample=${library/nativane_ffi/nativane_sample}
+build_sample() {
+    local features=c-abi
+    [[ $backend == headless ]] || features+=" widget"
+    build_shared "$sample" -p nativane-sample --lib --features "$features"
+}
+
+# sample_program <word...>: operates the program of the sample with this command line, as an
+# agent does it.
+sample_program() {
+    local program features=()
+    program=$(IFS='|' && echo "$*")
+    [[ $backend != headless ]] || features=(--no-default-features --features nativane)
+    NATIVANE_SAMPLE_PROGRAM=$program timeout --kill-after=10 120 \
+        cargo test --locked -p nativane-sample ${features[@]+"${features[@]}"} --test programs \
+        | tee "$out/sample.log"
+    grep -q "^test result: ok. 1 passed" "$out/sample.log"
 }
 
 # Windows has nothing like -rpath: it looks next to the program, and then in PATH.
@@ -200,6 +227,8 @@ test_cpp() {
     cmake --build "$build" --parallel "${CARGO_BUILD_JOBS:-$(nproc)}"
     if [[ -z $sanitizer ]]; then
         cpp_package "$build" "$prefix" "$components"
+        # Without a screen its program would need the headers of one.
+        [[ $backend == headless ]] || cpp_sample "$prefix"
     fi
     cpp_refuses "$build" wrong_key "the key of a record is a text"
     find_library_in_path
@@ -254,6 +283,17 @@ cpp_package() {
     cmake --install "$build" --prefix "$out/plain"
     mv "$out/plain" "$moved"
     cpp_pkg_config "$moved" "$components"
+}
+
+# The sample of an extension, with the installed binding.
+cpp_sample() {
+    build_sample
+    cmake -S extensions/sample -B "$out/sample" "-DCMAKE_PREFIX_PATH=$1" \
+        "-DNATIVANE_SAMPLE_LIBRARY=$sample"
+    cmake --build "$out/sample" --parallel
+    local suffix=''
+    [[ ! $is_windows ]] || suffix=.exe
+    sample_program "$out/sample/number$suffix"
 }
 
 cpp_pkg_config() {
@@ -334,6 +374,10 @@ test_python() {
         NATIVANE_PYTHON=$python examples "$root/docs/guides/own-control" "${drawn_tests[0]}"
         NATIVANE_PYTHON=$python examples "$out/3d" "${drawn_tests[1]}"
     fi
+    build_sample
+    NATIVANE_SAMPLE_LIBRARY=$sample \
+        PYTHONPATH=$PYTHONPATH$separator$root/extensions/sample/python/src \
+        sample_program "$python" "$root/extensions/sample/examples/number.py"
     # Without a console, so with neither stdout nor stderr.
     [[ ! $is_windows ]] || NATIVANE_PYTHON=${python%.exe}w.exe examples \
         "$root/$files/examples" the_counter_counts
@@ -400,6 +444,10 @@ python_checks() (
     # whose blocks are parts of these files.
     python_tool ruff@0.17.8 format --check --config pyproject.toml ../../docs/guides/*/*.py
     python_tool ruff@0.17.8 check --config pyproject.toml ../../docs/guides/*/*.py
+    # The program of the sample of an extension, to which `nativane` is a package of others.
+    python_tool ruff@0.17.8 format --check --config pyproject.toml ../../extensions/sample/examples
+    python_tool ruff@0.17.8 check --config pyproject.toml --extend-ignore I001 \
+        ../../extensions/sample/examples
     python_tool mypy@2.5.0
     python_tool mypy@2.5.0 --platform win32
     python_tool mypy@2.5.0 --platform darwin
@@ -446,7 +494,7 @@ test_go() {
     diff <(sed -n '/^```go$/,/^```$/p' bindings/go/README.md | sed '1d;$d') \
         <(sed 1d bindings/go/examples/counter/main.go)
     local unformatted
-    unformatted=$(gofmt -l bindings/go docs/guides)
+    unformatted=$(gofmt -l bindings/go docs/guides extensions/sample/go)
     [[ -z $unformatted ]] || { echo "not as gofmt wants it: $unformatted" >&2; return 1; }
     if [[ -z $sanitizer ]]; then
         go -C bindings/go vet ${flags[@]+"${flags[@]}"} ./...
@@ -479,6 +527,11 @@ test_go() {
         done
     fi
     examples "$programs"
+    build_sample
+    go -C extensions/sample/go vet ./...
+    # No tag for the backend: the binding finds at run time how a widget is shown.
+    go -C extensions/sample/go build ${sanitizer:+-race} -o "$programs/number$suffix" ./examples/number
+    sample_program "$programs/number$suffix"
     suite "$programs/conformance"
 }
 
