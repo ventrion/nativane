@@ -484,16 +484,18 @@ template <class F>
 bool attempt(nva_app app, const call& from, F&& run) noexcept
 {
     const in_callback running;
+    // One `return`: without exceptions a second one could not be reached.
+    bool is_done = false;
     NATIVANE_TRY
     {
         run();
-        return true;
+        is_done = true;
     }
     NATIVANE_CATCH
     {
         complain(app, from, message_of_exception().c_str());
     }
-    return false;
+    return is_done;
 }
 
 /// A function of the application that the library calls and releases.

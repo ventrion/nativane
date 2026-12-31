@@ -4,6 +4,7 @@
 
 #include "stand_in.h"
 
+#include <clocale>
 #include <fstream>
 #include <limits>
 #include <sstream>
@@ -231,6 +232,19 @@ void an_error_in_a_drawing_names_the_line_and_the_drawing_before_stays()
         [](pen& pen) { pen.measure("\xff"); });
 }
 
+void a_number_in_an_error_has_a_point_whatever_the_language_of_the_user_is()
+{
+    // Skipped where there is no such language.
+    if (std::setlocale(LC_NUMERIC, "de_AT.UTF-8") == nullptr
+        && std::setlocale(LC_NUMERIC, "de_DE.UTF-8") == nullptr) {
+        std::fprintf(stderr, "no language with a decimal comma\n");
+        return;
+    }
+    refuses(__LINE__ + 1, "pen.text_size: a font cannot have the size -1.5",
+        [](pen& pen) { pen.text_size(-1.5); });
+    std::setlocale(LC_NUMERIC, "C");
+}
+
 void a_value_glides_as_in_every_language()
 {
     std::ifstream file(directory + "/glide.txt");
@@ -355,8 +369,35 @@ void a_drawing_that_destroys_its_canvas_is_an_error_at_the_line_that_has_made_it
             pen.fill(color::text).circle(0, 0, 1);
         }));
         ui.window().child(ui.column().child(around));
-        // Once in a turn, and once within the library.
         run_steps(ui, {[=] { value.set(1); }, [=] { value.set(2); }});
+    });
+    CHECK(told.size() == 1);
+    CHECK_EQUAL(
+        told[0], std::to_string(line) + " canvas.draw: the drawing has destroyed its canvas");
+}
+
+/// The library draws from within its call, and nothing of the canvas is freed there.
+void a_drawing_that_the_library_asks_for_may_destroy_its_canvas()
+{
+    int line = 0, drawings = 0;
+    const auto told = errors([&](nativane::ui ui) {
+        const auto around = ui.column();
+        line = __LINE__ + 1;
+        around.child(canvas(ui, ui.state(0), [&drawings, around](pen& pen, int) {
+            if (++drawings == 1)
+                return;
+            around.destroy();
+            CHECK(pen.width() == 300);
+            pen.fill(color::text).circle(0, 0, 1);
+        }));
+        ui.window().child(ui.column().child(around));
+        run_steps(ui, {
+            [&] {
+                CHECK(drawings == 1);
+                nativane_canvas_test_frame(1);
+                CHECK(drawings == 2);
+            },
+        });
     });
     CHECK(told.size() == 1);
     CHECK_EQUAL(
@@ -394,6 +435,14 @@ void an_exception_is_an_error_of_the_drawing()
     CHECK(told.size() == 1);
     CHECK_EQUAL(told[0], std::to_string(line) + " canvas.draw: no");
 }
+
+void a_wrong_call_of_the_pen_before_an_exception_is_the_one_that_is_told()
+{
+    refuses(__LINE__ + 1, "pen.text_size: a font cannot have the size -1", [](pen& pen) {
+        pen.text_size(-1);
+        throw std::runtime_error("no");
+    });
+}
 #endif
 
 } // namespace
@@ -404,11 +453,14 @@ int main(int count, char** arguments)
     RUN(it_draws_when_something_has_changed_and_not_else);
     RUN(a_drawing_has_every_shape_with_its_paint);
     RUN(an_error_in_a_drawing_names_the_line_and_the_drawing_before_stays);
+    RUN(a_number_in_an_error_has_a_point_whatever_the_language_of_the_user_is);
     RUN(a_value_glides_as_in_every_language);
     RUN(before_the_platform_has_laid_it_out_it_has_the_size_that_nativane_computed);
     RUN(a_drawing_only_draws);
     RUN(a_drawing_that_destroys_its_canvas_is_an_error_at_the_line_that_has_made_it);
+    RUN(a_drawing_that_the_library_asks_for_may_destroy_its_canvas);
 #ifdef __cpp_exceptions
     RUN(an_exception_is_an_error_of_the_drawing);
+    RUN(a_wrong_call_of_the_pen_before_an_exception_is_the_one_that_is_told);
 #endif
 }

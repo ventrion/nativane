@@ -112,7 +112,10 @@ inline std::string number_text(double number)
 {
     char text[40];
     std::snprintf(text, sizeof text, "%.15g", number);
-    return text;
+    // As C and most languages write it, whatever the language of the user is.
+    std::string written = text;
+    std::replace(written.begin(), written.end(), ',', '.');
+    return written;
 }
 
 /// Each of these says why one cannot draw with it, or nothing.
@@ -267,6 +270,9 @@ private:
 /// logical pixels, from the upper left corner of the canvas. What lies beyond its edge is not
 /// seen.
 ///
+/// A `pen&` and a brush are only for the call of `draw` that has got them: what is kept of
+/// them must not be used later.
+///
 /// A number that is infinite or none is an error, which names the line, and the drawing
 /// before stays. So it is with a place or a size of more than 16777216 on either side of 0,
 /// a font of more than 8192, and a text that is not UTF-8.
@@ -413,7 +419,19 @@ struct canvas_internals {
         with.drawing_ = {};
         with.wrong_.reset();
         with.glides_.begin(time, is_animated);
-        const bool is_done = value.run([&](const T& now) { draw(with, now); });
+        const bool is_done = value.run([&](const T& now) {
+#if defined(__cpp_exceptions) || defined(_CPPUNWIND)
+            try {
+                draw(with, now);
+            } catch (...) {
+                // Only the first error is told, and that of the pen was before this one.
+                if (!with.wrong_)
+                    throw;
+            }
+#else
+            draw(with, now);
+#endif
+        });
         if (!is_there(node)) {
             value.complain("canvas", "draw", with.made_, "the drawing has destroyed its canvas");
             return;
