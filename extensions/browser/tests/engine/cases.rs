@@ -40,6 +40,7 @@ macro_rules! tests {
 tests! {
     no_page_stays_when_another_is_given,
     a_busy_page_ends_with_all_that_is_given,
+    a_page_on_its_way_back_has_its_own_address,
     a_dialog_of_a_page_goes_with_it,
     a_page_cannot_tell_without_end,
     what_is_dropped_goes_no_further_than_a_link,
@@ -403,6 +404,41 @@ fn a_busy_page_ends_with_all_that_is_given() {
             assert!(!all.has_told("title Stays"), "{name}");
         }
     }
+}
+
+/// The engine is at the entry of the history already while that is still on its way.
+fn a_page_on_its_way_back_has_its_own_address() {
+    let server = Server::start();
+    // More pages in between than the engine keeps as they were.
+    for number in 0..9 {
+        let next = format!(
+            "setTimeout(() => {{ location = '/page{}' }}, 20)",
+            number + 1
+        );
+        let page = format!("<title>Page {number}</title><script>{next}</script>");
+        server.html(&format!("/page{number}"), &page);
+    }
+    server.html(
+        "/page9",
+        "<title>Evil</title><script>onload = () => setTimeout(() => {
+            history.go(-9); let n = 0; setInterval(() => { document.title = `Tick ${n++}` }, 20);
+            }, 300)</script>",
+    );
+    let all = shown();
+    let bank = server.at("/page0");
+    all.browser.set_address(&bank).unwrap();
+    all.hears("title Page 0");
+    server.never("/page0");
+    all.hears("title Evil");
+    all.told.take();
+    wait_until(all.but_for(&"the way back"), || {
+        server.asked("/page0").len() == 2
+    });
+    wait_until(all.but_for(&"the page to go on"), || {
+        all.all_of("title").len() > 5
+    });
+    let told = all.told.take();
+    assert!(!told.contains(&format!("address {bank}")), "{told:?}");
 }
 
 fn a_dialog_of_a_page_goes_with_it() {

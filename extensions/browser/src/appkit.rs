@@ -13,7 +13,7 @@ use std::time::Duration;
 use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSEvent, NSEventModifierFlags, NSMenu, NSModalResponseOK,
     NSOpenPanel, NSView,
@@ -216,10 +216,18 @@ define_class!(
             then.tell(of.as_ref().map(|(page, _)| &**page));
         }
 
+        #[unsafe(method(webView:didStartProvisionalNavigation:))]
+        fn started(&self, _: &WKWebView, which: Option<&WKNavigation>) {
+            if let Some((_, shown)) = self.page() {
+                shown.going.replace(which.map(Message::retain));
+            }
+        }
+
         #[unsafe(method(webView:didCommitNavigation:))]
         fn committed(&self, web: &WKWebView, _: Option<&WKNavigation>) {
             if let Some((page, shown)) = self.page() {
                 let address = address_of(web);
+                shown.going.take();
                 shown.address.replace(address.clone());
                 page.arrived(&address);
             }
@@ -233,9 +241,14 @@ define_class!(
         }
 
         #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
-        fn not_reached(&self, _: &WKWebView, _: Option<&WKNavigation>, error: &NSError) {
-            if let Some((page, _)) = self.page() {
+        fn not_reached(&self, _: &WKWebView, which: Option<&WKNavigation>, error: &NSError) {
+            if let Some((page, shown)) = self.page() {
+                // Not if the page has gone on to another one already.
+                if shown.going.borrow().as_deref() == which {
+                    shown.going.take();
+                }
                 failed(&page, error);
+                shown.look_at_address(&page);
             }
         }
 
@@ -362,7 +375,13 @@ define_class!(
                 let title = unsafe { shown.web.title() }.map(|title| title.to_string());
                 page.titled(&title.unwrap_or_default());
             } else {
-                shown.look_at_address(&page);
+                // The view has another address a moment before it says that it is on its way.
+                let of = self.ivars().clone();
+                later(Duration::ZERO, move || {
+                    if let Some((page, shown)) = page_of(&of) {
+                        shown.look_at_address(&page);
+                    }
+                });
             }
         }
     }
@@ -557,6 +576,8 @@ struct Shown {
     is_begun: Cell<bool>,
     /// The address of the page that is there.
     address: RefCell<String>,
+    /// Another page that is on its way.
+    going: RefCell<Option<Retained<WKNavigation>>>,
     /// In which the user chooses a file for the page.
     panel: RefCell<Option<Retained<NSOpenPanel>>>,
 }
@@ -736,6 +757,7 @@ impl Shown {
                 delegate,
                 is_begun: Cell::default(),
                 address: RefCell::default(),
+                going: RefCell::default(),
                 panel: RefCell::default(),
             };
             let of_page = WKContentWorld::pageWorld(main);
@@ -791,7 +813,8 @@ impl Shown {
     /// Tells an address that the page has got without another one being loaded.
     ///
     /// While the view is on its way, it has the address to which it wants. A page could so have
-    /// that of another one shown, which never comes.
+    /// that of another one shown, which never comes. The entry in the history says no more: on
+    /// the way back it is the one that is wanted from the beginning.
     fn look_at_address(&self, page: &Page) {
         // SAFETY: on the main thread, as all of WebKit.
         let (is_loading, entry) = unsafe {
@@ -800,7 +823,7 @@ impl Shown {
         };
         let now = address_of(&self.web);
         let is_there = !is_loading || entry.as_ref() == Some(&now);
-        if is_there && *self.address.borrow() != now {
+        if is_there && self.going.borrow().is_none() && *self.address.borrow() != now {
             self.address.replace(now.clone());
             page.moved(&now);
         }

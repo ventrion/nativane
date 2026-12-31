@@ -92,6 +92,8 @@ struct Shown {
     is_begun: Cell<bool>,
     /// The address of the page that is there.
     address: RefCell<String>,
+    /// Another page is on its way.
+    is_going: Cell<bool>,
     /// Where the page may not go, which it is not known yet whether to tell.
     refused: RefCell<Option<String>>,
     /// Closes the dialog in which the user chooses a file for the page.
@@ -240,6 +242,7 @@ impl View {
             contents,
             is_begun: Cell::default(),
             address: RefCell::default(),
+            is_going: Cell::default(),
             refused: RefCell::default(),
             dialog: RefCell::default(),
         });
@@ -351,9 +354,11 @@ impl Shown {
             };
             match event {
                 LoadEvent::Started => {
+                    shown.is_going.set(true);
                     shown.refused.take();
                 }
                 LoadEvent::Committed => {
+                    shown.is_going.set(false);
                     let now = web.main_resource().and_then(|page| page.uri());
                     let address = now.or_else(|| web.uri()).unwrap_or_default();
                     shown.address.replace(address.to_string());
@@ -367,9 +372,13 @@ impl Shown {
         });
         let of = page.clone();
         self.web.connect_uri_notify(move |web| {
-            if let Some((page, shown)) = page_of(&of, web) {
-                shown.look_at_address(&page);
-            }
+            // The view has another address a moment before it says that it is on its way.
+            let (of, web) = (of.clone(), web.clone());
+            glib::idle_add_local_once(move || {
+                if let Some((page, shown)) = page_of(&of, &web) {
+                    shown.look_at_address(&page);
+                }
+            });
         });
         let of = page.clone();
         self.web.connect_title_notify(move |web| {
@@ -380,6 +389,7 @@ impl Shown {
         let of = page.clone();
         self.web.connect_load_failed(move |web, _, _, error| {
             if let Some((page, shown)) = page_of(&of, web) {
+                shown.is_going.set(false);
                 shown.failed(&page, error);
             }
             // Or WebKit shows a page of its own.
@@ -400,14 +410,15 @@ impl Shown {
     /// Tells an address that the page has got without another one being loaded.
     ///
     /// While the view is on its way, it has the address to which it wants. A page could so have
-    /// that of another one shown, which never comes.
+    /// that of another one shown, which never comes. The entry in the history says no more: on
+    /// the way back it is the one that is wanted from the beginning.
     fn look_at_address(&self, page: &Page) {
         let entry = self.web.back_forward_list();
         let entry = entry.and_then(|list| list.current_item());
         let now = self.web.uri();
         let is_there = !self.web.is_loading() || entry.is_some_and(|entry| entry.uri() == now);
         let now = now.unwrap_or_default();
-        if is_there && *self.address.borrow() != now {
+        if is_there && !self.is_going.get() && *self.address.borrow() != now {
             self.address.replace(now.to_string());
             page.moved(&now);
         }
