@@ -559,7 +559,6 @@ fn it_is_dark_as_the_window_around_the_first_one_is() {
     const DARK: u32 = 0x0030_2010;
     let scene = Scene::new();
     let (page, around) = (&scene.page, &scene.around);
-    around.state.color.set(DARK);
     let number = |window: HWND| window.0 as usize;
     let mut later = None;
     for _ in 0..64 {
@@ -577,6 +576,7 @@ fn it_is_dark_as_the_window_around_the_first_one_is() {
     light.take(shell);
     around.show();
     light.show();
+    around.paint(DARK);
     page.wait_shown(column);
     let (dialog, _) = page.dialog();
     wait_for("a dark Dialog", || {
