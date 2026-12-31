@@ -966,11 +966,19 @@ fn tab_goes_through_the_page_in_both_directions() {
                 "the focus is still at {}",
                 desk::focus(&desk.window)
             );
-            let before = (desk::focus(&desk.window), heard.borrow().len());
+            // The focus goes to another field or to another control. That the page has had the
+            // key, or Shift, does not say yet that it has had its effect.
+            let places = || {
+                heard
+                    .borrow()
+                    .iter()
+                    .filter(|one| one.starts_with("at"))
+                    .count()
+            };
+            let before = (desk::focus(&desk.window), places());
             desk.press(desk::TAB, with_shift);
-            // Each one goes somewhere, or the page tells that it had the key.
-            wait_until("the key", || {
-                (desk::focus(&desk.window), heard.borrow().len()) != before
+            wait_until("the focus to move", || {
+                (desk::focus(&desk.window), places()) != before
             });
             answers();
         }

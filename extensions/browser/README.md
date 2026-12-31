@@ -63,7 +63,7 @@ With WKWebView, in the background on a Mac: all but what follows.
 
 - **Not tried on macOS:** input methods, the clipboard, the menu of a page, and the dialog for `<input type=file>`. The test for the camera and the like has not passed there yet: its click did not arrive in the only run on GitHub, and it is left out on the Mac of a person.
 
-**Not explained:** in one of some fifty runs with GTK4, Enter in the page also pressed the primary button of the window of Nativane.
+**A key that the page leaves** comes back to the window a little later with GTK4. If the focus has gone elsewhere meanwhile, it does there what it does there: an Enter may so press the primary button.
 
 ## Checks
 
