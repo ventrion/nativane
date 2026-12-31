@@ -690,10 +690,13 @@ fn the_guide_records_are_sorted_selected_and_read() {
     stock.act("by-count", ActionKind::Click, None);
     assert_eq!(stock.column("stock", 1)[0], "570");
 
-    // Where there is a user, a click on a header sorts too.
-    stock.user_acts_until("by-name", user::Does::Click(20.0), |it| {
-        it.column("stock", 0)[0] == "Bolt 00000"
-    });
+    // A click of a real user on a header sorts too. Only Linux has one here who
+    // can: on Windows `user` reaches controls of the application's own only.
+    if cfg!(target_os = "linux") {
+        stock.user_acts_until("by-name", user::Does::Click(20.0), |it| {
+            it.column("stock", 0)[0] == "Bolt 00000"
+        });
+    }
     stock.close();
 }
 
