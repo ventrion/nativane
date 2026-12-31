@@ -369,6 +369,23 @@ fn an_error_of_the_application_ends_the_start() {
     assert!(error.is::<std::string::FromUtf8Error>(), "{error}");
 }
 
+/// Only the main thread makes views of AppKit, and a test runs on another one.
+#[cfg(all(target_os = "macos", feature = "appkit"))]
+#[test]
+fn a_window_has_no_widget_off_the_main_thread() {
+    use nativane::appkit::EmbeddedWindow;
+
+    let mut had_one = None;
+    let result = App::new("dev.nativane.Test").start_headless(|ui| {
+        had_one = Some(ui.window().widget().is_some());
+    });
+    assert_eq!(had_one, Some(false));
+    let Err(RunError::Interface { errors, .. }) = result else {
+        panic!("no error");
+    };
+    assert_eq!((errors[0].receiver, errors[0].method), ("Window", "widget"));
+}
+
 /// Checked by the compiler.
 mod handles {
     use nativane::*;

@@ -153,7 +153,7 @@ On Windows `widget` is an `HWND` for `SetParent`, from the trait `EmbeddedWindow
 
 The page closes with the window around it. Destroy that before the loop ends, or call `quit`. Tab goes in and out if the loop calls `IsDialogMessage` for the window around, and has the page at its place in the Z order, which is the first after `SetParent`; without that call it goes around in the page. The background is the colour with which the window around erases its own, and where that is dark the page is, too. The font is that of the user. Call `start` with the awareness of the scale that the window around was made with, or `SetParent` fails.
 
-On macOS `widget` is an `NSView`, from the trait `EmbeddedWindow` in `nativane::appkit`, for constraints or a frame:
+On macOS `widget` is an `Option` of an `NSView`, without one only where an error is reported, from the trait `EmbeddedWindow` in `nativane::appkit`, for constraints or a frame:
 
 {{snippet crates/nativane/examples/embedded/program_appkit.rs embedded-appkit}}
 

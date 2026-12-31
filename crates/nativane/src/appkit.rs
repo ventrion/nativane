@@ -85,19 +85,19 @@ pub trait EmbeddedWindow {
     /// process. When this one goes first, the view stays, empty. [`nativane_appkit::widget`]
     /// has the details.
     ///
-    /// It is an error to ask for it once the window is shown in one of its own; what comes
-    /// back then is an empty view.
+    /// It is an error to ask for it once the window is shown in one of its own, or on another
+    /// thread than the main one, which alone has views; there is none then.
     #[track_caller]
-    fn widget(&self) -> Retained<NSView>;
+    fn widget(&self) -> Option<Retained<NSView>>;
 }
 
 impl EmbeddedWindow for Window {
-    fn widget(&self) -> Retained<NSView> {
+    fn widget(&self) -> Option<Retained<NSView>> {
         let mut widget = None;
         self.window().change("widget", |app, id, _| {
             widget = Some(nativane_appkit::widget(app, id)?);
             Ok(())
         });
-        widget.unwrap_or_else(nativane_appkit::empty_view)
+        widget
     }
 }

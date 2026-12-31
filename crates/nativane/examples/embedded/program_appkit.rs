@@ -73,10 +73,12 @@ fn add_appearance(
 ) -> Result<(Retained<NSView>, Running), RunError> {
     let mut page = None;
     let running = App::new("dev.nativane.Embedded").start(|ui| {
-        let view = appearance(ui).widget();
-        content.addSubview(&view);
-        arrange(content, list, &view);
-        page = Some(view);
+        // There is one on the main thread, and the start has checked that.
+        if let Some(view) = appearance(ui).widget() {
+            content.addSubview(&view);
+            arrange(content, list, &view);
+            page = Some(view);
+        }
     })?;
     // The function above has run.
     let page = page.unwrap_or_else(|| content.into());

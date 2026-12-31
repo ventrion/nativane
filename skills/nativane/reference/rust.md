@@ -506,7 +506,7 @@ fn arrange(window: HWND) {
 
 The page closes with the window around it. Destroy that before the loop ends, or call `quit`. Tab goes in and out if the loop calls `IsDialogMessage` for the window around, and has the page at its place in the Z order, which is the first after `SetParent`; without that call it goes around in the page. The background is the colour with which the window around erases its own, and where that is dark the page is, too. The font is that of the user. Call `start` with the awareness of the scale that the window around was made with, or `SetParent` fails.
 
-On macOS `widget` is an `NSView`, from the trait `EmbeddedWindow` in `nativane::appkit`, for constraints or a frame:
+On macOS `widget` is an `Option` of an `NSView`, without one only where an error is reported, from the trait `EmbeddedWindow` in `nativane::appkit`, for constraints or a frame:
 
 ```rust
 /// Adds the page that Nativane shows, to the right of the list.
@@ -516,10 +516,12 @@ fn add_appearance(
 ) -> Result<(Retained<NSView>, Running), RunError> {
     let mut page = None;
     let running = App::new("dev.nativane.Embedded").start(|ui| {
-        let view = appearance(ui).widget();
-        content.addSubview(&view);
-        arrange(content, list, &view);
-        page = Some(view);
+        // There is one on the main thread, and the start has checked that.
+        if let Some(view) = appearance(ui).widget() {
+            content.addSubview(&view);
+            arrange(content, list, &view);
+            page = Some(view);
+        }
     })?;
     // The function above has run.
     let page = page.unwrap_or_else(|| content.into());
