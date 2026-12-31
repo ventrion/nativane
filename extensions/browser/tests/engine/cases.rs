@@ -698,6 +698,10 @@ fn each_kind_of_page_says_where_it_is() {
         // It stays when all of it is there.
         pass(200);
         assert_eq!(all.all_of("error"), [""; 0]);
+        // The address that leads here is no other way of writing this one, so it is done again.
+        let asked = server.asked("/leads").len();
+        all.browser.set_address(&server.at("/leads")).unwrap();
+        wait_until("another load", || server.asked("/leads").len() > asked);
     }
 }
 

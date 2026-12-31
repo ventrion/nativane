@@ -13,8 +13,8 @@ ui.button().text("Back").on_click(move || _ = page.back());
 ## What it does
 
 - **`address` and `html`:** the one that is given last is shown. An address begins with `http://` or `https://`. While HTML is shown, `address` is empty. An empty value takes nothing of the other away.
-- **What the application gives takes the page before away at once,** whatever that page is doing: `address`, `html`, `back`, `forward`, `reload`, and an address that an agent enters. Until the new page is there, nothing is shown. So a page is never seen under the address of another, and nothing of it is heard any more, also not what was waiting for a handler.
-- **`on_address`** tells which page is there, once it is there: where the user or the page itself has gone, and where `back`, `forward` or an agent has led. Where a page only wants to go is not told. A state that follows `on_address` keeps the two together.
+- **What the application gives takes the page before away at once,** whatever that page is doing: `address`, `html`, `back`, `forward`, `reload`, and an address that an agent enters. Until the new page is there, nothing is shown. So the page before is never seen under the new address, and nothing of it is heard any more, also not what was waiting for a handler.
+- **`on_address`** tells which page is there, once it is there: where the user or the page itself has gone, and where `back`, `forward` or an agent has led. It comes a moment after the page, as each event does. Where a page only wants to go is not told. A state that follows `on_address` keeps the two together.
 - **The same address once more** loads it again, unless it is what is shown, or on its way as the application has given it. So a page that has gone elsewhere cannot keep the application from its own address.
 - **A signal that nobody changes** brings the user back, as an edit is undone. If its address leads elsewhere by itself, as `http://example.org` may lead to `https://www.example.org`, that is undone too: after five times in ten seconds nothing is shown, with an `on_error`, until the application gives something else or the time is over. Take the address over in `on_address`, or give it as a plain value, which undoes nothing.
 - **A page that cannot be loaded** is an `on_error` with a text for people. If the application has given its address, nothing is shown then. If the user has followed a link, that page stays. `reload`, or the same address once more, tries again.
@@ -40,7 +40,7 @@ Links that the user follows, and where a page goes by itself, stay in the same v
 
 The page says it. What the engine calls the address of a view is at times the one to which it only wants, and a page can bring that about. So a script of the library runs in each page before all others, in a world that no script of a page reaches, and tells its `location`. It does so when a page has come, or has come back as the engine has kept it, and is asked again when the engine has another address without another page, as after `history.pushState`.
 
-If the page and the engine name different hosts, or all of a page is there and has not said anything, it is taken away with an `on_error`. The first happens if a page of a site comes at the moment in which the engine has begun with another site. The second is an XML file without a single element.
+If the page and the engine name different hosts, or all of a page is there and has not said anything, it is taken away with an `on_error`. The first can happen if a page of a site comes at the moment in which the engine has begun with another site. The second is an XML file without a single element.
 
 ## Messages
 
@@ -83,7 +83,7 @@ The user may choose a file for a page, or drop something into it, which a page g
 | `_killWebContentProcessAndResetState` | kills the process of a page that is taken away | it is asked for first. The page is taken away all the same, but a busy script in it may go on unseen for a while |
 | `_WKNavigationActionPolicyAllowWithoutTryingAppLink` | a link goes on, and macOS does not open it in an installed program | it is a number, which nobody can ask for. WebKit does nothing with one that it does not know: no page and no HTML would be shown any more, without an error, until the library is changed. The tests see it at once |
 
-**What is left on macOS:** a PDF that a page embeds with `<embed>` or `<object>` is shown, as WebKit asks nobody about it. If the user presses "Open with Preview" there, WebKit writes the file and starts Preview. No setting in the headers and no rule for content takes it away without all other uses of these two elements.
+**What is left on macOS:** a PDF that a page embeds with `<embed>` or `<object>` is shown, as WebKit asks nobody about it. If the user presses "Open with Preview" there, WebKit writes the file and starts Preview. No setting in the headers refuses that alone, and a rule for content cannot go by the type of a file.
 
 A menu that is open there, of the page or of a `<select>`, may stay until the user closes it, also when its page has been taken away. What is chosen in it then reaches nobody.
 

@@ -653,8 +653,8 @@ impl Now {
     /// Whether the engine may go to an address.
     pub fn allows(&self, address: &str, way: Way, place: Place) -> bool {
         let mut state = self.0.state.borrow_mut();
-        // The first is what was given.
-        if state.stage == Stage::Coming
+        // The first is what was given, before any answer or redirect.
+        if (state.stage, way) == (Stage::Coming, Way::New)
             && let Some((_, written)) = &mut state.given
         {
             written.get_or_insert_with(|| address.into());

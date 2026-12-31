@@ -603,6 +603,14 @@ fn what_is_given_is_always_done() {
     }
     all.told();
 
+    // A redirect is no other way of writing the address.
+    let all = Alone::new();
+    all.library.set_address(HOME).unwrap();
+    all.engine.arrive_at(EVIL);
+    assert_eq!(all.told(), [format!("address {EVIL}")]);
+    all.library.set_address(HOME).unwrap();
+    assert_eq!(all.engine.loaded.take(), [HOME; 2]);
+
     // The page is there, and on its way to another one.
     let all = Alone::at(EVIL);
     all.library.set_address(EVIL).unwrap();
