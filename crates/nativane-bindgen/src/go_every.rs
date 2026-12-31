@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 
 use crate::go::{HEADER, constant, name};
 use crate::samples::{
-    OWNER, RECORD_KEYS, REFERRED, Sample, SampleEvent, SampleNode, WINDOW, every,
+    OWNER, PART, RECORD_KEYS, REFERRED, Sample, SampleEvent, SampleNode, WINDOW, every,
 };
 use crate::{Spec, Type};
 
@@ -77,6 +77,14 @@ fn call_chain(node: &SampleNode) -> String {
     }
     for event in &node.events {
         out.push_str(&handler(&node.id, event));
+    }
+    if node.has_a_part() {
+        let _ = write!(
+            out,
+            ".\n\t\tParts(func() []nativane.Part {{\n\t\t\treturn []nativane.Part{{{{Name: {}, \
+             Text: \"text\", Frame: nativane.Rect{{X: 1, Y: 2, Width: 3, Height: 4}}}}}}\n\t\t}})",
+            text(PART)
+        );
     }
     for part in &node.parts {
         // One level further in, as gofmt wants it in an argument.

@@ -5,7 +5,7 @@ for each value of an enum."""
 
 from log import Log
 
-from nativane import Align, AlignSelf, ImageFit, Insets, Justify, Length, MenuRole, ScrollAxis, SortOrder, TextAlign, TextStyle, Ui
+from nativane import Align, AlignSelf, ImageFit, Insets, Justify, Length, MenuRole, Part, Rect, ScrollAxis, SortOrder, TextAlign, TextStyle, Ui
 
 
 def every(ui: Ui) -> None:
@@ -375,10 +375,10 @@ def every(ui: Ui) -> None:
         .shrink(14)
         .align_self(AlignSelf.START)
         .column_span(23)
-        .value(34)
-        .minimum(35)
-        .maximum(36)
-        .step(37)
+        .value(36)
+        .minimum(37)
+        .maximum(38)
+        .step(39)
         .on_change(
             lambda value: log.event_with("slider", "change", value)
         )
@@ -398,8 +398,8 @@ def every(ui: Ui) -> None:
         .shrink(14)
         .align_self(AlignSelf.START)
         .column_span(23)
-        .value(34)
-        .maximum(36)
+        .value(36)
+        .maximum(38)
         .indeterminate(True)
     )
     everything.child(
@@ -567,7 +567,7 @@ def every(ui: Ui) -> None:
         .shrink(14)
         .align_self(AlignSelf.START)
         .column_span(23)
-        .row_height(142)
+        .row_height(144)
         .records(
             ui.records(["a", "b"], str), lambda key: ui.label().text(key)
         )
@@ -587,6 +587,15 @@ def every(ui: Ui) -> None:
         .shrink(14)
         .align_self(AlignSelf.START)
         .column_span(23)
+        .value("value of NativeHost é🙂")
+        .kind_name("kind_name of NativeHost é🙂")
+        .on_set_value(
+            lambda value: log.event_with("native_host", "set_value", value)
+        )
+        .on_click_part(
+            lambda value: log.event_with("native_host", "click_part", value)
+        )
+        .parts(lambda: [Part("part é🙂", "text", Rect(1, 2, 3, 4))])
     )
     (
         ui.window()

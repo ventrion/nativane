@@ -23,6 +23,7 @@ pub(crate) type StringsEventFn =
     unsafe extern "C-unwind" fn(*mut c_void, u64, *const *const c_char, *const usize, usize);
 pub(crate) type CellsFn = unsafe extern "C-unwind" fn(*mut c_void, usize, usize, usize, u64);
 pub(crate) type KeysFn = unsafe extern "C-unwind" fn(*mut c_void, usize, usize, u64);
+pub(crate) type PartsFn = unsafe extern "C-unwind" fn(*mut c_void, u64);
 pub(crate) type FindFn =
     unsafe extern "C-unwind" fn(*mut c_void, *const *const c_char, *const usize, usize, *mut i64);
 

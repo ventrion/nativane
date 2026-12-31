@@ -22,7 +22,7 @@ pub(super) fn run(cli: &Cli) -> Result<Done, Failure> {
         Command::Tree => tree(cli),
         Command::Node { target, rows } => node(cli, target, rows.as_deref()),
         Command::Issues => issues(cli),
-        Command::Click { target, button } => click(cli, target, button.as_deref()),
+        Command::Click { target, part } => click(cli, target, part.as_deref()),
         Command::SetValue {
             target,
             value,
@@ -194,9 +194,9 @@ fn act(cli: &Cli, target: &str, action: ActionKind) -> Result<Done, Failure> {
     Ok(done)
 }
 
-/// `button` is that of a Message.
-fn click(cli: &Cli, target: &str, button: Option<&str>) -> Result<Done, Failure> {
-    let value = button.map(|button| Argument::String(button.into()));
+/// `part` is that of a NativeHost, or a button of a Message.
+fn click(cli: &Cli, target: &str, part: Option<&str>) -> Result<Done, Failure> {
+    let value = part.map(|part| Argument::String(part.into()));
     let (done, _) = perform(cli, &mut connect(cli)?, target, ActionKind::Click, value)?;
     Ok(done)
 }
@@ -331,6 +331,12 @@ fn perform(
     };
     if !cli.json && result.node.as_ref().is_some_and(|node| node.outdated) {
         done.add_note(outdated_note(&text::target_argument(cli.front, target)));
+    }
+    if let Some(value) = result.value_unchanged.as_ref().filter(|_| !cli.json) {
+        done.add_note(format!(
+            "the value is still {}; the application may take it later or not at all, look again",
+            text::quoted(value)
+        ));
     }
     if let Some(error) = &result.turn_error {
         done.code = crate::FAILED;

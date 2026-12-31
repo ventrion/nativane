@@ -52,9 +52,13 @@ impl Fixture {
     }
 
     pub fn set(&self, node: f64, property: &str, value: JsValue) -> Result<(), JsError> {
-        let property = property_named(property, &value)?;
+        let (app, node) = (self.app()?, id(node)?);
+        // The same name may be spelled for another property of another kind.
+        let mut properties = app.kind(node)?.properties().iter();
+        let property = properties.find(|p| p.name() == property).copied();
+        let property = property.ok_or_else(|| JsError::new("no such property"))?;
         let value = convert(property, &value).ok_or_else(|| JsError::new("a bad value"))?;
-        Ok(self.app()?.set(id(node)?, property, value)?)
+        Ok(app.set(node, property, value)?)
     }
 
     pub fn append(&self, parent: f64, child: f64) -> Result<(), JsError> {
@@ -457,20 +461,6 @@ fn number(node: NodeId) -> f64 {
 
 fn id(number: f64) -> Result<NodeId, JsError> {
     NodeId::from_u64(number as u64).ok_or_else(|| JsError::new("no node"))
-}
-
-/// The property of that name. Two have the name "value", a text and a number,
-/// which `value` tells apart.
-fn property_named(name: &str, value: &JsValue) -> Result<PropertyId, JsError> {
-    let mut named = PropertyId::ALL.iter().filter(|p| p.name() == name);
-    let first = named.next();
-    let is_number = value.as_f64().is_some();
-    let property = named
-        .find(|p| (p.value_type() == ValueType::F64) == is_number)
-        .or(first);
-    property
-        .copied()
-        .ok_or_else(|| JsError::new("no such property"))
 }
 
 fn convert(property: PropertyId, value: &JsValue) -> Option<Value> {

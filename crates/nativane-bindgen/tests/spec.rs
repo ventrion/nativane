@@ -255,7 +255,12 @@ fn the_spec_holds_the_first_widget_set() {
             "click",
         ),
         ("List", &widget, "row_height", ""),
-        ("NativeHost", &widget, "", ""),
+        (
+            "NativeHost",
+            &widget,
+            "hosted_value kind_name",
+            "set_value click_part",
+        ),
     ];
     assert_eq!(spec.kinds.len(), expected.len());
     for (kind, (name, shared, own, events)) in spec.kinds.iter().zip(expected) {
@@ -313,6 +318,9 @@ fn the_spec_holds_the_first_widget_set() {
             ("names", Default::Node, None),
             ("primary", Default::Bool(false), None),
             text("value"),
+            // The value of a NativeHost, whose entry is `hosted_value`.
+            text("value"),
+            text("kind_name"),
             text("placeholder"),
             ("options", Default::Strings(Vec::new()), None),
             ("checked", Default::Bool(false), None),
@@ -903,6 +911,7 @@ fn a_name_that_the_binding_for_python_has_itself_is_refused() {
         "Child",
         "Closable",
         "Focusable",
+        "Followable",
         "HostContent",
         "Node",
         "TakesChild",
@@ -928,6 +937,8 @@ fn a_name_that_the_binding_for_go_has_itself_is_refused() {
     let sources = [
         include_str!("../../../bindings/go/app.go"),
         include_str!("../../../bindings/go/errors.go"),
+        include_str!("../../../bindings/go/extension.go"),
+        include_str!("../../../bindings/go/host.go"),
         include_str!("../../../bindings/go/node.go"),
         include_str!("../../../bindings/go/property.go"),
         include_str!("../../../bindings/go/signal.go"),

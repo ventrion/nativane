@@ -223,6 +223,9 @@ pub enum UsageError {
     /// A handle has room for 2^22 slots, and all of them are taken.
     #[error("there are too many effects")]
     TooManyEffects,
+    /// What an extension, a library that makes a widget for a NativeHost, says of a call.
+    #[error("{0}")]
+    Extension(String),
     /// Something that does not keep the application alive was used after it.
     #[error("the application no longer exists")]
     ApplicationGone,

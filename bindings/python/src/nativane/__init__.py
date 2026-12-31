@@ -47,6 +47,7 @@ other thread hands its results over with ``Ui.post``, and ends when that returns
 from . import _widgets
 from ._app import App
 from ._errors import Error, InterfaceError, RunError
+from ._host import Part, Rect
 from ._node import Child, Node
 from ._records import Records
 from ._signal import Signal, State
@@ -62,7 +63,9 @@ __all__ = [
     "InterfaceError",
     "Length",
     "Node",
+    "Part",
     "Records",
+    "Rect",
     "RunError",
     "Signal",
     "State",

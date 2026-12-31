@@ -22,6 +22,8 @@
 
 pub use nativane_web::web_sys;
 
+use nativane_core::{Application, NodeId, UsageError};
+
 use crate::{Child, NativeHost};
 
 /// What a [`NativeHost`] can do on this platform.
@@ -61,5 +63,11 @@ impl HostContent for NativeHost {
         self.node().change("remove_content", |app, id, _| {
             nativane_web::detach(app, id).map(drop)
         });
+    }
+}
+
+impl crate::extension::Widget for web_sys::Element {
+    fn attach(&self, app: &Application, host: NodeId) -> Result<(), UsageError> {
+        nativane_web::attach(app, host, self)
     }
 }

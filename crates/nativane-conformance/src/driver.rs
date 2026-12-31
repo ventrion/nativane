@@ -239,15 +239,70 @@ impl Driver {
     /// Expects that the control cannot do what a request asks.
     #[track_caller]
     fn expect_failed(&mut self, what: &str, call: Call) {
+        self.expect_refusal(what, call, Refusal::Failed, &[]);
+    }
+
+    /// Clicks on a part of the widget in a host.
+    #[track_caller]
+    pub fn click_part(&mut self, target: &str, part: &str, events: &[&str]) {
+        let value = Argument::String(part.into());
+        self.act(target, ActionKind::Click, Some(value), events);
+    }
+
+    /// Expects that a click on a part is refused for this reason, and does nothing.
+    #[track_caller]
+    pub fn refuse_part(&mut self, target: &str, part: &str, reason: Refusal) {
+        let value = Some(Argument::String(part.into()));
+        let call = action_call(target, ActionKind::Click, value);
+        self.expect_refusal(&format!("click {part} on {target}"), call, reason, &[]);
+    }
+
+    /// Expects that the application is asked for a value of a widget and does not take it,
+    /// and that the answer tells which one the widget still has.
+    #[track_caller]
+    pub fn leave_value(&mut self, target: &str, value: &str, events: &[&str]) {
+        let argument = Some(Argument::String(value.into()));
+        let call = action_call(target, ActionKind::SetValue, argument);
+        let result: ActionResult = self.call(call);
+        if result.value_unchanged.is_none() {
+            self.fail(format!(
+                "set_value {value} on {target}: the answer does not say that the value is unchanged"
+            ));
+        }
+        self.expect_caused(events);
+    }
+
+    /// Expects that a host has these parts: name, text, and how far each is from the left
+    /// edge of the host.
+    #[track_caller]
+    pub fn expect_parts(&mut self, target: &str, parts: &[(&str, &str, f64)]) {
+        let node = self.node(target);
+        let from_left = |frame: &Frame| {
+            let host = node.window_frame.unwrap_or_default();
+            (frame.x - host.x).round()
+        };
+        let told: Vec<_> = node
+            .parts
+            .iter()
+            .map(|part| {
+                let at = part.window_frame.as_ref().map_or(-1.0, from_left);
+                (part.name.as_str(), part.text.as_str(), at)
+            })
+            .collect();
+        self.expect_equal(&format!("parts of {target}"), &told, &parts.to_vec());
+    }
+
+    #[track_caller]
+    fn expect_refusal(&mut self, what: &str, call: Call, expected: Refusal, events: &[&str]) {
         let error = match self.request(call) {
             Ok(_) => self.fail(format!("{what}: it was performed")),
             Err(error) => error,
         };
         let reason = error.data.as_ref().and_then(|data| data.reason);
-        if reason != Some(Refusal::Failed) {
-            self.fail(format!("{what}: got {error}"));
+        if reason != Some(expected) {
+            self.fail(format!("{what}: expected {expected:?}, got {error}"));
         }
-        self.expect_events(&[]);
+        self.expect_caused(events);
     }
 
     /// Confirms the content of a text input.
@@ -353,8 +408,13 @@ impl Driver {
     #[track_caller]
     fn act(&mut self, target: &str, action: ActionKind, value: Option<Argument>, events: &[&str]) {
         self.perform(target, action, value);
-        let caused = self.expect_events(events);
-        for line in caused {
+        self.expect_caused(events);
+    }
+
+    /// Expects these events, and records that they were caused.
+    #[track_caller]
+    fn expect_caused(&mut self, events: &[&str]) {
+        for line in self.expect_events(events) {
             let (id, event) = line.split_once('.').unwrap_or_default();
             let event = event.split(':').next().unwrap_or_default();
             match self.kinds.get(id) {

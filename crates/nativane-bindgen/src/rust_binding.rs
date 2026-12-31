@@ -85,6 +85,7 @@ const HANDLE_METHODS: &[&str] = &[
     "follow",
     "content",
     "remove_content",
+    "parts",
 ];
 const HANDLER: &str = "on_";
 
@@ -185,7 +186,74 @@ fn source(spec: &Spec) -> String {
     for kind in &spec.kinds {
         widget(&mut out, spec, kind);
     }
+    if spec.host().is_some() {
+        extension(&mut out, spec);
+    }
     out
+}
+
+/// The macro for the handle of an extension, with what every host has.
+fn extension(out: &mut String, spec: &Spec) {
+    out.push_str(
+        "/// Makes the type of the handle of an extension, which can be a child wherever a node\n\
+         /// can, with the properties and methods that every [`NativeHost`] has. What it shows\n\
+         /// is added in an `impl`, see [`extension`](crate::extension).\n\
+         #[macro_export]\n\
+         macro_rules! extension {\n\
+         ($(#[$about:meta])* $visible:vis struct $name:ident($instance:ty);) => {\n\
+         $(#[$about])*\n\
+         #[derive(Clone, Copy, Debug, PartialEq, Eq)]\n\
+         $visible struct $name($crate::extension::Extension<$instance>);\n\n\
+         impl $name {\n",
+    );
+    for property in spec.properties_of_every_host() {
+        let Property { name, doc, .. } = property;
+        let ty = match rust_type(&property.ty) {
+            own @ ("bool" | "f64" | "String") => own.to_owned(),
+            ours => format!("$crate::{ours}"),
+        };
+        let default = default_text(property, |item| format!("`{item}`"));
+        let _ = writeln!(
+            out,
+            "/// {doc}\n///\n/// Default: {default}.\n\
+             #[track_caller]\n\
+             $visible fn {name}(&self, {name}: impl $crate::IntoProperty<{ty}>) -> $name {{\n\
+             self.0.host().{name}({name}); *self }}\n"
+        );
+    }
+    out.push_str(
+        "/// Has a function follow a state or a signal, as [`NativeHost`]($crate::NativeHost)\n\
+         /// does.\n\
+         #[track_caller]\n\
+         $visible fn follow<T: 'static>(&self, signal: impl Into<$crate::Signal<T>>, \
+         show: impl FnMut(&T) + 'static) -> $name { self.0.host().follow(signal, show); *self }\n\n\
+         /// Gives it the keyboard focus, when all changes made so far are shown.\n\
+         #[track_caller]\n\
+         $visible fn focus(&self) -> $name { self.0.host().focus(); *self }\n\n\
+         /// Scrolls every ScrollView that it is in, as far as needed to show it.\n\
+         #[track_caller]\n\
+         $visible fn scroll_into_view(&self) -> $name { self.0.host().scroll_into_view(); *self }\n\n\
+         /// Opens this Menu when the user asks for one here, as with the right button.\n\
+         #[track_caller]\n\
+         $visible fn context_menu(&self, menu: $crate::Menu) -> $name { \
+         self.0.host().context_menu(menu); *self }\n\n\
+         /// Destroys the Menu that `context_menu` has set.\n\
+         #[track_caller]\n\
+         $visible fn remove_context_menu(&self) -> $name { \
+         self.0.host().remove_context_menu(); *self }\n\n\
+         /// Takes it out of its parent. It keeps its state and can be a child again.\n\
+         #[track_caller]\n\
+         $visible fn detach(&self) { self.0.host().detach(); }\n\n\
+         /// Destroys it, and frees the widget.\n\
+         #[track_caller]\n\
+         $visible fn destroy(&self) { self.0.host().destroy(); }\n\n\
+         /// The node in the core, for tools and tests that work below this API.\n\
+         $visible fn node_id(&self) -> Option<$crate::untyped::NodeId> { self.0.host().node_id() }\n\
+         }\n\n\
+         impl $crate::Child for $name {\n\
+         fn node(&self) -> &$crate::extension::Node { $crate::Child::node(&self.0) }\n\
+         }\n};\n}\n",
+    );
 }
 
 fn widget(out: &mut String, spec: &Spec, kind: &Kind) {

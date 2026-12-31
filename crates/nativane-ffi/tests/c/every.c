@@ -346,6 +346,10 @@ static const char *action_for(const struct event *event)
         return "number 2000"; /* The end of the range that has_a_range gives. */
     if (strcmp(event->name, "change") == 0)
         return strcmp(event->type, "bool") == 0 ? "toggle" : "type W\303\266rter";
+    if (strcmp(event->name, "set_value") == 0)
+        return "type W\303\266rter";
+    if (strcmp(event->name, "click_part") == 0)
+        return "part left"; /* That has_a_part tells. */
     /* Of an OpenDialog and a SaveDialog. */
     if (strcmp(event->name, "confirm") == 0 && event->type[0] != '\0')
         return "type /W\303\266rter";
@@ -609,6 +613,21 @@ static int has_a_row(struct run *run)
     return 1;
 }
 
+static void one_part(void *user_data, nva_value out)
+{
+    (void)user_data;
+    CHECK(USE(nva_value_add_part)(out, "left", NVA_STRLEN, "W\303\266rter", NVA_STRLEN, 1, 2, 30, 40)
+          == NVA_OK);
+}
+
+static int has_a_part(struct run *run)
+{
+    nva_node host = run->scene.nodes[KIND_native_host];
+    CHECK(USE(nva_native_host_set_parts)(host, one_part, NULL, NULL) == NVA_OK);
+    CHECK_TEXT(nva_test_parts(host), "left=W\303\266rter 1,2,30,40");
+    return 1;
+}
+
 static int close_the_window(struct run *run)
 {
     CHECK(run->errors == 0);
@@ -617,8 +636,8 @@ static int close_the_window(struct run *run)
 }
 
 static int (*const parts[])(struct run *) = {
-    shows_every_property, has_normal_texts, has_a_range, has_a_record, has_a_row, open_the_dialog,
-    ask_to_close_the_dialog, answer_every_question, cause_and_check_an_event,
+    shows_every_property, has_normal_texts, has_a_range, has_a_record, has_a_row, has_a_part,
+    open_the_dialog, ask_to_close_the_dialog, answer_every_question, cause_and_check_an_event,
     focus_every_kind,
     close_the_window,
 };

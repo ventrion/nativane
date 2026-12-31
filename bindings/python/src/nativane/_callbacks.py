@@ -53,14 +53,20 @@ class Keyed(Protocol):
     def find(self, keys: list[bytes]) -> list[int]: ...
 
 
-# An `Entry` or `Keyed`, by its address, as no other object has it while this one is
-# here.
+class Told(Protocol):
+    """What the library of an extension has the number of."""
+
+    def post(self, arguments: tuple[Any, ...]) -> None: ...
+
+
+# An `Entry`, `Keyed` or `Told`, by its address, as no other object has it while this
+# one is here.
 _held: Final[dict[int, Any]] = {}
 _TEXTS: Final = ctypes.POINTER(ctypes.c_char_p)
 _NO_RELEASE: Final = CALLBACK_TYPES["nva_release_fn"]()
 
 
-def hold(entry: Entry | Keyed) -> int:
+def hold(entry: Entry | Keyed | Told) -> int:
     """The user data for a callback, to be passed on together with `release`."""
     number = id(entry)
     _held[number] = entry
@@ -324,6 +330,11 @@ def run_value(number: int, out: int) -> None:
     _held[number].run(out)
 
 
+@_callback("nva_parts_fn")
+def run_parts(number: int, out: int) -> None:
+    _held[number].run(out)
+
+
 @_callback("nva_recompute_fn")
 def run_recompute(number: int) -> object:
     return _held[number].run()
@@ -332,6 +343,53 @@ def run_recompute(number: int) -> object:
 @_callback("nva_error_fn")
 def run_error(number: int, status: int, is_returned: int) -> None:
     _held[number].run(status, is_returned != 0)
+
+
+@_callback("nva_release_fn")
+def release_owner(number: int) -> None:
+    """For an entry that has to hear of its end."""
+    global _releases
+    entry = _held.pop(number, None)
+    _releases = object()
+    if entry is not None:
+        entry.release()
+
+
+def drop(entry: object) -> None:
+    """Lets go of an entry whose number the library of an extension has had, which
+    releases nothing itself."""
+    _held.pop(id(entry), None)
+
+
+def _foreign(*parameters: Any) -> Callable[[Callable[..., object]], Any]:
+    """A function that the library of an extension calls, with the number first."""
+
+    def make(function: Callable[..., object]) -> Any:
+        kind = ctypes.CFUNCTYPE(None, ctypes.c_void_p, *parameters)
+        return kind(edge(function))
+
+    return make
+
+
+@_foreign()
+def run_foreign(number: int) -> None:
+    _held[number].post(())
+
+
+@_foreign(ctypes.c_int32)
+def run_foreign_i32(number: int, value: int) -> None:
+    _held[number].post((value,))
+
+
+@_foreign(ctypes.c_double)
+def run_foreign_f64(number: int, value: float) -> None:
+    _held[number].post((value,))
+
+
+@_foreign(ctypes.c_void_p, ctypes.c_size_t)
+def run_foreign_string(number: int, start: int, length: int) -> None:
+    # Copied, as it is valid only now.
+    _held[number].post((ctypes.string_at(start, length), length))
 
 
 def is_in_callback(frame: FrameType | None) -> bool:

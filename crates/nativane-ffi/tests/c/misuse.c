@@ -119,6 +119,12 @@ static void text_not_called(void *user_data, const char *text, size_t length)
     not_called(user_data);
 }
 
+static void parts_not_called(void *user_data, nva_value out)
+{
+    (void)out;
+    not_called(user_data);
+}
+
 static void error_not_called(void *user_data, nva_status status, nva_bool is_returned)
 {
     (void)status;
@@ -213,6 +219,8 @@ TARGET(nva_table_set_records, 1, cells_not_called, keys_not_called, find_not_cal
        data_release)
 TARGET(nva_list_set_records, 1, row_not_called, keys_not_called, find_not_called, data,
        data_release)
+TARGET(nva_native_host_set_parts, parts_not_called, data, data_release)
+TARGET(nva_value_add_part, "a", 1, "a", 1, 0, 0, 1, 1)
 TARGET(nva_node_reset_records, 1)
 TARGET(nva_node_update_record, 0)
 TARGET(nva_node_scroll_to, "key", NVA_STRLEN)
@@ -407,6 +415,8 @@ static const struct target targets[] = {
     {"nva_node_close", OF_NODE, KIND_window, 0, call_nva_node_close},
     {"nva_table_set_records", OF_NODE, KIND_table, 1, call_nva_table_set_records},
     {"nva_list_set_records", OF_NODE, KIND_list, 1, call_nva_list_set_records},
+    {"nva_native_host_set_parts", OF_NODE, KIND_native_host, 1, call_nva_native_host_set_parts},
+    {"nva_value_add_part", OF_VALUE, KINDS, 0, call_nva_value_add_part},
     {"nva_node_reset_records", OF_NODE, KIND_table, 0, call_nva_node_reset_records},
     {"nva_node_update_record", OF_NODE, KIND_table, 0, call_nva_node_update_record},
     {"nva_node_scroll_to", OF_NODE, KIND_table, 0, call_nva_node_scroll_to},

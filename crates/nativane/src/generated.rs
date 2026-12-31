@@ -6483,6 +6483,48 @@ impl NativeHost {
         *self
     }
 
+    /// What the widget shows, as a text for an agent, such as "3" for a rating. The user does not see it.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn value(&self, value: impl IntoProperty<String>) -> NativeHost {
+        self.0.set(PropertyId::HostedValue, value.into_property());
+        *self
+    }
+
+    /// What kind of control the widget is, for an agent, such as "Rating". Shown in place of NativeHost.
+    ///
+    /// Default: `""`.
+    #[track_caller]
+    pub fn kind_name(&self, kind_name: impl IntoProperty<String>) -> NativeHost {
+        self.0.set(PropertyId::KindName, kind_name.into_property());
+        *self
+    }
+
+    /// An agent asks for a value: do what the user does to choose it. Never sent for what the user does.
+    ///
+    /// The handler gets `value`: The value that the widget is to have.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_set_value(&self, handler: impl FnMut(String) + 'static) -> NativeHost {
+        self.0
+            .on_value(EventKind::SetValue, "on_set_value", handler);
+        *self
+    }
+
+    /// An agent clicks on one of the `parts`: do what a click of the user there does. Never sent for one of the user.
+    ///
+    /// The handler gets `part`: The name of the part.
+    ///
+    /// It replaces the handler set before.
+    #[track_caller]
+    pub fn on_click_part(&self, handler: impl FnMut(String) + 'static) -> NativeHost {
+        self.0
+            .on_value(EventKind::ClickPart, "on_click_part", handler);
+        *self
+    }
+
     /// Gives it the keyboard focus, when all changes made so far are shown. The last
     /// call before that counts. Without effect if it is not shown or not enabled by then.
     #[track_caller]
@@ -6546,4 +6588,159 @@ impl Child for NativeHost {
     fn node(&self) -> &Node {
         &self.0
     }
+}
+
+/// Makes the type of the handle of an extension, which can be a child wherever a node
+/// can, with the properties and methods that every [`NativeHost`] has. What it shows
+/// is added in an `impl`, see [`extension`](crate::extension).
+#[macro_export]
+macro_rules! extension {
+($(#[$about:meta])* $visible:vis struct $name:ident($instance:ty);) => {
+$(#[$about])*
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+$visible struct $name($crate::extension::Extension<$instance>);
+
+impl $name {
+/// Application-chosen name of the node for tests and agents; empty means none.
+///
+/// Default: `""`.
+#[track_caller]
+$visible fn id(&self, id: impl $crate::IntoProperty<String>) -> $name {
+self.0.host().id(id); *self }
+
+/// Whether the node is shown; an invisible node takes no space.
+///
+/// Default: `true`.
+#[track_caller]
+$visible fn visible(&self, visible: impl $crate::IntoProperty<bool>) -> $name {
+self.0.host().visible(visible); *self }
+
+/// Name of the node for assistive technology.
+///
+/// Default: `""`.
+#[track_caller]
+$visible fn accessible_label(&self, accessible_label: impl $crate::IntoProperty<String>) -> $name {
+self.0.host().accessible_label(accessible_label); *self }
+
+/// Longer description of the node for assistive technology.
+///
+/// Default: `""`.
+#[track_caller]
+$visible fn accessible_description(&self, accessible_description: impl $crate::IntoProperty<String>) -> $name {
+self.0.host().accessible_description(accessible_description); *self }
+
+/// Whether the user can operate the node.
+///
+/// Default: `true`.
+#[track_caller]
+$visible fn enabled(&self, enabled: impl $crate::IntoProperty<bool>) -> $name {
+self.0.host().enabled(enabled); *self }
+
+/// Width in logical pixels; for a Window or Dialog, the initial content width.
+///
+/// Default: `Length::AUTO`.
+#[track_caller]
+$visible fn width(&self, width: impl $crate::IntoProperty<$crate::Length>) -> $name {
+self.0.host().width(width); *self }
+
+/// Height in logical pixels; for a Window or Dialog, the initial content height.
+///
+/// Default: `Length::AUTO`.
+#[track_caller]
+$visible fn height(&self, height: impl $crate::IntoProperty<$crate::Length>) -> $name {
+self.0.host().height(height); *self }
+
+/// Smallest width the layout may give the node.
+///
+/// Default: `Length::AUTO`.
+#[track_caller]
+$visible fn min_width(&self, min_width: impl $crate::IntoProperty<$crate::Length>) -> $name {
+self.0.host().min_width(min_width); *self }
+
+/// Smallest height the layout may give the node.
+///
+/// Default: `Length::AUTO`.
+#[track_caller]
+$visible fn min_height(&self, min_height: impl $crate::IntoProperty<$crate::Length>) -> $name {
+self.0.host().min_height(min_height); *self }
+
+/// Largest width the layout may give the node.
+///
+/// Default: `Length::AUTO`.
+#[track_caller]
+$visible fn max_width(&self, max_width: impl $crate::IntoProperty<$crate::Length>) -> $name {
+self.0.host().max_width(max_width); *self }
+
+/// Largest height the layout may give the node.
+///
+/// Default: `Length::AUTO`.
+#[track_caller]
+$visible fn max_height(&self, max_height: impl $crate::IntoProperty<$crate::Length>) -> $name {
+self.0.host().max_height(max_height); *self }
+
+/// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+///
+/// Default: `0`.
+#[track_caller]
+$visible fn grow(&self, grow: impl $crate::IntoProperty<f64>) -> $name {
+self.0.host().grow(grow); *self }
+
+/// How readily the node gives up size when space is short.
+///
+/// Default: `1`.
+#[track_caller]
+$visible fn shrink(&self, shrink: impl $crate::IntoProperty<f64>) -> $name {
+self.0.host().shrink(shrink); *self }
+
+/// Placement on the cross axis, overriding the container's `align`.
+///
+/// Default: `AlignSelf::Auto`.
+#[track_caller]
+$visible fn align_self(&self, align_self: impl $crate::IntoProperty<$crate::AlignSelf>) -> $name {
+self.0.host().align_self(align_self); *self }
+
+/// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+///
+/// Default: `1`.
+#[track_caller]
+$visible fn column_span(&self, column_span: impl $crate::IntoProperty<f64>) -> $name {
+self.0.host().column_span(column_span); *self }
+
+/// Has a function follow a state or a signal, as [`NativeHost`]($crate::NativeHost)
+/// does.
+#[track_caller]
+$visible fn follow<T: 'static>(&self, signal: impl Into<$crate::Signal<T>>, show: impl FnMut(&T) + 'static) -> $name { self.0.host().follow(signal, show); *self }
+
+/// Gives it the keyboard focus, when all changes made so far are shown.
+#[track_caller]
+$visible fn focus(&self) -> $name { self.0.host().focus(); *self }
+
+/// Scrolls every ScrollView that it is in, as far as needed to show it.
+#[track_caller]
+$visible fn scroll_into_view(&self) -> $name { self.0.host().scroll_into_view(); *self }
+
+/// Opens this Menu when the user asks for one here, as with the right button.
+#[track_caller]
+$visible fn context_menu(&self, menu: $crate::Menu) -> $name { self.0.host().context_menu(menu); *self }
+
+/// Destroys the Menu that `context_menu` has set.
+#[track_caller]
+$visible fn remove_context_menu(&self) -> $name { self.0.host().remove_context_menu(); *self }
+
+/// Takes it out of its parent. It keeps its state and can be a child again.
+#[track_caller]
+$visible fn detach(&self) { self.0.host().detach(); }
+
+/// Destroys it, and frees the widget.
+#[track_caller]
+$visible fn destroy(&self) { self.0.host().destroy(); }
+
+/// The node in the core, for tools and tests that work below this API.
+$visible fn node_id(&self) -> Option<$crate::untyped::NodeId> { self.0.host().node_id() }
+}
+
+impl $crate::Child for $name {
+fn node(&self) -> &$crate::extension::Node { $crate::Child::node(&self.0) }
+}
+};
 }

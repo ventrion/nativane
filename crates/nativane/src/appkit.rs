@@ -24,6 +24,8 @@ pub use nativane_appkit::{objc2, objc2_app_kit, objc2_foundation};
 use objc2::rc::Retained;
 use objc2_app_kit::NSView;
 
+use nativane_core::{Application, NodeId, UsageError};
+
 use crate::{Child, NativeHost, Owner, Window};
 
 /// What a [`NativeHost`] can do on this platform.
@@ -66,6 +68,12 @@ impl HostContent for NativeHost {
         self.node().change("remove_content", |app, id, _| {
             nativane_appkit::detach(app, id).map(drop)
         });
+    }
+}
+
+impl crate::extension::Widget for objc2::rc::Retained<NSView> {
+    fn attach(&self, app: &Application, host: NodeId) -> Result<(), UsageError> {
+        nativane_appkit::attach(app, host, self)
     }
 }
 

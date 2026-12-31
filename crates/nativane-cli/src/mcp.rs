@@ -282,7 +282,7 @@ fn action(target: String, action: ActionKind, value: Option<Value>) -> Result<Co
     Ok(match action {
         ActionKind::Click => Command::Click {
             target,
-            button: value,
+            part: value,
         },
         ActionKind::SetValue => Command::SetValue {
             target,
@@ -403,7 +403,7 @@ fn tools() -> Vec<Tool> {
                 "value": {
                     "type": ["string", "array"],
                     "items": { "type": "string" },
-                    "description": "set_value: one of the options for a Select or RadioGroup, \"true\" or \"false\" for a Checkbox or Toggle, a number for a Slider, a list of row keys for a Table, the full path or a list of them for an OpenDialog, one for a SaveDialog. scroll_to: a row key, for a Table or List only. click: confirm, reject or cancel, for a Message only. resize: \"400x300\", \"400x\" or \"x300\""
+                    "description": "set_value: one of the options for a Select or RadioGroup, \"true\" or \"false\" for a Checkbox or Toggle, a number for a Slider, a list of row keys for a Table, the full path or a list of them for an OpenDialog, one for a SaveDialog. scroll_to: a row key, for a Table or List only. click: the name of a part of a NativeHost, or confirm, reject or cancel for a Message. resize: \"400x300\", \"400x\" or \"x300\""
                 },
                 "pid": pid
             }),

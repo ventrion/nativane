@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use nativane_core::{
     Action, ActionError, Application, Capability, CaptureError, Moment, NodeId, POST_BUDGET,
-    Poster, TurnError, Value, WidgetKind,
+    Poster, PropertyId, TurnError, Value, WidgetKind,
 };
 
 use crate::protocol::{
@@ -108,6 +108,8 @@ enum Stage {
         /// The height that a window needs at its new width is known only after the
         /// layout, and a platform may give it that with its next picture.
         is_resized: bool,
+        /// What the action was to give the widget in a NativeHost.
+        asked: Option<Asked>,
     },
     Over,
 }
@@ -208,8 +210,13 @@ impl Handling {
                     Call::Action(params) => match act(app, params) {
                         Ok((node, action)) => {
                             let is_resized = matches!(action, Action::Resize { .. });
+                            let asked = Asked::of(app, node, action);
                             is_settled = self.run_turns_after_action(app, &mut own);
-                            stage = Stage::Acted { node, is_resized };
+                            stage = Stage::Acted {
+                                node,
+                                is_resized,
+                                asked,
+                            };
                             continue;
                         }
                         Err(mut error) => {
@@ -224,6 +231,7 @@ impl Handling {
                 Stage::Acted {
                     node,
                     is_resized: true,
+                    asked,
                 } => {
                     // Fails only for a node that is gone.
                     let _ = app.request_drawing(node);
@@ -231,13 +239,18 @@ impl Handling {
                     stage = Stage::Acted {
                         node,
                         is_resized: false,
+                        asked,
                     };
                     continue;
                 }
-                Stage::Acted { node, .. } => Question::Action {
-                    node,
-                    turn_error: self.turn_error(is_settled),
-                },
+                Stage::Acted { node, asked, .. } => {
+                    let turn_error = self.turn_error(is_settled);
+                    Question::Action {
+                        node,
+                        turn_error,
+                        asked,
+                    }
+                }
                 // `New` is over by now.
                 Stage::New(_) | Stage::Over => return own.with(Progress::Answered),
             };
@@ -409,6 +422,8 @@ enum Question {
     Action {
         node: NodeId,
         turn_error: Option<String>,
+        /// What the action was to give the widget in a NativeHost.
+        asked: Option<Asked>,
     },
 }
 
@@ -525,8 +540,21 @@ impl Pending {
         roots.iter().all(|root| app.is_current(*root) != Ok(false))
     }
 
+    /// The nodes that the answer tells of.
+    fn reported(&self) -> Vec<usize> {
+        let snapshot = &self.snapshot;
+        let index = match &self.question {
+            Question::Tree | Question::Issues => return (0..snapshot.entries.len()).collect(),
+            Question::Node(target, _) => snapshot.find(target).ok(),
+            Question::Screenshot(_) => None,
+            Question::Action { node, .. } => snapshot.position(*node),
+        };
+        index.map_or_else(Vec::new, |index| snapshot.subtree(index))
+    }
+
     fn answer(mut self, app: &Application) {
-        self.snapshot.look(app);
+        let reported = self.reported();
+        self.snapshot.look(app, &reported);
         let snapshot = &self.snapshot;
         let result = match self.question {
             // The last action may well be what has ended the application.
@@ -560,11 +588,16 @@ impl Pending {
             Question::Screenshot(params) => {
                 screenshot(app, snapshot, &params).map(MethodResult::Screenshot)
             }
-            Question::Action { node, turn_error } => {
+            Question::Action {
+                node,
+                turn_error,
+                asked,
+            } => {
                 let index = snapshot.position(node);
                 Ok(MethodResult::Action(Box::new(ActionResult {
                     node: index.map(|index| snapshot.report(index)),
                     turn_error,
+                    value_unchanged: asked.and_then(|asked| asked.unchanged(app, node)),
                 })))
             }
         };
@@ -582,6 +615,45 @@ fn tree(app: &Application, snapshot: &Snapshot) -> Tree {
         backend: info.name.into(),
         capabilities: capabilities.map(|c| c.name().into()).collect(),
         roots: snapshot.roots.iter().map(|i| snapshot.report(*i)).collect(),
+    }
+}
+
+/// A value that the application was asked to give the widget in a NativeHost. Only what
+/// the host says of its value afterwards tells whether it has.
+struct Asked {
+    value: String,
+    before: String,
+}
+
+impl Asked {
+    /// Before the turn that hands it to the application.
+    fn of(app: &Application, node: NodeId, action: Action) -> Option<Asked> {
+        match (app.kind(node), action) {
+            (Ok(WidgetKind::NativeHost), Action::SetValue(Value::String(value)))
+                if app.tells_value(node) == Ok(true) =>
+            {
+                Some(Asked {
+                    value,
+                    before: Asked::now(app, node)?,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    fn now(app: &Application, node: NodeId) -> Option<String> {
+        match app.property(node, PropertyId::HostedValue) {
+            Ok(Value::String(value)) => Some(value),
+            _ => None,
+        }
+    }
+
+    /// The value that the host still has, if it has neither changed nor is the one
+    /// asked for. That is no error: the application may take it later.
+    fn unchanged(self, app: &Application, node: NodeId) -> Option<String> {
+        let Asked { value, before } = self;
+        let is_same = Asked::now(app, node).is_some_and(|now| now == before);
+        (is_same && value != before).then_some(before)
     }
 }
 
@@ -625,13 +697,15 @@ fn act(app: &Application, params: ActionParams) -> Result<(NodeId, Action), Erro
         let entry = &snapshot.entries[snapshot.find(&params.target)?];
         (entry.node, entry.kind)
     };
-    if kind == WidgetKind::Message && action == Action::Click {
+    if matches!(kind, WidgetKind::Message | WidgetKind::NativeHost) && action == Action::Click {
         return answer(app, &params.target, None);
     }
     // The backend would only say that it has failed.
     if let Action::SetValue(value) = &action {
         let wanted = match kind {
-            WidgetKind::TextInput | WidgetKind::TextArea => Some("a string"),
+            WidgetKind::TextInput | WidgetKind::TextArea | WidgetKind::NativeHost => {
+                Some("a string")
+            }
             WidgetKind::Slider => Some("a number"),
             WidgetKind::Table if matches!(value, Value::String(_)) => None,
             // One key is sent as a string, too.
@@ -659,7 +733,7 @@ fn act(app: &Application, params: ActionParams) -> Result<(NodeId, Action), Erro
     perform(app, &params.target, kind, node, action)
 }
 
-/// Presses the button of a Message that `value` names.
+/// Presses the button of a Message, or clicks the part of a NativeHost, that `value` names.
 fn answer(
     app: &Application,
     target: &str,
@@ -670,10 +744,22 @@ fn answer(
         let entry = &snapshot.entries[snapshot.find(target)?];
         (entry.node, entry.kind)
     };
+    if kind == WidgetKind::NativeHost {
+        let Some(Argument::String(part)) = value else {
+            let message = format!(
+                "{target}: \"click\" on a NativeHost needs the name of a part as its \"value\", \
+                 a string"
+            );
+            return Err(Error::new(codes::INVALID_PARAMS, message));
+        };
+        return perform(app, target, kind, node, Action::ClickPart(part));
+    }
     if kind != WidgetKind::Message {
         let kind = kind.with_article();
-        let message =
-            format!("{target}: \"click\" takes a \"value\" only for a Message, not for {kind}");
+        let message = format!(
+            "{target}: \"click\" takes a \"value\" only for a Message or a NativeHost, not for \
+             {kind}"
+        );
         return Err(Error::new(codes::INVALID_PARAMS, message));
     }
     let there = app.answers(node).unwrap_or_default();
@@ -689,6 +775,16 @@ fn answer(
         return Err(Error::new(codes::INVALID_PARAMS, message));
     };
     perform(app, target, kind, node, Action::Answer(answer))
+}
+
+/// Why a NativeHost does not support an action.
+fn no_answer(action: &Action) -> &'static str {
+    match action {
+        Action::SetValue(_) => "the application takes no value for the widget (`on_set_value`)",
+        Action::ClickPart(_) => "the application takes no click on a part (`on_click_part`)",
+        Action::ScrollTo => "the node is in no ScrollView",
+        _ => "a NativeHost does not support this action",
+    }
 }
 
 fn perform(
@@ -720,6 +816,9 @@ fn perform(
             ),
             _ if reason == Refusal::Unsupported && matches!(action, Action::Resize { .. }) => {
                 format!("{}: {}", target, no_resize(app, kind))
+            }
+            _ if reason == Refusal::Unsupported && kind == WidgetKind::NativeHost => {
+                format!("{target}: {}", no_answer(&action))
             }
             _ if reason == Refusal::Unsupported && action == Action::ScrollTo => {
                 format!("{}: the node is in no ScrollView", target)

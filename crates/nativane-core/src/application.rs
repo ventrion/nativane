@@ -718,6 +718,16 @@ impl Application {
             let reason = format!("the Message has no button {asked}, only: {there}");
             return Err(ActionError::Failed(reason));
         }
+        if let Action::SetValue(_) | Action::ClickPart(_) = action
+            && self.kind(node) == Ok(WidgetKind::NativeHost)
+        {
+            // First, as nothing moves for an action that is refused.
+            self.ask_host(node, action)?;
+            if self.is_out_of_view(node) != Ok(false) {
+                self.scroll_to(node);
+            }
+            return Ok(());
+        }
         // Whether anybody hears the click is what its header shows.
         if self.kind(node) == Ok(WidgetKind::TableColumn)
             && self.has_handler(node, EventKind::Click) != Ok(true)

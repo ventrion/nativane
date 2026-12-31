@@ -99,6 +99,15 @@ pub enum InputEvent {
         /// What came of it.
         files: Files,
     },
+    /// An agent asks something of the widget in a NativeHost. Only the core makes it.
+    Ask {
+        /// The host.
+        node: NodeId,
+        /// `SetValue` or `ClickPart`.
+        event: EventKind,
+        /// The value, or the name of the part.
+        text: String,
+    },
     /// The user pressed a button of a Message. The platform must leave it open, as with
     /// `CloseRequested`; the first answer counts, and every later one is dropped. With
     /// the focus on none of its buttons, Enter is `Enter`.
@@ -139,6 +148,7 @@ impl InputEvent {
             | InputEvent::Enter { node }
             | InputEvent::Files { node, .. }
             | InputEvent::Answer { node, .. }
+            | InputEvent::Ask { node, .. }
             | InputEvent::CloseRequested { node } => *node,
         }
     }
@@ -166,6 +176,8 @@ impl InputEvent {
             InputEvent::Files { .. } => None,
             InputEvent::CloseRequested { .. } => kind.event(EventKind::CloseRequested),
             InputEvent::Answer { answer, .. } => kind.event(answer.event()),
+            InputEvent::Ask { event, .. } if kind == WidgetKind::NativeHost => kind.event(*event),
+            InputEvent::Ask { .. } => None,
         }
     }
 }

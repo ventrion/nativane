@@ -1,0 +1,114 @@
+# The canvas of docs/proposals/m5-extensions.md, to see that the format holds it.
+[extension]
+name = "nativane-canvas"
+doc = "A drawing by the application."
+version = { major = 0, minor = 1 }
+
+[[property]]
+name = "chosen"
+spelled = "value"
+type = "string"
+default = ""
+doc = "The name of the chosen part."
+
+[[event]]
+name = "change"
+doc = "The user has chosen another part."
+
+[[event]]
+name = "picture"
+doc = "The drawing has to be made anew."
+
+[[call]]
+name = "state"
+doc = "What the next drawing is for."
+returns = [
+  { name = "width", type = "f64", doc = "The width." },
+  { name = "height", type = "f64", doc = "The height." },
+  { name = "time", type = "f64", doc = "The time of the picture in seconds." },
+  { name = "animates", type = "bool", doc = "Whether the user wants animations." },
+]
+
+[[call]]
+name = "measure"
+doc = "The size of a text."
+parameters = [
+  { name = "text", type = "string", doc = "The text." },
+  { name = "size", type = "f64", doc = "The size of the font." },
+]
+returns = [
+  { name = "width", type = "f64", doc = "The width." },
+  { name = "height", type = "f64", doc = "The height." },
+]
+
+[[shape]]
+name = "fill"
+code = 1
+doc = "What comes next is filled."
+fields = [
+  { name = "color", type = "color", doc = "The colour." },
+  { name = "alpha", type = "f64", doc = "From 0 to 1." },
+]
+
+[[shape]]
+name = "stroke"
+code = 2
+doc = "Of what comes next the outline is drawn."
+fields = [
+  { name = "color", type = "color", doc = "The colour." },
+  { name = "width", type = "f64", doc = "The width of the line." },
+]
+
+[[shape]]
+name = "round_rect"
+code = 3
+doc = "A rectangle with round corners."
+fields = [
+  { name = "rect", type = "rect", doc = "Where." },
+  { name = "radius", type = "f64", doc = "That of the corners." },
+]
+
+[[shape]]
+name = "circle"
+code = 4
+doc = "A circle."
+fields = [
+  { name = "center", type = "point", doc = "Where." },
+  { name = "radius", type = "f64", doc = "The radius." },
+]
+
+[[shape]]
+name = "polyline"
+code = 5
+doc = "Lines from point to point."
+fields = [{ name = "points", type = "points", doc = "The points." }]
+
+[[shape]]
+name = "text"
+code = 6
+doc = "A text."
+fields = [
+  { name = "at", type = "point", doc = "Its upper left corner." },
+  { name = "text", type = "string", doc = "The text." },
+]
+
+[[shape]]
+name = "part"
+code = 7
+doc = "A place that the user can choose."
+fields = [
+  { name = "key", type = "string", doc = "Its name." },
+  { name = "text", type = "string", doc = "Its name for people." },
+  { name = "rect", type = "rect", doc = "Where." },
+]
+
+[[kind]]
+name = "Canvas"
+doc = "A drawing."
+focusable = true
+properties = ["chosen"]
+events = [{ name = "change", property = "chosen" }, { name = "picture" }]
+calls = ["state", "measure"]
+shapes = ["fill", "stroke", "round_rect", "circle", "polyline", "text", "part"]
+value = "chosen"
+parts = true

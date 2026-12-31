@@ -666,6 +666,12 @@ const METHODS: &[(&str, &str)] = &[
          has changed the signal, until the node is destroyed. It may do what a handler may. A \
          second call adds a function.",
     ),
+    (
+        "parts",
+        "Has a function tell an agent the parts of the widget, such as the bars of a chart, each \
+         with a name, a text and a frame in the host. It is asked whenever an agent looks, reads \
+         states and sets none.",
+    ),
 ];
 
 /// The names in [`METHODS`] that a kind has.
@@ -779,6 +785,7 @@ impl Spelling for Rust {
             "destroy" => "destroy()",
             "content" => "content(&widget)",
             "follow" => "follow(signal, |value| ...)",
+            "parts" => "parts(|| vec![Part { name, text, frame }])",
             _ => "remove_content()",
         }
     }
@@ -849,6 +856,7 @@ impl Spelling for Cpp {
             "destroy" => "destroy()",
             "content" => "content(widget)",
             "follow" => "follow(signal, function)",
+            "parts" => "parts(function)",
             _ => "remove_content()",
         }
     }
@@ -916,6 +924,7 @@ impl Spelling for Python {
             "destroy" => "destroy()",
             "content" => "content(widget)",
             "follow" => "follow(signal, function)",
+            "parts" => "parts(function)",
             _ => "remove_content()",
         }
     }
@@ -991,6 +1000,7 @@ impl Spelling for Go {
             "destroy" => "Destroy()",
             "content" => "gtk.Content(host, widget)",
             "follow" => "nativane.Follow(host, signal, function)",
+            "parts" => "Parts(function)",
             _ => "gtk.RemoveContent(host)",
         }
     }

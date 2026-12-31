@@ -1456,13 +1456,23 @@ nativane.ListRecords(list, tasks, func(task nativane.Signal[Task]) nativane.Chil
 
 Hosts one platform widget supplied by the application.
 
-What no kind of node offers, such as a drawing, a video or a browser view, is a widget of the platform in a NativeHost. It is a leaf in the layout. Give it `grow`, or a `width` and a `height`, where the widget has no size of its own. The widget gets the wheel first.
+What no kind of node offers, such as a drawing, a video or a browser view, is a widget of the platform in a NativeHost. It is a leaf in the layout. Give it `grow`, or a `width` and a `height`, where the widget has no size of its own. The widget gets the wheel first. An agent sees only its type and frame, unless `kind_name`, `value` and `parts` tell more. It sets a value and clicks on a part only through `OnSetValue` and `OnClickPart`, which do what the user does there.
 
 `ui.NativeHost()` makes one, a `nativane.NativeHost`. It has no children.
 
+| Property | Default | What it is |
+|---|---|---|
+| `Value(value string)`<br>`BindValue(value Signal[string])` | `""` | What the widget shows, as a text for an agent, such as "3" for a rating. The user does not see it. |
+| `KindName(value string)`<br>`BindKindName(value Signal[string])` | `""` | What kind of control the widget is, for an agent, such as "Rating". Shown in place of NativeHost. |
+
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
-[Other methods](#other-methods): `Focus()`, `ScrollIntoView()`, `ContextMenu(menu)`, `RemoveContextMenu()`, `Detach()`, `Destroy()`, `gtk.Content(host, widget)`, `gtk.RemoveContent(host)`, `nativane.Follow(host, signal, function)`.
+| Event | The handler | When |
+|---|---|---|
+| `OnSetValue(handler)` | `func(value string)` | An agent asks for a value: do what the user does to choose it. Never sent for what the user does. The handler gets `value`: The value that the widget is to have. |
+| `OnClickPart(handler)` | `func(part string)` | An agent clicks on one of the `parts`: do what a click of the user there does. Never sent for one of the user. The handler gets `part`: The name of the part. |
+
+[Other methods](#other-methods): `Focus()`, `ScrollIntoView()`, `ContextMenu(menu)`, `RemoveContextMenu()`, `Detach()`, `Destroy()`, `gtk.Content(host, widget)`, `gtk.RemoveContent(host)`, `nativane.Follow(host, signal, function)`, `Parts(function)`.
 
 ```go
 // showWidget puts a widget of GTK into the interface, with the package
@@ -1538,6 +1548,7 @@ How a node takes part in its container's layout. Every kind except `Window` and 
 | `gtk.Content(host, widget)` | NativeHost | Shows a widget of the platform in it, in place of the one it has. |
 | `gtk.RemoveContent(host)` | NativeHost | Takes the widget out of it, so that it can be used elsewhere. |
 | `nativane.Follow(host, signal, function)` | NativeHost | Has the widget in it follow a state or signal: the function gets the value and shows it in the widget. It runs once the interface is built, and again after each handler that has changed the signal, until the node is destroyed. It may do what a handler may. A second call adds a function. |
+| `Parts(function)` | NativeHost | Has a function tell an agent the parts of the widget, such as the bars of a chart, each with a name, a text and a frame in the host. It is asked whenever an agent looks, reads states and sets none. |
 
 ## Enums
 

@@ -296,7 +296,7 @@ steps_gtk_inside() {
         cargo test --locked -p nativane --features inspect --test examples
     # The widget of GTK that the skill for agents shows.
     step widget-test timeout --kill-after=10 60 \
-        cargo test --locked -p nativane --features inspect --test widget
+        cargo test --locked -p nativane --features inspect --test widget --test extension_gtk
     step binding-tests-ran some_tests_ran "$logs/gtk/binding-test.log"
     step ffi-clippy cargo clippy --locked -p nativane-ffi --features test-support \
         --all-targets -- -D warnings

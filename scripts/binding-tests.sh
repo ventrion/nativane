@@ -85,6 +85,34 @@ build_library() {
     [[ ! $is_macos ]] || unlock_builds
 }
 
+# The library of the extension that the tests of Python and Go have a handle of: with
+# `gtk` it shows a widget, and else it is a stand-in without one.
+sample=$out/libnativane_sample.so
+[[ ! $is_windows ]] || sample=$out/nativane_sample.dll
+[[ ! $is_macos ]] || sample=$out/libnativane_sample.dylib
+build_sample() {
+    local source=$root/bindings/extension-test/nativane_sample.c flags=()
+    if [[ $is_windows ]]; then
+        (
+            # shellcheck source=scripts/windows/msvc.sh
+            source scripts/windows/msvc.sh
+            use_msvc
+            cd "$out"
+            cl -nologo -LD -O2 "$source" -Fe:nativane_sample.dll
+        )
+    elif [[ $is_macos ]]; then
+        clang -dynamiclib -O2 -install_name @rpath/libnativane_sample.dylib "$source" -o "$sample"
+    else
+        if [[ $backend == gtk ]]; then
+            local of_gtk
+            of_gtk=$(pkg-config --cflags --libs gtk4)
+            # They are many words.
+            read -ra flags <<< "-DSAMPLE_GTK $of_gtk"
+        fi
+        "${CC:-cc}" -shared -fPIC -O2 "$source" -o "$sample" ${flags[@]+"${flags[@]}"}
+    fi
+}
+
 # Windows has nothing like -rpath: it looks next to the program, and then in PATH.
 find_library_in_path() {
     [[ ! $is_windows ]] || PATH=$(cygpath "$out"):$PATH
@@ -113,7 +141,7 @@ guide_tests=(the_guide_form_refuses_what_is_missing_and_says_where
 # C, the program and the test of each.
 drawn=(own-control 3d)
 drawn_programs=(guide_own_control guide_3d)
-drawn_tests=(the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys
+drawn_tests=(the_guide_own_control_is_rated_by_an_agent_the_mouse_and_the_keys
     the_guide_3d_is_turned_by_nodes_by_the_user_and_by_itself)
 [[ $backend == headless ]] || guide_tests+=("${drawn_tests[@]}")
 
@@ -251,6 +279,8 @@ cpp_pkg_config() {
 test_python() {
     local files=bindings/python python version versions=(3.14+gil)
     export NATIVANE_LIBRARY=$library PYTHONPATH=$root/$files/src PYTHONPYCACHEPREFIX=$out/pycache
+    build_sample
+    export NATIVANE_SAMPLE_LIBRARY=$sample
     if [[ $backend == headless ]]; then
         # The text that everyone reads first is the example that is tested.
         diff <(sed -n '/^```python$/,/^```$/p' $files/README.md | sed '1d;$d') \
@@ -405,6 +435,7 @@ test_go() {
     export CGO_LDFLAGS="'-L$out'"
     [[ $is_windows ]] || CGO_LDFLAGS+=" '-Wl,-rpath,$out'"
     find_library_in_path
+    build_sample
     # Otherwise each program waits a second at its end for further reports.
     export GORACE=atexit_sleep_ms=0
     # The text that everyone reads first is the example that is tested.

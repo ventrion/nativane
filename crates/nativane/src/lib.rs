@@ -193,6 +193,7 @@ mod app;
 #[cfg(all(target_os = "macos", feature = "appkit"))]
 pub mod appkit;
 mod error;
+pub mod extension;
 mod generated;
 #[cfg(all(target_os = "linux", feature = "gtk"))]
 pub mod gtk;
@@ -224,7 +225,8 @@ pub use app::{App, BuildResult, RunError};
 pub use error::Error;
 pub use generated::*;
 pub use nativane_core::{
-    ApplicationGone, Bytes, Insets, InvalidValue, Length, TurnError, UsageError, WidgetKind,
+    ApplicationGone, Bytes, Insets, InvalidValue, Length, Part, Rect, TurnError, UsageError,
+    WidgetKind,
 };
 pub use node::{Child, Owner};
 pub use property::{IntoProperty, IntoValue};

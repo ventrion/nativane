@@ -4,6 +4,7 @@
 #include <nativane.hpp>
 
 #include <functional>
+#include <ranges>
 #include <string>
 #include <utility>
 
@@ -55,27 +56,32 @@ void build(nativane::ui ui)
     widget stars = make_stars("Rating", [rating](int value) { rating.set(value); });
     // end: rating
 
-    // snippet: menu
-    // What the user can do with the mouse and the keys, an agent does with these.
-    auto menu = ui.menu();
-    for (int value = 0; value <= 5; value++)
-        menu.child(ui.menu_item()
-                       .id("rate-" + std::to_string(value))
-                       .text(in_words(value))
-                       .on_click([rating, value] { rating.set(value); }));
-    // end: menu
-
     // snippet: host
     auto is_locked = ui.state(false);
     auto host = ui.native_host()
                     .id("stars")
                     .enabled(is_locked.map([](bool is_on) { return !is_on; }))
-                    .context_menu(menu)
                     .content(stars);
     // Every change gets to the control through these, wherever it comes from.
     host.follow(rating, [stars](int value) { stars_show(stars, value); })
         .follow(is_locked, [stars](bool is_on) { stars_enable(stars, !is_on); });
     // end: host
+
+    // snippet: agent
+    // What the user can do with the mouse and the keys, an agent does with these.
+    const auto star = [](int value) {
+        return nativane::part{
+            std::to_string(value), in_words(value), {(value - 1) * 28.0, 0, 24, 24}};
+    };
+    host.kind_name("Rating")
+        .value(rating.map([](int value) { return std::to_string(value); }))
+        .on_set_value([rating](const std::string& value) {
+            if (value.size() == 1 && value[0] >= '0' && value[0] <= '5')
+                rating.set(value[0] - '0');
+        })
+        .parts([star] { return std::views::iota(1, 6) | std::views::transform(star); })
+        .on_click_part([rating](const std::string& name) { rating.set(std::stoi(name)); });
+    // end: agent
 
     auto lock = ui.checkbox()
                     .id("locked")

@@ -45,6 +45,20 @@ impl Spec {
             .filter_map(|key| self.property(key))
     }
 
+    /// The kind that shows a widget of the platform.
+    pub(crate) fn host(&self) -> Option<&Kind> {
+        self.kinds.iter().find(|kind| kind.name == "NativeHost")
+    }
+
+    /// The properties that a host has whatever is in it, and so every extension.
+    pub(crate) fn properties_of_every_host(&self) -> impl Iterator<Item = &Property> {
+        let host = self.host();
+        host.into_iter().flat_map(|host| {
+            self.properties_of(host)
+                .filter(|property| !host.properties.contains(&property.key))
+        })
+    }
+
     /// The keys of all properties of `kind`: those of its groups, then its own.
     pub fn kind_properties<'a>(&'a self, kind: &'a Kind) -> impl Iterator<Item = &'a str> {
         kind.groups

@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"runtime"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 
 	nativane "github.com/ventrion/nativane/bindings/go"
+	"github.com/ventrion/nativane/bindings/go/internal/testsupport"
 )
 
 // The contract of Follow is in section 10 of the architecture document.
@@ -194,4 +196,43 @@ func TestWhatFollowsIsReleased(t *testing.T) {
 			t.Error(err)
 		}
 	})
+}
+
+// The contract of Parts is in section 6 of the architecture document.
+func TestParts(t *testing.T) {
+	told := run(t, func(ui nativane.UI) []func() {
+		wide, clicked := nativane.NewState(ui, 20), nativane.NewState(ui, "")
+		host := ui.NativeHost().OnClickPart(clicked.Set)
+		equal(t, host.Parts(func() []nativane.Part {
+			wide.Set(1)
+			return []nativane.Part{
+				{Name: "a", Text: "text", Frame: nativane.Rect{Width: float64(wide.Get()), Height: 10}},
+				{Name: "\xff"},
+				{Name: "b", Frame: nativane.Rect{X: 20.5, Width: 20, Height: 10}},
+			}
+		}), host)
+		window(ui, host)
+		return []func(){
+			func() {
+				equal(t, testsupport.Parts(host.Handle()), "a=text 0,0,20,10; b= 20.5,0,20,10")
+				wide.Set(30)
+				equal(t, testsupport.Parts(host.Handle()), "a=text 0,0,30,10; b= 20.5,0,20,10")
+				perform(t, host, "part b")
+			},
+			func() {
+				equal(t, clicked.Get(), "b")
+				host.Parts(func() []nativane.Part { panic("no parts today") })
+				equal(t, testsupport.Parts(host.Handle()), "")
+				host.Parts(nil)
+			},
+		}
+	})
+	all := messages(told)
+	contains(t, all, "NativeHost.Parts: the string is not UTF-8",
+		"NativeHost.Parts: panic: no parts today", "NativeHost.Parts: the handler is nil")
+	equal(t, strings.Count(all, "State.Set: "), 3)
+	// Each names the line in this file.
+	for _, err := range told {
+		contains(t, err.File, "host_test.go")
+	}
 }

@@ -310,6 +310,20 @@ nva_status pass_value(const void* of, nva_value out)
     return value == nullptr ? NVA_OK : transfer<T>::pass(out, transfer<T>::from(*value));
 }
 
+/// The same for the property of an extension, which has one of these types.
+template <class V, class T>
+bool read_value(const void* of, T& out)
+{
+    const std::shared_ptr<const V> value = static_cast<const cell<V>*>(of)->value;
+    if (value == nullptr)
+        return false;
+    if constexpr (std::is_same_v<T, std::string>)
+        out = std::string(std::string_view(*value));
+    else if constexpr (std::is_same_v<T, bool> || std::is_same_v<T, double> || std::is_enum_v<T>)
+        out = transfer<T>::from(*value);
+    return true;
+}
+
 inline void bound_value(void* user_data, nva_value out) noexcept
 {
     const auto& bound = *static_cast<const kept<reader>*>(user_data);
@@ -358,11 +372,39 @@ public:
         requires detail::value_for<V, T>
     property(const signal<V>& follows) // NOLINT: stands for the property
         : signal_(follows.handle_->id),
-          reader_{follows.handle_->value, &detail::pass_value<V, T>}
+          reader_{follows.handle_->value, &detail::pass_value<V, T>},
+          read_(&detail::read_value<V, T>)
     {
     }
 
-    /// For the binding itself: gives it to a node.
+    /// For the binding itself, as is all that follows: what the handle of an extension
+    /// takes out of it.
+    bool is_followed() const { return reader_.pass != nullptr; }
+    nva_signal signal() const { return signal_; }
+    /// The present value of the signal. False if it has none.
+    auto read() const
+    {
+        return [cell = reader_.cell, read = read_](T& out) { return read(cell.get(), out); };
+    }
+    /// False if the value is a null pointer in place of a text.
+    bool is_text() const
+    {
+        if constexpr (std::is_same_v<T, std::string>)
+            return value_.start != nullptr || value_.size == 0;
+        else
+            return true;
+    }
+    T value() const
+    {
+        if constexpr (!std::is_same_v<T, std::string>)
+            return value_;
+        else if (value_.size == NVA_STRLEN)
+            return value_.start;
+        else
+            return std::string(value_.start == nullptr ? "" : value_.start, value_.size);
+    }
+
+    /// Gives it to a node.
     void apply(nva_node node, typename transfer::set_fn set, detail::bind_fn bind,
         const detail::call& from) const
     {
@@ -383,6 +425,7 @@ private:
     typename transfer::raw value_{};
     nva_signal signal_ = 0;
     detail::reader reader_;
+    bool (*read_)(const void* cell, T& out) = nullptr;
 };
 
 } // namespace nativane

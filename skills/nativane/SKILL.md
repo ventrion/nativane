@@ -170,6 +170,7 @@ What is not obvious about the actions:
 | `duplicate_id` | Give each node its own id. |
 | `duplicate_shortcut` | Give each MenuItem of a Window its own `shortcut`. |
 | `missing_accessible_name` | Set `text`, have a Label name it with `names`, or set `accessible_label`. |
+| `wrong_parts` | Each of the `parts` of a NativeHost needs a name of its own and a frame whose numbers are finite and whose size is not negative. |
 | `frame_mismatch` | The platform did not give a node the frame of the layout: report it. |
 
 `issues` finds defects of form, not wrong behaviour: operate the interface and compare what it shows with what you expect. A `screenshot` shows what a tree does not say (not in a browser). On macOS its text is heavier than on the screen, which is no fault of the application; of a window that is minimized or hidden, or with a locked screen, the rows of a Table, the moving bar of a ProgressBar without an end and what a view of the application has the graphics card draw may be missing.

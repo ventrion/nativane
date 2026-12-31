@@ -28,6 +28,8 @@ struct include_the_header_of_the_platform {
     {
         return nva_gtk_native_host_set_content(host, widget);
     }
+    /// The widget of an extension, whose library gives its address.
+    static GtkWidget* of(void* address) { return static_cast<GtkWidget*>(address); }
     static nva_status remove_content(nva_node host)
     {
         return nva_gtk_native_host_remove_content(host);

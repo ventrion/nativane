@@ -27,14 +27,31 @@ const NAMES: &[&str] = &[
     "BuildError",
     "Child",
     "Owner",
+    "Part",
+    "Rect",
     "Combine",
     "Error",
+    "Extension",
+    "ExtensionBind",
+    "ExtensionCall",
+    "ExtensionEdits",
+    "ExtensionHandle",
+    "ExtensionInstance",
+    "ExtensionLibrary",
+    "ExtensionOn",
+    "ExtensionOnEvent",
+    "ExtensionParts",
+    "ExtensionSet",
+    "ExtensionTell",
+    "ExtensionValueForAgent",
     "Follow",
+    "Followable",
     "Insets",
     "Length",
     "Map",
     "MapRecords",
     "NewApp",
+    "NewExtension",
     "NewRecords",
     "NewState",
     "Records",
@@ -47,7 +64,7 @@ const NAMES: &[&str] = &[
 
 /// Methods of `UI` and of a typed handle that the binding for Rust does not
 /// have, whose names are taken already.
-const METHODS: &[&str] = &["Handle", "Post", "ScrollTo"];
+const METHODS: &[&str] = &["Handle", "Parts", "Post", "ScrollTo"];
 
 /// Words that Go writes in capitals, as in `ID`.
 const INITIALISMS: &[&str] = &["id", "ui", "url"];
@@ -104,7 +121,27 @@ pub fn generate(spec: &Spec) -> String {
     for kind in &spec.kinds {
         node(&mut out, spec, kind);
     }
+    if let Some(host) = spec.host() {
+        of_every_host(&mut out, spec, host);
+    }
     out
+}
+
+/// The methods of `Extension[Self]`: what every host has whatever is in it, returning
+/// the handle of the extension.
+fn of_every_host(out: &mut String, spec: &Spec, host: &Kind) {
+    let methods = Methods {
+        ty: "Extension".to_owned(),
+        of_c: snake(&host.name),
+        receiver: "Extension[Self]",
+        returns: "Self".to_owned(),
+        result: "n.self()",
+        type_name: "n.name()".to_owned(),
+    };
+    for property in spec.properties_of_every_host() {
+        setters(out, &methods, property);
+    }
+    of_nodes(out, spec, &methods, host);
 }
 
 fn enums(out: &mut String, spec: &Spec) {
@@ -140,20 +177,29 @@ fn lower_first(doc: &str) -> String {
 
 /// What the methods of one kind have in common.
 struct Methods {
-    /// The name of the type.
+    /// The name of the type, for the documentation.
     ty: String,
     /// The name of the kind in the C ABI.
     of_c: String,
+    /// The type of the receiver, what a method returns that returns the handle, and the
+    /// expression for that.
+    receiver: &'static str,
+    returns: String,
+    result: &'static str,
+    /// The expression for the name of the type in errors.
+    type_name: String,
 }
 
 impl Methods {
     /// A method that returns the handle.
     fn chained(&self, out: &mut String, doc: &str, signature: &str, body: &str) {
         comment(out, doc);
-        let ty = &self.ty;
         let _ = writeln!(
             out,
-            "func (n {ty}) {signature} {ty} {{\n\t{body}\n\treturn n\n}}"
+            "func (n {}) {signature} {} {{\n\t{body}\n\treturn {}\n}}",
+            self.receiver.replace("{}", &self.ty),
+            self.returns,
+            self.result
         );
     }
 
@@ -163,7 +209,7 @@ impl Methods {
         let _ = writeln!(
             out,
             "func (n {}) {method}() {{\n\t{}\n}}",
-            self.ty,
+            self.receiver.replace("{}", &self.ty),
             self.change(method, function)
         );
     }
@@ -171,8 +217,8 @@ impl Methods {
     /// The call of a function that takes the node and nothing else.
     fn change(&self, method: &str, function: &str) -> String {
         format!(
-            "n.change(C.nativane_go_node_fn(C.nva_node_{function}), \"{}\", \"{method}\")",
-            self.ty
+            "n.change(C.nativane_go_node_fn(C.nva_node_{function}), {}, \"{method}\")",
+            self.type_name
         )
     }
 
@@ -187,8 +233,8 @@ impl Methods {
         argument: &str,
     ) -> String {
         format!(
-            "n.{helper}(C.nativane_go_{function_type}_fn(C.nva_{}_{end}), \"{}\", \"{method}\", {argument})",
-            self.of_c, self.ty
+            "n.{helper}(C.nativane_go_{function_type}_fn(C.nva_{}_{end}), {}, \"{method}\", {argument})",
+            self.of_c, self.type_name
         )
     }
 }
@@ -205,6 +251,10 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
     let methods = Methods {
         ty: name(&kind.name),
         of_c: snake(&kind.name),
+        receiver: "{}",
+        returns: name(&kind.name),
+        result: "n",
+        type_name: format!("\"{}\"", name(&kind.name)),
     };
     let ty = &methods.ty;
     let shown = match kind.is_child() {
@@ -258,43 +308,7 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
         handler(out, &methods, event, doc.map_or("", |e| e.doc.as_str()));
     }
     children(out, &methods, kind.children, spec.has_guests(kind));
-    if kind.focusable {
-        methods.chained(
-            out,
-            "Focus gives it the keyboard focus, when all changes made so far are shown. The last\n\
-             call before that counts. Without effect if it is not shown or not enabled by then.",
-            "Focus()",
-            &methods.change("Focus", "focus"),
-        );
-    }
-    if kind.is_item() {
-        methods.chained(
-            out,
-            "ScrollIntoView scrolls every [ScrollView] that it is in, as far as needed to show it,\n\
-             when all changes made so far are shown. In each ScrollView the last call before that\n\
-             counts. Without effect if it is not shown by then.",
-            "ScrollIntoView()",
-            &methods.change("ScrollIntoView", "scroll_into_view"),
-        );
-    }
-    if spec.has_context_menu(kind) {
-        methods.chained(
-            out,
-            "ContextMenu opens this Menu when the user asks for one here, as with the right button.\n\
-             Where several nodes at one place have one, it is that of the innermost. A Menu that\n\
-             is in a Window or belongs to another node is an error.\n\n\
-             It goes with this node, and the one that this had so far is destroyed. A shortcut in\n\
-             it is shown and does nothing: give it to an item of the bar.",
-            "ContextMenu(menu Menu)",
-            &format!("n.contextMenu(\"{ty}\", \"ContextMenu\", menu.node)"),
-        );
-        methods.chained(
-            out,
-            "RemoveContextMenu destroys the Menu that ContextMenu has set.",
-            "RemoveContextMenu()",
-            &methods.change("RemoveContextMenu", "remove_context_menu"),
-        );
-    }
+    of_nodes(out, spec, &methods, kind);
     if kind.name == TABLE || kind.name == LIST {
         let of = &kind.name;
         methods.chained(
@@ -348,6 +362,61 @@ fn node(out: &mut String, spec: &Spec, kind: &Kind) {
             "func (n {ty}) Open(owner Owner) {{ n.open(\"{ty}\", \"Open\", owner) }}"
         );
     }
+    ways_out(out, &methods, kind);
+}
+
+/// The methods that the handle of a node has for what the kind is, also that of an
+/// extension with what the host is.
+fn of_nodes(out: &mut String, spec: &Spec, methods: &Methods, kind: &Kind) {
+    if kind.focusable {
+        methods.chained(
+            out,
+            "Focus gives it the keyboard focus, when all changes made so far are shown. The last\n\
+             call before that counts. Without effect if it is not shown or not enabled by then.",
+            "Focus()",
+            &methods.change("Focus", "focus"),
+        );
+    }
+    if kind.is_item() {
+        methods.chained(
+            out,
+            "ScrollIntoView scrolls every [ScrollView] that it is in, as far as needed to show it,\n\
+             when all changes made so far are shown. In each ScrollView the last call before that\n\
+             counts. Without effect if it is not shown by then.",
+            "ScrollIntoView()",
+            &methods.change("ScrollIntoView", "scroll_into_view"),
+        );
+    }
+    if spec.has_context_menu(kind) {
+        methods.chained(
+            out,
+            "ContextMenu opens this Menu when the user asks for one here, as with the right button.\n\
+             Where several nodes at one place have one, it is that of the innermost. A Menu that\n\
+             is in a Window or belongs to another node is an error.\n\n\
+             It goes with this node, and the one that this had so far is destroyed. A shortcut in\n\
+             it is shown and does nothing: give it to an item of the bar.",
+            "ContextMenu(menu Menu)",
+            &format!(
+                "n.contextMenu({}, \"ContextMenu\", menu.node)",
+                methods.type_name
+            ),
+        );
+        methods.chained(
+            out,
+            "RemoveContextMenu destroys the Menu that ContextMenu has set.",
+            "RemoveContextMenu()",
+            &methods.change("RemoveContextMenu", "remove_context_menu"),
+        );
+    }
+    // Those of a kind come last, after what only it has.
+    if methods.result != "n" {
+        ways_out(out, methods, kind);
+    }
+}
+
+/// `Detach` and `Destroy`.
+fn ways_out(out: &mut String, methods: &Methods, kind: &Kind) {
+    let ty = &methods.ty;
     if kind.is_child() {
         methods.plain(
             out,
@@ -485,8 +554,8 @@ fn setters(out: &mut String, methods: &Methods, property: &Property) {
         ),
         &bind_signature(property),
         &format!(
-            "bind(n.node, C.nativane_go_bind_fn(C.nva_{}_bind_{}), \"{}\", \"{bind}\", value, {pass})",
-            methods.of_c, property.name, methods.ty
+            "bind(n.node, C.nativane_go_bind_fn(C.nva_{}_bind_{}), {}, \"{bind}\", value, {pass})",
+            methods.of_c, property.name, methods.type_name
         ),
     );
 }

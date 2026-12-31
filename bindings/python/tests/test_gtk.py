@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import gc
 import os
 import subprocess
@@ -32,7 +33,8 @@ class WithoutGtk(unittest.TestCase):
         self.assertEqual(
             errors,
             [
-                "NativeHost.content: takes a widget of GTK 4, not 5",
+                "NativeHost.content: takes a widget of GTK 4, or its address as a "
+                "ctypes.c_void_p, not 5",
                 "NativeHost.remove_content: the backend does not have the capability "
                 '"native_host"',
             ],
@@ -70,6 +72,40 @@ class WithGtk(unittest.TestCase):
 
         run(interface)
         self.assertEqual(clicks, ["mine"])
+
+    def test_the_address_of_a_widget_will_do(self) -> None:
+        gtk, gobject = ctypes.CDLL("libgtk-4.so.1"), ctypes.CDLL("libgobject-2.0.so.0")
+        for new in (gtk.gtk_drawing_area_new, gtk.gtk_builder_new):
+            new.restype = ctypes.c_void_p
+        gtk.gtk_widget_get_parent.restype = ctypes.c_void_p
+        for function in (gtk.gtk_widget_get_parent, gobject.g_object_ref_sink):
+            function.argtypes = [ctypes.c_void_p]
+        told: list[str] = []
+
+        def interface(ui: Ui) -> Iterator[None]:
+            # With a reference of its own, as a library in C has one.
+            widget = ctypes.c_void_p(gtk.gtk_drawing_area_new())
+            gobject.g_object_ref_sink(widget)
+            host = ui.native_host()
+            ui.window().child(host)
+            host.content(widget)
+            yield
+            yield
+            self.assertTrue(gtk.gtk_widget_get_parent(widget))
+            address: Any = widget.value
+            # Not even the right one, as nothing could tell a wrong one from it.
+            host.content(address)
+            host.content(ctypes.c_void_p())
+            host.content(ctypes.c_void_p(gtk.gtk_builder_new()))
+            ui.native_host().content(widget)
+
+        run(interface, lambda error: told.append(error.message))
+        self.assertIn("or its address as a ctypes.c_void_p, not ", told[0])
+        self.assertEqual(
+            told[1:3], ["the widget is NULL", "the object is not a GtkWidget"]
+        )
+        self.assertIn("parent", told[3])
+        self.assertEqual(len(told), 4)
 
     def test_a_widget_goes_with_its_host(self) -> None:
         class Drawing(self.Gtk.DrawingArea):  # type: ignore[name-defined, misc]

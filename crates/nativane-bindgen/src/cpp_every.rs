@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 
 use crate::cpp::{HEADER, name};
 use crate::samples::{
-    OWNER, RECORD_KEYS, REFERRED, Sample, SampleEvent, SampleNode, WINDOW, every,
+    OWNER, PART, RECORD_KEYS, REFERRED, Sample, SampleEvent, SampleNode, WINDOW, every,
 };
 use crate::{Spec, Type};
 
@@ -64,6 +64,13 @@ fn call_chain(node: &SampleNode) -> String {
             "\n        .records(\n            ui.records(std::vector<std::string>{{{keys}}}, \
              [](const std::string& key) {{ return key; }}),\n            \
              [=](const nativane::signal<std::string>& key) {{ return ui.label().text(key); }})"
+        );
+    }
+    if node.has_a_part() {
+        let _ = write!(
+            out,
+            "\n        .parts([] {{ return std::vector<nativane::part>{{{{{}, \"text\", {{1, 2, 3, 4}}}}}}; }})",
+            text(PART)
         );
     }
     out

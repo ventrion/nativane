@@ -33,7 +33,12 @@ const TYPES: &[&str] = &[
     "Focusable",
     "HasContextMenu",
     "Openable",
+    "Followable",
     "HostContent",
+    "HostProperties",
+    "Self",
+    "Part",
+    "Rect",
     "Insets",
     "Texts",
     "Data",
@@ -83,6 +88,7 @@ const HANDLE_METHODS: &[&str] = &[
     "open",
     "records",
     "remove_content",
+    "parts",
     "remove_context_menu",
     "scroll_into_view",
     "scroll_to",
@@ -217,11 +223,12 @@ pub fn generate_widgets(spec: &Spec) -> String {
         "{HEADER}\"\"\"The enums and the widget kinds of the API spec.\"\"\"\n\n\
          from __future__ import annotations\n\n\
          import enum\n\
-         from collections.abc import Callable\n\n\
+         from collections.abc import Callable\n\
+         from typing import Self\n\n\
          from ._callbacks import {}\n\
          from ._host import HostContent\n\
          from ._library import library\n\
-         from ._node import (\n    Child,\n    Closable,\n    Destroyable,\n    Focusable,\n    HasContextMenu,\n    Openable,\n    TakesChild,\n    \
+         from ._node import (\n    Child,\n    Closable,\n    Destroyable,\n    Focusable,\n    Followable,\n    HasContextMenu,\n    Openable,\n    TakesChild,\n    \
          TakesChildren,\n    create,\n    set_handler,\n    set_node,\n    set_property,\n)\n\
          from ._records import ShowsRecords, ShowsRows\n\
          from ._signal import Signal\n\
@@ -246,6 +253,9 @@ pub fn generate_widgets(spec: &Spec) -> String {
         let _ = writeln!(out, "{} = enum_type({})", converter(&e.name), e.name);
     }
     for kind in &spec.kinds {
+        if Some(kind.name.as_str()) == spec.host().map(|host| host.name.as_str()) {
+            host_properties(&mut out, spec, kind);
+        }
         widget(&mut out, spec, kind, &functions);
     }
     ui(&mut out, spec);
@@ -277,6 +287,24 @@ fn enumeration(out: &mut String, e: &Enum) {
     }
 }
 
+/// The base of the handle of a NativeHost and of those of extensions, with what every
+/// host has whatever is in it.
+fn host_properties(out: &mut String, spec: &Spec, host: &Kind) {
+    out.push_str("\n\nclass HostProperties(Followable):\n");
+    docstring(
+        out,
+        4,
+        &[
+            "What the handle of a ``NativeHost`` and that of an extension have, whatever \
+           widget is in it.",
+        ],
+    );
+    out.push_str("\n    __slots__ = ()\n");
+    for property in spec.properties_of_every_host() {
+        setter(out, host, property, "Self");
+    }
+}
+
 /// The name of the property type of an enum.
 fn converter(name: &str) -> String {
     format!("_{}", snake(name).to_uppercase())
@@ -291,8 +319,10 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind, functions: &[&Function<'_>
         Children::Any => bases.push("TakesChildren"),
     }
     // The functions written by hand for each platform are in a section of that name.
-    if c_abi::gtk_section().title == *name {
+    let is_host = c_abi::gtk_section().title == *name;
+    if is_host {
         bases.push("HostContent");
+        bases.push("HostProperties");
     }
     if kind.name == TABLE {
         bases.push("ShowsRecords");
@@ -330,8 +360,11 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind, functions: &[&Function<'_>
     out.push_str("\n    __module__ = \"nativane\"\n    __slots__ = ()\n");
 
     // `Spec::parse` only accepts names of properties and events that exist.
+    let of_every_host: Vec<_> = spec.properties_of_every_host().map(|p| &p.name).collect();
     for property in spec.properties_of(kind) {
-        setter(out, kind, property);
+        if !(is_host && of_every_host.contains(&&property.name)) {
+            setter(out, kind, property, &kind.name);
+        }
     }
     for event in &kind.events {
         let doc = spec.events.iter().find(|e| e.name == event.name);
@@ -390,16 +423,15 @@ pub(crate) fn handler_parameter(event: &KindEvent) -> String {
     format!("handler: Callable[[{argument}], object]")
 }
 
-fn setter(out: &mut String, kind: &Kind, property: &Property) {
+fn setter(out: &mut String, kind: &Kind, property: &Property, returns: &str) {
     let Property { name, doc, ty, .. } = property;
     let default = default_value(property);
     let limits = property.limits(&format!("``{default}``"), "``");
     let method = method(name);
     let _ = write!(
         out,
-        "\n    def {method}(self, {}) -> {}:\n",
+        "\n    def {method}(self, {}) -> {returns}:\n",
         setter_parameter(property),
-        kind.name
     );
     let doc = rst(doc);
     let paragraphs = [doc.as_str(), &limits];

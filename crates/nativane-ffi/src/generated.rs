@@ -15,7 +15,7 @@ use crate::error::export;
 use crate::{by_hand, node};
 
 /// The version of the C ABI: the major and the minor part.
-pub(crate) const ABI_VERSION: (u16, u16) = (0, 6);
+pub(crate) const ABI_VERSION: (u16, u16) = (0, 7);
 
 /// The numbers of the statuses.
 #[allow(missing_docs)]
@@ -376,6 +376,51 @@ unsafe extern "C" fn nva_node_scroll_to(node: u64, key: *const c_char, key_len: 
     let key = unsafe { crate::text::Text::new(key, key_len) };
     export(c"nva_node_scroll_to", node, move || {
         by_hand::node_scroll_to(node, key)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_native_host_set_parts(
+    host: u64,
+    parts: Option<callback::PartsFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let parts = unsafe {
+        Callback::new(
+            parts,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_native_host_set_parts",
+                handle: host,
+            },
+        )
+    };
+    export(c"nva_native_host_set_parts", host, move || {
+        by_hand::native_host_set_parts(host, parts)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_value_add_part(
+    out: u64,
+    name: *const c_char,
+    name_len: usize,
+    text: *const c_char,
+    text_len: usize,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let name = unsafe { crate::text::Text::new(name, name_len) };
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let text = unsafe { crate::text::Text::new(text, text_len) };
+    export(c"nva_value_add_part", out, move || {
+        by_hand::value_add_part(out, name, text, x, y, width, height)
     })
 }
 
@@ -18342,6 +18387,148 @@ unsafe extern "C" fn nva_native_host_bind_column_span(
             signals,
             value,
         )
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_native_host_set_value(
+    node: u64,
+    value: *const c_char,
+    value_len: usize,
+) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let value = unsafe { crate::text::Text::new(value, value_len) };
+    export(c"nva_native_host_set_value", node, move || {
+        node::set_string(WidgetKind::NativeHost, PropertyId::HostedValue, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_native_host_bind_value(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_native_host_bind_value",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_native_host_bind_value", node, move || {
+        node::bind(
+            WidgetKind::NativeHost,
+            PropertyId::HostedValue,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_native_host_set_kind_name(
+    node: u64,
+    value: *const c_char,
+    value_len: usize,
+) -> i32 {
+    // SAFETY: the caller passes a string as section 8 defines it.
+    let value = unsafe { crate::text::Text::new(value, value_len) };
+    export(c"nva_native_host_set_kind_name", node, move || {
+        node::set_string(WidgetKind::NativeHost, PropertyId::KindName, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_native_host_bind_kind_name(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_native_host_bind_kind_name",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_native_host_bind_kind_name", node, move || {
+        node::bind(
+            WidgetKind::NativeHost,
+            PropertyId::KindName,
+            node,
+            signals,
+            value,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_native_host_on_set_value(
+    node: u64,
+    handler: Option<callback::StringEventFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let handler = unsafe {
+        Callback::new(
+            handler,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_native_host_on_set_value",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_native_host_on_set_value", node, move || {
+        node::on_string(WidgetKind::NativeHost, EventKind::SetValue, node, handler)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_native_host_on_click_part(
+    node: u64,
+    handler: Option<callback::StringEventFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let handler = unsafe {
+        Callback::new(
+            handler,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_native_host_on_click_part",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_native_host_on_click_part", node, move || {
+        node::on_string(WidgetKind::NativeHost, EventKind::ClickPart, node, handler)
     })
 }
 

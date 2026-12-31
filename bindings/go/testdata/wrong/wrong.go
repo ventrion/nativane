@@ -2,7 +2,10 @@
 // and no other one, as a test checks.
 package wrong
 
-import nativane "github.com/ventrion/nativane/bindings/go"
+import (
+	nativane "github.com/ventrion/nativane/bindings/go"
+	"github.com/ventrion/nativane/bindings/go/internal/sample"
+)
 
 type child struct{}
 
@@ -113,6 +116,19 @@ func mistakes(ui nativane.UI) error {
 	nativane.ListRecords(ui.List(), []string{"a"}, row) // wrong
 	ui.List().ScrollTo(1)                               // wrong
 	return nil
+}
+
+// The handle of an extension has what every host has, and returns itself.
+func extensions(ui nativane.UI) {
+	name := nativane.NewState(ui, "")
+	stepper := sample.NewStepper(ui)
+	stepper.Width(1).Focus().Amount(2).Reset().Visible(true).OnChange(func(float64) {})
+	stepper.Amount("1")                      // wrong
+	stepper.BindAmount(name)                 // wrong
+	stepper.OnChange(func(int) {})           // wrong
+	stepper.Width(1).Content(nil)            // wrong
+	stepper.KindName("a")                    // wrong
+	nativane.Follow(ui.Label(), name, print) // wrong
 }
 
 func build() {

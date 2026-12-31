@@ -164,6 +164,14 @@ const NO_EFFECT: &[(&str, &str)] = &[
         "it changes no size, and the inspection does not see the lines",
     ),
     (
+        "NativeHost.value",
+        "it is for the inspection, and the backend is not told of it",
+    ),
+    (
+        "NativeHost.kind_name",
+        "it is for the inspection, and the backend is not told of it",
+    ),
+    (
         "accessible_label",
         "missing_accessible_name goes by the value of the core",
     ),
@@ -387,6 +395,8 @@ fn actions_for(
         EventKind::Confirm if kind.is_file_dialog() => &[ActionKind::SetValue],
         EventKind::Cancel if kind.is_file_dialog() => &[ActionKind::Close],
         EventKind::Click => &[ActionKind::Click],
+        EventKind::SetValue => &[ActionKind::SetValue],
+        EventKind::ClickPart => &[ActionKind::Click],
         EventKind::Submit => &[ActionKind::Submit],
         EventKind::CloseRequested => &[ActionKind::Close],
         EventKind::Closed => &[],

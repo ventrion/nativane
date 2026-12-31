@@ -8,6 +8,7 @@ mod grid;
 mod list;
 mod mirror;
 mod names;
+mod parts;
 mod post;
 mod recording;
 mod rules;

@@ -156,6 +156,13 @@
             "string",
             "null"
           ]
+        },
+        "value_unchanged": {
+          "description": "For `set_value` on a NativeHost whose value is neither another one than before\nnor the one asked for: the value that it still has. The application may take\nthe new one later or not at all. Left out otherwise.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -392,6 +399,19 @@
           ]
         },
         {
+          "description": "The application tells of parts of a NativeHost that cannot be used. The others can.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "wrong_parts"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
           "description": "The `data` of an Image is no picture that the platform can show.",
           "type": "object",
           "properties": {
@@ -611,6 +631,19 @@
           ]
         },
         {
+          "description": "The application tells of parts of a NativeHost that cannot be used. The others can.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "wrong_parts"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
           "description": "The `data` of an Image is no picture that the platform can show.",
           "type": "object",
           "properties": {
@@ -775,6 +808,12 @@
           "description": "The widget kind, such as `Button`.",
           "type": "string"
         },
+        "more_parts": {
+          "description": "How many more parts there are. Left out if there are none.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
         "name": {
           "description": "What names the node for assistive technology if that is a Label, whose property\n`names` it is: the text of the Label. Left out if there is none, and if the node has\nan `accessible_label`, which wins.",
           "type": [
@@ -796,6 +835,13 @@
             "string",
             "null"
           ]
+        },
+        "parts": {
+          "description": "For a NativeHost whose application tells them, the parts of the widget, at most\n1000 of them. Left out if there are none.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Part"
+          }
         },
         "path": {
           "description": "Names exactly this node, as long as the tree does not change.",
@@ -868,6 +914,41 @@
       "additionalProperties": false,
       "required": [
         "target"
+      ]
+    },
+    "Part": {
+      "description": "A place in the widget of a NativeHost that has a name, such as a bar of a chart.",
+      "type": "object",
+      "properties": {
+        "frame": {
+          "description": "Where it is in the host.",
+          "$ref": "#/$defs/Frame"
+        },
+        "name": {
+          "description": "The `value` of a `click` on it.",
+          "type": "string"
+        },
+        "text": {
+          "description": "What it shows or means, such as `Jan: 40`.",
+          "type": "string"
+        },
+        "window_frame": {
+          "description": "The same relative to the content area of the window; null if the host is not\nshown.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Frame"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "text",
+        "frame",
+        "window_frame"
       ]
     },
     "PropertyValue": {

@@ -21,6 +21,8 @@
 pub use nativane_win32::{SIZE_CHANGED, Sizes, control, sizes, windows};
 use windows::Win32::Foundation::HWND;
 
+use nativane_core::{Application, NodeId, UsageError};
+
 use crate::{Child, NativeHost, Owner, Window};
 
 /// What a [`NativeHost`] can do on this platform.
@@ -69,6 +71,12 @@ impl HostContent for NativeHost {
         self.node().change("remove_content", |app, id, _| {
             nativane_win32::detach(app, id).map(drop)
         });
+    }
+}
+
+impl crate::extension::Widget for HWND {
+    fn attach(&self, app: &Application, host: NodeId) -> Result<(), UsageError> {
+        nativane_win32::attach(app, host, *self)
     }
 }
 

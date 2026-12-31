@@ -14,8 +14,8 @@ use nativane_core::{
 
 use crate::issues;
 use crate::protocol::{
-    Error, ErrorData, FoundIssue, Frame, Issue, Issues, Node, Pixels, PropertyValue, Row, Rows,
-    codes,
+    Error, ErrorData, FoundIssue, Frame, Issue, Issues, Node, Part, Pixels, PropertyValue, Row,
+    Rows, codes,
 };
 
 pub(crate) struct Snapshot {
@@ -36,6 +36,8 @@ pub(crate) struct Entry {
     pub owner: Option<usize>,
     /// The type of the widget in a NativeHost, as the platform names it.
     pub content: Option<String>,
+    /// What the application tells of the widget in a NativeHost.
+    pub parts: nativane_core::Parts,
     pub children: Vec<usize>,
     context_menu: Option<usize>,
     /// `None` for what is in no context menu.
@@ -60,6 +62,9 @@ pub(crate) struct Entry {
     /// Those in view, for a Table or a List.
     rows: Option<Rows>,
 }
+
+/// The most parts of one node in an answer.
+const MAX_PARTS: usize = 1000;
 
 /// What a node gets from above.
 struct Above {
@@ -150,8 +155,27 @@ impl Snapshot {
         }
     }
 
-    /// Adds what the platform shows now, and the issues.
-    pub fn look(&mut self, app: &Application) {
+    /// A node and all that is reported with it.
+    pub fn subtree(&self, index: usize) -> Vec<usize> {
+        let mut found = vec![index];
+        let mut next = 0;
+        while let Some(entry) = found.get(next).map(|index| &self.entries[*index]) {
+            found.extend(&entry.children);
+            found.extend(entry.context_menu);
+            next += 1;
+        }
+        found
+    }
+
+    /// Adds what the platform shows now, and the issues. The application is asked for
+    /// the parts of the hosts among `reported`, the nodes that the answer tells of.
+    pub fn look(&mut self, app: &Application, reported: &[usize]) {
+        for &index in reported {
+            let entry = &mut self.entries[index];
+            if entry.kind == WidgetKind::NativeHost {
+                entry.parts = app.parts(entry.node).ok().flatten().unwrap_or_default();
+            }
+        }
         for entry in &mut self.entries {
             entry.content = app.content_type(entry.node).ok().flatten();
             entry.observed = app.observe(entry.node).ok().flatten();
@@ -260,6 +284,7 @@ impl Snapshot {
             node,
             kind,
             content: None,
+            parts: Default::default(),
             owner: None,
             children: Vec::new(),
             context_menu: None,
@@ -376,12 +401,27 @@ impl Snapshot {
     fn report_below(&self, index: usize) -> Node {
         let entry = &self.entries[index];
         let observed = entry.observed.as_ref();
+        let all = &entry.parts.parts;
+        let parts = all.iter().take(MAX_PARTS).map(|part| Part {
+            name: part.name.clone(),
+            text: part.text.clone(),
+            frame: frame(part.frame),
+            window_frame: observed.map(|observed| {
+                frame(Rect {
+                    x: observed.window_frame.x + part.frame.x,
+                    y: observed.window_frame.y + part.frame.y,
+                    ..part.frame
+                })
+            }),
+        });
         Node {
             id: entry.id.clone(),
             name: entry.name.clone(),
             path: self.path(index),
             kind: entry.kind.name().into(),
             content: entry.content.clone(),
+            parts: parts.collect(),
+            more_parts: all.len().saturating_sub(MAX_PARTS),
             owner: entry.owner.map(|owner| self.path(owner)),
             visible: entry.visible,
             enabled: entry.enabled,

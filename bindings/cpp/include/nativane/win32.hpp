@@ -39,6 +39,8 @@ struct include_the_header_of_the_platform {
     {
         return nva_win32_native_host_set_content(host, window);
     }
+    /// The widget of an extension, whose library gives its address.
+    static HWND of(void* address) { return static_cast<HWND>(address); }
     static nva_status remove_content(nva_node host)
     {
         return nva_win32_native_host_remove_content(host);

@@ -109,6 +109,8 @@ impl From<UsageError> for Failure {
             | UsageError::UnnamedInput(_)
             | UsageError::UnnamedRecords
             | UsageError::KeptSorted => status::STATE,
+            // Of the binding for Rust; the others have the status of the extension.
+            UsageError::Extension(_) => status::PLATFORM,
             UsageError::OtherApplication => status::OTHER_APPLICATION,
             UsageError::ApplicationGone => status::ENDED,
         };

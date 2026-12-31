@@ -124,6 +124,10 @@ impl Harness {
                 if control.kind == WidgetKind::Tabs && property == PropertyId::Value {
                     continue;
                 }
+                // For the inspection alone.
+                if matches!(property, PropertyId::HostedValue | PropertyId::KindName) {
+                    continue;
+                }
                 // It holds keys, and the backend is sent the places of these.
                 if matches!(property, PropertyId::Selection | PropertyId::RowHeight) {
                     continue;

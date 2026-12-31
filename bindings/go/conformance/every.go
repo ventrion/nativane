@@ -263,10 +263,10 @@ func every(ui nativane.UI) error {
 		Shrink(14).
 		AlignSelf(nativane.AlignSelfStart).
 		ColumnSpan(23).
-		Value(34).
-		Minimum(35).
-		Maximum(36).
-		Step(37).
+		Value(36).
+		Minimum(37).
+		Maximum(38).
+		Step(39).
 		OnChange(func(value float64) { log.eventWith("slider", "change", value) }))
 	all.Child(ui.ProgressBar().ID("progress_bar").
 		AccessibleLabel("accessible_label of ProgressBar é🙂").
@@ -281,8 +281,8 @@ func every(ui nativane.UI) error {
 		Shrink(14).
 		AlignSelf(nativane.AlignSelfStart).
 		ColumnSpan(23).
-		Value(34).
-		Maximum(36).
+		Value(36).
+		Maximum(38).
 		Indeterminate(true))
 	all.Child(ui.Image().ID("image").
 		AccessibleLabel("accessible_label of Image é🙂").
@@ -404,7 +404,7 @@ func every(ui nativane.UI) error {
 		Shrink(14).
 		AlignSelf(nativane.AlignSelfStart).
 		ColumnSpan(23).
-		RowHeight(142)
+		RowHeight(144)
 	rows20 := nativane.NewRecords(ui, []string{"a", "b"}, func(key string) string { return key })
 	nativane.ListRecords(list20, rows20, func(key nativane.Signal[string]) nativane.Child {
 		return ui.Label().BindText(key)
@@ -422,7 +422,14 @@ func every(ui nativane.UI) error {
 		Grow(13).
 		Shrink(14).
 		AlignSelf(nativane.AlignSelfStart).
-		ColumnSpan(23))
+		ColumnSpan(23).
+		Value("value of NativeHost é🙂").
+		KindName("kind_name of NativeHost é🙂").
+		OnSetValue(func(value string) { log.eventWith("native_host", "set_value", value) }).
+		OnClickPart(func(value string) { log.eventWith("native_host", "click_part", value) }).
+		Parts(func() []nativane.Part {
+			return []nativane.Part{{Name: "part é🙂", Text: "text", Frame: nativane.Rect{X: 1, Y: 2, Width: 3, Height: 4}}}
+		}))
 	ui.Window().ID("window_visible").
 		Visible(false)
 	ui.Window().ID("window_closed").

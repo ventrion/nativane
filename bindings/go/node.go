@@ -7,6 +7,7 @@ import "C"
 
 import (
 	"fmt"
+	"reflect"
 	"unsafe"
 
 	"github.com/ventrion/nativane/bindings/go/internal/platform"
@@ -27,8 +28,12 @@ func (n node) Handle() uint64 { return uint64(n.id) }
 // whatever is done with it is not. The zero value of a handle is reported here.
 func (n node) isUsable(of, method string) bool {
 	if n.app == nil {
-		n.app.complain(&call{of, method, here()},
-			fmt.Sprintf("there is no node: make one with UI.%s", of))
+		message := fmt.Sprintf("there is no node: make one with UI.%s", of)
+		// That of an extension has a constructor of its own.
+		if _, isKind := reflect.TypeFor[UI]().MethodByName(of); !isKind {
+			message = "there is no node: the handle is a zero value"
+		}
+		n.app.complain(&call{of, method, here()}, message)
 	}
 	return n.id != 0
 }

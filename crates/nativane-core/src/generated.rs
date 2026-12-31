@@ -497,6 +497,10 @@ pub enum EventKind {
     Click,
     /// The user changed the node's value.
     Change,
+    /// An agent asks for a value: do what the user does to choose it. Never sent for what the user does.
+    SetValue,
+    /// An agent clicks on one of the `parts`: do what a click of the user there does. Never sent for one of the user.
+    ClickPart,
     /// The user confirmed the text input, or the selected rows.
     Submit,
     /// The user confirmed, with the button or with Enter, or chose files or a place for one.
@@ -514,6 +518,8 @@ impl EventKind {
         EventKind::Closed,
         EventKind::Click,
         EventKind::Change,
+        EventKind::SetValue,
+        EventKind::ClickPart,
         EventKind::Submit,
         EventKind::Confirm,
         EventKind::Reject,
@@ -527,6 +533,8 @@ impl EventKind {
             EventKind::Closed => "closed",
             EventKind::Click => "click",
             EventKind::Change => "change",
+            EventKind::SetValue => "set_value",
+            EventKind::ClickPart => "click_part",
             EventKind::Submit => "submit",
             EventKind::Confirm => "confirm",
             EventKind::Reject => "reject",
@@ -596,6 +604,10 @@ pub enum PropertyId {
     Primary,
     /// What the user edits: the content of a text field, the chosen option, empty for none, or the `key` of the page that Tabs show, or its `text` if it has none. In a TextArea each line break is one LF: the core turns CR LF and CR into it. Elsewhere it is one line: the core removes line breaks (CR and LF).
     Value,
+    /// What the widget shows, as a text for an agent, such as "3" for a rating. The user does not see it.
+    HostedValue,
+    /// What kind of control the widget is, for an agent, such as "Rating". Shown in place of NativeHost.
+    KindName,
     /// Hint shown while the text input is empty. The core removes line breaks (CR and LF).
     Placeholder,
     /// Texts to choose from, all different and none empty. Each is one line: the core removes line breaks (CR and LF).
@@ -676,6 +688,8 @@ impl PropertyId {
         PropertyId::Names,
         PropertyId::Primary,
         PropertyId::Value,
+        PropertyId::HostedValue,
+        PropertyId::KindName,
         PropertyId::Placeholder,
         PropertyId::Options,
         PropertyId::Checked,
@@ -733,6 +747,8 @@ impl PropertyId {
             PropertyId::Names => "names",
             PropertyId::Primary => "primary",
             PropertyId::Value => "value",
+            PropertyId::HostedValue => "value",
+            PropertyId::KindName => "kind_name",
             PropertyId::Placeholder => "placeholder",
             PropertyId::Options => "options",
             PropertyId::Checked => "checked",
@@ -793,6 +809,8 @@ impl PropertyId {
             PropertyId::Names => ValueType::Node,
             PropertyId::Primary => ValueType::Bool,
             PropertyId::Value => ValueType::String,
+            PropertyId::HostedValue => ValueType::String,
+            PropertyId::KindName => ValueType::String,
             PropertyId::Placeholder => ValueType::String,
             PropertyId::Options => ValueType::Strings,
             PropertyId::Checked => ValueType::Bool,
@@ -851,6 +869,8 @@ impl PropertyId {
             PropertyId::Names => None,
             PropertyId::Primary => None,
             PropertyId::Value => None,
+            PropertyId::HostedValue => None,
+            PropertyId::KindName => None,
             PropertyId::Placeholder => None,
             PropertyId::Options => None,
             PropertyId::Checked => None,
@@ -909,6 +929,8 @@ impl PropertyId {
             PropertyId::Names => false,
             PropertyId::Primary => false,
             PropertyId::Value => false,
+            PropertyId::HostedValue => false,
+            PropertyId::KindName => false,
             PropertyId::Placeholder => false,
             PropertyId::Options => true,
             PropertyId::Checked => false,
@@ -967,6 +989,8 @@ impl PropertyId {
             PropertyId::Names => false,
             PropertyId::Primary => false,
             PropertyId::Value => false,
+            PropertyId::HostedValue => false,
+            PropertyId::KindName => false,
             PropertyId::Placeholder => false,
             PropertyId::Options => false,
             PropertyId::Checked => false,
@@ -1026,6 +1050,8 @@ impl PropertyId {
             PropertyId::Names => false,
             PropertyId::Primary => false,
             PropertyId::Value => false,
+            PropertyId::HostedValue => false,
+            PropertyId::KindName => false,
             PropertyId::Placeholder => false,
             PropertyId::Options => true,
             PropertyId::Checked => false,
@@ -1104,6 +1130,8 @@ impl PropertyId {
             ],
             PropertyId::Primary => &[],
             PropertyId::Value => &[],
+            PropertyId::HostedValue => &[],
+            PropertyId::KindName => &[],
             PropertyId::Placeholder => &[],
             PropertyId::Options => &[],
             PropertyId::Checked => &[],
@@ -1162,6 +1190,8 @@ impl PropertyId {
             PropertyId::Names => Value::Node(None),
             PropertyId::Primary => Value::Bool(false),
             PropertyId::Value => Value::String(String::new()),
+            PropertyId::HostedValue => Value::String(String::new()),
+            PropertyId::KindName => Value::String(String::new()),
             PropertyId::Placeholder => Value::String(String::new()),
             PropertyId::Options => Value::Strings(Strings::default()),
             PropertyId::Checked => Value::Bool(false),
@@ -2072,6 +2102,8 @@ impl WidgetKind {
                 PropertyId::Shrink,
                 PropertyId::AlignSelf,
                 PropertyId::ColumnSpan,
+                PropertyId::HostedValue,
+                PropertyId::KindName,
             ],
         }
     }
@@ -2229,7 +2261,18 @@ impl WidgetKind {
                 property: None,
             }],
             WidgetKind::List => &[],
-            WidgetKind::NativeHost => &[],
+            WidgetKind::NativeHost => &[
+                EventSignature {
+                    kind: EventKind::SetValue,
+                    payload: Some(ValueType::String),
+                    property: None,
+                },
+                EventSignature {
+                    kind: EventKind::ClickPart,
+                    payload: Some(ValueType::String),
+                    property: None,
+                },
+            ],
         }
     }
 

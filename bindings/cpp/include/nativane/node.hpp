@@ -3,6 +3,7 @@
 #ifndef NATIVANE_NODE_HPP
 #define NATIVANE_NODE_HPP
 
+#include <concepts>
 #include <cstddef>
 #include <exception>
 #include <initializer_list>
@@ -148,7 +149,57 @@ protected:
     explicit owner(nva_node handle) noexcept : node(handle) {}
 };
 
+/// A place in the widget of a `native_host`, in logical pixels from its corner at the top
+/// left.
+struct rect {
+    double x = 0;
+    double y = 0;
+    double width = 0;
+    double height = 0;
+};
+
+/// A place in the widget of a `native_host` that has a name, such as a bar of a chart.
+struct part {
+    /// By which it is clicked. No other part of the host has it.
+    std::string name;
+    /// What it shows or means, for people, such as "Jan: 40".
+    std::string text;
+    /// Where it is in the host.
+    rect frame;
+};
+
 namespace detail {
+
+template <class F>
+concept tells_parts = callable<F> && requires(F& tell) {
+    requires std::ranges::input_range<decltype(tell())>;
+    requires std::convertible_to<std::ranges::range_reference_t<decltype(tell())>, const part&>;
+};
+
+template <class F>
+void run_parts(void* user_data, nva_value out) noexcept
+{
+    const in_computation now;
+    auto& tell = *static_cast<kept<F>*>(user_data);
+    guard(tell.from, [&] {
+        for (const part& one : tell.function()) {
+            const auto& [name, text, at] = one;
+            check(nva_value_add_part(out, name.data(), name.size(), text.data(), text.size(),
+                      at.x, at.y, at.width, at.height),
+                tell.from);
+        }
+    });
+}
+
+template <class F>
+void set_parts(nva_node host, F&& tell, const call& from)
+{
+    using kept = detail::kept<std::decay_t<F>>;
+    if (host != 0)
+        check(nva_native_host_set_parts(host, &run_parts<std::decay_t<F>>,
+                  new kept{from, std::forward<F>(tell)}, &release<kept>),
+            from);
+}
 
 inline void open(nva_node dialog, const owner& owner, const call& from)
 {

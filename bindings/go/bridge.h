@@ -107,6 +107,9 @@ nativane_go_result nativane_go_on_strings_event(nativane_go_strings_event_fn fun
 nativane_go_result nativane_go_set_records(nva_node table, size_t count, uintptr_t callback);
 nativane_go_result nativane_go_set_list_records(nva_node list, size_t count, uintptr_t callback);
 nativane_go_result nativane_go_reset_records(nva_node table, size_t count);
+nativane_go_result nativane_go_set_parts(nva_node host, uintptr_t callback);
+nativane_go_result nativane_go_add_part(nva_value out, const char *name, size_t name_size,
+        const char *text, size_t text_size, double x, double y, double width, double height);
 nativane_go_result nativane_go_update_record(nva_node table, size_t index);
 
 nativane_go_result nativane_go_source_changed(nva_signal source);
@@ -116,6 +119,17 @@ nativane_go_result nativane_go_derived_new(nva_app app, nva_signal first, nva_si
         uintptr_t callback);
 /* A signal that is 0 never changes. */
 nativane_go_result nativane_go_effect_new(nva_node node, nva_signal signal, uintptr_t callback);
+nativane_go_result nativane_go_effect_release(nva_effect effect);
+
+/* What the library of an extension calls, whose user data is a cgo.Handle. */
+void nativane_go_foreign(void *user_data);
+void nativane_go_foreign_i32(void *user_data, int32_t value);
+void nativane_go_foreign_f64(void *user_data, double value);
+void nativane_go_foreign_string(void *user_data, const char *text, size_t size);
+void nativane_go_foreign_part(void *user_data, const char *name, size_t name_size,
+        const char *text, size_t text_size, double x, double y, double width, double height);
+/* A cgo.Handle as the user data of such a function. */
+void *nativane_go_user_data(uintptr_t handle);
 
 nativane_go_result nativane_go_pass_bool(nva_value out, nva_bool value);
 nativane_go_result nativane_go_pass_f64(nva_value out, double value);

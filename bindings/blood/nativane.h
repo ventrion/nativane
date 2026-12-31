@@ -54,8 +54,8 @@
 extern "C" {
 #endif
 
-/* The version of this header, 0.6: the major part in the upper 16 bits. */
-#define NVA_ABI_VERSION 0x00000006
+/* The version of this header, 0.7: the major part in the upper 16 bits. */
+#define NVA_ABI_VERSION 0x00000007
 
 /* An application, or 0. */
 typedef uint64_t nva_app;
@@ -310,6 +310,10 @@ typedef void (*nva_keys_fn)(void *user_data, size_t first, size_t count,
 typedef void (*nva_find_fn)(void *user_data, const char *const *keys,
         const size_t *lengths, size_t count, int64_t *places);
 
+/* Tells the parts of the widget in a NativeHost, with one call of
+   nva_value_add_part for each. Without one there are none. */
+typedef void (*nva_parts_fn)(void *user_data, nva_value out);
+
 /* Builds the row of the record at `index`, counted from 0, and puts it into
    `parent`, the List, with nva_node_append: one node, which may have others in
    it, but no List. Without one the row stays empty, and so it does if the
@@ -538,6 +542,27 @@ nva_status nva_node_update_record(nva_node node, size_t index);
    Without effect if there is no such record then, or the node is not shown. A
    platform that has not laid it out scrolls with its next picture. */
 nva_status nva_node_scroll_to(nva_node node, const char *key, size_t key_len);
+
+/* ---- Parts of a widget ---------------------------------------------------- */
+
+/* What is in the widget of a NativeHost only the program knows. An agent sees
+   the parts that it tells, such as the bars of a chart, and clicks on them with
+   nva_native_host_on_click_part. */
+
+/* Has a function tell the parts of the widget in a NativeHost, in place of the
+   one before; NULL takes that away. It is asked whenever the inspection shows
+   the node, and only then, so nothing has to be said when the parts change. It
+   only computes, like the functions of records. If it fails, there are none. */
+nva_status nva_native_host_set_parts(nva_node host, nva_parts_fn parts,
+        void *user_data, nva_release_fn release);
+
+/* Adds a part, with the `out` that the function got: a name that no other one
+   has, a text for people such as "Jan: 40", and where it is in the host, in
+   logical pixels. One with an empty name, one that is there already or a frame
+   that is none is left out, and the inspection says so. */
+nva_status nva_value_add_part(nva_value out, const char *name, size_t name_len,
+        const char *text, size_t text_len, double x, double y, double width,
+        double height);
 
 /* ---- Signals -------------------------------------------------------------- */
 
@@ -5047,6 +5072,38 @@ nva_status nva_native_host_set_column_span(nva_node node, double value);
 nva_status nva_native_host_bind_column_span(nva_node node,
         const nva_signal *signals, size_t count, nva_value_fn value,
         void *user_data, nva_release_fn release);
+
+/* What the widget shows, as a text for an agent, such as "3" for a rating. The
+   user does not see it. Default: "". */
+nva_status nva_native_host_set_value(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `value` follow signals, through nva_value_set_string, until it is set or
+   bound again. */
+nva_status nva_native_host_bind_value(nva_node node, const nva_signal *signals,
+        size_t count, nva_value_fn value, void *user_data,
+        nva_release_fn release);
+
+/* What kind of control the widget is, for an agent, such as "Rating". Shown in
+   place of NativeHost. Default: "". */
+nva_status nva_native_host_set_kind_name(nva_node node, const char *value,
+        size_t value_len);
+
+/* Has `kind_name` follow signals, through nva_value_set_string, until it is set
+   or bound again. */
+nva_status nva_native_host_bind_kind_name(nva_node node,
+        const nva_signal *signals, size_t count, nva_value_fn value,
+        void *user_data, nva_release_fn release);
+
+/* An agent asks for a value: do what the user does to choose it. Never sent for
+   what the user does. Gets `value`: The value that the widget is to have. */
+nva_status nva_native_host_on_set_value(nva_node node,
+        nva_string_event_fn handler, void *user_data, nva_release_fn release);
+
+/* An agent clicks on one of the `parts`: do what a click of the user there
+   does. Never sent for one of the user. Gets `part`: The name of the part. */
+nva_status nva_native_host_on_click_part(nva_node node,
+        nva_string_event_fn handler, void *user_data, nva_release_fn release);
 
 #ifdef __cplusplus
 }

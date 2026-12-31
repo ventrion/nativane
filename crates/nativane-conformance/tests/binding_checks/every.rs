@@ -7,7 +7,7 @@ use nativane::untyped::{Insets, PropertyId, Value, ValueType, WidgetKind};
 use nativane_bindgen::Spec;
 use nativane_bindgen::samples::{self, Sample, SampleEvent, SampleNode, WINDOW};
 use nativane_conformance::Driver;
-use nativane_inspect::protocol::PropertyValue;
+use nativane_inspect::protocol::{PropertyValue, Refusal};
 
 fn nodes() -> Vec<SampleNode> {
     let spec = Spec::parse(include_str!("../../../../spec/nativane.toml"));
@@ -69,6 +69,16 @@ fn cause(ui: &mut Driver, node: &SampleNode, event: &SampleEvent) {
     match (name, payload.as_deref()) {
         ("click", None) => ui.click(id, &[&line]),
         ("submit", None) => ui.submit(id, &[&line]),
+        // The program hears it, but gives the host no other value.
+        ("set_value", Some("String")) => {
+            ui.leave_value(id, "asked é", &[&format!("{line}: asked é")]);
+        }
+        ("click_part", Some("String")) => {
+            let part = samples::PART;
+            ui.expect_parts(id, &[(part, "text", 1.0)]);
+            ui.click_part(id, part, &[&format!("{line}: {part}")]);
+            ui.refuse_part(id, "another", Refusal::Failed);
+        }
         // The platform's dialog for files has no button for the inspection.
         ("cancel", None) if node.kind != "Message" => ui.close(id, &[&line]),
         ("confirm" | "reject" | "cancel", None) => ui.answer(id, name, &[&line]),

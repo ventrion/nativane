@@ -868,7 +868,7 @@ fn the_sessions_of_the_skill_are_what_the_command_prints() {
 /// The guide "A control of your own": what a NativeHost has in it is drawn by the
 /// application. Without a screen the host is empty.
 #[test]
-fn the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys() {
+fn the_guide_own_control_is_rated_by_an_agent_the_mouse_and_the_keys() {
     let place = tempfile::tempdir().unwrap();
     let mut film = Example::start("guide_own_control", place.path());
     let expected = if cfg!(all(windows, feature = "win32")) {
@@ -884,6 +884,14 @@ fn the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys() {
     let stars = film.node("stars");
     assert_eq!(stars.content.as_deref(), expected);
     assert_eq!(film.text("rating"), "3 stars");
+    // What an agent is told, also where nothing is drawn.
+    let told: Vec<_> = stars
+        .parts
+        .iter()
+        .map(|part| (&*part.name, &*part.text))
+        .collect();
+    assert_eq!(told[..2], [("1", "1 star"), ("2", "2 stars")]);
+    assert_eq!(stars.parts[4].frame.x, 112.0);
 
     let has_screen = expected.is_some();
     if has_screen {
@@ -901,12 +909,20 @@ fn the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys() {
     }
     // It draws what the application says.
     let three = has_screen.then(|| film.picture("stars"));
-    film.act("rate-5", ActionKind::Click, None);
+    film.act(
+        "stars",
+        ActionKind::Click,
+        Some(Argument::String("5".into())),
+    );
     assert_eq!(film.text("rating"), "5 stars");
     if let Some(three) = &three {
         film.wait_for_another_picture("stars", three);
     }
-    film.act("rate-3", ActionKind::Click, None);
+    film.act(
+        "stars",
+        ActionKind::SetValue,
+        Some(Argument::String("3".into())),
+    );
     if let Some(three) = &three {
         // A star is filled little by little, and is then as if it had always been.
         film.wait_for_picture("stars", three);
@@ -940,7 +956,11 @@ fn the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys() {
         film.act(holds_focus, ActionKind::Focus, None);
     }
 
-    film.act("rate-3", ActionKind::Click, None);
+    film.act(
+        "stars",
+        ActionKind::SetValue,
+        Some(Argument::String("3".into())),
+    );
     film.act("locked", ActionKind::Toggle, None);
     assert!(!film.node("stars").enabled);
     let locked = has_screen.then(|| film.picture("stars"));
@@ -961,7 +981,11 @@ fn the_guide_own_control_is_rated_by_a_menu_the_mouse_and_the_keys() {
     if let Some(three) = &three {
         film.wait_for_another_picture("stars", three);
         film.wait_until_heard(0.0, true);
-        film.act("rate-3", ActionKind::Click, None);
+        film.act(
+            "stars",
+            ActionKind::SetValue,
+            Some(Argument::String("3".into())),
+        );
         film.wait_for_picture("stars", three);
     }
     film.close();
