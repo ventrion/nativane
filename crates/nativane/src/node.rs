@@ -6,7 +6,7 @@ use nativane_core::{Application, Event, EventKind, NodeId, PropertyId, UsageErro
 
 use crate::error::Call;
 use crate::property::{FromValue, Property, Source};
-use crate::ui::Ui;
+use crate::ui::{Ui, column_clicks};
 
 /// A node of a known kind. Errors go to the [`Ui`].
 #[doc(hidden)]
@@ -101,6 +101,14 @@ impl Node {
         method: &'static str,
         mut handler: impl FnMut() + 'static,
     ) {
+        // The click on a header may sort records as well, which the column keeps.
+        if self.kind == WidgetKind::TableColumn && event == EventKind::Click {
+            let ui = self.ui;
+            self.change(method, |app, id, _| {
+                column_clicks(ui).hear(app, id, handler)
+            });
+            return;
+        }
         self.handle(event, method, move |_| handler());
     }
 

@@ -285,7 +285,7 @@ impl Ui {
 /// Made by [`Ui::window`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Window(Node);
+pub struct Window(pub(crate) Node);
 
 impl Window {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -434,7 +434,7 @@ impl Owner for Window {
 /// Made by [`Ui::dialog`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Dialog(Node);
+pub struct Dialog(pub(crate) Node);
 
 impl Dialog {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -572,7 +572,7 @@ impl Owner for Dialog {
 /// Made by [`Ui::message`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Message(Node);
+pub struct Message(pub(crate) Node);
 
 impl Message {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -723,7 +723,7 @@ impl Message {
 /// Made by [`Ui::open_dialog`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct OpenDialog(Node);
+pub struct OpenDialog(pub(crate) Node);
 
 impl OpenDialog {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -859,7 +859,7 @@ impl OpenDialog {
 /// Made by [`Ui::save_dialog`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SaveDialog(Node);
+pub struct SaveDialog(pub(crate) Node);
 
 impl SaveDialog {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -986,7 +986,7 @@ impl SaveDialog {
 /// Made by [`Ui::column`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Column(Node);
+pub struct Column(pub(crate) Node);
 
 impl Column {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -1267,7 +1267,7 @@ impl Child for Column {
 /// Made by [`Ui::row`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Row(Node);
+pub struct Row(pub(crate) Node);
 
 impl Row {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -1545,7 +1545,7 @@ impl Child for Row {
 /// Made by [`Ui::grid`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Grid(Node);
+pub struct Grid(pub(crate) Node);
 
 impl Grid {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -1826,7 +1826,7 @@ impl Child for Grid {
 /// Made by [`Ui::scroll_view`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ScrollView(Node);
+pub struct ScrollView(pub(crate) Node);
 
 impl ScrollView {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -2056,7 +2056,7 @@ impl Child for ScrollView {
 /// Made by [`Ui::tabs`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Tabs(Node);
+pub struct Tabs(pub(crate) Node);
 
 impl Tabs {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -2329,7 +2329,7 @@ impl Child for Tabs {
 /// Made by [`Ui::tab`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Tab(Node);
+pub struct Tab(pub(crate) Node);
 
 impl Tab {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -2437,7 +2437,7 @@ impl Tab {
 /// Made by [`Ui::label`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Label(Node);
+pub struct Label(pub(crate) Node);
 
 impl Label {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -2668,7 +2668,7 @@ impl Child for Label {
 /// Made by [`Ui::button`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Button(Node);
+pub struct Button(pub(crate) Node);
 
 impl Button {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -2916,7 +2916,7 @@ impl Child for Button {
 /// Made by [`Ui::text_input`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TextInput(Node);
+pub struct TextInput(pub(crate) Node);
 
 impl TextInput {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -3176,7 +3176,7 @@ impl Child for TextInput {
 /// Made by [`Ui::text_area`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TextArea(Node);
+pub struct TextArea(pub(crate) Node);
 
 impl TextArea {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -3426,7 +3426,7 @@ impl Child for TextArea {
 /// Made by [`Ui::checkbox`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Checkbox(Node);
+pub struct Checkbox(pub(crate) Node);
 
 impl Checkbox {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -3676,7 +3676,7 @@ impl Child for Checkbox {
 /// Made by [`Ui::toggle`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Toggle(Node);
+pub struct Toggle(pub(crate) Node);
 
 impl Toggle {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -3926,7 +3926,7 @@ impl Child for Toggle {
 /// Made by [`Ui::slider`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Slider(Node);
+pub struct Slider(pub(crate) Node);
 
 impl Slider {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -4194,7 +4194,7 @@ impl Child for Slider {
 /// Made by [`Ui::progress_bar`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ProgressBar(Node);
+pub struct ProgressBar(pub(crate) Node);
 
 impl ProgressBar {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -4435,7 +4435,7 @@ impl Child for ProgressBar {
 /// Made by [`Ui::image`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Image(Node);
+pub struct Image(pub(crate) Node);
 
 impl Image {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -4666,7 +4666,7 @@ impl Child for Image {
 /// Made by [`Ui::select`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Select(Node);
+pub struct Select(pub(crate) Node);
 
 impl Select {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -4916,7 +4916,7 @@ impl Child for Select {
 /// Made by [`Ui::radio_group`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RadioGroup(Node);
+pub struct RadioGroup(pub(crate) Node);
 
 impl RadioGroup {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -5166,7 +5166,7 @@ impl Child for RadioGroup {
 /// Made by [`Ui::table`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Table(Node);
+pub struct Table(pub(crate) Node);
 
 impl Table {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -5457,7 +5457,7 @@ impl Child for Table {
 /// Made by [`Ui::table_column`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TableColumn(Node);
+pub struct TableColumn(pub(crate) Node);
 
 impl TableColumn {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -5542,7 +5542,7 @@ impl TableColumn {
         *self
     }
 
-    /// The arrow in the header. The rows are as the records are: the application sorts these.
+    /// The arrow in the header. The rows are as the records are, which the application sorts, unless the records are kept sorted: then they set this.
     ///
     /// Default: [`SortOrder::None`].
     #[track_caller]
@@ -5588,7 +5588,7 @@ impl TableColumn {
 /// Made by [`Ui::separator`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Separator(Node);
+pub struct Separator(pub(crate) Node);
 
 impl Separator {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -5801,7 +5801,7 @@ impl Child for Separator {
 /// Made by [`Ui::menu`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Menu(Node);
+pub struct Menu(pub(crate) Node);
 
 impl Menu {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -5955,7 +5955,7 @@ impl MenuChild for Separator {
 /// Made by [`Ui::menu_item`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MenuItem(Node);
+pub struct MenuItem(pub(crate) Node);
 
 impl MenuItem {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -6085,7 +6085,7 @@ impl MenuItem {
 /// Made by [`Ui::list`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct List(Node);
+pub struct List(pub(crate) Node);
 
 impl List {
     /// Application-chosen name of the node for tests and agents; empty means none.
@@ -6316,7 +6316,7 @@ impl Child for List {
 /// Made by [`Ui::native_host`]. This is a handle: copies refer to the same node, and every
 /// method changes it at once, while the interface is built and later.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NativeHost(Node);
+pub struct NativeHost(pub(crate) Node);
 
 impl NativeHost {
     /// Application-chosen name of the node for tests and agents; empty means none.

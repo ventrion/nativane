@@ -195,7 +195,7 @@ fn widget(out: &mut String, spec: &Spec, kind: &Kind) {
         "/// {}\n///\n\
          /// Made by [`Ui::{}`]. This is a handle: copies refer to the same node, and every\n\
          /// method changes it at once, while the interface is built and later.\n\
-         #[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub struct {name}(Node);\n\n\
+         #[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub struct {name}(pub(crate) Node);\n\n\
          impl {name} {{",
         kind.doc,
         snake(name)

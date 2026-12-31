@@ -406,7 +406,7 @@ doc = "Height of each row in logical pixels; `auto` is that of the first row tha
 name = "sort"
 type = "SortOrder"
 default = "none"
-doc = "The arrow in the header. The rows are as the records are: the application sorts these."
+doc = "The arrow in the header. The rows are as the records are, which the application sorts, unless the records are kept sorted: then they set this."
 
 [[property]]
 name = "shortcut"

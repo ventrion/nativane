@@ -282,12 +282,15 @@ files.update("src/main.rs", |file| file.size = 12);
 | `update(key, \|record\| ...)` | Changes one in place, and returns whether there was one. The key stays the same. |
 | `remove(key)` | Takes it out, and returns whether there was one. |
 | `sort_by(\|a, b\| ...)` | Sorts them. Records that come later are not sorted in. |
+| `keep_sorted(column, \|a, b\| ...)` | A click on the header of the column sorts them by this order, and they stay sorted, see below. |
 | `set(records)` | Replaces all. |
 | `all()` | A copy of all of them, a `Vec<T>` in their order, as to save them. |
 | `map(\|records\| ...)` | A signal of all of them, a slice, for example for their number. |
 | `selected(&keys)` | A signal of the records with the keys of another signal, a `Vec<T>` in their order. What is gone is not in it. |
 
 Two records with the same key, or an empty key, are an error, which changes nothing, and so is an `update` of a record that was replaced while its function ran. `get`, `update` and `remove` of a key that is gone do nothing. `insert` and `remove` move every record after theirs, so take many out with one `set` of those that stay.
+
+**Kept sorted.** Call `keep_sorted` once for each column. The first one named sorts at the start; a click on another sorts by that, a second click on the same one reverses, and the arrow shows it. Equal records keep their order, also reversed, the selection stays with its records, and the column's own click handler runs after the sort. A new, changed or replaced record goes to its place, so `sort_by` and `insert` are errors from then on. Do not sort by hand.
 
 A [List](#list) shows the same records as rows of nodes:
 
@@ -1318,7 +1321,7 @@ table.context_menu(ui.menu().child(delete));
 
 A column of a Table, with its header.
 
-`text` is its header. The Table does not sort: the application does, in `on_click` of the TableColumn, and `sort` shows the arrow. A column is 120 pixels wide where `width` says nothing else, and what is left of the width of the Table is shared by `grow`. The user may drag its width, and the application does not learn of that.
+`text` is its header. The Table does not sort: name the column to the records with `keep_sorted`, and a click on it sorts them and keeps them so. Else the application sorts, in `on_click` of the TableColumn, and `sort` shows the arrow. A column is 120 pixels wide where `width` says nothing else, and what is left of the width of the Table is shared by `grow`. The user may drag its width, and the application does not learn of that.
 
 `ui.table_column()` makes one, a `TableColumn`. It has no children.
 
@@ -1328,7 +1331,7 @@ A column of a Table, with its header.
 | `width(width: impl IntoProperty<Length>)` | `Length::AUTO` | Width in logical pixels; for a Window or Dialog, the initial content width. |
 | `grow(grow: impl IntoProperty<f64>)` | `0` | Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width. Smallest: `0`. |
 | `text_align(text_align: impl IntoProperty<TextAlign>)` | `TextAlign::Start` | Where the texts of the column and its header are. |
-| `sort(sort: impl IntoProperty<SortOrder>)` | `SortOrder::None` | The arrow in the header. The rows are as the records are: the application sorts these. |
+| `sort(sort: impl IntoProperty<SortOrder>)` | `SortOrder::None` | The arrow in the header. The rows are as the records are, which the application sorts, unless the records are kept sorted: then they set this. |
 
 Shared properties: [common](#shared-common).
 

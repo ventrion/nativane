@@ -287,8 +287,18 @@ pub struct Repository {
 }
 
 /// The names of the methods of the records, in the order of the tables.
-const RECORDS: [&str; 10] = [
-    "get", "put", "insert", "update", "remove", "sort", "set", "all", "map", "selected",
+const RECORDS: [&str; 11] = [
+    "get",
+    "put",
+    "insert",
+    "update",
+    "remove",
+    "sort",
+    "keep_sorted",
+    "set",
+    "all",
+    "map",
+    "selected",
 ];
 
 /// The languages, in the order of [`FILES`] after the skill.
@@ -568,7 +578,11 @@ fn records(pages: &[Page<'_>]) -> Result<Vec<RecordMethod>, ReferenceError> {
             && RECORDS
                 .iter()
                 .zip(&found)
-                .all(|(name, (call, _))| call.to_lowercase().contains(name));
+                // Go writes a name of two words as `KeepSorted`.
+                .all(|(name, (call, _))| {
+                    let call = call.to_lowercase().replace('_', "");
+                    call.contains(&name.replace('_', ""))
+                });
         if !names_match {
             return Err(page.error(format!(
                 "the table of the records does not have {}",

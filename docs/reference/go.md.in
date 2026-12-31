@@ -114,12 +114,15 @@ The function of `nativane.TableRecords(table, files, ...)` returns the texts of 
 | `Update(key, func(record *T) { ... })` | Changes one in place, and returns whether there was one. The key stays the same. |
 | `Remove(key)` | Takes it out, and returns whether there was one. |
 | `SortFunc(func(a, b T) int { ... })` | Sorts them. Records that come later are not sorted in. |
+| `KeepSorted(column, func(a, b T) int { ... })` | A click on the header of the column sorts them by this order, and they stay sorted, see below. |
 | `Set(records)` | Replaces all by the elements of a slice, which it copies. |
 | `All()` | A copy of all of them, a `[]T` in their order, as to save them. |
 | `nativane.MapRecords(files, func(records []T) R { ... })` | A signal of all of them, for example for their number. The function neither changes nor keeps the slice. |
 | `Selected(keys)` | A signal of the records with the keys of another signal, a `[]T` in their order. What is gone is not in it. |
 
 Two records with the same key, or an empty key, are an error, which changes nothing, and so is an `Update` of a record that was replaced while its function ran. `Get`, `Update` and `Remove` of a key that is gone do nothing. If the function for the texts panics, or returns another number of them, the rows stay empty and the handler of `App.OnError` learns of it. `Insert` and `Remove` move every record after theirs, so take many out with one `Set` of those that stay.
+
+**Kept sorted.** Call `KeepSorted` once for each column. The first one named sorts at the start; a click on another sorts by that, a second click on the same one reverses, and the arrow shows it. Equal records keep their order, also reversed, the selection stays with its records, and the column's own click handler runs after the sort. A new, changed or replaced record goes to its place, so `SortFunc` and `Insert` are errors from then on. Do not sort by hand.
 
 A [List](#list) shows the same records as rows of nodes:
 

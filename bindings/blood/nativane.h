@@ -4368,8 +4368,9 @@ nva_status nva_table_column_bind_text_align(nva_node node,
         const nva_signal *signals, size_t count, nva_value_fn value,
         void *user_data, nva_release_fn release);
 
-/* The arrow in the header. The rows are as the records are: the application
-   sorts these. Default: NVA_SORT_ORDER_NONE. */
+/* The arrow in the header. The rows are as the records are, which the
+   application sorts, unless the records are kept sorted: then they set this.
+   Default: NVA_SORT_ORDER_NONE. */
 nva_status nva_table_column_set_sort(nva_node node, nva_sort_order value);
 
 /* Has `sort` follow signals, through nva_value_set_enum, until it is set or
