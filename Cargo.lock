@@ -1183,8 +1183,11 @@ version = "0.1.0"
 dependencies = [
  "gtk4",
  "nativane",
+ "nativane-inspect",
  "serde_json",
+ "tempfile",
  "webkit6",
+ "x11rb",
 ]
 
 [[package]]

@@ -1,0 +1,95 @@
+//! A small server for the pages of a test, on the loopback address only.
+
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::{Arc, Mutex};
+
+/// The status, more lines of the head, and the body.
+type Page = (u16, String, String);
+
+#[derive(Default)]
+struct Shared {
+    pages: Mutex<HashMap<String, Page>>,
+    asked: Mutex<Vec<String>>,
+}
+
+pub struct Server {
+    shared: Arc<Shared>,
+    port: u16,
+}
+
+impl Server {
+    pub fn start() -> Server {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let shared = Arc::<Shared>::default();
+        let serving = Arc::clone(&shared);
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let shared = Arc::clone(&serving);
+                std::thread::spawn(move || answer(stream, &shared));
+            }
+        });
+        Server { shared, port }
+    }
+
+    /// An address on this server.
+    pub fn at(&self, path: &str) -> String {
+        format!("http://127.0.0.1:{}{path}", self.port)
+    }
+
+    /// The same page under another name, so of another origin and another site.
+    pub fn elsewhere(&self, path: &str) -> String {
+        format!("http://localhost:{}{path}", self.port)
+    }
+
+    pub fn html(&self, path: &str, body: &str) -> &Server {
+        self.page(path, 200, "Content-Type: text/html; charset=utf-8", body)
+    }
+
+    pub fn page(&self, path: &str, status: u16, head: &str, body: &str) -> &Server {
+        let page = (status, head.to_owned(), body.to_owned());
+        self.shared.pages.lock().unwrap().insert(path.into(), page);
+        self
+    }
+
+    /// What was asked for that begins with this, with what stands behind `?`.
+    pub fn asked(&self, path: &str) -> Vec<String> {
+        let asked = self.shared.asked.lock().unwrap();
+        let all = asked.iter().filter(|one| one.starts_with(path));
+        all.cloned().collect()
+    }
+}
+
+fn answer(mut stream: TcpStream, shared: &Shared) {
+    let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
+    let Some(Ok(first)) = lines.next() else {
+        return;
+    };
+    // Whoever sends a form is not listened to further than its head.
+    for line in lines.map_while(Result::ok) {
+        if line.is_empty() {
+            break;
+        }
+    }
+    let asked = first.split(' ').nth(1).unwrap_or("/").to_owned();
+    let path = asked.split('?').next().unwrap_or_default().to_owned();
+    shared.asked.lock().unwrap().push(asked);
+    let page = shared.pages.lock().unwrap().get(&path).cloned();
+    let (status, head, body) = match page {
+        Some(page) => page,
+        None => (404, "Content-Type: text/plain".into(), String::new()),
+    };
+    let head = if head.is_empty() {
+        head
+    } else {
+        format!("{head}\r\n")
+    };
+    let _ = write!(
+        stream,
+        "HTTP/1.1 {status} OK\r\n{head}Access-Control-Allow-Origin: *\r\n\
+         Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+}

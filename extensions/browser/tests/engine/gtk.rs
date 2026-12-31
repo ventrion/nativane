@@ -1,0 +1,250 @@
+//! A window of GTK4 with a view in it, and its user: real events of X through XTEST.
+
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use gtk4::glib;
+use gtk4::prelude::*;
+use x11rb::connection::Connection;
+use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, InputFocus, MapState};
+use x11rb::protocol::xtest::ConnectionExt as _;
+use x11rb::rust_connection::RustConnection;
+
+pub use gtk4::Widget;
+
+pub const RETURN: u32 = 0xff0d;
+pub const TAB: u32 = 0xff09;
+const SHIFT: u32 = 0xffe1;
+
+const KEY_PRESS: u8 = 2;
+const KEY_RELEASE: u8 = 3;
+const BUTTON_PRESS: u8 = 4;
+const BUTTON_RELEASE: u8 = 5;
+const MOTION: u8 = 6;
+
+pub fn start() {
+    gtk4::init().unwrap();
+}
+
+/// Runs the loop until something is so.
+#[track_caller]
+pub fn wait_until(what: &str, mut is_so: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let context = glib::MainContext::default();
+    // So that the loop looks again when nothing happens.
+    let tick = glib::timeout_add_local(Duration::from_millis(5), || glib::ControlFlow::Continue);
+    let is_done = loop {
+        if is_so() {
+            break true;
+        }
+        if Instant::now() > deadline {
+            break false;
+        }
+        context.iteration(true);
+    };
+    tick.remove();
+    assert!(is_done, "waited in vain for {what}");
+}
+
+pub fn is_shown(widget: &Widget) -> bool {
+    widget.is_mapped()
+}
+
+/// How many windows the program has.
+pub fn windows() -> usize {
+    gtk4::Window::list_toplevels().len()
+}
+
+/// Has the engine pretend that there are a camera and a microphone.
+pub fn give_camera(widget: &Widget) {
+    let web = widget.first_child().and_downcast::<webkit6::WebView>();
+    let settings = webkit6::prelude::WebViewExt::settings(&web.unwrap()).unwrap();
+    settings.set_enable_mock_capture_devices(true);
+    settings.set_enable_media_stream(true);
+}
+
+/// What has the focus in a window.
+pub fn focus(window: &gtk4::Window) -> &'static str {
+    let focus = gtk4::prelude::GtkWindowExt::focus(window);
+    match focus.map(|focus| focus.type_().name()) {
+        Some("GtkText") => "text",
+        Some("GtkButton") => "button",
+        Some("WebKitWebView") => "page",
+        Some(_) => "something else",
+        None => "nothing",
+    }
+}
+
+/// The only window of an application.
+pub fn window_of_the_application() -> gtk4::Window {
+    let mut all = gtk4::Window::list_toplevels().into_iter();
+    let window = all.find_map(|one| {
+        one.downcast::<gtk4::Window>()
+            .ok()
+            .filter(|w| w.is_mapped())
+    });
+    window.unwrap()
+}
+
+/// The widget of the view, wherever in the window it is.
+pub fn view_in(widget: &impl IsA<Widget>) -> Option<Widget> {
+    let mut child = widget.first_child();
+    while let Some(one) = child {
+        if one.type_().name() == "NativaneBrowser" {
+            return Some(one);
+        }
+        if let Some(found) = view_in(&one) {
+            return Some(found);
+        }
+        child = one.next_sibling();
+    }
+    None
+}
+
+pub fn size(widget: &Widget) -> (i32, i32) {
+    (widget.width(), widget.height())
+}
+
+pub struct Desk {
+    pub window: gtk4::Window,
+    pub all: gtk4::Box,
+}
+
+impl Desk {
+    /// A window that shows a view.
+    pub fn new(view: &Widget) -> Desk {
+        let all = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        view.set_vexpand(true);
+        all.append(view);
+        let window = gtk4::Window::builder()
+            .title("Browser")
+            .default_width(400)
+            .default_height(300)
+            .child(&all)
+            .build();
+        window.present();
+        wait_until("the window", || view.is_mapped() && view.width() > 0);
+        Desk { window, all }
+    }
+
+    /// The window of an application that has a view in it.
+    pub fn at(window: gtk4::Window) -> Desk {
+        let all = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        Desk { window, all }
+    }
+
+    /// Puts a default button below the view, and counts how often it is pressed.
+    pub fn add_default_button(&self) -> Rc<Cell<u32>> {
+        let button = gtk4::Button::with_label("Default");
+        self.all.append(&button);
+        self.window.set_default_widget(Some(&button));
+        let presses = Rc::<Cell<u32>>::default();
+        let pressed = Rc::clone(&presses);
+        button.connect_clicked(move |_| pressed.set(pressed.get() + 1));
+        presses
+    }
+
+    /// Takes the focus away from the view.
+    pub fn leave(&self) {
+        gtk4::prelude::GtkWindowExt::set_focus(&self.window, None::<&Widget>);
+    }
+
+    fn user(&self) -> (RustConnection, u32, u32) {
+        let (x, screen) = x11rb::connect(None).unwrap();
+        let root = x.setup().roots[screen].root;
+        let title = self.window.title().unwrap();
+        let mut found = 0;
+        wait_until("the window of X", || {
+            let children = x.query_tree(root).unwrap().reply().unwrap().children;
+            let is_ours = |&child: &u32| {
+                let name = AtomEnum::WM_NAME;
+                let name = x.get_property(false, child, name, AtomEnum::ANY, 0, 1024);
+                let state = x.get_window_attributes(child).unwrap().reply();
+                name.unwrap()
+                    .reply()
+                    .is_ok_and(|n| n.value == title.as_bytes())
+                    && state.is_ok_and(|state| state.map_state == MapState::VIEWABLE)
+            };
+            found = children.into_iter().find(is_ours).unwrap_or_default();
+            found != 0
+        });
+        let parent = InputFocus::PARENT;
+        let focus = x.set_input_focus(parent, found, x11rb::CURRENT_TIME);
+        focus.unwrap().check().unwrap();
+        wait_until("the window to be active", || self.window.is_active());
+        (x, root, found)
+    }
+
+    pub fn hide_and_show(&self, widget: &Widget) {
+        widget.set_visible(false);
+        wait_until("it to be hidden", || !widget.is_mapped());
+        widget.set_visible(true);
+        wait_until("it to be shown", || widget.is_mapped());
+    }
+
+    /// Takes a widget into another window, and back.
+    pub fn move_to_another(&self, widget: &Widget) {
+        self.all.remove(widget);
+        let other = Desk::new(widget);
+        other.all.remove(widget);
+        self.all.append(widget);
+        wait_until("it to be back", || widget.is_mapped());
+    }
+
+    /// Clicks in the middle of a widget.
+    pub fn click(&self, widget: &impl IsA<Widget>) {
+        self.click_with(widget, 1);
+    }
+
+    pub fn click_with(&self, widget: &impl IsA<Widget>, button: u8) {
+        let (x, root, window) = self.user();
+        let bounds = widget.compute_bounds(&self.window).unwrap();
+        let (dx, dy) = self.window.surface_transform();
+        let origin = x.get_geometry(window).unwrap().reply().unwrap();
+        let left = f64::from(bounds.x() + bounds.width() / 2.0) + dx;
+        let top = f64::from(bounds.y() + bounds.height() / 2.0) + dy;
+        let (left, top) = (left as i16 + origin.x, top as i16 + origin.y);
+        for (kind, detail) in [
+            (MOTION, 0),
+            (BUTTON_PRESS, button),
+            (BUTTON_RELEASE, button),
+        ] {
+            let now = x11rb::CURRENT_TIME;
+            x.xtest_fake_input(kind, detail, now, root, left, top, 0)
+                .unwrap();
+        }
+        x.get_input_focus().unwrap().reply().unwrap();
+    }
+
+    /// Presses a key that every keyboard has.
+    pub fn press(&self, symbol: u32, with_shift: bool) {
+        let (x, root, _) = self.user();
+        let (first, last) = (x.setup().min_keycode, x.setup().max_keycode);
+        let mapping = x.get_keyboard_mapping(first, last - first + 1);
+        let mapping = mapping.unwrap().reply().unwrap();
+        let of = |symbol: u32| {
+            let mut keys = mapping.keysyms.chunks(mapping.keysyms_per_keycode.into());
+            first + keys.position(|key| key[0] == symbol).unwrap() as u8
+        };
+        let send = |kind, symbol| {
+            x.xtest_fake_input(kind, of(symbol), x11rb::CURRENT_TIME, root, 0, 0, 0)
+                .unwrap();
+        };
+        if with_shift {
+            send(KEY_PRESS, SHIFT);
+        }
+        send(KEY_PRESS, symbol);
+        send(KEY_RELEASE, symbol);
+        if with_shift {
+            send(KEY_RELEASE, SHIFT);
+        }
+        x.get_input_focus().unwrap().reply().unwrap();
+    }
+}
+
+impl Drop for Desk {
+    fn drop(&mut self) {
+        self.window.destroy();
+    }
+}

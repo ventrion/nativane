@@ -35,3 +35,23 @@ webkit6 = { version = "0.6", features = ["v2_50"], optional = true }
 
 [dev-dependencies]
 nativane = { workspace = true, features = ["headless", "inspect"] }
+nativane-inspect = { workspace = true, default-features = true }
+tempfile.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# Types and clicks like a user, as the tests of `nativane-gtk` do.
+x11rb = { version = "0.13", features = ["xtest"] }
+
+# The engines run on the main thread only.
+[[test]]
+name = "engine"
+harness = false
+
+# The example, as an agent operates it.
+[[test]]
+name = "program"
+required-features = ["nativane", "widget"]
+
+[[example]]
+name = "browser"
+required-features = ["nativane"]

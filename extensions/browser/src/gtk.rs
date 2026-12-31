@@ -300,7 +300,7 @@ impl View {
     /// Whether the page, or a frame inside it, may go to an address.
     fn goes(&self, page: &Page, decision: &PolicyDecision) -> bool {
         let decision = decision.downcast_ref::<NavigationPolicyDecision>();
-        let Some(mut action) = decision.and_then(|decision| decision.navigation_action()) else {
+        let Some(action) = decision.and_then(|decision| decision.navigation_action()) else {
             return false;
         };
         let address = action.request().and_then(|request| request.uri());

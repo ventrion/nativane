@@ -3,6 +3,8 @@
 #
 #   scripts/check.sh                  core, gtk and web, at the same time
 #   scripts/check.sh core|gtk|web     one part
+#   scripts/check.sh browser          the browser view with WebKitGTK; only by its name, as
+#                                     it needs a larger image and the build cache of gtk
 #   scripts/check.sh site             the website; only by its name, as it shares
 #                                     the tools of web
 #   scripts/check.sh macos            the part for a Mac, on a Mac
@@ -29,7 +31,7 @@ cd "$root"
 export CARGO_INCREMENTAL=0
 
 usage() {
-    echo "usage: scripts/check.sh [core|gtk|web|site|macos]" >&2
+    echo "usage: scripts/check.sh [core|gtk|web|browser|site|macos]" >&2
     exit 2
 }
 
@@ -129,7 +131,7 @@ check_target() {
     local target=$1 status libdir
     cargo check --locked -p nativane-core -p nativane-headless -p nativane-inspect \
         -p nativane-cli -p nativane -p nativane-ffi -p nativane-win32 -p nativane-appkit \
-        -p nativane-extension-test --all-targets --all-features --target "$target" \
+        -p nativane-extension-test -p nativane-browser --all-targets --all-features --target "$target" \
         && cargo check --locked "${conformance_headless[@]}" --all-targets --target "$target" \
         && return
     status=$?
@@ -242,7 +244,11 @@ steps_gtk() {
     if ! podman image exists "$image"; then
         step image build_gtk_image "$image"
     fi
+    run_gtk_container gtk-inside
+}
 
+# Runs steps in a container of $image, for steps_gtk and steps_browser.
+run_gtk_container() {
     # Root in a rootless container is the calling user, so files created in
     # the checkout belong to that user. label=disable instead of relabelling
     # the checkout for SELinux.
@@ -265,9 +271,37 @@ steps_gtk() {
         "$image" \
         dbus-run-session -- \
         xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24 -noreset" \
-        /work/scripts/check.sh __steps gtk-inside \
+        /work/scripts/check.sh __steps "$1" \
         2> >(tee "$logs/$part/container.log" >&2) || status=$?
     exit "$status"
+}
+
+# The same for the browser view, with an image that has WebKitGTK on top of that of gtk.
+steps_browser() {
+    local image home build base
+    gtk_container
+    base=$image
+    podman image exists "$base" || step image build_gtk_image "$base"
+    image=localhost/nativane-webkit-check:$(cat containers/{gtk,webkit}/Containerfile \
+        | sha256sum | cut -c1-16)
+    podman image exists "$image" || step webkit-image podman build --build-arg BASE="$base" \
+        --tag "$image" --file containers/webkit/Containerfile containers/webkit
+    run_gtk_container browser-inside
+}
+
+steps_browser_inside() {
+    step lock-file check_lock_file
+    # Its files are looked at for what the pages have left there.
+    export HOME=/tmp/home
+    mkdir -p "$HOME"
+    step clippy cargo clippy --locked -p nativane-browser --features c-abi --all-targets \
+        -- -D warnings
+    step test-build cargo test --locked -p nativane-browser --no-run
+    step test timeout --kill-after=10 300 cargo test --locked -p nativane-browser
+    step tests-ran some_tests_ran "$logs/browser/test.log"
+    # As a library for the other languages.
+    step library cargo build --locked -p nativane-browser --lib --no-default-features \
+        --features "c-abi widget"
 }
 
 # GTK watches the folders of a dialog for files with inotify, and ends a test with
@@ -599,6 +633,10 @@ steps_macos() {
         cargo test --locked --no-fail-fast -p nativane-conformance --test bindings
     step appkit-binding-test timeout --kill-after=10 300 \
         cargo test --locked --no-fail-fast -p nativane --features inspect
+    # The browser view, with pages of its own server.
+    $lint browser-clippy cargo clippy --locked -p nativane-browser --features c-abi --all-targets \
+        -- -D warnings
+    step browser-test timeout --kill-after=10 300 cargo test --locked -p nativane-browser
     # What an application without a screen gets from the handles of the backend.
     step appkit-headless-test timeout --kill-after=10 300 \
         cargo test --locked --no-fail-fast -p nativane --features "headless inspect" \
@@ -695,12 +733,12 @@ run_part() {
         timeout --kill-after=15 "$limit" "$script" __steps "$part" \
         > >(tee "$logs/$part/output.log") 2>&1 &
     local child=$!
-    trap 'kill -TERM "$child" 2> /dev/null; [[ $part != gtk ]] || podman rm --force --ignore "$container" > /dev/null 2>&1; exit 130' INT TERM
+    trap 'kill -TERM "$child" 2> /dev/null; [[ $part != gtk && $part != browser ]] || podman rm --force --ignore "$container" > /dev/null 2>&1; exit 130' INT TERM
     wait "$child" || status=$?
     trap - INT TERM
 
     if ((status != 0)); then
-        [[ $part != gtk ]] || podman rm --force --ignore "$container" > /dev/null 2>&1 || true
+        [[ $part != gtk && $part != browser ]] || podman rm --force --ignore "$container" > /dev/null 2>&1 || true
         report_failure "$part" "$status" "$start" > "$logs/$part/report"
     fi
     echo "$((SECONDS - start))" > "$logs/$part/seconds"
@@ -744,13 +782,15 @@ case ${1:-} in
             core) part=core; steps_core ;;
             gtk) part=gtk; steps_gtk ;;
             gtk-inside) part=gtk; steps_gtk_inside ;;
+            browser) part=browser; steps_browser ;;
+            browser-inside) part=browser; steps_browser_inside ;;
             web) part=web; steps_web ;;
             site) part=site; steps_site ;;
             macos) part=macos; steps_macos ;;
             *) usage ;;
         esac
         ;;
-    core | gtk | web | site | macos)
+    core | gtk | web | browser | site | macos)
         (($# == 1)) || usage
         status=0
         run_part "$1" || status=$?
