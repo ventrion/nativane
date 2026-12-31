@@ -16,7 +16,7 @@ All packages have one version, and are published together by [release.yml](../.g
 1. `cargo xtask version 0.2.0`, then `cargo xtask gen`, and write `docs/releases/0.2.0.md`. With the change of the version comes that of `Cargo.lock`.
 2. Put the label `run-release` on the pull request. It does all but the publishing: each crate is built from its package alone, and applications in C++, Go and Python are started and operated with the archives and the wheels, on machines that did not build them.
 3. After the merge, tag the commit on `main`: `git tag v0.2.0 && git push origin v0.2.0`.
-4. The owner approves the environment `release` in the run. Nothing is published before that.
+4. The owner approves the environment `release` in the run. Nothing is published before that. The job `try-arm-mac` holds nothing up, as GitHub often has no such Mac. Without it, put the files of the artifact `library-macos` into `target/dist` on one and run `scripts/release/library.sh test`.
 5. Put the new version into the formula of the tap, with the SHA-256 of the crate `nativane-cli`.
 
 A run can be repeated after a failure (`gh run rerun --failed`): what is published already is left out. A published version cannot be replaced. If one is broken, yank it on crates.io and PyPI, and publish the next.
