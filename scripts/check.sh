@@ -8,7 +8,7 @@
 #   scripts/check.sh macos            the part for a Mac, on a Mac
 #
 # Environment:
-#   NATIVANE_CHECK_TIMEOUT   hard limit for each part in seconds (default 900)
+#   NATIVANE_CHECK_TIMEOUT   hard limit for each part in seconds (default 1200)
 #   NATIVANE_GTK_CACHE_DIR   keep the container's cargo caches in this directory
 #                         instead of named volumes (used by CI)
 #   NATIVANE_PLAYWRIGHT_WITH_DEPS
@@ -22,7 +22,7 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 script=$root/scripts/check.sh
 logs=$root/target/check
 parts=(core gtk web)
-limit=${NATIVANE_CHECK_TIMEOUT:-900}
+limit=${NATIVANE_CHECK_TIMEOUT:-1200}
 cd "$root"
 # A check run gains little from incremental builds, whose caches take up to 1 GB.
 # The script sets this again when it runs inside the GTK container.
