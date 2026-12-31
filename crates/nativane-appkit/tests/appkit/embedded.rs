@@ -1,7 +1,9 @@
 //! A Window in a window that a program of AppKit has made, with a loop of that program.
 
 use std::cell::{Cell, RefCell};
+use std::ptr::NonNull;
 use std::rc::Rc;
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use nativane_appkit::Running;
@@ -17,8 +19,8 @@ use nativane_core::{
     Value, WidgetKind,
 };
 use objc2::rc::{Retained, Weak, autoreleasepool};
-use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
-use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
+use objc2::runtime::{AnyClass, AnyObject, Imp, NSObject, NSObjectProtocol, ProtocolObject, Sel};
+use objc2::{ClassType, DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_foundation::{
     NSDate, NSDefaultRunLoopMode, NSPoint, NSRect, NSRunLoop, NSRunLoopMode, NSSize, NSString,
 };
@@ -70,30 +72,18 @@ const PATIENCE: Duration = Duration::from_secs(20);
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
-struct OfAround {
-    seen: Rc<RefCell<Vec<&'static str>>>,
-    has_got: Rc<Cell<bool>>,
-}
-
 define_class!(
     /// A window of a program, and what reaches it.
     // SAFETY: `NSWindow` has no requirements for these methods, and there is no `Drop`.
     #[unsafe(super = NSWindow)]
     #[thread_kind = MainThreadOnly]
-    #[ivars = OfAround]
+    #[ivars = Rc<RefCell<Vec<&'static str>>>]
     struct AroundWindow;
 
     impl AroundWindow {
-        #[unsafe(method(sendEvent:))]
-        fn send_event(&self, event: &NSEvent) {
-            self.ivars().has_got.set(true);
-            // SAFETY: with what this method was called with.
-            unsafe { msg_send![super(self), sendEvent: event] }
-        }
-
         #[unsafe(method(cancelOperation:))]
         fn cancel(&self, _: Option<&AnyObject>) {
-            self.ivars().seen.borrow_mut().push("escape");
+            self.ivars().borrow_mut().push("escape");
         }
 
         #[unsafe(method(keyDown:))]
@@ -103,12 +93,12 @@ define_class!(
                 36 => "return",
                 _ => "key",
             };
-            self.ivars().seen.borrow_mut().push(name);
+            self.ivars().borrow_mut().push(name);
         }
 
         #[unsafe(method(pressed:))]
         fn pressed(&self, _: Option<&AnyObject>) {
-            self.ivars().seen.borrow_mut().push("default");
+            self.ivars().borrow_mut().push("default");
         }
     }
 );
@@ -121,7 +111,6 @@ struct Around {
     after: Retained<NSTextField>,
     button: Retained<NSButton>,
     seen: Rc<RefCell<Vec<&'static str>>>,
-    has_got: Rc<Cell<bool>>,
 }
 
 fn area(x: f64, y: f64, width: f64, height: f64) -> NSRect {
@@ -132,11 +121,7 @@ impl Around {
     fn new() -> Around {
         let main = main_thread();
         let seen = Rc::<RefCell<Vec<&'static str>>>::default();
-        let has_got = Rc::<Cell<bool>>::default();
-        let this = AroundWindow::alloc(main).set_ivars(OfAround {
-            seen: Rc::clone(&seen),
-            has_got: Rc::clone(&has_got),
-        });
+        let this = AroundWindow::alloc(main).set_ivars(Rc::clone(&seen));
         // SAFETY: the initializer of `NSWindow`. It is not released when it closes, which the
         // next call sees to.
         let window: Retained<AroundWindow> = unsafe {
@@ -179,7 +164,6 @@ impl Around {
             after,
             button,
             seen,
-            has_got,
         }
     }
 
@@ -218,9 +202,7 @@ impl Around {
     /// the events of the process is asked, and then the window gets it.
     fn press(&self, held: NSEventModifierFlags, key: Key) {
         let [down, up] = key_events(self.window.windowNumber(), held, key, false);
-        self.has_got.set(false);
-        // It hands a key only to a window that is in front.
-        if passes(&down) && !self.has_got.get() {
+        if passes(&down) {
             self.window.sendEvent(&down);
         }
         self.window.sendEvent(&up);
@@ -248,28 +230,52 @@ impl Drop for Around {
     }
 }
 
+type Watch = dyn Fn(NonNull<NSEvent>) -> *mut NSEvent;
+type Handler = block2::DynBlock<Watch>;
+type AddMonitor = extern "C-unwind" fn(&AnyClass, Sel, NSEventMask, &Handler) -> *mut AnyObject;
+
 thread_local! {
-    static HAS_COME: Cell<bool> = const { Cell::new(false) };
-    /// Whoever has begun to watch last is asked first, so this has to be there before the
-    /// first application.
-    static LAST_WATCH: Retained<AnyObject> = {
-        let note = block2::RcBlock::new(|event: std::ptr::NonNull<NSEvent>| {
-            HAS_COME.set(true);
-            event.as_ptr()
-        });
-        // SAFETY: the block returns the event that it gets.
-        let watch = unsafe {
-            NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::Any, &note)
-        };
-        watch.unwrap()
-    };
+    /// What the backend does with an event that `NSApplication` is about to hand on.
+    static HANDLER: RefCell<Option<block2::RcBlock<Watch>>> =
+        const { RefCell::new(None) };
+}
+static ADD_MONITOR: OnceLock<Imp> = OnceLock::new();
+
+extern "C-unwind" fn note_monitor(
+    class: &AnyClass,
+    name: Sel,
+    events: NSEventMask,
+    handler: &Handler,
+) -> *mut AnyObject {
+    // AppKit itself watches some, too.
+    let of_backend =
+        NSEventMask::KeyDown | NSEventMask::LeftMouseDown | NSEventMask::RightMouseDown;
+    if events == of_backend {
+        HANDLER.set(Some(handler.copy()));
+    }
+    // SAFETY: only the type of the pointer changes, which is that of this method.
+    let own: AddMonitor = unsafe { std::mem::transmute(*ADD_MONITOR.get().unwrap()) };
+    own(class, name, events, handler)
 }
 
-/// Whether an event gets through those who watch the events of this process.
+/// Notes who watches the events of this process from now on. `NSApplication` asks them in no
+/// certain order, so another one does not learn what has become of an event.
+fn note_monitors() {
+    ADD_MONITOR.get_or_init(|| {
+        let name = sel!(addLocalMonitorForEventsMatchingMask:handler:);
+        let method = NSEvent::class().class_method(name).unwrap();
+        // SAFETY: the function has the signature of the method.
+        unsafe {
+            let new = std::mem::transmute::<AddMonitor, Imp>(note_monitor);
+            method.set_implementation(new)
+        }
+    });
+}
+
+/// Whether an event gets past the backend.
 fn passes(event: &NSEvent) -> bool {
-    HAS_COME.set(false);
-    platform().sendEvent(event);
-    HAS_COME.get()
+    let handler = HANDLER.with_borrow(Clone::clone);
+    handler.is_none_or(|handler| !handler.call((NonNull::from(event),)).is_null())
 }
 
 /// One round of the loop of a program.
@@ -313,7 +319,7 @@ struct Page {
 }
 
 fn page() -> Page {
-    LAST_WATCH.with(|_| ());
+    note_monitors();
     let mut made = None;
     let closed = Rc::new(Cell::new(0));
     let count = Rc::clone(&closed);
@@ -615,6 +621,11 @@ fn return_stays_in_the_tree_and_escape_leaves_it() {
         let [down, _] = key_events(around.window.windowNumber(), held, RETURN, false);
         assert!(passes(&down));
     }
+    // Those keys come from `NSApplication`.
+    let none = NSEventModifierFlags::empty();
+    let [down, _] = key_events(around.window.windowNumber(), none, RETURN, false);
+    platform().sendEvent(&down);
+    wait_for("the click", || page.clicked.take() == [primary]);
     // Outside, nothing of the tree answers.
     around.window.makeFirstResponder(Some(&around.after));
     around.tap(RETURN);
