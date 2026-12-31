@@ -222,7 +222,7 @@ class Canvas(Extension):
     def on_frame_(self, handler: Callable[[], object]) -> Self:
         """Another drawing may be needed: the size or the chosen part is another one, or
         the time has come that ``animate`` has asked for."""
-        return self._on("on_frame", None, handler)
+        return self._hear("on_frame", None, handler)
 
     def view_(
         self

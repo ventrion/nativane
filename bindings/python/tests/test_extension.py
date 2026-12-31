@@ -44,6 +44,8 @@ class Sample:
         self.count = function("count", ctypes.c_int32)
         self.step = function("step", None, ctypes.c_double)
         self.idle = function("idle", None)
+        self.ask = function("ask", None)
+        self.freed_within = function("freed_within", ctypes.c_int32)
         self.amount = function("amount", ctypes.c_double)
         self.lead = function("lead", None, ctypes.c_double)
         self.keep_with = function("keep_with", None, ctypes.c_int32)
@@ -724,6 +726,93 @@ class Extensions(unittest.TestCase):
         self.assertEqual(held(), before)
         self.assertEqual(len(told), 5, told_of(told))
         self.assertEqual([e.receiver for e in told[:4]], ["Stepper"] * 4)
+
+    def test_an_internal_event_runs_at_once_and_only_computes(self) -> None:
+        told: list[Error] = []
+        library = self.library
+        calls: list[str] = []
+        at = 0
+
+        def interface(ui: Ui) -> Iterator[None]:
+            nonlocal at
+            count = ui.state(0)
+            number = stepper(ui)
+            ui.window().child(number)
+
+            def asked() -> None:
+                calls.append("asked")
+                # Never within itself.
+                library.ask()
+                if len(calls) == 1:
+                    count.set(1)
+                else:
+                    raise ValueError("no")
+
+            at = line() + 1
+            number._hear("test_on_ask", None, asked)
+            yield
+            library.ask()
+            # At once, and told in a turn that comes.
+            self.assertEqual((calls, count.get(), told), (["asked"], 0, []))
+            yield
+            self.assertEqual(len(told), 1)
+            library.ask()
+            self.assertEqual((len(calls), len(told)), (2, 1))
+            yield
+
+        run(interface, told.append)
+        self.assertEqual(
+            told_of(told),
+            [
+                "State.set: nothing can be changed while a signal, a text of a row or "
+                "an order is computed",
+                "Stepper.test_on_ask: the function has raised ValueError: no",
+            ],
+        )
+        self.assertEqual(told[1].lineno, at)
+        self.assertIsInstance(told[1].__cause__, ValueError)
+
+    def test_an_instance_is_never_freed_within_an_internal_event(self) -> None:
+        told: list[Error] = []
+        library = self.library
+        before = held()
+
+        def interface(ui: Ui) -> Iterator[None]:
+            window = ui.column()
+            ui.window().child(window)
+            for is_of_the_extension in (False, True):
+                number = stepper(ui)
+                window.child(number)
+                number._hear("test_on_ask", None, number.destroy)
+                yield
+                if is_of_the_extension:
+                    number._invoke("test_ask_of")
+                else:
+                    library.ask()
+                # Kept until the library is through with it.
+                self.assertEqual((library.count(), library.freed_within()), (1, -1))
+                yield
+                self.assertEqual((library.count(), library.freed_within()), (0, 0))
+            number = stepper(ui)
+            window.child(number)
+            number._hear("test_on_ask", None, number.destroy)
+            yield
+            # The application ends before the turn that would free it.
+            library.ask()
+            ui.quit()
+
+        run(interface, told.append)
+        self.assertEqual(told_of(told), [])
+        # Freed by the end, or else when the next one is made.
+
+        def build(ui: Ui) -> None:
+            stepper(ui).destroy()
+            ui.window()
+            ui.quit()
+
+        App(ID).run(build)
+        self.assertEqual((library.count(), library.freed_within()), (0, 0))
+        self.assertEqual(held(), before)
 
     def test_an_error_names_the_line_of_the_application(self) -> None:
         library = self.library

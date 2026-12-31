@@ -314,7 +314,7 @@ class InnerPicture(Extension):
 
     def on_drawing_wanted_(self, handler: Callable[[], object]) -> Self:
         """Only for code by hand */"""
-        return self._on("on_drawing_wanted", None, handler)
+        return self._hear("on_drawing_wanted", None, handler)
 
     def size_of_text_(self, of: builtins.str) -> tuple[builtins.float, builtins.bool]:
         """Only for code by hand \\

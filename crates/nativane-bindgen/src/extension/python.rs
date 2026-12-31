@@ -288,7 +288,11 @@ fn class(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
             ty.unwrap_or("None").to_owned(),
             "handler".to_owned(),
         ];
-        call(out, "return self._on", &arguments);
+        let on = match kind.is_heard(event) {
+            true => "return self._hear",
+            false => "return self._on",
+        };
+        call(out, on, &arguments);
     }
     for one in extension.kind_calls(kind) {
         let parameters = one.parameters.iter();

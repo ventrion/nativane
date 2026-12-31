@@ -6,7 +6,7 @@ import time
 from collections import deque
 from collections.abc import Callable, Iterable
 from threading import RLock, get_ident
-from typing import TYPE_CHECKING, Final, TypeVar, TypeVarTuple
+from typing import TYPE_CHECKING, Any, Final, TypeVar, TypeVarTuple
 from weakref import WeakValueDictionary
 
 from ._abi import ERROR_ENDED, ERROR_THREAD, OK
@@ -33,6 +33,7 @@ from ._values import Refused, kind_of, shown, utf8
 
 if TYPE_CHECKING:
     from ._node import _ColumnClick
+    from .extension import Computed
 
 T = TypeVar("T")
 Ts = TypeVarTuple("Ts")
@@ -93,7 +94,7 @@ class UiBase:
         self._recomputing = 0
         # Those of them that compute a signal, the innermost last, and the lines whose
         # signals have read what is no input of them. Each is told of once.
-        self._functions: list[Recomputation] = []
+        self._functions: list[Recomputation | Computed[Any]] = []
         # The TableColumns that hear a click or sort, by their node.
         self._columns: WeakValueDictionary[int, _ColumnClick] = WeakValueDictionary()
         self._told_at: set[tuple[str, int]] = set()
