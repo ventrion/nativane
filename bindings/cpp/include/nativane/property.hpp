@@ -391,7 +391,8 @@ public:
     {
         if constexpr (std::is_same_v<T, std::string>)
             return value_.start != nullptr || value_.size == 0;
-        return true;
+        else
+            return true;
     }
     T value() const
     {

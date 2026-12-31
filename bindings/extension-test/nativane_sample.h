@@ -77,6 +77,8 @@ NATIVANE_SAMPLE_API void nativane_sample_stepper_free(nativane_sample_stepper *s
 
 /* For the tests alone: what an application never calls. */
 
+/* 1 with GTK: the stand-in without it has no widget that could be shown. */
+NATIVANE_SAMPLE_API int32_t nativane_sample_test_has_widget(void);
 /* The next `new` finds out this number, or fails. */
 NATIVANE_SAMPLE_API void nativane_sample_test_begin(double amount, int32_t fails);
 /* The instance that was made last, or NULL once it is freed, and how many there are. */

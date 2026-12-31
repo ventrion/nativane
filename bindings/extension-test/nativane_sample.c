@@ -352,6 +352,15 @@ int32_t nativane_sample_stepper_click_part(
     return 0;
 }
 
+int32_t nativane_sample_test_has_widget(void)
+{
+#ifdef SAMPLE_GTK
+    return 1;
+#else
+    return 0;
+#endif
+}
+
 void nativane_sample_test_begin(double amount, int32_t is_to_fail)
 {
     begins_with = amount;

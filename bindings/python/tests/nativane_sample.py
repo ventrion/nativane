@@ -3,7 +3,9 @@ write it. It is a module of its own, as its frames are not those of an applicati
 
 from __future__ import annotations
 
+import ctypes
 import enum
+import os
 from collections.abc import Callable
 from typing import Self
 
@@ -11,6 +13,11 @@ from nativane import Signal, Ui
 from nativane.extension import Extension, Library
 
 _LIBRARY = Library(__name__, "nativane_sample", version=(0, 1))
+
+# For the tests alone: the stand-in has no widget, and a generated binding always shows
+# the one of its library.
+_STAND_IN = ctypes.CDLL(os.environ["NATIVANE_SAMPLE_LIBRARY"])
+_HAS_WIDGET = bool(_STAND_IN.nativane_sample_test_has_widget())
 
 
 class Tone(enum.Enum):
@@ -24,6 +31,7 @@ class Stepper(Extension):
     """A number that the user changes with two buttons."""
 
     __slots__ = ()
+    _has_widget = _HAS_WIDGET
 
     def __init__(self, ui: Ui) -> None:
         super().__init__(ui, _LIBRARY, "stepper")
