@@ -54,7 +54,7 @@ A script in the HTML of the application has `nativane.send(text)`, which `on_mes
 
 **What a page can cause without end** is limited. Ten errors and ten new windows are told, and no more until the user clicks, types or drops something, or the application gives something. Of addresses and titles the newest is told, at most ten times in a second. A title has at most 1,000 characters.
 
-The user may choose a file for a page, or drop one into it, which gives it to a page that takes files. If the page takes nothing, a dropped file is not shown. The sandbox of the engine is on; nothing here turns it off.
+The user may choose a file for a page, or drop something into it, which a page gets that takes it. Else a dropped file is not shown. The sandbox of the engine is on; nothing here turns it off.
 
 ## Where the platforms differ
 
