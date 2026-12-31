@@ -12,6 +12,8 @@ The contract is section 11 of the architecture document; what a NativeHost has f
 
 **The library may not be called while it calls.** An event only hands a value over; the binding posts the handler, which then runs in a turn like every other. So nobody who writes a library has to think of a handler that destroys the widget in the middle of its click, which is where most libraries of widgets have their worst bugs. The price is one turn between the click and the handler, as with every control of ours.
 
+**An event names its property, so that an old value never replaces a new one.** Handlers are posted, and signals settle after each. If the widget tells of `b` and then of `c` before the turn, the state is `b` for a moment, and a property that simply followed it would take a browser back to `b`. The core holds such a value back for its own controls; here the binding does it, as only it knows both the events and the signal. For that it gives the library its function for such an event at once, also if the application has no handler.
+
 **Callbacks have no release function here.** The binding gives one function for each event, once, and keeps what it points to until `free` has returned. A release function would be one more thing to do right in every library, and only the binding calls it.
 
 **A status and a text for each error,** with the numbers of Nativane, so that the bindings report an error of an extension like their own: with the type, the method and the line of the application.
@@ -27,6 +29,8 @@ The contract is section 11 of the architecture document; what a NativeHost has f
 **Room for keys and the pointer.** `click` on a host names a part. A click, a drag or a key at a place, sent as the platform sends them, will be actions with names of their own, as they go to the widget and not to a function of the application. A host with parts but without `on_click_part` is `unsupported` until then, and may get a real click in the middle of the part later.
 
 **One name for everything.** The name of the package, such as `nativane-sample` or `acme-gauge`, is unique where it is published, so it is also the prefix of the C functions and the name of the library. Names that begin with `nativane` are ours.
+
+**What is generated for a kind is a few lines, and the rest is in the binding.** `nativane::extension` in Rust, `<nativane/extension.hpp>` in C++ and what Python and Go have for it keep the instance, the signals that its properties follow, its events and what an agent does. The generated code names functions of the library and their types, and nothing more. In Rust handles are `Copy`, so the application knows its instances by their nodes; in the other languages a handle refers to its instance.
 
 ## The browser view fits
 
@@ -57,6 +61,7 @@ The pen, and the function `canvas(ui, months, draw)`, are written by hand in eac
 - **Events with several values.** A handler gets one value everywhere. An event and a call that returns the rest do the same.
 - **One function for all properties, with a name as text.** Shorter for the library, but ADR 0006 holds here too: a wrong name should not compile.
 - **A refusal by the function for `set_value`.** It would be the first handler that returns something.
+- **`reset` as a `set_...`, which tells nobody.** So it was at first. Then neither the state of the application nor the value for an agent would learn of the new number. A call may cause events, a `set_...` may not.
 - **The value and the parts of an extension as part of its events.** They would be sent for every picture although nobody looks.
 
 ## Consequences

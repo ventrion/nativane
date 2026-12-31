@@ -1266,11 +1266,26 @@ It has these functions, with the name of the package in `snake_case` as prefix, 
 | `int32_t ..._click_part(stepper, name, name_len)` | with `parts`: does what a click on this part does |
 | `void ..._free(stepper)` | the end |
 
+The functions that it is given have these types, where `prefix` is `nativane_sample`:
+
+```c
+/* An event without a value, and one with a `bool` or an enum, an `f64` or a `string`. */
+typedef void (*prefix_fn)(void *user_data);
+typedef void (*prefix_i32_fn)(void *user_data, int32_t value);
+typedef void (*prefix_f64_fn)(void *user_data, double value);
+typedef void (*prefix_string_fn)(void *user_data, const char *text, size_t text_len);
+/* A part. */
+typedef void (*prefix_part_fn)(void *user_data, const char *name, size_t name_len,
+        const char *text, size_t text_len, double x, double y, double width, double height);
+```
+
+- **Places and sizes** are in logical pixels from the top left corner of the widget on every platform, also with Win32 and AppKit: the frames of parts, the fields of a drawing, and what a call returns.
 - **Errors.** A status is 0 or negative, with the numbers of `nva_status`: `value`, `state`, `platform`, `unsupported` and `internal` are what a library needs. A call that fails changes nothing. `new` works without the engine of the widget if that can be missing: the instance says so with an event.
 - **The widget** belongs to the instance, and whoever shows it may hold it too, as its platform counts that. With GTK the instance has a reference of its own, and no floating one is left. A window of Win32 is made as a child of `HWND_MESSAGE` with its natural size, in the pixels of the scale that it has there. It is a leaf with a natural size as any content of a NativeHost (section 6).
 - **`free`** may come at any time but while a function of the instance runs, also while the widget is shown or while something is loading. The instance gives up its widget, on Win32 it destroys the window, and calls nobody any more.
 - **Threads.** Everything happens on the thread that has called `new`, also the events. A library that works on other threads brings the result back itself.
-- **Events** are called at any time after the function was given, but never by a `set_...`: only what the user, the engine, `enter` or `click_part` causes is an event. An event that names a property tells of a change that the widget shows already. Whoever gets an event may not call the library before it has returned, and texts are valid until then. NULL takes a function away.
+- **Events** are called at any time after the function was given, but never by a `set_...`: only what the user, the engine, a call, `enter` or `click_part` causes is an event. So `reset` changes the number as the user does, and whoever follows the number hears of it. An event that names a property tells of a change that the widget shows already. Whoever gets an event may not call the library before it has returned, and texts are valid until then. NULL takes a function away.
+- **Before the function is there.** A library keeps what has happened until the function for it is given: that the engine is missing may be known within `new`. No function is called within `new` or `..._on_...`, but as soon as the loop comes back to the library.
 - **`set_...`** with the value that is there already does nothing, as the handler of an edit usually sets it again.
 - **What the user has not done** the library does not do: it prints nothing, and it does not take the focus.
 - **Version.** A binding asks for it before anything else and refuses a library that does not serve it, by the rules of section 8: the same major version and at least the minor one, and before 1.0 the same of both.
@@ -1282,9 +1297,11 @@ It has these functions, with the name of the package in `snake_case` as prefix, 
 `stepper(ui)`, in Go `sample.NewStepper(ui)`, makes a node and returns a handle of the type of the extension. It can be a child wherever a node can. It has the properties, events and calls of the description, the properties that every host has (`id`, `visible`, `enabled`, `accessible_label`, `accessible_description`, those of the layout), `follow`, `focus`, `detach` and `destroy`, and a context menu. What is for the widget of a host alone, such as `content`, it does not have.
 
 - **A property** takes a value or a signal. A value goes to the widget at once. A signal is followed as with `follow`, so first in the next turn; a value or another signal that is given later takes its place.
-- **A handler** runs in the turn after the event, as if it had been posted. A second one replaces the first.
+- **A handler** runs in the turn after the event, as if it had been posted: the one that is there by then. A second one replaces the first. It does not run any more once the node has ended.
+- **What the user does wins over what is older,** as with "Fast typing" in section 3. While an event that names a property waits for its turn, the binding gives the widget no value of this property. After the handler of the last one, and all that this has caused, it compares the signal that the property follows with what the event said that the widget has, and gives the value to the widget if it is another one. So a handler that rounds a number is seen, and an edit that no handler takes over is undone. A plain value that is given while an event waits is dropped, and without a signal the edit stays.
 - **A call** goes to the widget at once, and returns the handle if the description has no result for it.
-- **Errors** are collected or told like those of any other method: with the type of the extension, the method, and the line of the application, never one in the extension.
+- **Errors** are collected or told like those of any other method: with the type of the extension, the method, and the line of the application, never one in the extension. If the node cannot be made, because the library is missing for example, the method is `new`, and the handle can be used without further errors. What a library refuses that an agent has asked for is `enter` or `click_part`, with the line that has made the node.
+- **Without a screen** the instance is made, but its widget is not shown.
 - **The end.** The instance is freed when its node ends, whatever ends that.
 - **For an agent** the type of the node is shown as that of the extension, with its value and its parts, and `set_value` and `click` on a part are `enter` and `click_part` (section 7).
 
