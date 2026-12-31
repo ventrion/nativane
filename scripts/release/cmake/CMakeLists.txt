@@ -17,6 +17,8 @@ if(WIN32)
     set(library_dir bin)
 endif()
 set(package_dir lib/cmake/${EXTENSION_NAME})
+# Not written in the template, which would take `@rpath/@` for a variable of its own.
+set(soname "@rpath/${library_name}")
 
 configure_package_config_file(config.cmake.in ${EXTENSION_NAME}-config.cmake
     INSTALL_DESTINATION ${package_dir})

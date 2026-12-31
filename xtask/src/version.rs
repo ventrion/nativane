@@ -29,7 +29,10 @@ const PLACES: [(&str, &str); 6] = [
 const OF_EXTENSIONS: [(&str, &str); 3] = [
     ("python/pyproject.toml", "version = \""),
     ("python/pyproject.toml", "dependencies = [\"nativane~="),
-    ("go/go.mod", "require github.com/ventrion/nativane/bindings/go v"),
+    (
+        "go/go.mod",
+        "require github.com/ventrion/nativane/bindings/go v",
+    ),
 ];
 
 /// All places: those of Nativane, and those of the extensions that are there.

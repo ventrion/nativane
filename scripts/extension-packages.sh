@@ -56,6 +56,9 @@ def has(names: list[str], *wanted: str) -> None:
 
 
 with tarfile.open(one("*.tar.gz")) as archive:
+    (config,) = [name for name in archive.getnames() if name.endswith("/acme-gauge-config.cmake")]
+    text = archive.extractfile(config).read().decode()
+    assert 'IMPORTED_SONAME "@rpath/libacme_gauge.' in text, text
     has(archive.getnames(), "/include/acme_gauge.h", "/include/acme_gauge.hpp",
         "/lib/cmake/acme-gauge/acme-gauge-config.cmake", "/lib/libacme_gauge" +
         (".dylib" if sys.platform == "darwin" else ".so"))  # fmt: skip

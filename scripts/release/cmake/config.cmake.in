@@ -14,7 +14,7 @@ if(NOT TARGET @EXTENSION_NAME@::@EXTENSION_NAME@)
             IMPORTED_IMPLIB "${PACKAGE_PREFIX_DIR}/lib/@library_name@.lib")
     elseif(APPLE)
         set_property(TARGET @EXTENSION_NAME@::@EXTENSION_NAME@ PROPERTY
-            IMPORTED_SONAME "@rpath/@library_name@")
+            IMPORTED_SONAME "@soname@")
     else()
         set_property(TARGET @EXTENSION_NAME@::@EXTENSION_NAME@ PROPERTY IMPORTED_NO_SONAME TRUE)
     endif()
