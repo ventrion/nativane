@@ -363,6 +363,47 @@ fn a_dialog_blocks_only_the_window_around_and_goes_with_the_page() {
     page.wait_focus(input);
 }
 
+/// What is not a window of the backend's own kind: a Message, and the dialog of Windows, which
+/// is that of another thread.
+#[test]
+fn a_message_and_a_dialog_for_files_are_over_the_window_around() {
+    let scene = Scene::new();
+    let (page, around) = (&scene.page, &scene.around);
+    around.come_to_front();
+    page.wait_shown(page.column);
+    for kind in [WidgetKind::Message, WidgetKind::OpenDialog] {
+        let dialog = page.app.create(kind).unwrap();
+        page.app.open(dialog, page.window).unwrap();
+        // The one in front is owned by the window around, directly or not.
+        let is_over = || {
+            // SAFETY: take a handle, valid or not.
+            let front = unsafe { wm::GetForegroundWindow() };
+            // SAFETY: the same.
+            let owner = unsafe { wm::GetAncestor(front, wm::GA_ROOTOWNER) };
+            front != around.window && owner == around.window && !is_enabled(around.window)
+        };
+        wait_for("it is over the window", is_over);
+        page.app.destroy(dialog).unwrap();
+        wait_for("it is gone", || is_enabled(around.window));
+        wait_for("the window is in front", || {
+            // SAFETY: takes nothing.
+            unsafe { wm::GetForegroundWindow() == around.window }
+        });
+    }
+}
+
+#[test]
+fn the_clipboard_answers_in_the_loop_of_the_program() {
+    let scene = Scene::new();
+    let page = &scene.page;
+    page.app.copy_text("from the tree").unwrap();
+    let pasted = Rc::new(Cell::new(false));
+    let is_pasted = Rc::clone(&pasted);
+    let note = move |text: String| is_pasted.set(text == "from the tree");
+    page.app.paste_text(note).unwrap();
+    wait_for("the text", || pasted.get());
+}
+
 #[test]
 fn a_dialog_goes_with_the_window_around() {
     let scene = Scene::new();
