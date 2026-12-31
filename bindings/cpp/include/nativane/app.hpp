@@ -229,6 +229,11 @@ private:
         // The library owns it from here on.
         auto* const reporter = new detail::reporter(handle, on_error_);
         nva_app_on_error(handle, &detail::on_error, reporter, &detail::release<detail::reporter>);
+#ifdef __OBJC__
+        // With ARC, `window::widget` puts a reference to the view into the pool. That of the
+        // program may last until the end of `main`, and the page would last with it.
+        @autoreleasepool {
+#endif
         NATIVANE_TRY
         {
             build(ui(handle));
@@ -238,6 +243,9 @@ private:
             error.thrown_ = std::current_exception();
             error.text_ = "\n  " + detail::message_of_exception();
         }
+#ifdef __OBJC__
+        }
+#endif
         std::vector<nativane::error> errors = reporter->finish();
         if (errors.empty() && error.thrown_ == nullptr)
             return true;
