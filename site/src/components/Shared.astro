@@ -1,0 +1,23 @@
+---
+// What a page says about itself to a search engine, and to an application that
+// shows a card for a link to it. site/showcase/preview.js draws the picture.
+interface Props {
+  title: string;
+  description: string;
+}
+const { title, description } = Astro.props;
+const picture = new URL('/showcase/preview.jpg', Astro.site);
+---
+
+<title>{title}</title>
+<meta name="description" content={description} />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="Nativane" />
+<meta property="og:title" content={title} />
+<meta property="og:description" content={description} />
+<meta property="og:url" content={new URL(Astro.url.pathname, Astro.site)} />
+<meta property="og:image" content={picture} />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="Nativane: an application with a map of earthquakes, in a native window" />
+<meta name="twitter:card" content="summary_large_image" />

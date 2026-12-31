@@ -2,6 +2,7 @@
 import Page from '../../../../layouts/Page.astro';
 import Markdown from '../../../../components/Markdown.astro';
 import { all, api } from '../../../../lib/data.ts';
+import { opening } from '../../../../lib/words.ts';
 
 export async function getStaticPaths() {
   const { decisions } = await api();
@@ -19,7 +20,8 @@ export async function getStaticPaths() {
 const { decision, record, before, after } = Astro.props;
 ---
 
-<Page title={`Decision ${decision.number}: ${record.title}`} weight={0.5}>
+<Page title={`Decision ${decision.number}: ${record.title}`}
+  description={`Decision ${decision.number} of Nativane. ${opening(record.body)}`} weight={0.5}>
   <p>Decision {decision.number}</p>
   <h1>{record.title}</h1>
   <Markdown text={record.body} from={record.file} />
