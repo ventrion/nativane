@@ -76,7 +76,7 @@ HWND create_window()
 {
     WNDCLASSW kind{};
     kind.lpfnWndProc = procedure;
-    kind.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    kind.hCursor = LoadCursor(nullptr, IDC_ARROW);
     kind.hbrBackground = reinterpret_cast<HBRUSH>(static_cast<INT_PTR>(COLOR_WINDOW + 1));
     kind.lpszClassName = L"Preferences";
     RegisterClassW(&kind);
