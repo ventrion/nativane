@@ -105,6 +105,8 @@ label { display: block; border: 0; padding: 0; }
 .nv-buttons button { white-space: pre-wrap; overflow-wrap: anywhere; padding: 2px 12px; }
 .nv-buttons > [hidden] { display: none; }
 .nv-label { overflow-wrap: normal; }
+.nv-h1 { font-size: 2em; font-weight: bold; }
+.nv-h2 { font-size: 1.5em; font-weight: bold; }
 button, input, select, textarea { font: inherit; letter-spacing: inherit; }
 button, select { white-space: pre; }
 .nv-button, .nv-text-input, .nv-text-area, .nv-select { display: flex; flex-direction: column; }

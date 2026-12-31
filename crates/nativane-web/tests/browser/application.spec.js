@@ -56,6 +56,38 @@ test('every kind has its accessible name and description', async ({ page }) => {
   await expect(page.locator('.nv-label')).not.toHaveAttribute('aria-describedby');
 });
 
+test('a heading has the look and the role of one, also when its style changes', async ({ page }) => {
+  // The rules of the page for its own headings do not count.
+  await load(page, { style: 'h1, h2, label { color: red; font-size: 99px }' });
+  await mount(page, ['Window', {}, ['Column', {},
+    ['Label', { name: 'plain', text: 'Sound' }],
+    ['Label', { name: 'heading', text: 'Volume', style: 'heading' }],
+    ['Label', { name: 'title', text: 'Settings', style: 'title', accessible_label: 'All settings' }],
+  ]]);
+  const heading = (level, name) => page.getByRole('heading', { level, name, exact: true });
+  const font = (element) => element.evaluate((e) => {
+    const style = getComputedStyle(e);
+    return [parseFloat(style.fontSize), style.fontWeight];
+  });
+  const plain = page.getByText('Sound');
+  await expect(page.getByRole('heading')).toHaveCount(2);
+  const [size, weight] = await font(plain);
+  expect(weight).toBe('400');
+  expect(await font(heading(2, 'Volume'))).toEqual([size * 1.5, '700']);
+  expect(await font(heading(1, 'All settings'))).toEqual([size * 2, '700']);
+
+  await set(page, 'plain', 'style', 'title');
+  await set(page, 'heading', 'style', 'body');
+  await set(page, 'title', 'style', 'heading');
+  await expect(heading(1, 'Sound')).toHaveCount(1);
+  expect(await font(heading(1, 'Sound'))).toEqual([size * 2, '700']);
+  await expect(heading(2, 'All settings')).toHaveCount(1);
+  await expect(page.getByRole('heading')).toHaveCount(2);
+  expect(await font(page.getByText('Volume'))).toEqual([size, '400']);
+  await expect(page.getByText('Volume')).not.toHaveAttribute('role');
+  await expect(page.getByText('Volume')).not.toHaveAttribute('aria-level');
+});
+
 test('destroyed nodes and unmounted applications leave no listener', async ({ page }) => {
   await load(page);
   await mount(page, ['Window', {}, ['Column', {},

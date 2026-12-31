@@ -164,7 +164,8 @@ func every(ui nativane.UI) error {
 		AlignSelf(nativane.AlignSelfStart).
 		ColumnSpan(23).
 		Text("text of Label é🙂").
-		Wrap(false))
+		Wrap(false).
+		Style(nativane.TextStyleHeading))
 	all.Child(ui.Button().ID("button").
 		AccessibleLabel("accessible_label of Button é🙂").
 		AccessibleDescription("accessible_description of Button é🙂").
@@ -259,10 +260,10 @@ func every(ui nativane.UI) error {
 		Shrink(14).
 		AlignSelf(nativane.AlignSelfStart).
 		ColumnSpan(23).
-		Value(32).
-		Minimum(33).
-		Maximum(34).
-		Step(35).
+		Value(33).
+		Minimum(34).
+		Maximum(35).
+		Step(36).
 		OnChange(func(value float64) { log.eventWith("slider", "change", value) }))
 	all.Child(ui.ProgressBar().ID("progress_bar").
 		AccessibleLabel("accessible_label of ProgressBar é🙂").
@@ -277,8 +278,8 @@ func every(ui nativane.UI) error {
 		Shrink(14).
 		AlignSelf(nativane.AlignSelfStart).
 		ColumnSpan(23).
-		Value(32).
-		Maximum(34).
+		Value(33).
+		Maximum(35).
 		Indeterminate(true))
 	all.Child(ui.Image().ID("image").
 		AccessibleLabel("accessible_label of Image é🙂").
@@ -400,7 +401,7 @@ func every(ui nativane.UI) error {
 		Shrink(14).
 		AlignSelf(nativane.AlignSelfStart).
 		ColumnSpan(23).
-		RowHeight(140)
+		RowHeight(141)
 	rows19 := nativane.NewRecords(ui, []string{"a", "b"}, func(key string) string { return key })
 	nativane.ListRecords(list19, rows19, func(key nativane.Signal[string]) nativane.Child {
 		return ui.Label().BindText(key)
@@ -547,6 +548,13 @@ func every(ui nativane.UI) error {
 		Axis(nativane.ScrollAxisVertical))
 	all.Child(ui.ScrollView().ID("axis_horizontal").
 		Axis(nativane.ScrollAxisHorizontal))
+	all.Child(ui.Label().ID("style_body").
+		Style(nativane.TextStyleHeading).
+		Style(nativane.TextStyleBody))
+	all.Child(ui.Label().ID("style_heading").
+		Style(nativane.TextStyleHeading))
+	all.Child(ui.Label().ID("style_title").
+		Style(nativane.TextStyleTitle))
 	all.Child(ui.Image().ID("fit_contain").
 		Fit(nativane.ImageFitCover).
 		Fit(nativane.ImageFitContain))

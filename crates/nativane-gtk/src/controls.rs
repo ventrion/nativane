@@ -6,7 +6,8 @@ use std::rc::{Rc, Weak};
 use gtk4::prelude::*;
 use gtk4::{Adjustment, accessible, gdk, glib, pango};
 use nativane_core::{
-    EnumValue, Insets, MeasureRequest, NodeId, PropertyId, ScrollAxis, Size, Value, WidgetKind,
+    EnumValue, Insets, MeasureRequest, NodeId, PropertyId, ScrollAxis, Size, TextStyle, Value,
+    WidgetKind,
 };
 
 use crate::backend::{MAX_SIZE, Shared, Signal};
@@ -566,6 +567,13 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
                 area.set_wrap(is_on);
             }
         }
+        PropertyId::Style => {
+            if let Some(label) = widget.downcast_ref::<gtk4::Label>()
+                && let &Value::Enum(EnumValue::TextStyle(style)) = value
+            {
+                set_style(label, style);
+            }
+        }
         PropertyId::Value => {
             // Only if it differs, so that caret and preedit survive.
             if let Some(entry) = widget.downcast_ref::<gtk4::Entry>() {
@@ -646,6 +654,43 @@ pub(crate) fn set(widget: &gtk4::Widget, property: PropertyId, value: &Value) {
             }
         }
         _ => {}
+    }
+}
+
+/// Gives a Label the look and the role of a heading, or takes them away. The classes are
+/// those of the theme.
+///
+/// GTK fixes the role of a widget once a screen reader may have seen it, until the widget
+/// leaves its window. So a Label in one leaves its place for that, and comes back to it at
+/// once: it never has the focus, and all that others know of it stays.
+fn set_style(label: &gtk4::Label, style: TextStyle) {
+    for (class, of) in [
+        ("heading", TextStyle::Heading),
+        ("title-2", TextStyle::Title),
+    ] {
+        match style == of {
+            true => label.add_css_class(class),
+            false => label.remove_css_class(class),
+        }
+    }
+    let (role, level) = match style {
+        TextStyle::Body => (gtk4::AccessibleRole::Label, None),
+        TextStyle::Heading => (gtk4::AccessibleRole::Heading, Some(2)),
+        TextStyle::Title => (gtk4::AccessibleRole::Heading, Some(1)),
+    };
+    if label.accessible_role() != role {
+        let place = label.parent().map(|parent| (parent, label.prev_sibling()));
+        if place.is_some() {
+            label.unparent();
+        }
+        label.set_accessible_role(role);
+        if let Some((parent, previous)) = place {
+            label.insert_after(&parent, previous.as_ref());
+        }
+    }
+    match level {
+        Some(level) => label.update_property(&[accessible::Property::Level(level)]),
+        None => label.reset_property(gtk4::AccessibleProperty::Level),
     }
 }
 

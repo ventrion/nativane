@@ -907,6 +907,7 @@ Leave its height to the layout: what does not fit is cut off, and the inspection
 |---|---|---|
 | `text(const property<std::string>& text)` | `""` | Text the node shows. |
 | `wrap(const property<bool>& wrap)` | `true` | Whether the text breaks into several lines when it does not fit. A TextArea without it scrolls sideways. |
+| `style(const property<nativane::text_style>& style)` | `text_style::body` | Whether the text is a heading, for the eyes and for screen readers. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
@@ -1619,3 +1620,13 @@ How the picture of an Image lies in a frame of other proportions.
 | `nativane::image_fit::contain` | All of it, as large as fits, in the middle. |
 | `nativane::image_fit::cover` | It fills the frame, and what sticks out of the middle is cut off. |
 | `nativane::image_fit::fill` | Stretched to the frame, out of its proportions. |
+
+### TextStyle
+
+What the text of a Label is: how it looks, and what screen readers say of it.
+
+| Value | What it means |
+|---|---|
+| `nativane::text_style::body` | A text like any other. |
+| `nativane::text_style::heading` | The heading of a section, of level 2. |
+| `nativane::text_style::title` | The title of a page, a heading of level 1. |

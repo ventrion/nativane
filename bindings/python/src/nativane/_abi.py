@@ -734,6 +734,10 @@ FUNCTIONS: Final[dict[str, str]] = {
     "nva_label_bind_wrap": (
         "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
     ),
+    "nva_label_set_style": "Status(Node, I32)",
+    "nva_label_bind_style": (
+        "Status(Node, Signals, Size, nva_value_fn, UserData, nva_release_fn)"
+    ),
     "nva_button_new": "Node(App)",
     "nva_button_set_id": "Status(Node, Text, Size)",
     "nva_button_bind_id": (

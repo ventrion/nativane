@@ -143,6 +143,15 @@ values = [
   { name = "fill", code = 803, doc = "Stretched to the frame, out of its proportions." },
 ]
 
+[[enum]]
+name = "TextStyle"
+doc = "What the text of a Label is: how it looks, and what screen readers say of it."
+values = [
+  { name = "body", code = 901, doc = "A text like any other." },
+  { name = "heading", code = 902, doc = "The heading of a section, of level 2." },
+  { name = "title", code = 903, doc = "The title of a page, a heading of level 1." },
+]
+
 [[property]]
 name = "id"
 type = "string"
@@ -301,6 +310,13 @@ type = "bool"
 default = true
 affects_size = true
 doc = "Whether the text breaks into several lines when it does not fit. A TextArea without it scrolls sideways."
+
+[[property]]
+name = "style"
+type = "TextStyle"
+default = "body"
+affects_size = true
+doc = "Whether the text is a heading, for the eyes and for screen readers."
 
 [[property]]
 name = "primary"
@@ -635,7 +651,7 @@ name = "Label"
 doc = "A piece of read-only text."
 children = "none"
 groups = ["common", "control", "item"]
-properties = ["text", "wrap"]
+properties = ["text", "wrap", "style"]
 
 [[kind]]
 name = "Button"

@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 
 use nativane::untyped::{
     Align, AlignSelf, Capability, EnumId, EnumValue, EventKind, ImageFit, Justify, MenuRole,
-    PropertyId, ScrollAxis, SortOrder, TextAlign, Value, ValueType, WidgetKind,
+    PropertyId, ScrollAxis, SortOrder, TextAlign, TextStyle, Value, ValueType, WidgetKind,
 };
 use nativane_inspect::protocol::ActionKind;
 
@@ -347,6 +347,10 @@ pub fn enum_values(property: PropertyId) -> Vec<EnumValue> {
         EnumId::TextAlign => {
             let values = TextAlign::ALL.iter().copied();
             values.map(EnumValue::TextAlign).collect()
+        }
+        EnumId::TextStyle => {
+            let values = TextStyle::ALL.iter().copied();
+            values.map(EnumValue::TextStyle).collect()
         }
         EnumId::ImageFit => ImageFit::ALL
             .iter()

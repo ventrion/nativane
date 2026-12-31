@@ -6,8 +6,8 @@ use std::collections::HashMap;
 use std::hash::Hash;
 
 use nativane_core::{
-    MeasureRequest, NodeId, PropertyId, Rect, Scale as Steps, ScrollAxis, Size, Strings, Value,
-    WidgetKind, progress_shown,
+    MeasureRequest, NodeId, PropertyId, Rect, Scale as Steps, ScrollAxis, Size, Strings, TextStyle,
+    Value, WidgetKind, progress_shown,
 };
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, MainThreadOnly};
@@ -48,6 +48,8 @@ const LINE: f64 = 1.0;
 pub(crate) struct Look {
     pub text: String,
     pub wraps: bool,
+    /// Of a Label.
+    pub style: TextStyle,
     /// Of a Button.
     pub is_primary: bool,
     /// Of a Separator: its container puts it upright.
@@ -487,7 +489,7 @@ pub(crate) struct Rulers {
     sizes: RefCell<HashMap<(bool, String), NSSize>>,
     /// The widths of the longest word and of the longest line of Labels with these short
     /// texts.
-    widths: RefCell<HashMap<String, (f64, f64)>>,
+    widths: RefCell<HashMap<(TextStyle, String), (f64, f64)>>,
 }
 
 /// What the size of a control is remembered by.
@@ -495,9 +497,9 @@ trait Key: Eq + Hash {
     fn text(&self) -> &str;
 }
 
-impl Key for String {
+impl Key for (TextStyle, String) {
     fn text(&self) -> &str {
-        self
+        &self.1
     }
 }
 
@@ -558,15 +560,17 @@ impl Rulers {
     }
 
     /// The widths of the longest word and of the longest line of a Label that wraps.
-    fn text_widths(&self, label: &NSTextField, text: &str) -> (f64, f64) {
-        if let Some(widths) = self.widths.borrow().get(text) {
+    fn text_widths(&self, label: &NSTextField, look: &Look) -> (f64, f64) {
+        let (key, text) = ((look.style, look.text.clone()), &look.text);
+        if let Some(widths) = self.widths.borrow().get(&key) {
             return *widths;
         }
         let natural = text_size(label, MAX_SIZE).width;
         let words = sys::unbreakable(text).join("\n");
+        sys::set_font(&self.label, look.style);
         self.label.setStringValue(&NSString::from_str(&words));
         let longest = text_size(&self.label, MAX_SIZE).width.min(natural);
-        remember(&self.widths, text.to_owned(), (longest, natural))
+        remember(&self.widths, key, (longest, natural))
     }
 
     /// The natural size of a Button, or of a Checkbox, with this text.
@@ -697,7 +701,7 @@ fn new_input(main: MainThreadMarker, listener: Option<&Listener>) -> Retained<Te
 }
 
 pub(crate) fn new_label(main: MainThreadMarker) -> Retained<NSTextField> {
-    let label = NSTextField::labelWithString(&NSString::new(), main);
+    let label = sys::new_label(main);
     prepare(&label);
     label.setAlignment(NSTextAlignment::Left);
     label
@@ -759,6 +763,7 @@ impl Control {
             look: Look {
                 text: String::new(),
                 wraps: false,
+                style: TextStyle::Body,
                 is_primary: false,
                 is_upright: false,
                 is_enabled: true,
@@ -790,7 +795,11 @@ impl Control {
         if old == *new {
             return;
         }
-        if old.text != new.text || old.wraps != new.wraps || old.options != new.options {
+        if old.text != new.text
+            || old.wraps != new.wraps
+            || old.options != new.options
+            || old.style != new.style
+        {
             self.needs = Needs::default();
         }
         if old.text != new.text {
@@ -841,6 +850,11 @@ impl Control {
             && old.wraps != new.wraps
         {
             wrap(label, new.wraps);
+        }
+        if let Native::Label(label) = &self.native
+            && old.style != new.style
+        {
+            sys::set_style(label, new.style);
         }
         if let Native::TextArea(frame) = &self.native
             && old.wraps != new.wraps
@@ -950,6 +964,11 @@ impl Control {
     /// Forgets what AppKit has said of the size.
     pub fn measure_again(&mut self, rulers: &Rulers) {
         self.needs = Needs::default();
+        if let Native::Label(label) = &self.native
+            && self.look.style != TextStyle::Body
+        {
+            sys::set_font(label, self.look.style);
+        }
         self.place(self.place, rulers);
     }
 
@@ -1091,7 +1110,7 @@ impl Control {
         *self.needs.widths.get_or_init(|| match &self.native {
             Native::Label(label) => {
                 if self.look.wraps {
-                    return rulers.text_widths(label, &self.look.text);
+                    return rulers.text_widths(label, &self.look);
                 }
                 let natural = text_size(label, MAX_SIZE).width;
                 (natural, natural)
@@ -1289,9 +1308,10 @@ mod tests {
     fn a_long_text_is_not_remembered() {
         let known = RefCell::default();
         for text in ["short".to_owned(), "long ".repeat(1_000)] {
-            remember(&known, text, (0.0, 0.0));
+            remember(&known, (TextStyle::Body, text), (0.0, 0.0));
         }
-        let texts: Vec<String> = known.into_inner().into_keys().collect();
+        let texts = known.into_inner().into_keys().map(|(_, text)| text);
+        let texts: Vec<String> = texts.collect();
         assert_eq!(texts, ["short"]);
     }
 }

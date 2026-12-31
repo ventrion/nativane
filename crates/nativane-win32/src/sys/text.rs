@@ -4,8 +4,9 @@ use windows::Win32::Foundation::{HWND, LPARAM, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     BACKGROUND_MODE, CreateCompatibleDC, CreateFontIndirectW, DRAW_TEXT_FORMAT, DT_CALCRECT,
     DT_END_ELLIPSIS, DT_EXPANDTABS, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, DeleteDC,
-    DeleteObject, DrawTextW, GetCharWidth32W, GetDC, GetTextExtentPoint32W, GetTextMetricsW, HDC,
-    HFONT, HGDIOBJ, LOGFONTW, ReleaseDC, SelectObject, SetBkMode, TEXTMETRICW, TRANSPARENT,
+    DeleteObject, DrawTextW, FW_SEMIBOLD, GetCharWidth32W, GetDC, GetTextExtentPoint32W,
+    GetTextMetricsW, HDC, HFONT, HGDIOBJ, LOGFONTW, ReleaseDC, SelectObject, SetBkMode,
+    TEXTMETRICW, TRANSPARENT,
 };
 use windows::Win32::UI::Controls::{BCM_GETIDEALSIZE, BCM_SETTEXTMARGIN};
 use windows::Win32::UI::HiDpi::{GetSystemMetricsForDpi, SystemParametersInfoForDpi};
@@ -57,6 +58,13 @@ impl FontKey {
     pub fn larger(&self) -> FontKey {
         let mut font = self.0;
         font.lfHeight = font.lfHeight * 4 / 3;
+        FontKey(font)
+    }
+
+    /// That of a heading.
+    pub fn semibold(&self) -> FontKey {
+        let mut font = self.0;
+        font.lfWeight = FW_SEMIBOLD.0 as i32;
         FontKey(font)
     }
 }

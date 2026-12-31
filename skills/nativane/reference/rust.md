@@ -978,6 +978,7 @@ Leave its height to the layout: what does not fit is cut off, and the inspection
 |---|---|---|
 | `text(text: impl IntoProperty<String>)` | `""` | Text the node shows. |
 | `wrap(wrap: impl IntoProperty<bool>)` | `true` | Whether the text breaks into several lines when it does not fit. A TextArea without it scrolls sideways. |
+| `style(style: impl IntoProperty<TextStyle>)` | `TextStyle::Body` | Whether the text is a heading, for the eyes and for screen readers. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
@@ -1718,3 +1719,13 @@ How the picture of an Image lies in a frame of other proportions.
 | `ImageFit::Contain` | All of it, as large as fits, in the middle. |
 | `ImageFit::Cover` | It fills the frame, and what sticks out of the middle is cut off. |
 | `ImageFit::Fill` | Stretched to the frame, out of its proportions. |
+
+### TextStyle
+
+What the text of a Label is: how it looks, and what screen readers say of it.
+
+| Value | What it means |
+|---|---|
+| `TextStyle::Body` | A text like any other. |
+| `TextStyle::Heading` | The heading of a section, of level 2. |
+| `TextStyle::Title` | The title of a page, a heading of level 1. |

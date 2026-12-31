@@ -6,7 +6,7 @@
 use std::ffi::{c_char, c_void};
 
 use nativane_core::{
-    Align, AlignSelf, ImageFit, Justify, MenuRole, ScrollAxis, SortOrder, TextAlign,
+    Align, AlignSelf, ImageFit, Justify, MenuRole, ScrollAxis, SortOrder, TextAlign, TextStyle,
 };
 use nativane_core::{Capability, EventKind, PropertyId, Value, WidgetKind};
 
@@ -88,6 +88,9 @@ pub(crate) fn enum_value(code: i32) -> Option<Value> {
         801 => ImageFit::Contain.into(),
         802 => ImageFit::Cover.into(),
         803 => ImageFit::Fill.into(),
+        901 => TextStyle::Body.into(),
+        902 => TextStyle::Heading.into(),
+        903 => TextStyle::Title.into(),
         _ => return None,
     };
     Some(value)
@@ -7048,6 +7051,41 @@ unsafe extern "C" fn nva_label_bind_wrap(
     };
     export(c"nva_label_bind_wrap", node, move || {
         node::bind(WidgetKind::Label, PropertyId::Wrap, node, signals, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn nva_label_set_style(node: u64, value: i32) -> i32 {
+    export(c"nva_label_set_style", node, move || {
+        node::set_enum(WidgetKind::Label, PropertyId::Style, node, value)
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn nva_label_bind_style(
+    node: u64,
+    signals: *const u64,
+    count: usize,
+    value: Option<callback::ValueFn>,
+    user_data: *mut c_void,
+    release: Option<callback::ReleaseFn>,
+) -> i32 {
+    // SAFETY: the caller passes a list as section 8 defines it.
+    let signals = unsafe { crate::signal::Signals::new(signals, count) };
+    // SAFETY: the caller passes a callback as section 8 defines it.
+    let value = unsafe {
+        Callback::new(
+            value,
+            user_data,
+            release,
+            Origin {
+                function: c"nva_label_bind_style",
+                handle: node,
+            },
+        )
+    };
+    export(c"nva_label_bind_style", node, move || {
+        node::bind(WidgetKind::Label, PropertyId::Style, node, signals, value)
     })
 }
 

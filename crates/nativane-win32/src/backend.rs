@@ -20,7 +20,7 @@ use nativane_core::{
     Action, ActionError, Answer, Application, Backend, BackendError, BackendInfo, Capability,
     CaptureError, CopyRequest, EnumValue, Image, ImageFileError, InputEvent, InputSink, Insets,
     LayoutMode, MeasureRequest, NodeId, Observed, Op, PasteRequest, Pictures, PropertyId, Rect,
-    Size, SliderMove, Strings, TurnError, Value, WidgetKind,
+    Size, SliderMove, Strings, TextStyle, TurnError, Value, WidgetKind,
 };
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -91,6 +91,7 @@ pub(crate) struct Node {
     pub text: String,
     placeholder: String,
     wraps: bool,
+    style: TextStyle,
     is_primary: bool,
     pub label: String,
     pub description: String,
@@ -816,6 +817,7 @@ impl Shared {
                     text: entry.text.clone(),
                     placeholder: entry.placeholder.clone(),
                     wraps: entry.wraps,
+                    style: entry.style,
                     is_primary: entry.is_primary,
                     is_upright: parent.is_some_and(|parent| parent.kind == WidgetKind::Row),
                     // One that is disabled scrolls all the same.
@@ -891,7 +893,7 @@ impl Shared {
                 styles: &self.styles,
                 theme: &theme,
                 names: &self.names,
-                font: &fonts.font,
+                fonts: &fonts,
                 dpi,
             };
             let had = match had {
@@ -952,8 +954,8 @@ impl Shared {
                         // The user may be dragging its bar, or in it.
                         sys::release_mouse(had.handle);
                     }
-                    if had.dpi != dpi {
-                        controls::rescale(kind, had.handle, &fonts.font, dpi);
+                    if had.dpi != dpi || had.look.style != look.style {
+                        controls::rescale(kind, had.handle, fonts.of(&look), dpi);
                     }
                     if kind == WidgetKind::Select && !(is_visible && look.is_enabled) {
                         // Windows may leave it open.
@@ -1235,7 +1237,7 @@ impl Shared {
                     controls::rescale(kind, control.handle, &fonts.font, control.dpi);
                     controls::arrange_radios(control.handle, control.dpi, &fonts);
                 } else {
-                    fonts.font.give_to(control.handle);
+                    fonts.of(&control.look).give_to(control.handle);
                 }
             }
             self.renew_messages();
@@ -1442,6 +1444,7 @@ impl Shared {
             text: String::new(),
             placeholder: String::new(),
             wraps: true,
+            style: TextStyle::Body,
             is_primary: false,
             label: String::new(),
             description: String::new(),
@@ -1517,6 +1520,9 @@ impl Shared {
                     return;
                 }
                 (PropertyId::Wrap, _) => entry.wraps = is_on,
+                (PropertyId::Style, Value::Enum(EnumValue::TextStyle(style))) => {
+                    entry.style = *style;
+                }
                 (PropertyId::Primary, _) => entry.is_primary = is_on,
                 (PropertyId::Number, Value::F64(number)) => entry.range.number = *number,
                 (PropertyId::Minimum, Value::F64(number)) => entry.range.minimum = *number,

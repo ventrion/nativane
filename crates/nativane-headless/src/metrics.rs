@@ -1,11 +1,17 @@
 //! The sizes of the headless controls: the table in the crate documentation.
 
-use nativane_core::{Answer, ImageFile, MeasureRequest, PropertyId, Size, Value, WidgetKind};
+use nativane_core::{
+    Answer, EnumValue, ImageFile, MeasureRequest, PropertyId, Size, TextStyle, Value, WidgetKind,
+};
 
 use crate::{Properties, StandIn};
 
 const CHARACTER: f64 = 8.0;
 const LINE: f64 = 16.0;
+/// Of a Label that is a heading, and of one that is a title.
+const HEADING_CHARACTER: f64 = 9.0;
+const TITLE_CHARACTER: f64 = 12.0;
+const TITLE_LINE: f64 = 24.0;
 const BUTTON_PADDING: [f64; 2] = [8.0, 4.0];
 /// A Slider, whatever its numbers.
 const SLIDER: Size = Size {
@@ -84,14 +90,23 @@ pub(crate) fn natural(kind: WidgetKind, properties: &Properties, limit: Option<f
     match kind {
         WidgetKind::Label => {
             let wraps = properties.get(&PropertyId::Wrap) != Some(&Value::Bool(false));
+            let (character, line) = match properties.get(&PropertyId::Style) {
+                Some(Value::Enum(EnumValue::TextStyle(TextStyle::Heading))) => {
+                    (HEADING_CHARACTER, LINE)
+                }
+                Some(Value::Enum(EnumValue::TextStyle(TextStyle::Title))) => {
+                    (TITLE_CHARACTER, TITLE_LINE)
+                }
+                _ => (CHARACTER, LINE),
+            };
             // How many characters fit; a huge limit saturates.
             let limit = limit
                 .filter(|_| wraps)
-                .map(|width| ((width + ROUNDING) / CHARACTER) as usize);
+                .map(|width| ((width + ROUNDING) / character) as usize);
             let (characters, lines) = lines(text, limit);
             Size {
-                width: characters as f64 * CHARACTER,
-                height: lines as f64 * LINE,
+                width: characters as f64 * character,
+                height: lines as f64 * line,
             }
         }
         WidgetKind::Button => Size {

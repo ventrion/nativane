@@ -5,7 +5,9 @@ use nativane_core::PropertyId::{
     self, AlignSelf as Own, Gap, Grow, Height, MaxHeight, MaxWidth, MinHeight, MinWidth, Padding,
     Shrink, Visible, Width, Wrap,
 };
-use nativane_core::{Align, AlignSelf, Insets, Justify, UsageError, Value, WidgetKind};
+use nativane_core::{
+    Align, AlignSelf, Insets, Justify, TextStyle, UsageError, Value, WidgetKind,
+};
 
 use crate::support::{Set, Ui, length, number, px, size, text};
 
@@ -824,4 +826,21 @@ fn a_root_told_its_size_again_keeps_its_own() {
         ui.run();
         assert_eq!(ui.frame(column), [0., 0., 10., 10.]);
     }
+}
+
+#[test]
+fn a_heading_is_measured_with_its_own_font_also_when_its_style_changes() {
+    let ui = Ui::new();
+    let window = ui.window(200., 100.);
+    let column = ui.add(window, WidgetKind::Column, &[]);
+    let title = (PropertyId::Style, TextStyle::Title.into());
+    let label = ui.add(column, WidgetKind::Label, &[text("a title"), title]);
+    ui.run();
+    assert_eq!(ui.frame(label), [0., 0., 84., 24.]);
+    ui.set(label, PropertyId::Style, TextStyle::Heading);
+    ui.run();
+    assert_eq!(ui.frame(label), [0., 0., 63., 16.]);
+    ui.set(label, PropertyId::Style, TextStyle::Body);
+    ui.run();
+    assert_eq!(ui.frame(label), [0., 0., 56., 16.]);
 }

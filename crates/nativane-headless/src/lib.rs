@@ -24,7 +24,7 @@
 //! |---|---|
 //! | A character (a `char`, spaces included) | 8 wide |
 //! | A line of text | 16 high |
-//! | Label | its text; an empty text is one empty line, 0 x 16 |
+//! | Label | its text; an empty text is one empty line, 0 x 16. With the `style` heading a character is 9 wide, and with title 12 in a line 24 high |
 //! | Button | its text on one line, plus 8 left and right and 4 above and below: width + 16, height 24 |
 //! | TextInput | 160 x 24, whatever its content and placeholder |
 //! | TextArea | 160 x 72, four lines and what a TextInput has above and below its one, whatever its content |

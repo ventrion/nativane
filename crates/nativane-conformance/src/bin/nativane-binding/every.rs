@@ -6,7 +6,7 @@
 
 use nativane::{
     Align, AlignSelf, ImageFit, Insets, Justify, Length, MenuRole, ScrollAxis, SortOrder,
-    TextAlign, Ui,
+    TextAlign, TextStyle, Ui,
 };
 use nativane_conformance::Log;
 
@@ -185,7 +185,8 @@ pub(crate) fn every(ui: Ui) {
             .align_self(AlignSelf::Start)
             .column_span(23)
             .text("text of Label é🙂")
-            .wrap(false),
+            .wrap(false)
+            .style(TextStyle::Heading),
     );
     all.child(
         ui.button()
@@ -298,10 +299,10 @@ pub(crate) fn every(ui: Ui) {
             .shrink(14)
             .align_self(AlignSelf::Start)
             .column_span(23)
-            .value(32)
-            .minimum(33)
-            .maximum(34)
-            .step(35)
+            .value(33)
+            .minimum(34)
+            .maximum(35)
+            .step(36)
             .on_change(move |value| log.event_with("slider", "change", value)),
     );
     all.child(
@@ -319,8 +320,8 @@ pub(crate) fn every(ui: Ui) {
             .shrink(14)
             .align_self(AlignSelf::Start)
             .column_span(23)
-            .value(32)
-            .maximum(34)
+            .value(33)
+            .maximum(35)
             .indeterminate(true),
     );
     all.child(
@@ -502,7 +503,7 @@ pub(crate) fn every(ui: Ui) {
             .shrink(14)
             .align_self(AlignSelf::Start)
             .column_span(23)
-            .row_height(140)
+            .row_height(141)
             .records(
                 ui.records(["a", "b"].map(String::from), |key: &String| key.clone()),
                 move |key| ui.label().text(key),
@@ -629,6 +630,14 @@ pub(crate) fn every(ui: Ui) {
             .id("axis_horizontal")
             .axis(ScrollAxis::Horizontal),
     );
+    all.child(
+        ui.label()
+            .id("style_body")
+            .style(TextStyle::Heading)
+            .style(TextStyle::Body),
+    );
+    all.child(ui.label().id("style_heading").style(TextStyle::Heading));
+    all.child(ui.label().id("style_title").style(TextStyle::Title));
     all.child(
         ui.image()
             .id("fit_contain")

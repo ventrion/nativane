@@ -118,6 +118,16 @@ enum class image_fit : std::int32_t {
     fill = NVA_IMAGE_FIT_FILL,
 };
 
+/// What the text of a Label is: how it looks, and what screen readers say of it.
+enum class text_style : std::int32_t {
+    /// A text like any other.
+    body = NVA_TEXT_STYLE_BODY,
+    /// The heading of a section, of level 2.
+    heading = NVA_TEXT_STYLE_HEADING,
+    /// The title of a page, a heading of level 1.
+    title = NVA_TEXT_STYLE_TITLE,
+};
+
 class menu;
 
 /// A top-level window of the application.
@@ -2610,6 +2620,17 @@ public:
     {
         wrap.apply(handle(), &nva_label_set_wrap, &nva_label_bind_wrap,
             {"label", "wrap", where});
+        return *this;
+    }
+
+    /// Whether the text is a heading, for the eyes and for screen readers.
+    ///
+    /// Default: `text_style::body`.
+    nativane::label style(const property<nativane::text_style>& style,
+        std::source_location where = std::source_location::current()) const
+    {
+        style.apply(handle(), &nva_label_set_style, &nva_label_bind_style,
+            {"label", "style", where});
         return *this;
     }
 

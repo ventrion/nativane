@@ -886,6 +886,7 @@ Leave its height to the layout: what does not fit is cut off, and the inspection
 |---|---|---|
 | `text(text: str \| Signal[str])` | `""` | Text the node shows. |
 | `wrap(wrap: bool \| Signal[bool])` | `True` | Whether the text breaks into several lines when it does not fit. A TextArea without it scrolls sideways. |
+| `style(style: TextStyle \| Signal[TextStyle])` | `TextStyle.BODY` | Whether the text is a heading, for the eyes and for screen readers. |
 
 Shared properties: [common](#shared-common), [control](#shared-control), [item](#shared-item).
 
@@ -1622,3 +1623,13 @@ How the picture of an Image lies in a frame of other proportions.
 | `ImageFit.CONTAIN` | All of it, as large as fits, in the middle. |
 | `ImageFit.COVER` | It fills the frame, and what sticks out of the middle is cut off. |
 | `ImageFit.FILL` | Stretched to the frame, out of its proportions. |
+
+### TextStyle
+
+What the text of a Label is: how it looks, and what screen readers say of it.
+
+| Value | What it means |
+|---|---|
+| `TextStyle.BODY` | A text like any other. |
+| `TextStyle.HEADING` | The heading of a section, of level 2. |
+| `TextStyle.TITLE` | The title of a page, a heading of level 1. |

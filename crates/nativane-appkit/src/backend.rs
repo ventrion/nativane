@@ -18,7 +18,8 @@ use nativane_core::{
     Action, ActionError, Answer, Application, Backend, BackendError, BackendInfo, Capability,
     CaptureError, CopyRequest, EnumValue, Image, ImageFile, ImageFileError, ImageFit, InputEvent,
     InputSink, Insets, LayoutMode, MeasureRequest, NodeId, Observed, Op, PasteRequest, Pictures,
-    PropertyId, Rect, ScrollAxis, ShownFile, Size, Strings, TurnError, Value, WidgetKind,
+    PropertyId, Rect, ScrollAxis, ShownFile, Size, Strings, TextStyle, TurnError, Value,
+    WidgetKind,
 };
 use objc2::MainThreadMarker;
 use objc2::rc::{Retained, autoreleasepool};
@@ -93,6 +94,7 @@ pub(crate) struct Node {
     is_primary: bool,
     pub text: String,
     wraps: bool,
+    style: TextStyle,
     placeholder: String,
     pub label: String,
     pub description: String,
@@ -639,6 +641,7 @@ impl Shared {
                     look: Look {
                         text: entry.text.clone(),
                         wraps: entry.wraps,
+                        style: entry.style,
                         is_primary: entry.is_primary,
                         is_upright: entry
                             .parent
@@ -713,6 +716,7 @@ impl Shared {
             // What the place of the control depends on, apart from the frame.
             let is_same_shape = control.look.text == look.text
                 && control.look.wraps == look.wraps
+                && control.look.style == look.style
                 && control.look.is_upright == look.is_upright;
             let has_new_options = control.look.options != look.options;
             // Before the button with the focus may go.
@@ -1144,6 +1148,7 @@ impl Shared {
             is_primary: false,
             text: String::new(),
             wraps: true,
+            style: TextStyle::Body,
             placeholder: String::new(),
             label: String::new(),
             description: String::new(),
@@ -1212,6 +1217,7 @@ impl Shared {
             (PropertyId::Enabled, _) => entry.enabled = is_on,
             (PropertyId::Text, _) => entry.text = text.to_owned(),
             (PropertyId::Wrap, _) => entry.wraps = is_on,
+            (PropertyId::Style, Value::Enum(EnumValue::TextStyle(style))) => entry.style = *style,
             (PropertyId::Primary, _) => entry.is_primary = is_on,
             (PropertyId::Number, Value::F64(number)) => entry.range.number = *number,
             (PropertyId::Minimum, Value::F64(number)) => entry.range.minimum = *number,

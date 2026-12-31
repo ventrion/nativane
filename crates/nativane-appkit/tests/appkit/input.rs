@@ -5,14 +5,15 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use nativane_appkit::objc2_app_kit::{
-    NSAccessibility, NSAccessibilityButtonRole, NSAccessibilityStaticTextRole,
-    NSAccessibilityUnignoredDescendant, NSCell, NSEventModifierFlags, NSEventType, NSMenu,
+    NSAccessibility, NSAccessibilityButtonRole, NSAccessibilityRoleDescription,
+    NSAccessibilityStaticTextRole, NSAccessibilityUnignoredDescendant, NSCell,
+    NSEventModifierFlags, NSEventType, NSMenu,
 };
-use nativane_core::{Action, Application, EventKind, NodeId, PropertyId, WidgetKind};
+use nativane_core::{Action, Application, EventKind, NodeId, PropertyId, TextStyle, WidgetKind};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{MainThreadOnly, msg_send};
-use objc2_foundation::{NSArray, NSPoint, NSString, NSTimer};
+use objc2_foundation::{NSArray, NSNumber, NSPoint, NSString, NSTimer};
 
 use crate::support::{
     BACK_TAB, Key, RETURN, SPACE, TAB, Ui, handled, is_tracking, main_thread, platform,
@@ -35,6 +36,7 @@ crate::tests![
     actions_leave_the_focus_where_it_is,
     text_fields_get_the_focus_first_and_tab_goes_between_them,
     voice_over_has_the_names,
+    a_heading_has_the_font_and_the_role_of_one_also_when_its_style_changes,
     a_column_or_row_with_a_name_is_a_group,
 ];
 
@@ -514,6 +516,77 @@ fn voice_over_has_the_names() {
     assert_eq!(text(after.accessibilityTitle()), "X");
     assert_ne!(text(after.accessibilityLabel()), "Remove");
     assert_eq!(text(ui.native(window).accessibilityTitle()), "The title");
+}
+
+/// The role, the value and the name of the text of a Label, as a screen reader gets them.
+fn heard(ui: &Ui, node: NodeId) -> (String, String, String) {
+    let view = ui.view(node);
+    // SAFETY: a view takes part in the accessibility.
+    let element = unsafe { NSAccessibilityUnignoredDescendant(&view) }.unwrap();
+    let cell = element.downcast::<NSCell>().unwrap();
+    let role = cell.accessibilityRole().unwrap().to_string();
+    let value = cell.accessibilityValue().unwrap();
+    let value = match value.downcast_ref::<NSNumber>() {
+        Some(number) => number.to_string(),
+        None => value.downcast::<NSString>().unwrap().to_string(),
+    };
+    let name = cell.accessibilityLabel().map(|name| name.to_string());
+    (role, value, name.unwrap_or_default())
+}
+
+fn a_heading_has_the_font_and_the_role_of_one_also_when_its_style_changes() {
+    let ui = Ui::new();
+    let styles = [TextStyle::Body, TextStyle::Heading, TextStyle::Title];
+    let labels = styles.map(|style| {
+        let label = ui.text(WidgetKind::Label, "Sound and picture");
+        ui.set(label, PropertyId::Style, style);
+        label
+    });
+    let (window, _) = ui.window(&labels);
+    ui.settle();
+    let size = |node| {
+        let frame = ui.observe(node).frame;
+        (frame.width, frame.height)
+    };
+    let own = |role: &str, value: &str, name: &str| (role.into(), value.into(), name.into());
+    let text = "Sound and picture";
+    let sizes = labels.map(size);
+    assert!(sizes[1].0 > sizes[0].0, "{sizes:?}");
+    assert!(sizes[2].0 > sizes[1].0 * 1.1, "{sizes:?}");
+    assert!(sizes[2].1 > sizes[1].1 * 1.1, "{sizes:?}");
+    assert_eq!(heard(&ui, labels[0]), own("AXStaticText", text, ""));
+    assert_eq!(heard(&ui, labels[1]), own("AXHeading", "2", text));
+    assert_eq!(heard(&ui, labels[2]), own("AXHeading", "1", text));
+    // What VoiceOver calls it, also where AppKit has no constant for the role yet. One that
+    // it does not know is called by its own name.
+    let said = NSAccessibilityRoleDescription(&NSString::from_str("AXHeading"), None);
+    assert_ne!(said.unwrap().to_string(), "AXHeading");
+    // All of it is drawn in the size that it was measured with.
+    for label in labels {
+        let picture = ui.picture(label);
+        let background = picture[0][picture[0].len() - 1];
+        let has_ink = |column: &usize| picture.iter().any(|row| row[*column] != background);
+        let last = (0..picture[0].len()).rfind(has_ink).unwrap();
+        assert!(
+            last + 8 > picture[0].len(),
+            "{last} of {}",
+            picture[0].len()
+        );
+    }
+
+    for (place, label) in labels.iter().enumerate() {
+        ui.set(*label, PropertyId::Style, styles[(place + 1) % 3]);
+    }
+    ui.settle();
+    assert_eq!(labels.map(size), [sizes[1], sizes[2], sizes[0]]);
+    ui.set(labels[0], PropertyId::Text, "Video");
+    ui.set(labels[1], PropertyId::AccessibleLabel, "Everything");
+    ui.set(labels[2], PropertyId::Text, "Volume");
+    ui.set(window, PropertyId::Title, "Headings");
+    ui.settle();
+    assert_eq!(heard(&ui, labels[0]), own("AXHeading", "2", "Video"));
+    assert_eq!(heard(&ui, labels[1]), own("AXHeading", "1", "Everything"));
+    assert_eq!(heard(&ui, labels[2]), own("AXStaticText", "Volume", ""));
 }
 
 /// What a screen reader finds in an object, with what is in that: the name of a group or

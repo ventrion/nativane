@@ -8,7 +8,7 @@ use nativane_core::{
     Action, ActionError, Align, Around, Backend, BackendError, BackendInfo, Capability,
     CaptureError, CopyRequest, EnumValue, FilesShown, Image, ImageFileError, InputSink, Insets,
     LayoutMode, MeasureRequest, NodeId, Observed, Op, PasteRequest, PropertyId, Rect, Scale,
-    ScrollAxis, Size, Value, View, WidgetKind, grid, positions_to_show, progress_shown,
+    ScrollAxis, Size, TextStyle, Value, View, WidgetKind, grid, positions_to_show, progress_shown,
 };
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
@@ -1040,6 +1040,10 @@ impl Page {
                     message.set_button(property, node.string(property));
                 }
             }
+            PropertyId::Style => {
+                set_heading(node)?;
+                set_name(node)?;
+            }
             PropertyId::Placeholder => {
                 set_attribute(&node.control, "placeholder", node.string(property))?;
             }
@@ -1922,6 +1926,28 @@ fn set_text(node: &Node) {
     }
 }
 
+/// The level of a Label that is a heading.
+fn heading_level(node: &Node) -> Option<u8> {
+    match node.properties.get(&PropertyId::Style) {
+        Some(Value::Enum(EnumValue::TextStyle(TextStyle::Title))) => Some(1),
+        Some(Value::Enum(EnumValue::TextStyle(TextStyle::Heading))) => Some(2),
+        _ => None,
+    }
+}
+
+/// Gives a Label the look of an `h1` or `h2`. Its role comes with its name.
+fn set_heading(node: &Node) -> Result<(), BackendError> {
+    let level = heading_level(node);
+    let classes = node.element.class_list();
+    for (class, of) in [("nv-h1", 1), ("nv-h2", 2)] {
+        classes
+            .toggle_with_force(class, level == Some(of))
+            .map_err(failed)?;
+    }
+    let level = level.map(|level| level.to_string()).unwrap_or_default();
+    set_attribute(&node.element, "aria-level", &level)
+}
+
 /// The accessible name, and a role that may have one where the element has
 /// none of its own.
 fn set_name(node: &Node) -> Result<(), BackendError> {
@@ -1956,7 +1982,9 @@ fn set_name(node: &Node) -> Result<(), BackendError> {
             | WidgetKind::NativeHost
     ) {
         let described = !node.string(PropertyId::AccessibleDescription).is_empty();
-        let role = if name.is_empty() && !described {
+        let role = if heading_level(node).is_some() {
+            "heading"
+        } else if name.is_empty() && !described {
             ""
         } else {
             "group"

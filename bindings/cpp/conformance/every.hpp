@@ -171,7 +171,8 @@ inline void every(nativane::ui ui)
         .align_self(nativane::align_self::start)
         .column_span(23)
         .text("text of Label é🙂")
-        .wrap(false));
+        .wrap(false)
+        .style(nativane::text_style::heading));
     all.child(ui.button().id("button")
         .accessible_label("accessible_label of Button é🙂")
         .accessible_description("accessible_description of Button é🙂")
@@ -266,10 +267,10 @@ inline void every(nativane::ui ui)
         .shrink(14)
         .align_self(nativane::align_self::start)
         .column_span(23)
-        .value(32)
-        .minimum(33)
-        .maximum(34)
-        .step(35)
+        .value(33)
+        .minimum(34)
+        .maximum(35)
+        .step(36)
         .on_change([=](double value) { log.event("slider", "change", value); }));
     all.child(ui.progress_bar().id("progress_bar")
         .accessible_label("accessible_label of ProgressBar é🙂")
@@ -284,8 +285,8 @@ inline void every(nativane::ui ui)
         .shrink(14)
         .align_self(nativane::align_self::start)
         .column_span(23)
-        .value(32)
-        .maximum(34)
+        .value(33)
+        .maximum(35)
         .indeterminate(true));
     all.child(ui.image().id("image")
         .accessible_label("accessible_label of Image é🙂")
@@ -405,7 +406,7 @@ inline void every(nativane::ui ui)
         .shrink(14)
         .align_self(nativane::align_self::start)
         .column_span(23)
-        .row_height(140)
+        .row_height(141)
         .records(
             ui.records(std::vector<std::string>{"a", "b"}, [](const std::string& key) { return key; }),
             [=](const nativane::signal<std::string>& key) { return ui.label().text(key); }));
@@ -546,6 +547,13 @@ inline void every(nativane::ui ui)
         .axis(nativane::scroll_axis::vertical));
     all.child(ui.scroll_view().id("axis_horizontal")
         .axis(nativane::scroll_axis::horizontal));
+    all.child(ui.label().id("style_body")
+        .style(nativane::text_style::heading)
+        .style(nativane::text_style::body));
+    all.child(ui.label().id("style_heading")
+        .style(nativane::text_style::heading));
+    all.child(ui.label().id("style_title")
+        .style(nativane::text_style::title));
     all.child(ui.image().id("fit_contain")
         .fit(nativane::image_fit::cover)
         .fit(nativane::image_fit::contain));
