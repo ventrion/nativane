@@ -210,7 +210,8 @@ operate() {
 
 test_rust() {
     local crate file examples=$cargo_target/packages-work/rust
-    tar -C "$test_directory" -xzf "$packages/$name-$version.crate"
+    # Not tar, which takes the `D:` of Windows for another machine.
+    (cd "$test_directory" && cmake -E tar xzf "$packages/$name-$version.crate")
     mkdir "$test_directory/.cargo"
     echo '[patch.crates-io]' > "$test_directory/.cargo/config.toml"
     for crate in "${crates[@]}"; do
@@ -319,6 +320,8 @@ test_packages() {
     unpack "$target/dist" "$ours" "$place"
     unpack "$packages" "$archive" "$place"
     unset NATIVANE_LIBRARY LD_LIBRARY_PATH DYLD_LIBRARY_PATH
+    # What the libraries are built for. A program says that for itself.
+    unset MACOSX_DEPLOYMENT_TARGET
     unset "$(printf %s "$prefixed" | tr '[:lower:]' '[:upper:]')_LIBRARY"
     cd "$test_directory"
     test_rust
