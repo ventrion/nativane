@@ -825,3 +825,42 @@ fn a_root_told_its_size_again_keeps_its_own() {
         assert_eq!(ui.frame(column), [0., 0., 10., 10.]);
     }
 }
+
+#[test]
+fn a_root_tells_the_sizes_that_it_asks_for() {
+    let ui = Ui::new();
+    let window = ui.app.create(WidgetKind::Window).unwrap();
+    let column = ui.add(window, WidgetKind::Column, &[]);
+    ui.add(column, WidgetKind::Label, &[text("abcd abcd"), (Wrap, true.into())]);
+    // Whatever size it has.
+    ui.run();
+    let sizes = |width| ui.sink.measure_root(window, width).unwrap();
+    let natural = sizes(None);
+    assert_eq!(
+        (natural.min, natural.natural),
+        (size(32., 16.), size(72., 16.))
+    );
+    // The heights are for the width of the question, which is not less than the least.
+    let narrow = sizes(Some(40.));
+    assert_eq!(
+        (narrow.min, narrow.natural),
+        (size(32., 32.), size(72., 32.))
+    );
+    assert_eq!(sizes(Some(1.)), sizes(Some(32.)));
+
+    // `width` and `height` of a Window replace the natural size, not the least one.
+    ui.set(window, Width, px(200.));
+    ui.set(window, Height, px(100.));
+    ui.run();
+    let asked = sizes(None);
+    assert_eq!(
+        (asked.min, asked.natural),
+        (size(32., 16.), size(200., 100.))
+    );
+    // What is no root, and a Window that is hidden, ask for nothing.
+    let nothing = Default::default();
+    assert_eq!(ui.sink.measure_root(column, None), Some(nothing));
+    ui.set(window, Visible, false);
+    ui.run();
+    assert_eq!(sizes(None), nothing);
+}
