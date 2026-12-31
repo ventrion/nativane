@@ -7,7 +7,7 @@ use std::sync::{Arc, mpsc};
 use std::time::Instant;
 
 use nativane_core::{
-    Action, ActionError, EventKind, Length, NodeId, PropertyId, UsageError, WidgetKind,
+    Action, ActionError, EventKind, Insets, Length, NodeId, PropertyId, UsageError, WidgetKind,
 };
 use nativane_win32::windows::Win32::Foundation::HWND;
 use nativane_win32::windows::Win32::UI::HiDpi::{
@@ -578,7 +578,14 @@ fn it_is_dark_as_the_window_around_the_first_one_is() {
     light.show();
     around.paint(DARK);
     page.wait_shown(column);
-    let (dialog, _) = page.dialog();
+    // Its corner is its background: nothing else is there.
+    let dialog = page.app.create(WidgetKind::Dialog).unwrap();
+    let padded = page.app.create(WidgetKind::Column).unwrap();
+    page.app.append(dialog, padded).unwrap();
+    page.set(padded, PropertyId::Padding, Insets::uniform(20.0).unwrap());
+    page.node(padded, WidgetKind::Label, "Text");
+    page.app.open(dialog, page.window).unwrap();
+    wait_for("the dialog", || page.observe(dialog).is_some());
     wait_for("a dark Dialog", || {
         page.app.request_drawing(dialog).unwrap();
         let png = page.app.capture(dialog).unwrap().png;
@@ -666,7 +673,7 @@ fn it_moves_to_another_window_and_looks_as_it_is_there() {
         .set(
             page.column,
             PropertyId::Padding,
-            nativane_core::Insets::uniform(20.0).unwrap(),
+            Insets::uniform(20.0).unwrap(),
         )
         .unwrap();
     around.show();
