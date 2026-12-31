@@ -214,6 +214,14 @@ fn what_the_user_does_is_not_overwritten_by_what_the_application_has_heard_befor
     state.set(2.0);
     running.turn();
     assert_eq!(widget.given.take(), [2.0]);
+    stepper.reset();
+    assert_eq!(
+        widget.amount.get(),
+        0.0,
+        "a call goes to the widget at once"
+    );
+    running.turn();
+    assert_eq!(widget.given.take(), [2.0], "as if the user had done it");
     stepper.amount(5);
     widget.step(1.0);
     running.turn();

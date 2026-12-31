@@ -1,0 +1,600 @@
+// What the binding of an extension is made with: a library of its own in C that makes a
+// widget, whose handle is a type of its own and is used like those of Nativane.
+//
+// `nativane-bindgen` writes such a binding from the description of the extension, so an
+// application needs nothing of this header. It looks like this, for the functions in
+// acme_gauge.h:
+//
+//     struct gauge_library {
+//         static constexpr auto version = &acme_gauge_version;
+//         static constexpr std::uint32_t needs = ACME_GAUGE_VERSION;
+//         static constexpr auto last_error = &acme_gauge_last_error;
+//         static constexpr auto make = &acme_gauge_gauge_new;
+//         static constexpr auto widget = &acme_gauge_gauge_widget;
+//         static constexpr auto free = &acme_gauge_gauge_free;
+//         static constexpr auto show = &nativane::show_widget<>;
+//     };
+//
+//     class gauge : public nativane::extension<gauge, gauge_library> {
+//     public:
+//         static constexpr const char* kind_name = "gauge";
+//
+//         explicit gauge(const nativane::ui& ui,
+//             std::source_location where = std::source_location::current())
+//             : extension(ui, where)
+//         {
+//         }
+//
+//         gauge level(const nativane::property<double>& level,
+//             std::source_location where = std::source_location::current()) const
+//         {
+//             return set("level", level, &acme_gauge_gauge_set_level, where);
+//         }
+//     };
+//
+// `on` is for an event, `call` for a call, and `value`, `edits` and `parts` in the
+// constructor are for what agents do and for events that tell of a property.
+#ifndef NATIVANE_EXTENSION_HPP
+#define NATIVANE_EXTENSION_HPP
+
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <functional>
+#include <memory>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+#include "../nativane.hpp"
+
+namespace nativane {
+
+/// For an event without a value.
+struct nothing {};
+
+/// Shows the widget of an instance in its host. For the platform whose header is there:
+/// <nativane/gtk.hpp>, <nativane/win32.hpp> or <nativane/appkit.hpp>.
+template <class Platform = detail::include_the_header_of_the_platform>
+nva_status show_widget(nva_node host, void* widget)
+{
+    return Platform::set_content(host, Platform::of(widget));
+}
+
+namespace detail {
+
+/// How a value of type T goes to the library of an extension and comes from it: `put` calls
+/// a function that takes it, and `told` is the one that the library calls.
+template <class T>
+struct foreign;
+
+template <>
+struct foreign<double> {
+    using told = void (*)(void*, double);
+
+    template <class I>
+    static std::int32_t put(std::int32_t (*to)(I*, double), I* instance, double value)
+    {
+        return to(instance, value);
+    }
+    /// As C and most languages write it, whatever the language of the user is.
+    static std::string text(double value)
+    {
+        char digits[40];
+        for (int precision = 15; precision <= 17; ++precision) {
+            std::snprintf(digits, sizeof digits, "%.*g", precision, value);
+            if (std::strtod(digits, nullptr) == value)
+                break;
+        }
+        std::string text = digits;
+        std::replace(text.begin(), text.end(), ',', '.');
+        return text;
+    }
+};
+
+template <>
+struct foreign<bool> {
+    using told = void (*)(void*, std::int32_t);
+
+    template <class I>
+    static std::int32_t put(std::int32_t (*to)(I*, std::int32_t), I* instance, bool value)
+    {
+        return to(instance, value ? 1 : 0);
+    }
+    static std::string text(bool value) { return value ? "true" : "false"; }
+};
+
+/// The generated code has a function `name_of` for each enum.
+template <class T>
+    requires std::is_enum_v<T>
+struct foreign<T> {
+    using told = void (*)(void*, std::int32_t);
+
+    template <class I>
+    static std::int32_t put(std::int32_t (*to)(I*, std::int32_t), I* instance, T value)
+    {
+        return to(instance, static_cast<std::int32_t>(value));
+    }
+    static std::string text(T value) { return name_of(value); }
+};
+
+template <>
+struct foreign<std::string> {
+    using told = void (*)(void*, const char*, std::size_t);
+
+    template <class I>
+    static std::int32_t put(std::int32_t (*to)(I*, const char*, std::size_t), I* instance,
+        const std::string& value)
+    {
+        return to(instance, value.data(), value.size());
+    }
+    static std::string text(const std::string& value) { return value; }
+};
+
+template <>
+struct foreign<nothing> {
+    using told = void (*)(void*);
+};
+
+/// What is known of a property.
+struct tracked {
+    const char* name;
+    /// How many events wait that tell of a change of it.
+    int queued = 0;
+    /// What the last event said that the widget has, until it is given something else. Of
+    /// the type of the property.
+    std::shared_ptr<const void> has{};
+    /// The effect with which it follows a signal, or 0, what that does, and the effect that
+    /// did it once more after the last event.
+    nva_effect follows = 0;
+    std::function<void()> show{};
+    nva_effect again = 0;
+};
+
+/// The handler of an event. The library is given a function once, with this.
+struct slot_base {
+    explicit slot_base(const char* method) : name(method) {}
+    slot_base(const slot_base&) = delete;
+    slot_base& operator=(const slot_base&) = delete;
+    virtual ~slot_base() = default;
+
+    const char* const name;
+    /// The property that the event tells of, or null.
+    tracked* property = nullptr;
+};
+
+template <class T>
+struct handler_base {
+    virtual ~handler_base() = default;
+    virtual void run(const T& value) noexcept = 0;
+};
+
+template <class T, class F>
+struct handler_with final : handler_base<T> {
+    handler_with(const call& given, F with) : handler{given, std::move(with)} {}
+    void run(const T& value) noexcept override
+    {
+        guard(handler.from, [&] {
+            if constexpr (std::is_same_v<T, nothing>)
+                handler.function();
+            else
+                handler.function(value);
+        });
+    }
+    kept<F> handler;
+};
+
+/// Has a function run in the next turn and then whenever a signal changes. 0 if that
+/// fails, which is reported.
+template <class F>
+nva_effect make_effect(nva_node node, nva_signal signal, const call& from, F run)
+{
+    const nva_effect made = nva_effect_new(node, &signal, signal == 0 ? 0 : 1, &run_task<F>,
+        new kept<F>{from, std::move(run)}, &release<kept<F>>);
+    if (made == 0)
+        report(nva_last_error(), from);
+    return made;
+}
+
+/// An instance of the library, with what the binding keeps for it. An effect of the node
+/// owns it.
+template <class Library>
+struct instance_of : std::enable_shared_from_this<instance_of<Library>> {
+    using instance = std::remove_pointer_t<decltype(Library::make())>;
+
+    instance_of(nva_app of, nva_node in, const call& by, instance* made)
+        : app(of), node(in), from(by), widget(made)
+    {
+    }
+    instance_of(const instance_of&) = delete;
+    instance_of& operator=(const instance_of&) = delete;
+    /// What the library was given lives until this has returned.
+    ~instance_of() { Library::free(widget); }
+
+    tracked& property(const char* name)
+    {
+        for (const auto& one : properties)
+            if (std::strcmp(one->name, name) == 0)
+                return *one;
+        properties.push_back(std::make_unique<tracked>(tracked{name}));
+        return *properties.back();
+    }
+
+    bool is_value(const tracked& property) const
+    {
+        return shown_value != nullptr && std::strcmp(shown_value, property.name) == 0;
+    }
+
+    /// Reports the error of a call of the library, if it is one.
+    bool succeeds(std::int32_t status, const call& of) const
+    {
+        if (status >= 0)
+            return true;
+        complain(app, of, Library::last_error());
+        return false;
+    }
+
+    void tell_value(const std::string& text) const
+    {
+        check(nva_native_host_set_value(node, text.data(), text.size()), from);
+    }
+
+    template <class T, class Set>
+    bool set(tracked& property, const T& to, Set set, const call& of)
+    {
+        // The widget has something newer, and the last event of it compares.
+        if (property.queued > 0)
+            return true;
+        if (property.has != nullptr && *static_cast<const T*>(property.has.get()) == to)
+            return true;
+        if (!succeeds(foreign<T>::put(set, widget, to), of))
+            return false;
+        property.has = nullptr;
+        if (is_value(property))
+            tell_value(foreign<T>::text(to));
+        return true;
+    }
+
+    static void end(tracked& property)
+    {
+        for (nva_effect* const effect : {&property.again, &property.follows})
+            if (const nva_effect one = std::exchange(*effect, 0); one != 0)
+                nva_effect_release(one);
+        property.show = nullptr;
+    }
+
+    /// Has a property that follows a signal look at it again, after all that the handler of
+    /// the last event has caused: the signal may say something else than the widget.
+    void compare(tracked& property)
+    {
+        if (property.follows == 0)
+            return;
+        const nva_effect before
+            = std::exchange(property.again, make_effect(node, 0, from, property.show));
+        if (before != 0)
+            nva_effect_release(before);
+    }
+
+    template <class T>
+    struct slot final : slot_base {
+        using slot_base::slot_base;
+
+        void run(instance_of& of, const T& told)
+        {
+            if constexpr (!std::is_same_v<T, nothing>) {
+                if (property != nullptr) {
+                    --property->queued;
+                    property->has = std::make_shared<const T>(told);
+                    if (of.is_value(*property))
+                        of.tell_value(foreign<T>::text(told));
+                }
+            }
+            // Kept while it runs, as it may set another one.
+            if (const std::shared_ptr<handler_base<T>> now = handler; now != nullptr)
+                now->run(told);
+            // The place is still there, as `of` is held, but the node may have ended.
+            if (property != nullptr && property->queued == 0 && !of.has_ended)
+                of.compare(*property);
+        }
+
+        void post(T value)
+        {
+            if (property != nullptr)
+                ++property->queued;
+            auto run = [instance = std::weak_ptr(owner->shared_from_this()), this,
+                           told = std::move(value)] {
+                if (const auto alive = instance.lock(); alive != nullptr && !alive->has_ended)
+                    this->run(*alive, told);
+            };
+            using task = kept<decltype(run)>;
+            nva_app_post(owner->app, &run_task<decltype(run)>,
+                new task{owner->from, std::move(run)}, &release<task>);
+        }
+
+        instance_of* owner = nullptr;
+        std::shared_ptr<handler_base<T>> handler{};
+    };
+
+    /// The slot of an event. If it is new, the library is given a function for it. Null if
+    /// it takes none, which is reported.
+    template <class T, class Tell>
+    slot<T>* slot_for(const char* method, Tell tell, const call& of)
+    {
+        for (const auto& one : slots)
+            if (std::strcmp(one->name, method) == 0)
+                return static_cast<slot<T>*>(one.get());
+        auto made = std::make_unique<slot<T>>(method);
+        made->owner = this;
+        typename foreign<T>::told function;
+        if constexpr (std::is_same_v<T, nothing>)
+            function = [](void* to) { static_cast<slot<T>*>(to)->post({}); };
+        else if constexpr (std::is_same_v<T, std::string>)
+            function = [](void* to, const char* text, std::size_t size) {
+                static_cast<slot<T>*>(to)->post(std::string(text, size));
+            };
+        else if constexpr (std::is_same_v<T, bool>)
+            function = [](void* to, std::int32_t value) {
+                static_cast<slot<T>*>(to)->post(value != 0);
+            };
+        else if constexpr (std::is_enum_v<T>)
+            function = [](void* to, std::int32_t value) {
+                static_cast<slot<T>*>(to)->post(static_cast<T>(value));
+            };
+        else
+            function = [](void* to, T value) { static_cast<slot<T>*>(to)->post(value); };
+        // Before the call, as the library keeps the address.
+        slots.push_back(std::move(made));
+        slot<T>* const added = static_cast<slot<T>*>(slots.back().get());
+        if (succeeds(tell(widget, function, added), of))
+            return added;
+        slots.pop_back();
+        return nullptr;
+    }
+
+    const nva_app app;
+    const nva_node node;
+    /// The call that has made it, for what is wrong later without the application.
+    const call from;
+    instance* const widget;
+    /// The property that is the value for an agent, or null.
+    const char* shown_value = nullptr;
+    /// The node is gone, and this only lives for as long as something of it runs.
+    bool has_ended = false;
+    std::vector<std::unique_ptr<tracked>> properties;
+    std::vector<std::unique_ptr<slot_base>> slots;
+};
+
+} // namespace detail
+
+/// The base of the handle `Self` of an extension, whose functions are in `Library`. It has
+/// what every `native_host` has. The instance is freed when its node ends, whatever ends
+/// that.
+///
+/// The methods report an error with the name that they are given and the place `where`,
+/// which has to be that of the application.
+template <class Self, class Library>
+class extension : public host_of<Self> {
+    using keeps = detail::instance_of<Library>;
+    using instance = typename keeps::instance;
+    using where_t = std::source_location;
+
+protected:
+    /// Makes the node and the instance. If there is an error, it is that of the method
+    /// `new`, and the handle can be used without another one.
+    explicit extension(const ui& ui, where_t where)
+        : extension(make(ui.handle(), {Self::kind_name, "new", where}))
+    {
+    }
+
+    /// Makes `property` the value for an agent, and has `enter` do what the user does to
+    /// choose another one.
+    void value(const char* property,
+        std::int32_t (*enter)(instance*, const char*, std::size_t)) const
+    {
+        if (const auto held = held_.lock(); held != nullptr) {
+            held->shown_value = property;
+            act("enter", &nva_native_host_on_set_value, enter, held->from);
+        }
+    }
+
+    /// Has the event with the method `method` tell of the changes of `property` that the
+    /// widget shows already. While one of them waits for its turn, the widget is not given
+    /// the value of a signal, which would be older than what the user sees.
+    template <class T, class Tell>
+    void edits(const char* property, const char* method, Tell tell) const
+    {
+        if (const auto held = held_.lock(); held != nullptr)
+            if (auto* const slot = held->template slot_for<T>(method, tell, held->from))
+                slot->property = &held->property(property);
+    }
+
+    /// Has an agent know the parts of the widget, and click them.
+    template <class Tell>
+    void parts(Tell tell, std::int32_t (*click)(instance*, const char*, std::size_t)) const
+    {
+        const auto held = held_.lock();
+        if (held == nullptr)
+            return;
+        auto all = [weak = held_, tell] {
+            std::vector<part> parts;
+            const auto add = [](void* to, const char* name, std::size_t name_size,
+                                 const char* text, std::size_t text_size, double x, double y,
+                                 double width, double height) {
+                static_cast<std::vector<part>*>(to)->push_back({std::string(name, name_size),
+                    std::string(text, text_size), {x, y, width, height}});
+            };
+            if (const auto alive = weak.lock(); alive != nullptr)
+                alive->succeeds(tell(alive->widget, add, &parts), alive->from);
+            return parts;
+        };
+        detail::set_parts(this->handle(), std::move(all), held->from);
+        act("click_part", &nva_native_host_on_click_part, click, held->from);
+    }
+
+    /// Sets a property to a value at once, or has it follow a signal, in place of what it
+    /// was given before. A value is dropped if an event waits that tells of a later one.
+    template <class T, class Set>
+    const Self& set(const char* name, const property<T>& value, Set set, where_t where) const
+    {
+        const detail::call from{Self::kind_name, name, where};
+        const auto held = reach(from);
+        if (held == nullptr)
+            return self();
+        detail::tracked& property = held->property(name);
+        if (!value.is_followed()) {
+            if (!value.is_text())
+                detail::complain(held->app, from, "the text is NULL");
+            else if (held->set(property, value.value(), set, from))
+                held->end(property);
+            return self();
+        }
+        std::function<void()> show = [weak = held_, &property, read = value.read(), set, from] {
+            const auto alive = weak.lock();
+            if (alive == nullptr || alive->has_ended)
+                return;
+            T now{};
+            if (read(now))
+                alive->set(property, now, set, from);
+        };
+        const nva_effect follows
+            = detail::make_effect(this->handle(), value.signal(), from, show);
+        if (follows != 0) {
+            held->end(property);
+            property.follows = follows;
+            property.show = std::move(show);
+        }
+        return self();
+    }
+
+    /// Sets the handler of an event with a value of type T, or `nothing`, in place of the
+    /// one before. It runs in the turn after the event.
+    template <class T, class F, class Tell>
+    const Self& on(const char* method, F&& handler, Tell tell, where_t where) const
+    {
+        const detail::call from{Self::kind_name, method, where};
+        if (const auto held = reach(from); held != nullptr)
+            if (auto* const slot = held->template slot_for<T>(method, tell, from))
+                slot->handler = std::make_shared<detail::handler_with<T, std::decay_t<F>>>(
+                    from, std::forward<F>(handler));
+        return self();
+    }
+
+    /// Calls the library at once.
+    template <class... Arguments>
+    const Self& call(const char* method, std::int32_t (*function)(instance*, Arguments...),
+        where_t where, std::type_identity_t<Arguments>... arguments) const
+    {
+        const detail::call from{Self::kind_name, method, where};
+        if (const auto held = reach(from); held != nullptr)
+            held->succeeds(function(held->widget, arguments...), from);
+        return self();
+    }
+
+private:
+    struct made_node {
+        nva_node node = 0;
+        std::weak_ptr<keeps> instance{};
+    };
+
+    explicit extension(made_node all) : host_of<Self>(all.node), held_(std::move(all.instance)) {}
+
+    const Self& self() const { return static_cast<const Self&>(*this); }
+
+    /// The instance, unless the node has ended or belongs to another thread, which is
+    /// reported.
+    std::shared_ptr<keeps> reach(const detail::call& from) const
+    {
+        // It has the name already, so this only asks.
+        if (this->handle() == 0
+            || !detail::check(nva_native_host_set_kind_name(
+                                  this->handle(), Self::kind_name, NVA_STRLEN),
+                from))
+            return nullptr;
+        return held_.lock();
+    }
+
+    /// Has the library do what an agent does.
+    template <class On>
+    void act(const char* method, On on,
+        std::int32_t (*function)(instance*, const char*, std::size_t),
+        const detail::call& made) const
+    {
+        const detail::call from{Self::kind_name, method, made.where};
+        const auto run = [weak = held_, function, from](const std::string& text) {
+            if (const auto alive = weak.lock(); alive != nullptr)
+                alive->succeeds(function(alive->widget, text.data(), text.size()), from);
+        };
+        detail::handle(this->handle(), on, &detail::run_string_event<std::decay_t<decltype(run)>>,
+            run, from);
+    }
+
+    static made_node make(nva_app app, const detail::call& from)
+    {
+        made_node all{nva_native_host_new(app)};
+        if (all.node == 0) {
+            detail::report(nva_last_error(), from);
+        } else if (!fill(app, all.node, from, all.instance)) {
+            nva_node_destroy(all.node);
+            return {};
+        }
+        return all;
+    }
+
+    static bool fill(
+        nva_app app, nva_node node, const detail::call& from, std::weak_ptr<keeps>& known)
+    {
+        const std::uint32_t version = Library::version(), needs = Library::needs;
+        const std::uint32_t major = needs >> 16;
+        // Before 1.0 nothing is promised, as in the C ABI.
+        if (version >> 16 != major || (major == 0 ? version != needs : version < needs)) {
+            const auto text = [](std::uint32_t of) {
+                return std::to_string(of >> 16) + "." + std::to_string(of & 0xFFFF);
+            };
+            detail::complain(app, from,
+                ("the library has the version " + text(version) + ", and this needs "
+                    + text(needs))
+                    .c_str());
+            return false;
+        }
+        instance* const widget = Library::make();
+        if (widget == nullptr) {
+            detail::complain(app, from, Library::last_error());
+            return false;
+        }
+        const auto owned = std::make_shared<keeps>(app, node, from, widget);
+        const nva_status shown = Library::show(node, Library::widget(widget));
+        if (shown == NVA_ERROR_CAPABILITY)
+            // There is no screen, so the widget is not shown.
+            detail::this_thread.told = nullptr;
+        else if (!detail::check(shown, from))
+            return false;
+        known = owned;
+        // Runs once and does nothing. It ends with the node, and the instance with it.
+        return detail::check(
+                   nva_native_host_set_kind_name(node, Self::kind_name, NVA_STRLEN), from)
+            && detail::make_effect(node, 0, from, owner{owned}) != 0;
+    }
+
+    struct owner {
+        explicit owner(std::shared_ptr<keeps> of) : owned(std::move(of)) {}
+        owner(owner&&) noexcept = default;
+        owner(const owner&) = delete;
+        owner& operator=(const owner&) = delete;
+        ~owner()
+        {
+            if (owned != nullptr)
+                owned->has_ended = true;
+        }
+        void operator()() const {}
+        std::shared_ptr<keeps> owned;
+    };
+
+    std::weak_ptr<keeps> held_{};
+};
+
+} // namespace nativane
+
+#endif

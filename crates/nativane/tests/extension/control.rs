@@ -95,7 +95,9 @@ impl Control {
     }
 
     pub fn reset(&self) -> Result<(), String> {
-        self.set_amount(0.0)
+        // The event comes as if the user had done it.
+        self.0.step(-self.0.amount.get());
+        Ok(())
     }
 
     pub fn enter(&self, text: &str) -> Result<(), String> {

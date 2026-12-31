@@ -52,7 +52,8 @@ impl Control {
     }
 
     pub fn reset(&self) -> Result<(), String> {
-        self.set_amount(0.0)
+        self.button.set_value(0.0);
+        Ok(())
     }
 
     pub fn enter(&self, text: &str) -> Result<(), String> {

@@ -6978,6 +6978,263 @@ private:
     explicit native_host(nva_node handle) noexcept : nativane::child(handle) {}
 };
 
+/// What the handle of an extension has as every `native_host` has it. `Self` is the
+/// type of the handle, see <nativane/extension.hpp>.
+template <class Self>
+class host_of : public nativane::child {
+public:
+    /// Application-chosen name of the node for tests and agents; empty means none.
+    ///
+    /// Default: `""`.
+    Self id(const property<std::string>& id,
+        std::source_location where = std::source_location::current()) const
+    {
+        id.apply(handle(), &nva_native_host_set_id, &nva_native_host_bind_id,
+            {Self::kind_name, "id", where});
+        return static_cast<const Self&>(*this);
+    }
+
+    /// Whether the node is shown; an invisible node takes no space.
+    ///
+    /// Default: `true`.
+    Self visible(const property<bool>& visible,
+        std::source_location where = std::source_location::current()) const
+    {
+        visible.apply(handle(), &nva_native_host_set_visible, &nva_native_host_bind_visible,
+            {Self::kind_name, "visible", where});
+        return static_cast<const Self&>(*this);
+    }
+
+    /// Name of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    Self accessible_label(const property<std::string>& accessible_label,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_label.apply(handle(), &nva_native_host_set_accessible_label, &nva_native_host_bind_accessible_label,
+            {Self::kind_name, "accessible_label", where});
+        return static_cast<const Self&>(*this);
+    }
+
+    /// Longer description of the node for assistive technology.
+    ///
+    /// Default: `""`.
+    Self accessible_description(const property<std::string>& accessible_description,
+        std::source_location where = std::source_location::current()) const
+    {
+        accessible_description.apply(handle(), &nva_native_host_set_accessible_description, &nva_native_host_bind_accessible_description,
+            {Self::kind_name, "accessible_description", where});
+        return static_cast<const Self&>(*this);
+    }
+
+    /// Whether the user can operate the node.
+    ///
+    /// Default: `true`.
+    Self enabled(const property<bool>& enabled,
+        std::source_location where = std::source_location::current()) const
+    {
+        enabled.apply(handle(), &nva_native_host_set_enabled, &nva_native_host_bind_enabled,
+            {Self::kind_name, "enabled", where});
+        return static_cast<const Self&>(*this);
+    }
+
+    /// Width in logical pixels; for a Window or Dialog, the initial content width.
+    ///
+    /// Default: `length::auto_`.
+    Self width(const property<nativane::length>& width,
+        std::source_location where = std::source_location::current()) const
+    {
+        width.apply(handle(), &nva_native_host_set_width, &nva_native_host_bind_width,
+            {Self::kind_name, "width", where});
+        return static_cast<const Self&>(*this);
+    }
+
+    /// Height in logical pixels; for a Window or Dialog, the initial content height.
+    ///
+    /// Default: `length::auto_`.
+    Self height(const property<nativane::length>& height,
+        std::source_location where = std::source_location::current()) const
+    {
+        height.apply(handle(), &nva_native_host_set_height, &nva_native_host_bind_height,
+            {Self::kind_name, "height", where});
+        return static_cast<const Self&>(*this);
+    }
+
+    /// Smallest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    Self min_width(const property<nativane::length>& min_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_width.apply(handle(), &nva_native_host_set_min_width, &nva_native_host_bind_min_width,
+            {Self::kind_name, "min_width", where});
+        return static_cast<const Self&>(*this);
+    }
+
+    /// Smallest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    Self min_height(const property<nativane::length>& min_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        min_height.apply(handle(), &nva_native_host_set_min_height, &nva_native_host_bind_min_height,
+            {Self::kind_name, "min_height", where});
+        return static_cast<const Self&>(*this);
+    }
+
+    /// Largest width the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    Self max_width(const property<nativane::length>& max_width,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_width.apply(handle(), &nva_native_host_set_max_width, &nva_native_host_bind_max_width,
+            {Self::kind_name, "max_width", where});
+        return static_cast<const Self&>(*this);
+    }
+
+    /// Largest height the layout may give the node.
+    ///
+    /// Default: `length::auto_`.
+    Self max_height(const property<nativane::length>& max_height,
+        std::source_location where = std::source_location::current()) const
+    {
+        max_height.apply(handle(), &nva_native_host_set_max_height, &nva_native_host_bind_max_height,
+            {Self::kind_name, "max_height", where});
+        return static_cast<const Self&>(*this);
+    }
+
+    /// Share of the container's free space the node takes. In a Grid, it fills its cell, and its column takes the rest of the width.
+    ///
+    /// Default: `0`. Smallest: `0`.
+    Self grow(const property<double>& grow,
+        std::source_location where = std::source_location::current()) const
+    {
+        grow.apply(handle(), &nva_native_host_set_grow, &nva_native_host_bind_grow,
+            {Self::kind_name, "grow", where});
+        return static_cast<const Self&>(*this);
+    }
+
+    /// How readily the node gives up size when space is short.
+    ///
+    /// Default: `1`. Smallest: `0`.
+    Self shrink(const property<double>& shrink,
+        std::source_location where = std::source_location::current()) const
+    {
+        shrink.apply(handle(), &nva_native_host_set_shrink, &nva_native_host_bind_shrink,
+            {Self::kind_name, "shrink", where});
+        return static_cast<const Self&>(*this);
+    }
+
+    /// Placement on the cross axis, overriding the container's `align`.
+    ///
+    /// Default: `align_self::auto_`.
+    Self align_self(const property<nativane::align_self>& align_self,
+        std::source_location where = std::source_location::current()) const
+    {
+        align_self.apply(handle(), &nva_native_host_set_align_self, &nva_native_host_bind_align_self,
+            {Self::kind_name, "align_self", where});
+        return static_cast<const Self&>(*this);
+    }
+
+    /// How many columns of a Grid the node takes. It counts only in a Grid. The whole part counts, and more than the Grid has counts as all of them.
+    ///
+    /// Default: `1`. Smallest: `1`.
+    Self column_span(const property<double>& column_span,
+        std::source_location where = std::source_location::current()) const
+    {
+        column_span.apply(handle(), &nva_native_host_set_column_span, &nva_native_host_bind_column_span,
+            {Self::kind_name, "column_span", where});
+        return static_cast<const Self&>(*this);
+    }
+
+    /// Gives it the keyboard focus, when all changes made so far are shown. The last
+    /// call before that counts. Without effect if it is not shown or not enabled by
+    /// then.
+    Self focus(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_focus, {Self::kind_name, "focus", where});
+        return static_cast<const Self&>(*this);
+    }
+
+    /// Scrolls every ScrollView that it is in, as far as needed to show it, when all
+    /// changes made so far are shown. In each ScrollView the last call before that
+    /// counts. Without effect if it is not shown by then.
+    Self scroll_into_view(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_scroll_into_view, {Self::kind_name, "scroll_into_view", where});
+        return static_cast<const Self&>(*this);
+    }
+
+    /// Opens this Menu when the user asks for one here, as with the right button. Where
+    /// several nodes at one place have one, it is that of the innermost. A Menu that is
+    /// in a window or belongs to another node is an error.
+    ///
+    /// It goes with this node, and the one that this had so far is destroyed. A
+    /// shortcut in it is shown and does nothing: give it to an item of the bar.
+    template <std::same_as<nativane::menu> M>
+    Self context_menu(const M& menu,
+        std::source_location where = std::source_location::current()) const
+    {
+        detail::context_menu(handle(), menu, {Self::kind_name, "context_menu", where});
+        return static_cast<const Self&>(*this);
+    }
+
+    /// Destroys the Menu that `context_menu` has set.
+    Self remove_context_menu(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_remove_context_menu, {Self::kind_name, "remove_context_menu", where});
+        return static_cast<const Self&>(*this);
+    }
+
+    /// Has the widget in it follow a state or a signal: `show` gets the value and shows it
+    /// in the widget, whose properties Nativane does not know.
+    ///
+    ///     auto level = ui.state(0.5);
+    ///     ui.native_host().content(bar).follow(level, [=](double level) {
+    ///         gtk_level_bar_set_value(GTK_LEVEL_BAR(bar), level);
+    ///     });
+    ///
+    /// It never runs inside this call: first after the function or handler that makes it,
+    /// in the turn that shows the interface or the change. Then it runs after each handler
+    /// that has changed the signal, once, with the value of that moment.
+    ///
+    /// `show` may do whatever a handler may. Nothing but the signal is followed, so
+    /// `combine` several, or call this for each: a second call adds a function and
+    /// replaces none.
+    ///
+    /// It ends with the node. Until then it also runs while the host is hidden, is in no
+    /// window or has no widget. So who takes the widget out, or puts another one in, with
+    /// GTK or on macOS keeps a reference to the one that `show` uses.
+    template <class T, class F>
+        requires detail::handler_of<F, const T&>
+    Self follow(const nativane::signal<T>& signal, F&& show,
+        std::source_location where = std::source_location::current()) const
+    {
+        signal.show_in(handle(), std::forward<F>(show), {Self::kind_name, "follow", where});
+        return static_cast<const Self&>(*this);
+    }
+
+    /// Takes it out of its parent. It keeps its state and can be a child again.
+    ///
+    /// Until then it is alive, with its handlers and what they hold: use `destroy` if
+    /// it is not needed again.
+    void detach(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_detach, {Self::kind_name, "detach", where});
+    }
+
+    /// Destroys it with all that is in it. Its handlers are destroyed too, and using
+    /// it again is an error.
+    void destroy(std::source_location where = std::source_location::current()) const
+    {
+        change(&nva_node_destroy, {Self::kind_name, "destroy", where});
+    }
+
+protected:
+    explicit host_of(nva_node handle) noexcept : nativane::child(handle) {}
+};
+
 /// Makes the nodes and the states of an application.
 ///
 /// The function given to `app::run` gets it. It is a small value, so a handler

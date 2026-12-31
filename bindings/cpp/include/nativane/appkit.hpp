@@ -35,6 +35,15 @@ struct include_the_header_of_the_platform {
     {
         return nva_appkit_native_host_set_content(host, view);
     }
+    /// The view of an extension, whose library gives its address.
+    static NSView* of(void* address)
+    {
+#if defined(__OBJC__) && __has_feature(objc_arc)
+        return (__bridge NSView*)address;
+#else
+        return static_cast<NSView*>(address);
+#endif
+    }
     static nva_status remove_content(nva_node host)
     {
         return nva_appkit_native_host_remove_content(host);

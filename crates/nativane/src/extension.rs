@@ -148,13 +148,23 @@ struct Tracked {
     follower: RefCell<Option<Follower>>,
 }
 
-/// The effect with which a property follows a signal, and what makes it.
+/// With what a property follows a signal.
 struct Follower {
     effect: EffectId,
-    make: Rc<Make>,
+    /// Gives the widget the value of the signal, unless it has it.
+    show: Rc<dyn Fn()>,
+    /// The effect that has shown it once more after the last event.
+    again: Option<EffectId>,
 }
 
-type Make = dyn Fn(&Application) -> Result<EffectId, UsageError>;
+impl Follower {
+    fn release(self, app: &Application) {
+        for effect in self.again.into_iter().chain([self.effect]) {
+            // Cannot fail, the node has them.
+            let _ = app.release_effect(effect);
+        }
+    }
+}
 
 type Handler<T> = Rc<RefCell<dyn FnMut(T)>>;
 
@@ -371,18 +381,18 @@ impl<I: 'static> Extension<I> {
                             ui.report(call.error(error));
                         }
                     });
-                    let make = move |app: &Application| {
-                        let follow = Rc::clone(&follow);
-                        app.create_effect(id, signal.id.as_slice(), move |_| follow())
-                    };
-                    let effect = make(app)?;
-                    let make = Rc::new(make);
-                    Some(Follower { effect, make })
+                    let run = Rc::clone(&follow);
+                    let effect = app.create_effect(id, signal.id.as_slice(), move |_| run())?;
+                    Some(Follower {
+                        effect,
+                        show: follow,
+                        again: None,
+                    })
                 }
             };
             let before = tracked.follower.replace(follower);
-            // Cannot fail, the node has it.
-            before.map_or(Ok(()), |before| app.release_effect(before.effect))
+            before.into_iter().for_each(|before| before.release(app));
+            Ok(())
         });
     }
 
@@ -503,15 +513,16 @@ impl<I: 'static> Held<I> {
     /// the last event has caused: the signal may say something else than the widget.
     fn compare(&self, tracked: &Tracked) -> Result<(), UsageError> {
         let app = self.ui.upgrade()?;
-        let follower = tracked.follower.take();
-        let Some(Follower { effect, make }) = follower else {
+        let mut follower = tracked.follower.borrow_mut();
+        let Some(follower) = &mut *follower else {
             return Ok(());
         };
+        let show = Rc::clone(&follower.show);
+        // Runs in the next settle step, after the effects that are there already.
+        let again = app.create_effect(self.node, &[], move |_| show())?;
         // Cannot fail, the node has it.
-        let _ = app.release_effect(effect);
-        let effect = make(&app)?;
-        tracked.follower.replace(Some(Follower { effect, make }));
-        Ok(())
+        let before = follower.again.replace(again);
+        before.map_or(Ok(()), |before| app.release_effect(before))
     }
 
     /// Tells an agent the value that the widget has.

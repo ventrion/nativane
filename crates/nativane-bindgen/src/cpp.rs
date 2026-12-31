@@ -200,6 +200,9 @@ pub fn generate(spec: &Spec) -> String {
     for kind in &spec.kinds {
         class(&mut out, spec, kind);
     }
+    if let Some(host) = spec.host() {
+        base(&mut out, spec, host);
+    }
     ui(&mut out, spec);
     out.push_str("} // namespace nativane\n\n#endif\n");
     out
@@ -277,6 +280,8 @@ struct Class {
     name: String,
     /// The name of the kind in the C ABI.
     of_c: String,
+    /// Whether it is the base of the handles of extensions, whose name nobody knows here.
+    is_base: bool,
 }
 
 impl Class {
@@ -287,16 +292,22 @@ impl Class {
             let _ = writeln!(out, "{}", line.trim_end());
         }
         out.push_str(template);
+        let (returns, this) = match self.is_base {
+            true => ("Self".to_owned(), "static_cast<const Self&>(*this)"),
+            false => (format!("nativane::{}", self.name), "*this"),
+        };
         let _ = writeln!(
             out,
-            "    nativane::{} {signature} const\n    {{\n{body}        return *this;\n    }}\n",
-            self.name
+            "    {returns} {signature} const\n    {{\n{body}        return {this};\n    }}\n"
         );
     }
 
     /// The place of a call in an error.
     fn call(&self, method: &str) -> String {
-        format!("{{\"{}\", \"{method}\", where}}", self.name)
+        match self.is_base {
+            true => format!("{{Self::kind_name, \"{method}\", where}}"),
+            false => format!("{{\"{}\", \"{method}\", where}}", self.name),
+        }
     }
 }
 
@@ -304,6 +315,7 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
     let class = Class {
         name: name(&kind.name),
         of_c: snake(&kind.name),
+        is_base: false,
     };
     // Only a Window and a Dialog can be opened over, and only they close.
     let base = if kind.is_child() {
@@ -332,58 +344,13 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
     }
     children(out, &class, kind.children, spec.has_guests(kind));
     if kind.focusable {
-        class.method(
-            out,
-            "Gives it the keyboard focus, when all changes made so far are shown. The last\n\
-             call before that counts. Without effect if it is not shown or not enabled by\n\
-             then.",
-            "",
-            &format!("focus({WHERE})"),
-            &format!(
-                "        change(&nva_node_focus, {});\n",
-                class.call("focus")
-            ),
-        );
+        focus(out, &class);
     }
     if kind.is_item() {
-        class.method(
-            out,
-            "Scrolls every ScrollView that it is in, as far as needed to show it, when all\n\
-             changes made so far are shown. In each ScrollView the last call before that\n\
-             counts. Without effect if it is not shown by then.",
-            "",
-            &format!("scroll_into_view({WHERE})"),
-            &format!(
-                "        change(&nva_node_scroll_into_view, {});\n",
-                class.call("scroll_into_view")
-            ),
-        );
+        scroll_into_view(out, &class);
     }
     if spec.has_context_menu(kind) {
-        class.method(
-            out,
-            "Opens this Menu when the user asks for one here, as with the right button. Where\n\
-             several nodes at one place have one, it is that of the innermost. A Menu that is\n\
-             in a window or belongs to another node is an error.\n\n\
-             It goes with this node, and the one that this had so far is destroyed. A\n\
-             shortcut in it is shown and does nothing: give it to an item of the bar.",
-            "    template <std::same_as<nativane::menu> M>\n",
-            &format!("context_menu(const M& menu,\n        {WHERE})"),
-            &format!(
-                "        detail::context_menu(handle(), menu, {});\n",
-                class.call("context_menu")
-            ),
-        );
-        class.method(
-            out,
-            "Destroys the Menu that `context_menu` has set.",
-            "",
-            &format!("remove_context_menu({WHERE})"),
-            &format!(
-                "        change(&nva_node_remove_context_menu, {});\n",
-                class.call("remove_context_menu")
-            ),
-        );
+        context_menu(out, &class);
     }
     if kind.name == NATIVE_HOST {
         content(out, &class);
@@ -435,21 +402,10 @@ fn class(out: &mut String, spec: &Spec, kind: &Kind) {
         );
     }
     if kind.is_child() {
-        class.plain(
-            out,
-            "detach",
-            "Takes it out of its parent. It keeps its state and can be a child again.\n\n\
-             Until then it is alive, with its handlers and what they hold: use `destroy` if\n\
-             it is not needed again.",
-        );
+        detach(out, &class);
     }
     if kind.is_destroyed() {
-        class.plain(
-            out,
-            "destroy",
-            "Destroys it with all that is in it. Its handlers are destroyed too, and using\n\
-             it again is an error.",
-        );
+        destroy(out, &class);
     }
     let _ = writeln!(
         out,
@@ -473,6 +429,109 @@ impl Class {
             self.call(method)
         );
     }
+}
+
+/// The base of the handles of extensions, with what every host has.
+fn base(out: &mut String, spec: &Spec, host: &Kind) {
+    let class = Class {
+        name: "host_of".into(),
+        of_c: snake(&host.name),
+        is_base: true,
+    };
+    out.push_str(
+        "/// What the handle of an extension has as every `native_host` has it. `Self` is the\n\
+         /// type of the handle, see <nativane/extension.hpp>.\n\
+         template <class Self>\nclass host_of : public nativane::child {\npublic:\n",
+    );
+    for property in spec.properties_of_every_host() {
+        setter(out, &class, property);
+    }
+    focus(out, &class);
+    scroll_into_view(out, &class);
+    context_menu(out, &class);
+    follow(out, &class);
+    detach(out, &class);
+    destroy(out, &class);
+    out.push_str(
+        "protected:\n    \
+         explicit host_of(nva_node handle) noexcept : nativane::child(handle) {}\n};\n\n",
+    );
+}
+
+fn focus(out: &mut String, class: &Class) {
+    class.method(
+        out,
+        "Gives it the keyboard focus, when all changes made so far are shown. The last\n\
+         call before that counts. Without effect if it is not shown or not enabled by\n\
+         then.",
+        "",
+        &format!("focus({WHERE})"),
+        &format!(
+            "        change(&nva_node_focus, {});\n",
+            class.call("focus")
+        ),
+    );
+}
+
+fn scroll_into_view(out: &mut String, class: &Class) {
+    class.method(
+        out,
+        "Scrolls every ScrollView that it is in, as far as needed to show it, when all\n\
+         changes made so far are shown. In each ScrollView the last call before that\n\
+         counts. Without effect if it is not shown by then.",
+        "",
+        &format!("scroll_into_view({WHERE})"),
+        &format!(
+            "        change(&nva_node_scroll_into_view, {});\n",
+            class.call("scroll_into_view")
+        ),
+    );
+}
+
+fn context_menu(out: &mut String, class: &Class) {
+    class.method(
+        out,
+        "Opens this Menu when the user asks for one here, as with the right button. Where\n\
+         several nodes at one place have one, it is that of the innermost. A Menu that is\n\
+         in a window or belongs to another node is an error.\n\n\
+         It goes with this node, and the one that this had so far is destroyed. A\n\
+         shortcut in it is shown and does nothing: give it to an item of the bar.",
+        "    template <std::same_as<nativane::menu> M>\n",
+        &format!("context_menu(const M& menu,\n        {WHERE})"),
+        &format!(
+            "        detail::context_menu(handle(), menu, {});\n",
+            class.call("context_menu")
+        ),
+    );
+    class.method(
+        out,
+        "Destroys the Menu that `context_menu` has set.",
+        "",
+        &format!("remove_context_menu({WHERE})"),
+        &format!(
+            "        change(&nva_node_remove_context_menu, {});\n",
+            class.call("remove_context_menu")
+        ),
+    );
+}
+
+fn detach(out: &mut String, class: &Class) {
+    class.plain(
+        out,
+        "detach",
+        "Takes it out of its parent. It keeps its state and can be a child again.\n\n\
+         Until then it is alive, with its handlers and what they hold: use `destroy` if\n\
+         it is not needed again.",
+    );
+}
+
+fn destroy(out: &mut String, class: &Class) {
+    class.plain(
+        out,
+        "destroy",
+        "Destroys it with all that is in it. Its handlers are destroyed too, and using\n\
+         it again is an error.",
+    );
 }
 
 /// The methods of a Table for its records.
