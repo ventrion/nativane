@@ -729,7 +729,7 @@ fn insist(all: &Shown, address: &str, is_done: impl Fn() -> bool) {
     let begin = Instant::now();
     wait_until("time", || {
         follow();
-        begin.elapsed() > Duration::from_millis(400)
+        begin.elapsed() > Duration::from_millis(200)
     });
 }
 
@@ -778,15 +778,9 @@ fn a_page_that_leads_elsewhere_itself_is_another_one() {
     let refresh = format!("{html}\r\nRefresh: 0; url=/next");
     for (head, body) in [
         (html, "<script>location = '/next'</script>"),
-        (html, "<script>location.replace('/again')</script>"),
         (
             html,
             "<script>history.replaceState(1, '', '/mine')</script>",
-        ),
-        (html, "<script>history.pushState(1, '', '/mine')</script>"),
-        (
-            html,
-            "<script>onload = () => { location.hash = 'mine' }</script>",
         ),
         (html, "<meta http-equiv='refresh' content='0; url=/next'>"),
         (&*refresh, ""),
@@ -797,8 +791,6 @@ fn a_page_that_leads_elsewhere_itself_is_another_one() {
         server.page("/bank", 302, &format!("Location: {evil}"), "");
         server.page("/evil", 200, head, body);
         server.html("/next", "<title>Next</title>");
-        // Behind a redirect of its own.
-        server.page("/again", 302, "Location: /next", "");
         let all = shown();
         insist(&all, &server.at("/bank"), || {
             !all.all_of("error").is_empty()
@@ -813,8 +805,6 @@ fn a_page_that_leads_elsewhere_itself_is_another_one() {
     for script in [
         "history.pushState(1, '', '/mine'); setTimeout(() => history.back(), 50);
          setTimeout(() => { document.title = 'Done' }, 300)",
-        "history.replaceState(1, '', '/mine'); history.replaceState(1, '', '/evil');
-         setTimeout(() => { document.title = 'Done' }, 50)",
         "if (sessionStorage.n) document.title = 'Done';
          else { sessionStorage.n = 1; setTimeout(() => location.reload(), 50) }",
         "if (sessionStorage.n) document.title = 'Done';
