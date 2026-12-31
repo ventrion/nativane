@@ -65,6 +65,7 @@ tests![
 /// Those that need a process of their own.
 pub const CHILDREN: &[Test] = &[
     ("open_a_message_and_a_panel", open_a_message_and_a_panel),
+    ("copy_and_paste", copy_and_paste),
     ("keep_what_is_set_up", keep_what_is_set_up),
     ("end_with_terminate", end_with_terminate),
 ];
@@ -1160,6 +1161,12 @@ fn turns_run_in_the_loops_of_appkit() {
 }
 
 fn the_clipboard_answers_in_the_loop_of_the_program() {
+    // With a locked screen, animations of the tests before never end, and hold all threads that
+    // macOS lets a process have for its calls to the clipboard.
+    in_its_own_process("copy_and_paste", true);
+}
+
+fn copy_and_paste() {
     let page = page();
     let pasted = Rc::<RefCell<Option<String>>>::default();
     page.app.copy_text("from the tree").unwrap();
