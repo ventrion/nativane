@@ -3,11 +3,20 @@
 //! page to page. The engine asks [`Page::allows`] before it goes anywhere, and tells what
 //! has happened. Whoever changes something here changes a boundary of security: a page can
 //! be written by anybody.
+//!
+//! **Whatever the application gives takes the page before away at once.** A page can hold up
+//! where its own view goes: it stops the load, goes elsewhere without end, or is busy. So
+//! none is ever asked to make room. All that the application does ends in [`Page::show`],
+//! which gives up the view of the engine with its process and begins with a new one, in
+//! which there is no page yet that could do anything. What is given is the first that this
+//! view loads, and the only thing that it is told to load. Until it is there, or if it never
+//! comes, nothing is shown.
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::hash::{BuildHasher, RandomState};
 use std::rc::{Rc, Weak};
+use std::time::Duration;
 
 use crate::library::Error;
 use crate::view::View;
@@ -15,8 +24,22 @@ use crate::view::View;
 /// HTML of the application has an address of its own, another one each time that it is
 /// loaded. Nobody else can load such an address, so a page that has it is that HTML.
 const HTML: &str = "nativane-html://";
-/// How much is kept of each event for a function that has not been given yet.
+/// How much is kept of each event for a function that has not been given yet, and how many
+/// addresses for `back`.
 const KEPT: usize = 100;
+/// How many errors and how many new windows a page can cause until the user does something
+/// in it, or the application gives something.
+const LIMIT: usize = 10;
+/// How long nothing is told of an address or a title after the last ones. Then comes the
+/// newest.
+const REST: Duration = Duration::from_millis(100);
+/// How soon after an address was told the one that was given before undoes it. Later it is a
+/// new wish of the application.
+const UNDO: Duration = Duration::from_secs(1);
+/// The characters of a title that are told.
+const TITLE: usize = 1000;
+/// The characters of a message in each direction, as JavaScript counts them.
+const MESSAGE: usize = 10_000_000;
 
 /// How the engine goes to an address.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -48,12 +71,19 @@ pub struct Scripts {
     pub bridge: String,
 }
 
-/// The addresses in the history of the engine, in which HTML of the application may be
-/// missing. The nearest comes first.
+/// What a view shows. It is the first and the only thing that it is told to load.
+pub enum Show<'a> {
+    Nothing,
+    Address(&'a str),
+    /// HTML under an address, with what it needs for messages.
+    Html(&'a str, &'a str, Scripts),
+}
+
+/// The other addresses in the history of the engine, which begins with what the application
+/// has given last. The nearest comes first.
 #[derive(Default)]
 pub struct History {
     pub back: Vec<String>,
-    pub now: Option<String>,
     pub forward: Vec<String>,
 }
 
@@ -66,6 +96,18 @@ enum Given {
     /// An address, with all that it leads to by itself.
     Address(String),
     Html,
+}
+
+/// What the view shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Stage {
+    /// Nothing, as nothing was given, or it could not be loaded or has ended.
+    #[default]
+    Nothing,
+    /// Nothing yet: what was given is on its way.
+    Coming,
+    /// A page.
+    There,
 }
 
 /// The way for messages.
@@ -89,20 +131,18 @@ struct State {
     given: Given,
     /// Whether HTML was given later than an address.
     is_html: bool,
-    /// The address that was given is on its way.
-    is_loading: bool,
-    /// The page with the address is not there, as it could not be loaded or has ended.
-    has_failed: bool,
+    stage: Stage,
     /// The user has done something with the page that was given.
     is_used: bool,
-    /// What is shown is not in the history: HTML, or nothing.
-    is_aside: bool,
     messages: Messages,
     /// What the application has sent before the script was there.
     waiting: Vec<String>,
-    /// The address of an empty page that is on its way.
-    empty: Option<String>,
+    /// Where `back` and `forward` lead from what was given last.
+    history: History,
     title: String,
+    /// How many errors and how many new windows were told since the user did something.
+    errors: usize,
+    windows: usize,
 }
 
 /// What the application hears.
@@ -113,6 +153,18 @@ enum Told {
     Error(String),
     NewWindow(String),
     Message(String),
+}
+
+impl Told {
+    /// Whether only the last of its kind is of use.
+    fn is_replaced(&self) -> bool {
+        matches!(self, Told::Address(_) | Told::Title(_))
+    }
+}
+
+/// Whether they are of the same kind.
+fn same(one: &Told, other: &Told) -> bool {
+    std::mem::discriminant(one) == std::mem::discriminant(other)
 }
 
 type Tell = RefCell<Option<Rc<dyn Fn(String)>>>;
@@ -136,6 +188,11 @@ pub struct Page {
     told: RefCell<VecDeque<Told>>,
     /// The loop will come back for what was told.
     is_waking: Cell<bool>,
+    /// An address or a title was told just now.
+    is_resting: Cell<bool>,
+    /// How often an address was told, and the last one that can still be undone.
+    addresses: Cell<u32>,
+    undoable: Cell<Option<u32>>,
 }
 
 fn scheme(address: &str) -> String {
@@ -167,7 +224,8 @@ fn checked(address: &str) -> Result<&str, Error> {
     }
 }
 
-/// An address for HTML that nobody has or can guess.
+/// An address for HTML that nobody can guess. The HTML itself can read it, and a frame in it
+/// too (`location.ancestorOrigins`), so to know it gives no right to anything.
 fn html_address() -> String {
     // Its keys are from the system for each thread, and others each time.
     let random = || RandomState::new().hash_one(HTML);
@@ -177,11 +235,18 @@ fn html_address() -> String {
 /// The scripts for the HTML with this address, in which nothing has to be escaped for a
 /// string of JavaScript.
 fn scripts(html: &str) -> Scripts {
-    let fill = |script: &str| script.replace("PAGE", &format!("\"{html}\""));
+    let fill = |script: &str| {
+        let script = script.replace("PAGE", &format!("\"{html}\""));
+        script.replace("LONGEST", &MESSAGE.to_string())
+    };
     Scripts {
         page: fill(include_str!("page.js")),
         bridge: fill(include_str!("bridge.js")),
     }
+}
+
+fn is_too_long(message: &str) -> bool {
+    message.len() > MESSAGE && message.encode_utf16().count() > MESSAGE
 }
 
 /// The script that gives a text to the HTML with this address. In any other page the
@@ -201,6 +266,9 @@ impl Page {
             tells: Tells::default(),
             told: RefCell::default(),
             is_waking: Cell::default(),
+            is_resting: Cell::default(),
+            addresses: Cell::default(),
+            undoable: Cell::default(),
         });
         page.view.connect(&page.me);
         Ok(page)
@@ -208,65 +276,101 @@ impl Page {
 
     // ------------------------------------------------- of the application -----
 
-    /// The property `address`.
-    pub fn set_address(&self, address: &str) -> Result<(), Error> {
-        let is_there = {
-            let state = self.state.borrow();
-            let is_there = state.address == address && !state.has_failed;
-            // Or the page to which it has led.
-            is_there || state.given == Given::Address(address.into())
-        };
-        if is_there {
-            return Ok(());
-        }
-        if address.is_empty() {
-            self.state.borrow_mut().is_html = false;
-            self.clear();
-        } else {
-            self.load(checked(address)?);
-        }
-        Ok(())
-    }
-
-    fn load(&self, address: &str) {
-        self.forget_address();
+    /// Takes away whatever is there and shows this instead: the only way to do either. See
+    /// the beginning of this file. `history` is what `back` and `forward` lead to then.
+    fn show(&self, what: Show<'_>, given: Given, address: &str, history: History) {
+        // Nobody was told yet where the user has gone, and this is newer.
+        let mut told = self.told.borrow_mut();
+        told.retain(|one| !matches!(one, Told::Address(_)));
+        drop(told);
         {
             let mut state = self.state.borrow_mut();
             state.address = address.into();
-            state.given = Given::Address(address.into());
-            state.is_html = false;
-            state.is_loading = true;
-            state.has_failed = false;
+            state.given = given;
+            state.stage = match what {
+                Show::Nothing => Stage::Nothing,
+                _ => Stage::Coming,
+            };
             state.is_used = false;
-            state.messages = Messages::Closed;
+            state.messages = match &what {
+                Show::Html(_, address, _) => Messages::Coming((*address).into()),
+                _ => Messages::Closed,
+            };
             state.waiting.clear();
-            state.empty = None;
+            state.history = history;
+            (state.errors, state.windows) = (0, 0);
         }
-        self.view.load(address);
+        self.view.show(what);
+        self.titled("");
     }
 
-    /// Nobody was told yet where the user has gone, and the application gives something
-    /// newer.
-    fn forget_address(&self) {
-        let mut told = self.told.borrow_mut();
-        told.retain(|one| !matches!(one, Told::Address(_)));
+    fn show_address(&self, address: &str, history: History) {
+        let given = Given::Address(address.into());
+        self.show(Show::Address(address), given, address, history);
     }
 
-    /// Shows nothing.
-    fn clear(&self) {
-        self.forget_address();
-        let html = html_address();
-        {
-            let mut state = self.state.borrow_mut();
-            state.address.clear();
-            state.given = Given::Nothing;
-            state.is_loading = false;
-            state.has_failed = false;
-            state.messages = Messages::Closed;
-            state.waiting.clear();
-            state.empty = Some(html.clone());
+    /// Shows the HTML of the application. Only this opens the way for messages.
+    fn show_html(&self) {
+        let address = html_address();
+        let html = self.state.borrow().html.clone();
+        let what = Show::Html(&html, &address, scripts(&address));
+        self.show(what, Given::Html, "", self.history_after(""));
+    }
+
+    /// Where `back` and `forward` lead from here. HTML of the application is left out: it
+    /// would come back without the application, and so without messages.
+    fn history(&self) -> History {
+        let History { back, forward } = self.view.history();
+        let before = &self.state.borrow().history;
+        // Whoever goes on from what was given leaves what came after that.
+        let after = match back.is_empty() && forward.is_empty() {
+            true => before.forward.clone(),
+            false => forward,
+        };
+        let all = back.into_iter().chain(before.back.iter().cloned());
+        let is_page = |address: &String| !address.starts_with(HTML);
+        History {
+            back: all.filter(is_page).take(KEPT).collect(),
+            forward: after.into_iter().filter(is_page).take(KEPT).collect(),
         }
-        self.view.load_html("", &html, None);
+    }
+
+    /// The same once something else is there.
+    fn history_after(&self, next: &str) -> History {
+        let mut back = self.history().back;
+        let here = self.state.borrow().address.clone();
+        if !here.is_empty() && here != next {
+            back.insert(0, here);
+        }
+        let forward = Vec::new();
+        History { back, forward }
+    }
+
+    /// The property `address`.
+    pub fn set_address(&self, address: &str) -> Result<(), Error> {
+        let (is_there, is_undone) = {
+            let state = self.state.borrow();
+            let is_shown = state.stage != Stage::Nothing || address.is_empty();
+            // Where a page has gone by itself is not undone, or the two would take turns
+            // without end.
+            let is_given = state.given == Given::Address(address.into());
+            (
+                is_shown && state.address == address,
+                is_given && self.undoable.get().is_some(),
+            )
+        };
+        if is_there || is_undone {
+            return Ok(());
+        }
+        if address.is_empty() {
+            let history = self.history_after("");
+            self.show(Show::Nothing, Given::Nothing, "", history);
+        } else {
+            let address = checked(address)?;
+            self.show_address(address, self.history_after(address));
+        }
+        self.state.borrow_mut().is_html = false;
+        Ok(())
     }
 
     /// The property `html`.
@@ -274,80 +378,69 @@ impl Page {
         {
             let mut state = self.state.borrow_mut();
             let is_given = state.given == Given::Html;
-            if is_given && state.html == html && !state.has_failed {
-                return Ok(());
-            }
-            // The value that it begins with takes no page away.
-            if html.is_empty() && !is_given {
-                state.html.clear();
+            if is_given && state.html == html && state.stage != Stage::Nothing {
                 return Ok(());
             }
             state.html = html.into();
+            // The value that it begins with takes no page away.
+            if html.is_empty() && !is_given {
+                return Ok(());
+            }
+            state.is_html = true;
         }
         self.show_html();
         Ok(())
     }
 
-    /// Shows the HTML of the application. Only this opens the way for messages.
-    fn show_html(&self) {
-        self.forget_address();
-        let address = html_address();
-        let html = {
-            let mut state = self.state.borrow_mut();
-            state.address.clear();
-            state.given = Given::Html;
-            state.is_html = true;
-            state.is_loading = false;
-            state.has_failed = false;
-            state.messages = Messages::Coming(address.clone());
-            state.waiting.clear();
-            state.empty = None;
-            state.html.clone()
-        };
-        let scripts = scripts(&address);
-        self.view.load_html(&html, &address, Some(scripts));
-    }
-
-    /// Goes to the nearest page before the one that is shown. HTML of the application is
-    /// left out: it would come back without the application, and so without messages.
+    /// Goes to the page before the one that is shown, if there is one.
     pub fn back(&self) {
-        let History { back, now, .. } = self.view.history();
-        let is_aside = self.state.borrow().is_aside;
-        // What is in the history now is the page before HTML, which is not in it.
-        let now = now.filter(|_| is_aside).map(|now| (0, now));
-        let back = back.into_iter().enumerate();
-        let back = back.map(|(place, address)| (-(place as i32) - 1, address));
-        self.go(now.into_iter().chain(back));
+        let History { back, forward } = self.history();
+        self.go(back, forward, |back, forward| History { back, forward });
     }
 
     pub fn forward(&self) {
-        let forward = self.view.history().forward.into_iter().enumerate();
-        self.go(forward.map(|(place, address)| (place as i32 + 1, address)));
+        let History { back, forward } = self.history();
+        self.go(forward, back, |forward, back| History { back, forward });
     }
 
-    fn go(&self, mut places: impl Iterator<Item = (i32, String)>) {
-        if let Some((place, _)) = places.find(|(_, address)| !address.starts_with(HTML)) {
-            self.used();
-            self.view.go(place);
+    /// Goes to the first of the addresses `ahead`, after which this one is the first of those
+    /// `behind`.
+    fn go(
+        &self,
+        mut ahead: Vec<String>,
+        mut behind: Vec<String>,
+        history: fn(Vec<String>, Vec<String>) -> History,
+    ) {
+        if ahead.is_empty() {
+            return;
         }
+        let address = ahead.remove(0);
+        let here = self.state.borrow().address.clone();
+        if !here.is_empty() {
+            behind.insert(0, here);
+        }
+        self.show_address(&address, history(ahead, behind));
+        // The application did not give it, so it hears of it.
+        self.tell(Told::Address(address));
     }
 
     pub fn reload(&self) {
-        let (is_html, failed) = {
+        let (is_html, address) = {
             let state = self.state.borrow();
-            let has_failed = state.has_failed && !state.address.is_empty();
-            let failed = has_failed.then(|| state.address.clone());
-            (state.given == Given::Html, failed)
+            (state.given == Given::Html, state.address.clone())
         };
-        match failed {
-            // Given once more, as the engine does not have it.
-            _ if is_html => self.show_html(),
-            Some(address) => self.load(&address),
-            None => self.view.reload(),
+        if is_html {
+            self.show_html();
+        } else if !address.is_empty() {
+            self.show_address(&address, self.history());
         }
     }
 
     pub fn send(&self, text: &str) -> Result<(), Error> {
+        if is_too_long(text) {
+            let why = format!("a message has at most {MESSAGE} characters");
+            return Err(Error::Value(why));
+        }
         let script = {
             let mut state = self.state.borrow_mut();
             if !state.is_html {
@@ -371,8 +464,8 @@ impl Page {
     /// What the user does to go to an address.
     pub fn enter(&self, address: &str) -> Result<(), Error> {
         let address = checked(address)?;
-        self.used();
-        self.view.load(address);
+        self.show_address(address, self.history_after(address));
+        self.tell(Told::Address(address.into()));
         Ok(())
     }
 
@@ -390,9 +483,11 @@ impl Page {
             "data" | "blob" => place != Place::Page,
             // HTML of the application. If the page or the user asks for it once more,
             // nothing happens. From the history it only comes if the engine has kept it.
-            _ if address.starts_with(HTML) => {
-                place != Place::Frame && (way == Way::History || self.is_html(address))
-            }
+            _ if address.starts_with(HTML) => match way {
+                Way::New => place != Place::Frame && self.is_html(address),
+                Way::History => place != Place::Frame,
+                Way::Again => false,
+            },
             _ => false,
         }
     }
@@ -416,7 +511,7 @@ impl Page {
                 let place = address.strip_prefix(html.as_str());
                 place.is_some_and(|place| place.starts_with('#'))
             }
-            Messages::Closed => state.empty.as_deref() == Some(address),
+            Messages::Closed => false,
         }
     }
 
@@ -429,47 +524,42 @@ impl Page {
     }
 
     /// The answer has no page in it, which is only of interest to who has asked for one.
-    pub fn is_nothing(&self, address: &str) {
-        if self.state.borrow().is_loading {
-            self.failed(&format!("There is no page at {}", short(address)));
+    pub fn is_nothing(&self) {
+        self.never_comes("There is no page at");
+    }
+
+    /// Somebody has stopped it, which is only of interest if nothing is there now.
+    pub fn stopped(&self) {
+        self.never_comes("Somebody has stopped the way to");
+    }
+
+    fn never_comes(&self, why: &str) {
+        let coming = {
+            let state = self.state.borrow();
+            (state.stage == Stage::Coming).then(|| short(&state.address))
+        };
+        if let Some(address) = coming {
+            self.failed(&format!("{why} {address}"));
         }
     }
 
-    /// Another page is there, and none of its scripts has run yet. `is_asked` is whether the
-    /// engine was told to go there, or was led there from that. A page can go elsewhere
-    /// while what the application has given is on its way, which then never comes.
-    pub fn arrived(&self, address: &str, is_asked: bool) {
+    /// Another page is there, and none of its scripts has run yet.
+    pub fn arrived(&self, address: &str) {
         {
             let mut state = self.state.borrow_mut();
-            state.is_aside = address.starts_with(HTML);
-            if state.empty.as_deref() == Some(address) {
-                state.empty = None;
-                return;
-            }
-            // An empty page or HTML of before, in place of which something else was given
-            // while it was on its way.
-            if state.is_aside && state.is_loading {
-                return;
-            }
-            match std::mem::take(&mut state.messages) {
-                Messages::Coming(html) if html == address => {
-                    state.messages = Messages::Shown(html);
-                }
-                // This one was on its way before the HTML was given.
-                Messages::Coming(html) => state.messages = Messages::Coming(html),
+            // The first is what was given, or where that leads.
+            let is_first = std::mem::replace(&mut state.stage, Stage::There) == Stage::Coming;
+            let is_used = std::mem::take(&mut state.is_used);
+            state.messages = match std::mem::take(&mut state.messages) {
+                Messages::Coming(html) if html == address => Messages::Shown(html),
                 // Whatever has brought it, it is not the HTML that was given.
-                Messages::Closed | Messages::Shown(_) | Messages::Open(_) => {
-                    state.waiting.clear();
-                    let holds = match std::mem::take(&mut state.is_loading) {
-                        true => is_asked,
-                        false => !state.is_used && state.given != Given::Html,
-                    };
-                    if !holds {
-                        state.given = Given::Nothing;
-                    }
-                    state.is_used = false;
-                    state.has_failed = false;
-                }
+                _ => Messages::Closed,
+            };
+            if matches!(state.messages, Messages::Closed) {
+                state.waiting.clear();
+            }
+            if !is_first && (is_used || state.given == Given::Html) {
+                state.given = Given::Nothing;
             }
         }
         self.shows(address);
@@ -477,12 +567,8 @@ impl Page {
 
     /// The page is the same, and has another address.
     pub fn moved(&self, address: &str) {
-        let is_going = {
-            let state = self.state.borrow();
-            state.is_loading || matches!(state.messages, Messages::Coming(_))
-        };
-        // Else that of a page which is about to go would be told.
-        if !is_going {
+        // Else it is the one that is on its way.
+        if self.state.borrow().stage == Stage::There {
             self.shows(address);
         }
     }
@@ -492,56 +578,47 @@ impl Page {
             true => "",
             false => address,
         };
-        let is_new = {
-            let mut state = self.state.borrow_mut();
-            // Without a page the address is still the one that was asked for.
-            let is_new = state.address != address && !state.has_failed;
-            if is_new {
-                state.address = address.into();
-            }
-            is_new
-        };
-        if is_new {
+        if self.state.borrow().address != address {
+            self.state.borrow_mut().address = address.into();
             self.tell(Told::Address(address.into()));
         }
     }
 
     pub fn titled(&self, title: &str) {
-        let is_new = self.state.borrow().title != title;
-        if is_new {
-            self.state.borrow_mut().title = title.into();
-            self.tell(Told::Title(title.into()));
+        // GTK ends a text at the first NUL.
+        let title = title.split('\0').next().unwrap_or_default();
+        let title: String = title.chars().take(TITLE).collect();
+        if self.state.borrow().title != title {
+            self.state.borrow_mut().title.clone_from(&title);
+            self.tell(Told::Title(title));
         }
     }
 
-    /// Where the engine wanted to go is not reached. If the application has given that, an
-    /// empty page is shown, and not the one before under the address of another.
+    /// Where the engine wanted to go is not reached. If that was given by the application,
+    /// nothing is shown, and it can be given again. Else the page stays.
     pub fn failed(&self, why: &str) {
-        self.tell(Told::Error(why.into()));
-        let given = {
-            let state = self.state.borrow();
-            state.is_loading.then(|| state.address.clone())
-        };
-        if let Some(address) = given {
-            self.clear();
-            let mut state = self.state.borrow_mut();
-            state.address = address;
-            state.has_failed = true;
-        }
-    }
-
-    /// The process of the page has ended.
-    pub fn crashed(&self) {
         {
             let mut state = self.state.borrow_mut();
-            state.messages = Messages::Closed;
-            state.waiting.clear();
-            state.is_loading = false;
-            state.has_failed = true;
-            if state.given != Given::Html {
-                state.given = Given::Nothing;
+            if state.stage == Stage::Coming {
+                state.stage = Stage::Nothing;
+                state.messages = Messages::Closed;
+                state.waiting.clear();
             }
         }
+        self.tell(Told::Error(why.into()));
+    }
+
+    /// The process of the page has ended, of which the engine may still show a picture.
+    pub fn crashed(&self) {
+        let (given, address) = {
+            let state = self.state.borrow();
+            let given = match state.given {
+                Given::Html => Given::Html,
+                _ => Given::Nothing,
+            };
+            (given, state.address.clone())
+        };
+        self.show(Show::Nothing, given, &address, self.history());
         self.tell(Told::Error("The page has ended unexpectedly".into()));
     }
 
@@ -555,9 +632,11 @@ impl Page {
 
     /// The user has clicked in the page, or typed. From here on, where it goes is what the
     /// user wants. Before that, a page that leads to another one by itself belongs to the
-    /// address that was given, or the two would take turns without end.
+    /// address that was given.
     pub fn used(&self) {
-        self.state.borrow_mut().is_used = true;
+        let mut state = self.state.borrow_mut();
+        state.is_used = state.stage == Stage::There;
+        (state.errors, state.windows) = (0, 0);
     }
 
     /// `bridge.js` tells something.
@@ -565,6 +644,10 @@ impl Page {
         let Ok((from, text)) = serde_json::from_str::<(String, Option<String>)>(message) else {
             return;
         };
+        // `page.js` has said so to the HTML.
+        if text.as_deref().is_some_and(is_too_long) {
+            return;
+        }
         let mut waiting = Vec::new();
         {
             let mut state = self.state.borrow_mut();
@@ -595,11 +678,23 @@ impl Page {
 
     fn tell(&self, told: Told) {
         {
+            let mut state = self.state.borrow_mut();
+            let count = match told {
+                Told::Error(_) => Some(&mut state.errors),
+                Told::NewWindow(_) => Some(&mut state.windows),
+                _ => None,
+            };
+            if let Some(count) = count {
+                if *count == LIMIT {
+                    return;
+                }
+                *count += 1;
+            }
+        }
+        {
             let mut all = self.told.borrow_mut();
-            // Of these only the last is of use, and a page can change them without end.
-            if matches!(told, Told::Address(_) | Told::Title(_)) {
-                let kind = std::mem::discriminant(&told);
-                all.retain(|one| std::mem::discriminant(one) != kind);
+            if told.is_replaced() {
+                all.retain(|one| !same(one, &told));
             }
             all.push_back(told);
         }
@@ -608,22 +703,59 @@ impl Page {
 
     /// Has the loop come back here, as nobody is called while the application calls.
     fn wake(&self) {
-        if self.told.borrow().is_empty() || self.is_waking.replace(true) {
-            return;
-        }
-        let page = self.me.clone();
-        self.view.later(move || {
-            if let Some(page) = page.upgrade() {
+        let is_due = {
+            let told = self.told.borrow();
+            let mut told = told.iter();
+            told.any(|one| !one.is_replaced() || !self.is_resting.get())
+        };
+        if is_due && !self.is_waking.replace(true) {
+            self.later(Duration::ZERO, |page| {
                 page.is_waking.set(false);
                 page.give();
+            });
+        }
+    }
+
+    fn later(&self, after: Duration, run: impl FnOnce(&Page) + 'static) {
+        let page = self.me.clone();
+        self.view.later(after, move || {
+            if let Some(page) = page.upgrade() {
+                run(&page);
+            }
+        });
+    }
+
+    /// An address or a title was told.
+    fn rest(&self) {
+        if !self.is_resting.replace(true) {
+            self.later(REST, |page| {
+                page.is_resting.set(false);
+                page.wake();
+            });
+        }
+    }
+
+    /// An address was told, which the application may undo.
+    fn can_be_undone(&self) {
+        let count = self.addresses.get().wrapping_add(1);
+        self.addresses.set(count);
+        self.undoable.set(Some(count));
+        self.later(UNDO, move |page| {
+            if page.undoable.get() == Some(count) {
+                page.undoable.set(None);
             }
         });
     }
 
     fn give(&self) {
         let mut kept = VecDeque::new();
+        let is_resting = self.is_resting.get();
         // What is told meanwhile comes with the next turn of the loop.
         for told in self.told.take() {
+            if is_resting && told.is_replaced() {
+                kept.push_back(told);
+                continue;
+            }
             let tell = match &told {
                 Told::Address(_) => &self.tells.address,
                 Told::Title(_) => &self.tells.title,
@@ -632,8 +764,7 @@ impl Page {
                 Told::Message(_) => &self.tells.message,
             };
             let Some(tell) = tell.borrow().clone() else {
-                let kind = std::mem::discriminant(&told);
-                let is_same = |one: &Told| std::mem::discriminant(one) == kind;
+                let is_same = |one: &Told| same(one, &told);
                 if kept.iter().filter(|one| is_same(one)).count() == KEPT {
                     let oldest = kept.iter().position(is_same);
                     oldest.and_then(|oldest| kept.remove(oldest));
@@ -641,6 +772,12 @@ impl Page {
                 kept.push_back(told);
                 continue;
             };
+            if told.is_replaced() {
+                self.rest();
+            }
+            if matches!(told, Told::Address(_)) {
+                self.can_be_undone();
+            }
             let (Told::Address(text)
             | Told::Title(text)
             | Told::Error(text)
@@ -649,6 +786,8 @@ impl Page {
             tell(text);
         }
         let mut told = self.told.borrow_mut();
+        // Of an address and a title only the newest is told, also if it came just now.
+        kept.retain(|one: &Told| !one.is_replaced() || !told.iter().any(|new| same(one, new)));
         kept.append(&mut told);
         *told = kept;
     }

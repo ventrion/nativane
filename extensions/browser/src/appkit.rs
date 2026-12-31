@@ -1,4 +1,6 @@
-//! The engine on macOS: WKWebView. All that is `unsafe` in it calls methods of AppKit and
+//! The engine on macOS: WKWebView. Each thing that the application gives gets one of its own,
+//! see `page.rs`. The one before leaves the window, its process is killed, and nobody holds it
+//! any more. All that is `unsafe` in it calls methods of AppKit and
 //! WebKit, as in the backend for AppKit.
 #![allow(unsafe_code)]
 
@@ -6,42 +8,72 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::c_void;
 use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
+use std::time::Duration;
 
 use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSEvent, NSEventModifierFlags, NSMenu, NSModalResponseOK,
     NSOpenPanel, NSView,
 };
 use objc2_foundation::{
     NSArray, NSDictionary, NSError, NSHTTPURLResponse, NSKeyValueChangeKey,
-    NSKeyValueObservingOptions, NSObject, NSObjectNSKeyValueObserverRegistration, NSObjectProtocol,
-    NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSURL, NSURLErrorCancelled,
-    NSURLErrorDomain, NSURLRequest, ns_string,
+    NSKeyValueObservingOptions, NSNumber, NSObject, NSObjectNSKeyValueObserverRegistration,
+    NSObjectProtocol, NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSTimer,
+    NSURL, NSURLErrorCancelled, NSURLErrorDomain, NSURLRequest, ns_string,
 };
 use objc2_web_kit::{
-    WKContentWorld, WKDownload, WKFrameInfo, WKMediaCaptureType, WKNavigation, WKNavigationAction,
-    WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationResponse,
-    WKNavigationResponsePolicy, WKNavigationType, WKOpenPanelParameters, WKPermissionDecision,
-    WKScriptMessage, WKScriptMessageHandler, WKSecurityOrigin, WKUIDelegate,
-    WKUserContentController, WKUserScript, WKUserScriptInjectionTime, WKWebView,
+    WKBackForwardListItem, WKContentWorld, WKDownload, WKFrameInfo, WKMediaCaptureType,
+    WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate,
+    WKNavigationResponse, WKNavigationResponsePolicy, WKNavigationType, WKOpenPanelParameters,
+    WKPermissionDecision, WKPreferences, WKScriptMessage, WKScriptMessageHandler, WKSecurityOrigin,
+    WKUIDelegate, WKUserContentController, WKUserScript, WKUserScriptInjectionTime, WKWebView,
     WKWebViewConfiguration, WKWebsiteDataStore, WKWindowFeatures,
 };
 
 use crate::library::Error;
-use crate::page::{History, Page, Place, Scripts, Way};
+use crate::page::{History, Page, Place, Show, Way};
 
 pub type Widget = Retained<NSView>;
 
 /// What a browser gives an `<iframe>`.
 const SIZE: NSSize = NSSize::new(300.0, 150.0);
-/// The world of `bridge.js`, and what it calls there. A page has neither.
-const WORLD: &str = "nativane";
 /// The number that WebKit gives a load that was refused or has become a download, and that
 /// its headers do not name.
 const INTERRUPTED: isize = 102;
+/// Lets the view go to an address, and only the view: with `Allow`, WebKit gives a link that
+/// the user follows to an installed program if one has claimed the address. This one is not
+/// in the headers. It is `_WKNavigationActionPolicyAllowWithoutTryingAppLink` in the source
+/// of WebKit, there since 2015 and used by other browsers for it.
+const ALLOW_HERE: WKNavigationActionPolicy =
+    WKNavigationActionPolicy(WKNavigationActionPolicy::Allow.0 + 2);
+
+/// Takes out of every page and every frame what would ask the user before the application, or
+/// starts another program: the camera, the microphone and the screen, the recognition of
+/// speech, and the view for PDFs, with its button for Preview. A script like `refuse.js` does
+/// not reach the empty document that a frame begins with.
+///
+/// The settings are not in the headers of WebKit, so each is asked for first. Without them
+/// `refuse.js` and [`takes`] remain.
+fn take_away(preferences: &WKPreferences) {
+    for (setter, key) in [
+        (sel!(_setMediaDevicesEnabled:), "mediaDevicesEnabled"),
+        (
+            sel!(_setSpeechRecognitionEnabled:),
+            "speechRecognitionEnabled",
+        ),
+        (sel!(_setPDFPluginEnabled:), "PDFPluginEnabled"),
+    ] {
+        if preferences.respondsToSelector(setter) {
+            let (off, key) = (NSNumber::new_bool(false), NSString::from_str(key));
+            // SAFETY: the method of `NSObject` for a setting by its name, which is there as
+            // its setter is, and is a truth value.
+            let () = unsafe { msg_send![preferences, setValue: &*off, forKey: &*key] };
+        }
+    }
+}
 
 define_class!(
     /// The view around that of WebKit, which has no size of its own.
@@ -97,6 +129,14 @@ define_class!(
             let () = unsafe { msg_send![super(self), keyDown: event] };
         }
 
+        /// The user drops something into the page.
+        #[unsafe(method(performDragOperation:))]
+        fn perform_drag(&self, drag: &AnyObject) -> bool {
+            self.used();
+            // SAFETY: as above, of `NSDraggingDestination`.
+            unsafe { msg_send![super(self), performDragOperation: drag] }
+        }
+
         /// Takes out of the menu of the page what is refused anyway.
         #[unsafe(method(willOpenMenu:withEvent:))]
         fn will_open_menu(&self, menu: &NSMenu, event: &NSEvent) {
@@ -132,7 +172,7 @@ define_class!(
     // SAFETY: `NSObject` has no requirements, and there is no `Drop`.
     #[unsafe(super = NSObject)]
     #[thread_kind = MainThreadOnly]
-    #[ivars = Weak<Page>]
+    #[ivars = (Weak<Page>, u32)]
     struct Delegate;
 
     unsafe impl NSObjectProtocol for Delegate {}
@@ -145,16 +185,16 @@ define_class!(
             action: &WKNavigationAction,
             answer: Answer<'_, WKNavigationActionPolicy>,
         ) {
-            let page = self.ivars().upgrade();
-            let (may, then) = match &page {
-                Some(page) => page.view.goes(page, action),
+            let of = self.page();
+            let (may, then) = match &of {
+                Some((page, _)) => goes(page, action),
                 None => (false, Then::Nothing),
             };
             answer.call((match may {
-                true => WKNavigationActionPolicy::Allow,
+                true => ALLOW_HERE,
                 false => WKNavigationActionPolicy::Cancel,
             },));
-            then.tell(page.as_deref());
+            then.tell(of.as_ref().map(|(page, _)| &**page));
         }
 
         #[unsafe(method(webView:decidePolicyForNavigationResponse:decisionHandler:))]
@@ -164,54 +204,57 @@ define_class!(
             response: &WKNavigationResponse,
             answer: Answer<'_, WKNavigationResponsePolicy>,
         ) {
-            let page = self.ivars().upgrade();
-            let (may, then) = match &page {
-                Some(page) => takes(page, response),
+            let of = self.page();
+            let (may, then) = match &of {
+                Some((page, _)) => takes(page, response),
                 None => (false, Then::Nothing),
             };
             answer.call((match may {
                 true => WKNavigationResponsePolicy::Allow,
                 false => WKNavigationResponsePolicy::Cancel,
             },));
-            then.tell(page.as_deref());
+            then.tell(of.as_ref().map(|(page, _)| &**page));
         }
 
         #[unsafe(method(webView:didCommitNavigation:))]
-        fn committed(&self, web: &WKWebView, which: Option<&WKNavigation>) {
-            if let Some(page) = self.ivars().upgrade() {
+        fn committed(&self, web: &WKWebView, _: Option<&WKNavigation>) {
+            if let Some((page, shown)) = self.page() {
                 let address = address_of(web);
-                page.view.address.replace(address.clone());
-                let is_asked = page.view.asked.borrow().as_deref() == which;
-                page.arrived(&address, is_asked);
+                shown.address.replace(address.clone());
+                page.arrived(&address);
             }
         }
 
         #[unsafe(method(webView:didFinishNavigation:))]
         fn finished(&self, _: &WKWebView, _: Option<&WKNavigation>) {
-            if let Some(page) = self.ivars().upgrade() {
-                page.view.look_at_address(&page);
+            if let Some((page, shown)) = self.page() {
+                shown.look_at_address(&page);
             }
         }
 
         #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
         fn not_reached(&self, _: &WKWebView, _: Option<&WKNavigation>, error: &NSError) {
-            if let Some(page) = self.ivars().upgrade() {
-                page.view.failed(&page, error);
+            if let Some((page, _)) = self.page() {
+                failed(&page, error);
             }
         }
 
         #[unsafe(method(webView:didFailNavigation:withError:))]
         fn cut_off(&self, _: &WKWebView, _: Option<&WKNavigation>, error: &NSError) {
-            if let Some(page) = self.ivars().upgrade() {
-                page.view.failed(&page, error);
+            if let Some((page, _)) = self.page() {
+                failed(&page, error);
             }
         }
 
         #[unsafe(method(webViewWebContentProcessDidTerminate:))]
         fn terminated(&self, _: &WKWebView) {
-            if let Some(page) = self.ivars().upgrade() {
-                page.crashed();
-            }
+            // Not while WebKit is at it, as this view is given up then.
+            let of = self.ivars().clone();
+            later(Duration::ZERO, move || {
+                if let Some((page, _)) = page_of(&of) {
+                    page.crashed();
+                }
+            });
         }
 
         // None is allowed, so this is for one that begins in a way unknown here.
@@ -237,7 +280,7 @@ define_class!(
             action: &WKNavigationAction,
             _: &WKWindowFeatures,
         ) -> Option<Retained<WKWebView>> {
-            if let Some(page) = self.ivars().upgrade() {
+            if let Some((page, _)) = self.page() {
                 page.wants_window(&wanted(action));
             }
             None
@@ -265,7 +308,7 @@ define_class!(
             _: &WKFrameInfo,
             answer: Answer<'_, *mut NSArray<NSURL>>,
         ) {
-            let Some(window) = web.window() else {
+            let (Some((_, shown)), Some(window)) = (self.page(), web.window()) else {
                 return answer.call((null_mut(),));
             };
             let panel = NSOpenPanel::openPanel(self.mtm());
@@ -284,6 +327,7 @@ define_class!(
                 answer.call((urls,));
             });
             panel.beginSheetModalForWindow_completionHandler(&window, &done);
+            shown.panel.replace(Some(panel));
         }
     }
 
@@ -293,7 +337,7 @@ define_class!(
             // SAFETY: WebKit has just made it.
             let (is_page, body) =
                 unsafe { (message.frameInfo().isMainFrame(), message.body()) };
-            if let Some(page) = self.ivars().upgrade()
+            if let Some((page, _)) = self.page()
                 && let Some(text) = body.downcast_ref::<NSString>()
                 && is_page
             {
@@ -312,24 +356,39 @@ define_class!(
             _: Option<&NSDictionary<NSKeyValueChangeKey, AnyObject>>,
             _: *mut c_void,
         ) {
-            let Some(page) = self.ivars().upgrade() else { return };
+            let Some((page, shown)) = self.page() else { return };
             if key == Some(ns_string!("title")) {
                 // SAFETY: on the main thread, as all of WebKit.
-                let title = unsafe { page.view.web.title() }.map(|title| title.to_string());
+                let title = unsafe { shown.web.title() }.map(|title| title.to_string());
                 page.titled(&title.unwrap_or_default());
             } else {
-                page.view.look_at_address(&page);
+                shown.look_at_address(&page);
             }
         }
     }
 );
+
+/// The page, if this view of WebKit is the one that is shown. What comes from one that was
+/// taken away ends here.
+fn page_of((page, number): &(Weak<Page>, u32)) -> Option<(Rc<Page>, Rc<Shown>)> {
+    let page = page.upgrade()?;
+    let shown = page.view.shown.borrow().clone();
+    let shown = shown.filter(|shown| shown.number == *number)?;
+    Some((page, shown))
+}
+
+impl Delegate {
+    fn page(&self) -> Option<(Rc<Page>, Rc<Shown>)> {
+        page_of(self.ivars())
+    }
+}
 
 /// What is told once WebKit has its answer, as it may cause another load.
 enum Then {
     Nothing,
     Refused(String),
     File(String),
-    Empty(String),
+    Empty,
 }
 
 impl Then {
@@ -337,7 +396,7 @@ impl Then {
         match (self, page) {
             (Then::Refused(address), Some(page)) => page.refused(&address),
             (Then::File(address), Some(page)) => page.is_file(&address),
-            (Then::Empty(address), Some(page)) => page.is_nothing(&address),
+            (Then::Empty, Some(page)) => page.is_nothing(),
             _ => {}
         }
     }
@@ -391,11 +450,87 @@ fn takes(page: &Page, asked: &WKNavigationResponse) -> (bool, Then) {
         .as_deref()
         .and_then(|text| text.split(';').next());
     let is_attached = kind.is_some_and(|kind| !kind.trim().eq_ignore_ascii_case("inline"));
+    // Its view has a button that opens the file in Preview.
+    let is_pdf = response.MIMEType().is_some_and(|kind| {
+        let kind = kind.to_string().to_ascii_lowercase();
+        matches!(&*kind, "application/pdf" | "text/pdf" | "application/x-pdf")
+    });
+    let is_known = is_known && !is_pdf;
     let is_empty = http.is_some_and(|http| matches!(http.statusCode(), 204 | 205));
     match is_page {
-        true if is_empty => (false, Then::Empty(address)),
+        true if is_empty => (false, Then::Empty),
         true if is_attached || !is_known => (false, Then::File(address)),
         _ => (!is_attached && is_known, Then::Nothing),
+    }
+}
+
+fn failed(page: &Page, error: &NSError) {
+    let is_of = |domain: &NSString| *error.domain() == *domain;
+    // SAFETY: a constant of Foundation.
+    if is_of(unsafe { NSURLErrorDomain }) && error.code() == NSURLErrorCancelled {
+        return page.stopped();
+    }
+    if is_of(ns_string!("WebKitErrorDomain")) && error.code() == INTERRUPTED {
+        // What was refused was told already.
+        return page.is_nothing();
+    }
+    page.failed(&error.localizedDescription().to_string());
+}
+
+/// Whether the page, or a frame inside it, may go to an address, and what is told then.
+fn goes(page: &Page, action: &WKNavigationAction) -> (bool, Then) {
+    let address = wanted(action);
+    // SAFETY: WebKit has just made it.
+    let (target, kind, is_download) = unsafe {
+        let target = action.targetFrame().map(|frame| frame.isMainFrame());
+        (
+            target,
+            action.navigationType(),
+            action.shouldPerformDownload(),
+        )
+    };
+    if is_download {
+        return (false, Then::File(address));
+    }
+    let place = match target {
+        // To `create`, which opens none.
+        None => return (true, Then::Nothing),
+        Some(true) => Place::Page,
+        Some(false) => Place::Frame,
+    };
+    let way = match kind {
+        WKNavigationType::BackForward => Way::History,
+        WKNavigationType::Reload => Way::Again,
+        _ => Way::New,
+    };
+    let may = page.allows(&address, way, place);
+    let then = match may || place == Place::Frame {
+        true => Then::Nothing,
+        false => Then::Refused(address),
+    };
+    (may, then)
+}
+
+/// Has the loop run something, once so much time has passed.
+fn later(after: Duration, run: impl FnOnce() + 'static) {
+    let run = Cell::new(Some(run));
+    let run = move || {
+        if let Some(run) = run.take() {
+            run();
+        }
+    };
+    // SAFETY: a constant of Foundation; the blocks are run on this thread, once.
+    unsafe {
+        let main = NSRunLoop::mainRunLoop();
+        if after.is_zero() {
+            let modes = NSArray::from_slice(&[NSRunLoopCommonModes]);
+            main.performInModes_block(&modes, &RcBlock::new(run));
+        } else {
+            let run = RcBlock::new(move |_| run());
+            let seconds = after.as_secs_f64();
+            let timer = NSTimer::timerWithTimeInterval_repeats_block(seconds, false, &run);
+            main.addTimer_forMode(&timer, NSRunLoopCommonModes);
+        }
     }
 }
 
@@ -403,14 +538,27 @@ fn takes(page: &Page, asked: &WKNavigationResponse) -> (bool, Then) {
 pub struct View {
     main: MainThreadMarker,
     frame: Retained<Frame>,
+    /// What the pages keep, in the memory, for as long as this is there.
+    store: Retained<WKWebsiteDataStore>,
+    page: OnceCell<Weak<Page>>,
+    shown: RefCell<Option<Rc<Shown>>>,
+    count: Cell<u32>,
+}
+
+/// A view of WebKit with a process of its own, for one thing that the application gives and
+/// where that leads.
+struct Shown {
+    number: u32,
     web: Retained<Web>,
     contents: Retained<WKUserContentController>,
     world: Retained<WKContentWorld>,
-    delegate: OnceCell<Retained<Delegate>>,
+    delegate: Retained<Delegate>,
+    /// It was told to load something.
+    is_begun: Cell<bool>,
     /// The address of the page that is there.
     address: RefCell<String>,
-    /// What the view was told to load last.
-    asked: RefCell<Option<Retained<WKNavigation>>>,
+    /// In which the user chooses a file for the page.
+    panel: RefCell<Option<Retained<NSOpenPanel>>>,
 }
 
 impl View {
@@ -421,77 +569,223 @@ impl View {
             ));
         };
         let bounds = NSRect::new(NSPoint::ZERO, SIZE);
-        // SAFETY: all of it is on the main thread, with values of the types that WebKit wants.
-        let (web, contents, world) = unsafe {
-            let configuration = WKWebViewConfiguration::new(main);
+        // SAFETY: the initializer of `NSView`, and all of it is on the main thread.
+        let (frame, store) = unsafe {
+            let frame = Frame::alloc(main).set_ivars(());
+            let frame: Retained<Frame> = msg_send![super(frame), initWithFrame: bounds];
             // Nothing is written, and no other view of the program knows anything of this one.
-            configuration.setWebsiteDataStore(&WKWebsiteDataStore::nonPersistentDataStore(main));
-            let preferences = configuration.preferences();
-            // By itself, without the user, a page asks for no window.
-            preferences.setJavaScriptCanOpenWindowsAutomatically(false);
-            preferences.setElementFullscreenEnabled(false);
-            let web = Web::alloc(main).set_ivars(OnceCell::new());
-            let web: Retained<Web> =
-                msg_send![super(web), initWithFrame: bounds, configuration: &*configuration];
-            let world = WKContentWorld::worldWithName(ns_string!("nativane"), main);
-            (web, configuration.userContentController(), world)
+            (frame, WKWebsiteDataStore::nonPersistentDataStore(main))
         };
-        debug_assert_eq!(WORLD, "nativane");
-        // SAFETY: the initializer of `NSView`.
-        let frame: Retained<Frame> =
-            unsafe { msg_send![super(Frame::alloc(main).set_ivars(())), initWithFrame: bounds] };
-        web.setAutoresizingMask(
-            NSAutoresizingMaskOptions::ViewWidthSizable
-                | NSAutoresizingMaskOptions::ViewHeightSizable,
-        );
-        frame.addSubview(&web);
         Ok(View {
             main,
             frame,
-            web,
-            contents,
-            world,
-            delegate: OnceCell::new(),
-            address: RefCell::default(),
-            asked: RefCell::default(),
+            store,
+            page: OnceCell::new(),
+            shown: RefCell::default(),
+            count: Cell::default(),
         })
     }
 
     pub fn connect(&self, page: &Weak<Page>) {
-        let _ = self.web.ivars().set(page.clone());
-        // SAFETY: the initializer of `NSObject`.
-        let delegate: Retained<Delegate> = unsafe {
-            msg_send![
-                super(Delegate::alloc(self.main).set_ivars(page.clone())),
-                init
-            ]
+        let _ = self.page.set(page.clone());
+        self.begin();
+    }
+
+    /// Takes away what is there, whatever it is doing, and shows this in a new view.
+    pub fn show(&self, what: Show<'_>) {
+        let shown = self.shown.borrow().clone();
+        // One that was told nothing yet has no page in it.
+        let shown = match shown.filter(|shown| !shown.is_begun.get()) {
+            Some(shown) => shown,
+            None => self.begin(),
         };
-        // SAFETY: the view holds neither of its delegates, but this one is there as long as
-        // it is, and `drop` takes all of it back.
+        shown.is_begun.set(!matches!(what, Show::Nothing));
+        match what {
+            Show::Nothing => {}
+            Show::Address(address) => shown.load(address),
+            // SAFETY: on the main thread, with values of the types that WebKit wants.
+            Show::Html(html, address, scripts) => unsafe {
+                let of_page = WKContentWorld::pageWorld(self.main);
+                shown.add_script(self.main, &scripts.bridge, &shown.world, true);
+                shown.add_script(self.main, &scripts.page, &of_page, true);
+                let url = NSURL::URLWithString(&NSString::from_str(address));
+                let html = NSString::from_str(html);
+                shown.web.loadHTMLString_baseURL(&html, url.as_deref());
+            },
+        }
+    }
+
+    /// A new view of WebKit in place of the one before.
+    fn begin(&self) -> Rc<Shown> {
+        let before = self.shown.take();
+        let window = self.frame.window();
+        let focus = window.as_ref().and_then(|window| window.firstResponder());
+        let focus = focus.and_then(|focus| focus.downcast::<NSView>().ok());
+        let has_focus = focus.is_some_and(|focus| focus.isDescendantOf(&self.frame));
+        if let Some(before) = before {
+            before.end();
+        }
+        let page = self.page.get().cloned().unwrap_or_default();
+        let number = self.count.get().wrapping_add(1);
+        self.count.set(number);
+        let shown = Rc::new(Shown::new(self, page, number));
+        self.frame.addSubview(&shown.web);
+        self.shown.replace(Some(Rc::clone(&shown)));
+        if let Some(window) = window
+            && has_focus
+        {
+            window.makeFirstResponder(Some(&shown.web));
+        }
+        shown
+    }
+
+    pub fn widget(&self) -> Widget {
+        Retained::into_super(self.frame.clone())
+    }
+
+    pub fn address(&self) -> *mut c_void {
+        Retained::as_ptr(&self.frame).cast_mut().cast()
+    }
+
+    pub fn history(&self) -> History {
+        let Some(shown) = self.shown.borrow().clone() else {
+            return History::default();
+        };
+        // SAFETY: on the main thread, as all of WebKit.
         unsafe {
-            self.web
-                .setNavigationDelegate(Some(ProtocolObject::from_ref(&*delegate)));
-            self.web
-                .setUIDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+            let list = shown.web.backForwardList();
+            let address = |item: Retained<_>| text_of(&WKBackForwardListItem::URL(&item));
+            let mut back: Vec<_> = list.backList().iter().map(address).collect();
+            back.reverse();
+            let forward = list.forwardList().iter().map(address).collect();
+            History { back, forward }
+        }
+    }
+
+    /// Runs a script next to `bridge.js` in the page, not in a frame.
+    pub fn run(&self, script: &str) {
+        let Some(shown) = self.shown.borrow().clone() else {
+            return;
+        };
+        let (web, world) = (&shown.web, &shown.world);
+        let script = NSString::from_str(script);
+        // SAFETY: on the main thread, and nobody waits for a result.
+        unsafe {
+            web.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
+                &script, None, world, None,
+            );
+        }
+    }
+
+    pub fn later(&self, after: Duration, run: impl FnOnce() + 'static) {
+        later(after, run);
+    }
+}
+
+impl Drop for View {
+    fn drop(&mut self) {
+        if let Some(shown) = self.shown.take() {
+            shown.end();
+        }
+    }
+}
+
+impl Shown {
+    fn new(view: &View, page: Weak<Page>, number: u32) -> Shown {
+        let main = view.main;
+        // SAFETY: all of it is on the main thread, with values of the types that WebKit wants.
+        // The view holds neither of its delegates, but this one is there as long as it is, and
+        // `end` takes all of it back.
+        unsafe {
+            let configuration = WKWebViewConfiguration::new(main);
+            configuration.setWebsiteDataStore(&view.store);
+            let preferences = configuration.preferences();
+            // By itself, without the user, a page asks for no window.
+            preferences.setJavaScriptCanOpenWindowsAutomatically(false);
+            preferences.setElementFullscreenEnabled(false);
+            take_away(&preferences);
+            let web = Web::alloc(main).set_ivars(OnceCell::from(page.clone()));
+            let bounds = view.frame.bounds();
+            let web: Retained<Web> =
+                msg_send![super(web), initWithFrame: bounds, configuration: &*configuration];
+            web.setAutoresizingMask(
+                NSAutoresizingMaskOptions::ViewWidthSizable
+                    | NSAutoresizingMaskOptions::ViewHeightSizable,
+            );
+            let delegate = Delegate::alloc(main).set_ivars((page, number));
+            let delegate: Retained<Delegate> = msg_send![super(delegate), init];
+            web.setNavigationDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+            web.setUIDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+            for key in [ns_string!("title"), ns_string!("URL")] {
+                let nothing = NSKeyValueObservingOptions::empty();
+                web.addObserver_forKeyPath_options_context(&delegate, key, nothing, null_mut());
+            }
+            let contents = configuration.userContentController();
             // The page has no such function, nor has any frame inside it.
-            self.contents.addScriptMessageHandler_contentWorld_name(
+            let world = WKContentWorld::worldWithName(ns_string!("nativane"), main);
+            contents.addScriptMessageHandler_contentWorld_name(
                 ProtocolObject::from_ref(&*delegate),
-                &self.world,
+                &world,
                 ns_string!("nativane"),
             );
+            let shown = Shown {
+                number,
+                web,
+                contents,
+                world,
+                delegate,
+                is_begun: Cell::default(),
+                address: RefCell::default(),
+                panel: RefCell::default(),
+            };
+            let of_page = WKContentWorld::pageWorld(main);
+            shown.add_script(main, include_str!("refuse.js"), &of_page, false);
+            shown
+        }
+    }
+
+    /// Takes the page away for good. From here on nobody hears of it, and nothing of it is
+    /// asked.
+    fn end(&self) {
+        if let Some(panel) = self.panel.take() {
+            // SAFETY: on the main thread. WebKit gets its answer from this.
+            unsafe { panel.cancel(None) };
+        }
+        self.web.removeFromSuperview();
+        // SAFETY: on the main thread, and what `new` has given.
+        unsafe {
             for key in [ns_string!("title"), ns_string!("URL")] {
-                self.web.addObserver_forKeyPath_options_context(
-                    &delegate,
-                    key,
-                    NSKeyValueObservingOptions::empty(),
-                    null_mut(),
-                );
+                self.web.removeObserver_forKeyPath(&self.delegate, key);
+            }
+            self.web.setNavigationDelegate(None);
+            self.web.setUIDelegate(None);
+            self.web.stopLoading();
+            self.contents.removeAllUserScripts();
+            self.contents
+                .removeAllScriptMessageHandlersFromContentWorld(&self.world);
+            // Whatever the page is doing: the process is killed. WebKit closes a page that
+            // nobody holds, but a script that never lets go of its process, with requests that
+            // wait for their answer, goes on unseen for more than half a minute. The method is
+            // not in the headers, so it is asked for first.
+            let kill = sel!(_killWebContentProcessAndResetState);
+            if self.is_begun.get() && self.web.respondsToSelector(kill) {
+                let () = msg_send![&*self.web, _killWebContentProcessAndResetState];
             }
         }
+    }
+
+    fn load(&self, address: &str) {
+        let Some(url) = NSURL::URLWithString(&NSString::from_str(address)) else {
+            // It does not even begin, so the page hears of it here.
+            let of = self.delegate.ivars().clone();
+            return later(Duration::ZERO, move || {
+                if let Some((page, _)) = page_of(&of) {
+                    page.failed("This is no address of a page");
+                }
+            });
+        };
         // SAFETY: on the main thread, as all of WebKit.
-        let of_page = unsafe { WKContentWorld::pageWorld(self.main) };
-        self.add_script(include_str!("refuse.js"), &of_page, false);
-        let _ = self.delegate.set(delegate);
+        unsafe { self.web.loadRequest(&NSURLRequest::requestWithURL(&url)) };
     }
 
     /// Tells an address that the page has got without another one being loaded.
@@ -512,100 +806,19 @@ impl View {
         }
     }
 
-    fn failed(&self, page: &Page, error: &NSError) {
-        let is_of = |domain: &NSString| *error.domain() == *domain;
-        // SAFETY: a constant of Foundation.
-        if is_of(unsafe { NSURLErrorDomain }) && error.code() == NSURLErrorCancelled {
-            return;
-        }
-        if is_of(ns_string!("WebKitErrorDomain")) && error.code() == INTERRUPTED {
-            // What was refused was told already.
-            return page.is_nothing(&self.address.borrow());
-        }
-        page.failed(&error.localizedDescription().to_string());
-    }
-
-    /// Whether the page, or a frame inside it, may go to an address, and what is told then.
-    fn goes(&self, page: &Page, action: &WKNavigationAction) -> (bool, Then) {
-        let address = wanted(action);
-        // SAFETY: WebKit has just made it.
-        let (target, kind, is_download) = unsafe {
-            let target = action.targetFrame().map(|frame| frame.isMainFrame());
-            (
-                target,
-                action.navigationType(),
-                action.shouldPerformDownload(),
-            )
-        };
-        if is_download {
-            return (false, Then::File(address));
-        }
-        let place = match target {
-            // To `create`, which opens none.
-            None => return (true, Then::Nothing),
-            Some(true) => Place::Page,
-            Some(false) => Place::Frame,
-        };
-        let way = match kind {
-            WKNavigationType::BackForward => Way::History,
-            WKNavigationType::Reload => Way::Again,
-            _ => Way::New,
-        };
-        let may = page.allows(&address, way, place);
-        let then = match may || place == Place::Frame {
-            true => Then::Nothing,
-            false => Then::Refused(address),
-        };
-        (may, then)
-    }
-
-    // --------------------------------------------- what the page asks for -----
-
-    pub fn widget(&self) -> Widget {
-        Retained::into_super(self.frame.clone())
-    }
-
-    pub fn address(&self) -> *mut c_void {
-        Retained::as_ptr(&self.frame).cast_mut().cast()
-    }
-
-    pub fn load(&self, address: &str) {
-        let Some(url) = NSURL::URLWithString(&NSString::from_str(address)) else {
-            // It does not even begin, so the page hears of it here.
-            if let Some(page) = self.web.page() {
-                self.later(move || page.failed("This is no address of a page"));
-            }
-            return;
-        };
-        // SAFETY: on the main thread, as all of WebKit.
-        let asked = unsafe { self.web.loadRequest(&NSURLRequest::requestWithURL(&url)) };
-        self.asked.replace(asked);
-    }
-
-    /// Loads HTML under an address, with what it needs for messages.
-    pub fn load_html(&self, html: &str, address: &str, scripts: Option<Scripts>) {
-        // SAFETY: on the main thread, with values of the types that WebKit wants.
-        unsafe {
-            self.contents.removeAllUserScripts();
-            let of_page = WKContentWorld::pageWorld(self.main);
-            self.add_script(include_str!("refuse.js"), &of_page, false);
-            if let Some(Scripts { page, bridge }) = scripts {
-                self.add_script(&bridge, &self.world, true);
-                self.add_script(&page, &of_page, true);
-            }
-            let url = NSURL::URLWithString(&NSString::from_str(address));
-            let html = NSString::from_str(html);
-            self.web.loadHTMLString_baseURL(&html, url.as_deref());
-        }
-    }
-
     /// Has a script run at the beginning of every page, and of every frame unless it is only
     /// for the page itself.
-    fn add_script(&self, source: &str, world: &WKContentWorld, is_for_page: bool) {
+    fn add_script(
+        &self,
+        main: MainThreadMarker,
+        source: &str,
+        world: &WKContentWorld,
+        is_for_page: bool,
+    ) {
         // SAFETY: on the main thread, with values of the types that WebKit wants.
         unsafe {
             let script = WKUserScript::initWithSource_injectionTime_forMainFrameOnly_inContentWorld(
-                WKUserScript::alloc(self.main),
+                WKUserScript::alloc(main),
                 &NSString::from_str(source),
                 WKUserScriptInjectionTime::AtDocumentStart,
                 is_for_page,
@@ -613,87 +826,5 @@ impl View {
             );
             self.contents.addUserScript(&script);
         }
-    }
-
-    pub fn history(&self) -> History {
-        // SAFETY: on the main thread, as all of WebKit.
-        unsafe {
-            let list = self.web.backForwardList();
-            let mut back: Vec<_> = list.backList().iter().map(|i| text_of(&i.URL())).collect();
-            back.reverse();
-            History {
-                back,
-                now: list.currentItem().map(|item| text_of(&item.URL())),
-                forward: list
-                    .forwardList()
-                    .iter()
-                    .map(|i| text_of(&i.URL()))
-                    .collect(),
-            }
-        }
-    }
-
-    /// Goes to a page in the history, by its place from the one that is there now.
-    pub fn go(&self, by: i32) {
-        // SAFETY: on the main thread, as all of WebKit.
-        unsafe {
-            if let Some(item) = self.web.backForwardList().itemAtIndex(by as isize) {
-                self.web.goToBackForwardListItem(&item);
-            }
-        }
-    }
-
-    pub fn reload(&self) {
-        // SAFETY: on the main thread, as all of WebKit.
-        unsafe { self.web.reload() };
-    }
-
-    /// Runs a script next to `bridge.js` in the page, not in a frame.
-    pub fn run(&self, script: &str) {
-        let script = NSString::from_str(script);
-        // SAFETY: on the main thread, and nobody waits for a result.
-        unsafe {
-            self.web
-                .evaluateJavaScript_inFrame_inContentWorld_completionHandler(
-                    &script,
-                    None,
-                    &self.world,
-                    None,
-                );
-        }
-    }
-
-    pub fn later(&self, run: impl FnOnce() + 'static) {
-        let run = Cell::new(Some(run));
-        let block = RcBlock::new(move || {
-            if let Some(run) = run.take() {
-                run();
-            }
-        });
-        // SAFETY: a constant of Foundation; the block is run on this thread, once.
-        unsafe {
-            let modes = NSArray::from_slice(&[NSRunLoopCommonModes]);
-            NSRunLoop::mainRunLoop().performInModes_block(&modes, &block);
-        }
-    }
-}
-
-impl Drop for View {
-    fn drop(&mut self) {
-        // SAFETY: on the main thread, as `View` cannot leave it, and what `connect` has given.
-        unsafe {
-            self.web.stopLoading();
-            if let Some(delegate) = self.delegate.get() {
-                for key in [ns_string!("title"), ns_string!("URL")] {
-                    self.web.removeObserver_forKeyPath(delegate, key);
-                }
-            }
-            self.web.setNavigationDelegate(None);
-            self.web.setUIDelegate(None);
-            self.contents.removeAllUserScripts();
-            self.contents
-                .removeAllScriptMessageHandlersFromContentWorld(&self.world);
-        }
-        self.web.removeFromSuperview();
     }
 }

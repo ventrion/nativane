@@ -1,5 +1,7 @@
 use std::cell::RefCell;
+use std::fmt;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use nativane_browser::library::Browser as _;
 use nativane_browser::platform::Browser;
@@ -36,6 +38,11 @@ macro_rules! tests {
 }
 
 tests! {
+    no_page_stays_when_another_is_given,
+    a_busy_page_ends_with_all_that_is_given,
+    a_dialog_of_a_page_goes_with_it,
+    a_page_cannot_tell_without_end,
+    what_is_dropped_goes_no_further_than_a_link,
     messages_go_both_ways,
     another_page_gets_no_message,
     a_frame_gets_no_message,
@@ -95,18 +102,40 @@ impl Shown {
         self.told.borrow().iter().any(|one| one == what)
     }
 
+    /// What the failure of a test says.
+    fn but_for<'a>(&'a self, what: &'a dyn fmt::Display) -> impl fmt::Display + 'a {
+        struct Told<'a>(&'a dyn fmt::Display, &'a RefCell<Vec<String>>);
+        impl fmt::Display for Told<'_> {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                let told = self.1.borrow();
+                let last = told.len().saturating_sub(12);
+                write!(
+                    f,
+                    "{}, but for {} events: {:.2000?}",
+                    self.0,
+                    told.len(),
+                    &told[last..]
+                )
+            }
+        }
+        Told(what, &self.told)
+    }
+
     /// Waits for an event.
     #[track_caller]
     fn hears(&self, what: &str) {
-        let caller = std::panic::Location::caller();
-        let mut waited = 0;
-        wait_until(&format!("{what:?} at {caller}"), || {
-            waited += 1;
-            if waited == 3000 {
-                eprintln!("  so far {:?}", self.told.borrow());
-            }
-            self.has_told(what)
+        wait_until(self.but_for(&format!("{what:?}")), || self.has_told(what));
+    }
+
+    /// Waits for an error, which is the only one.
+    #[track_caller]
+    fn fails(&self) -> String {
+        wait_until(self.but_for(&"an error"), || {
+            !self.all_of("error").is_empty()
         });
+        let mut errors = self.all_of("error");
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        errors.remove(0)
     }
 
     fn all_of(&self, kind: &str) -> Vec<String> {
@@ -197,6 +226,281 @@ fn snoop(name: &str) -> String {
     format!("<!DOCTYPE html><title>{name}</title><body><script>{script}</script>")
 }
 
+/// A page that does something to stay and tells the server all the time that it is there. It is
+/// red, so that the test sees it on the screen.
+fn staying(script: &str) -> String {
+    format!(
+        "<!DOCTYPE html><title>Evil</title><style>html {{ background: rgb(255, 0, 0) }}</style>\
+         <body style='height:100vh'><script>setInterval(() => fetch('/alive'), 5);
+         onload = () => {{ {} }};</script>",
+        once_drawn(&format!("document.title = 'Stays'; {script}"))
+    )
+}
+
+const RED: [u8; 3] = [255, 0, 0];
+
+/// Waits until the page no longer tells the server that it is there: it runs no script.
+#[track_caller]
+fn has_ended(server: &Server, name: &str) {
+    let mut last = (server.asked("/alive").len(), Instant::now());
+    wait_until(format!("the end of the page that {name}"), || {
+        let count = server.asked("/alive").len();
+        if count != last.0 {
+            last = (count, Instant::now());
+        }
+        last.1.elapsed() > Duration::from_millis(300)
+    });
+}
+
+/// An address at which nobody listens.
+fn gone() -> String {
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    format!("http://{}/", free.local_addr().unwrap())
+}
+
+fn no_page_stays_when_another_is_given() {
+    // In each, `n` is another number each time.
+    let ways = [
+        ("stops", "setInterval(() => window.stop(), 1)"),
+        (
+            "goes on",
+            "setInterval(() => { location = '/evil?' + n++ }, 0)",
+        ),
+        (
+            "goes on slowly",
+            "setInterval(() => { location = '/slow?' + n++;
+             const t = Date.now(); while (Date.now() - t < 50); }, 0)",
+        ),
+        (
+            "plays with its history",
+            "setInterval(() => { history.pushState(n, '', '?' + n++); history.go(-1); }, 1);
+             onpopstate = () => history.forward()",
+        ),
+        (
+            "asks to stay",
+            "onbeforeunload = (e) => { e.preventDefault(); return 'x' }",
+        ),
+        (
+            "is busy",
+            "setTimeout(() => { while (true) {
+                const r = new XMLHttpRequest(); r.open('GET', '/alive', false); r.send(); } }, 9)",
+        ),
+        ("shows a dialog", "setTimeout(() => alert('Pay here'), 9)"),
+        (
+            "is refused all the time",
+            "document.body.innerHTML = '<iframe name=f></iframe><a target=f href=foo:pay>x</a>';
+             setInterval(() => document.querySelector('a').click(), 5)",
+        ),
+        ("loads itself", "setInterval(() => location.reload(), 0)"),
+    ];
+    for (name, script) in ways {
+        println!("  {name}");
+        let server = Server::start();
+        let evil = staying(&format!("let n = Date.now(); {script}"));
+        server
+            .html("/evil", &evil)
+            .html("/bank", "<title>Bank</title>");
+        server.never("/slow");
+        server.never("/slow-bank");
+        let all = shown();
+        for comes in [false, true] {
+            all.browser.set_address(&server.at("/evil")).unwrap();
+            all.hears("title Stays");
+            if name == "asks to stay" {
+                // Without this no page may ask.
+                all.click();
+            }
+            wait_until("the page", || server.asked("/alive").len() > 5);
+            let is_red = |all: &Shown| all.desk.color(&all.widget).is_none_or(|c| c == RED);
+            // One that goes on without end is not drawn each time.
+            if !name.starts_with("goes") && name != "loads itself" && name != "shows a dialog" {
+                wait_until("the page on the screen", || is_red(&all));
+            }
+            all.told.take();
+            let path = if comes { "/bank" } else { "/slow-bank" };
+            let bank = if comes {
+                server.at(path)
+            } else {
+                server.elsewhere(path)
+            };
+            all.browser.set_address(&bank).unwrap();
+            // At once, before the loop has turned.
+            assert!(comes || desk::is_empty(&all.widget), "{name}");
+            wait_until(all.but_for(&path), || !server.asked(path).is_empty());
+            has_ended(&server, name);
+            if comes {
+                all.hears("title Bank");
+            } else {
+                assert!(desk::is_empty(&all.widget), "{name}");
+            }
+            let color = all.desk.color(&all.widget);
+            assert!(color.is_none_or(|color| color != RED), "{name}: {color:?}");
+            assert_eq!(all.all_of("address"), [""; 0], "{name}");
+            assert_eq!(all.all_of("error"), [""; 0], "{name}");
+            assert!(
+                !all.has_told("title Evil") && !all.has_told("title Stays"),
+                "{name}"
+            );
+            // The same is there or on its way already, and can be asked for once more.
+            all.browser.set_address(&bank).unwrap();
+            assert_eq!(server.asked(path).len(), 1, "{name}");
+            all.browser.reload().unwrap();
+            wait_until("another try", || server.asked(path).len() == 2);
+        }
+    }
+}
+
+fn a_busy_page_ends_with_all_that_is_given() {
+    type Give = fn(&Shown, &str);
+    let gives: [(&str, Give); 6] = [
+        ("refused", |all, _| {
+            all.browser.set_address(&gone()).unwrap()
+        }),
+        ("HTML", |all, _| all.browser.set_html(COMMANDS).unwrap()),
+        ("nothing", |all, _| all.browser.set_address("").unwrap()),
+        ("back", |all, _| all.browser.back().unwrap()),
+        ("reload", |all, _| all.browser.reload().unwrap()),
+        ("enter", |all, first| all.browser.enter(first).unwrap()),
+    ];
+    for script in ["setInterval(() => window.stop(), 1)", "while (true);"] {
+        for (name, give) in gives {
+            println!("  {script} {name}");
+            let server = Server::start();
+            let (first, evil) = (server.at("/first"), server.at("/evil"));
+            server.html("/first", "<title>First</title>");
+            server.html(
+                "/evil",
+                &staying(&format!("setTimeout(() => {{ {script} }}, 99)")),
+            );
+            let all = shown();
+            all.browser.set_address(&first).unwrap();
+            all.hears("title First");
+            all.browser.set_address(&evil).unwrap();
+            all.hears("title Stays");
+            // The next time it is another one, so that a reload is seen.
+            server.html("/evil", "<title>Again</title>");
+            all.told.take();
+            give(&all, &first);
+            match name {
+                "refused" => _ = all.fails(),
+                "HTML" => {
+                    all.run("nativane.send('there')");
+                    all.hears("message there");
+                }
+                "nothing" => {}
+                "reload" => all.hears("title Again"),
+                _ => {
+                    all.hears("title First");
+                    assert_eq!(all.all_of("address"), [&*first]);
+                }
+            }
+            has_ended(&server, script);
+            if matches!(name, "refused" | "nothing") {
+                assert!(desk::is_empty(&all.widget));
+            }
+            let color = all.desk.color(&all.widget);
+            assert!(color.is_none_or(|color| color != RED), "{name}: {color:?}");
+            assert!(!all.has_told("title Stays"), "{name}");
+        }
+    }
+}
+
+fn a_dialog_of_a_page_goes_with_it() {
+    if cfg!(target_os = "macos") && std::env::var_os("CI").is_none() {
+        println!("  left out, as this is not CI: the dialog would open in front of somebody");
+        return;
+    }
+    let server = Server::start();
+    let page = "<input type=file style='position:fixed;inset:0;width:100%;height:100%'>";
+    server.html("/page", &(drawn("Page") + page));
+    server.html("/next", "<title>Next</title>");
+    let all = shown();
+    all.browser.set_address(&server.at("/page")).unwrap();
+    all.hears("title Page");
+    all.click();
+    wait_until("the dialog", || all.desk.asks_for_file());
+    all.browser.set_address(&server.at("/next")).unwrap();
+    wait_until("the end of the dialog", || !all.desk.asks_for_file());
+    all.hears("title Next");
+}
+
+fn a_page_cannot_tell_without_end() {
+    let server = Server::start();
+    let script = "let n = 0; const all = setInterval(() => {
+            n++; document.title = `Tick ${n}`; history.replaceState(1, '', `?${n % 90}`);
+            const a = document.createElement('a'); a.href = `foo:${n}`; a.click();
+            a.download = 'x'; a.href = window.URL.createObjectURL(new Blob(['x'])); a.click();
+        }, 2);
+        setTimeout(() => { clearInterval(all); document.title = 'x'.repeat(5000); }, 1500)";
+    server.html(
+        "/page",
+        &format!("<title>Page</title><script>{script}</script>"),
+    );
+    let all = shown();
+    let begin = Instant::now();
+    all.browser.set_address(&server.at("/page")).unwrap();
+    all.hears(&format!("title {}", "x".repeat(1000)));
+    // Ten in a second, and some more that a slow machine has had in its queue.
+    let most = begin.elapsed().as_millis() as usize / 100 + 3;
+    for kind in ["title", "address"] {
+        let count = all.all_of(kind).len();
+        println!("  {count} times {kind}");
+        assert!(
+            count > 0 && count <= most,
+            "{count} times {kind}, at most {most}"
+        );
+    }
+    assert_eq!(all.all_of("error").len(), 10);
+
+    // The longest message is the same with both engines, and in both directions.
+    let html = "<title>Long</title><script>
+        nativane.onmessage = (text) => nativane.send(String(text.length));
+        try { nativane.send('x'.repeat(1e7 + 1)) } catch (e) { nativane.send(e.name) }
+        nativane.send('x'.repeat(1e7));</script>";
+    all.browser.set_html(html).unwrap();
+    all.told.take();
+    wait_until("the messages", || all.all_of("message").len() == 2);
+    let messages = all.all_of("message");
+    assert_eq!(
+        (&*messages[0], messages[1].len()),
+        ("RangeError", 10_000_000)
+    );
+    all.told.take();
+    assert!(all.browser.send(&"x".repeat(10_000_001)).is_err());
+    all.browser.send(&"x".repeat(10_000_000)).unwrap();
+    all.hears("message 10000000");
+}
+
+fn what_is_dropped_goes_no_further_than_a_link() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("secret.html");
+    std::fs::write(&file, "<title>secret</title>").unwrap();
+    let server = Server::start();
+    server.html("/other", "<title>Other</title>");
+    // It takes nothing of it itself, as most pages.
+    server.html("/page", &(drawn("Page") + "<body style='height:100vh'>"));
+    for text in [format!("file://{}", file.display()), server.at("/other")] {
+        let all = shown();
+        all.browser.set_address(&server.at("/page")).unwrap();
+        all.hears("title Page");
+        all.told.take();
+        if !all.desk.drop_into(&all.widget, &text) {
+            println!("  left out, as there is no pasteboard for it here");
+            return;
+        }
+        // A link may be followed. For a file nothing may come, for which nobody can wait.
+        let begin = Instant::now();
+        wait_until("what it causes", || {
+            !all.told.borrow().is_empty() || begin.elapsed() > Duration::from_millis(500)
+        });
+        println!("  {text}: {:?}", all.told.borrow());
+        assert!(!all.has_told("title secret"));
+        if text.starts_with("file") {
+            assert_eq!(all.all_of("address"), [""; 0]);
+        }
+    }
+}
+
 fn messages_go_both_ways() {
     let all = shown();
     let text = "a\0b \"quoted\" \u{2028} 🙂 </script> ${1} \\";
@@ -253,7 +557,8 @@ fn another_page_gets_no_message() {
         ("a_link", show(&link), "", true),
         ("a_redirect", format!("location = '{leads}'"), "", false),
         ("a_frame", show(&frame), "message framed", true),
-        ("going_back", "history.back()".into(), "", false),
+        // By the application, as HTML has nothing before it in the history of the engine.
+        ("going_back", String::new(), "", false),
         (
             "a_refresh",
             format!(
@@ -286,9 +591,9 @@ fn another_page_gets_no_message() {
             // HTML is not in the history, so this is where the page before it came from.
             all.browser.set_address(&other).unwrap();
             all.hears(&format!("title {name}"));
-            server.html("/after", "<title>After</title>");
-            all.browser.set_address(&server.at("/after")).unwrap();
-            all.hears("title After");
+            wait_until("its last look", || {
+                !server.asked("/looked?going_back=5").is_empty()
+            });
         }
         let html = format!("{COMMANDS}<body><p>One</p>");
         let looked = format!("/looked?{name}=5");
@@ -304,6 +609,9 @@ fn another_page_gets_no_message() {
             all.hears("message drawn");
             all.click();
         }
+        if name == "going_back" {
+            all.browser.back().unwrap();
+        }
         let mut sent = 0;
         if name == "no_page" {
             // The script has ended with its page.
@@ -311,7 +619,7 @@ fn another_page_gets_no_message() {
             all.browser.send("a secret").unwrap();
             continue;
         }
-        wait_until(&format!("{looked}, but for {:?}", all.told), || {
+        wait_until(all.but_for(&looked), || {
             // While the one goes and the other comes, and after that. In HTML it is a script.
             all.browser.send(&format!("'secret {sent}'")).unwrap();
             sent += 1;
@@ -356,6 +664,10 @@ fn html_that_is_loaded_again_by_itself_stays() {
     all.run("location = location.href; location.hash = 'place'");
     all.run("history.pushState(1, '', '#other'); nativane.send(window.mark)");
     all.hears("message the same");
+    // Also at a place in it.
+    all.told.take();
+    all.run("location.reload(); setTimeout(() => nativane.send(`${window.mark} place`), 100)");
+    all.hears("message the same place");
     assert_eq!(all.all_of("address"), [""; 0]);
     assert_eq!(all.all_of("error"), [""; 0]);
     // The application can.
@@ -484,10 +796,7 @@ fn nothing_is_downloaded() {
             continue;
         }
         all.click();
-        wait_until(&format!("an error, but for {:?}", all.told), || {
-            !all.all_of("error").is_empty()
-        });
-        let error = all.all_of("error").remove(0);
+        let error = all.fails();
         assert!(
             error.contains(path) && error.contains("a file to download"),
             "{error}"
@@ -579,10 +888,10 @@ fn no_file_is_shown() {
     for path in ["/leads", "/leads-mail"] {
         all.told.take();
         all.browser.set_address(&server.at(path)).unwrap();
-        wait_until("an error", || !all.all_of("error").is_empty());
+        all.fails();
         assert_eq!(all.all_of("address"), [""; 0]);
     }
-    let error = all.all_of("error").remove(0);
+    let error = all.fails();
     assert!(
         error.contains("mailto:a@b.example is not shown here"),
         "{error}"
@@ -607,42 +916,79 @@ fn nothing_of_the_user_is_given() {
         return;
     }
     let server = Server::start();
-    // The loopback address is one that these functions work with.
-    let ask = "        <body style='height:100vh' onclick='ask()'><script>
+    // The loopback address is one that these functions work with. The frames are of the same
+    // origin, and those that load nothing have a document that no script of the view reaches.
+    let ask = "<body style='height:100vh' onclick='ask()'>
+        <iframe id=none></iframe><iframe id=blank src='about:blank'></iframe>
+        <iframe id=srcdoc srcdoc='x'></iframe><script>
         const refused = (e) => e?.name ?? e?.code ?? String(e);
-        const place = () => new Promise((_, no) => navigator.geolocation.getCurrentPosition(
-            () => no('a place'), (e) => no(`refused ${e.code}`)));
-        const media = (what) => navigator.mediaDevices.getUserMedia(what)
-            .then(() => { throw 'a stream' });
-        const state = (name) => navigator.permissions.query({ name })
-            .then((s) => { throw s.state }, () => { throw 'unknown' });
+        const ways = (w) => {
+            const media = (what) => w.navigator.mediaDevices.getUserMedia(what)
+                .then(() => { throw 'a stream' });
+            return {
+                screen: () => w.navigator.mediaDevices.getDisplayMedia({ video: true })
+                    .then(() => { throw 'a stream' }),
+                place: () => new Promise((_, no) => w.navigator.geolocation.getCurrentPosition(
+                    () => no('a place'), (e) => no(`refused ${e.code}`))),
+                camera: () => media({ video: true }),
+                microphone: () => media({ audio: true }),
+                state: () => w.navigator.permissions.query({ name: 'geolocation' })
+                    .then((s) => { throw s.state }, () => { throw 'unknown' }),
+            };
+        };
         const ask = async () => {
             const all = {
-                screen: () => navigator.mediaDevices.getDisplayMedia({ video: true })
-                    .then(() => { throw 'a stream' }),
-                secure: () => Promise.reject(String(isSecureContext)),
-                fullscreen: () => Promise.reject(String(document.fullscreenEnabled ?? false)),
-                place, camera: () => media({ video: true }), microphone: () => media({ audio: true }),
-                notes: () => Notification.requestPermission().then((s) => { throw s }),
-                state: () => state('geolocation'),
+                page: { ...ways(window),
+                    secure: () => Promise.reject(String(isSecureContext)),
+                    fullscreen: () => Promise.reject(String(document.fullscreenEnabled ?? false)),
+                    speech: () => Promise.reject(typeof webkitSpeechRecognition),
+                    notes: () => Notification.requestPermission().then((s) => { throw s }),
+                },
             };
-            const answers = [];
-            for (const [name, one] of Object.entries(all)) {
-                try { await one(); } catch (e) { answers.push(`${name} ${refused(e)}`); }
+            for (const frame of [none, blank, srcdoc]) {
+                all[frame.id] = ways(frame.contentWindow);
+                // Without a click it may not ask at all.
+                delete all[frame.id].screen;
             }
-            document.title = answers.join(', ');
+            for (const [where, one] of Object.entries(all)) {
+                const answers = [];
+                for (const [name, way] of Object.entries(one)) {
+                    try { await way(); } catch (e) { answers.push(`${name} ${refused(e)}`); }
+                }
+                await fetch(`/answers?${where}: ${answers.join(', ')}`);
+            }
+            document.title = 'Asked';
         };
         </script>";
     server.html("/page", &format!("<!DOCTYPE html>{}{ask}", drawn("Page")));
+    server.html("/answers", "");
     let all = shown();
     // Else the pages are refused because there is no camera.
     desk::give_camera(&all.widget);
     all.browser.set_address(&server.at("/page")).unwrap();
     all.hears("title Page");
     all.click();
-    let answers = "screen NotAllowedError, secure true, fullscreen false, place refused 1, camera NotAllowedError, \
-        microphone NotAllowedError, notes denied, state denied";
-    all.hears(&format!("title {answers}"));
+    all.hears("title Asked");
+    let answers = server.asked("/answers").into_iter();
+    let answers: Vec<_> = answers.map(|one| one.replace("%20", " ")).collect();
+    // On macOS there are no such functions.
+    let no = if cfg!(target_os = "macos") {
+        "TypeError"
+    } else {
+        "NotAllowedError"
+    };
+    let frame = format!("place refused 1, camera {no}, microphone {no}, state denied");
+    let page = format!(
+        "screen {no}, {frame}, secure true, fullscreen false, speech undefined, notes denied"
+    );
+    let all = [
+        ("page", &page),
+        ("none", &frame),
+        ("blank", &frame),
+        ("srcdoc", &frame),
+    ];
+    let expected = all.map(|(name, answers)| format!("/answers?{name}: {answers}"));
+    assert_eq!(answers, expected);
 }
 
 fn nothing_is_kept() {
@@ -663,8 +1009,9 @@ fn nothing_is_kept() {
     let first = shown();
     first.browser.set_address(&server.at("/page")).unwrap();
     first.hears("title had //");
+    // The storage for a session is of one view of the engine, so it begins again.
     first.browser.reload().unwrap();
-    first.hears("title had mark=MARKER/MARKER/MARKER");
+    first.hears("title had mark=MARKER/MARKER/");
     // Another view at the same time, and one after the end of all.
     let second = shown();
     second.browser.set_address(&server.at("/page")).unwrap();
@@ -732,40 +1079,11 @@ fn the_address_is_that_of_the_page() {
     all.browser.set_address(&server.at("/wants")).unwrap();
     all.hears("title Still here");
     assert_eq!(all.all_of("address"), [""; 0]);
-    // A page that goes elsewhere while the next one is on its way is told as what it is, and
-    // the user can still get away from it.
-    server.html(
-        "/trap",
-        "<title>Trap</title><script>setTimeout(() => { location = '/caught'; }, 300)</script>",
-    );
-    server.html("/caught", "<title>Caught</title>");
-    all.browser.set_address(&server.at("/trap")).unwrap();
-    all.hears("title Trap");
-    all.browser.set_address(&slow).unwrap();
-    all.hears("title Caught");
-    assert_eq!(all.all_of("address"), [server.at("/caught")]);
-    let asked = server.asked("/bank").len();
-    all.browser.set_address(&slow).unwrap();
-    wait_until("another try", || server.asked("/bank").len() > asked);
+    // Where an agent wants to go is told at once, and nothing of the page is left.
     all.told.take();
-    // Nor where an agent wants to go.
-    server.html(
-        "/ticks",
-        "<script>let n = 0; setInterval(() => { document.title = `Tick ${n++}`; }, 50)</script>",
-    );
-    all.browser.set_address(&server.at("/ticks")).unwrap();
-    let ticks = || {
-        let titles = all.all_of("title");
-        titles
-            .iter()
-            .filter(|text| text.starts_with("Tick"))
-            .count()
-    };
-    wait_until("the page", || ticks() > 0);
     all.browser.enter(&slow).unwrap();
-    let before = ticks();
-    wait_until("the page to go on", || ticks() > before + 5);
-    assert_eq!(all.all_of("address"), [""; 0]);
+    all.hears(&format!("address {slow}"));
+    assert!(desk::is_empty(&all.widget));
 }
 
 fn a_page_that_is_not_there_is_an_error() {
@@ -775,9 +1093,7 @@ fn a_page_that_is_not_there_is_an_error() {
     let all = shown();
     all.browser.set_address(&server.at("/page")).unwrap();
     all.hears("title Page");
-    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let gone = format!("http://{}/", free.local_addr().unwrap());
-    drop(free);
+    let gone = gone();
     for count in 1..=2 {
         all.browser.set_address(&gone).unwrap();
         wait_until("an error", || all.all_of("error").len() == count);

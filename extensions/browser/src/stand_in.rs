@@ -4,9 +4,10 @@
 use std::cell::{OnceCell, RefCell};
 use std::ffi::c_void;
 use std::rc::{Rc, Weak};
+use std::time::Duration;
 
 use crate::library::Error;
-use crate::page::{History, Page, Place, Scripts, Way};
+use crate::page::{History, Page, Place, Show, Way};
 
 /// It has no widget.
 pub type Widget = ();
@@ -24,12 +25,13 @@ pub struct Engine {
     pub loaded: RefCell<Vec<String>>,
     /// The messages that have reached the HTML of the application.
     pub got: RefCell<Vec<String>>,
-    /// Where it goes next, with the text if it is HTML.
+    /// What it was given and is not there yet, with the text if it is HTML.
     coming: RefCell<Option<(String, Option<String>)>>,
-    /// What is shown, and the HTML that has the way for messages.
+    /// What is shown, and the HTML that has the way for messages. Empty as long as nothing of
+    /// what was given last is there.
     now: RefCell<(String, String)>,
     history: RefCell<(Vec<String>, usize)>,
-    later: RefCell<Vec<Later>>,
+    later: RefCell<Vec<(Duration, Later)>>,
 }
 
 thread_local! {
@@ -58,50 +60,38 @@ impl View {
         std::ptr::null_mut()
     }
 
-    pub(crate) fn load(&self, address: &str) {
-        self.0.loaded.borrow_mut().push(address.into());
-        self.0.coming.replace(Some((address.into(), None)));
-    }
-
-    pub(crate) fn load_html(&self, html: &str, address: &str, scripts: Option<Scripts>) {
-        self.0.loaded.borrow_mut().push(html.into());
-        let known = scripts.is_none_or(|s| s.page.contains(address) && s.bridge.contains(address));
-        assert!(known, "the scripts are for this HTML");
-        self.0
-            .coming
-            .replace(Some((address.into(), Some(html.into()))));
+    pub(crate) fn show(&self, what: Show<'_>) {
+        // As an engine does: the page before is gone, with its history.
+        self.0.now.take();
+        self.0.history.take();
+        let (loaded, coming) = match what {
+            Show::Nothing => (String::new(), None),
+            Show::Address(address) => (address.into(), Some((address.into(), None))),
+            Show::Html(html, address, scripts) => {
+                let known = scripts.page.contains(address) && scripts.bridge.contains(address);
+                assert!(known, "the scripts are for this HTML");
+                (html.into(), Some((address.into(), Some(html.into()))))
+            }
+        };
+        self.0.loaded.borrow_mut().push(loaded);
+        self.0.coming.replace(coming);
     }
 
     pub(crate) fn history(&self) -> History {
         let (all, at) = &*self.0.history.borrow();
-        let now = all.get(*at).cloned();
         let (back, forward) = all.split_at((*at).min(all.len()));
         History {
             back: back.iter().rev().cloned().collect(),
-            now,
             forward: forward.iter().skip(1).cloned().collect(),
         }
-    }
-
-    pub(crate) fn go(&self, by: i32) {
-        let (all, at) = &mut *self.0.history.borrow_mut();
-        *at = at.saturating_add_signed(by as isize);
-        self.0
-            .coming
-            .replace(all.get(*at).map(|to| (to.clone(), None)));
-        self.0.loaded.borrow_mut().push(format!("history {by}"));
-    }
-
-    pub(crate) fn reload(&self) {
-        self.0.loaded.borrow_mut().push("again".into());
     }
 
     pub(crate) fn run(&self, script: &str) {
         self.0.got.borrow_mut().push(script.into());
     }
 
-    pub(crate) fn later(&self, run: impl FnOnce() + 'static) {
-        self.0.later.borrow_mut().push(Box::new(run));
+    pub(crate) fn later(&self, after: Duration, run: impl FnOnce() + 'static) {
+        self.0.later.borrow_mut().push((after, Box::new(run)));
     }
 }
 
@@ -118,9 +108,17 @@ impl Engine {
         self.page.get().is_none_or(|page| page.strong_count() == 0)
     }
 
-    /// The loop comes back to the library.
+    /// The loop comes back to the library, and no time has passed.
     pub fn idle(&self) {
-        for run in self.later.take() {
+        self.pass(Duration::ZERO);
+    }
+
+    /// So much time passes, and all is done that waits for less.
+    pub fn pass(&self, time: Duration) {
+        let (due, rest) = self.later.take().into_iter().partition(|one| one.0 <= time);
+        self.later.replace(rest);
+        let due: Vec<(Duration, Later)> = due;
+        for (_, run) in due {
             run();
         }
     }
@@ -130,30 +128,21 @@ impl Engine {
         let Some((address, html)) = self.coming.take() else {
             return;
         };
-        self.come(&address, html.is_some(), true);
+        self.come(&address, html.is_some());
         if html.is_some_and(|html| !html.is_empty()) {
             self.tell(&address, None);
         }
         self.idle();
     }
 
-    /// What it was told to load arrives although it was told something else since.
-    pub fn arrive_late(&self, tell: impl FnOnce()) {
-        let late = self.coming.take();
-        tell();
-        let newer = self.coming.replace(late);
-        self.arrive();
-        self.coming.replace(newer);
-    }
-
     /// Another address than the one that was asked for, as that leads there.
     pub fn arrive_at(&self, address: &str) {
         self.coming.take();
-        self.come(address, false, true);
+        self.come(address, false);
         self.idle();
     }
 
-    fn come(&self, address: &str, is_html: bool, is_asked: bool) {
+    fn come(&self, address: &str, is_html: bool) {
         {
             let (all, at) = &mut *self.history.borrow_mut();
             if !is_html && all.get(*at).is_none_or(|now| now != address) {
@@ -164,21 +153,25 @@ impl Engine {
         }
         let html = if is_html { address } else { "" };
         self.now.replace((address.into(), html.into()));
-        self.page().arrived(address, is_asked);
+        self.page().arrived(address);
     }
 
     /// The page goes to an address by itself. The answer is whether it may.
     pub fn go(&self, address: &str) -> bool {
+        assert!(self.has_page(), "a page that is not there does nothing");
         let may = self.page().allows(address, Way::New, Place::Page);
         if may {
-            // What was on its way is not any more.
-            self.coming.take();
-            self.come(address, false, false);
+            self.come(address, false);
         } else {
             self.page().refused(address);
         }
         self.idle();
         may
+    }
+
+    /// Whether there is a page, which can do something.
+    pub fn has_page(&self) -> bool {
+        !self.now.borrow().0.is_empty()
     }
 
     /// The page gives itself another address, without another page.
@@ -198,9 +191,24 @@ impl Engine {
         self.page().allows(address, Way::New, Place::Frame)
     }
 
+    /// The page goes back in the history of the engine.
+    pub fn go_back_to(&self, address: &str) -> bool {
+        let may = self.page().allows(address, Way::History, Place::Page);
+        if may {
+            self.come(address, false);
+            self.idle();
+        }
+        may
+    }
+
     /// The page asks for itself once more.
     pub fn again(&self) -> bool {
-        let address = self.now.borrow().0.clone();
+        self.again_at("")
+    }
+
+    /// The same at a place in it.
+    pub fn again_at(&self, place: &str) -> bool {
+        let address = self.address() + place;
         self.page().allows(&address, Way::Again, Place::Page)
     }
 
@@ -219,9 +227,16 @@ impl Engine {
     }
 
     /// The answer has no page in it.
-    pub fn is_nothing(&self, address: &str) {
+    pub fn is_nothing(&self) {
         self.coming.take();
-        self.page().is_nothing(address);
+        self.page().is_nothing();
+        self.idle();
+    }
+
+    /// Somebody stops what is on its way.
+    pub fn stop(&self) {
+        self.coming.take();
+        self.page().stopped();
         self.idle();
     }
 

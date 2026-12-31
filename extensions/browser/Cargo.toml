@@ -65,10 +65,12 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = [
     "NSKeyValueObserving",
     "NSRunLoop",
     "NSString",
+    "NSTimer",
     "NSURL",
     "NSURLError",
     "NSURLRequest",
     "NSURLResponse",
+    "NSValue",
     "objc2-core-foundation",
 ], optional = true }
 # Without its features for Security and JavaScriptCore, which nothing here needs.
@@ -103,6 +105,13 @@ objc2-web-kit = { version = "0.3.2", default-features = false, features = [
 nativane = { workspace = true, features = ["headless", "inspect"] }
 nativane-inspect = { workspace = true, default-features = true }
 tempfile.workspace = true
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# Drops something into a page, with a pasteboard of its own.
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "NSDragging",
+    "NSPasteboard",
+] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # Types and clicks like a user, as the tests of `nativane-gtk` do.

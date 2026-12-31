@@ -1,5 +1,6 @@
 // In the world of the page, before its own scripts: what the HTML of the application has
-// for messages. PAGE is the address of that HTML, which no other page has.
+// for messages. PAGE is the address of that HTML, which no other page has, and LONGEST the
+// length of a text that both engines take.
 (() => {
   "use strict";
   if (location.href !== PAGE) return;
@@ -22,6 +23,7 @@
   globalThis.nativane = {
     send(text) {
       if (typeof text !== "string") throw new TypeError("nativane.send takes a text");
+      if (text.length > LONGEST) throw new RangeError("nativane.send takes LONGEST characters");
       document.dispatchEvent(new CustomEvent("nativane-send", { detail: text }));
     },
     get onmessage() {

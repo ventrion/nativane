@@ -12,12 +12,13 @@ use objc2::{
     ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
 };
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSButton, NSEvent,
-    NSEventMask, NSEventModifierFlags, NSEventType, NSView, NSWindow, NSWindowOcclusionState,
-    NSWindowStyleMask,
+    NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSButton, NSDragOperation,
+    NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSPasteboard, NSView, NSWindow,
+    NSWindowOcclusionState, NSWindowStyleMask,
 };
 use objc2_foundation::{
-    NSDate, NSDefaultRunLoopMode, NSPoint, NSProcessInfo, NSRect, NSSize, NSString, ns_string,
+    NSDate, NSDefaultRunLoopMode, NSInteger, NSPoint, NSProcessInfo, NSRect, NSSize, NSString,
+    ns_string,
 };
 
 pub type Widget = Retained<NSView>;
@@ -63,7 +64,7 @@ pub fn start() {
 
 /// Runs the loop until something is so.
 #[track_caller]
-pub fn wait_until(what: &str, mut is_so: impl FnMut() -> bool) {
+pub fn wait_until(what: impl std::fmt::Display, mut is_so: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(30);
     let platform = platform();
     while !is_so() {
@@ -98,6 +99,18 @@ pub fn windows() -> usize {
 
 /// There is none that a page could be given, as macOS would ask the user for it.
 pub fn give_camera(_: &Widget) {}
+
+/// Whether a view that shows nothing is as it was made: no page was ever in it.
+pub fn is_empty(widget: &Widget) -> bool {
+    let web = widget.subviews().firstObject().unwrap();
+    // SAFETY: the methods of `WKWebView`, which this view is.
+    unsafe {
+        let title: Option<Retained<NSString>> = msg_send![&*web, title];
+        let list: Retained<AnyObject> = msg_send![&*web, backForwardList];
+        let item: Option<Retained<AnyObject>> = msg_send![&*list, currentItem];
+        title.is_none_or(|title| title.is_empty()) && item.is_none()
+    }
+}
 
 /// Where the focus of a window is, seen from the view in it.
 pub fn focus(window: &NSWindow) -> &'static str {
@@ -152,6 +165,61 @@ define_class!(
         fn pressed(&self, _: Option<&AnyObject>) {
             self.ivars().set(self.ivars().get() + 1);
         }
+    }
+);
+
+define_class!(
+    /// A drag from another program, with a pasteboard of its own: what WebKit asks of an
+    /// `NSDraggingInfo`.
+    // SAFETY: `NSObject` has no requirements, and there is no `Drop`.
+    #[unsafe(super = NSObject)]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = (Retained<NSWindow>, Retained<NSPasteboard>, NSPoint)]
+    struct Drag;
+
+    impl Drag {
+        #[unsafe(method_id(draggingDestinationWindow))]
+        fn window(&self) -> Option<Retained<NSWindow>> {
+            Some(self.ivars().0.clone())
+        }
+
+        #[unsafe(method(draggingSourceOperationMask))]
+        fn operations(&self) -> NSDragOperation {
+            NSDragOperation::Copy | NSDragOperation::Link | NSDragOperation::Generic
+        }
+
+        #[unsafe(method(draggingLocation))]
+        fn location(&self) -> NSPoint {
+            self.ivars().2
+        }
+
+        #[unsafe(method(draggedImageLocation))]
+        fn image_location(&self) -> NSPoint {
+            self.ivars().2
+        }
+
+        #[unsafe(method_id(draggingPasteboard))]
+        fn pasteboard(&self) -> Retained<NSPasteboard> {
+            self.ivars().1.clone()
+        }
+
+        #[unsafe(method_id(draggingSource))]
+        fn source(&self) -> Option<Retained<AnyObject>> {
+            None
+        }
+
+        #[unsafe(method(draggingSequenceNumber))]
+        fn number(&self) -> NSInteger {
+            1
+        }
+
+        #[unsafe(method(numberOfValidItemsForDrop))]
+        fn count(&self) -> NSInteger {
+            1
+        }
+
+        #[unsafe(method(setNumberOfValidItemsForDrop:))]
+        fn set_count(&self, _: NSInteger) {}
     }
 );
 
@@ -226,6 +294,56 @@ impl Desk {
         self.window.contentView().unwrap().addSubview(&button);
         self.presses.set(Some(presses));
         count
+    }
+
+    /// To look at the screen needs a permission of macOS.
+    pub fn color(&self, _: &Widget) -> Option<[u8; 3]> {
+        None
+    }
+
+    /// Drags an address from elsewhere into the middle of a view. The answer is whether that
+    /// can be done here: somebody who is only connected with SSH has no pasteboards.
+    pub fn drop_into(&self, view: &Widget, address: &str) -> bool {
+        let kind = match address.starts_with("file:") {
+            true => ns_string!("public.file-url"),
+            false => ns_string!("public.url"),
+        };
+        let bounds = view.bounds();
+        let middle = NSPoint::new(bounds.size.width / 2.0, bounds.size.height / 2.0);
+        // SAFETY: a method of the class.
+        let pasteboard: Option<Retained<NSPasteboard>> =
+            unsafe { msg_send![NSPasteboard::class(), pasteboardWithUniqueName] };
+        let Some(pasteboard) = pasteboard else {
+            assert!(std::env::var_os("CI").is_none(), "no pasteboard");
+            return false;
+        };
+        assert!(pasteboard.setString_forType(&NSString::from_str(address), kind));
+        let place = view.convertPoint_toView(middle, None);
+        let drag = Drag::alloc(main_thread());
+        let drag = drag.set_ivars((self.window.clone(), pasteboard.clone(), place));
+        // SAFETY: the initializer of `NSObject`, and methods that every view has.
+        unsafe {
+            let drag: Retained<Drag> = msg_send![super(drag), init];
+            let drag: &AnyObject = &drag;
+            let web = view.subviews().firstObject().unwrap();
+            let _: NSDragOperation = msg_send![&*web, draggingEntered: drag];
+            // The page answers whether it takes it, which has to be there before the end. A
+            // page that takes nothing never says so.
+            let mut turn = 0;
+            wait_until("the view to be reached", || {
+                turn += 1;
+                let how: NSDragOperation = msg_send![&*web, draggingUpdated: drag];
+                how != NSDragOperation::None || turn > 100
+            });
+            let _: bool = msg_send![&*web, performDragOperation: drag];
+            let () = msg_send![&*pasteboard, releaseGlobally];
+        }
+        true
+    }
+
+    /// Whether the user is asked for a file.
+    pub fn asks_for_file(&self) -> bool {
+        self.window.attachedSheet().is_some()
     }
 
     /// Takes the focus away from the view.

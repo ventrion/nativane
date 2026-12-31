@@ -5,6 +5,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::Duration;
 
 use nativane::headless::Headless;
 use nativane::untyped::{Application, PropertyId, Value};
@@ -70,8 +71,12 @@ fn listening() -> Running {
 }
 
 impl Running {
-    /// What it has heard since the last time, after a turn.
+    /// What it has heard since the last time, after a turn and the pause between addresses.
     fn heard(&self) -> Vec<String> {
+        self.engine.idle();
+        self.engine.pass(Duration::from_millis(100));
+        // What an agent does comes with the turn, and causes something.
+        self.headless.run().unwrap();
         self.engine.idle();
         self.headless.run().unwrap();
         self.heard.take()
@@ -179,16 +184,14 @@ fn html_that_is_given_once_more_has_a_way_of_its_own() {
     assert_eq!(all.heard(), ["message from this one"]);
     assert_eq!(all.loaded(), ["<p>One</p>"]);
 
-    // Another page that comes in between gets nothing, and does not take the way.
+    // The one before is gone as soon as another one is given, so nothing of it is heard.
     all.view.html("<p>Two</p>").send("for two");
+    assert!(!all.engine.has_page());
     all.engine.say_as(&first, "from the first");
-    let page = "https://slow.example/";
-    let two = all.engine.address();
-    assert!(all.engine.go(page));
-    all.engine.say_as(&two, "from the second");
-    all.engine.say_as(page, "from the page");
     assert_eq!(all.engine.texts(), NOTHING);
-    assert_eq!(all.heard(), [format!("address {page}")]);
+    all.engine.arrive();
+    assert_eq!(all.engine.texts(), ["for two"]);
+    assert_eq!(all.heard(), NOTHING);
 }
 
 #[test]
@@ -205,6 +208,18 @@ fn the_page_itself_cannot_load_html_of_the_application() {
     assert!(all.engine.follow("https://b.example/"));
     assert!(!all.engine.go(&html) && !all.engine.go(&format!("{html}#place")));
     assert_eq!(all.heard(), ["address https://b.example/"]);
+    // An engine that has kept it in its history shows it, but not with its messages.
+    assert!(all.engine.go_back_to(&html));
+    all.engine.say_as(&html, "from the history");
+    all.view.send("a secret");
+    assert_eq!(all.engine.texts(), NOTHING);
+    assert_eq!(all.heard(), ["address "]);
+    // At a place in it, to load it once more does nothing either.
+    all.view.html("<p>Two</p>");
+    all.engine.arrive();
+    all.engine.push(&format!("{}#place", all.engine.address()));
+    assert!(!all.engine.again_at("#place"));
+    assert_eq!(all.heard(), NOTHING);
 }
 
 #[test]
@@ -226,7 +241,7 @@ fn only_the_web_is_shown() {
         "ftp://a.example/",
         "",
     ] {
-        assert!(!all.engine.go(address), "{address}");
+        assert!(!all.engine.follow(address), "{address}");
         // The page stays, and the application hears of it.
         let heard = all.heard();
         let is_told = !address.starts_with("nativane");
@@ -280,7 +295,8 @@ fn the_address_follows_the_user_and_the_state() {
 
     address.set("https://a.example".into());
     assert_eq!(all.loaded(), ["https://a.example"]);
-    // The user goes on while that is on its way, and the application wants a third one.
+    // The user goes on, and the application wants a third one before it has heard of that.
+    all.engine.arrive();
     assert!(all.engine.follow("https://c.example/"));
     address.set("https://d.example/".into());
     all.engine.idle();
@@ -312,71 +328,183 @@ fn where_nobody_takes_over_the_address_the_user_comes_back() {
 }
 
 #[test]
-fn a_page_that_goes_elsewhere_does_not_keep_the_user() {
-    let all = listening();
-    all.view.address("https://a.example/");
-    all.engine.arrive();
-    all.engine.push("https://a.example/#place");
-    assert_eq!(all.heard(), ["address https://a.example/#place"]);
-    all.view.address("https://b.example/");
-    all.engine.push("https://a.example/#other");
-    assert_eq!(all.heard(), NOTHING);
-    // Before that is there.
-    assert!(all.engine.go("https://a.example/trap"));
-    assert_eq!(all.heard(), ["address https://a.example/trap"]);
-    all.loaded();
-    all.view.address("https://b.example/");
-    assert_eq!(all.loaded(), ["https://b.example/"]);
+fn whatever_is_given_takes_the_page_before_away_at_once() {
+    type Give = fn(&Running);
+    let ways: [(&str, Give); 8] = [
+        ("an address", |all| {
+            _ = all.view.address("https://c.example/")
+        }),
+        ("no address", |all| _ = all.view.address("")),
+        ("HTML", |all| _ = all.view.html("<p>One</p>")),
+        ("back", |all| _ = all.view.back()),
+        ("forward", |all| _ = all.view.forward()),
+        ("reload", |all| _ = all.view.reload()),
+        ("an agent", |all| {
+            let action = nativane::untyped::Action::SetValue("https://c.example/".into());
+            let id = all.view.node_id().unwrap();
+            all.app.perform(id, &action).unwrap();
+        }),
+        ("an end of the process", |all| all.engine.crash()),
+    ];
+    for (name, give) in ways {
+        let all = listening();
+        for address in [
+            "https://a.example/",
+            "https://evil.example/",
+            "https://b.example/",
+        ] {
+            all.view.address(address);
+            all.engine.arrive();
+        }
+        all.view.back();
+        all.engine.arrive();
+        all.engine.title("Evil");
+        all.heard();
+        assert!(all.engine.has_page());
+        give(&all);
+        all.headless.run().unwrap();
+        // It has not been asked, and nothing of what comes is there yet.
+        assert!(!all.engine.has_page(), "{name}");
+        let heard = all.heard();
+        assert!(heard.contains(&"title ".into()), "{name}: {heard:?}");
+        // What does not come leaves nothing, and can be given again.
+        if ["no address", "HTML", "an end of the process"].contains(&name) {
+            continue;
+        }
+        let address = all.value();
+        all.loaded();
+        for end in ["fails", "is stopped"] {
+            match end {
+                "fails" => all.engine.fail("Could not connect"),
+                _ => all.engine.stop(),
+            }
+            let heard = all.heard();
+            assert!(
+                heard.len() == 1 && heard[0].starts_with("error "),
+                "{name}: {heard:?}"
+            );
+            assert!(!all.engine.has_page(), "{name}");
+            assert_eq!(all.value(), address, "{name}");
+            // The binding only gives another value, so this is as a second application.
+            all.view.reload();
+            assert_eq!(all.loaded(), [&*address], "{name} {end}");
+        }
+        all.engine.arrive();
+        assert_eq!(all.engine.address(), address, "{name}");
+    }
 }
 
 #[test]
-fn a_page_that_cannot_be_loaded_leaves_an_empty_one() {
+fn an_address_that_leads_elsewhere_is_undone_at_once_or_given_again_later() {
+    let all = listening();
+    let library = platform::Browser::new().unwrap();
+    let engine = made().pop().unwrap();
+    let given = "https://a.example/";
+    library.on_address(Box::new(|_| {})).unwrap();
+    library.set_address(given).unwrap();
+    engine.arrive();
+    assert!(engine.go("https://b.example/"));
+    engine.loaded.take();
+    // As the binding does for an address that no handler takes over.
+    library.set_address(given).unwrap();
+    assert_eq!(engine.loaded.take(), NOTHING);
+    engine.pass(Duration::from_secs(2));
+    library.set_address(given).unwrap();
+    assert_eq!(engine.loaded.take(), [given]);
+    assert_eq!(all.heard(), NOTHING);
+}
+
+#[test]
+fn a_page_cannot_tell_without_end() {
+    let all = listening();
+    all.view.address("https://a.example/");
+    all.engine.arrive();
+    all.heard();
+    let flood = || {
+        for number in 0..50 {
+            all.engine.go(&format!("foo:{number}"));
+            all.engine.window(&format!("https://b.example/{number}"));
+        }
+        let heard = all.heard();
+        let of = |kind: &str| heard.iter().filter(|one| one.starts_with(kind)).count();
+        (of("error"), of("window"))
+    };
+    assert_eq!(flood(), (10, 10));
+    assert_eq!(flood(), (0, 0));
+    // Until the user does something, or the application gives something.
+    all.engine.follow("https://a.example/next");
+    all.heard();
+    assert_eq!(flood(), (10, 10));
+    all.view.reload();
+    all.engine.arrive();
+    all.heard();
+    assert_eq!(flood(), (10, 10));
+
+    // Of an address and a title only the newest comes, and not more often than this.
+    all.engine.pass(Duration::from_secs(2));
+    all.heard();
+    let push = |number: u32| {
+        all.engine.push(&format!("https://a.example/#{number}"));
+        all.engine.title(&format!("{number}"));
+        all.engine.idle();
+    };
+    (0..50).for_each(push);
+    all.headless.run().unwrap();
+    assert_eq!(all.heard.take(), ["address https://a.example/#0"]);
+    assert_eq!(all.heard(), ["address https://a.example/#49", "title 49"]);
+
+    // Lengths.
+    all.engine.title(&"é".repeat(2000));
+    assert_eq!(all.heard(), [format!("title {}", "é".repeat(1000))]);
+    all.view.html("<p>One</p>");
+    all.engine.arrive();
+    all.heard();
+    // As JavaScript counts: this one is two.
+    all.view.send(&"🙂".repeat(5_000_001));
+    all.engine.say(&"a".repeat(10_000_001));
+    assert_eq!(all.engine.texts(), NOTHING);
+    let heard = all.heard();
+    assert!(
+        heard.len() == 1 && heard[0].contains("at most 10000000 characters"),
+        "{}",
+        heard.len()
+    );
+}
+
+#[test]
+fn a_page_that_cannot_be_loaded_leaves_nothing() {
     let all = listening();
     all.view.address("https://a.example/");
     all.engine.arrive();
     all.view.address("https://gone.example/");
     all.engine.fail("Could not connect");
     // Not the page before, under this address.
-    all.engine.arrive();
+    assert!(!all.engine.has_page());
     assert_eq!(all.heard(), ["error Could not connect"]);
     assert_eq!(all.value(), "https://gone.example/");
     assert_eq!(
         all.loaded(),
-        ["https://a.example/", "https://gone.example/", ""]
+        ["https://a.example/", "https://gone.example/"]
     );
     // Once more, in two ways.
     all.view.address("https://gone.example/");
     all.engine.fail("Could not connect");
-    all.engine.arrive();
     all.view.reload();
     all.engine.arrive();
-    assert_eq!(
-        all.loaded(),
-        ["https://gone.example/", "", "https://gone.example/"]
-    );
+    assert_eq!(all.loaded(), ["https://gone.example/"; 2]);
     all.view.reload();
-    assert_eq!(all.loaded(), ["again"]);
+    all.engine.arrive();
+    assert_eq!(all.loaded(), ["https://gone.example/"]);
 
     // From a link that leads nowhere the user is still where he was.
     all.heard();
     all.engine.fail("Could not connect");
+    assert!(all.engine.has_page());
     assert_eq!(all.loaded(), NOTHING);
     assert_eq!(all.value(), "https://gone.example/");
     assert_eq!(all.heard(), ["error Could not connect"]);
-
-    // The empty page may come when the application has gone on already.
-    all.view.address("https://gone.example/2");
-    all.engine.fail("Could not connect");
-    let view = all.view;
-    all.engine
-        .arrive_late(|| _ = view.address("https://a.example/"));
-    all.engine.arrive_at("https://a.example/start");
-    let heard = ["error Could not connect", "address https://a.example/start"];
-    assert_eq!(all.heard(), heard);
-    view.address("https://a.example/");
-    all.loaded();
-    view.address("https://a.example/");
-    assert_eq!(all.loaded(), NOTHING);
+    all.engine.stop();
+    assert_eq!(all.heard(), NOTHING);
 
     // A file is no page either.
     all.view.address("https://a.example/a.zip");
@@ -386,11 +514,11 @@ fn a_page_that_cannot_be_loaded_leaves_an_empty_one() {
         heard[0].starts_with("error https://a.example/a.zip is a file"),
         "{heard:?}"
     );
-    assert_eq!(all.loaded(), ["https://a.example/a.zip", ""]);
-    all.engine.is_nothing("https://a.example/nothing");
+    assert_eq!(all.loaded(), ["https://a.example/a.zip"]);
+    all.engine.is_nothing();
     assert_eq!(all.heard(), NOTHING);
     all.view.address("https://a.example/nothing");
-    all.engine.is_nothing("https://a.example/nothing");
+    all.engine.is_nothing();
     assert_eq!(
         all.heard(),
         ["error There is no page at https://a.example/nothing"]
@@ -416,11 +544,27 @@ fn back_leaves_out_html_and_does_nothing_at_the_beginning() {
     all.view.back();
     all.engine.arrive();
     all.view.forward();
+    let (a, b) = ("https://a.example/", "https://b.example/");
+    assert_eq!(all.loaded(), ["<p>One</p>", b, a, b]);
     assert_eq!(
-        all.loaded(),
-        ["<p>One</p>", "history 0", "history -1", "history 1"]
+        all.heard(),
+        [format!("address {a}"), format!("address {b}")]
     );
-    assert_eq!(all.heard(), ["address https://a.example/"]);
+    all.engine.arrive();
+    // What the page itself has added to the history comes before that, and takes away what
+    // came after.
+    all.view.back();
+    all.engine.arrive();
+    assert!(all.engine.follow("https://c.example/"));
+    assert!(all.engine.follow("https://d.example/"));
+    all.view.forward();
+    all.view.back();
+    all.engine.arrive();
+    all.view.back();
+    all.view.back();
+    all.view.forward().forward();
+    let (c, d) = ("https://c.example/", "https://d.example/");
+    assert_eq!(all.loaded(), [a, c, a, c, d]);
 }
 
 #[test]
@@ -458,10 +602,9 @@ fn an_agent_goes_where_the_user_could() {
         all.app.perform(id, &action)
     };
     enter("https://b.example/").unwrap();
-    all.heard();
-    assert_eq!(all.value(), "https://a.example/");
-    all.engine.arrive();
     assert_eq!(all.heard(), ["address https://b.example/"]);
+    all.engine.arrive();
+    assert_eq!(all.heard(), NOTHING);
     assert_eq!(all.value(), "https://b.example/");
     let _ = enter("file:///etc/passwd");
     let heard = all.heard();
@@ -492,7 +635,7 @@ fn what_happens_before_there_is_a_handler_is_kept_and_all_ends_with_the_node() {
     let told = told.take();
     assert_eq!(
         (told.len(), &*told[0], &*told[1]),
-        (101, "Two", "https://a.example/100")
+        (11, "Two", "https://a.example/0")
     );
     drop(library);
     assert!(alone.is_freed());

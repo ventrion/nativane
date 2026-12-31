@@ -1,21 +1,24 @@
-//! The engine with GTK4: WebKitGTK.
+//! The engine with GTK4: WebKitGTK. Each thing that the application gives gets a `WebView`
+//! of its own, see `page.rs`. The one before leaves the window and its process is killed,
+//! which is nothing that a page is asked about or can hear of.
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::c_void;
-use std::rc::Weak;
+use std::rc::{Rc, Weak};
+use std::time::Duration;
 
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use webkit6::prelude::*;
 use webkit6::{
-    ContextMenu, ContextMenuAction, LoadEvent, NavigationPolicyDecision, NavigationType,
-    NetworkError, NetworkSession, PermissionState, PolicyDecision, PolicyDecisionType, PolicyError,
-    ResponsePolicyDecision, Settings, UserContentInjectedFrames, UserContentManager, UserScript,
-    UserScriptInjectionTime, WebContext, WebView,
+    ContextMenu, ContextMenuAction, FileChooserRequest, LoadEvent, NavigationPolicyDecision,
+    NavigationType, NetworkError, NetworkSession, PermissionState, PolicyDecision,
+    PolicyDecisionType, PolicyError, ResponsePolicyDecision, Settings, UserContentInjectedFrames,
+    UserContentManager, UserScript, UserScriptInjectionTime, WebContext, WebView,
 };
 
 use crate::library::Error;
-use crate::page::{History, Page, Place, Scripts, Way};
+use crate::page::{History, Page, Place, Show, Way};
 
 pub use gtk4::Widget;
 
@@ -71,19 +74,54 @@ glib::wrapper! {
 /// The engine of an instance.
 pub struct View {
     frame: Frame,
+    context: WebContext,
+    session: NetworkSession,
+    settings: Settings,
+    page: OnceCell<Weak<Page>>,
+    shown: RefCell<Option<Rc<Shown>>>,
+}
+
+/// A view of WebKit with a process of its own, for one thing that the application gives and
+/// where that leads.
+struct Shown {
     web: WebView,
     contents: UserContentManager,
-    session: NetworkSession,
     /// The widgets inside of the view.
     inside: gio::ListModel,
-    page: OnceCell<Weak<Page>>,
+    /// It was told to load something.
+    is_begun: Cell<bool>,
     /// The address of the page that is there.
     address: RefCell<String>,
-    /// How often a page has begun to go somewhere since the view was told to. The first is
-    /// that, unless one was on its way already.
-    begun: Cell<u32>,
     /// Where the page may not go, which it is not known yet whether to tell.
     refused: RefCell<Option<String>>,
+    /// Closes the dialog in which the user chooses a file for the page.
+    dialog: RefCell<Option<gio::Cancellable>>,
+}
+
+impl Shown {
+    /// Takes the page away for good. From here on nobody hears of it, as each signal asks
+    /// [`page_of`] first.
+    fn end(&self) {
+        if let Some(dialog) = self.dialog.take() {
+            dialog.cancel();
+        }
+        self.web.unparent();
+        if self.is_begun.get() {
+            self.web.stop_loading();
+            // Whatever the page is doing: the process is killed. Without this it may be kept
+            // for a while, for the next page of the same site.
+            self.web.terminate_web_process();
+        }
+    }
+}
+
+/// The page, if this view of WebKit is the one that is shown. What comes from one that was
+/// taken away ends here.
+fn page_of(page: &Weak<Page>, web: &WebView) -> Option<(Rc<Page>, Rc<Shown>)> {
+    let page = page.upgrade()?;
+    let shown = page.view.shown.borrow().clone();
+    let shown = shown.filter(|shown| shown.web == *web)?;
+    Some((page, shown))
 }
 
 impl View {
@@ -94,59 +132,42 @@ impl View {
         // Nothing is written, and no other view of the program knows anything of this one.
         let session = NetworkSession::new_ephemeral();
         session.set_persistent_credential_storage_enabled(false);
-        let contents = UserContentManager::new();
         let settings = Settings::builder()
             // Else a page can take the whole screen.
             .enable_fullscreen(false)
             .enable_developer_extras(false)
             .build();
-        let web = WebView::builder()
-            // Not that of the program, which may have given it addresses of its own.
-            .web_context(&WebContext::new())
-            .network_session(&session)
-            .user_content_manager(&contents)
-            .settings(&settings)
-            .build();
-        let frame: Frame = glib::Object::new();
-        web.set_parent(&frame);
         Ok(View {
-            frame,
-            inside: web.observe_children(),
-            web,
-            contents,
+            frame: glib::Object::new(),
+            // Not that of the program, which may have given it addresses of its own.
+            context: WebContext::new(),
             session,
+            settings,
             page: OnceCell::new(),
-            address: RefCell::default(),
-            begun: Cell::default(),
-            refused: RefCell::default(),
+            shown: RefCell::default(),
         })
     }
 
     pub fn connect(&self, page: &Weak<Page>) {
         let _ = self.page.set(page.clone());
-        self.connect_messages(page);
-        self.connect_loading(page);
-        self.connect_refusals(page);
-
-        // WebKit asks a text view, which nobody sees, what the keys for editing are. Tab
-        // would go there from the end of the page and never come out again.
-        let keep_out = |inside: &gio::ListModel| {
-            for widget in inside.iter::<glib::Object>().flatten() {
-                if let Ok(text) = widget.downcast::<gtk4::TextView>() {
-                    text.set_can_focus(false);
-                }
+        // Also what was not known to be one, such as a link with `download`.
+        let of = page.clone();
+        self.session.connect_download_started(move |_, download| {
+            download.cancel();
+            let address = download.request().and_then(|request| request.uri());
+            let page = download.web_view().and_then(|web| page_of(&of, &web));
+            if let (Some((page, _)), Some(address)) = (page, address) {
+                page.is_file(&address);
             }
-        };
-        keep_out(&self.inside);
-        self.inside
-            .connect_items_changed(move |inside, _, _, _| keep_out(inside));
+        });
 
         let all = gtk4::EventControllerLegacy::new();
         all.set_propagation_phase(gtk4::PropagationPhase::Capture);
         let of = page.clone();
         all.connect_event(move |_, event| {
-            use gtk4::gdk::EventType::{ButtonPress, KeyPress, TouchBegin};
-            if matches!(event.event_type(), ButtonPress | KeyPress | TouchBegin)
+            use gtk4::gdk::EventType::{ButtonPress, DropStart, KeyPress, TouchBegin};
+            let kind = event.event_type();
+            if matches!(kind, ButtonPress | DropStart | KeyPress | TouchBegin)
                 && let Some(page) = of.upgrade()
             {
                 page.used();
@@ -169,13 +190,149 @@ impl View {
             }
         });
         self.frame.add_controller(rest);
+        self.begin();
+    }
+
+    /// Takes away what is there, whatever it is doing, and shows this in a new view.
+    pub fn show(&self, what: Show<'_>) {
+        let shown = self.shown.borrow().clone();
+        // One that was told nothing yet has no page in it.
+        let shown = match shown.filter(|shown| !shown.is_begun.get()) {
+            Some(shown) => shown,
+            None => self.begin(),
+        };
+        shown.is_begun.set(!matches!(what, Show::Nothing));
+        match what {
+            Show::Nothing => {}
+            Show::Address(address) => shown.web.load_uri(address),
+            Show::Html(html, address, scripts) => {
+                let (frames, start) = (
+                    UserContentInjectedFrames::TopFrame,
+                    UserScriptInjectionTime::Start,
+                );
+                let bridge = &scripts.bridge;
+                let bridge = UserScript::for_world(bridge, frames, start, WORLD, &[], &[]);
+                shown.contents.add_script(&bridge);
+                let page = UserScript::new(&scripts.page, frames, start, &[], &[]);
+                shown.contents.add_script(&page);
+                shown.web.load_html(html, Some(address));
+            }
+        }
+    }
+
+    /// A new view of WebKit in place of the one before.
+    fn begin(&self) -> Rc<Shown> {
+        let has_focus = self.frame.focus_child().is_some();
+        if let Some(before) = self.shown.take() {
+            before.end();
+        }
+        let contents = UserContentManager::new();
+        let web = WebView::builder()
+            .web_context(&self.context)
+            .network_session(&self.session)
+            .user_content_manager(&contents)
+            .settings(&self.settings)
+            .build();
+        web.set_parent(&self.frame);
+        let shown = Rc::new(Shown {
+            inside: web.observe_children(),
+            web,
+            contents,
+            is_begun: Cell::default(),
+            address: RefCell::default(),
+            refused: RefCell::default(),
+            dialog: RefCell::default(),
+        });
+        self.shown.replace(Some(Rc::clone(&shown)));
+        if let Some(page) = self.page.get() {
+            shown.connect(page);
+        }
+        if has_focus {
+            shown.web.grab_focus();
+        }
+        shown
+    }
+
+    pub fn widget(&self) -> Widget {
+        self.frame.clone().upcast()
+    }
+
+    pub fn address(&self) -> *mut c_void {
+        self.frame.as_ptr().cast()
+    }
+
+    pub fn history(&self) -> History {
+        let shown = self.shown.borrow();
+        let list = shown.as_ref().and_then(|s| s.web.back_forward_list());
+        let Some(list) = list else {
+            return History::default();
+        };
+        let address = |item: webkit6::BackForwardListItem| item.uri().unwrap_or_default().into();
+        History {
+            back: list.back_list().into_iter().map(address).collect(),
+            forward: list.forward_list().into_iter().map(address).collect(),
+        }
+    }
+
+    /// Runs a script next to `bridge.js` in the page, not in a frame.
+    pub fn run(&self, script: &str) {
+        if let Some(shown) = &*self.shown.borrow() {
+            let nothing = None::<&gio::Cancellable>;
+            let web = &shown.web;
+            web.evaluate_javascript(script, Some(WORLD), None, nothing, |_| {});
+        }
+    }
+
+    pub fn later(&self, after: Duration, run: impl FnOnce() + 'static) {
+        match after.is_zero() {
+            true => glib::idle_add_local_once(run),
+            false => glib::timeout_add_local_once(after, run),
+        };
+    }
+}
+
+impl Drop for View {
+    fn drop(&mut self) {
+        if let Some(shown) = self.shown.take() {
+            shown.end();
+        }
+    }
+}
+
+impl Shown {
+    fn connect(&self, page: &Weak<Page>) {
+        self.connect_messages(page);
+        self.connect_loading(page);
+        self.connect_refusals(page);
+        let of = page.clone();
+        self.web.connect_run_file_chooser(move |web, request| {
+            match page_of(&of, web) {
+                Some((_, shown)) => shown.choose_file(request),
+                None => request.cancel(),
+            }
+            true
+        });
+
+        // WebKit asks a text view, which nobody sees, what the keys for editing are. Tab
+        // would go there from the end of the page and never come out again.
+        let keep_out = |inside: &gio::ListModel| {
+            for widget in inside.iter::<glib::Object>().flatten() {
+                if let Ok(text) = widget.downcast::<gtk4::TextView>() {
+                    text.set_can_focus(false);
+                }
+            }
+        };
+        keep_out(&self.inside);
+        self.inside
+            .connect_items_changed(move |inside, _, _, _| keep_out(inside));
     }
 
     fn connect_messages(&self, page: &Weak<Page>) {
-        let of = page.clone();
+        let (of, web) = (page.clone(), self.web.downgrade());
         self.contents
             .connect_script_message_received(Some(WORLD), move |_, message| {
-                if let Some(page) = of.upgrade()
+                if let Some(web) = web.upgrade()
+                    && let Some((page, _)) = page_of(&of, &web)
                     && message.is_string()
                 {
                     page.heard(&message.to_str());
@@ -189,51 +346,54 @@ impl View {
     fn connect_loading(&self, page: &Weak<Page>) {
         let of = page.clone();
         self.web.connect_load_changed(move |web, event| {
-            let Some(page) = of.upgrade() else { return };
-            let view = &page.view;
+            let Some((page, shown)) = page_of(&of, web) else {
+                return;
+            };
             match event {
                 LoadEvent::Started => {
-                    view.refused.take();
+                    shown.refused.take();
                 }
                 LoadEvent::Committed => {
-                    // That of the view is already the next one if the application has just
-                    // given that.
-                    let shown = web.main_resource().and_then(|page| page.uri());
-                    let address = shown.or_else(|| web.uri()).unwrap_or_default();
-                    view.address.replace(address.to_string());
-                    page.arrived(&address, view.begun.get() <= 1);
+                    let now = web.main_resource().and_then(|page| page.uri());
+                    let address = now.or_else(|| web.uri()).unwrap_or_default();
+                    shown.address.replace(address.to_string());
+                    page.arrived(&address);
                 }
                 LoadEvent::Finished => {
-                    view.look_at_address(&page);
+                    shown.look_at_address(&page);
                 }
                 _ => {}
             }
         });
         let of = page.clone();
-        self.web.connect_uri_notify(move |_| {
-            if let Some(page) = of.upgrade() {
-                page.view.look_at_address(&page);
+        self.web.connect_uri_notify(move |web| {
+            if let Some((page, shown)) = page_of(&of, web) {
+                shown.look_at_address(&page);
             }
         });
         let of = page.clone();
         self.web.connect_title_notify(move |web| {
-            if let Some(page) = of.upgrade() {
+            if let Some((page, _)) = page_of(&of, web) {
                 page.titled(&web.title().unwrap_or_default());
             }
         });
         let of = page.clone();
-        self.web.connect_load_failed(move |_, _, address, error| {
-            if let Some(page) = of.upgrade() {
-                page.view.failed(&page, address, error);
+        self.web.connect_load_failed(move |web, _, _, error| {
+            if let Some((page, shown)) = page_of(&of, web) {
+                shown.failed(&page, error);
             }
             // Or WebKit shows a page of its own.
             true
         });
         let of = page.clone();
-        self.web.connect_web_process_terminated(move |_, _| {
-            if let Some(page) = of.upgrade() {
-                page.crashed();
-            }
+        self.web.connect_web_process_terminated(move |web, _| {
+            // Not while WebKit is at it, as this view is given up then.
+            let (of, web) = (of.clone(), web.clone());
+            glib::idle_add_local_once(move || {
+                if let Some((page, _)) = page_of(&of, &web) {
+                    page.crashed();
+                }
+            });
         });
     }
 
@@ -253,22 +413,24 @@ impl View {
         }
     }
 
-    fn failed(&self, page: &Page, address: &str, error: &glib::Error) {
+    fn failed(&self, page: &Page, error: &glib::Error) {
         if let Some(refused) = self.refused.take() {
             page.refused(&refused);
         } else if error.matches(PolicyError::FrameLoadInterruptedByPolicyChange) {
-            page.is_nothing(address);
-        } else if !error.matches(NetworkError::Cancelled) {
+            page.is_nothing();
+        } else if error.matches(NetworkError::Cancelled) {
+            page.stopped();
+        } else {
             page.failed(error.message());
         }
     }
 
     fn connect_refusals(&self, page: &Weak<Page>) {
         let of = page.clone();
-        self.web.connect_decide_policy(move |_, decision, what| {
-            let may = of.upgrade().is_some_and(|page| match what {
-                PolicyDecisionType::Response => page.view.takes(&page, decision),
-                PolicyDecisionType::NavigationAction => page.view.goes(&page, decision),
+        self.web.connect_decide_policy(move |web, decision, what| {
+            let may = page_of(&of, web).is_some_and(|(page, shown)| match what {
+                PolicyDecisionType::Response => shown.takes(&page, decision),
+                PolicyDecisionType::NavigationAction => shown.goes(&page, decision),
                 // To `create`, which opens none.
                 _ => true,
             });
@@ -279,21 +441,12 @@ impl View {
             true
         });
         let of = page.clone();
-        self.web.connect_create(move |_, action| {
+        self.web.connect_create(move |web, action| {
             let address = action.request().and_then(|request| request.uri());
-            if let (Some(page), Some(address)) = (of.upgrade(), address) {
+            if let (Some((page, _)), Some(address)) = (page_of(&of, web), address) {
                 page.wants_window(&address);
             }
             None
-        });
-        // Also what was not known to be one, such as a link with `download`.
-        let of = page.clone();
-        self.session.connect_download_started(move |_, download| {
-            download.cancel();
-            let address = download.request().and_then(|request| request.uri());
-            if let (Some(page), Some(address)) = (of.upgrade(), address) {
-                page.is_file(&address);
-            }
         });
         // Of every kind: the camera, the microphone, the screen, the place, the clipboard,
         // notifications, the pointer, and what else there will be.
@@ -327,9 +480,6 @@ impl View {
             NavigationType::Reload => Way::Again,
             _ => Way::New,
         };
-        if way == Way::New && !action.is_redirect() {
-            self.begun.set(self.begun.get() + 1);
-        }
         let may = page.allows(&address, way, Place::Unknown);
         if !may {
             if action.is_user_gesture() || kind == NavigationType::LinkClicked {
@@ -372,76 +522,37 @@ impl View {
         !is_file
     }
 
-    // --------------------------------------------- what the page asks for -----
-
-    pub fn widget(&self) -> Widget {
-        self.frame.clone().upcast()
-    }
-
-    pub fn address(&self) -> *mut c_void {
-        self.frame.as_ptr().cast()
-    }
-
-    pub fn load(&self, address: &str) {
-        self.begun.set(0);
-        self.web.load_uri(address);
-    }
-
-    /// Loads HTML under an address, with what it needs for messages.
-    pub fn load_html(&self, html: &str, address: &str, scripts: Option<Scripts>) {
-        self.contents.remove_all_scripts();
-        if let Some(Scripts { page, bridge }) = scripts {
-            let (frames, start) = (
-                UserContentInjectedFrames::TopFrame,
-                UserScriptInjectionTime::Start,
-            );
-            let bridge = UserScript::for_world(&bridge, frames, start, WORLD, &[], &[]);
-            self.contents.add_script(&bridge);
-            let page = UserScript::new(&page, frames, start, &[], &[]);
-            self.contents.add_script(&page);
-        }
-        self.web.load_html(html, Some(address));
-    }
-
-    pub fn history(&self) -> History {
-        let Some(list) = self.web.back_forward_list() else {
-            return History::default();
+    /// Has the user choose a file. The dialog of WebKit would stay when the page has gone.
+    fn choose_file(&self, request: &FileChooserRequest) {
+        let dialog = gtk4::FileDialog::new();
+        dialog.set_default_filter(request.mime_types_filter().as_ref());
+        let window = self.web.root().and_downcast::<gtk4::Window>();
+        let window = window.as_ref();
+        let end = gio::Cancellable::new();
+        self.dialog.replace(Some(end.clone()));
+        let several = request.selects_multiple();
+        let request = request.clone();
+        let answer = move |files: Vec<gio::File>| {
+            let paths = files.iter().filter_map(|file| file.path());
+            let paths: Vec<String> = paths
+                .filter_map(|path| path.into_os_string().into_string().ok())
+                .collect();
+            let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+            match paths.is_empty() {
+                true => request.cancel(),
+                false => request.select_files(&paths),
+            }
         };
-        let address = |item: webkit6::BackForwardListItem| item.uri().unwrap_or_default().into();
-        History {
-            back: list.back_list().into_iter().map(address).collect(),
-            now: list.current_item().map(address),
-            forward: list.forward_list().into_iter().map(address).collect(),
+        if several {
+            dialog.open_multiple(window, Some(&end), move |chosen| {
+                let chosen = chosen.map(|all| all.iter::<gio::File>().flatten().collect());
+                answer(chosen.unwrap_or_default());
+            });
+        } else {
+            dialog.open(window, Some(&end), move |chosen| {
+                answer(chosen.into_iter().collect());
+            });
         }
-    }
-
-    /// Goes to a page in the history, by its place from the one that is there now.
-    pub fn go(&self, by: i32) {
-        let list = self.web.back_forward_list();
-        if let Some(item) = list.and_then(|list| list.nth_item(by)) {
-            self.web.go_to_back_forward_list_item(&item);
-        }
-    }
-
-    pub fn reload(&self) {
-        self.web.reload();
-    }
-
-    /// Runs a script next to `bridge.js` in the page, not in a frame.
-    pub fn run(&self, script: &str) {
-        let nothing = None::<&gio::Cancellable>;
-        self.web
-            .evaluate_javascript(script, Some(WORLD), None, nothing, |_| {});
-    }
-
-    pub fn later(&self, run: impl FnOnce() + 'static) {
-        glib::idle_add_local_once(run);
-    }
-}
-
-impl Drop for View {
-    fn drop(&mut self) {
-        self.web.stop_loading();
     }
 }
 

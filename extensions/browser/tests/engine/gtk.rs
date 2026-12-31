@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use gtk4::glib;
 use gtk4::prelude::*;
 use x11rb::connection::Connection;
-use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, InputFocus, MapState};
+use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, ImageFormat, InputFocus, MapState};
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 
@@ -30,7 +30,7 @@ pub fn start() {
 
 /// Runs the loop until something is so.
 #[track_caller]
-pub fn wait_until(what: &str, mut is_so: impl FnMut() -> bool) {
+pub fn wait_until(what: impl std::fmt::Display, mut is_so: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(20);
     let context = glib::MainContext::default();
     // So that the loop looks again when nothing happens.
@@ -103,6 +103,15 @@ pub fn give_camera(widget: &Widget) {
     let settings = webkit6::prelude::WebViewExt::settings(&web.unwrap()).unwrap();
     settings.set_enable_mock_capture_devices(true);
     settings.set_enable_media_stream(true);
+}
+
+/// Whether a view that shows nothing is as it was made: no page was ever in it.
+pub fn is_empty(widget: &Widget) -> bool {
+    use webkit6::prelude::WebViewExt;
+    let web = widget.first_child().and_downcast::<webkit6::WebView>();
+    let web = web.unwrap();
+    let list = web.back_forward_list().and_then(|list| list.current_item());
+    web.title().is_none_or(|title| title.is_empty()) && list.is_none()
 }
 
 /// Where the focus of a window is, seen from the view in it.
@@ -188,14 +197,80 @@ impl Desk {
         presses
     }
 
+    /// The color in the middle of a view, on the screen.
+    pub fn color(&self, view: &Widget) -> Option<[u8; 3]> {
+        if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+            return None;
+        }
+        let (x, root, _) = self.user();
+        let (left, top) = self.middle(&x, view);
+        let image = x.get_image(ImageFormat::Z_PIXMAP, root, left, top, 1, 1, !0);
+        let data = image.unwrap().reply().unwrap().data;
+        Some([data[2], data[1], data[0]])
+    }
+
+    /// Drags an address from elsewhere into the middle of a view. The answer is whether that
+    /// can be done here.
+    pub fn drop_into(&self, view: &Widget, address: &str) -> bool {
+        let source = gtk4::Label::new(Some("Drag me"));
+        self.all.prepend(&source);
+        let bytes = glib::Bytes::from_owned(format!("{address}\r\n"));
+        let content = gtk4::gdk::ContentProvider::for_bytes("text/uri-list", &bytes);
+        let drag = gtk4::DragSource::builder().content(&content).build();
+        let state = Rc::<Cell<&str>>::default();
+        let (begun, ended) = (Rc::clone(&state), Rc::clone(&state));
+        drag.connect_drag_begin(move |_, _| begun.set("begun"));
+        drag.connect_drag_end(move |_, _, _| ended.set("ended"));
+        source.add_controller(drag);
+        let over = gtk4::DropControllerMotion::new();
+        view.add_controller(over.clone());
+        wait_until("the source", || source.is_mapped() && source.width() > 0);
+
+        let (x, root, _) = self.user();
+        let send = |kind, detail, (left, top)| {
+            let now = x11rb::CURRENT_TIME;
+            x.xtest_fake_input(kind, detail, now, root, left, top, 0)
+                .unwrap();
+            x.get_input_focus().unwrap().reply().unwrap();
+        };
+        let (left, top) = self.middle(&x, source.upcast_ref());
+        send(MOTION, 0, (left, top));
+        send(BUTTON_PRESS, 1, (left, top));
+        let mut by = 0;
+        wait_until("the drag to begin", || {
+            by = (by + 1) % 40;
+            send(MOTION, 0, (left + by, top));
+            state.get() == "begun"
+        });
+        let (left, top) = self.middle(&x, view);
+        let mut turn = 0;
+        // The page answers whether it takes it, which has to be there before the end.
+        wait_until("the view to be reached", || {
+            turn += 1;
+            send(MOTION, 0, (left + turn % 3, top));
+            let drop = over.drop();
+            drop.is_some_and(|drop| !drop.actions().is_empty()) && turn > 50
+        });
+        send(BUTTON_RELEASE, 1, (left, top));
+        wait_until("the drag to end", || state.get() == "ended");
+        view.remove_controller(&over);
+        self.all.remove(&source);
+        true
+    }
+
+    /// Whether the user is asked for a file.
+    pub fn asks_for_file(&self) -> bool {
+        let all = gtk4::Window::list_toplevels().into_iter();
+        all.filter(|one| one.is_mapped()).count() > 1
+    }
+
     /// Takes the focus away from the view.
     pub fn leave(&self) {
         gtk4::prelude::GtkWindowExt::set_focus(&self.window, None::<&Widget>);
     }
 
-    fn user(&self) -> (RustConnection, u32, u32) {
-        let (x, screen) = x11rb::connect(None).unwrap();
-        let root = x.setup().roots[screen].root;
+    fn window_of_x(&self, x: &RustConnection) -> u32 {
+        let root = x.setup().roots[0].root;
         let title = self.window.title().unwrap();
         let mut found = 0;
         wait_until("the window of X", || {
@@ -212,6 +287,13 @@ impl Desk {
             found = children.into_iter().find(is_ours).unwrap_or_default();
             found != 0
         });
+        found
+    }
+
+    fn user(&self) -> (RustConnection, u32, u32) {
+        let (x, screen) = x11rb::connect(None).unwrap();
+        let root = x.setup().roots[screen].root;
+        let found = self.window_of_x(&x);
         let parent = InputFocus::PARENT;
         let focus = x.set_input_focus(parent, found, x11rb::CURRENT_TIME);
         focus.unwrap().check().unwrap();
@@ -262,14 +344,20 @@ impl Desk {
         menu
     }
 
-    pub fn click_with(&self, widget: &impl IsA<Widget>, button: u8) {
-        let (x, root, window) = self.user();
+    /// The middle of a widget on the screen.
+    fn middle(&self, x: &RustConnection, widget: &Widget) -> (i16, i16) {
+        let window = self.window_of_x(x);
         let bounds = widget.compute_bounds(&self.window).unwrap();
         let (dx, dy) = self.window.surface_transform();
         let origin = x.get_geometry(window).unwrap().reply().unwrap();
         let left = f64::from(bounds.x() + bounds.width() / 2.0) + dx;
         let top = f64::from(bounds.y() + bounds.height() / 2.0) + dy;
-        let (left, top) = (left as i16 + origin.x, top as i16 + origin.y);
+        (left as i16 + origin.x, top as i16 + origin.y)
+    }
+
+    pub fn click_with(&self, widget: &impl IsA<Widget>, button: u8) {
+        let (x, root, _) = self.user();
+        let (left, top) = self.middle(&x, widget.upcast_ref());
         for (kind, detail) in [
             (MOTION, 0),
             (BUTTON_PRESS, button),
