@@ -143,16 +143,20 @@ test_archive() {
 }
 
 test_wheel() {
-    local python=$work/test/venv/bin/python wheels=("$dist"/*.whl)
-    [[ ! $is_windows ]] || python=$work/test/venv/Scripts/python.exe
-    uv venv --clear --python 3.14 "$work/test/venv"
-    uv pip install --offline --no-deps --python "$python" "${wheels[0]}"
-    # Outside of the checkout, and without what else would name a library.
+    local python installed=$work/test/python wheels=("$dist"/*.whl)
+    uv python install 3.14
+    python=$(uv python find --no-project 3.14)
+    uv pip install --no-deps --python "$python" --target "$installed" "${wheels[0]}"
     (
-        unset NATIVANE_LIBRARY PYTHONPATH
+        # The interpreter itself and not that of a virtual environment, which on Windows
+        # starts another process than the one that the test then looks for.
+        unset NATIVANE_LIBRARY
+        export PYTHONPATH=$installed
         NATIVANE_PYTHON=$python operate "$root/bindings/python/examples"
         cd "$work/test"
-        "$python" -c 'import nativane, sys; assert nativane.__file__.startswith(sys.prefix)'
+        "$python" -c 'import nativane, os, sys
+assert os.path.samefile(os.path.dirname(os.path.dirname(nativane.__file__)), sys.argv[1])' \
+            "$installed"
     )
 }
 
