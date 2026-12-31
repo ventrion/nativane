@@ -36,3 +36,20 @@ In C++, where `canvas` is a function whose result has a type for `auto`:
 - **Parts are the options of a RadioGroup** for the user. `value` is the name of the chosen one. Without an `on_change` that takes the choice over, it is undone.
 - **Each name is there once** in a drawing, for `part` and for `glide`.
 - **What is less than nothing wide or high** shows nothing, so a small window needs no `if`. A number that is infinite or none is an error with its line, and the drawing before stays. So is a place or a size of more than 16,777,216, and a font of more than 8,192.
+
+## In Go
+
+The package is `github.com/ventrion/nativane/extensions/canvas/go`, imported as `canvas`, and `canvas.New` makes one.
+
+{{snippet extensions/canvas/go/examples/chart/main.go chart}}
+
+| Pen | Go |
+|---|---|
+| the size of the canvas | `Width()`, `Height()` |
+| what draws the next shape: filled, or its outline | `Fill(color)`, `Stroke(color, width)` |
+| the font of the texts that follow, and the size of one | `TextSize(size)`, `Measure(text)` with `Width` and `Height` |
+| a part, and a value that glides | `Part(name, text, frame)`, `Glide(name, value, seconds)` |
+| shapes, after `Fill` or `Stroke` | `Rect(frame)`, `RoundRect(frame, radius)`, `Circle(x, y, radius)`, `Text(x, y, text)` |
+| lines, with a slice of `canvas.Point` | `Polyline(points)`, `Polygon(points)` |
+| colours, and one through which something is seen | `canvas.Accent`, `Text`, `Muted`, `Background`, `Separator`, `canvas.Own(light, dark)`, `canvas.Accent.Opacity(0.5)` |
+| a place | `canvas.Rect{X: x, Y: y, Width: width, Height: height}` |

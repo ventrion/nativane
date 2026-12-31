@@ -105,3 +105,52 @@ void draw(pen& pen, const std::vector<month>& months)
 - **Parts are the options of a RadioGroup** for the user. `value` is the name of the chosen one. Without an `on_change` that takes the choice over, it is undone.
 - **Each name is there once** in a drawing, for `part` and for `glide`.
 - **What is less than nothing wide or high** shows nothing, so a small window needs no `if`. A number that is infinite or none is an error with its line, and the drawing before stays. So is a place or a size of more than 16,777,216, and a font of more than 8,192.
+
+## In Go
+
+The package is `github.com/ventrion/nativane/extensions/canvas/go`, imported as `canvas`, and `canvas.New` makes one.
+
+```go
+// Month is a bar of the chart.
+type Month struct {
+	Name string
+	Sold float64
+}
+
+// Words say what was sold.
+func (m Month) Words() string { return fmt.Sprintf("%s: %g", m.Name, m.Sold) }
+
+func draw(pen *canvas.Pen, months []Month) {
+	wide := pen.Width() / float64(len(months))
+	for i, month := range months {
+		high := pen.Glide(month.Name, month.Sold, 0.2)
+		x := float64(i) * wide
+		bar := canvas.Rect{X: x, Y: 90 - high, Width: wide - 8, Height: high}
+		color := canvas.Muted
+		if pen.Part(month.Name, month.Words(), bar) {
+			color = canvas.Accent
+		}
+		pen.Fill(color).RoundRect(bar, 3)
+		pen.Fill(canvas.Text).Text(x, 94, month.Name)
+	}
+}
+
+		chart := canvas.New(ui, months, draw).
+			ID("sales").
+			BindValue(chosen).
+			OnChange(chosen.Set).
+			AccessibleLabel("Sold in a month").
+			Width(268).
+			Height(112)
+```
+
+| Pen | Go |
+|---|---|
+| the size of the canvas | `Width()`, `Height()` |
+| what draws the next shape: filled, or its outline | `Fill(color)`, `Stroke(color, width)` |
+| the font of the texts that follow, and the size of one | `TextSize(size)`, `Measure(text)` with `Width` and `Height` |
+| a part, and a value that glides | `Part(name, text, frame)`, `Glide(name, value, seconds)` |
+| shapes, after `Fill` or `Stroke` | `Rect(frame)`, `RoundRect(frame, radius)`, `Circle(x, y, radius)`, `Text(x, y, text)` |
+| lines, with a slice of `canvas.Point` | `Polyline(points)`, `Polygon(points)` |
+| colours, and one through which something is seen | `canvas.Accent`, `Text`, `Muted`, `Background`, `Separator`, `canvas.Own(light, dark)`, `canvas.Accent.Opacity(0.5)` |
+| a place | `canvas.Rect{X: x, Y: y, Width: width, Height: height}` |
