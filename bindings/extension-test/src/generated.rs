@@ -84,6 +84,16 @@ pub mod library {
 
     impl std::error::Error for Error {}
 
+    /// What a widget has done with a value of a property that it has understood.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum Given {
+        /// It has the value now.
+        Taken,
+        /// It keeps what it shows, the other value that its last event for this property
+        /// has told, and which an agent goes on to read.
+        Kept,
+    }
+
     /// A part of a widget, for an agent. The frame is in logical pixels from the top
     /// left corner of the widget.
     #[derive(Clone, Debug, PartialEq)]
@@ -323,7 +333,7 @@ pub mod library {
         fn widget_address(&self) -> *mut std::ffi::c_void;
 
         /// The number.
-        fn set_amount(&self, amount: f64) -> Result<(), Error>;
+        fn set_amount(&self, amount: f64) -> Result<Given, Error>;
 
         /// Whether it goes on from the other end.
         fn set_wraps(&self, wraps: bool) -> Result<(), Error>;
@@ -411,6 +421,15 @@ mod binding {
     use super::*;
 
     nativane::extension_enum!(Tone { Plain = "plain", Strong = "strong" });
+
+    impl From<library::Given> for nativane::extension::Given {
+        fn from(given: library::Given) -> Self {
+            match given {
+                library::Given::Taken => Self::Taken,
+                library::Given::Kept => Self::Kept,
+            }
+        }
+    }
 
     pub use of_stepper::*;
 
@@ -813,6 +832,19 @@ mod c_abi {
         };
         std::str::from_utf8(bytes).map_err(|_| Error::Value("the text is not UTF-8".into()))
     }
+
+    fn give<T: 'static>(
+        of: *mut T,
+        function: impl FnOnce(&T) -> Result<library::Given, Error>,
+    ) -> i32 {
+        match find(of).and_then(|one| run(|| function(&one))) {
+            Ok(library::Given::Taken) => 0,
+            Ok(library::Given::Kept) => KEPT,
+            Err(status) => status,
+        }
+    }
+
+    const KEPT: i32 = 1;
     const INTERNAL: i32 = -1;
     const PLATFORM: i32 = -3;
     const HANDLE: i32 = -6;
@@ -861,7 +893,7 @@ mod c_abi {
         of: *mut platform::Stepper,
         given_amount: f64,
     ) -> i32 {
-        call(of, |control| {
+        give(of, |control| {
             library::Stepper::set_amount(control, given_amount)
         })
     }

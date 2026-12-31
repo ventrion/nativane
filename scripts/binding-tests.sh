@@ -405,6 +405,10 @@ test_python() {
         python=$(command -v python3)
         python_tests
     fi
+    # A page in a program of the platform. On macOS its program needs PyObjC.
+    [[ $backend == headless ]] ||
+        NATIVANE_PYTHON=$python examples "$root/$files/examples" \
+            the_embedded_page_works_in_the_window_of_another_application
     NATIVANE_PYTHON=$python examples "$root/$files/examples" the_counter_counts \
         the_form_greets_whoever_accepts_the_terms the_tasks_are_added_ticked_off_and_removed
     # Each guide has its programs in a directory of its own.
@@ -570,6 +574,9 @@ test_go() {
         done
     fi
     examples "$programs"
+    # A page in a program of the platform.
+    [[ $backend == headless ]] ||
+        examples "$programs" the_embedded_page_works_in_the_window_of_another_application
     build_sample
     go -C extensions/sample/go vet ./...
     # No tag for the backend: the binding finds at run time how a widget is shown.
@@ -585,7 +592,7 @@ go_with_static_library() {
     mkdir -p "$static"
     cp "$target/debug/libnativane_ffi.a" "$static/"
     CGO_LDFLAGS="'-L$static' $(pkg-config --libs gtk4) $CGO_LDFLAGS" \
-        go -C bindings/go test -c -o "$static/tests" .
+        go -C bindings/go test -c ${flags[@]+"${flags[@]}"} -o "$static/tests" .
     if ldd "$static/tests" | grep -q libnativane_ffi; then
         echo "the tests are linked with the shared library, not the static one" >&2
         return 1

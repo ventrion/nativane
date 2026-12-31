@@ -5,9 +5,10 @@
  * A number with two buttons, for the tests of the bindings.
  *
  * What holds for every function: it is called on one thread, which is also where the
- * library calls its functions. A status is 0 or negative, and a call that fails changes
- * nothing. Texts are UTF-8 with their length in bytes, and only valid until the call
- * returns. The whole contract is section 11 of docs/architecture.md of Nativane.
+ * library calls its functions. A status is 0 or negative, or that of a property that
+ * keeps what it shows, and a call that fails changes nothing. Texts are UTF-8 with their
+ * length in bytes, and only valid until the call returns. The whole contract is section
+ * 11 of docs/architecture.md of Nativane.
  */
 #ifndef NATIVANE_EXTENSION_TEST_H
 #define NATIVANE_EXTENSION_TEST_H
@@ -43,6 +44,10 @@ extern "C" {
 #define NATIVANE_EXTENSION_TEST_ERROR_UNSUPPORTED (-11)
 /* It is not possible at this moment. */
 #define NATIVANE_EXTENSION_TEST_ERROR_STATE (-12)
+/* No error, but what a function that sets a property may return: the widget has understood
+ * the value and keeps what it shows, the other value that its last event for this
+ * property has told. */
+#define NATIVANE_EXTENSION_TEST_KEPT 1
 
 /* How the number looks. */
 typedef enum nativane_extension_test_tone {
@@ -104,19 +109,23 @@ NATIVANE_EXTENSION_TEST_API nativane_extension_test_stepper *nativane_extension_
 NATIVANE_EXTENSION_TEST_API void *nativane_extension_test_stepper_widget(
         nativane_extension_test_stepper *self);
 
-/* The number. */
+/* The number.
+ * Returns NATIVANE_EXTENSION_TEST_KEPT if it keeps what it shows. */
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_set_amount(
         nativane_extension_test_stepper *self, double amount);
 
-/* Whether it goes on from the other end. */
+/* Whether it goes on from the other end.
+ * Returns NATIVANE_EXTENSION_TEST_KEPT if it keeps what it shows. */
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_set_wraps(
         nativane_extension_test_stepper *self, int32_t wraps);
 
-/* What stands behind the number, of 15 bytes at most. */
+/* What stands behind the number, of 15 bytes at most.
+ * Returns NATIVANE_EXTENSION_TEST_KEPT if it keeps what it shows. */
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_set_unit(
         nativane_extension_test_stepper *self, const char *unit, size_t unit_len);
 
-/* How the number looks. */
+/* How the number looks.
+ * Returns NATIVANE_EXTENSION_TEST_KEPT if it keeps what it shows. */
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_set_tone(
         nativane_extension_test_stepper *self, int32_t tone);
 

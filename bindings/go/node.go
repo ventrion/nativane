@@ -397,6 +397,18 @@ func (ui UI) Handle() uint64 {
 }
 
 func init() {
+	platform.Widget = func(window any, of, method string, function unsafe.Pointer) unsafe.Pointer {
+		n := window.(Window).node
+		if !n.isUsable(of, method) {
+			return nil
+		}
+		var widget unsafe.Pointer
+		result := C.nativane_go_widget(C.nativane_go_widget_fn(function), n.id, &widget)
+		if !n.app.check(result, of, method) {
+			return nil
+		}
+		return widget
+	}
 	platform.Call = func(host any, of, method string, function unsafe.Pointer) {
 		n := host.(NativeHost).node
 		if n.isUsable("NativeHost", method) {

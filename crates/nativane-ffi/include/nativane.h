@@ -388,8 +388,10 @@ nva_app nva_app_new_within(uint32_t abi_version, const char *id, size_t id_len);
    has failed; the first one is returned at the end. If the environment variable
    NATIVANE_INSPECT is 1, other programs of the same user can inspect and
    operate the application while it runs. Not allowed in a callback, nor in a
-   function that the platform calls while the application runs. That error and
-   all others are only returned, and nva_app_on_error does not learn of them. */
+   function that the platform calls while the application runs, and refused with
+   NVA_ERROR_STATE for an application of nva_app_new_within, which nva_app_start
+   starts. That error and all others are only returned, and nva_app_on_error
+   does not learn of them. */
 nva_status nva_app_run(nva_app app);
 
 /* Shows the interface of an application of nva_app_new_within, and returns
@@ -420,7 +422,9 @@ nva_status nva_app_quit_now(nva_app app);
    nva_app_quit_now. Everything is released when this returns; its widgets stay
    where the program has put them, empty. Not allowed in a callback of the
    application, nor in a function that the platform calls in one of its turns or
-   in nva_app_run. */
+   in nva_app_run. Not for an event of a widget in one of its NativeHosts, which
+   would go within its own event, though the call is not refused there: call
+   nva_app_quit. */
 nva_status nva_app_destroy(nva_app app);
 
 /* Runs a task in the next turn, on the thread of the application. It may be

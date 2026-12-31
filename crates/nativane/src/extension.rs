@@ -85,6 +85,23 @@ impl Widget for () {
     }
 }
 
+/// What a library has done with a value of a property that it has understood. A function
+/// that returns nothing has taken it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Given {
+    /// The widget has the value now.
+    Taken,
+    /// The widget keeps what it shows, the other value that its last event for this
+    /// property has told.
+    Kept,
+}
+
+impl From<()> for Given {
+    fn from((): ()) -> Given {
+        Given::Taken
+    }
+}
+
 /// The node of an extension, and with it the instance `I` of its library, which is
 /// dropped when the node ends, whatever ends that. The handle that
 /// [`extension!`](crate::extension!) makes has it as its field.
@@ -510,14 +527,18 @@ impl<I: 'static> Extension<I> {
     /// Sets a property to a value at once, or has it follow a signal, in place of what it
     /// was given before. While an event waits that tells of a change of it, a value waits too,
     /// and is dropped if the handler of an older one has given it.
+    ///
+    /// After a value for which the widget keeps what it shows, an agent reads what it did
+    /// before.
     #[track_caller]
-    pub fn set<T, E>(
+    pub fn set<T, G, E>(
         &self,
         property: &'static str,
         value: impl IntoProperty<T>,
-        set: impl Fn(&I, T) -> Result<(), E> + 'static,
+        set: impl Fn(&I, T) -> Result<G, E> + 'static,
     ) where
         T: FromValue + Display + PartialEq + 'static,
+        G: Into<Given>,
         E: Display,
     {
         let value = value.into_property();
@@ -536,7 +557,7 @@ impl<I: 'static> Extension<I> {
             let show = |read: Box<dyn FnMut() -> Option<Result<Value, InvalidValue>>>| {
                 let (weak, tracked) = (Rc::downgrade(&held), Rc::downgrade(&tracked));
                 let read = RefCell::new(read);
-                move |set: &dyn Fn(&I, T) -> Result<(), UsageError>| {
+                move |set: &dyn Fn(&I, T) -> Result<Given, UsageError>| {
                     let (Some(held), Some(tracked)) = (weak.upgrade(), tracked.upgrade()) else {
                         return;
                     };
@@ -548,7 +569,10 @@ impl<I: 'static> Extension<I> {
                     }
                 }
             };
-            let set = move |instance: &I, value| set(instance, value).map_err(wrong);
+            let set = move |instance: &I, value| {
+                let given = set(instance, value).map_err(wrong)?;
+                Ok(given.into())
+            };
             let follower = match value.0 {
                 Source::Value(value) if tracked.queued.get() > 0 && !tracked.is_handled.get() => {
                     let value = value?;
@@ -737,7 +761,7 @@ impl<I: 'static> Held<I> {
         property: &'static str,
         tracked: &Tracked,
         value: Value,
-        set: &dyn Fn(&I, T) -> Result<(), UsageError>,
+        set: &dyn Fn(&I, T) -> Result<Given, UsageError>,
     ) -> Result<(), UsageError> {
         if tracked.queued.get() > 0 {
             // The widget has something newer, and the last event of it compares.
@@ -747,13 +771,18 @@ impl<I: 'static> Held<I> {
         let Some(value) = T::from_value(value) else {
             return Ok(());
         };
-        let has = tracked.has.take();
+        let has = tracked.has.borrow();
         if has.as_ref().and_then(|has| has.downcast_ref()) == Some(&value) {
-            tracked.has.replace(has);
             return Ok(());
         }
+        drop(has);
         let text = self.is_value(property).then(|| text_of(&value));
-        set(&self.instance, value)?;
+        if set(&self.instance, value)? == Given::Kept {
+            // It has what the last event said, and an agent reads that already.
+            return Ok(());
+        }
+        let has = tracked.has.take();
+        drop(has);
         text.into_iter().for_each(|text| self.show(&text));
         Ok(())
     }

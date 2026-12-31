@@ -254,6 +254,22 @@ impl Example {
         first_drawn(|| self.picture(target), |picture| picture != before);
     }
 
+    /// Asks until a node looks the same so often in a row that it is what it shows now. On
+    /// Windows what a graphics card has drawn may come late: each picture that the
+    /// inspection takes can be the next of those from before, and three of them have been
+    /// alike (ADR 0017).
+    #[track_caller]
+    fn lasting_picture(&mut self, target: &str) -> Vec<u8> {
+        let (mut last, mut alike) = (Vec::new(), 0);
+        let looks = || {
+            let next = self.picture(target);
+            alike = if next == last { alike + 1 } else { 1 };
+            last = next;
+            (alike == 6).then(|| last.clone())
+        };
+        first_drawn(looks, Option::is_some).unwrap()
+    }
+
     /// Asks until a screen reader gets this of the control that is called "Rating", if one
     /// can be asked here.
     #[track_caller]
@@ -1058,14 +1074,7 @@ fn the_guide_3d_is_turned_by_nodes_by_the_user_and_by_itself() {
             crystal.wait_for_text("degrees", |text| text != before);
             crystal.act("turns", ActionKind::Toggle, None);
             crystal.wait_until_idle();
-            // On Windows the first one may still be that before the last (ADR 0017).
-            let mut last = crystal.picture("solid");
-            let looks = || {
-                let next = crystal.picture("solid");
-                (std::mem::replace(&mut last, next.clone()) == next).then_some(next)
-            };
-            let picture = first_drawn(looks, Option::is_some).unwrap();
-            let rests = (crystal.text("degrees"), picture);
+            let rests = (crystal.text("degrees"), crystal.lasting_picture("solid"));
             crystal.wait_until_idle();
             assert_eq!(rests.0, crystal.text("degrees"));
             assert!(rests.1 == crystal.picture("solid"), "it looks different");

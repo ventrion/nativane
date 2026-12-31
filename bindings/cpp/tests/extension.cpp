@@ -343,6 +343,97 @@ void a_value_that_waited_and_is_refused_changes_nothing()
     CHECK_EQUAL(told->at(0), "stepper.amount: the amount cannot be -1");
 }
 
+void an_agent_reads_what_the_widget_keeps_and_not_what_it_was_given()
+{
+    const auto told = run([](nativane::ui ui) {
+        const auto state = ui.state(1.0);
+        const stepper number = stepper(ui).amount(state);
+        ui.window().child(number);
+        const auto shows = [=](double amount, const char* value) {
+            CHECK(nativane_extension_test_test_amount() == amount);
+            CHECK_EQUAL(property(number, "value"), value);
+        };
+        run_steps(ui, {
+            // The signal says 1, and the widget has gone from there to 8.
+            [] { nativane_extension_test_test_lead(8); },
+            [=] {
+                CHECK(nativane_extension_test_test_calls() == 2);
+                shows(8, "String(\"8\")");
+                state.set(2);
+            },
+            [=] {
+                shows(2, "String(\"2\")");
+                // What it was led to is no longer what it has.
+                state.set(8);
+            },
+            [=] {
+                shows(8, "String(\"8\")");
+                nativane_extension_test_test_lead(9);
+            },
+            [=] {
+                // A value takes the place of the signal also then.
+                number.amount(8);
+                shows(9, "String(\"9\")");
+                state.set(3);
+            },
+            [=] {
+                shows(9, "String(\"9\")");
+                nativane_extension_test_test_lead(10);
+                number.amount(9);
+            },
+            [=] {
+                shows(10, "String(\"10\")");
+                number.amount(4);
+                shows(4, "String(\"4\")");
+                nativane_extension_test_test_lead(5);
+            },
+            [=] {
+                shows(5, "String(\"5\")");
+                // A status that there is not is as 0.
+                nativane_extension_test_test_keep_with(2);
+                number.amount(4);
+                CHECK_EQUAL(property(number, "value"), "String(\"4\")");
+                nativane_extension_test_test_keep_with(NATIVANE_EXTENSION_TEST_KEPT);
+            },
+        });
+    });
+    CHECK(told->empty());
+}
+
+void a_handler_that_takes_over_what_the_widget_keeps_gives_nothing_back()
+{
+    const auto told = run([](nativane::ui ui) {
+        const auto state = ui.state(1.0);
+        const stepper number = stepper(ui).amount(state);
+        number.on_change([=](double now) { state.set(now); });
+        ui.window().child(number);
+        run_steps(ui, {
+            [] { nativane_extension_test_test_lead(8); },
+            [=] {
+                CHECK(state.get() == 8);
+                CHECK(nativane_extension_test_test_calls() == 1);
+                CHECK_EQUAL(property(number, "value"), "String(\"8\")");
+                state.set(1);
+            },
+            [=] {
+                // It is known to have it still, also after a value that is refused.
+                CHECK(nativane_extension_test_test_calls() == 2);
+                CHECK_EQUAL(property(number, "value"), "String(\"8\")");
+                number.amount(-1);
+                CHECK_EQUAL(property(number, "value"), "String(\"8\")");
+                state.set(8);
+            },
+            [=] {
+                CHECK(nativane_extension_test_test_calls() == 3);
+                CHECK(nativane_extension_test_test_amount() == 8);
+                CHECK_EQUAL(property(number, "value"), "String(\"8\")");
+            },
+        });
+    });
+    CHECK(told->size() == 1);
+    CHECK_EQUAL(told->at(0), "stepper.amount: the amount cannot be -1");
+}
+
 void the_instance_is_freed_when_its_node_ends_whatever_ends_that()
 {
     int calls = 0;
@@ -772,6 +863,8 @@ int main()
     RUN(an_event_may_have_no_value_and_a_call_several);
     RUN(a_drawing_goes_to_the_library_with_all_that_is_in_it);
     RUN(a_value_that_waited_and_is_refused_changes_nothing);
+    RUN(an_agent_reads_what_the_widget_keeps_and_not_what_it_was_given);
+    RUN(a_handler_that_takes_over_what_the_widget_keeps_gives_nothing_back);
     RUN(the_instance_is_freed_when_its_node_ends_whatever_ends_that);
     RUN(an_internal_event_is_heard_at_once_and_only_computes);
     RUN(an_instance_is_never_freed_within_an_internal_event);

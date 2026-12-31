@@ -335,7 +335,11 @@ func (e *extended) tellValue(name string, value any) {
 	}
 }
 
-// give gives the widget a value, and says whether it has it now or will.
+// keptStatus is that of a library whose widget has understood a value and keeps what it
+// shows.
+const keptStatus = 1
+
+// give gives the widget a value, and says whether that is done or will be.
 func give[T comparable](e *extended, name string, property *tracked, value T,
 	set func(T) int32, from *call,
 ) bool {
@@ -343,8 +347,13 @@ func give[T comparable](e *extended, name string, property *tracked, value T,
 	if property.queued > 0 || property.has == any(value) {
 		return true
 	}
-	if !e.succeeds(set(value), from) {
+	status := set(value)
+	if !e.succeeds(status, from) {
 		return false
+	}
+	// It has what the last event said, and an agent reads that already.
+	if status == keptStatus {
+		return true
 	}
 	property.has = nil
 	e.tellValue(name, value)

@@ -51,6 +51,7 @@ unsafe extern "C" {
     safe fn nativane_extension_test_stepper_free(of: *mut c_void);
 }
 
+const KEPT: i32 = 1;
 const INTERNAL: i32 = -1;
 const HANDLE: i32 = -6;
 const VALUE: i32 = -9;
@@ -126,6 +127,22 @@ fn a_value_that_is_not_allowed_is_an_error_and_so_is_a_fault() {
     assert_eq!(nativane_extension_test_stepper_new(), null_mut());
     assert_eq!(last_error(), "the library was not found");
     platform::IS_MISSING.set(false);
+    nativane_extension_test_stepper_free(of);
+}
+
+#[test]
+fn a_value_for_which_the_widget_keeps_what_it_shows_is_no_error() {
+    let of = nativane_extension_test_stepper_new();
+    let widget = platform::made().remove(0);
+    assert_eq!(nativane_extension_test_stepper_set_amount(of, 1.0), 0);
+    widget.lead(8.0);
+    assert_eq!(nativane_extension_test_stepper_set_amount(of, 1.0), KEPT);
+    assert_eq!(widget.amount.get(), 8.0);
+    assert_eq!(last_error(), "");
+    assert_eq!(nativane_extension_test_stepper_set_amount(of, -1.0), VALUE);
+    assert_eq!(nativane_extension_test_stepper_set_amount(of, 2.0), 0);
+    assert_eq!(nativane_extension_test_stepper_set_amount(of, 1.0), 0);
+    assert_eq!(widget.amount.get(), 1.0);
     nativane_extension_test_stepper_free(of);
 }
 

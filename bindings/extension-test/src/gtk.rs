@@ -9,7 +9,7 @@ use nativane::gtk::gtk4::prelude::*;
 use nativane::gtk::gtk4::{SpinButton, Widget};
 
 use crate::Tone;
-use crate::library::{self, Error, Part, StepperShape};
+use crate::library::{self, Error, Given, Part, StepperShape};
 
 /// What the widget does not show: the value and the function that hears of another one.
 #[derive(Default)]
@@ -80,11 +80,11 @@ impl library::Stepper for Stepper {
         self.button.as_ptr().cast()
     }
 
-    fn set_amount(&self, amount: f64) -> Result<(), Error> {
+    fn set_amount(&self, amount: f64) -> Result<Given, Error> {
         self.is_setting.set(true);
         self.button.set_value(amount);
         self.is_setting.set(false);
-        Ok(())
+        Ok(Given::Taken)
     }
 
     fn on_change(&self, tell: Box<dyn Fn(f64)>) -> Result<(), Error> {

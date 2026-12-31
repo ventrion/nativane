@@ -31,6 +31,9 @@ pub(super) const STATUSES: &[(&str, i32, &str)] = &[
     ("STATE", -12, "It is not possible at this moment."),
 ];
 
+/// What a function that sets a property returns if the widget keeps what it shows.
+pub(super) const KEPT: i32 = 1;
+
 /// Generates `include/<prefix>.h`.
 pub(super) fn generate(extension: &Extension) -> String {
     let prefix = extension.prefix();
@@ -41,9 +44,10 @@ pub(super) fn generate(extension: &Extension) -> String {
         "/* {} */\n/* {DO_NOT_EDIT} */\n\n\
          /*\n * {}\n *\n\
          * What holds for every function: it is called on one thread, which is also where the\n\
-         * library calls its functions. A status is 0 or negative, and a call that fails changes\n\
-         * nothing. Texts are UTF-8 with their length in bytes, and only valid until the call\n\
-         * returns. The whole contract is section 11 of docs/architecture.md of Nativane.\n */\n\
+         * library calls its functions. A status is 0 or negative, or that of a property that\n\
+         * keeps what it shows, and a call that fails changes nothing. Texts are UTF-8 with their\n\
+         * length in bytes, and only valid until the call returns. The whole contract is section\n\
+         * 11 of docs/architecture.md of Nativane.\n */\n\
          #ifndef {upper}_H\n#define {upper}_H\n\n\
          #include <stddef.h>\n#include <stdint.h>\n\n\
          #ifdef __cplusplus\nextern \"C\" {{\n#endif\n\n\
@@ -61,6 +65,12 @@ pub(super) fn generate(extension: &Extension) -> String {
     for (name, code, doc) in STATUSES {
         let _ = writeln!(out, "/* {doc} */\n#define {upper}_ERROR_{name} ({code})");
     }
+    let _ = writeln!(
+        out,
+        "/* No error, but what a function that sets a property may return: the widget has understood\n\
+         \x20* the value and keeps what it shows, the other value that its last event for this\n\
+         \x20* property has told. */\n#define {upper}_KEPT {KEPT}"
+    );
     for one in &extension.enums {
         let ty = format!("{prefix}_{}", snake(&one.name));
         let _ = writeln!(
@@ -158,12 +168,16 @@ fn functions(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
     );
     for property in extension.kind_properties(kind) {
         let method = format!("set_{}", property.name);
-        function(
-            "int32_t",
-            &method,
-            &parameter(&property.name, &property.ty),
-            &text::block(&property.doc),
-        );
+        let mut doc = text::block(&property.doc);
+        if kind.tells_of(&property.key) {
+            let _ = write!(
+                doc,
+                "\n * Returns {}_KEPT if it keeps what it shows.",
+                prefix.to_uppercase()
+            );
+        }
+        let given = parameter(&property.name, &property.ty);
+        function("int32_t", &method, &given, &doc);
     }
     for event in &kind.events {
         let ty = match event.payload.as_ref().map(|payload| &payload.ty) {

@@ -89,6 +89,15 @@ pub enum SpecError {
         /// The offending entry.
         entry: String,
     },
+    /// `keeps` where no event says what the widget shows instead.
+    #[error(
+        "{entry}: `keeps` is for an extension, where each kind that has the property has an \
+         event that names it"
+    )]
+    InvalidKeeps {
+        /// The offending entry.
+        entry: String,
+    },
     /// `kinds` on a type other than node, or a node without.
     #[error("{entry}: a node, and nothing else, names the `kinds` that it can be of")]
     InvalidKinds {

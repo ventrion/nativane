@@ -420,6 +420,18 @@ class UiBase:
             while self._held:
                 show(self._held.popleft())
 
+    def _end_of_started(self) -> None:
+        """The end of an application of `App.start`, which the library tells of once
+        it has released everything. There is nothing left to destroy."""
+        _alive.discard(self)
+        self._collected = None
+        self._on_error = None
+        if self._ended is None:
+            self._ended = ENDED
+        self._posted.drop()
+        while self._held:
+            show(self._held.popleft())
+
     def _reads(self, signal: int, message: str) -> None:
         """Reports it if the function that computes a signal reads another one, or
         records with this one, that is no input of it. It would not learn of a change.

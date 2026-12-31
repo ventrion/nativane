@@ -29,6 +29,11 @@ func nativaneGoRelease(handle C.uintptr_t) {
 	if c, isCallback := cgo.Handle(handle).Value().(*callback); isCallback && c.forget != nil {
 		c.forget()
 	}
+	// The handler for errors of the library is released last, which is the end of
+	// an application that no call of this package runs.
+	if app, isApp := cgo.Handle(handle).Value().(*application); isApp && app.isWithin {
+		app.end()
+	}
 	cgo.Handle(handle).Delete()
 }
 

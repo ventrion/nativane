@@ -338,6 +338,12 @@ fn writer(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
     out.push_str("}\n\n");
 }
 
+/// Whether a method of the library may say that a widget keeps what it shows.
+fn keeps(extension: &Extension) -> bool {
+    let mut kinds = extension.kinds.iter();
+    kinds.any(|kind| extension.kind_properties(kind).any(|one| one.keeps))
+}
+
 fn library(extension: &Extension) -> String {
     let mut out = String::from(
         "/// What the widgets do. The type `platform::X` of this crate implements the trait `X`\n\
@@ -360,6 +366,15 @@ fn library(extension: &Extension) -> String {
          | Error::Unsupported(text) | Error::Internal(text)) = self;\nf.write_str(text)\n}\n}\n\n\
          impl std::error::Error for Error {}\n\n",
     );
+    if keeps(extension) {
+        out.push_str(
+            "/// What a widget has done with a value of a property that it has understood.\n\
+             #[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub enum Given {\n\
+             /// It has the value now.\nTaken,\n\
+             /// It keeps what it shows, the other value that its last event for this property\n\
+             /// has told, and which an agent goes on to read.\nKept,\n}\n\n",
+        );
+    }
     if extension.kinds.iter().any(|kind| kind.parts) {
         out.push_str(
             "/// A part of a widget, for an agent. The frame is in logical pixels from the top\n\
@@ -394,9 +409,10 @@ fn library(extension: &Extension) -> String {
         for property in extension.kind_properties(kind) {
             let Property { name, doc, ty, .. } = property;
             let doc = text::line(doc);
+            let done = if property.keeps { "Given" } else { "()" };
             let _ = writeln!(
                 out,
-                "/// {doc}\nfn set_{name}(&self, {name}: {}) -> Result<(), Error>;\n",
+                "/// {doc}\nfn set_{name}(&self, {name}: {}) -> Result<{done}, Error>;\n",
                 taken(ty)
             );
         }
@@ -460,6 +476,14 @@ fn binding(extension: &Extension) -> String {
             "nativane::extension_enum!({} {{ {} }});\n",
             one.name,
             values.join(", ")
+        );
+    }
+    if keeps(extension) {
+        out.push_str(
+            "impl From<library::Given> for nativane::extension::Given {\n\
+             fn from(given: library::Given) -> Self {\nmatch given {\n\
+             library::Given::Taken => Self::Taken,\nlibrary::Given::Kept => Self::Kept,\n\
+             }\n}\n}\n\n",
         );
     }
     for kind in &extension.kinds {
@@ -744,6 +768,20 @@ fn known<T>(value: Option<T>, code: i32) -> Result<T, Error> {
 }
 "#;
 
+/// What it needs only for properties whose widget may keep what it shows.
+const GIVEN: &str = r#"
+fn give<T: 'static>(
+    of: *mut T,
+    function: impl FnOnce(&T) -> Result<library::Given, Error>,
+) -> i32 {
+    match find(of).and_then(|one| run(|| function(&one))) {
+        Ok(library::Given::Taken) => 0,
+        Ok(library::Given::Kept) => KEPT,
+        Err(status) => status,
+    }
+}
+"#;
+
 fn c_abi(extension: &Extension) -> String {
     let prefix = extension.prefix();
     let version = extension.version;
@@ -770,6 +808,10 @@ fn c_abi(extension: &Extension) -> String {
     };
     if kinds().any(is_text) {
         out.push_str(TEXTS);
+    }
+    if keeps(extension) {
+        out.push_str(GIVEN);
+        let _ = writeln!(out, "\nconst KEPT: i32 = {};", c_header::KEPT);
     }
     for (name, code, _) in c_header::STATUSES {
         let _ = writeln!(out, "const {name}: i32 = {code};");
@@ -857,7 +899,10 @@ fn exports(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
     for property in extension.kind_properties(kind) {
         let (parameter, value) = from_c(&property.name, &property.ty);
         let method = format!("set_{}", property.name);
-        let body = call(&method, &format!(", {value}"));
+        let body = match property.keeps {
+            true => format!("give(of, |control| library::{name}::{method}(control, {value}))"),
+            false => call(&method, &format!(", {value}")),
+        };
         function(&method, &format!(", {parameter}"), status, &body);
     }
     for event in &kind.events {

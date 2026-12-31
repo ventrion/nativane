@@ -171,6 +171,8 @@ pub(crate) struct RawProperty {
     #[serde(default)]
     affects_size: bool,
     #[serde(default)]
+    keeps: bool,
+    #[serde(default)]
     kinds: Vec<String>,
 }
 
@@ -255,6 +257,10 @@ impl Spec {
             references(&entry, "kind", &property.kinds, &known)?;
             if (property.ty == Type::Node) == property.kinds.is_empty() {
                 return Err(SpecError::InvalidKinds { entry });
+            }
+            // Our own backends show what they are given.
+            if property.keeps {
+                return Err(SpecError::InvalidKeeps { entry });
             }
         }
         let property_names: HashSet<&str> = properties.iter().map(|p| p.key.as_str()).collect();
@@ -345,6 +351,7 @@ pub(crate) fn properties(
                 distinct: p.distinct,
                 is_shortcut: p.ty == "shortcut",
                 affects_size: p.affects_size,
+                keeps: p.keeps,
                 kinds: p.kinds,
             })
         })

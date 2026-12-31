@@ -63,6 +63,9 @@ __all__ = ["Drawing", "Extension", "Library"]
 
 T = TypeVar("T")
 
+# The status of a library whose widget has understood a value and keeps what it shows.
+_KEPT: Final = 1
+
 _PART_FN: Final = ctypes.CFUNCTYPE(
     None,
     ctypes.c_void_p,
@@ -413,15 +416,19 @@ class _Instance:
     def give(
         self, tracked: _Tracked, type_: _Foreign, arguments: tuple[Any, ...], call: Call
     ) -> bool:
-        """Gives the widget a value, and says whether it has it now or will."""
+        """Gives the widget a value, and says whether that is done or will be."""
         # The widget has something newer, and the last event of it compares.
         if tracked.queued > 0 or tracked.has == arguments:
             return True
         set_ = self.function(
             f"set_{tracked.name}", ctypes.c_int32, ctypes.c_void_p, *type_.parameters
         )
-        if not self.succeeds(set_(self.handle, *arguments), call):
+        status = set_(self.handle, *arguments)
+        if not self.succeeds(status, call):
             return False
+        # It has what the last event said, and an agent reads that already.
+        if status == _KEPT:
+            return True
         tracked.has = None
         self.tell_value(tracked, type_, arguments)
         return True

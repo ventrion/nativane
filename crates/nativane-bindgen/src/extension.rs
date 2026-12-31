@@ -160,6 +160,12 @@ impl ExtensionKind {
         self.is_internal(&event.name) && payload.is_none_or(|one| one.property.is_none())
     }
 
+    /// Whether an event tells of the changes of this property.
+    pub(crate) fn tells_of(&self, property: &str) -> bool {
+        let mut payloads = self.events.iter().filter_map(|e| e.payload.as_ref());
+        payloads.any(|payload| payload.property.as_deref() == Some(property))
+    }
+
     /// Whether it gets drawings.
     pub fn draws(&self) -> bool {
         !self.shapes.is_empty()
@@ -393,6 +399,17 @@ impl Extension {
             extension.kinds.push(kind);
         }
         names::distinct(&extension)?;
+        // What the widget keeps, an event has told.
+        for property in extension.properties.iter().filter(|p| p.keeps) {
+            let mut kinds = extension.kinds.iter();
+            let is_told = |kind: &ExtensionKind| {
+                !kind.properties.contains(&property.key) || kind.tells_of(&property.key)
+            };
+            if !kinds.all(is_told) {
+                let entry = format!("property \"{}\"", property.key);
+                return Err(SpecError::InvalidKeeps { entry });
+            }
+        }
         Ok(extension)
     }
 

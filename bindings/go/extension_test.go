@@ -310,6 +310,93 @@ func TestAValueOfAnExtensionThatWaitedAndIsRefusedChangesNothing(t *testing.T) {
 	equal(t, messages(told), "Stepper.Amount: the amount cannot be -1\n")
 }
 
+func TestAnAgentReadsWhatAnExtensionKeepsAndNotWhatItWasGiven(t *testing.T) {
+	told := run(t, func(ui nativane.UI) []func() {
+		state := nativane.NewState(ui, 1.0)
+		number := extensiontest.NewStepper(ui).BindAmount(state)
+		ui.Window().Child(number)
+		shows := func(amount int) {
+			t.Helper()
+			equal(t, extensiontest.Amount(), float64(amount))
+			expect(t, number, "value", fmt.Sprintf("String(\"%d\")", amount))
+		}
+		return []func(){
+			// The signal says 1, and the widget has gone from there to 8.
+			func() { extensiontest.Lead(8) },
+			func() {
+				equal(t, extensiontest.Calls(), 2)
+				shows(8)
+				state.Set(2)
+			},
+			func() {
+				shows(2)
+				// What it was led to is no longer what it has.
+				state.Set(8)
+			},
+			func() {
+				shows(8)
+				extensiontest.Lead(9)
+			},
+			func() {
+				// A value takes the place of the signal also then.
+				number.Amount(8)
+				shows(9)
+				state.Set(3)
+			},
+			func() {
+				shows(9)
+				extensiontest.Lead(10)
+				number.Amount(9)
+			},
+			func() {
+				shows(10)
+				number.Amount(4)
+				shows(4)
+				extensiontest.Lead(5)
+			},
+			func() {
+				shows(5)
+				// A status that there is not is as 0.
+				defer extensiontest.KeepWith(2)()
+				number.Amount(4)
+				expect(t, number, "value", `String("4")`)
+			},
+		}
+	})
+	equal(t, messages(told), "")
+}
+
+func TestAHandlerThatTakesOverWhatAnExtensionKeepsGivesNothingBack(t *testing.T) {
+	told := run(t, func(ui nativane.UI) []func() {
+		state := nativane.NewState(ui, 1.0)
+		number := extensiontest.NewStepper(ui).BindAmount(state).OnChange(state.Set)
+		ui.Window().Child(number)
+		return []func(){
+			func() { extensiontest.Lead(8) },
+			func() {
+				equal(t, state.Get(), 8)
+				equal(t, extensiontest.Calls(), 1)
+				expect(t, number, "value", `String("8")`)
+				state.Set(1)
+			},
+			func() {
+				// It is known to have it still, also after a value that is refused.
+				equal(t, extensiontest.Calls(), 2)
+				expect(t, number, "value", `String("8")`)
+				number.Amount(-1)
+				expect(t, number, "value", `String("8")`)
+				state.Set(8)
+			},
+			func() {
+				equal(t, extensiontest.Calls(), 3)
+				equal(t, extensiontest.Amount(), 8)
+				expect(t, number, "value", `String("8")`)
+			},
+		}
+	})
+	equal(t, messages(told), "Stepper.Amount: the amount cannot be -1\n")
+}
+
 func TestAValueOfAnEnumThatTheBindingDoesNotKnowRunsNoHandler(t *testing.T) {
 	var log []string
 	handled, made := 0, 0
