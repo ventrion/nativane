@@ -1,17 +1,20 @@
 # @EXTENSION_NAME@: target @EXTENSION_NAME@::@EXTENSION_NAME@, which brings Nativane with it.
 @PACKAGE_INIT@
 
+# Kept before find_dependency: the config of Nativane sets the same variable, and CMake before
+# 3.30 does not give it back.
+set(@EXTENSION_NAME@_prefix "${PACKAGE_PREFIX_DIR}")
 include(CMakeFindDependencyMacro)
 find_dependency(nativane @NATIVANE_VERSION@ COMPONENTS @EXTENSION_COMPONENT@)
 
 if(NOT TARGET @EXTENSION_NAME@::@EXTENSION_NAME@)
     add_library(@EXTENSION_NAME@::@EXTENSION_NAME@ SHARED IMPORTED)
     set_target_properties(@EXTENSION_NAME@::@EXTENSION_NAME@ PROPERTIES
-        INTERFACE_INCLUDE_DIRECTORIES "${PACKAGE_PREFIX_DIR}/include"
-        IMPORTED_LOCATION "${PACKAGE_PREFIX_DIR}/@library_dir@/@library_name@")
+        INTERFACE_INCLUDE_DIRECTORIES "${@EXTENSION_NAME@_prefix}/include"
+        IMPORTED_LOCATION "${@EXTENSION_NAME@_prefix}/@library_dir@/@library_name@")
     if(WIN32)
         set_property(TARGET @EXTENSION_NAME@::@EXTENSION_NAME@ PROPERTY
-            IMPORTED_IMPLIB "${PACKAGE_PREFIX_DIR}/lib/@library_name@.lib")
+            IMPORTED_IMPLIB "${@EXTENSION_NAME@_prefix}/lib/@library_name@.lib")
     elseif(APPLE)
         set_property(TARGET @EXTENSION_NAME@::@EXTENSION_NAME@ PROPERTY
             IMPORTED_SONAME "@soname@")

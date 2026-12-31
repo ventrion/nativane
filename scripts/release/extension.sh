@@ -29,7 +29,7 @@ usage() {
 [[ $# == 1 || $# == 2 ]] || usage
 [[ $1 == build || $1 == test ]] || usage
 action=$1
-directory=$(cd "${2:-.}" && pwd)
+directory=$(cd "${2:-.}" && pwd -P)
 
 # shellcheck source=scripts/release/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
@@ -232,7 +232,11 @@ test_cpp() {
     mkdir "$project"
     cp "$directory"/examples/*.cpp "$project"
     printf '%s\n' 'cmake_minimum_required(VERSION 3.21)' 'project(application LANGUAGES CXX)' \
-        "find_package($name REQUIRED)" > "$project/CMakeLists.txt"
+        "find_package($name REQUIRED)" \
+        "get_target_property(library $name::$name IMPORTED_LOCATION)" \
+        'if(NOT EXISTS "${library}")' \
+        '    message(FATAL_ERROR "the package names ${library}, which is not there")' \
+        'endif()' > "$project/CMakeLists.txt"
     for file in "$project"/*.cpp; do
         one=${file##*/}
         one=${one%.cpp}
@@ -249,6 +253,10 @@ endif()
 END
     done
     cmake_compiler
+    # Also with the oldest CMake that we promise, which treats packages differently: the two
+    # archives are in directories of their own, and each is to name what is in its own.
+    uvx --from cmake==3.21.4 cmake -S "$project" -B "$project/oldest" \
+        "-DCMAKE_PREFIX_PATH=$installed;$ours"
     cmake -S "$project" -B "$project/build" -DCMAKE_BUILD_TYPE=Release \
         "-DCMAKE_PREFIX_PATH=$installed;$ours"
     cmake --build "$project/build"

@@ -6,7 +6,7 @@
 #   ../nativane/scripts/extension-new.sh acme-gauge Gauge github.com/acme/widgets/go
 set -euo pipefail
 
-root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 sample=$root/extensions/sample
 
 fail() {
