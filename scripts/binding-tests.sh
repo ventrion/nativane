@@ -87,29 +87,29 @@ build_library() {
 
 # The library of the extension that the tests of Python and Go have a handle of: with
 # `gtk` it shows a widget, and else it is a stand-in without one.
-sample=$out/libnativane_sample.so
-[[ ! $is_windows ]] || sample=$out/nativane_sample.dll
-[[ ! $is_macos ]] || sample=$out/libnativane_sample.dylib
-build_sample() {
-    local source=$root/bindings/extension-test/nativane_sample.c flags=()
+extension_test=$out/libnativane_extension_test.so
+[[ ! $is_windows ]] || extension_test=$out/nativane_extension_test.dll
+[[ ! $is_macos ]] || extension_test=$out/libnativane_extension_test.dylib
+build_extension_test() {
+    local source=$root/bindings/extension-test/nativane_extension_test.c flags=()
     if [[ $is_windows ]]; then
         (
             # shellcheck source=scripts/windows/msvc.sh
             source scripts/windows/msvc.sh
             use_msvc
             cd "$out"
-            cl -nologo -LD -O2 "$source" -Fe:nativane_sample.dll
+            cl -nologo -LD -O2 "$source" -Fe:nativane_extension_test.dll
         )
     elif [[ $is_macos ]]; then
-        clang -dynamiclib -O2 -install_name @rpath/libnativane_sample.dylib "$source" -o "$sample"
+        clang -dynamiclib -O2 -install_name @rpath/libnativane_extension_test.dylib "$source" -o "$extension_test"
     else
         if [[ $backend == gtk ]]; then
             local of_gtk
             of_gtk=$(pkg-config --cflags --libs gtk4)
             # They are many words.
-            read -ra flags <<< "-DSAMPLE_GTK $of_gtk"
+            read -ra flags <<< "-DEXTENSION_TEST_GTK $of_gtk"
         fi
-        "${CC:-cc}" -shared -fPIC -O2 "$source" -o "$sample" ${flags[@]+"${flags[@]}"}
+        "${CC:-cc}" -shared -fPIC -O2 "$source" -o "$extension_test" ${flags[@]+"${flags[@]}"}
     fi
 }
 
@@ -279,8 +279,8 @@ cpp_pkg_config() {
 test_python() {
     local files=bindings/python python version versions=(3.14+gil)
     export NATIVANE_LIBRARY=$library PYTHONPATH=$root/$files/src PYTHONPYCACHEPREFIX=$out/pycache
-    build_sample
-    export NATIVANE_SAMPLE_LIBRARY=$sample
+    build_extension_test
+    export NATIVANE_EXTENSION_TEST_LIBRARY=$extension_test
     # The binding of it, which the generator has made.
     local separator=:
     [[ ! $is_windows ]] || separator=';'
@@ -439,7 +439,7 @@ test_go() {
     export CGO_LDFLAGS="'-L$out'"
     [[ $is_windows ]] || CGO_LDFLAGS+=" '-Wl,-rpath,$out'"
     find_library_in_path
-    build_sample
+    build_extension_test
     # Otherwise each program waits a second at its end for further reports.
     export GORACE=atexit_sleep_ms=0
     # The text that everyone reads first is the example that is tested.

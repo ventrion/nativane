@@ -47,7 +47,7 @@ type Place = fn(&str) -> String;
 const EXTENSIONS: &[(&str, Place)] = &[("bindings/extension-test/extension.toml", |path| {
     // A package of Go is only seen by the tests of the binding if it is within that.
     match path.strip_prefix("go/") {
-        Some(file) => format!("bindings/go/internal/sample/{file}"),
+        Some(file) => format!("bindings/go/internal/extensiontest/{file}"),
         None => format!("bindings/extension-test/{path}"),
     }
 })];

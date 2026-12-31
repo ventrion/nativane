@@ -17,7 +17,7 @@ from collections.abc import Callable, Iterator
 from typing import Any
 from unittest import mock
 
-from nativane_sample import Stepper, Tone, stepper
+from nativane_extension_test import Stepper, Tone, stepper
 from support import ID, _function, parts, perform, until
 from support import run as run_steps
 
@@ -29,14 +29,14 @@ from nativane.extension import Extension, Library
 
 
 class Sample:
-    """What the library of the extension has for tests, ``nativane_sample_test_*``."""
+    """What the extension has for tests, ``nativane_extension_test_test_*``."""
 
     def __init__(self) -> None:
-        path = os.environ["NATIVANE_SAMPLE_LIBRARY"]
+        path = os.environ["NATIVANE_EXTENSION_TEST_LIBRARY"]
         loaded = ctypes.CDLL(path)
 
         def function(name: str, returns: Any, *parameters: Any) -> Any:
-            found = getattr(loaded, f"nativane_sample_test_{name}")
+            found = getattr(loaded, f"nativane_extension_test_test_{name}")
             found.restype, found.argtypes = returns, list(parameters)
             return found
 
@@ -351,7 +351,7 @@ class Extensions(unittest.TestCase):
         source = "def fill(number):\n    number.amount(-1)\n"
         exec(compile(source, "helper.py", "exec"), modules["nobody.helper"].__dict__)
         with mock.patch.dict(sys.modules, modules):
-            Library("nobody.binding", "nativane_sample", version=(0, 1))
+            Library("nobody.binding", "nativane_extension_test", version=(0, 1))
             here = 0
 
             def build(ui: Ui) -> None:
@@ -615,7 +615,7 @@ class Extensions(unittest.TestCase):
         def build(ui: Ui) -> None:
             # "nobody" is not the module of the caller, whose lines errors name.
             for library in (
-                Library("nobody", "nativane_sample", version=(0, 2)),
+                Library("nobody", "nativane_extension_test", version=(0, 2)),
                 Library("nobody", "nativane_nothing", version=(0, 1)),
             ):
                 Other(ui, library, "stepper").width(1).destroy()

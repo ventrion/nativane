@@ -182,7 +182,7 @@ fn what_cannot_be_generated_yet_is_refused_by_name() {
 fn the_command_writes_the_files_and_says_which_are_out_of_date() {
     let place = tempfile::tempdir().unwrap();
     let description = place.path().join("gauge.toml");
-    let text = with(TRIAL, "nativane-sample", "acme-gauge");
+    let text = with(TRIAL, "nativane-extension-test", "acme-gauge");
     std::fs::write(&description, text).unwrap();
     let run = |arguments: &[&str]| {
         let command = env!("CARGO_BIN_EXE_nativane-bindgen");

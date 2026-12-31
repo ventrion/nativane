@@ -1,5 +1,5 @@
 //! The extension with which the bindings are tested, as a library in Rust: a stand-in without
-//! a widget, or with the feature `gtk` one of GTK4. `nativane_sample.c` is the same in C.
+//! a widget, or with the feature `gtk` one of GTK4. `nativane_extension_test.c` is the same in C.
 
 mod generated;
 pub use generated::*;

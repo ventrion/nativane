@@ -4,7 +4,7 @@ package wrong
 
 import (
 	nativane "github.com/ventrion/nativane/bindings/go"
-	"github.com/ventrion/nativane/bindings/go/internal/sample"
+	"github.com/ventrion/nativane/bindings/go/internal/extensiontest"
 )
 
 type child struct{}
@@ -119,7 +119,7 @@ func mistakes(ui nativane.UI) error {
 // The handle of an extension has what every host has, and returns itself.
 func extensions(ui nativane.UI) {
 	name := nativane.NewState(ui, "")
-	stepper := sample.NewStepper(ui)
+	stepper := extensiontest.NewStepper(ui)
 	stepper.Width(1).Focus().Amount(2).Reset().Visible(true).OnChange(func(float64) {})
 	stepper.Amount("1")                      // wrong
 	stepper.BindAmount(name)                 // wrong

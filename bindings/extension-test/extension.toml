@@ -1,10 +1,10 @@
 # The extension with which the bindings are tested: every type of value as a property, as an
 # event and in a call. `cargo xtask gen` makes the files from it.
 [extension]
-name = "nativane-sample"
+name = "nativane-extension-test"
 doc = "A number with two buttons, for the tests of the bindings."
 version = { major = 0, minor = 1 }
-go = "github.com/ventrion/nativane/bindings/go/internal/sample"
+go = "github.com/ventrion/nativane/bindings/go/internal/extensiontest"
 
 [[enum]]
 name = "Tone"

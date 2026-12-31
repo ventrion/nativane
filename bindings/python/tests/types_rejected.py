@@ -2,7 +2,7 @@
 this. Each wrong line says which error it gives; both checkers fail if it gives
 another one or none."""
 
-from nativane_sample import stepper
+from nativane_extension_test import stepper
 
 from nativane import (
     Align,
