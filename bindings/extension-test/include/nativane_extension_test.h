@@ -80,79 +80,84 @@ NATIVANE_EXTENSION_TEST_API nativane_extension_test_stepper *nativane_extension_
 
 /* Its GtkWidget, HWND or NSView, always the same one. */
 NATIVANE_EXTENSION_TEST_API void *nativane_extension_test_stepper_widget(
-        nativane_extension_test_stepper *stepper);
+        nativane_extension_test_stepper *self);
 
 /* The number. */
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_set_amount(
-        nativane_extension_test_stepper *stepper, double amount);
+        nativane_extension_test_stepper *self, double amount);
 
 /* Whether it goes on from the other end. */
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_set_wraps(
-        nativane_extension_test_stepper *stepper, int32_t wraps);
+        nativane_extension_test_stepper *self, int32_t wraps);
 
 /* What stands behind the number, of 15 bytes at most. */
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_set_unit(
-        nativane_extension_test_stepper *stepper, const char *unit, size_t unit_len);
+        nativane_extension_test_stepper *self, const char *unit, size_t unit_len);
 
 /* How the number looks. */
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_set_tone(
-        nativane_extension_test_stepper *stepper, int32_t tone);
+        nativane_extension_test_stepper *self, int32_t tone);
 
 /* The user has changed the number. */
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_on_change(
-        nativane_extension_test_stepper *stepper, nativane_extension_test_f64_fn function, void *user_data);
+        nativane_extension_test_stepper *self, nativane_extension_test_f64_fn function, void *user_data);
 
 /* It goes on from the other end now, or no longer. */
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_on_wraps_change(
-        nativane_extension_test_stepper *stepper, nativane_extension_test_i32_fn function, void *user_data);
+        nativane_extension_test_stepper *self, nativane_extension_test_i32_fn function, void *user_data);
 
 /* The user has chosen another unit. */
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_on_unit_change(
-        nativane_extension_test_stepper *stepper, nativane_extension_test_string_fn function, void *user_data);
+        nativane_extension_test_stepper *self, nativane_extension_test_string_fn function, void *user_data);
 
 /* The user has chosen another look. */
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_on_tone_change(
-        nativane_extension_test_stepper *stepper, nativane_extension_test_i32_fn function, void *user_data);
+        nativane_extension_test_stepper *self, nativane_extension_test_i32_fn function, void *user_data);
 
 /* The number cannot go on in this direction. */
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_on_limit(
-        nativane_extension_test_stepper *stepper, nativane_extension_test_fn function, void *user_data);
+        nativane_extension_test_stepper *self, nativane_extension_test_fn function, void *user_data);
 
 /* Goes back to the number that it began with. */
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_reset(
-        nativane_extension_test_stepper *stepper);
+        nativane_extension_test_stepper *self);
 
-/* Does what the user does to have it go on from the other end. */
+/* Does what the user does to have it go on from the other end.
+ * wraps: Whether it does. */
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_wrap(
-        nativane_extension_test_stepper *stepper, int32_t wraps);
+        nativane_extension_test_stepper *self, int32_t wraps);
 
-/* Does what the user does to choose another unit. */
+/* Does what the user does to choose another unit.
+ * unit: The unit. */
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_rename(
-        nativane_extension_test_stepper *stepper, const char *unit, size_t unit_len);
+        nativane_extension_test_stepper *self, const char *unit, size_t unit_len);
 
-/* Does what the user does to choose another look. */
+/* Does what the user does to choose another look.
+ * tone: The look. */
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_paint(
-        nativane_extension_test_stepper *stepper, int32_t tone);
+        nativane_extension_test_stepper *self, int32_t tone);
 
-/* Does what the user does with the buttons, several times. */
+/* Does what the user does with the buttons, several times.
+ * by: How far each time.
+ * times: How often. */
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_step(
-        nativane_extension_test_stepper *stepper, double by, double times);
+        nativane_extension_test_stepper *self, double by, double times);
 
 /* Does what the user does to choose this value. */
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_enter(
-        nativane_extension_test_stepper *stepper, const char *text, size_t text_len);
+        nativane_extension_test_stepper *self, const char *text, size_t text_len);
 
 /* Calls the function for each part, before it returns. */
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_parts(
-        nativane_extension_test_stepper *stepper, nativane_extension_test_part_fn function, void *user_data);
+        nativane_extension_test_stepper *self, nativane_extension_test_part_fn function, void *user_data);
 
 /* Does what a click on this part does. */
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_click_part(
-        nativane_extension_test_stepper *stepper, const char *name, size_t name_len);
+        nativane_extension_test_stepper *self, const char *name, size_t name_len);
 
 /* The end of it. Afterwards it calls nobody any more. */
 NATIVANE_EXTENSION_TEST_API void nativane_extension_test_stepper_free(
-        nativane_extension_test_stepper *stepper);
+        nativane_extension_test_stepper *self);
 
 #ifdef __cplusplus
 }

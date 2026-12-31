@@ -93,7 +93,7 @@ const HANDLER: &str = "on_";
 const TRAIT_METHODS: &[&str] = &["clone", "clone_from", "eq", "fmt", "ne"];
 
 /// The keywords of Rust 2024 in lower case, also those without a use so far.
-const KEYWORDS: &[&str] = &[
+pub(crate) const KEYWORDS: &[&str] = &[
     "abstract", "as", "async", "await", "become", "box", "break", "const", "continue", "crate",
     "do", "dyn", "else", "enum", "extern", "false", "final", "fn", "for", "gen", "if", "impl",
     "in", "let", "loop", "macro", "match", "mod", "move", "mut", "override", "priv", "pub", "ref",
@@ -133,12 +133,6 @@ pub(crate) fn expected_property(name: &str) -> Option<&'static str> {
         || name.starts_with(HANDLER);
     is_taken
         .then_some("one that no other method of a typed handle has, nor one that begins with `on_`")
-}
-
-/// What the name of a parameter or a function must be instead.
-pub(crate) fn expected_parameter(name: &str) -> Option<&'static str> {
-    let expected = "one that is not a keyword of Rust";
-    KEYWORDS.contains(&name).then_some(expected)
 }
 
 /// Generates the Rust source of the binding's generated module, formatted by

@@ -6,10 +6,10 @@ version = { major = 0, minor = 1 }
 go = "github.com/ventrion/nativane/extensions/browser/go"
 
 [[property]]
-name = "address"
+name = "url"
 type = "string"
 default = ""
-doc = "The address of the page."
+doc = "The url of the page."
 
 [[property]]
 name = "html"
@@ -22,7 +22,7 @@ name = "title"
 doc = "The page has another title."
 
 [[event]]
-name = "address"
+name = "url"
 doc = "Another page is shown."
 
 [[event]]
@@ -57,14 +57,13 @@ parameters = [{ name = "text", type = "string", doc = "What the page gets." }]
 [[kind]]
 name = "BrowserView"
 doc = "A web page."
-focusable = true
-properties = ["address", "html"]
+properties = ["url", "html"]
 events = [
   { name = "title", payload = { name = "title", type = "string", doc = "The title." } },
-  { name = "address", property = "address" },
+  { name = "url", property = "url" },
   { name = "error", payload = { name = "message", type = "string", doc = "What is wrong." } },
-  { name = "new_window", payload = { name = "address", type = "string", doc = "What it is to show." } },
+  { name = "new_window", payload = { name = "url", type = "string", doc = "What it is to show." } },
   { name = "message", payload = { name = "text", type = "string", doc = "The text." } },
 ]
 calls = ["back", "forward", "reload", "send"]
-value = "address"
+value = "url"

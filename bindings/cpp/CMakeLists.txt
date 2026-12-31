@@ -189,6 +189,15 @@ if(NATIVANE_TESTS)
     add_executable(rows tests/rows.cpp)
     add_executable(rows-without-exceptions tests/rows.cpp)
     target_compile_options(rows-without-exceptions PRIVATE ${without_exceptions})
+    # What the generator makes from two more descriptions of extensions only has to compile.
+    foreach(shape IN ITEMS bare awkward)
+        add_library(shape_${shape} OBJECT ../extension-shapes/${shape}/check.c
+            ../extension-shapes/${shape}/check.cpp)
+        target_include_directories(shape_${shape} PRIVATE ../extension-shapes/${shape}/include)
+        target_link_libraries(shape_${shape} PRIVATE nativane::nativane)
+        set_target_properties(shape_${shape} PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON
+            C_EXTENSIONS OFF)
+    endforeach()
     # The handle of an extension. Its library is in C, and with GTK it has a widget.
     enable_language(C)
     add_library(nativane_extension_test OBJECT ../extension-test/nativane_extension_test.c)

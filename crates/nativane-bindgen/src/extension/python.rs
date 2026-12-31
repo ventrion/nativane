@@ -3,9 +3,10 @@
 use std::fmt::Write as _;
 
 use super::files::DO_NOT_EDIT;
+use super::text;
 use super::{Extension, ExtensionKind};
 use crate::Type;
-use crate::python::{WIDTH, default_value, docstring, method, string};
+use crate::python::{WIDTH, default_value, docstring, method, rst, string};
 use crate::rust::{article, snake};
 
 /// Generates `_generated.py` of the package.
@@ -15,8 +16,22 @@ pub(super) fn generate(extension: &Extension) -> String {
         "# {}\n# {DO_NOT_EDIT}\n",
         extension.is_generated().replace('`', "\"")
     );
-    docstring(&mut out, 0, &[&extension.doc]);
+    docstring(&mut out, 0, &[&prose(&extension.doc)]);
     out.push_str("\nfrom __future__ import annotations\n\n");
+    let builtin = |ty: &Type| !matches!(ty, Type::Enum(_));
+    let has_builtins = extension.kinds.iter().any(|kind| {
+        let mut calls = extension.kind_calls(kind).flat_map(|call| &call.parameters);
+        let mut events = kind
+            .events
+            .iter()
+            .filter_map(|event| event.payload.as_ref());
+        extension.kind_properties(kind).any(|p| builtin(&p.ty))
+            || calls.any(|p| builtin(&p.ty))
+            || events.any(|p| builtin(&p.ty))
+    });
+    if has_builtins {
+        out.push_str("import builtins\n");
+    }
     if !extension.enums.is_empty() {
         out.push_str("import enum\n");
     }
@@ -51,10 +66,10 @@ pub(super) fn generate(extension: &Extension) -> String {
     );
     for one in &extension.enums {
         let _ = writeln!(out, "\n\nclass {}(enum.Enum):", one.name);
-        docstring(&mut out, 4, &[&one.doc]);
+        docstring(&mut out, 4, &[&prose(&one.doc)]);
         for value in &one.values {
             let _ = writeln!(out, "\n    {} = {}", value.name.to_uppercase(), value.code);
-            docstring(&mut out, 4, &[&value.doc]);
+            docstring(&mut out, 4, &[&prose(&value.doc)]);
         }
     }
     for kind in &extension.kinds {
@@ -63,20 +78,26 @@ pub(super) fn generate(extension: &Extension) -> String {
     out
 }
 
-/// The type of a value.
+/// A text of the description in a docstring.
+fn prose(doc: &str) -> String {
+    rst(&text::plain(doc))
+}
+
+/// The type of a value. A method of a class may have the name of a built-in type, so it
+/// is named with its module.
 fn python_type(ty: &Type) -> &str {
     match ty {
-        Type::F64 => "float",
-        Type::Bool => "bool",
+        Type::F64 => "builtins.float",
+        Type::Bool => "builtins.bool",
         Type::Enum(name) => name,
-        _ => "str",
+        _ => "builtins.str",
     }
 }
 
 fn class(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
     let name = &kind.name;
     let _ = writeln!(out, "\n\nclass {name}(Extension):");
-    docstring(out, 4, &[&kind.doc]);
+    docstring(out, 4, &[&prose(&kind.doc)]);
     let _ = write!(
         out,
         "\n    __slots__ = ()\n\n    def __init__(self, ui: Ui) -> None:\n\
@@ -111,8 +132,8 @@ fn class(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
         let own = method(&property.name);
         let ty = python_type(&property.ty);
         define(out, &own, &format!("{own}: {ty} | Signal[{ty}]"));
-        let default = format!("Default: ``{}``.", default_value(property));
-        docstring(out, 8, &[&property.doc, &default]);
+        let default = format!("Default: ``{}``.", text::plain(&default_value(property)));
+        docstring(out, 8, &[&prose(&property.doc), &default]);
         call(
             out,
             "return self._set",
@@ -124,7 +145,12 @@ fn class(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
         let ty = event.payload.as_ref().map(|p| python_type(&p.ty));
         let given = ty.unwrap_or_default();
         define(out, &own, &format!("handler: Callable[[{given}], object]"));
-        docstring(out, 8, &[extension.event_doc(&event.name)]);
+        let mut paragraphs = vec![prose(extension.event_doc(&event.name))];
+        if let Some((name, doc)) = text::payload(event) {
+            paragraphs.push(format!("``{name}``: {}", prose(doc)));
+        }
+        let paragraphs: Vec<_> = paragraphs.iter().map(String::as_str).collect();
+        docstring(out, 8, &paragraphs);
         let arguments = [
             string(&own),
             ty.unwrap_or("None").to_owned(),
@@ -138,7 +164,11 @@ fn class(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
             .map(|p| format!("{}: {}", p.name, python_type(&p.ty)))
             .collect();
         define(out, &method(&one.name), &parameters.join(", "));
-        docstring(out, 8, &[&one.doc]);
+        let mut paragraphs = vec![prose(&one.doc)];
+        let described = one.parameters.iter();
+        paragraphs.extend(described.map(|p| format!("``{}``: {}", p.name, prose(&p.doc))));
+        let paragraphs: Vec<_> = paragraphs.iter().map(String::as_str).collect();
+        docstring(out, 8, &paragraphs);
         let mut arguments = vec![string(&one.name)];
         let given = one.parameters.iter();
         arguments.extend(given.map(|p| format!("({}, {})", python_type(&p.ty), p.name)));

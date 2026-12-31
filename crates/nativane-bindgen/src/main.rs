@@ -7,14 +7,13 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use nativane_bindgen::extension::Extension;
-use nativane_bindgen::update;
+use nativane_bindgen::update_generated;
 
 const USAGE: &str = "\
 usage: nativane-bindgen [--check] <description> <directory>
 
-Writes the C header, the bindings for Rust, C++, Python and Go, the reference and the page
-for coding agents of the extension that the file <description> describes into <directory>.
-With --check it writes nothing, and only says which of them are out of date.";
+Writes the C header and the bindings for Rust, C++, Python and Go of the extension that the
+file <description> describes into <directory>. With --check it writes nothing, and only says which of them are out of date.";
 
 fn main() -> ExitCode {
     let mut check = false;
@@ -60,5 +59,5 @@ fn usage() -> ExitCode {
 
 fn run(description: &Path, directory: &Path, check: bool) -> Result<Vec<String>, Box<dyn Error>> {
     let extension = Extension::parse(&fs::read_to_string(description)?)?;
-    Ok(update(directory, extension.files()?, check)?)
+    Ok(update_generated(directory, extension.files()?, check)?)
 }

@@ -13,6 +13,16 @@ pub enum SpecError {
         /// What a valid name looks like.
         expected: &'static str,
     },
+    /// A name that a language, or the generated code, has for something else.
+    #[error("{entry}: \"{name}\" is {by}")]
+    TakenName {
+        /// The offending entry.
+        entry: String,
+        /// The name.
+        name: String,
+        /// Who has it.
+        by: &'static str,
+    },
     /// A documentation text is empty or longer than one line.
     #[error("{entry}: the doc text must be one non-empty line")]
     InvalidDoc {

@@ -77,7 +77,7 @@ public:
             "wraps", "on_wraps_change", &nativane_extension_test_stepper_on_wraps_change);
         extension::template edits<std::string>(
             "unit", "on_unit_change", &nativane_extension_test_stepper_on_unit_change);
-        extension::template edits<nativane_extension_test::tone>(
+        extension::template edits<::nativane_extension_test::tone>(
             "tone", "on_tone_change", &nativane_extension_test_stepper_on_tone_change);
         extension::parts(&nativane_extension_test_stepper_parts, &nativane_extension_test_stepper_click_part);
     }
@@ -111,14 +111,14 @@ public:
 
     /// How the number looks.
     ///
-    /// Default: `nativane_extension_test::tone::plain`.
-    stepper tone(const nativane::property<nativane_extension_test::tone>& tone,
+    /// Default: `::nativane_extension_test::tone::plain`.
+    stepper tone(const nativane::property<::nativane_extension_test::tone>& tone,
         std::source_location where = std::source_location::current()) const
     {
         return extension::set("tone", tone, &nativane_extension_test_stepper_set_tone, where);
     }
 
-    /// The user has changed the number.
+/// The user has changed the number.
     template <class F>
         requires nativane::detail::handler_of<F, double>
     stepper on_change(
@@ -128,7 +128,7 @@ public:
             &nativane_extension_test_stepper_on_change, where);
     }
 
-    /// It goes on from the other end now, or no longer.
+/// It goes on from the other end now, or no longer.
     template <class F>
         requires nativane::detail::handler_of<F, bool>
     stepper on_wraps_change(
@@ -138,7 +138,7 @@ public:
             &nativane_extension_test_stepper_on_wraps_change, where);
     }
 
-    /// The user has chosen another unit.
+/// The user has chosen another unit.
     template <class F>
         requires nativane::detail::handler_of<F, const std::string&>
     stepper on_unit_change(
@@ -148,17 +148,17 @@ public:
             &nativane_extension_test_stepper_on_unit_change, where);
     }
 
-    /// The user has chosen another look.
+/// The user has chosen another look.
     template <class F>
-        requires nativane::detail::handler_of<F, nativane_extension_test::tone>
+        requires nativane::detail::handler_of<F, ::nativane_extension_test::tone>
     stepper on_tone_change(
         F&& handler, std::source_location where = std::source_location::current()) const
     {
-        return extension::template on<nativane_extension_test::tone>("on_tone_change", std::forward<F>(handler),
+        return extension::template on<::nativane_extension_test::tone>("on_tone_change", std::forward<F>(handler),
             &nativane_extension_test_stepper_on_tone_change, where);
     }
 
-    /// The number cannot go on in this direction.
+/// The number cannot go on in this direction.
     template <class F>
         requires nativane::detail::handler_of<F>
     stepper on_limit(
@@ -168,35 +168,45 @@ public:
             &nativane_extension_test_stepper_on_limit, where);
     }
 
-    /// Goes back to the number that it began with.
+/// Goes back to the number that it began with.
     stepper reset(
         std::source_location where = std::source_location::current()) const
     {
         return extension::call("reset", &nativane_extension_test_stepper_reset, where);
     }
 
-    /// Does what the user does to have it go on from the other end.
+/// Does what the user does to have it go on from the other end.
+///
+/// `wraps`: Whether it does.
     stepper wrap(
         bool wraps, std::source_location where = std::source_location::current()) const
     {
         return extension::call("wrap", &nativane_extension_test_stepper_wrap, where, wraps ? 1 : 0);
     }
 
-    /// Does what the user does to choose another unit.
+/// Does what the user does to choose another unit.
+///
+/// `unit`: The unit.
     stepper rename(
         std::string_view unit, std::source_location where = std::source_location::current()) const
     {
         return extension::call("rename", &nativane_extension_test_stepper_rename, where, unit.data(), unit.size());
     }
 
-    /// Does what the user does to choose another look.
+/// Does what the user does to choose another look.
+///
+/// `tone`: The look.
     stepper paint(
-        nativane_extension_test::tone tone, std::source_location where = std::source_location::current()) const
+        ::nativane_extension_test::tone tone, std::source_location where = std::source_location::current()) const
     {
         return extension::call("paint", &nativane_extension_test_stepper_paint, where, static_cast<std::int32_t>(tone));
     }
 
-    /// Does what the user does with the buttons, several times.
+/// Does what the user does with the buttons, several times.
+///
+/// `by`: How far each time.
+///
+/// `times`: How often.
     stepper step(
         double by, double times, std::source_location where = std::source_location::current()) const
     {

@@ -41,16 +41,26 @@ const BLOOD_EVERY: &str = "bindings/blood/conformance/every.blood";
 const SKILL: &str = "skills/nativane/";
 const CLI_SKILL: &str = "crates/nativane-cli/skill/";
 
-type Place = fn(&str) -> String;
-
-/// Our own extensions: the description of each, and where its files are.
-const EXTENSIONS: &[(&str, Place)] = &[("bindings/extension-test/extension.toml", |path| {
-    // A package of Go is only seen by the tests of the binding if it is within that.
-    match path.strip_prefix("go/") {
-        Some(file) => format!("bindings/go/internal/extensiontest/{file}"),
-        None => format!("bindings/extension-test/{path}"),
-    }
-})];
+/// Our own extensions: the description of each, the directory of its files, and that of
+/// its module for Go, which the tests of the binding only see if it is within that.
+const EXTENSIONS: &[(&str, &str, &str)] = &[
+    (
+        "bindings/extension-test/extension.toml",
+        "bindings/extension-test",
+        "bindings/go/internal/extensiontest",
+    ),
+    // Descriptions that are only compiled.
+    (
+        "bindings/extension-shapes/bare/extension.toml",
+        "bindings/extension-shapes/bare",
+        "bindings/go/internal/shapes/bare",
+    ),
+    (
+        "bindings/extension-shapes/awkward/extension.toml",
+        "bindings/extension-shapes/awkward",
+        "bindings/go/internal/shapes/gauge2",
+    ),
+];
 
 /// The API spec.
 pub fn spec(root: &Path) -> Result<Spec, String> {
@@ -123,17 +133,16 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<String>, Box<dyn Error>> {
         .collect();
     outputs.extend(copies);
 
-    for (description, place) in EXTENSIONS {
-        outputs.extend(extension(root, description, *place)?);
+    for one in EXTENSIONS {
+        outputs.extend(extension(root, one)?);
     }
     Ok(update(root, outputs, check)?)
 }
 
-/// The files of our own extension with this description. `place` says where each is.
+/// The files of our own extension, each with its path.
 fn extension(
     root: &Path,
-    description: &str,
-    place: fn(&str) -> String,
+    &(description, directory, go): &(&str, &str, &str),
 ) -> Result<Vec<(String, String)>, Box<dyn Error>> {
     let text = fs::read_to_string(root.join(description));
     let text = text.map_err(|e| format!("{description}: {e}"))?;
@@ -141,9 +150,13 @@ fn extension(
         .map_err(|e| format!("{description}: {e}"))?
         .files()
         .map_err(|e| format!("{description}: {e}"))?;
-    let files = files.into_iter();
+    let place = |path: String| match path.strip_prefix("go/") {
+        Some(file) => format!("{go}/{file}"),
+        None => format!("{directory}/{path}"),
+    };
     Ok(files
-        .map(|(path, content)| (place(&path), content))
+        .into_iter()
+        .map(|(path, content)| (place(path), content))
         .collect())
 }
 
@@ -245,8 +258,8 @@ mod tests {
     /// Those, and the files of our extensions.
     fn all() -> Vec<String> {
         let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        let of = |(description, place): &(&str, Place)| {
-            let files = extension(&repository, description, *place).unwrap();
+        let of = |one: &(&str, &str, &str)| {
+            let files = extension(&repository, one).unwrap();
             files.into_iter().map(|(path, _)| path)
         };
         let extensions = EXTENSIONS.iter().flat_map(of);
@@ -271,7 +284,7 @@ mod tests {
         copy(SPEC);
         EXTENSIONS
             .iter()
-            .for_each(|(description, _)| copy(description));
+            .for_each(|(description, _, _)| copy(description));
         for (template, _) in reference::FILES {
             copy(template);
             let text = fs::read_to_string(repository.join(template)).unwrap();

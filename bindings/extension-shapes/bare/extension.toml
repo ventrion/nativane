@@ -1,0 +1,23 @@
+# The barest description that there can be: whatever is generated only if something needs it
+# is missing here. It is compiled in every language, and nothing else is done with it.
+[extension]
+name = "bare"
+doc = "A dial."
+version = { major = 0, minor = 1 }
+go = "github.com/ventrion/nativane/bindings/go/internal/shapes/bare"
+
+[[enum]]
+name = "Only"
+doc = "The one look."
+values = [{ name = "single", code = 1, doc = "The one." }]
+
+[[property]]
+name = "level"
+type = "f64"
+default = 0
+doc = "Where it points."
+
+[[kind]]
+name = "Dial"
+doc = "A dial."
+properties = ["level"]

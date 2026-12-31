@@ -88,7 +88,6 @@ parameters = [
 [[kind]]
 name = "Stepper"
 doc = "A number that the user changes with two buttons."
-focusable = true
 properties = ["amount", "wraps", "unit", "tone"]
 events = [
   { name = "change", property = "amount" },

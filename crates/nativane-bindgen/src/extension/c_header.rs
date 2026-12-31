@@ -3,6 +3,7 @@
 use std::fmt::Write as _;
 
 use super::files::DO_NOT_EDIT;
+use super::text;
 use super::{Extension, ExtensionKind, Field};
 use crate::Type;
 use crate::cpp::name;
@@ -52,7 +53,7 @@ pub(super) fn generate(extension: &Extension) -> String {
          #ifndef {upper}_API\n#ifdef _WIN32\n#define {upper}_API __declspec(dllexport)\n#else\n\
          #define {upper}_API __attribute__((visibility(\"default\")))\n#endif\n#endif\n\n",
         extension.is_generated(),
-        extension.doc,
+        text::block(&extension.doc),
         version.major,
         version.minor,
     )
@@ -62,7 +63,11 @@ pub(super) fn generate(extension: &Extension) -> String {
     }
     for one in &extension.enums {
         let ty = format!("{prefix}_{}", snake(&one.name));
-        let _ = writeln!(out, "\n/* {} */\ntypedef enum {ty} {{", one.doc);
+        let _ = writeln!(
+            out,
+            "\n/* {} */\ntypedef enum {ty} {{",
+            text::block(&one.doc)
+        );
         let last = one.values.len().saturating_sub(1);
         for (at, value) in one.values.iter().enumerate() {
             let comma = if at < last { "," } else { "" };
@@ -70,7 +75,8 @@ pub(super) fn generate(extension: &Extension) -> String {
             let _ = writeln!(
                 out,
                 "    /* {} */\n    {constant} = {}{comma}",
-                value.doc, value.code
+                text::block(&value.doc),
+                value.code
             );
         }
         let _ = writeln!(out, "}} {ty};");
@@ -100,12 +106,12 @@ pub(super) fn generate(extension: &Extension) -> String {
 
 fn functions(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
     let prefix = extension.prefix();
-    let own = name(&kind.name);
     let ty = format!("{prefix}_{}", snake(&kind.name));
     let _ = writeln!(
         out,
         "\n/* ---- {} ---- */\n\n/* {} */\ntypedef struct {ty} {ty};",
-        kind.name, kind.doc
+        kind.name,
+        text::block(&kind.doc)
     );
     let mut function = |returns: &str, method: &str, rest: &str, doc: &str| {
         let space = if returns.ends_with('*') { "" } else { " " };
@@ -115,8 +121,9 @@ fn functions(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
         );
         let parameters = match (method, rest) {
             ("new", _) => "void".to_owned(),
-            (_, "") => format!("{ty} *{own}"),
-            _ => format!("{ty} *{own}, {rest}"),
+            // No description can give this name to anything.
+            (_, "") => format!("{ty} *self"),
+            _ => format!("{ty} *self, {rest}"),
         };
         let line = if head.len() + parameters.len() > 96 {
             "\n        "
@@ -139,7 +146,7 @@ fn functions(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
             "int32_t",
             &method,
             &parameter(&property.name, &property.ty),
-            &property.doc,
+            &text::block(&property.doc),
         );
     }
     for event in &kind.events {
@@ -150,12 +157,11 @@ fn functions(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
             Some(_) => "i32_fn",
         };
         let method = format!("on_{}", event.name);
-        function(
-            "int32_t",
-            &method,
-            &to(ty),
-            extension.event_doc(&event.name),
-        );
+        let mut doc = text::block(extension.event_doc(&event.name));
+        if let Some((name, of)) = text::payload(event) {
+            let _ = write!(doc, "\n * {name}: {}", text::block(of));
+        }
+        function("int32_t", &method, &to(ty), &doc);
     }
     for call in extension.kind_calls(kind) {
         let parameters: Vec<_> = call
@@ -163,7 +169,11 @@ fn functions(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
             .iter()
             .map(|Field { name, ty, .. }| parameter(name, ty))
             .collect();
-        function("int32_t", &call.name, &parameters.join(", "), &call.doc);
+        let mut doc = text::block(&call.doc);
+        for one in &call.parameters {
+            let _ = write!(doc, "\n * {}: {}", one.name, text::block(&one.doc));
+        }
+        function("int32_t", &call.name, &parameters.join(", "), &doc);
     }
     if kind.value.is_some() {
         let doc = "Does what the user does to choose this value.";

@@ -1,0 +1,94 @@
+# A description that is as awkward as a valid one can be: texts that could end a comment or a
+# string, names of several words, a package with digits and a kind that is called like it. It
+# is compiled in every language, and nothing else is done with it.
+[extension]
+name = "gauge2"
+doc = 'A "gauge" for C:\Users, with */ and /* and // and `ticks` and %s and {} \'
+version = { major = 0, minor = 1 }
+go = "github.com/ventrion/nativane/bindings/go/internal/shapes/gauge2"
+
+[[enum]]
+name = "ThreeWordEnum"
+doc = 'One of "three"'
+values = [
+  { name = "one_two_three", code = 1, doc = 'A "value" */ with """ in it' },
+  { name = "url_of_id", code = 2, doc = 'C:\Users\' },
+]
+
+[[property]]
+name = "very_long_name"
+type = "f64"
+default = 1.5
+doc = 'Ends with a backslash \'
+
+[[property]]
+name = "url"
+type = "string"
+default = "a \"*/\" \\ \"\"\" %s {} `\n// \\"
+doc = 'Ends with """'
+
+[[property]]
+name = "is_very_bright"
+type = "bool"
+default = true
+doc = "Two\u2028lines, and ??/"
+
+[[property]]
+name = "which_of_three"
+type = "ThreeWordEnum"
+default = "url_of_id"
+doc = '""" begins it'
+
+[[event]]
+name = "very_big_change"
+doc = 'The number */ is "another"'
+
+[[event]]
+name = "url_change"
+doc = 'URL ends with a backslash \'
+
+[[event]]
+name = "bright_light_change"
+doc = "`is_very_bright` // is another"
+
+[[event]]
+name = "which_one_change"
+doc = "100% {other} %s"
+
+[[event]]
+name = "nothing_to_tell"
+doc = 'C:\Users\'
+
+[[call]]
+name = "do_nothing_at_all"
+doc = '*/ "'
+
+[[call]]
+name = "take_all_of_them"
+doc = 'Takes """ one of each \'
+parameters = [
+  { name = "some_long_number", type = "f64", doc = 'A number */ "' },
+  { name = "url", type = "string", doc = 'C:\Users\' },
+  { name = "whether_or_not", type = "bool", doc = '""" \' },
+  { name = "id_of_url", type = "ThreeWordEnum", doc = "{} %s `x`" },
+]
+
+[[kind]]
+name = "Gauge2"
+doc = 'A "gauge" */ \'
+properties = ["very_long_name", "url", "is_very_bright", "which_of_three"]
+events = [
+  { name = "very_big_change", property = "very_long_name" },
+  { name = "url_change", property = "url" },
+  { name = "bright_light_change", property = "is_very_bright" },
+  { name = "which_one_change", property = "which_of_three" },
+  { name = "nothing_to_tell" },
+]
+calls = ["do_nothing_at_all", "take_all_of_them"]
+value = "url"
+parts = true
+
+[[kind]]
+name = "SmallRoundThing"
+doc = '""" and "'
+properties = ["very_long_name"]

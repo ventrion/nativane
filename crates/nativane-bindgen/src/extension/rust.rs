@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 use std::io;
 
 use super::files::DO_NOT_EDIT;
+use super::text;
 use super::{Call, Extension, ExtensionKind, c_header};
 use crate::rust::{pascal, rustfmt, snake};
 use crate::{KindEvent, Property, Type};
@@ -17,7 +18,7 @@ pub(super) fn generate(extension: &Extension) -> io::Result<String> {
          //! trait of the same name in [`library`].\n\n\
          // Not every description needs all of them.\n#![allow(unused_imports)]\n\n",
         extension.is_generated(),
-        extension.doc
+        text::line(&extension.doc)
     );
     enums(&mut out, extension);
     out.push_str(&library(extension));
@@ -32,11 +33,16 @@ fn enums(out: &mut String, extension: &Extension) {
         let _ = writeln!(
             out,
             "/// {}\n#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]\npub enum {name} {{",
-            one.doc
+            text::line(&one.doc)
         );
         for (at, value) in one.values.iter().enumerate() {
             let default = if at == 0 { "#[default]\n" } else { "" };
-            let _ = writeln!(out, "/// {}\n{default}{},", value.doc, pascal(&value.name));
+            let _ = writeln!(
+                out,
+                "/// {}\n{default}{},",
+                text::line(&value.doc),
+                pascal(&value.name)
+            );
         }
         let list = |line: &dyn Fn(&str, &str, i32) -> String| {
             let values = one.values.iter();
@@ -133,10 +139,12 @@ fn library(extension: &Extension) -> String {
              /// The widget, always the same one.\nfn widget(&self) -> Self::Widget;\n\n\
              /// Its address for the other languages, `GtkWidget`, `HWND` or `NSView`, or null for\n\
              /// a stand-in.\nfn address(&self) -> *mut std::ffi::c_void;\n\n",
-            kind.doc, kind.name
+            text::line(&kind.doc),
+            kind.name
         );
         for property in extension.kind_properties(kind) {
             let Property { name, doc, ty, .. } = property;
+            let doc = text::line(doc);
             let _ = writeln!(
                 out,
                 "/// {doc}\nfn set_{name}(&self, {name}: {}) -> Result<(), Error>;\n",
@@ -146,8 +154,8 @@ fn library(extension: &Extension) -> String {
         for event in &kind.events {
             let _ = writeln!(
                 out,
-                "/// {}\nfn on_{}(&self, tell: Box<dyn Fn({})>) -> Result<(), Error>;\n",
-                extension.event_doc(&event.name),
+                "{}fn on_{}(&self, tell: Box<dyn Fn({})>) -> Result<(), Error>;\n",
+                text::documented(extension, event, "///", text::line),
                 event.name,
                 payload(event).map_or("", kept),
             );
@@ -155,8 +163,8 @@ fn library(extension: &Extension) -> String {
         for call in extension.kind_calls(kind) {
             let _ = writeln!(
                 out,
-                "/// {}\nfn {}(&self{}) -> Result<(), Error>;\n",
-                call.doc,
+                "{}fn {}(&self{}) -> Result<(), Error>;\n",
+                text::parameters(call, "///", text::line),
                 call.name,
                 parameters(call)
             );
@@ -227,7 +235,8 @@ fn tell(event: &KindEvent) -> String {
 }
 
 fn handle(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
-    let ExtensionKind { name, doc, .. } = kind;
+    let ExtensionKind { name, .. } = kind;
+    let doc = text::line(&kind.doc);
     let function = snake(name);
     let _ = write!(
         out,
@@ -271,10 +280,11 @@ fn handle(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
         } = property;
         let _ = write!(
             out,
-            "/// {doc}\n///\n/// Default: `{}`.\n#[track_caller]\n\
+            "/// {}\n///\n/// Default: `{}`.\n#[track_caller]\n\
              pub fn {own}(&self, {own}: impl IntoProperty<{}>) -> {name} {{\n\
              self.0.set({own:?}, {own}, {});\n*self\n}}\n\n",
-            default(property),
+            text::line(doc),
+            text::line(&default(property)),
             kept(ty),
             set(own, ty)
         );
@@ -288,10 +298,10 @@ fn handle(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
         let mutable = if event.payload.is_none() { "mut " } else { "" };
         let _ = write!(
             out,
-            "/// {}\n#[track_caller]\n\
+            "{}#[track_caller]\n\
              pub fn {method}(&self, {mutable}handler: impl FnMut({}) + 'static) -> {name} {{\n\
              self.0.on({method:?}, {handler}, {});\n*self\n}}\n\n",
-            extension.event_doc(&event.name),
+            text::documented(extension, event, "///", text::line),
             payload(event).map_or("", kept),
             tell(event)
         );
@@ -308,9 +318,9 @@ fn handle(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
         };
         let _ = write!(
             out,
-            "/// {}\n#[track_caller]\npub fn {}(&self{}) -> {name} {{\n\
+            "{}#[track_caller]\npub fn {}(&self{}) -> {name} {{\n\
              self.0.call({:?}, {run});\n*self\n}}\n\n",
-            call.doc,
+            text::parameters(call, "///", text::line),
             call.name,
             parameters(call),
             call.name,
@@ -418,6 +428,10 @@ fn free<T: 'static>(of: *mut T) {
     });
 }
 
+"#;
+
+/// What it needs only for texts.
+const TEXTS: &str = r#"
 /// # Safety
 ///
 /// `text` is NULL or points to `len` bytes, for as long as the result is used.
@@ -455,6 +469,16 @@ fn c_abi(extension: &Extension) -> String {
     };
     if kinds().any(is_given) {
         out.push_str(CODES);
+    }
+    let of_text = |ty: &Type| matches!(ty, Type::String);
+    let is_text = |kind: &ExtensionKind| {
+        let mut given = extension.kind_calls(kind).flat_map(|c| &c.parameters);
+        let mut properties = extension.kind_properties(kind);
+        let is_named = kind.parts || kind.value.is_some();
+        is_named || properties.any(|p| of_text(&p.ty)) || given.any(|p| of_text(&p.ty))
+    };
+    if kinds().any(is_text) {
+        out.push_str(TEXTS);
     }
     for (name, code, _) in c_header::STATUSES {
         let _ = writeln!(out, "const {name}: i32 = {code};");

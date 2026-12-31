@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import builtins
 import enum
 from collections.abc import Callable
 from typing import Self
@@ -38,32 +39,32 @@ class Stepper(Extension):
     def __init__(self, ui: Ui) -> None:
         super().__init__(ui, _LIBRARY, "stepper")
         self._value_for_agent("amount")
-        self._edits("amount", "on_change", float)
-        self._edits("wraps", "on_wraps_change", bool)
-        self._edits("unit", "on_unit_change", str)
+        self._edits("amount", "on_change", builtins.float)
+        self._edits("wraps", "on_wraps_change", builtins.bool)
+        self._edits("unit", "on_unit_change", builtins.str)
         self._edits("tone", "on_tone_change", Tone)
         self._parts()
 
-    def amount(self, amount: float | Signal[float]) -> Self:
+    def amount(self, amount: builtins.float | Signal[builtins.float]) -> Self:
         """The number.
 
         Default: ``0``.
         """
-        return self._set("amount", float, amount)
+        return self._set("amount", builtins.float, amount)
 
-    def wraps(self, wraps: bool | Signal[bool]) -> Self:
+    def wraps(self, wraps: builtins.bool | Signal[builtins.bool]) -> Self:
         """Whether it goes on from the other end.
 
         Default: ``False``.
         """
-        return self._set("wraps", bool, wraps)
+        return self._set("wraps", builtins.bool, wraps)
 
-    def unit(self, unit: str | Signal[str]) -> Self:
+    def unit(self, unit: builtins.str | Signal[builtins.str]) -> Self:
         """What stands behind the number, of 15 bytes at most.
 
         Default: ``""``.
         """
-        return self._set("unit", str, unit)
+        return self._set("unit", builtins.str, unit)
 
     def tone(self, tone: Tone | Signal[Tone]) -> Self:
         """How the number looks.
@@ -72,17 +73,17 @@ class Stepper(Extension):
         """
         return self._set("tone", Tone, tone)
 
-    def on_change(self, handler: Callable[[float], object]) -> Self:
+    def on_change(self, handler: Callable[[builtins.float], object]) -> Self:
         """The user has changed the number."""
-        return self._on("on_change", float, handler)
+        return self._on("on_change", builtins.float, handler)
 
-    def on_wraps_change(self, handler: Callable[[bool], object]) -> Self:
+    def on_wraps_change(self, handler: Callable[[builtins.bool], object]) -> Self:
         """It goes on from the other end now, or no longer."""
-        return self._on("on_wraps_change", bool, handler)
+        return self._on("on_wraps_change", builtins.bool, handler)
 
-    def on_unit_change(self, handler: Callable[[str], object]) -> Self:
+    def on_unit_change(self, handler: Callable[[builtins.str], object]) -> Self:
         """The user has chosen another unit."""
-        return self._on("on_unit_change", str, handler)
+        return self._on("on_unit_change", builtins.str, handler)
 
     def on_tone_change(self, handler: Callable[[Tone], object]) -> Self:
         """The user has chosen another look."""
@@ -96,21 +97,35 @@ class Stepper(Extension):
         """Goes back to the number that it began with."""
         return self._invoke("reset")
 
-    def wrap(self, wraps: bool) -> Self:
-        """Does what the user does to have it go on from the other end."""
-        return self._invoke("wrap", (bool, wraps))
+    def wrap(self, wraps: builtins.bool) -> Self:
+        """Does what the user does to have it go on from the other end.
 
-    def rename(self, unit: str) -> Self:
-        """Does what the user does to choose another unit."""
-        return self._invoke("rename", (str, unit))
+        ``wraps``: Whether it does.
+        """
+        return self._invoke("wrap", (builtins.bool, wraps))
+
+    def rename(self, unit: builtins.str) -> Self:
+        """Does what the user does to choose another unit.
+
+        ``unit``: The unit.
+        """
+        return self._invoke("rename", (builtins.str, unit))
 
     def paint(self, tone: Tone) -> Self:
-        """Does what the user does to choose another look."""
+        """Does what the user does to choose another look.
+
+        ``tone``: The look.
+        """
         return self._invoke("paint", (Tone, tone))
 
-    def step(self, by: float, times: float) -> Self:
-        """Does what the user does with the buttons, several times."""
-        return self._invoke("step", (float, by), (float, times))
+    def step(self, by: builtins.float, times: builtins.float) -> Self:
+        """Does what the user does with the buttons, several times.
+
+        ``by``: How far each time.
+
+        ``times``: How often.
+        """
+        return self._invoke("step", (builtins.float, by), (builtins.float, times))
 
 
 def stepper(ui: Ui) -> Stepper:

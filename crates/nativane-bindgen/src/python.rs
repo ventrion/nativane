@@ -96,7 +96,7 @@ const HANDLE_METHODS: &[&str] = &[
 
 /// The keywords in lower case. Those that are one only in some places can be the
 /// name of a method.
-const KEYWORDS: &[&str] = &[
+pub(crate) const KEYWORDS: &[&str] = &[
     "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del", "elif",
     "else", "except", "finally", "for", "from", "global", "if", "import", "in", "is", "lambda",
     "nonlocal", "not", "or", "pass", "raise", "return", "try", "while", "with", "yield",
@@ -130,12 +130,6 @@ pub(crate) fn expected_property(name: &str) -> Option<&'static str> {
     HANDLE_METHODS
         .contains(&name)
         .then_some("one that no other method of a typed handle has")
-}
-
-/// What the name of a parameter or a function must be instead.
-pub(crate) fn expected_parameter(name: &str) -> Option<&'static str> {
-    let expected = "one that is not a keyword of Python";
-    KEYWORDS.contains(&name).then_some(expected)
 }
 
 /// Generates `_abi.py`: the numbers and the functions of the C ABI.
@@ -567,7 +561,7 @@ fn python_type(ty: &Type) -> String {
 }
 
 /// A text of the spec, which marks code as Markdown does, for a docstring.
-fn rst(doc: &str) -> String {
+pub(crate) fn rst(doc: &str) -> String {
     doc.replace('`', "``")
 }
 
@@ -576,6 +570,11 @@ pub(crate) fn docstring(out: &mut String, indent: usize, paragraphs: &[&str]) {
     let space = " ".repeat(indent);
     let only = paragraphs.len() == 1;
     for (index, paragraph) in paragraphs.iter().enumerate() {
+        // What would end the docstring, or be read as an escape.
+        let mut paragraph = paragraph.replace('\\', "\\\\");
+        if paragraph.contains("\"\"\"") || paragraph.ends_with('"') {
+            paragraph = paragraph.replace('"', "\\\"");
+        }
         let mut line = space.clone();
         if index == 0 {
             line.push_str("\"\"\"");

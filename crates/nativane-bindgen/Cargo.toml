@@ -13,9 +13,10 @@ workspace = true
 [dependencies]
 pulldown-cmark.workspace = true
 serde.workspace = true
+# For the empty configuration that rustfmt is given.
+tempfile.workspace = true
 thiserror.workspace = true
 toml.workspace = true
 
 [dev-dependencies]
 syn.workspace = true
-tempfile.workspace = true

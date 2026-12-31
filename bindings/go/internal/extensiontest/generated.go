@@ -210,6 +210,8 @@ func (s Stepper) Reset() Stepper {
 }
 
 // Wrap calls the widget: does what the user does to have it go on from the other end.
+//
+// wraps: Whether it does.
 func (s Stepper) Wrap(wraps bool) Stepper {
 	return nativane.ExtensionCall(s, "Wrap", func() int32 {
 		return int32(C.nativane_extension_test_stepper_wrap(s.of, flag(wraps)))
@@ -217,6 +219,8 @@ func (s Stepper) Wrap(wraps bool) Stepper {
 }
 
 // Rename calls the widget: does what the user does to choose another unit.
+//
+// unit: The unit.
 func (s Stepper) Rename(unit string) Stepper {
 	return nativane.ExtensionCall(s, "Rename", func() int32 {
 		return int32(C.nativane_extension_test_stepper_rename(s.of, start(unit), C.size_t(len(unit))))
@@ -224,6 +228,8 @@ func (s Stepper) Rename(unit string) Stepper {
 }
 
 // Paint calls the widget: does what the user does to choose another look.
+//
+// tone: The look.
 func (s Stepper) Paint(tone Tone) Stepper {
 	return nativane.ExtensionCall(s, "Paint", func() int32 {
 		return int32(C.nativane_extension_test_stepper_paint(s.of, C.int32_t(tone)))
@@ -231,6 +237,10 @@ func (s Stepper) Paint(tone Tone) Stepper {
 }
 
 // Step calls the widget: does what the user does with the buttons, several times.
+//
+// by: How far each time.
+//
+// times: How often.
 func (s Stepper) Step(by float64, times float64) Stepper {
 	return nativane.ExtensionCall(s, "Step", func() int32 {
 		return int32(C.nativane_extension_test_stepper_step(s.of, C.double(by), C.double(times)))

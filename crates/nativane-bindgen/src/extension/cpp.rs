@@ -3,6 +3,7 @@
 use std::fmt::Write as _;
 
 use super::files::DO_NOT_EDIT;
+use super::text;
 use super::{Extension, ExtensionKind};
 use crate::cpp::name;
 use crate::rust::snake;
@@ -25,16 +26,20 @@ pub(super) fn generate(extension: &Extension) -> String {
          #include <nativane.hpp>\n#include <nativane/extension.hpp>\n\n#include \"{prefix}.h\"\n\n\
          namespace {prefix} {{\n\n",
         extension.is_generated(),
-        extension.doc
+        text::line(&extension.doc)
     );
     for one in &extension.enums {
         let own = name(&one.name);
-        let _ = writeln!(out, "/// {}\nenum class {own} : std::int32_t {{", one.doc);
+        let _ = writeln!(
+            out,
+            "/// {}\nenum class {own} : std::int32_t {{",
+            text::line(&one.doc)
+        );
         for value in &one.values {
             let _ = writeln!(
                 out,
                 "    /// {}\n    {} = {},",
-                value.doc,
+                text::line(&value.doc),
                 name(&value.name),
                 value.code
             );
@@ -67,7 +72,7 @@ fn value(extension: &Extension, ty: &Type, kept: bool) -> String {
         Type::F64 => "double".to_owned(),
         Type::Bool => "bool".to_owned(),
         // Its method may have the same name as an enum.
-        Type::Enum(of) => format!("{}::{}", extension.prefix(), name(of)),
+        Type::Enum(of) => format!("::{}::{}", extension.prefix(), name(of)),
         _ if kept => "std::string".to_owned(),
         _ => "std::string_view".to_owned(),
     }
@@ -101,7 +106,7 @@ fn class(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
         function("new"),
         function("widget"),
         function("free"),
-        kind.doc,
+        text::line(&kind.doc),
         kind.name
     );
     // Each function of the frame is called as one of `extension`, as a property may have its name.
@@ -142,13 +147,13 @@ fn class(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
         let Property {
             name: key, doc, ty, ..
         } = property;
-        let method = name(key);
+        let (method, doc) = (name(key), text::line(doc));
         let _ = write!(
             out,
             "\n    /// {doc}\n    ///\n    /// Default: `{}`.\n\
              \x20   {own} {method}(const nativane::property<{}>& {method},\n        {WHERE}) const\n    {{\n\
              \x20       return extension::set({key:?}, {method}, {}, where);\n    }}\n",
-            default(extension, property),
+            text::line(&default(extension, property)),
             value(extension, ty, true),
             function(&format!("set_{key}")),
         );
@@ -166,11 +171,11 @@ fn class(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
         };
         let _ = write!(
             out,
-            "\n    /// {}\n    template <class F>\n        requires nativane::detail::handler_of<F{given}>\n\
+            "\n{}    template <class F>\n        requires nativane::detail::handler_of<F{given}>\n\
              \x20   {own} {method}(\n        F&& handler, {WHERE}) const\n    {{\n\
              \x20       return extension::template on<{kept}>({method:?}, std::forward<F>(handler),\n\
              \x20           {}, where);\n    }}\n",
-            extension.event_doc(&event.name),
+            text::documented(extension, event, "///", text::line),
             function(&method),
         );
     }
@@ -189,9 +194,9 @@ fn class(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
         }
         let _ = write!(
             out,
-            "\n    /// {}\n    {own} {}(\n        {parameters}{WHERE}) const\n    {{\n\
+            "\n{}    {own} {}(\n        {parameters}{WHERE}) const\n    {{\n\
              \x20       return extension::call({:?}, {}, where{arguments});\n    }}\n",
-            call.doc,
+            text::parameters(call, "///", text::line),
             name(&call.name),
             call.name,
             function(&call.name),
@@ -208,7 +213,7 @@ fn default(extension: &Extension, property: &Property) -> String {
         (D::F64(value), _) => value.to_string(),
         (D::String(text), _) => format!("{text:?}"),
         (D::Enum(value), Type::Enum(of)) => {
-            format!("{}::{}::{}", extension.prefix(), name(of), name(value))
+            format!("::{}::{}::{}", extension.prefix(), name(of), name(value))
         }
         // Not among the types that are generated.
         _ => String::new(),

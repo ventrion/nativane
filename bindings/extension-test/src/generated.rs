@@ -149,15 +149,25 @@ pub mod library {
         fn reset(&self) -> Result<(), Error>;
 
         /// Does what the user does to have it go on from the other end.
+        ///
+        /// `wraps`: Whether it does.
         fn wrap(&self, wraps: bool) -> Result<(), Error>;
 
         /// Does what the user does to choose another unit.
+        ///
+        /// `unit`: The unit.
         fn rename(&self, unit: &str) -> Result<(), Error>;
 
         /// Does what the user does to choose another look.
+        ///
+        /// `tone`: The look.
         fn paint(&self, tone: Tone) -> Result<(), Error>;
 
         /// Does what the user does with the buttons, several times.
+        ///
+        /// `by`: How far each time.
+        ///
+        /// `times`: How often.
         fn step(&self, by: f64, times: f64) -> Result<(), Error>;
 
         /// Does what the user does to choose this value.
@@ -319,6 +329,8 @@ mod binding {
             }
 
             /// Does what the user does to have it go on from the other end.
+            ///
+            /// `wraps`: Whether it does.
             #[track_caller]
             pub fn wrap(&self, wraps: bool) -> Stepper {
                 self.0.call("wrap", |control| Library::wrap(control, wraps));
@@ -326,6 +338,8 @@ mod binding {
             }
 
             /// Does what the user does to choose another unit.
+            ///
+            /// `unit`: The unit.
             #[track_caller]
             pub fn rename(&self, unit: &str) -> Stepper {
                 self.0
@@ -334,6 +348,8 @@ mod binding {
             }
 
             /// Does what the user does to choose another look.
+            ///
+            /// `tone`: The look.
             #[track_caller]
             pub fn paint(&self, tone: Tone) -> Stepper {
                 self.0
@@ -342,6 +358,10 @@ mod binding {
             }
 
             /// Does what the user does with the buttons, several times.
+            ///
+            /// `by`: How far each time.
+            ///
+            /// `times`: How often.
             #[track_caller]
             pub fn step(&self, by: f64, times: f64) -> Stepper {
                 self.0
@@ -440,6 +460,10 @@ mod c_abi {
         });
     }
 
+    fn known<T>(value: Option<T>, code: i32) -> Result<T, Error> {
+        value.ok_or_else(|| Error::Value(format!("there is no value with the number {code}")))
+    }
+
     /// # Safety
     ///
     /// `text` is NULL or points to `len` bytes, for as long as the result is used.
@@ -451,10 +475,6 @@ mod c_abi {
             (false, _) => unsafe { std::slice::from_raw_parts(text.cast(), len) },
         };
         std::str::from_utf8(bytes).map_err(|_| Error::Value("the text is not UTF-8".into()))
-    }
-
-    fn known<T>(value: Option<T>, code: i32) -> Result<T, Error> {
-        value.ok_or_else(|| Error::Value(format!("there is no value with the number {code}")))
     }
     const INTERNAL: i32 = -1;
     const PLATFORM: i32 = -3;

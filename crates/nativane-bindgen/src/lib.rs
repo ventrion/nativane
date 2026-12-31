@@ -35,4 +35,4 @@ pub use model::{
     AbiVersion, BACKENDS, Capability, Children, Default, Enum, EnumValue, Event, Group, Kind,
     KindEvent, Payload, Property, Spec, Type,
 };
-pub use write::{WriteError, update};
+pub use write::{WriteError, update, update_generated};

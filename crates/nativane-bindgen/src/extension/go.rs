@@ -3,6 +3,7 @@
 use std::fmt::Write as _;
 
 use super::files::DO_NOT_EDIT;
+use super::text;
 use super::{Extension, ExtensionKind, go_package};
 use crate::go::{constant, lower_first, name};
 use crate::rust::{article, snake};
@@ -14,17 +15,10 @@ pub(super) fn generate(extension: &Extension, module: &str) -> String {
     let upper = prefix.to_uppercase();
     let package = go_package(module);
     let mut out = format!(
-        "// {}\n// {DO_NOT_EDIT}\n\n\
-         // Package {package} is an extension of Nativane: {}\n\
-         package {package}\n\n/*\n#cgo CFLAGS: -D{upper}_API=\n#cgo LDFLAGS: -l{prefix}\n\
-         #include \"{prefix}.h\"\n*/\nimport \"C\"\n\nimport (\n\t\"unsafe\"\n\n\
-         \tnativane \"github.com/ventrion/nativane/bindings/go\"\n)\n\n\
-         var library = &nativane.ExtensionLibrary{{\n\
+        "\nvar library = &nativane.ExtensionLibrary{{\n\
          \tVersion:   func() uint32 {{ return uint32(C.{prefix}_version()) }},\n\
          \tNeeds:     C.{upper}_VERSION,\n\
          \tLastError: func() string {{ return C.GoString(C.{prefix}_last_error()) }},\n}}\n",
-        extension.is_generated(),
-        lower_first(&extension.doc),
     );
     for one in &extension.enums {
         let ty = name(&one.name);
@@ -32,13 +26,13 @@ pub(super) fn generate(extension: &Extension, module: &str) -> String {
         let _ = write!(
             out,
             "\n// {ty} is an enum: {}\ntype {ty} int32\n\nconst (\n",
-            lower_first(&one.doc)
+            lower(&one.doc)
         );
         for value in &one.values {
             let _ = writeln!(
                 out,
                 "\t// {}\n\t{} {ty} = C.{of_c}_{}",
-                value.doc,
+                text::go(&value.doc),
                 constant(&one.name, &value.name),
                 value.name.to_uppercase()
             );
@@ -74,7 +68,30 @@ pub(super) fn generate(extension: &Extension, module: &str) -> String {
             "\nfunc flag(is bool) C.int32_t {\n\tif is {\n\t\treturn 1\n\t}\n\treturn 0\n}\n",
         );
     }
-    out
+    // Go refuses an import that nothing uses.
+    let uses_unsafe = out
+        .lines()
+        .any(|line| !line.trim_start().starts_with("//") && line.contains("unsafe."));
+    let pointers = if uses_unsafe { "\t\"unsafe\"\n\n" } else { "" };
+    format!(
+        "// {}\n// {DO_NOT_EDIT}\n\n\
+         // Package {package} is an extension of Nativane: {}\n\
+         package {package}\n\n/*\n#cgo CFLAGS: -D{upper}_API=\n#cgo LDFLAGS: -l{prefix}\n\
+         #include \"{prefix}.h\"\n*/\nimport \"C\"\n\nimport (\n{pointers}\
+         \tnativane \"github.com/ventrion/nativane/bindings/go\"\n)\n{out}",
+        extension.is_generated(),
+        lower(&extension.doc),
+    )
+}
+
+/// A text after a colon: it begins in lower case, unless it begins with a word in
+/// capitals such as `URL`.
+fn lower(doc: &str) -> String {
+    let doc = text::go(doc);
+    match doc.chars().nth(1).is_some_and(|c| c.is_ascii_uppercase()) {
+        true => doc,
+        false => lower_first(&doc),
+    }
 }
 
 fn go_type(ty: &Type) -> String {
@@ -96,12 +113,13 @@ fn to_c(of: &str, ty: &Type) -> String {
     }
 }
 
-/// A name for a parameter, such as `isOpen`, which nothing else in the function has.
+/// A name for a parameter, such as `isOpen`.
 fn parameter(of: &str) -> String {
-    let own = lower_first(&name(of));
-    match own.as_str() {
-        "s" | "nativane" | "unsafe" | "start" | "flag" | "library" => own + "_",
-        _ => own,
+    // The first word stays as it is, so that `url_bar` is `urlBar` and not `uRLBar`.
+    let of = snake(of);
+    match of.split_once('_') {
+        Some((first, rest)) => format!("{first}{}", name(rest)),
+        None => of,
     }
 }
 
@@ -123,7 +141,7 @@ fn handle(out: &mut String, extension: &Extension, kind: &ExtensionKind, package
          \t\t\tWidget: uintptr(C.{of_c}_widget(of)),\n\
          \t\t\tFree:   func() {{ C.{of_c}_free(of) }},\n\t\t}}, true\n\
          \t}}, func(e nativane.Extension[{ty}], of *C.{of_c}) {ty} {{\n\t\treturn {ty}{{e, of}}\n\t}})\n",
-        lower_first(&kind.doc),
+        lower(&kind.doc),
         article(&ty)
     );
     let text = |of: &str| format!("start({of}), C.size_t(len({of}))");
@@ -168,7 +186,7 @@ fn handle(out: &mut String, extension: &Extension, kind: &ExtensionKind, package
         let own = name(&property.name);
         let key = &property.name;
         let given = go_type(&property.ty);
-        let doc = lower_first(&property.doc);
+        let doc = lower(&property.doc);
         let _ = write!(
             out,
             "\n// {own} sets a property: {doc}\n//\n// Default: {}.\n\
@@ -180,7 +198,7 @@ fn handle(out: &mut String, extension: &Extension, kind: &ExtensionKind, package
              \treturn nativane.ExtensionBind(s, \"Bind{own}\", {key:?}, value, s.set{own})\n}}\n\n\
              func (s {ty}) set{own}(value {given}) int32 {{\n\
              \treturn int32(C.{of_c}_set_{key}(s.of, {}))\n}}\n",
-            default(property),
+            text::go(&default(property)),
             to_c("value", &property.ty)
         );
     }
@@ -201,12 +219,15 @@ fn handle(out: &mut String, extension: &Extension, kind: &ExtensionKind, package
         };
         let _ = write!(
             out,
-            "\n// On{own} sets the handler of an event: {}\n//\n// It replaces the handler set before.\n\
+            "\n// On{own} sets the handler of an event: {}//\n// It replaces the handler set before.\n\
              func (s {ty}) On{own}(handler func({handler})) {ty} {{\n\
              \treturn nativane.{function}(s, \"On{own}\", handler, s.tell{own})\n}}\n\n\
              func (s {ty}) tell{own}(function, data unsafe.Pointer) int32 {{\n\
              \treturn int32(C.{of_c}_on_{}(s.of, C.{}_{of}(function), data))\n}}\n",
-            lower_first(extension.event_doc(&event.name)),
+            text::documented_go(
+                &lower(extension.event_doc(&event.name)),
+                text::payload(event).into_iter(),
+            ),
             event.name,
             extension.prefix()
         );
@@ -222,11 +243,16 @@ fn handle(out: &mut String, extension: &Extension, kind: &ExtensionKind, package
         }
         let _ = write!(
             out,
-            "\n// {own} calls the widget: {}\n\
+            "\n// {own} calls the widget: {}\
              func (s {ty}) {own}({}) {ty} {{\n\
              \treturn nativane.ExtensionCall(s, \"{own}\", func() int32 {{\n\
              \t\treturn int32(C.{of_c}_{}(s.of{arguments}))\n\t}})\n}}\n",
-            lower_first(&call.doc),
+            text::documented_go(
+                &lower(&call.doc),
+                call.parameters
+                    .iter()
+                    .map(|p| (p.name.as_str(), p.doc.as_str())),
+            ),
             parameters.join(", "),
             call.name
         );

@@ -34,7 +34,10 @@ impl Extension {
             ("src/generated.rs".to_owned(), rust::generate(self)?),
             (format!("{package}/_generated.py"), python::generate(self)),
             // Says to those who check types that the package has some.
-            (format!("{package}/py.typed"), String::new()),
+            (
+                format!("{package}/py.typed"),
+                format!("# {}\n", self.is_generated()),
+            ),
         ];
         if let Some(module) = &self.go {
             files.push(("go/generated.go".to_owned(), go::generate(self, module)));
@@ -55,7 +58,12 @@ impl Extension {
             return refuse(format!("shape \"{}\"", shape.name), "a `[[shape]]`");
         }
         for property in &self.properties {
-            if let Some(what) = unfit(&property.ty) {
+            // No library checks these, and nothing measures what it does not know.
+            let what = unfit(&property.ty)
+                .or_else(|| property.min.map(|_| "a `min`"))
+                .or_else(|| property.is_shortcut.then_some("the type `shortcut`"))
+                .or_else(|| property.affects_size.then_some("`affects_size`"));
+            if let Some(what) = what {
                 return refuse(format!("property \"{}\"", property.key), what);
             }
         }

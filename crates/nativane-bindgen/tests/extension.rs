@@ -26,7 +26,7 @@ fn the_browser_view_and_the_canvas_can_be_described() {
     assert_eq!(browser.prefix(), "nativane_browser");
     let view = &browser.kinds[0];
     assert_eq!(view.calls, ["back", "forward", "reload", "send"]);
-    assert_eq!(view.value.as_deref(), Some("address"));
+    assert_eq!(view.value.as_deref(), Some("url"));
     assert_eq!(view.events[1].payload.as_ref().unwrap().ty, Type::String);
     assert_eq!(browser.calls[3].parameters[0].name, "text");
 
@@ -96,7 +96,7 @@ fn a_type_that_does_not_fit_is_refused() {
     let layout = with(&layout, "default = \"\"", "default = \"auto\"");
     assert_eq!(
         error(&layout),
-        "property \"address\": the type \"length\" cannot be used here"
+        "property \"url\": the type \"length\" cannot be used here"
     );
     let result = with(
         CANVAS,
@@ -115,7 +115,7 @@ fn a_type_that_does_not_fit_is_refused() {
 fn references_and_codes_are_checked() {
     let call = with(BROWSER, "calls = [\"back\"", "calls = [\"up\"");
     assert_eq!(error(&call), "kind \"BrowserView\": unknown call \"up\"");
-    let value = with(BROWSER, "value = \"address\"", "value = \"title\"");
+    let value = with(BROWSER, "value = \"url\"", "value = \"title\"");
     assert!(error(&value).starts_with("kind \"BrowserView\", value"));
     let code = with(CANVAS, "code = 2", "code = 1");
     assert!(error(&code).starts_with("shape \"stroke\""));
@@ -218,4 +218,159 @@ fn the_command_writes_the_files_and_says_which_are_out_of_date() {
     assert_eq!(status, Some(1));
     assert!(told.contains("gauge.toml: "), "{told}");
     assert_eq!(run(&["--nonsense"]).0, Some(2));
+}
+
+#[test]
+fn a_word_of_a_language_is_no_name_in_any_of_them() {
+    let named = |from: &str, to: &str| error(&with(TRIAL, from, to));
+    for (word, language) in [
+        ("default", "C"),
+        ("range", "Go"),
+        ("type", "Python"),
+        ("lambda", "Python"),
+        ("match", "Python"),
+        ("template", "C++"),
+        ("namespace", "C++"),
+    ] {
+        let property = named("name = \"unit\"", &format!("name = \"{word}\""));
+        assert_eq!(
+            property,
+            format!("property \"{word}\": \"{word}\" is a word of {language}")
+        );
+    }
+    let value = named("name = \"strong\"", "name = \"select\"");
+    assert_eq!(
+        value,
+        "enum \"Tone\", value \"select\": \"select\" is a word of Go"
+    );
+    let event = named("name = \"limit\"", "name = \"defer\"");
+    assert!(event.ends_with("\"defer\" is a word of Go"), "{event}");
+    let package = named("nativane-extension-test", "default");
+    assert!(package.ends_with("\"default\" is a word of C"), "{package}");
+    let module = named("internal/extensiontest", "internal/func");
+    assert!(module.ends_with("\"func\" is a word of Go"), "{module}");
+}
+
+#[test]
+fn a_name_that_the_generated_code_uses_is_refused_with_its_language() {
+    let parameter = error(&with(TRIAL, "name = \"by\"", "name = \"len\""));
+    assert_eq!(
+        parameter,
+        "call \"step\", parameter \"len\": \"len\" is a name that the code for Go uses"
+    );
+    let property = error(&with(TRIAL, "name = \"unit\"", "name = \"address\""));
+    assert!(
+        property.ends_with("that the code for Rust uses"),
+        "{property}"
+    );
+    for name in ["Control", "Result", "Box", "Vec", "Fn", "Float", "Std"] {
+        let kind = with(TRIAL, "name = \"Stepper\"", &format!("name = \"{name}\""));
+        assert!(
+            error(&kind).starts_with(&format!("kind \"{name}\"")),
+            "{name}"
+        );
+    }
+    // Two entries that make one name.
+    let kind = with(TRIAL, "name = \"Stepper\"", "name = \"StringFn\"");
+    assert!(
+        error(&kind).ends_with("made twice in the code for C"),
+        "{}",
+        error(&kind)
+    );
+}
+
+#[test]
+fn a_key_that_would_change_nothing_is_refused() {
+    let files = |text: &str| {
+        Extension::parse(text)
+            .unwrap()
+            .files()
+            .unwrap_err()
+            .to_string()
+    };
+    for (key, what) in [
+        ("min = 0", "a `min`"),
+        ("affects_size = true", "`affects_size`"),
+    ] {
+        let property = with(TRIAL, "default = 0\n", &format!("default = 0\n{key}\n"));
+        assert_eq!(
+            files(&property),
+            format!("property \"amount\": {what} cannot be generated yet")
+        );
+    }
+    let shortcut = with(TRIAL, "type = \"string\"", "type = \"shortcut\"");
+    assert!(files(&shortcut).contains("`shortcut`"));
+    let focusable = with(TRIAL, "value = \"amount\"", "focusable = true");
+    assert!(error(&focusable).contains("focusable"));
+}
+
+/// The file of this path that is made from a description.
+fn made(text: &str, path: &str) -> String {
+    let files = Extension::parse(text).unwrap().files().unwrap();
+    let found = files.into_iter().find(|(one, _)| one == path);
+    found.unwrap().1
+}
+
+#[test]
+fn every_parameter_is_documented_in_every_language() {
+    let text = with(TRIAL, "doc = \"How often.\"", "doc = \"So many times.\"");
+    let prefix = "nativane_extension_test";
+    for path in [
+        format!("include/{prefix}.h"),
+        format!("include/{prefix}.hpp"),
+        "src/generated.rs".to_owned(),
+        format!("python/src/{prefix}/_generated.py"),
+        "go/generated.go".to_owned(),
+    ] {
+        assert!(made(&text, &path).contains("So many times."), "{path}");
+    }
+}
+
+#[test]
+fn a_word_in_capitals_begins_a_parameter_of_go_in_lower_case() {
+    let text = with(TRIAL, "name = \"by\"", "name = \"url_of_id\"");
+    assert!(made(&text, "go/generated.go").contains("Step(urlOfID float64"));
+}
+
+/// The command, run in `place` with this description, for the directory `made` there.
+fn command(place: &std::path::Path, description: &str) -> (Option<i32>, String) {
+    std::fs::write(place.join("gauge.toml"), description).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_nativane-bindgen"))
+        .args(["gauge.toml", "made"])
+        .current_dir(place)
+        .output()
+        .unwrap();
+    let text = [output.stdout, output.stderr].concat();
+    (output.status.code(), String::from_utf8(text).unwrap())
+}
+
+#[test]
+fn a_file_written_by_hand_is_not_replaced_and_nothing_else_is_written() {
+    let place = tempfile::tempdir().unwrap();
+    let by_hand = place.path().join("made/src/generated.rs");
+    std::fs::create_dir_all(by_hand.parent().unwrap()).unwrap();
+    std::fs::write(&by_hand, "fn mine() {}\n").unwrap();
+    let (status, told) = command(place.path(), TRIAL);
+    assert_eq!(status, Some(1), "{told}");
+    assert!(
+        told.contains("src/generated.rs: it has no line with `@generated`"),
+        "{told}"
+    );
+    assert_eq!(std::fs::read_to_string(&by_hand).unwrap(), "fn mine() {}\n");
+    assert!(!place.path().join("made/include").exists());
+}
+
+#[test]
+fn the_files_do_not_depend_on_where_the_command_runs() {
+    let generated = |config: &str| {
+        let place = tempfile::tempdir().unwrap();
+        std::fs::write(place.path().join("rustfmt.toml"), config).unwrap();
+        let (status, told) = command(place.path(), TRIAL);
+        assert_eq!(status, Some(0), "{told}");
+        std::fs::read_to_string(place.path().join("made/src/generated.rs")).unwrap()
+    };
+    assert_eq!(
+        generated("max_width = 40\nhard_tabs = true\n"),
+        generated("")
+    );
 }

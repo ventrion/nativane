@@ -112,8 +112,9 @@ gtk_tests_ran() {
 # The crates that need no backend for the target but their own.
 others=(--workspace --exclude nativane --exclude nativane-gtk --exclude nativane-web
     --exclude nativane-conformance --exclude nativane-ffi --exclude nativane-showcase
-    # The library in Rust of the extension for the tests, with its functions for C.
-    --features nativane-extension-test/c-abi)
+    # The library in Rust of the extension for the tests, with its functions for C, and
+    # those of the two descriptions of which what is generated only has to compile.
+    --features nativane-extension-test/c-abi,bare/c-abi,gauge2/c-abi)
 # Without a screen: by default the binding needs the backend of the target.
 binding=(-p nativane --no-default-features --features "headless inspect")
 ffi=(-p nativane-ffi --no-default-features --features "headless inspect test-support")

@@ -6,8 +6,10 @@ mod c_header;
 mod cpp;
 mod files;
 mod go;
+mod names;
 mod python;
 mod rust;
+mod text;
 
 use std::collections::HashSet;
 
@@ -19,9 +21,9 @@ use crate::parse::{
     references, value_type,
 };
 
+use self::names::Role;
 use crate::rust::snake;
 use crate::{AbiVersion, Enum, Event, KindEvent, Property, SpecError, Type};
-use crate::{cpp as in_cpp, go as in_go, python as in_python, rust_binding};
 
 /// The description of an extension. All lists keep the order of the file.
 #[derive(Clone, Debug, PartialEq)]
@@ -120,8 +122,6 @@ pub struct ExtensionKind {
     pub name: String,
     /// One line of documentation.
     pub doc: String,
-    /// Whether the widget can take the keyboard focus.
-    pub focusable: bool,
     /// Names of its properties.
     pub properties: Vec<String>,
     /// The events it emits.
@@ -154,25 +154,6 @@ pub const SHARED_PROPERTIES: &[&str] = &[
     "shrink",
     "align_self",
     "column_span",
-];
-
-/// What the generated code calls itself, in snake_case, and so no enum or kind: types and
-/// modules in Rust, functions of a package in C.
-const NAMES: &[&str] = &[
-    "error",
-    "part",
-    "library",
-    "platform",
-    "binding",
-    "c_abi",
-    "generated",
-    "version",
-    "last_error",
-];
-
-/// What generated functions call something else than what the call is given.
-const PARAMETERS: &[&str] = &[
-    "self", "ui", "where", "control", "handler", "bool", "float", "str", "string",
 ];
 
 /// The functions of an instance that are there without being described.
@@ -249,8 +230,6 @@ struct RawKind {
     name: String,
     doc: String,
     #[serde(default)]
-    focusable: bool,
-    #[serde(default)]
     properties: Vec<String>,
     #[serde(default)]
     events: Vec<RawKindEvent>,
@@ -276,19 +255,33 @@ impl Extension {
         package(&name, &doc)?;
         let entry = format!("extension \"{name}\"");
         check_name(&entry, go.as_deref().and_then(go_module))?;
+        names::package(&entry, &name.replace('-', "_"), go.as_deref())?;
 
         let mut codes = HashSet::new();
         let enums = parse::enums(raw.enums, &mut codes)?;
+        for one in &enums {
+            let entry = format!("enum \"{}\"", one.name);
+            names::check(&entry, &one.name, Role::Type)?;
+            for value in &one.values {
+                let entry = format!("{entry}, value \"{}\"", value.name);
+                names::check(&entry, &value.name, Role::Other)?;
+            }
+        }
+        // First, so that the message is that of an extension and not of the core.
+        for property in &raw.properties {
+            let entry = format!("property \"{}\"", property.name);
+            method(&entry, property.spelled.as_ref().unwrap_or(&property.name))?;
+        }
         let properties = parse::properties(raw.properties, &enums)?;
         for property in &properties {
             let entry = format!("property \"{}\"", property.key);
-            method(&entry, &property.name)?;
             allowed(&entry, &property.ty)?;
         }
-        for one in &enums {
-            unlike_generated(&format!("enum \"{}\"", one.name), &one.name)?;
-        }
         let events = parse::events(raw.events)?;
+        for event in &events {
+            let entry = format!("event \"{}\"", event.name);
+            names::check(&entry, &event.name, Role::Other)?;
+        }
 
         let mut names = Names::new("call", Case::Snake);
         let calls = raw
@@ -299,16 +292,13 @@ impl Extension {
                 method(&entry, &c.name)?;
                 let parameters = fields(&entry, "parameter", c.parameters, &enums)?;
                 for one in &parameters {
+                    let entry = format!("{entry}, parameter \"{}\"", one.name);
+                    names::check(&entry, &one.name, Role::Parameter)?;
                     // A text has its length next to it in C.
                     let length = one.name.strip_suffix("_len");
-                    let is_taken = PARAMETERS.contains(&one.name.as_str())
-                        || parameters.iter().any(|p| Some(p.name.as_str()) == length);
-                    let expected = is_taken
-                        .then_some("one that the generated code does not use itself")
-                        .or_else(|| rust_binding::expected_parameter(&one.name))
-                        .or_else(|| in_python::expected_parameter(&one.name))
-                        .or_else(|| in_go::expected_parameter(&one.name));
-                    check_name(&format!("{entry}, parameter \"{}\"", one.name), expected)?;
+                    let is_length = parameters.iter().any(|p| Some(p.name.as_str()) == length);
+                    let expected = "one that is not the length of a text of the same call";
+                    check_name(&entry, is_length.then_some(expected))?;
                 }
                 let returns = fields(&entry, "result", c.returns, &enums)?;
                 for result in &returns {
@@ -361,6 +351,7 @@ impl Extension {
             let kind = extension.kind(&entry, raw)?;
             extension.kinds.push(kind);
         }
+        names::distinct(&extension)?;
         Ok(extension)
     }
 
@@ -402,22 +393,10 @@ impl Extension {
 
     fn kind(&self, entry: &str, raw: RawKind) -> Result<ExtensionKind, SpecError> {
         let of_enum = self.enums.iter().any(|e| e.name == raw.name);
-        let expected = of_enum.then_some("one that no enum has");
-        check_name(
-            entry,
-            expected
-                .or_else(|| rust_binding::expected_type(&raw.name))
-                .or_else(|| in_cpp::expected_type(&raw.name))
-                .or_else(|| in_python::expected_type(&raw.name))
-                .or_else(|| in_go::expected_type(&raw.name)),
-        )?;
-        unlike_generated(entry, &raw.name)?;
-        // It is a function in Rust and Python.
+        check_name(entry, of_enum.then_some("one that no enum has"))?;
+        names::check(entry, &raw.name, Role::Type)?;
+        // It is also a function, in Rust and Python.
         let own = snake(&raw.name);
-        check_name(
-            entry,
-            rust_binding::expected_parameter(&own).or_else(|| in_python::expected_parameter(&own)),
-        )?;
         let known = self.properties.iter().map(|p| p.key.as_str()).collect();
         references(entry, "property", &raw.properties, &known)?;
         let known = self.calls.iter().map(|c| c.name.as_str()).collect();
@@ -455,6 +434,8 @@ impl Extension {
         let events = parse::kind_events(entry, raw.events, &self.events, &own, all, enums)?;
         for event in &events {
             if let Some(payload) = &event.payload {
+                let entry = format!("{entry}, payload \"{}\"", payload.name);
+                names::check(&entry, &payload.name, Role::Other)?;
                 allowed(&format!("{entry}, event \"{}\"", event.name), &payload.ty)?;
             }
         }
@@ -473,7 +454,6 @@ impl Extension {
         Ok(ExtensionKind {
             name: raw.name,
             doc: raw.doc,
-            focusable: raw.focusable,
             properties: raw.properties,
             events,
             calls: raw.calls,
@@ -524,23 +504,17 @@ pub fn go_package(path: &str) -> &str {
 fn method(entry: &str, name: &str) -> Result<(), SpecError> {
     let is_shared = SHARED_PROPERTIES.contains(&name);
     let is_function = FUNCTIONS.contains(&name) || name.starts_with("set_");
-    let is_used = PARAMETERS.contains(&name) || name == "extension";
-    let expected = is_shared
-        .then_some("one that no property of every host has")
-        .or_else(|| is_function.then_some("one that no other function of an instance has"))
-        .or_else(|| is_used.then_some("one that the generated code does not use itself"))
-        .or_else(|| rust_binding::expected_property(name))
-        .or_else(|| in_cpp::expected_property(name))
-        .or_else(|| in_python::expected_property(name))
-        .or_else(|| in_go::expected_property(name));
-    check_name(entry, expected)
-}
-
-/// Refuses the name of a type that the generated code has already.
-fn unlike_generated(entry: &str, name: &str) -> Result<(), SpecError> {
-    let is_taken = NAMES.contains(&snake(name).as_str());
-    let expected = "one that the generated code does not use itself";
-    check_name(entry, is_taken.then_some(expected))
+    let by = is_shared
+        .then_some("a property of every host, in every language")
+        .or_else(|| is_function.then_some("a function of every instance, in every language"));
+    match by {
+        Some(by) => Err(SpecError::TakenName {
+            entry: entry.to_owned(),
+            name: name.to_owned(),
+            by,
+        }),
+        None => names::check(entry, name, Role::Method),
+    }
 }
 
 /// Refuses the types that only make sense in the layout.

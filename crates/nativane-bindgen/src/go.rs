@@ -96,14 +96,8 @@ pub(crate) fn expected_property(of_spec: &str) -> Option<&'static str> {
         .then_some("one that no other method of a typed handle has in Go")
 }
 
-/// What the name of a parameter must be instead.
-pub(crate) fn expected_parameter(name: &str) -> Option<&'static str> {
-    let expected = "one that is not a keyword of Go";
-    KEYWORDS.contains(&name).then_some(expected)
-}
-
 /// The keywords of Go.
-const KEYWORDS: &[&str] = &[
+pub(crate) const KEYWORDS: &[&str] = &[
     "break",
     "case",
     "chan",

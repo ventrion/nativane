@@ -42,10 +42,12 @@ mypy_path = [
     "tests",
     "conformance",
     "../extension-test/python/src",
+    "../extension-shapes/bare/python/src",
+    "../extension-shapes/awkward/python/src",
     "../../docs/guides/own-control",
     "../../docs/guides/3d",
 ]
-files = ["src", "tests", "conformance", "examples", "../extension-test/python/src", "../../docs/guides"]
+files = ["src", "tests", "conformance", "examples", "../extension-test/python/src", "../extension-shapes/bare/python/src", "../extension-shapes/awkward/python/src", "../../docs/guides"]
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
@@ -73,11 +75,13 @@ strict = [
     "../../docs/guides/records",
     "../../docs/guides/thread",
 ]
-include = ["src", "conformance", "examples", "../../docs/guides", "tests/types_rejected.py"]
+include = ["src", "../extension-shapes/bare/python/src", "../extension-shapes/awkward/python/src", "conformance", "examples", "../../docs/guides", "tests/types_rejected.py"]
 extraPaths = [
     "src",
     "conformance",
     "../extension-test/python/src",
+    "../extension-shapes/bare/python/src",
+    "../extension-shapes/awkward/python/src",
     "../../docs/guides/own-control",
     "../../docs/guides/3d",
 ]
