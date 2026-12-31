@@ -20,19 +20,21 @@ pub(crate) struct Drawing {
     /// Those of the drawing, also those that cannot be chosen, of which the inspection tells
     /// the developer.
     parts: RefCell<Vec<Part>>,
-    change: Event<Box<dyn Fn(String)>>,
-    frame: Event<Box<dyn Fn()>>,
+    change: Event<dyn Fn(String)>,
+    frame: Event<dyn Fn()>,
     /// Whether something has changed since the last drawing.
     is_outdated: Cell<bool>,
+    /// Whether there was a drawing already.
+    is_drawn: Cell<bool>,
 }
 
 /// Who is told, and whether something waits to be told.
-struct Event<F> {
-    tell: RefCell<Option<F>>,
+struct Event<F: ?Sized> {
+    tell: RefCell<Option<Rc<F>>>,
     waits: Cell<bool>,
 }
 
-impl<F> Default for Event<F> {
+impl<F: ?Sized> Default for Event<F> {
     fn default() -> Event<F> {
         Event {
             tell: RefCell::default(),
@@ -41,14 +43,12 @@ impl<F> Default for Event<F> {
     }
 }
 
-impl<F> Event<F> {
-    /// Tells what waits, if anything does and there is somebody to tell.
-    fn tell(&self, how: impl FnOnce(&F)) {
-        if let Some(tell) = &*self.tell.borrow()
-            && self.waits.take()
-        {
-            how(tell);
-        }
+impl<F: ?Sized> Event<F> {
+    /// Whom to tell now, if anything waits and there is somebody.
+    fn take(&self) -> Option<Rc<F>> {
+        // A copy, as nothing is borrowed while it runs.
+        let tell = self.tell.borrow().clone();
+        tell.filter(|_| self.waits.take())
     }
 }
 
@@ -62,8 +62,9 @@ impl Drawing {
         name.clone_into(&mut self.value.borrow_mut());
         self.show_value();
         self.change.waits.set(true);
+        self.tell_change();
         self.set_outdated();
-        self.wake();
+        self.draw_later();
     }
 
     /// The size or something else that the drawing depends on is another one.
@@ -77,11 +78,41 @@ impl Drawing {
         self.frame.waits.set(true);
     }
 
-    /// Tells what waits. Never within a function that sets something.
-    pub(crate) fn wake(&self) {
-        let value = || self.value.borrow().clone();
-        self.change.tell(|tell| tell(value()));
-        self.frame.tell(|tell| tell());
+    /// Whether a drawing is wanted.
+    pub(crate) fn is_due(&self) -> bool {
+        self.frame.waits.get()
+    }
+
+    // The stand-in shows nothing and has no focus.
+    #[allow(dead_code)]
+    pub(crate) fn is_drawn(&self) -> bool {
+        self.is_drawn.get()
+    }
+
+    /// Tells of a choice that has waited for the function.
+    pub(crate) fn tell_change(&self) {
+        if let Some(tell) = self.change.take() {
+            let value = self.value.borrow().clone();
+            tell(value);
+        }
+    }
+
+    /// Has the pen draw, if a drawing is wanted: it has given it when this returns. Not
+    /// within a function that somebody has called, but where the platform is about to show
+    /// the widget.
+    pub(crate) fn draw(&self) {
+        if let Some(tell) = self.frame.take() {
+            tell();
+        }
+    }
+
+    /// The same before the widget has a place, for whoever wants to know the parts.
+    #[allow(dead_code)]
+    pub(crate) fn draw_first(&self) {
+        if !self.is_drawn() {
+            self.set_outdated();
+            self.draw();
+        }
     }
 
     fn show_value(&self) {
@@ -90,11 +121,11 @@ impl Drawing {
         self.view.choose(&value);
     }
 
-    /// Has [`wake`](Self::wake) run from the loop.
-    fn wake_later(&self) {
-        if !self.view.later() {
+    /// Has [`draw`](Self::draw) run before the next picture.
+    pub(crate) fn draw_later(&self) {
+        if !self.view.draw_later() {
             // Without a screen there is no loop either.
-            self.wake();
+            self.draw();
         }
     }
 }
@@ -108,39 +139,126 @@ fn choosable(parts: &[Part]) -> Vec<Part> {
     all
 }
 
-/// Refuses what only this library can: a role that there is not, and a font below 0.
+/// The largest place and size, on each side of 0. The engines count in `f32`, which has whole
+/// pixels up to here, and far beyond it GTK shows nothing of the whole drawing.
+const MAX_PLACE: f64 = 16_777_216.0;
+
+/// The largest font. A text of a few letters in it is as large as Pango can count.
+const MAX_FONT: f64 = 8_192.0;
+
+/// Refuses what only this library can: a role that there is not, and what is too large.
 fn check(shapes: &[CanvasShape]) -> Result<(), Error> {
     for (at, shape) in shapes.iter().enumerate() {
-        let (CanvasShape::Rect { color, .. }
-        | CanvasShape::RoundRect { color, .. }
-        | CanvasShape::Circle { color, .. }
-        | CanvasShape::Polyline { color, .. }
-        | CanvasShape::Polygon { color, .. }
-        | CanvasShape::Text { color, .. }) = shape
-        else {
-            continue;
-        };
-        let count = at + 1;
-        for one in color {
-            if let ShapeColor::Role(role) = one
-                && !(1..=5).contains(role)
-            {
-                let why = format!("shape {count} of the drawing: there is no colour -{role}");
-                return Err(Error::Value(why));
-            }
+        check_shape(shape)
+            .map_err(|why| Error::Value(format!("shape {} of the drawing: {why}", at + 1)))?;
+    }
+    Ok(())
+}
+
+fn check_shape(shape: &CanvasShape) -> Result<(), String> {
+    let color = match shape {
+        CanvasShape::Rect {
+            color,
+            width,
+            frame,
+            ..
+        } => {
+            check_places(frame)?;
+            Some((color, width))
         }
-        if let CanvasShape::Text { size, .. } = shape {
-            check_font(*size)
-                .map_err(|why| Error::Value(format!("shape {count} of the drawing: {why}")))?;
+        CanvasShape::RoundRect {
+            color,
+            width,
+            frame,
+            radius,
+            ..
+        } => {
+            check_places(frame)?;
+            check_places(&[*radius])?;
+            Some((color, width))
+        }
+        CanvasShape::Circle {
+            color,
+            width,
+            center,
+            radius,
+            ..
+        } => {
+            check_places(center)?;
+            check_places(&[*radius])?;
+            Some((color, width))
+        }
+        CanvasShape::Polyline {
+            color,
+            width,
+            points,
+            ..
+        }
+        | CanvasShape::Polygon {
+            color,
+            width,
+            points,
+            ..
+        } => {
+            check_places(points.as_flattened())?;
+            Some((color, width))
+        }
+        CanvasShape::Text {
+            color,
+            width,
+            at,
+            size,
+            ..
+        } => {
+            check_places(at)?;
+            check_font(*size)?;
+            Some((color, width))
+        }
+        CanvasShape::Part { frame, .. } => {
+            check_places(frame)?;
+            None
+        }
+    };
+    let Some((color, width)) = color else {
+        return Ok(());
+    };
+    check_places(&[*width])?;
+    let odd = color.iter().find_map(|one| match one {
+        ShapeColor::Role(role) if !(1..=5).contains(role) => Some(role),
+        _ => None,
+    });
+    odd.map_or(Ok(()), |role| Err(format!("there is no colour -{role}")))
+}
+
+/// Whether these are places and sizes that every platform can draw with. The pen asks this
+/// too, which knows the line of the application.
+pub(crate) fn check_places(numbers: &[f64]) -> Result<(), String> {
+    for number in numbers {
+        check_number(*number)?;
+        if number.abs() > MAX_PLACE {
+            return Err(format!(
+                "{number} is too large to draw with: a place or a size is at most {MAX_PLACE}"
+            ));
         }
     }
     Ok(())
 }
 
-fn check_font(size: f64) -> Result<(), Error> {
-    match size.is_finite() && size >= 0.0 {
+pub(crate) fn check_number(number: f64) -> Result<(), String> {
+    match number.is_finite() {
         true => Ok(()),
-        false => Err(Error::Value(format!("a font cannot have the size {size}"))),
+        false => Err(format!("{number} is no number to draw with")),
+    }
+}
+
+pub(crate) fn check_font(size: f64) -> Result<(), String> {
+    check_number(size)?;
+    match size {
+        0.0..=MAX_FONT => Ok(()),
+        ..0.0 => Err(format!("a font cannot have the size {size}")),
+        _ => Err(format!(
+            "a font cannot have the size {size}: it is at most {MAX_FONT}"
+        )),
     }
 }
 
@@ -155,6 +273,7 @@ impl library::Canvas for Canvas {
             change: Event::default(),
             frame: Event::default(),
             is_outdated: Cell::new(true),
+            is_drawn: Cell::default(),
         });
         drawing.view.connect(Rc::downgrade(&drawing));
         Ok(Canvas(drawing))
@@ -176,23 +295,25 @@ impl library::Canvas for Canvas {
             value.clone_into(&mut own.value.borrow_mut());
             own.show_value();
             own.set_outdated();
-            own.wake_later();
+            own.draw_later();
         }
         Ok(())
     }
 
     fn on_change(&self, tell: Box<dyn Fn(String)>) -> Result<(), Error> {
-        self.0.change.tell.replace(Some(tell));
+        let before = self.0.change.tell.replace(Some(tell.into()));
+        drop(before);
         if self.0.change.waits.get() {
-            self.0.view.later();
+            self.0.view.wake_later();
         }
         Ok(())
     }
 
     fn on_frame(&self, tell: Box<dyn Fn()>) -> Result<(), Error> {
-        self.0.frame.tell.replace(Some(tell));
-        if self.0.frame.waits.get() {
-            self.0.view.later();
+        let before = self.0.frame.tell.replace(Some(tell.into()));
+        drop(before);
+        if self.0.is_due() {
+            self.0.view.draw_later();
         }
         Ok(())
     }
@@ -214,7 +335,7 @@ impl library::Canvas for Canvas {
     }
 
     fn measure(&self, text: &str, size: f64) -> Result<(f64, f64), Error> {
-        check_font(size)?;
+        check_font(size).map_err(Error::Value)?;
         let [width, height] = self.0.view.measure(text, size);
         Ok((width, height))
     }
@@ -238,6 +359,7 @@ impl library::Canvas for Canvas {
         }
         let own = &self.0;
         own.is_outdated.set(false);
+        own.is_drawn.set(true);
         let can_be_chosen = choosable(&parts);
         own.parts.replace(parts);
         let value = own.value.borrow().clone();

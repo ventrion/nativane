@@ -85,8 +85,9 @@ impl Shown {
             .default_height(200)
             .build();
         window.present();
-        wait_until("a size", || heard.borrow().iter().any(|one| one == "frame"));
-        heard.take();
+        // It is asked for a drawing with the size, and maybe before that for the first focus.
+        wait_until("a size", || widget.width() > 0);
+        assert!(heard.take().iter().any(|one| one == "frame"));
         let shown = Shown {
             canvas,
             widget,
@@ -111,7 +112,10 @@ impl Shown {
 
     /// The names of the parts with the focus, and with its ring.
     fn focus(&self) -> (Option<String>, bool) {
-        let mut child = self.widget.first_child();
+        let mut child = self
+            .widget
+            .first_child()
+            .and_then(|layer| layer.first_child());
         while let Some(part) = child {
             if part.is_focus() {
                 let part = part.downcast::<Place>().unwrap();
@@ -461,6 +465,110 @@ fn a_text_is_that_of_a_label() {
 }
 
 #[test]
+fn a_letter_that_begins_before_its_place_is_whole_at_the_edge() {
+    gtk4::test_synced(|| {
+        let label = gtk4::Label::new(Some("Jf"));
+        let inside = label.clone();
+        let shown = Shown::within(60, 30, move |widget| {
+            let all = gtk4::Fixed::new();
+            all.put(&widget, 20.0, 0.0);
+            all.put(&inside, 20.0, 40.0);
+            all.upcast()
+        });
+        let all = shown.window.child().unwrap();
+        let text = |text: &str, at: [f64; 2]| Shape::Text {
+            color: [Role(2); 2],
+            opacity: 1.0,
+            width: FILL,
+            at,
+            size: 0.0,
+            text: text.into(),
+        };
+        let columns = |picture: &Picture, top: usize| {
+            let is_ink = |x: usize| (top..top + 30).any(|y| picture.at(x, y)[3] > 0);
+            let all: Vec<_> = (0..all.width() as usize).filter(|x| is_ink(*x)).collect();
+            (all[0], all[all.len() - 1])
+        };
+        shown.draw(vec![text("Jf", [0.0, 0.0])]);
+        let both = picture(&all, 1.0);
+        let of_label = columns(&both, 40);
+        assert!(
+            of_label.0 < 20,
+            "the J of this font begins before its place"
+        );
+        assert_eq!(columns(&both, 0), of_label);
+        for y in 0..label.height() as usize {
+            for x in 0..50 {
+                assert_near(both.at(x, y), both.at(x, y + 40));
+            }
+        }
+        // As little beyond the end, where the text ends with the canvas.
+        let (width, _) = shown.canvas.measure("Jf", 0.0).unwrap();
+        shown.draw(vec![text("Jf", [60.0 - width, 0.0])]);
+        let (_, right) = columns(&picture(&all, 1.0), 0);
+        let expected = 80.0 - width + (of_label.1 - 20) as f64;
+        assert!((right as f64 - expected).abs() <= 1.0, "{right} {expected}");
+        // What does not fit is cut off, and what is in front of it is not seen.
+        shown.draw(vec![
+            text("Jan Feb", [-10.0, 0.0]),
+            text("Jan Feb", [40.0, 0.0]),
+        ]);
+        assert_eq!(columns(&picture(&all, 1.0), 0), (20, 79));
+    });
+}
+
+#[test]
+fn it_asks_for_a_drawing_before_it_shows_or_is_given_the_focus() {
+    gtk4::test_synced(|| {
+        let canvas = crate::platform::Canvas::new().unwrap();
+        let widget = canvas.widget();
+        let sizes: Rc<RefCell<Vec<[f64; 2]>>> = Rc::default();
+        let log = Rc::clone(&sizes);
+        let own = Rc::new(canvas);
+        let weak = Rc::downgrade(&own);
+        let is_animated = Rc::new(Cell::new(true));
+        let animated = Rc::clone(&is_animated);
+        own.on_frame(Box::new(move || {
+            // Whoever is told of this one may call the library.
+            let canvas = weak.upgrade().unwrap();
+            let view = canvas.view().unwrap();
+            log.borrow_mut().push([view.0, view.1]);
+            animated.set(view.3);
+            canvas.draw(row(&["a", "b"])).unwrap();
+        }))
+        .unwrap();
+        assert!(sizes.borrow().is_empty(), "not within a function");
+        own.set_value("b").unwrap();
+        assert!(sizes.borrow().is_empty());
+        widget.set_size_request(80, 40);
+        let window = gtk4::Window::builder()
+            .default_width(300)
+            .default_height(200)
+            .build();
+        let all = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        all.append(&widget);
+        window.set_child(Some(&all));
+        // Nothing has a place yet, but who asks for the focus wants to know who takes it.
+        assert!(widget.grab_focus());
+        let focus = gtk4::prelude::GtkWindowExt::focus(&window).and_downcast::<Place>();
+        assert_eq!(*focus.unwrap().imp().name.borrow(), "b");
+        assert_eq!(sizes.take(), [[80.0, 40.0]], "the natural size");
+        window.present();
+        wait_until("a size", || widget.width() > 0);
+        pictures_of(window.upcast_ref(), 2);
+        assert_eq!(sizes.take(), [[300.0, 40.0]]);
+        // Nobody has seen what was there before.
+        assert!(!is_animated.get());
+        own.set_value("a").unwrap();
+        assert!(sizes.borrow().is_empty());
+        pictures_of(window.upcast_ref(), 2);
+        assert_eq!(sizes.take(), [[300.0, 40.0]]);
+        assert!(is_animated.get());
+        window.destroy();
+    });
+}
+
+#[test]
 fn a_drawing_is_wanted_for_a_reason_only() {
     gtk4::test_synced(|| {
         let shown = Shown::new(60, 40);
@@ -546,6 +654,9 @@ fn it_is_out_of_view_where_a_scrolled_view_does_not_show_it() {
             inside.set_child(Some(&all));
             inside.upcast()
         });
+        assert!(!shown.view().3, "it has shown nothing yet");
+        shown.draw(row(&["a"]));
+        pictures(&shown, 2);
         assert!(shown.view().3);
         let scroll_to = |place: f64| {
             view.vadjustment().set_value(place);
@@ -630,6 +741,46 @@ fn the_focus_goes_to_a_part_as_to_an_option_of_a_radio_group() {
     });
 }
 
+/// The number that a screen reader is told of a part, if it is that.
+fn is_told(part: &Place, relation: gtk4::AccessibleRelation, number: i32) -> bool {
+    use glib::translate::{IntoGlib as _, ToGlibPtr as _};
+    let part: &gtk4::Accessible = part.upcast_ref();
+    // SAFETY: the part is alive, such a relation has one number as its value, and the answer
+    // is ours to free.
+    #[allow(unsafe_code)]
+    unsafe {
+        let part = part.to_glib_none();
+        let relation = relation.into_glib();
+        let wrong = gtk4::ffi::gtk_test_accessible_check_relation(part.0, relation, number);
+        let is_right = wrong.is_null();
+        glib::ffi::g_free(wrong.cast());
+        is_right
+    }
+}
+
+#[test]
+fn a_screen_reader_is_told_the_place_of_a_part_and_their_number() {
+    use gtk4::AccessibleRelation::{PosInSet, SetSize};
+    gtk4::test_synced(|| {
+        let shown = Shown::new(100, 40);
+        // More, fewer, and as many in another order.
+        for names in [&["a", "b", "c"][..], &["b"], &["c", "a"], &["a", "c"]] {
+            shown.draw(row(names));
+            let layer = shown.widget.first_child().unwrap();
+            assert_eq!(layer.accessible_role(), gtk4::AccessibleRole::RadioGroup);
+            let mut child = layer.first_child();
+            for (place, name) in (1..).zip(names) {
+                let part = child.unwrap().downcast::<Place>().unwrap();
+                assert_eq!(part.name(), **name);
+                assert!(is_told(&part, PosInSet, place) && !is_told(&part, PosInSet, 9));
+                assert!(is_told(&part, SetSize, names.len() as i32));
+                child = part.next_sibling();
+            }
+            assert!(child.is_none());
+        }
+    });
+}
+
 #[test]
 fn the_ring_is_around_the_part_with_the_focus() {
     gtk4::test_synced(|| {
@@ -654,5 +805,55 @@ fn the_ring_is_around_the_part_with_the_focus() {
         gtk4::prelude::GtkWindowExt::set_focus_visible(&shown.window, false);
         pictures(&shown, 2);
         assert_eq!(shown.picture(2.0).ink()[2..], [0, 0]);
+    });
+}
+
+#[test]
+fn the_largest_numbers_leave_the_rest_of_the_drawing() {
+    gtk4::test_synced(|| {
+        let shown = Shown::new(100, 60);
+        let (color, opacity, most) = ([Rgba(0x00ff_00ff); 2], 1.0, 16_777_216.0);
+        let small = || filled(RED, 1.0, [90.0, 50.0, 10.0, 10.0]);
+        let is_there = |shape: Shape| {
+            shown.draw(vec![shape.clone(), small()]);
+            assert_eq!(shown.picture(1.0).at(95, 58), [255, 0, 0, 255], "{shape:?}");
+        };
+        for far in [most, -most] {
+            for width in [FILL, most] {
+                let points = vec![[far, far], [0.0, far], [far, 0.0]];
+                is_there(Shape::RoundRect {
+                    color,
+                    opacity,
+                    width,
+                    frame: [far, far, most, most],
+                    radius: most,
+                });
+                is_there(Shape::Circle {
+                    color,
+                    opacity,
+                    width,
+                    center: [far, far],
+                    radius: most,
+                });
+                is_there(Shape::Polygon {
+                    color,
+                    opacity,
+                    width,
+                    points,
+                });
+            }
+            is_there(part("a", [far, far, most, most]));
+        }
+        // More than Pango can count, which measures it wrongly.
+        for text in ["ab".to_owned(), "wide ".repeat(400)] {
+            is_there(Shape::Text {
+                color,
+                opacity,
+                width: FILL,
+                at: [0.0, 0.0],
+                size: 8_192.0,
+                text,
+            });
+        }
     });
 }

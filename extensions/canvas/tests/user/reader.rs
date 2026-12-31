@@ -15,6 +15,7 @@ const STATE_CHECKED: u32 = 1 << 4;
 const STATE_SENSITIVE: u32 = 1 << 24;
 
 /// An object of the program: who has it, and its path.
+#[derive(Clone)]
 struct Object {
     bus: DBusConnection,
     owner: String,
@@ -122,21 +123,45 @@ pub fn choose(process: u32, canvas: &str, place: usize) {
     assert_eq!(done.unwrap().get(), Some((true,)));
 }
 
+/// The role and the name of what is in the canvas with this name, but what has neither a
+/// meaning nor a name.
+pub fn inside(process: u32, canvas: &str) -> Vec<(String, String)> {
+    let all = below(find(process, canvas));
+    let of = |one: &Object| Some((one.role()?, one.property(ACCESSIBLE, "Name")?.get()?));
+    let all = all.iter().filter_map(of);
+    all.filter(|(role, _)| role != "panel" && role != "generic")
+        .collect()
+}
+
 fn parts(process: u32, canvas: &str) -> Vec<Object> {
-    let host = find(process, canvas).into_iter();
-    let inside = host.flat_map(|host| host.children());
-    inside.flat_map(|canvas| canvas.children()).collect()
+    let mut all = below(find(process, canvas));
+    all.retain(|one| one.role().as_deref() == Some("radio"));
+    all
+}
+
+/// All that is in an object, in the order of the tree.
+fn below(object: Option<Object>) -> Vec<Object> {
+    let children = object.iter().flat_map(Object::children);
+    let with_children = children.flat_map(|child| {
+        let inside = below(Some(child.clone()));
+        std::iter::once(child).chain(inside)
+    });
+    with_children.collect()
 }
 
 impl Object {
+    fn role(&self) -> Option<String> {
+        let role = self.call(ACCESSIBLE, "GetRoleName", None)?;
+        role.child_value(0).get()
+    }
+
     fn heard(&self) -> Option<Heard> {
         let state = self.call(ACCESSIBLE, "GetState", None)?;
         let state = state.child_value(0).iter().next()?.get::<u32>()?;
-        let role = self.call(ACCESSIBLE, "GetRoleName", None)?;
         let (width, height) = self.call(COMPONENT, "GetSize", None)?.get()?;
         Some(Heard {
             name: self.property(ACCESSIBLE, "Name")?.get()?,
-            role: role.child_value(0).get()?,
+            role: self.role()?,
             is_chosen: state & STATE_CHECKED != 0,
             is_enabled: state & STATE_SENSITIVE != 0,
             size: [width, height],

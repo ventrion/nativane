@@ -49,9 +49,14 @@ fn example(name: &str) -> PathBuf {
 
 impl Program {
     fn start(name: &str, variable: &str) -> Program {
-        let place = tempfile::tempdir().unwrap();
         let line =
             std::env::var(variable).unwrap_or_else(|_| example(name).to_str().unwrap().to_owned());
+        Program::run(&line)
+    }
+
+    /// Runs a command line, whose words have a `|` between them.
+    fn run(line: &str) -> Program {
+        let place = tempfile::tempdir().unwrap();
         let mut words = line.split('|');
         let directory = match cfg!(windows) {
             true => "LOCALAPPDATA",
@@ -281,6 +286,8 @@ fn a_user_operates_both_with_the_mouse_and_the_keys() {
     let user = User::at(stars.process.id());
     stars.act("none", ActionKind::Click, None).unwrap();
     stars.shows("rating", "0", "0 stars");
+    // The window has given it the first focus, on the star that was chosen then.
+    stars.act("open", ActionKind::Focus, None).unwrap();
     stars.act("rating", ActionKind::Focus, None).unwrap();
     // The first has the focus and is not chosen before the user says so.
     stars.shows("rating", "0", "0 stars");
@@ -315,6 +322,14 @@ fn a_screen_reader_gets_the_parts_and_chooses_one() {
         (!reader::parts_of(process, "Rating").is_empty()).then_some(())
     });
     assert_eq!(reader::parts_of(process, "Rating"), expected(3));
+    // GTK does not tell the bus the place of a part. A screen reader counts the buttons that
+    // are in one group, so there is nothing else.
+    let roles = reader::inside(process, "Rating").into_iter();
+    let roles: Vec<_> = roles.map(|(role, _)| role).collect();
+    assert_eq!(
+        roles,
+        ["radio group", "radio", "radio", "radio", "radio", "radio"]
+    );
     reader::choose(process, "Rating", 3);
     stars.shows("rating", "4", "4 stars");
     assert_eq!(reader::parts_of(process, "Rating"), expected(4));
@@ -324,4 +339,62 @@ fn a_screen_reader_gets_the_parts_and_chooses_one() {
         (parts.len() == 5 && parts.iter().all(|part| !part.is_enabled)).then_some(())
     });
     stars.close();
+}
+
+/// No test, but the program of the next one: a gauge, which gets parts and loses them.
+#[cfg(all(target_os = "linux", feature = "widget"))]
+#[test]
+#[ignore = "a program, which the test after it runs"]
+fn program_with_a_gauge() {
+    use nativane_canvas::{Color, Rect, canvas};
+
+    let app = nativane::App::new("dev.nativane.Gauge");
+    let done = app.run(|ui| {
+        let has_parts = ui.state(false);
+        let gauge = canvas(ui, has_parts, |pen, has_parts| {
+            let all = Rect::new(0.0, 0.0, pen.width(), pen.height());
+            pen.fill(Color::Accent).rect(all);
+            if *has_parts {
+                pen.part("all", "All of it", all);
+            }
+        });
+        gauge.id("gauge").accessible_label("Fuel");
+        let change = ui.checkbox().id("parts").text("Parts");
+        change
+            .checked(has_parts)
+            .on_change(move |now| has_parts.set(now));
+        let all = ui.column().child(gauge.width(60).height(20)).child(change);
+        ui.window().id("main").title("Gauge").child(all);
+    });
+    done.unwrap();
+}
+
+#[cfg(all(target_os = "linux", feature = "widget"))]
+#[test]
+fn a_screen_reader_gets_a_picture_where_nothing_can_be_chosen() {
+    use user::reader;
+
+    let test = std::env::current_exe().unwrap();
+    let words = [test.to_str().unwrap(), "program_with_a_gauge", "--ignored"];
+    let mut gauge = Program::run(&words.join("|"));
+    let process = gauge.process.id();
+    let picture = [("image".to_owned(), "Fuel".to_owned())];
+    let group = [
+        ("radio group".to_owned(), String::new()),
+        ("radio".to_owned(), "All of it".to_owned()),
+    ];
+    let hears = |what: &str, expected: &[(String, String)]| {
+        let mut last = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while last != expected && Instant::now() < deadline {
+            last = reader::inside(process, "Fuel");
+        }
+        assert_eq!(last, expected, "{what}");
+    };
+    hears("at first", &picture);
+    gauge.act("parts", ActionKind::Toggle, None).unwrap();
+    hears("with parts", &group);
+    gauge.act("parts", ActionKind::Toggle, None).unwrap();
+    hears("without them again", &picture);
+    gauge.close();
 }

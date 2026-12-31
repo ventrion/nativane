@@ -82,6 +82,8 @@ fn a_value_glides_with_the_pictures_and_then_all_is_still() {
         assert_eq!(drawn.take(), [0.0; 0], "nothing has changed");
     };
     arrives(0.0);
+    // It may have been drawn before the first layout too, for whoever asks for the focus.
+    pictures(2);
     is_still();
 
     // From picture to picture, and exactly there at the end.

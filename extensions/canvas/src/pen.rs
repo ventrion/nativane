@@ -1,6 +1,6 @@
 //! What an application draws with, written by hand on what is generated.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::panic::Location;
 use std::rc::Rc;
@@ -10,13 +10,15 @@ use nativane::untyped::Size;
 use nativane::{Rect, Signal, Ui};
 
 use crate::generated::{self, Canvas, CanvasDrawing};
+use crate::platform::{check_font, check_number, check_places};
 
 /// Makes a [`Canvas`], which shows what `draw` draws of the value of a state or a signal.
 ///
 /// `draw` runs when the value has changed, the size, or which part is chosen, and with each
-/// picture while a [`glide`](Pen::glide) is on its way. It begins with an empty drawing each
+/// picture while a [`glide`](Pen::glide) is on its way: right before the picture that shows
+/// it, so it only draws and does not wait for anything. It begins with an empty drawing each
 /// time. What holds for the function of [`Signal::map`] holds for it: it changes no state and
-/// reads no other one, so [`combine`](Signal::combine) several.
+/// reads no other one, so [`combine`](Signal::combine) several. Nor does it destroy the canvas.
 ///
 /// A canvas has no size by itself, so give it one, or let it [`grow`](Canvas::grow).
 ///
@@ -66,24 +68,38 @@ impl<T: 'static, F: FnMut(&mut Pen, &T)> Picture<T, F> {
     /// Draws, if there is a reason to.
     fn show(&mut self) {
         let Picture { pen, value, draw } = self;
-        let (width, height, time, is_animated, is_outdated) = pen.node.view();
-        let has_reason = is_outdated || pen.glides.is_moving || value.is_outdated();
-        if !has_reason || width <= 0.0 || height <= 0.0 {
+        let (mut width, mut height, time, is_animated, is_outdated) = pen.node.view();
+        let has_reason = is_outdated || pen.glides.get_mut().is_moving || value.is_outdated();
+        if !has_reason {
             return;
         }
-        (pen.width, pen.height, pen.text_size) = (width, height, 0.0);
-        pen.drawing = CanvasDrawing::default();
-        pen.glides.begin(time, is_animated);
+        if width <= 0.0 || height <= 0.0 {
+            // The platform may not have laid it out yet, but the parts are asked for: the
+            // layout of Nativane is done by then.
+            (width, height) = pen.given_size();
+        }
+        if width <= 0.0 || height <= 0.0 {
+            return;
+        }
+        (pen.width, pen.height) = (width, height);
+        pen.text_size.set(0.0);
+        pen.drawing.take();
+        pen.glides.get_mut().begin(time, is_animated);
         value.run(|value| draw(pen, value));
-        pen.glides.end();
+        if !pen.has_canvas() {
+            let why = "the drawing has destroyed its canvas";
+            report(pen.ui, "Canvas", "draw", pen.made, why);
+            return;
+        }
+        pen.glides.get_mut().end();
         if let Some((method, location, why)) = pen.wrong.take() {
             // The drawing before stays, until there is another reason to draw.
-            pen.glides.is_moving = false;
+            pen.glides.get_mut().is_moving = false;
             report(pen.ui, "Pen", method, location, why);
             return;
         }
-        pen.node.draw(&pen.drawing);
-        if pen.glides.is_moving {
+        pen.node.draw(pen.drawing.get_mut());
+        if pen.glides.get_mut().is_moving {
             pen.node.animate();
         }
     }
@@ -94,31 +110,58 @@ impl<T: 'static, F: FnMut(&mut Pen, &T)> Picture<T, F> {
 /// seen.
 ///
 /// A number that is infinite or none is an error, which names the line, and the drawing
-/// before stays.
+/// before stays. So it is with a place or a size of more than 16,777,216 on either side of 0,
+/// and a font of more than 8,192.
+// Its methods need no `&mut`, so that one of them can be asked within the call of another, as in
+// `pen.fill(color).rect(Rect::new(pen.width() - 10.0, 0.0, 10.0, 10.0))`.
 pub struct Pen {
     ui: Ui,
     node: Canvas,
+    /// The call that has made the canvas.
+    made: &'static Location<'static>,
     width: f64,
     height: f64,
-    text_size: f64,
-    drawing: CanvasDrawing,
-    glides: Glides,
-    /// The first call that was wrong: the method, its line and the reason.
-    wrong: Option<(&'static str, &'static Location<'static>, String)>,
+    text_size: Cell<f64>,
+    drawing: RefCell<CanvasDrawing>,
+    glides: RefCell<Glides>,
+    /// The first call that was wrong.
+    wrong: RefCell<Option<Wrong>>,
 }
 
+/// A method, its line and the reason.
+type Wrong = (&'static str, &'static Location<'static>, String);
+
 impl Pen {
+    #[track_caller]
     fn new(ui: Ui, node: Canvas) -> Pen {
         Pen {
             ui,
             node,
+            made: Location::caller(),
             width: 0.0,
             height: 0.0,
-            text_size: 0.0,
-            drawing: CanvasDrawing::default(),
-            glides: Glides::default(),
-            wrong: None,
+            text_size: Cell::default(),
+            drawing: RefCell::default(),
+            glides: RefCell::default(),
+            wrong: RefCell::default(),
         }
+    }
+
+    /// Whether the drawing has left it.
+    fn has_canvas(&self) -> bool {
+        let id = self.node.node_id();
+        let app = self.ui.application();
+        app.zip(id).is_some_and(|(app, id)| app.kind(id).is_ok())
+    }
+
+    /// The width and the height that the layout has given the canvas, or 0.
+    fn given_size(&self) -> (f64, f64) {
+        let id = self.node.node_id();
+        let app = self.ui.application();
+        let frame = app
+            .zip(id)
+            .and_then(|(app, id)| app.computed_frame(id).ok()?);
+        frame.map_or((0.0, 0.0), |frame| (frame.width, frame.height))
     }
 
     /// The width of the canvas.
@@ -132,13 +175,13 @@ impl Pen {
     }
 
     /// Fills the next shape: `pen.fill(Color::Accent).rect(bar)`.
-    pub fn fill(&mut self, paint: impl Into<Paint>) -> Brush<'_> {
+    pub fn fill(&self, paint: impl Into<Paint>) -> Brush<'_> {
         self.brush(paint.into(), -1.0)
     }
 
     /// Draws the outline of the next shape, with a line of this width. Half of it is on each
     /// side of the edge.
-    pub fn stroke(&mut self, paint: impl Into<Paint>, width: f64) -> Brush<'_> {
+    pub fn stroke(&self, paint: impl Into<Paint>, width: f64) -> Brush<'_> {
         // Below 0 is what fills. A line that is less than nothing wide is none.
         self.brush(paint.into(), if width < 0.0 { 0.0 } else { width })
     }
@@ -146,18 +189,19 @@ impl Pen {
     /// The size of the font of the texts that follow. At first it is that of a Label, to which
     /// 0 returns.
     #[track_caller]
-    pub fn text_size(&mut self, size: f64) {
-        if self.check("text_size", &[size]) {
-            match size < 0.0 {
-                true => self.refuse("text_size", format!("a font cannot have the size {size}")),
-                false => self.text_size = size,
-            }
+    pub fn text_size(&self, size: f64) {
+        match check_font(size) {
+            Ok(()) => self.text_size.set(size),
+            Err(why) => self.refuse("text_size", why),
         }
     }
 
     /// The size that this text has.
     pub fn measure(&self, text: &str) -> Size {
-        let (width, height) = self.node.measure(text, self.text_size);
+        if !self.has_canvas() {
+            return Size::default();
+        }
+        let (width, height) = self.node.measure(text, self.text_size.get());
         Size { width, height }
     }
 
@@ -168,18 +212,20 @@ impl Pen {
     /// Returns whether it is the chosen one. It shows nothing by itself, but the ring of the
     /// focus.
     #[track_caller]
-    pub fn part(&mut self, name: &str, text: &str, frame: Rect) -> bool {
+    pub fn part(&self, name: &str, text: &str, frame: Rect) -> bool {
         let Rect {
             x,
             y,
             width,
             height,
         } = frame;
-        if !self.check("part", &[x, y, width, height]) {
+        let frame = [x, y, width, height];
+        if let Err(why) = check_places(&frame) {
+            self.refuse("part", why);
             return false;
         }
-        self.drawing.part(name, text, [x, y, width, height]);
-        self.node.is_chosen(name)
+        self.drawing.borrow_mut().part(name, text, frame);
+        self.has_canvas() && self.node.is_chosen(name)
     }
 
     /// `value`, or a number on the way there: when a value of this name is another one than
@@ -189,12 +235,14 @@ impl Pen {
     /// The first value of a name is there at once, and so is each while nobody can see the
     /// canvas or the user has switched animations off.
     #[track_caller]
-    pub fn glide(&mut self, name: &str, value: f64, seconds: f64) -> f64 {
-        if !self.check("glide", &[value, seconds]) {
+    pub fn glide(&self, name: &str, value: f64, seconds: f64) -> f64 {
+        if let Err(why) = check_number(value).and_then(|()| check_number(seconds)) {
+            self.refuse("glide", why);
             return value;
         }
         // Not in a closure, which would lose the line.
-        let Some(now) = self.glides.glide(name, value, seconds) else {
+        let now = self.glides.borrow_mut().glide(name, value, seconds);
+        let Some(now) = now else {
             let why = format!("the name {name:?} has two values in this drawing");
             self.refuse("glide", why);
             return value;
@@ -202,7 +250,7 @@ impl Pen {
         now
     }
 
-    fn brush(&mut self, Paint { color, opacity }: Paint, line: f64) -> Brush<'_> {
+    fn brush(&self, Paint { color, opacity }: Paint, line: f64) -> Brush<'_> {
         Brush {
             pen: self,
             color,
@@ -211,22 +259,11 @@ impl Pen {
         }
     }
 
-    /// Whether these are numbers that can be drawn.
     #[track_caller]
-    fn check(&mut self, method: &'static str, numbers: &[f64]) -> bool {
-        match numbers.iter().find(|number| !number.is_finite()) {
-            Some(odd) => {
-                self.refuse(method, format!("{odd} is no number to draw with"));
-                false
-            }
-            None => true,
-        }
-    }
-
-    #[track_caller]
-    fn refuse(&mut self, method: &'static str, why: String) {
+    fn refuse(&self, method: &'static str, why: String) {
         let location = Location::caller();
-        self.wrong.get_or_insert((method, location, why));
+        let mut wrong = self.wrong.borrow_mut();
+        wrong.get_or_insert((method, location, why));
     }
 }
 
@@ -294,8 +331,9 @@ impl From<Color> for Paint {
 ///
 /// A shape that is less than nothing wide or high shows nothing, as it comes of itself in a
 /// small window.
+#[derive(Clone, Copy)]
 pub struct Brush<'a> {
-    pen: &'a mut Pen,
+    pen: &'a Pen,
     color: Color,
     opacity: f64,
     /// The width of the line, or below 0 to fill.
@@ -305,7 +343,7 @@ pub struct Brush<'a> {
 impl Brush<'_> {
     /// A rectangle.
     #[track_caller]
-    pub fn rect(&mut self, frame: Rect) {
+    pub fn rect(&self, frame: Rect) {
         let frame = [frame.x, frame.y, frame.width, frame.height];
         self.shape("rect", &frame, |drawing, color, opacity, line| {
             drawing.rect(color, opacity, line, frame);
@@ -314,7 +352,7 @@ impl Brush<'_> {
 
     /// A rectangle with round corners, whose radius is at most half of the shorter side.
     #[track_caller]
-    pub fn round_rect(&mut self, frame: Rect, radius: f64) {
+    pub fn round_rect(&self, frame: Rect, radius: f64) {
         let Rect {
             x,
             y,
@@ -329,7 +367,7 @@ impl Brush<'_> {
 
     /// A circle around a point.
     #[track_caller]
-    pub fn circle(&mut self, x: f64, y: f64, radius: f64) {
+    pub fn circle(&self, x: f64, y: f64, radius: f64) {
         self.shape(
             "circle",
             &[x, y, radius],
@@ -342,7 +380,7 @@ impl Brush<'_> {
     /// Lines from point to point, with round joints. Filled, it is a
     /// [`polygon`](Self::polygon).
     #[track_caller]
-    pub fn polyline(&mut self, points: &[(f64, f64)]) {
+    pub fn polyline(&self, points: &[(f64, f64)]) {
         let points: Vec<_> = points.iter().map(|&(x, y)| [x, y]).collect();
         let numbers = points.as_flattened();
         self.shape("polyline", numbers, |drawing, color, opacity, line| {
@@ -352,7 +390,7 @@ impl Brush<'_> {
 
     /// Lines from point to point and back to the first, with round joints.
     #[track_caller]
-    pub fn polygon(&mut self, points: &[(f64, f64)]) {
+    pub fn polygon(&self, points: &[(f64, f64)]) {
         let points: Vec<_> = points.iter().map(|&(x, y)| [x, y]).collect();
         let numbers = points.as_flattened();
         self.shape("polygon", numbers, |drawing, color, opacity, line| {
@@ -363,8 +401,8 @@ impl Brush<'_> {
     /// A text, whose upper left corner is there. Its size is that of
     /// [`Pen::text_size`].
     #[track_caller]
-    pub fn text(&mut self, x: f64, y: f64, text: &str) {
-        let size = self.pen.text_size;
+    pub fn text(&self, x: f64, y: f64, text: &str) {
+        let size = self.pen.text_size.get();
         self.shape("text", &[x, y], |drawing, color, opacity, line| {
             drawing.text(color, opacity, line, [x, y], size, text);
         });
@@ -373,17 +411,23 @@ impl Brush<'_> {
     /// Adds a shape, unless something is wrong with it.
     #[track_caller]
     fn shape(
-        &mut self,
+        &self,
         method: &'static str,
         numbers: &[f64],
         add: impl FnOnce(&mut CanvasDrawing, [f64; 2], f64, f64),
     ) {
-        let pen = &mut *self.pen;
-        if pen.check(method, numbers) && pen.check(method, &[self.opacity, self.line]) {
-            match self.color.codes() {
-                Ok(color) => add(&mut pen.drawing, color, self.opacity, self.line),
-                Err(why) => pen.refuse(method, why),
-            }
+        let checked = check_places(numbers)
+            .and_then(|()| check_number(self.opacity))
+            .and_then(|()| check_places(&[self.line]))
+            .and_then(|()| self.color.codes());
+        match checked {
+            Ok(color) => add(
+                &mut self.pen.drawing.borrow_mut(),
+                color,
+                self.opacity,
+                self.line,
+            ),
+            Err(why) => self.pen.refuse(method, why),
         }
     }
 }

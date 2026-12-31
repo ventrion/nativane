@@ -32,10 +32,12 @@ impl View {
 
     pub fn choose(&self, _: &str) {}
 
-    /// There is no loop.
-    pub fn later(&self) -> bool {
+    /// There is no loop, and no picture either.
+    pub fn draw_later(&self) -> bool {
         false
     }
+
+    pub fn wake_later(&self) {}
 
     pub fn size(&self) -> [f64; 2] {
         [300.0, 150.0]
@@ -164,6 +166,84 @@ mod tests {
         canvas.draw(vec![rect(5)]).unwrap();
         assert!(canvas.parts().is_empty());
         assert!(canvas.measure("a", -1.0).is_err() && canvas.measure("a", f64::NAN).is_err());
+    }
+
+    #[test]
+    fn what_no_platform_can_draw_is_refused() {
+        let (canvas, _) = with_parts(&["a"]);
+        let color = [ShapeColor::Role(1); 2];
+        let (opacity, width) = (1.0, -1.0);
+        // The largest number that is taken, or one more.
+        let shapes = |more: f64| {
+            let far = 16_777_216.0 + more;
+            let points = vec![[0.0, 0.0], [0.0, -far]];
+            [
+                CanvasShape::Rect {
+                    color,
+                    opacity,
+                    width,
+                    frame: [0.0, 0.0, far, 1.0],
+                },
+                CanvasShape::RoundRect {
+                    color,
+                    opacity,
+                    width,
+                    frame: [0.0; 4],
+                    radius: far,
+                },
+                CanvasShape::Circle {
+                    color,
+                    opacity,
+                    width,
+                    center: [-far, 0.0],
+                    radius: 1.0,
+                },
+                CanvasShape::Polyline {
+                    color,
+                    opacity,
+                    width: far,
+                    points: Vec::new(),
+                },
+                CanvasShape::Polygon {
+                    color,
+                    opacity,
+                    width,
+                    points,
+                },
+                CanvasShape::Text {
+                    color,
+                    opacity,
+                    width,
+                    at: [0.0, far],
+                    size: 0.0,
+                    text: "a".into(),
+                },
+                CanvasShape::Text {
+                    color,
+                    opacity,
+                    width,
+                    at: [0.0; 2],
+                    size: 8192.0 + more,
+                    text: "a".into(),
+                },
+                CanvasShape::Part {
+                    name: "b".into(),
+                    text: String::new(),
+                    frame: [far, 0.0, 1.0, 1.0],
+                },
+            ]
+        };
+        for shape in shapes(2.0) {
+            let error = canvas.draw(vec![shape]).unwrap_err().to_string();
+            let is_font = error.contains("a font cannot have the size 8194: it is at most 8192");
+            let is_far = error.contains("16777218 is too large to draw with");
+            assert!(is_font || is_far, "{error}");
+            assert_eq!(canvas.parts()[0].name, "a", "it stays");
+        }
+        for shape in shapes(0.0) {
+            canvas.draw(vec![shape]).unwrap();
+        }
+        assert!(canvas.measure("a", 8193.0).is_err());
     }
 
     #[test]

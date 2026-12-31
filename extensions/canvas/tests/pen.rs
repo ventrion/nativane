@@ -242,15 +242,46 @@ fn an_error_in_a_drawing_names_the_line_and_the_drawing_before_stays() {
         )]
     );
 
+    // More than a platform can draw, which would show nothing at all.
+    let most = 16_777_216.0;
+    let line = line!() + 3;
+    let errors = wrong(move |pen| {
+        pen.fill(Color::Text).circle(-most, most, most);
+        pen.fill(Color::Text).circle(0.0, 0.0, 1e39);
+    });
+    let why = "1000000000000000000000000000000000000000 is too large to draw with: a place or a \
+               size is at most 16777216";
+    assert_eq!(errors, [format!("{line} Pen.circle: {why}")]);
+    let line = line!() + 1;
+    let errors = wrong(move |pen| _ = pen.part("a", "", Rect::new(-most - 2.0, 0.0, 1.0, 1.0)));
+    let why = "-16777218 is too large to draw with: a place or a size is at most 16777216";
+    assert_eq!(errors, [format!("{line} Pen.part: {why}")]);
+    let line = line!() + 1;
+    let errors = wrong(move |pen| pen.stroke(Color::Text, 1e8).polyline(&[(0.0, 0.0)]));
+    let why = "100000000 is too large to draw with: a place or a size is at most 16777216";
+    assert_eq!(errors, [format!("{line} Pen.polyline: {why}")]);
+    let line = line!() + 3;
+    let errors = wrong(|pen| {
+        pen.text_size(8192.0);
+        pen.text_size(1e10);
+    });
+    let why = "a font cannot have the size 10000000000: it is at most 8192";
+    assert_eq!(errors, [format!("{line} Pen.text_size: {why}")]);
+
     // What lies in the numbers themselves, not in a small window.
     let (running, _) = start(|ui| {
         let new = canvas(ui, ui.state(()), |pen, ()| {
             let bar = Rect::new(0.0, 0.0, -8.0, -1.0);
             pen.part("bar", "", bar);
             pen.fill(Color::Accent.opacity(7.0)).round_rect(bar, -1.0);
-            let mut line = pen.stroke(Color::Accent, -1.0);
+            let line = pen.stroke(Color::Accent, -1.0);
             line.circle(0.0, 0.0, -1.0);
             line.polygon(&[]);
+            // The size of the pen within the call of a shape.
+            let right = pen.fill(Color::Text);
+            right.rect(Rect::new(pen.width() - 10.0, 0.0, 10.0, pen.height()));
+            // Of any size, as it is no place.
+            assert_eq!(pen.glide("sold", 1e300, 0.2), 1e300);
             pen.text_size(20.0);
             assert!(pen.measure("wide").width > 20.0);
         });
@@ -304,5 +335,41 @@ fn nothing_is_drawn_after_the_end() {
     width.set(2.0);
     running.turn();
     assert_eq!(count.get(), 0);
+    assert_eq!(running.errors(), [""; 0]);
+}
+
+#[test]
+fn a_drawing_that_destroys_its_canvas_is_an_error_at_the_line_of_the_application() {
+    let mut line = 0;
+    let (running, state) = start(|ui| {
+        let state = ui.state(0);
+        let own: Rc<Cell<Option<Canvas>>> = Rc::default();
+        let made = Rc::clone(&own);
+        line = line!() + 1;
+        let new = canvas(ui, state, move |pen, state| {
+            if *state > 0 {
+                own.take().unwrap().destroy();
+                // What the pen does after it is no other error.
+                assert!(!pen.part("a", "", Rect::default()));
+                assert_eq!(pen.measure("a"), nativane_canvas::Size::default());
+            }
+            pen.fill(Color::Text).circle(0.0, 0.0, 1.0);
+        });
+        made.set(Some(new));
+        ui.window().child(new);
+        state
+    });
+    assert_eq!(running.errors(), [""; 0]);
+    state.set(1);
+    running.turn();
+    let errors = running.errors();
+    let [error] = &errors[..] else {
+        panic!("{errors:?}");
+    };
+    let why = "the drawing has destroyed its canvas";
+    assert_eq!(error, &format!("{line} Canvas.draw: {why}"));
+    // It is over, without another one.
+    state.set(2);
+    running.turn();
     assert_eq!(running.errors(), [""; 0]);
 }

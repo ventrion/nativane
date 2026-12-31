@@ -56,4 +56,4 @@ After `fill` or `stroke`: `rect(frame)`, `round_rect(frame, radius)`, `circle(x,
 - **Colours are roles:** `Accent`, `Text`, `Muted`, `Background`, `Separator`. They follow light, dark and disabled. One of your own is `Color::Own(0x1c71d8, 0x78aeed)`, for light and for dark. `Color::Accent.opacity(0.5)` lets something through.
 - **Parts are the options of a RadioGroup** for the user. `value` is the name of the chosen one. Without an `on_change` that takes the choice over, it is undone.
 - **Each name is there once** in a drawing, for `part` and for `glide`.
-- **What is less than nothing wide or high** shows nothing, so a small window needs no `if`. A number that is infinite or none is an error with its line, and the drawing before stays.
+- **What is less than nothing wide or high** shows nothing, so a small window needs no `if`. A number that is infinite or none is an error with its line, and the drawing before stays. So is a place or a size of more than 16,777,216, and a font of more than 8,192.

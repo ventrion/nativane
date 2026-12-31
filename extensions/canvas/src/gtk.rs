@@ -1,6 +1,14 @@
 //! The canvas of GTK4: GSK draws the shapes and Pango the texts. Each part is a widget of its
 //! own that shows nothing but the ring of the focus. So GTK moves the focus to it and tells a
 //! screen reader its name, its place and whether it is chosen, as with a radio button.
+//!
+//! Between the canvas and the parts is a layer, which is what a screen reader knows: a group
+//! of radio buttons, or a picture where there are no parts. GTK takes no other role for a
+//! widget that is shown, so there is another layer when that changes.
+//!
+//! The clock of GTK makes a picture in steps: the callbacks for the time, the layout, and then
+//! the paint. The pen draws at the end of the layout, when the canvas has its size, and the
+//! parts get their places in another round of the layout. So the picture shows both.
 
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
@@ -24,13 +32,19 @@ mod imp {
         pub shapes: RefCell<Vec<CanvasShape>>,
         /// Those that can be chosen, which are the children.
         pub parts: RefCell<Vec<super::Place>>,
+        pub layer: RefCell<Option<super::Layer>>,
         pub value: RefCell<String>,
-        pub size: Cell<[i32; 2]>,
-        /// The font at the last picture, on which what `measure` returns depends.
+        /// None before the first layout.
+        pub size: Cell<Option<[i32; 2]>>,
+        /// The font at the last layout, on which what `measure` returns depends.
         pub font: RefCell<Option<pango::FontDescription>>,
-        /// The part that the button of the mouse went down on.
-        pub pressed: RefCell<Option<super::Place>>,
-        /// What waits for the clock of the pictures, and for the loop.
+        /// Whether a picture has shown a drawing since the widget came up.
+        pub is_seen: Cell<bool>,
+        /// The name of the part that the button of the mouse went down on.
+        pub pressed: RefCell<Option<String>>,
+        /// The clock of the pictures, which tells when a layout is done.
+        pub clock: RefCell<Option<(gdk::FrameClock, glib::SignalHandlerId)>>,
+        /// What waits for the next picture, and for the loop.
         pub tick: RefCell<Option<gtk4::TickCallbackId>>,
         pub waits: Cell<bool>,
     }
@@ -42,37 +56,64 @@ mod imp {
         type ParentType = gtk4::Widget;
 
         fn class_init(class: &mut Self::Class) {
-            class.set_accessible_role(gtk4::AccessibleRole::RadioGroup);
+            class.set_accessible_role(gtk4::AccessibleRole::Generic);
         }
     }
 
     impl ObjectImpl for Canvas {
         fn dispose(&self) {
-            while let Some(part) = self.obj().first_child() {
-                part.unparent();
-            }
+            unparent_children(self.obj().upcast_ref());
+        }
+    }
+
+    fn unparent_children(of: &gtk4::Widget) {
+        while let Some(child) = of.first_child() {
+            child.unparent();
         }
     }
 
     impl WidgetImpl for Canvas {
-        fn size_allocate(&self, width: i32, height: i32, _: i32) {
-            for part in &*self.parts.borrow() {
-                part.allocate_own();
+        fn realize(&self) {
+            self.parent_realize();
+            // The window has asked before, so its layout is done when this comes.
+            let weak = self.obj().downgrade();
+            let clock = self.obj().frame_clock().map(|clock| {
+                let id = clock.connect_layout(move |_| {
+                    if let Some(canvas) = weak.upgrade() {
+                        canvas.laid_out();
+                    }
+                });
+                (clock, id)
+            });
+            self.clock.replace(clock);
+        }
+
+        fn unrealize(&self) {
+            if let Some((clock, id)) = self.clock.take() {
+                clock.disconnect(id);
             }
-            if self.size.replace([width, height]) != [width, height] {
+            self.parent_unrealize();
+        }
+
+        fn size_allocate(&self, width: i32, height: i32, _: i32) {
+            if let Some(layer) = &*self.layer.borrow() {
+                // GTK wants to be asked before it is told.
+                layer.measure(gtk4::Orientation::Horizontal, -1);
+                layer.allocate(width, height, -1, None);
+            }
+            let size = Some([width, height]);
+            let font = self.obj().pango_context().font_description();
+            // GTK lays out anew after a change of the font, too.
+            let is_another = self.size.replace(size) != size;
+            if self.font.replace(font.clone()) != font || is_another {
                 self.obj().outdate();
             }
         }
 
         fn snapshot(&self, snapshot: &gtk4::Snapshot) {
             let canvas = self.obj();
-            let font = canvas.pango_context().font_description();
-            let before = self.font.replace(font.clone());
-            if before.is_some() && before != font {
-                canvas.outdate_later();
-            }
-            let [width, height] = self.size.get();
-            snapshot.push_clip(&rect([0.0, 0.0, width.into(), height.into()]));
+            let is_drawn = canvas.drawing().is_some_and(|drawing| drawing.is_drawn());
+            self.is_seen.set(is_drawn);
             // As much as the text of a Label fades.
             let is_faded = !canvas.is_sensitive();
             if is_faded {
@@ -82,11 +123,10 @@ mod imp {
             if is_faded {
                 snapshot.pop();
             }
-            snapshot.pop();
-            // Around its part, so also beyond the edge.
-            let focused = self.parts.borrow().iter().find(|p| p.is_focus()).cloned();
-            if let Some(part) = focused {
-                canvas.snapshot_child(&part, snapshot);
+            // The ring is around its part, so also beyond the edge.
+            let layer = self.layer.borrow().clone();
+            if let Some(layer) = layer {
+                canvas.snapshot_child(&layer, snapshot);
             }
         }
 
@@ -97,20 +137,67 @@ mod imp {
 
         fn unmap(&self) {
             self.parent_unmap();
-            // No picture comes any more, so what waits for one is told to give up.
+            self.is_seen.set(false);
+            let canvas = self.obj();
+            let Some(drawing) = canvas.drawing() else {
+                return;
+            };
+            // No picture comes any more, so what waits for one gets its end now.
             let tick = self.tick.take();
             if let Some(tick) = tick {
                 tick.remove();
-                self.obj().due_later();
+                drawing.set_due();
+            }
+            if drawing.is_due() {
+                canvas.wake_later();
             }
         }
 
         fn focus(&self, direction: gtk4::DirectionType) -> bool {
+            self.obj().draw_first();
             self.obj().move_focus(direction)
         }
 
         fn grab_focus(&self) -> bool {
+            self.obj().draw_first();
             self.obj().take_focus()
+        }
+    }
+
+    /// The group of the parts, or a picture. It lies over the whole canvas.
+    #[derive(Default)]
+    pub struct Layer;
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for Layer {
+        const NAME: &'static str = "NativaneCanvasLayer";
+        type Type = super::Layer;
+        type ParentType = gtk4::Widget;
+    }
+
+    impl ObjectImpl for Layer {
+        fn dispose(&self) {
+            unparent_children(self.obj().upcast_ref());
+        }
+    }
+
+    impl WidgetImpl for Layer {
+        fn size_allocate(&self, _: i32, _: i32, _: i32) {
+            let mut next = self.obj().first_child();
+            while let Some(part) = next {
+                next = part.next_sibling();
+                if let Some(part) = part.downcast_ref::<super::Place>() {
+                    part.allocate_own();
+                }
+            }
+        }
+
+        /// The others show nothing, and there may be many.
+        fn snapshot(&self, snapshot: &gtk4::Snapshot) {
+            let part = self.obj().focus_child();
+            if let Some(part) = part.filter(WidgetExt::is_focus) {
+                self.obj().snapshot_child(&part, snapshot);
+            }
         }
     }
 
@@ -132,8 +219,9 @@ mod imp {
             class.set_accessible_role(gtk4::AccessibleRole::Radio);
             // Which a screen reader has too.
             class.install_action(CHOOSE, None, |part, _, _| {
-                if let Some(canvas) = part.parent().and_downcast::<super::Canvas>() {
-                    canvas.choose(part);
+                let canvas = part.ancestor(super::Canvas::static_type());
+                if let Some(canvas) = canvas.and_downcast::<super::Canvas>() {
+                    canvas.choose(&part.name());
                 }
             });
             for key in [gdk::Key::space, gdk::Key::KP_Space] {
@@ -167,14 +255,24 @@ mod imp {
             if before.contains(gtk4::StateFlags::INSENSITIVE) != is_disabled {
                 part.update_state(&[accessible::State::Disabled(is_disabled)]);
             }
-            // It asks for a picture only where its style changes something.
+            // It asks for a picture only where its style changes something, and GTK passes that
+            // of a part on only if it was in the picture before.
             part.queue_draw();
+            if let Some(layer) = part.parent() {
+                layer.queue_draw();
+            }
         }
     }
 }
 
 glib::wrapper! {
     pub struct Canvas(ObjectSubclass<imp::Canvas>)
+        @extends gtk4::Widget,
+        @implements gtk4::Accessible, gtk4::Buildable, gtk4::ConstraintTarget;
+}
+
+glib::wrapper! {
+    pub struct Layer(ObjectSubclass<imp::Layer>)
         @extends gtk4::Widget,
         @implements gtk4::Accessible, gtk4::Buildable, gtk4::ConstraintTarget;
 }
@@ -198,7 +296,8 @@ impl View {
         let weak = canvas.downgrade();
         click.connect_pressed(move |_, _, x, y| {
             if let Some(canvas) = weak.upgrade() {
-                canvas.imp().pressed.replace(canvas.part_at(x, y));
+                let part = canvas.part_at(x, y);
+                canvas.imp().pressed.replace(part.map(|part| part.name()));
             }
         });
         let weak = canvas.downgrade();
@@ -207,14 +306,17 @@ impl View {
                 return;
             };
             let pressed = canvas.imp().pressed.take();
-            // As a button: with the mouse still on it.
-            if let Some(part) = pressed.filter(|part| canvas.part_at(x, y).as_ref() == Some(part)) {
+            // As a button: with the mouse still on it. The parts may have moved meanwhile, and
+            // the name that was pressed is what counts.
+            let part = canvas.part_at(x, y);
+            if let Some(part) = part.filter(|part| pressed == Some(part.name())) {
                 click.set_state(gtk4::EventSequenceState::Claimed);
                 part.grab_focus();
-                canvas.choose(&part);
+                canvas.choose(&part.name());
             }
         });
         canvas.add_controller(click);
+        canvas.connect_parent_notify(Canvas::name_layer);
         Ok(View(canvas))
     }
 
@@ -246,14 +348,24 @@ impl View {
         }
     }
 
-    /// Has the drawing woken from the loop.
-    pub fn later(&self) -> bool {
-        self.0.wake_later();
+    /// Has the pen draw before the next picture.
+    pub fn draw_later(&self) -> bool {
+        self.0.draw_later();
         true
     }
 
+    /// Has the loop tell what waits to be told.
+    pub fn wake_later(&self) {
+        self.0.wake_later();
+    }
+
+    /// That of the last layout, or else the natural one.
     pub fn size(&self) -> [f64; 2] {
-        self.0.imp().size.get().map(f64::from)
+        let size = self.0.imp().size.get().unwrap_or_else(|| {
+            [gtk4::Orientation::Horizontal, gtk4::Orientation::Vertical]
+                .map(|along| self.0.measure(along, -1).1)
+        });
+        size.map(f64::from)
     }
 
     pub fn time(&self) -> f64 {
@@ -263,14 +375,20 @@ impl View {
     }
 
     pub fn is_animated(&self) -> bool {
-        self.0.settings().is_gtk_enable_animations() && self.0.is_in_view()
+        // Before the first picture there is nothing that could move.
+        self.0.imp().is_seen.get()
+            && self.0.settings().is_gtk_enable_animations()
+            && self.0.is_in_view()
     }
 
     /// Tells the drawing when the next picture comes.
     pub fn animate(&self) {
         if !self.0.is_mapped() {
             // None comes.
-            self.0.due_later();
+            if let Some(drawing) = self.0.drawing() {
+                drawing.set_due();
+                self.0.wake_later();
+            }
             return;
         }
         if self.0.imp().tick.borrow().is_some() {
@@ -281,7 +399,7 @@ impl View {
             drop(canvas.imp().tick.take());
             if let Some(drawing) = canvas.drawing() {
                 drawing.set_due();
-                drawing.wake();
+                canvas.draw_later();
             }
             glib::ControlFlow::Break
         });
@@ -299,25 +417,35 @@ impl Canvas {
         self.imp().drawing.borrow().upgrade()
     }
 
-    /// Another drawing is needed.
+    /// Another drawing is needed, for the next picture.
     fn outdate(&self) {
         if let Some(drawing) = self.drawing() {
             drawing.set_outdated();
-            drawing.wake();
+            self.draw_later();
         }
     }
 
-    fn outdate_later(&self) {
-        if let Some(drawing) = self.drawing() {
-            drawing.set_outdated();
-            self.wake_later();
+    /// Has the pen draw with the next picture, or if none comes from the loop.
+    fn draw_later(&self) {
+        let clock = self.imp().clock.borrow().as_ref().map(|one| one.0.clone());
+        match clock.filter(|_| self.is_mapped()) {
+            Some(clock) => clock.request_phase(gdk::FrameClockPhase::LAYOUT),
+            None => self.wake_later(),
         }
     }
 
-    fn due_later(&self) {
+    /// The window has laid out what is in it, and paints it next.
+    fn laid_out(&self) {
+        let has_size = self.is_mapped() && self.imp().size.get().is_some();
+        if let Some(drawing) = self.drawing().filter(|_| has_size) {
+            drawing.draw();
+        }
+    }
+
+    /// Somebody wants to know the parts, maybe before there was a layout.
+    fn draw_first(&self) {
         if let Some(drawing) = self.drawing() {
-            drawing.set_due();
-            self.wake_later();
+            drawing.draw_first();
         }
     }
 
@@ -331,11 +459,54 @@ impl Canvas {
             if let Some(canvas) = weak.upgrade() {
                 canvas.imp().waits.set(false);
                 if let Some(drawing) = canvas.drawing() {
-                    drawing.wake();
+                    drawing.tell_change();
+                    match canvas.is_mapped() {
+                        true if drawing.is_due() => canvas.draw_later(),
+                        true => {}
+                        false => drawing.draw(),
+                    }
                 }
             }
             glib::ControlFlow::Break
         });
+    }
+
+    /// The layer with this role, which is another one if the role is.
+    fn layer(&self, role: gtk4::AccessibleRole) -> Layer {
+        let now = self.imp().layer.borrow().clone();
+        if let Some(layer) = now.filter(|layer| layer.accessible_role() == role) {
+            return layer;
+        }
+        let layer: Layer = glib::Object::builder()
+            .property("accessible-role", role)
+            .build();
+        // The parts may lie beyond the canvas, where they would take the clicks of others. The
+        // canvas knows itself which part a click is on.
+        layer.set_can_target(false);
+        let before = self.imp().layer.replace(Some(layer.clone()));
+        if let Some(before) = before {
+            before.unparent();
+        }
+        layer.set_parent(self);
+        self.name_layer();
+        layer
+    }
+
+    /// Names the picture. The name for people is that of the widget around the canvas, as an
+    /// application names the node and not the widget in it.
+    fn name_layer(&self) {
+        let layer = self.imp().layer.borrow().clone();
+        let picture = layer.filter(|one| one.accessible_role() == gtk4::AccessibleRole::Img);
+        let Some(picture) = picture else {
+            return;
+        };
+        match self.parent() {
+            Some(around) => {
+                let names: [&gtk4::Accessible; 1] = [around.upcast_ref()];
+                picture.update_relation(&[accessible::Relation::LabelledBy(&names)]);
+            }
+            None => picture.reset_relation(gtk4::AccessibleRelation::LabelledBy),
+        }
     }
 
     /// Whether the user could see something of it.
@@ -375,11 +546,19 @@ impl Canvas {
                     .iter()
                     .all(|part| names.next().is_some_and(|name| *name == part.name))
         };
+        let role = match parts.is_empty() {
+            true => gtk4::AccessibleRole::Img,
+            false => gtk4::AccessibleRole::RadioGroup,
+        };
+        // A group that loses its last part stays until that is gone.
+        let group = (!parts.is_empty()).then(|| self.layer(role));
         while places.borrow().len() < parts.len() {
             let place: Place = glib::Object::new();
             place.set_focusable(true);
             place.tell_chosen();
-            place.set_parent(self);
+            if let Some(group) = &group {
+                place.set_parent(group);
+            }
             places.borrow_mut().push(place);
         }
         let superfluous = places.borrow_mut().split_off(parts.len());
@@ -406,8 +585,9 @@ impl Canvas {
         for place in superfluous {
             place.unparent();
         }
+        let layer = self.layer(role);
         if has_moved {
-            self.queue_allocate();
+            layer.queue_allocate();
         }
     }
 
@@ -461,7 +641,7 @@ impl Canvas {
         match part {
             Some(part) => {
                 part.grab_focus();
-                self.choose(&part);
+                self.choose(&part.name());
                 true
             }
             None => self.keynav_failed(direction),
@@ -469,15 +649,18 @@ impl Canvas {
     }
 
     /// The user chooses a part.
-    fn choose(&self, part: &Place) {
-        let name = part.imp().name.borrow().clone();
+    fn choose(&self, name: &str) {
         if let Some(drawing) = self.drawing() {
-            drawing.choose(&name);
+            drawing.choose(name);
         }
     }
 
-    /// The uppermost part at this place.
+    /// The uppermost part at this place, which may lie beyond the canvas while the button of
+    /// the mouse is held. There is none then.
     fn part_at(&self, x: f64, y: f64) -> Option<Place> {
+        if !self.contains(x, y) {
+            return None;
+        }
         let parts = self.imp().parts.borrow();
         let is_there = |part: &&Place| {
             let [left, top, width, height] = part.imp().frame.get();
@@ -488,6 +671,10 @@ impl Canvas {
 }
 
 impl Place {
+    fn name(&self) -> String {
+        self.imp().name.borrow().clone()
+    }
+
     /// Becomes this part, and returns whether it has another frame.
     fn take(&self, part: Part) -> bool {
         let own = self.imp();
@@ -607,6 +794,9 @@ fn is_light(color: &gdk::RGBA) -> bool {
 
 fn draw(canvas: &Canvas, snapshot: &gtk4::Snapshot, shapes: &[CanvasShape]) {
     let palette = Palette::of(canvas);
+    let size = canvas.imp().size.get().unwrap_or_default().map(f64::from);
+    let whole = rect([0.0, 0.0, size[0], size[1]]);
+    snapshot.push_clip(&whole);
     for shape in shapes {
         match *shape {
             CanvasShape::Rect {
@@ -667,10 +857,16 @@ fn draw(canvas: &Canvas, snapshot: &gtk4::Snapshot, shapes: &[CanvasShape]) {
                 opacity,
                 width,
                 at: [x, y],
-                size,
+                size: font,
                 ref text,
             } => {
-                let (color, layout) = (palette.color(color, opacity), layout(canvas, text, size));
+                let layout = layout(canvas, text, font);
+                let color = palette.color(color, opacity);
+                let wider = around_letters(&layout, [x, y], size);
+                if let Some(wider) = &wider {
+                    snapshot.pop();
+                    snapshot.push_clip(wider);
+                }
                 snapshot.save();
                 snapshot.translate(&graphene::Point::new(x as f32, y as f32));
                 if width < 0.0 {
@@ -681,10 +877,48 @@ fn draw(canvas: &Canvas, snapshot: &gtk4::Snapshot, shapes: &[CanvasShape]) {
                     stroke(snapshot, &path.to_path(), width, &color);
                 }
                 snapshot.restore();
+                if wider.is_some() {
+                    snapshot.pop();
+                    snapshot.push_clip(&whole);
+                }
             }
             CanvasShape::Part { .. } => {}
         }
     }
+    snapshot.pop();
+}
+
+/// What is seen of a text at this place in a canvas of this size, if that is more than the
+/// canvas. A letter may be larger than the room that it has in its line: a J begins before it.
+/// A Label shows that, and so does the canvas, on each side where the text itself is inside.
+fn around_letters(
+    layout: &pango::Layout,
+    [x, y]: [f64; 2],
+    [width, height]: [f64; 2],
+) -> Option<graphene::Rect> {
+    let (ink, room) = layout.extents();
+    let edges = |of: pango::Rectangle| {
+        let [left, top, width, height] = [of.x(), of.y(), of.width(), of.height()]
+            .map(|units| f64::from(units) / f64::from(pango::SCALE));
+        let (right, bottom) = (left + width, top + height);
+        [x + left, y + top, x + right, y + bottom]
+    };
+    let (ink, room) = (edges(ink), edges(room));
+    // The smallest part that Pango counts is no reason to cut something off.
+    let is_inside = |far: f64, end: f64| far <= end + 1.0 / f64::from(pango::SCALE);
+    // One more pixel for the smooth edge.
+    let before = |at: usize| match room[at] >= 0.0 && ink[at] < 0.0 {
+        true => ink[at].floor() - 1.0,
+        false => 0.0,
+    };
+    let after = |at: usize, end: f64| match is_inside(room[at], end) && ink[at] > end {
+        true => ink[at].ceil() + 1.0,
+        false => end,
+    };
+    let [left, top] = [before(0), before(1)];
+    let [right, bottom] = [after(2, width), after(3, height)];
+    let is_wider = left < 0.0 || top < 0.0 || right > width || bottom > height;
+    is_wider.then(|| rect([left, top, right - left, bottom - top]))
 }
 
 /// A rectangle, whose corners may be so round that it is a circle.

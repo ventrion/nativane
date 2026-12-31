@@ -1,11 +1,14 @@
 //! A user with a mouse and a keyboard at a program that runs in a process of its own, with
 //! the extension XTEST of the X server, which knows no difference to a real one.
+// Each test takes what it needs.
+#![allow(dead_code)]
 
 use nativane::gtk::gtk4::glib::variant::ToVariant as _;
 use x11rb::connection::Connection as _;
 use x11rb::protocol::xproto::{
     AtomEnum, BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, ConfigureWindowAux, ConnectionExt as _,
-    InputFocus, KEY_PRESS_EVENT, KEY_RELEASE_EVENT, MOTION_NOTIFY_EVENT, StackMode, Window,
+    ImageFormat, InputFocus, KEY_PRESS_EVENT, KEY_RELEASE_EVENT, MOTION_NOTIFY_EVENT, StackMode,
+    Window,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
@@ -96,22 +99,57 @@ impl User {
     }
 
     /// At a place in the content of the window, which is so high.
-    pub fn click(&self, [x, y]: [f64; 2], height: f64) {
+    pub fn click(&self, at: [f64; 2], height: f64) {
+        let at = self.on_screen(at, height);
+        self.act(|send| {
+            send(MOTION_NOTIFY_EVENT, 0, at);
+            send(BUTTON_PRESS_EVENT, 1, [0, 0]);
+            send(BUTTON_RELEASE_EVENT, 1, [0, 0]);
+        });
+    }
+
+    /// Presses the button of the mouse there, and holds it.
+    pub fn hold(&self, at: [f64; 2], height: f64) {
+        let at = self.on_screen(at, height);
+        self.act(|send| {
+            send(MOTION_NOTIFY_EVENT, 0, at);
+            send(BUTTON_PRESS_EVENT, 1, [0, 0]);
+        });
+    }
+
+    /// Lets the button go there.
+    pub fn let_go(&self, at: [f64; 2], height: f64) {
+        let at = self.on_screen(at, height);
+        self.act(|send| {
+            send(MOTION_NOTIFY_EVENT, 0, at);
+            send(BUTTON_RELEASE_EVENT, 1, [0, 0]);
+        });
+    }
+
+    /// Where on the screen a place in the content of the window is, which is so high.
+    fn on_screen(&self, [x, y]: [f64; 2], height: f64) -> [i16; 2] {
         let area = self.x.get_geometry(self.window).unwrap().reply().unwrap();
         // Around a window is its shadow, if the screen can show one, and above the content
         // is the title bar.
         let shadow = self.property(self.window, "_GTK_FRAME_EXTENTS");
         let [left, bottom] = [0, 3].map(|side| shadow.get(side).copied().unwrap_or(0));
         let top = f64::from(area.height) - f64::from(bottom) - height;
-        let at = [
+        [
             f64::from(area.x) + f64::from(left) + x,
             f64::from(area.y) + top + y,
-        ];
-        self.act(|send| {
-            send(MOTION_NOTIFY_EVENT, 0, at.map(|at| at as i16));
-            send(BUTTON_PRESS_EVENT, 1, [0, 0]);
-            send(BUTTON_RELEASE_EVENT, 1, [0, 0]);
-        });
+        ]
+        .map(|at| at as i16)
+    }
+
+    /// What the screen shows of the window: its width, and each pixel as blue, green, red
+    /// and one more.
+    pub fn sees(&self) -> (usize, Vec<u8>) {
+        let area = self.x.get_geometry(self.window).unwrap().reply().unwrap();
+        let (width, height) = (area.width, area.height);
+        let image = self
+            .x
+            .get_image(ImageFormat::Z_PIXMAP, self.window, 0, 0, width, height, !0);
+        (width.into(), image.unwrap().reply().unwrap().data)
     }
 
     pub fn press(&self, key: Key) {
