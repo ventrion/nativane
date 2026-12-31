@@ -96,7 +96,6 @@ def describe(directory: Path, nativane: str) -> None:
     if not (directory / "include" / f"{prefix}.hpp").is_file():
         fail(f"include/{prefix}.hpp is not there: run nativane-bindgen")
 
-    workspace = Path(metadata["workspace_root"])
     values = {
         "name": name,
         "prefixed": prefix,
@@ -104,7 +103,6 @@ def describe(directory: Path, nativane: str) -> None:
         "module": module,
         "python": python,
         "cargo_target": Path(metadata["target_directory"]).as_posix(),
-        "lock": "--locked" if (workspace / "Cargo.lock").is_file() else "",
     }
     for key, value in values.items():
         print(f"{key}={shlex.quote(value)}")

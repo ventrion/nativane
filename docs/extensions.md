@@ -70,6 +70,8 @@ This writes the C header, the bindings of all languages, `src/generated.rs` with
 name = "nativane-sample"
 version = "0.1.0"
 edition = "2024"
+# What goes into the crate: not the other languages, or what has been built here.
+include = ["/src", "/examples/*.rs", "/extension.toml", "/LICENSE*", "/README.md"]
 
 [lib]
 # For applications in Rust, and for all others.
@@ -85,7 +87,7 @@ c-abi = []
 widget = ["dep:gtk4", "dep:windows", "dep:objc2", "dep:objc2-app-kit", "dep:objc2-foundation"]
 
 [dependencies]
-nativane = { path = "../nativane/crates/nativane", optional = true }
+nativane = { version = "0.1.0", path = "../nativane/crates/nativane", optional = true }
 
 # In the versions that Nativane has, so that both have the same type of widget. Keep all three
 # also if you leave a platform out: `widget` names them, and only that of the target is built.
@@ -527,6 +529,25 @@ NATIVANE_INSPECT=1 go run ./examples/number
 ```
 
 In each language, the commands of step 4 print the same.
+
+## 9. Make the packages
+
+To give your extension to others, run this in its directory, in Git Bash on Windows:
+
+```sh
+../nativane/scripts/release/extension.sh build
+```
+
+It publishes nothing. `target/packages/<name>/` then has, for the platform that you are on:
+
+- `<name>-<version>.crate`, the crate, which it has built from what is in it.
+- `<name>-<version>-<platform>.tar.gz`, on Windows `.zip`: the shared library, the headers and a CMake package, for `find_package(<name>)` and the target `<name>::<name>`, which brings Nativane's along.
+- the wheel, with the library in it, which needs the wheel `nativane` of the minor version that you built with.
+- `go-proxy/`, your module as a proxy of Go serves it, to try it with `GOPROXY=file://...` before you tag it. Its library is the one in the archive, as with Nativane: whoever uses it names that directory in `CGO_LDFLAGS`.
+
+You need what Nativane's own release needs: CMake, [uv](https://docs.astral.sh/uv/), and on Linux GTK 4.14 or later with `patchelf`, so that the packages are those of one platform: build on each that you support. The version is that of `Cargo.toml`; `python/pyproject.toml` has to have the same and `nativane~=<version of Nativane>`, and `go/go.mod` has to require that version of Nativane, as a `replace` does not count for those who use your module. A file `LICENSE` in your directory goes into the packages.
+
+Then try them: build those of Nativane with `../nativane/scripts/release/library.sh build`, and run `../nativane/scripts/release/extension.sh test`. It builds your programs in an empty directory from the packages alone, starts each, and runs `examples/operate.sh` on it, a script of commands of `nativane`. It needs a display and Go.
 
 ## On Windows
 

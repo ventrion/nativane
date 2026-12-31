@@ -161,6 +161,7 @@ steps_core() {
     step binding-tests-built all_tests_built "$logs/core/binding-test.log" crates/nativane
     step sample-clippy cargo clippy --locked "${sample[@]}" --all-targets -- -D warnings
     step sample-test cargo test --locked "${sample[@]}"
+    step extension-packages scripts/extension-packages.sh
     step ffi-clippy cargo clippy --locked "${ffi[@]}" --all-targets -- -D warnings
     step ffi-test cargo test --locked "${ffi[@]}"
     step ffi-c-tests scripts/c-tests.sh headless

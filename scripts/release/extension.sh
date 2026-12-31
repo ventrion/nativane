@@ -46,6 +46,9 @@ eval "$described"
 quick=''
 [[ ${NATIVANE_PACKAGES:-} != quick ]] || quick=yes
 library=$prefix$prefixed.$extension
+# Those of Nativane are released with what its lock file says.
+lock=''
+[[ $directory != "$root"/extensions/* ]] || lock=--locked
 packages=$cargo_target/packages/$name
 work=$cargo_target/packages-work/$name
 archive=$name-$version-$platform
@@ -81,8 +84,8 @@ licences() {
     for file in "$directory"/LICENSE*; do
         [[ ! -f $file ]] || cp "$file" "$work/licences"
     done
-    # An extension in the checkout of Nativane has its licence.
-    if [[ ! -f $work/licences/LICENSE && $directory == "$root"/* ]]; then
+    # An extension of Nativane has its licence.
+    if [[ ! -f $work/licences/LICENSE && $directory == "$root"/extensions/* ]]; then
         cp "$root/LICENSE" "$work/licences"
     fi
     [[ -n $(ls "$work/licences") ]] ||

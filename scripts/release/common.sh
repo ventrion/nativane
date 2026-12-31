@@ -3,7 +3,7 @@
 #
 # It has to work with the Bash of macOS, version 3.2, and with Git Bash.
 
-root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
 is_windows='' is_macos=''
 if [[ $(uname) == Darwin ]]; then
     is_macos=yes
