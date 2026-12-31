@@ -990,7 +990,8 @@ fn nothing_of_the_user_is_given() {
                 camera: () => media({ video: true }),
                 microphone: () => media({ audio: true }),
                 state: () => w.navigator.permissions.query({ name: 'geolocation' })
-                    .then((s) => { throw s.state }, () => { throw 'unknown' }),
+                    .then((s) => { throw s.state === 'granted' ? 'granted' : 'not granted' },
+                        () => { throw 'unknown' }),
             };
         };
         const ask = async () => {
@@ -1028,13 +1029,14 @@ fn nothing_of_the_user_is_given() {
     all.hears("title Asked");
     let answers = server.asked("/answers").into_iter();
     let answers: Vec<_> = answers.map(|one| one.replace("%20", " ")).collect();
-    // On macOS there are no such functions.
+    // On macOS there are no such functions. The state of the place is "prompt" on macOS 15,
+    // although nobody is asked.
     let no = if cfg!(target_os = "macos") {
         "TypeError"
     } else {
         "NotAllowedError"
     };
-    let frame = format!("place refused 1, camera {no}, microphone {no}, state denied");
+    let frame = format!("place refused 1, camera {no}, microphone {no}, state not granted");
     let page = format!(
         "screen {no}, {frame}, secure true, fullscreen false, speech undefined, notes denied"
     );

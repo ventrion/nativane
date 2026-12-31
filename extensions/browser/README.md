@@ -63,6 +63,7 @@ The user may choose a file for a page, or drop one into it, which gives it to a 
 | `alert`, `confirm`, `prompt` | shown in the view | nothing is shown; the answers are "no" and nothing |
 | a page that asks for a `file:` address | the engine ignores it, and nobody hears of it | the same |
 | the camera, the microphone and the screen | WebKit asks the library, which refuses | pages have no functions for them, as macOS would ask the user before WebKit asks the library |
+| `navigator.permissions.query` for the place | "denied" | "prompt" on macOS 15, but nobody is asked and it is refused |
 | a PDF | shown by a page of the engine | refused as a download, as the view for it has a button that writes the file and opens Preview |
 | Tab in the page | goes to all fields, buttons and links | to buttons and links only with the setting "Keyboard navigation" |
 
