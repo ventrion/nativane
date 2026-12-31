@@ -983,9 +983,9 @@ if (nva_app_run(app) != NVA_OK)
 | a callback | function pointer, `void *`, release function | see below |
 | records | a count, three functions, `void *`, release function | [see below](#records-of-a-table) |
 | a widget of the platform | `GtkWidget *`, `HWND`, `NSView *` | only in the headers for one platform |
-| the place for a number | `int32_t *` | what the function gives in addition; it may be NULL |
+| the place for a number | `int32_t *`, or `double *` for a length | what the function gives in addition; it may be NULL |
 
-**Names.** `nva_<kind>_new`, `nva_<kind>_set_<property>`, `nva_<kind>_bind_<property>` and `nva_<kind>_on_<event>` exist for each kind, and for each property and event it has, but no `bind` for a property whose value is a node. What is the same for nodes of every kind is `nva_node_...`: `append`, `insert`, `detach`, `destroy`, `clear`, `focus`, `close`. What exists for one platform only has its name, `nva_gtk_...`, `nva_win32_...` or `nva_appkit_...`. A property has no function that reads it (section 10).
+**Names.** `nva_<kind>_new`, `nva_<kind>_set_<property>`, `nva_<kind>_bind_<property>` and `nva_<kind>_on_<event>` exist for each kind, and for each property and event it has, but no `bind` for a property whose value is a node. What is the same for nodes of every kind is `nva_node_...`: `append`, `insert`, `detach`, `destroy`, `clear`, `focus`, `close`. `nva_node_computed_size` gives the size that the core has computed, for a pen as that of the canvas (section 11). What exists for one platform only has its name, `nva_gtk_...`, `nva_win32_...` or `nva_appkit_...`. A property has no function that reads it (section 10).
 
 **Handles.** The handle of a node, signal or effect says which application it belongs to, so only the functions that make something without a node take the application. There is one type for nodes of all kinds. Every function checks the handle before anything else: one that is 0, stale, of another kind, of another application or thread, or no handle at all is an error. A number that is a valid handle by accident cannot be noticed. An application holds at most 2^22 nodes at a time, as many signals and as many effects, and a process can make 2^18 - 1 applications in all; one more is an error.
 

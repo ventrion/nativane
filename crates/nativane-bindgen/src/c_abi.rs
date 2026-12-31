@@ -47,6 +47,8 @@ pub enum CType {
     Places,
     /// `int32_t *`, where the function puts a number, or NULL
     Number,
+    /// `double *`, the same for a length
+    Length,
     /// `const nva_signal *`, always followed by their number
     Signals,
     /// `GtkWidget *`, only in `nativane_gtk.h`
@@ -972,6 +974,18 @@ fn by_hand() -> Vec<Section<'static>> {
                     "Gives a node the keyboard focus when all changes made so far are shown. The \
                      last call before that counts. Without effect if it is not shown or not \
                      enabled by then.",
+                ),
+                function(
+                    "node_computed_size",
+                    Status,
+                    vec![
+                        node(),
+                        parameter("width", CType::Length),
+                        parameter("height", CType::Length),
+                    ],
+                    "The width and the height that the layout of Nativane has given a node, for \
+                     the binding of an extension that needs them before the platform has laid \
+                     its widget out. Both are 0 before the first layout.",
                 ),
                 function(
                     "node_scroll_into_view",

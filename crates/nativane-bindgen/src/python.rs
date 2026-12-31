@@ -204,6 +204,7 @@ fn signature_type(ty: &CType) -> &'static str {
         CType::Lengths => "Lengths",
         CType::Places => "Places",
         CType::Number => "Number",
+        CType::Length => "Length",
         CType::GtkWidget => "GtkWidget",
         CType::Window => "Window",
         CType::NsView => "NSView",

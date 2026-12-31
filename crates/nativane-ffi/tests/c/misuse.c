@@ -300,6 +300,11 @@ ONLY_HANDLE(nva_node_destroy)
 ONLY_HANDLE(nva_node_clear)
 ONLY_HANDLE(nva_node_focus)
 ONLY_HANDLE(nva_node_scroll_into_view)
+static nva_status call_nva_node_computed_size(uint64_t handle, struct data *data)
+{
+    (void)data;
+    return nva_node_computed_size(handle, NULL, NULL);
+}
 ONLY_HANDLE(nva_node_remove_context_menu)
 ONLY_HANDLE(nva_node_close)
 
@@ -415,6 +420,7 @@ static const struct target targets[] = {
     {"nva_node_destroy", OF_NODE, KINDS, 0, call_nva_node_destroy},
     {"nva_node_clear", OF_NODE, KINDS, 0, call_nva_node_clear},
     {"nva_node_focus", OF_NODE, KINDS, 0, call_nva_node_focus},
+    {"nva_node_computed_size", OF_NODE, KINDS, 0, call_nva_node_computed_size},
     {"nva_node_scroll_into_view", OF_NODE, KINDS, 0, call_nva_node_scroll_into_view},
     {"nva_node_close", OF_NODE, KIND_window, 0, call_nva_node_close},
     {"nva_table_set_records", OF_NODE, KIND_table, 1, call_nva_table_set_records},
