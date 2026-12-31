@@ -172,7 +172,19 @@ void what_the_user_does_is_not_overwritten_by_what_the_application_has_heard_bef
                 number.on_change([](double) {}).reset();
                 CHECK(nativane_sample_test_amount() == 0);
             },
-            [=] { CHECK_EQUAL(property(number, "value"), "String(\"0\")"); },
+            [=] {
+                CHECK_EQUAL(property(number, "value"), "String(\"0\")");
+                // One that is given after a call waits for the event of that.
+                number.reset().amount(4);
+                nativane_sample_test_step(1);
+                number.amount(6);
+            },
+            [=] {
+                CHECK(nativane_sample_test_amount() == 6);
+                CHECK_EQUAL(property(number, "value"), "String(\"6\")");
+                nativane_sample_test_step(1);
+            },
+            [=] { CHECK(nativane_sample_test_amount() == 7); },
         });
     });
     CHECK(told->empty());

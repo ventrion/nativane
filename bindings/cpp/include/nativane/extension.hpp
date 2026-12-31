@@ -147,11 +147,13 @@ struct tracked {
     /// What the last event said that the widget has, until it is given something else. Of
     /// the type of the property.
     std::shared_ptr<const void> has{};
-    /// The effect with which it follows a signal, or 0, what that does, and the effect that
-    /// did it once more after the last event.
+    /// The effect with which it follows a signal, what that does, and the effect that did it
+    /// once more after the last event. Without an effect, `show` gives a value that waits.
     nva_effect follows = 0;
     std::function<void()> show{};
     nva_effect again = 0;
+    /// Whether the handler of such an event runs.
+    bool is_handled = false;
 };
 
 /// The handler of an event. The library is given a function once, with this.
@@ -270,8 +272,11 @@ struct instance_of : std::enable_shared_from_this<instance_of<Library>> {
     /// the last event has caused: the signal may say something else than the widget.
     void compare(tracked& property)
     {
-        if (property.follows == 0)
+        if (property.follows == 0) {
+            if (const auto give = std::exchange(property.show, nullptr); give != nullptr)
+                give();
             return;
+        }
         const nva_effect before
             = std::exchange(property.again, make_effect(node, 0, from, property.show));
         if (before != 0)
@@ -287,6 +292,7 @@ struct instance_of : std::enable_shared_from_this<instance_of<Library>> {
             if constexpr (!std::is_same_v<T, nothing>) {
                 if (property != nullptr) {
                     --property->queued;
+                    property->is_handled = true;
                     property->has = std::make_shared<const T>(told);
                     if (of.is_value(*property))
                         of.tell_value(foreign<T>::text(told));
@@ -295,6 +301,8 @@ struct instance_of : std::enable_shared_from_this<instance_of<Library>> {
             // Kept while it runs, as it may set another one.
             if (const std::shared_ptr<handler_base<T>> now = handler; now != nullptr)
                 now->run(told);
+            if (property != nullptr)
+                property->is_handled = false;
             // The place is still there, as `of` is held, but the node may have ended.
             if (property != nullptr && property->queued == 0 && !of.has_ended)
                 of.compare(*property);
@@ -435,7 +443,8 @@ protected:
     }
 
     /// Sets a property to a value at once, or has it follow a signal, in place of what it
-    /// was given before. A value is dropped if an event waits that tells of a later one.
+    /// was given before. While an event waits that tells of a change of it, a value waits too,
+    /// and is dropped if the handler of an older one has given it.
     template <class T, class Set>
     const Self& set(const char* name, const property<T>& value, Set set, where_t where) const
     {
@@ -445,10 +454,19 @@ protected:
             return self();
         detail::tracked& property = held->property(name);
         if (!value.is_followed()) {
-            if (!value.is_text())
+            if (!value.is_text()) {
                 detail::complain(held->app, from, "the text is NULL");
-            else if (held->set(property, value.value(), set, from))
+            } else if (property.queued > 0) {
                 held->end(property);
+                // What a handler says of an edit, the next edit makes out of date.
+                if (!property.is_handled)
+                    property.show = [weak = held_, &property, to = value.value(), set, from] {
+                        if (const auto alive = weak.lock(); alive != nullptr)
+                            alive->set(property, to, set, from);
+                    };
+            } else if (held->set(property, value.value(), set, from)) {
+                held->end(property);
+            }
             return self();
         }
         std::function<void()> show = [weak = held_, &property, read = value.read(), set, from] {

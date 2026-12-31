@@ -204,6 +204,16 @@ fn what_the_user_does_is_not_overwritten_by_what_the_application_has_heard_befor
     running.turn();
     assert_eq!(widget.given.take(), [30.0]);
 
+    // One that is given after a call waits for the event of that, and is not lost.
+    let (running, stepper, _, widget) = following(1.0);
+    stepper.on_change(|_| {}).reset().amount(4);
+    running.turn();
+    assert_eq!(widget.amount.get(), 4.0);
+    assert_eq!(running.value(stepper), "4");
+    widget.step(1.0);
+    running.turn();
+    assert_eq!(widget.amount.get(), 5.0, "it is given once");
+
     // There is none: an edit that nobody takes over is undone, if a signal is followed.
     let (running, stepper, state, widget) = following(1.0);
     widget.step(1.0);

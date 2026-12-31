@@ -58,7 +58,8 @@ use std::marker::PhantomData;
 use std::rc::{Rc, Weak};
 
 use nativane_core::{
-    Application, Capability, EffectId, EventKind, NodeId, Part, PropertyId, UsageError, WidgetKind,
+    Application, Capability, EffectId, EventKind, InvalidValue, NodeId, Part, PropertyId,
+    UsageError, Value, WidgetKind,
 };
 
 use crate::error::Call;
@@ -146,11 +147,14 @@ struct Tracked {
     /// What the last event said that the widget has, until it is given something else.
     has: RefCell<Option<Box<dyn Any>>>,
     follower: RefCell<Option<Follower>>,
+    /// Whether the handler of such an event runs.
+    is_handled: Cell<bool>,
 }
 
-/// With what a property follows a signal.
+/// With what a property follows a signal, or gets a value that waits for events.
 struct Follower {
-    effect: EffectId,
+    /// `None` for a value, which is given once.
+    effect: Option<EffectId>,
     /// Gives the widget the value of the signal, unless it has it.
     show: Rc<dyn Fn()>,
     /// The effect that has shown it once more after the last event.
@@ -159,7 +163,7 @@ struct Follower {
 
 impl Follower {
     fn release(self, app: &Application) {
-        for effect in self.again.into_iter().chain([self.effect]) {
+        for effect in self.again.into_iter().chain(self.effect) {
             // Cannot fail, the node has them.
             let _ = app.release_effect(effect);
         }
@@ -297,6 +301,7 @@ impl<I: 'static> Extension<I> {
             let done = Rc::clone(&tracked);
             let before = move |value: &T| {
                 tracked.queued.set(tracked.queued.get().saturating_sub(1));
+                tracked.is_handled.set(true);
                 let before = tracked.has.replace(Some(Box::new(value.clone())));
                 drop(before);
                 if let Some(held) = weak.upgrade().filter(|held| held.is_value(property)) {
@@ -304,6 +309,7 @@ impl<I: 'static> Extension<I> {
                 }
             };
             let after = move || {
+                done.is_handled.set(false);
                 if let Some(held) = after.upgrade()
                     && done.queued.get() == 0
                     && let Err(error) = held.compare(&done)
@@ -335,7 +341,8 @@ impl<I: 'static> Extension<I> {
     }
 
     /// Sets a property to a value at once, or has it follow a signal, in place of what it
-    /// was given before. A value is dropped if an event waits that tells of a later one.
+    /// was given before. While an event waits that tells of a change of it, a value waits too,
+    /// and is dropped if the handler of an older one has given it.
     #[track_caller]
     pub fn set<T, E>(
         &self,
@@ -358,7 +365,36 @@ impl<I: 'static> Extension<I> {
         self.0.node().change(property, |app, id, call| {
             let held = Held::<I>::of(app, ui, id)?;
             let tracked = held.property(property);
+            // Gives the widget what `read` returns now.
+            let show = |read: Box<dyn FnMut() -> Option<Result<Value, InvalidValue>>>| {
+                let (weak, tracked) = (Rc::downgrade(&held), Rc::downgrade(&tracked));
+                let read = RefCell::new(read);
+                move |set: &dyn Fn(&I, T) -> Result<(), UsageError>| {
+                    let (Some(held), Some(tracked)) = (weak.upgrade(), tracked.upgrade()) else {
+                        return;
+                    };
+                    let value = (read.borrow_mut())();
+                    let set = |value| held.set(property, &tracked, value, set);
+                    let result = value.map(|v| v.map_err(UsageError::from).and_then(set));
+                    if let Some(Err(error)) = result {
+                        ui.report(call.error(error));
+                    }
+                }
+            };
+            let set = move |instance: &I, value| set(instance, value).map_err(wrong);
             let follower = match value.0 {
+                Source::Value(value) if tracked.queued.get() > 0 => {
+                    let value = value?;
+                    // What a handler says of an edit, the next edit makes out of date.
+                    (!tracked.is_handled.get()).then(|| {
+                        let show = show(Box::new(move || Some(Ok(value.clone()))));
+                        Follower {
+                            effect: None,
+                            show: Rc::new(move || show(&set)),
+                            again: None,
+                        }
+                    })
+                }
                 Source::Value(value) => {
                     held.set(property, &tracked, value?, &set)?;
                     None
@@ -367,25 +403,13 @@ impl<I: 'static> Extension<I> {
                     if signal.id.is_some() && signal.ui != ui {
                         return Err(UsageError::OtherApplication);
                     }
-                    let (weak, tracked) = (Rc::downgrade(&held), Rc::downgrade(&tracked));
-                    let read = RefCell::new(signal.read);
-                    let follow = Rc::new(move || {
-                        let (Some(held), Some(tracked)) = (weak.upgrade(), tracked.upgrade())
-                        else {
-                            return;
-                        };
-                        let value = (read.borrow_mut())();
-                        let set = |value| held.set(property, &tracked, value, &set);
-                        let result = value.map(|v| v.map_err(UsageError::from).and_then(set));
-                        if let Some(Err(error)) = result {
-                            ui.report(call.error(error));
-                        }
-                    });
-                    let run = Rc::clone(&follow);
+                    let show = show(signal.read);
+                    let show = Rc::new(move || show(&set));
+                    let run = Rc::clone(&show);
                     let effect = app.create_effect(id, signal.id.as_slice(), move |_| run())?;
                     Some(Follower {
-                        effect,
-                        show: follow,
+                        effect: Some(effect),
+                        show,
                         again: None,
                     })
                 }
@@ -450,7 +474,7 @@ impl<I: 'static> Extension<I> {
 fn act<I: 'static, E: Display>(
     held: &Weak<Held<I>>,
     method: &'static str,
-    value: Option<nativane_core::Value>,
+    value: Option<Value>,
     act: &impl Fn(&I, &str) -> Result<(), E>,
 ) {
     if let (Some(held), Some(text)) = (held.upgrade(), value.and_then(String::from_value))
@@ -483,12 +507,12 @@ impl<I: 'static> Held<I> {
         self.value.get() == Some(property)
     }
 
-    fn set<T: FromValue + Display + PartialEq + 'static, E: Display>(
+    fn set<T: FromValue + Display + PartialEq + 'static>(
         &self,
         property: &'static str,
         tracked: &Tracked,
-        value: nativane_core::Value,
-        set: &impl Fn(&I, T) -> Result<(), E>,
+        value: Value,
+        set: &dyn Fn(&I, T) -> Result<(), UsageError>,
     ) -> Result<(), UsageError> {
         if tracked.queued.get() > 0 {
             // The widget has something newer, and the last event of it compares.
@@ -504,7 +528,7 @@ impl<I: 'static> Held<I> {
             return Ok(());
         }
         let text = self.is_value(property).then(|| value.to_string());
-        set(&self.instance, value).map_err(wrong)?;
+        set(&self.instance, value)?;
         text.into_iter().for_each(|text| self.show(&text));
         Ok(())
     }
@@ -513,6 +537,14 @@ impl<I: 'static> Held<I> {
     /// the last event has caused: the signal may say something else than the widget.
     fn compare(&self, tracked: &Tracked) -> Result<(), UsageError> {
         let app = self.ui.upgrade()?;
+        let waits = {
+            let mut follower = tracked.follower.borrow_mut();
+            follower.take_if(|one| one.effect.is_none())
+        };
+        if let Some(value) = waits {
+            (value.show)();
+            return Ok(());
+        }
         let mut follower = tracked.follower.borrow_mut();
         let Some(follower) = &mut *follower else {
             return Ok(());

@@ -50,12 +50,16 @@ fn main() -> Result<(), nativane::RunError> {
                     2 => {
                         assert_eq!(amount.get(), 7.0);
                         number.reset().amount(4);
+                        // Not before the event of `reset` was handled.
+                        assert_eq!(button.map(|b| b.value()), Some(0.0));
+                    }
+                    3 => {
                         assert_eq!(button.map(|b| b.value()), Some(4.0));
                         number.destroy();
                     }
                     // GTK lets go of it with an iteration of its loop.
-                    3 if button.is_some() => {
-                        assert!(steps.get().is_some_and(|s| s.send(3).is_ok()));
+                    4 if button.is_some() => {
+                        assert!(steps.get().is_some_and(|s| s.send(4).is_ok()));
                         return;
                     }
                     _ => {
