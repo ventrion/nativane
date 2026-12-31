@@ -68,6 +68,36 @@ func nativaneGoStringsEvent(handle C.uintptr_t, starts **C.char, lengths *C.size
 	c.guard(func() { c.run.(func([]string))(texts) })
 }
 
+//export nativaneGoForeign
+func nativaneGoForeign(handle C.uintptr_t) {
+	cgo.Handle(handle).Value().(*eventSlot).post(nil)
+}
+
+//export nativaneGoForeignI32
+func nativaneGoForeignI32(handle C.uintptr_t, value C.int32_t) {
+	cgo.Handle(handle).Value().(*eventSlot).post(int32(value))
+}
+
+//export nativaneGoForeignF64
+func nativaneGoForeignF64(handle C.uintptr_t, value C.double) {
+	cgo.Handle(handle).Value().(*eventSlot).post(float64(value))
+}
+
+//export nativaneGoForeignString
+func nativaneGoForeignString(handle C.uintptr_t, value *C.char, size C.size_t) {
+	// Copied, as it is valid only now.
+	cgo.Handle(handle).Value().(*eventSlot).post(textOf(value, size))
+}
+
+//export nativaneGoForeignPart
+func nativaneGoForeignPart(handle C.uintptr_t, name *C.char, nameSize C.size_t, text *C.char,
+	textSize C.size_t, x, y, width, height C.double,
+) {
+	parts := cgo.Handle(handle).Value().(*[]Part)
+	*parts = append(*parts, Part{textOf(name, nameSize), textOf(text, textSize),
+		Rect{float64(x), float64(y), float64(width), float64(height)}})
+}
+
 //export nativaneGoCells
 func nativaneGoCells(handle C.uintptr_t, first, count, columns C.size_t, out C.nva_value) {
 	cgo.Handle(handle).Value().(tableSource).cells(int(first), int(count), int(columns), out)

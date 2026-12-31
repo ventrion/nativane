@@ -887,6 +887,8 @@ fn a_name_that_the_binding_for_go_has_itself_is_refused() {
     let sources = [
         include_str!("../../../bindings/go/app.go"),
         include_str!("../../../bindings/go/errors.go"),
+        include_str!("../../../bindings/go/extension.go"),
+        include_str!("../../../bindings/go/host.go"),
         include_str!("../../../bindings/go/node.go"),
         include_str!("../../../bindings/go/property.go"),
         include_str!("../../../bindings/go/signal.go"),

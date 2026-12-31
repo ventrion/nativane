@@ -5,6 +5,13 @@ package nativane
 */
 import "C"
 
+// A Followable is a handle that [Follow] takes: a [NativeHost], or that of an extension.
+type Followable interface {
+	followed() (node, string)
+}
+
+func (n NativeHost) followed() (node, string) { return n.node, "NativeHost" }
+
 // Follow has the widget in a [NativeHost] follow a state or a signal, and returns the
 // host: show gets the value and shows it in the widget, whose properties Nativane does
 // not know. Content of the package for the platform puts the widget in.
@@ -28,19 +35,20 @@ import "C"
 //
 // It is a function and not a method of [NativeHost], because a method in Go has no type
 // parameters of its own before Go 1.27.
-func Follow[T any](host NativeHost, signal Signal[T], show func(value T)) NativeHost {
+func Follow[T any, H Followable](host H, signal Signal[T], show func(value T)) H {
 	const of, method = "nativane", "Follow"
-	if !host.isUsable("NativeHost", method) {
+	node, name := host.followed()
+	if !node.isUsable(name, method) {
 		return host
 	}
 	from := call{of, method, here()}
 	follows := coreOf(signal)
 	if follows == nil {
-		host.app.complain(&from, nilSignal)
+		node.app.complain(&from, nilSignal)
 		return host
 	}
 	if show == nil {
-		host.app.complain(&from, nilFunction)
+		node.app.complain(&from, nilFunction)
 		return host
 	}
 	// It holds the place with the value and not the signal, so that the signal can be
@@ -51,8 +59,8 @@ func Follow[T any](host NativeHost, signal Signal[T], show func(value T)) Native
 			show(cell.value)
 		}
 	}
-	handle := newHandle(&callback{call: from, app: host.app, run: run})
-	host.app.check(C.nativane_go_effect_new(host.id, follows.id, handle), of, method)
+	handle := newHandle(&callback{call: from, app: node.app, run: run})
+	node.app.check(C.nativane_go_effect_new(node.id, follows.id, handle), of, method)
 	return host
 }
 

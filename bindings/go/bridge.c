@@ -20,6 +20,12 @@ extern void nativaneGoFind(uintptr_t callback, char **keys, size_t *lengths, siz
 extern void nativaneGoValue(uintptr_t callback, nva_value out);
 extern nva_bool nativaneGoRecompute(uintptr_t callback);
 extern void nativaneGoError(uintptr_t callback, nva_status status, char *message);
+extern void nativaneGoForeign(uintptr_t handle);
+extern void nativaneGoForeignI32(uintptr_t handle, int32_t value);
+extern void nativaneGoForeignF64(uintptr_t handle, double value);
+extern void nativaneGoForeignString(uintptr_t handle, char *value, size_t size);
+extern void nativaneGoForeignPart(uintptr_t handle, char *name, size_t name_size, char *text,
+        size_t text_size, double x, double y, double width, double height);
 
 /* Whether the library has told of an error that the call which is under way
    returns. It does so on the thread of the application only. */
@@ -485,4 +491,43 @@ nativane_go_result nativane_go_pass_strings(nva_value out, const char *texts, co
     const nativane_go_result result = finish(nva_value_set_strings(out, list, lengths, count));
     free(list);
     return result;
+}
+
+nativane_go_result nativane_go_effect_release(nva_effect effect)
+{
+    return finish(nva_effect_release(effect));
+}
+
+/* ---- Extensions ----------------------------------------------------------- */
+
+void nativane_go_foreign(void *user_data)
+{
+    nativaneGoForeign((uintptr_t)user_data);
+}
+
+void nativane_go_foreign_i32(void *user_data, int32_t value)
+{
+    nativaneGoForeignI32((uintptr_t)user_data, value);
+}
+
+void nativane_go_foreign_f64(void *user_data, double value)
+{
+    nativaneGoForeignF64((uintptr_t)user_data, value);
+}
+
+void nativane_go_foreign_string(void *user_data, const char *text, size_t size)
+{
+    nativaneGoForeignString((uintptr_t)user_data, (char *)text, size);
+}
+
+void nativane_go_foreign_part(void *user_data, const char *name, size_t name_size,
+        const char *text, size_t text_size, double x, double y, double width, double height)
+{
+    nativaneGoForeignPart((uintptr_t)user_data, (char *)name, name_size, (char *)text,
+            text_size, x, y, width, height);
+}
+
+void *nativane_go_user_data(uintptr_t handle)
+{
+    return (void *)handle;
 }

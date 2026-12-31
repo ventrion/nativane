@@ -531,11 +531,13 @@ class Extension(HostProperties, Focusable, HasContextMenu, Child):
                 instance.release()
                 return None
         name = type(self).__name__.encode()
+        if library.nva_native_host_set_kind_name(node, name, len(name)) != OK:
+            self._ui._refused(call)
+            instance.release()
+            return None
         # The effect runs once and does nothing. It ends with the node, and the
-        # instance with it.
-        if library.nva_native_host_set_kind_name(
-            node, name, len(name)
-        ) != OK or not library.nva_effect_new(
+        # instance with it. One that is refused is released at once.
+        if not library.nva_effect_new(
             node, byref(c_uint64(0)), 0, run_effect, hold(instance), release_owner
         ):
             self._ui._refused(call)

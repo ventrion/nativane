@@ -435,6 +435,7 @@ test_go() {
     export CGO_LDFLAGS="'-L$out'"
     [[ $is_windows ]] || CGO_LDFLAGS+=" '-Wl,-rpath,$out'"
     find_library_in_path
+    build_sample
     # Otherwise each program waits a second at its end for further reports.
     export GORACE=atexit_sleep_ms=0
     # The text that everyone reads first is the example that is tested.

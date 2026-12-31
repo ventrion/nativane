@@ -1,0 +1,369 @@
+package nativane_test
+
+import (
+	"errors"
+	"fmt"
+	"runtime"
+	"slices"
+	"testing"
+
+	nativane "github.com/ventrion/nativane/bindings/go"
+	"github.com/ventrion/nativane/bindings/go/internal/sample"
+	"github.com/ventrion/nativane/bindings/go/internal/testsupport"
+)
+
+// The handle of an extension: a type of its own, which is used like those of Nativane. The
+// tests of the bindings for Rust and C++ are the model. Without a screen the library is a
+// stand-in, and with GTK it shows a widget.
+
+func TestAnExtensionHasWhatEveryNodeHas(t *testing.T) {
+	told := run(t, func(ui nativane.UI) []func() {
+		menu := ui.Menu().Child(ui.MenuItem().Text("Reset"))
+		number := sample.NewStepper(ui).ID("number").Width(120).Grow(1).
+			BindEnabled(nativane.NewState(ui, false))
+		same := number.AccessibleLabel("Amount").ContextMenu(menu)
+		equal(t, same.Focus().ScrollIntoView(), number)
+		ui.Window().Child(ui.Column().Children(number))
+		return []func(){func() {
+			expect(t, number, "id", `String("number")`)
+			expect(t, number, "kind_name", `String("Stepper")`)
+			expect(t, number, "enabled", "Bool(false)")
+			contains(t, testsupport.Parts(number.Handle()), "more")
+		}}
+	})
+	equal(t, messages(told), "")
+	equal(t, sample.Count(), 0)
+}
+
+func TestAPropertyOfAnExtensionTakesAValueOrFollowsASignal(t *testing.T) {
+	told := run(t, func(ui nativane.UI) []func() {
+		number := sample.NewStepper(ui).Amount(2)
+		ui.Window().Child(number)
+		equal(t, sample.Amount(), 2)
+		first, second := nativane.NewState(ui, 3.0), nativane.NewState(ui, 4.0)
+		number.BindAmount(first)
+		equal(t, sample.Amount(), 2)
+		return []func(){
+			func() {
+				equal(t, sample.Amount(), 3)
+				expect(t, number, "value", `String("3")`)
+				number.BindAmount(nativane.Map(second, func(n float64) float64 { return n }))
+				first.Set(30)
+			},
+			func() {
+				equal(t, sample.Amount(), 4)
+				number.Amount(5.5)
+				equal(t, sample.Amount(), 5.5)
+				second.Set(40)
+			},
+			func() {
+				equal(t, sample.Amount(), 5.5)
+				equal(t, sample.Given(), 4)
+				expect(t, number, "value", `String("5.5")`)
+				// One that is refused changes nothing.
+				number.BindAmount(second).Amount(-1)
+			},
+			func() { equal(t, sample.Amount(), 40) },
+		}
+	})
+	equal(t, messages(told), "Stepper.Amount: the amount cannot be -1\n")
+}
+
+func TestAHandlerOfAnExtensionRunsInTheNextTurnAndReplacesTheOneBefore(t *testing.T) {
+	var log []string
+	expectLog := func(expected ...string) {
+		t.Helper()
+		if !slices.Equal(log, expected) {
+			t.Errorf("found %v, not %v", log, expected)
+		}
+	}
+	isFreed := make(chan struct{})
+	told := run(t, func(ui nativane.UI) []func() {
+		sample.Begin(7, false)
+		number := sample.NewStepper(ui)
+		number.OnChange(func(float64) { t.Error("it was replaced") })
+		number.OnChange(func(now float64) { log = append(log, fmt.Sprint("first ", now)) })
+		ui.Window().Child(number)
+		return []func(){
+			func() {
+				sample.Idle()
+				sample.Step(1)
+			},
+			func() {
+				expectLog("first 7", "first 8")
+				expect(t, number, "value", `String("8")`)
+				held := new([1 << 10]byte)
+				runtime.AddCleanup(held, func(done chan struct{}) { close(done) }, isFreed)
+				number.OnChange(func(float64) {
+					number.OnChange(func(now float64) { log = append(log, fmt.Sprint("next ", now)) })
+					log = append(log, fmt.Sprint("held ", len(held)))
+				})
+				sample.Step(1)
+				sample.Step(1)
+				equal(t, len(log), 2)
+			},
+			func() {
+				expectLog("first 7", "first 8", "held 1024", "next 10")
+				runtime.GC()
+				if !shownByNow(isClosed(isFreed)) {
+					return
+				}
+				if !isClosed(isFreed) {
+					t.Error("the handler that was replaced is still held")
+				}
+				number.OnChange(func(float64) { panic("no") })
+				sample.Step(1)
+			},
+			func() {},
+		}
+	})
+	equal(t, messages(told), "Stepper.OnChange: panic: no\n")
+}
+
+func isClosed(channel chan struct{}) bool {
+	select {
+	case <-channel:
+		return true
+	default:
+		return false
+	}
+}
+
+func TestWhatTheUserDoesWithAnExtensionIsNotOverwritten(t *testing.T) {
+	told := run(t, func(ui nativane.UI) []func() {
+		state := nativane.NewState(ui, 1.0)
+		number := sample.NewStepper(ui).BindAmount(state)
+		ui.Window().Child(number)
+		given := 0
+		steps := func(by float64) {
+			given = sample.Given()
+			sample.Step(by)
+			sample.Step(by)
+		}
+		return []func(){
+			// The handler sets the state: the widget has it all already.
+			func() {
+				number.OnChange(state.Set)
+				steps(1)
+			},
+			func() {
+				equal(t, state.Get(), 3)
+				equal(t, sample.Amount(), 3)
+				equal(t, sample.Given(), given)
+				// It changes the value, here to what the state has already.
+				number.OnChange(func(now float64) { state.Set(min(now, 3)) })
+				steps(1)
+			},
+			func() {
+				equal(t, state.Get(), 3)
+				equal(t, sample.Amount(), 3)
+				equal(t, sample.Given(), given+1)
+				expect(t, number, "value", `String("3")`)
+				// It does nothing: an edit that nobody takes over is undone.
+				number.OnChange(func(float64) {})
+				steps(1)
+			},
+			func() {
+				equal(t, sample.Amount(), 3)
+				equal(t, sample.Given(), given+1)
+				state.Set(4)
+			},
+			// But not without a signal, and the last of two values counts.
+			func() {
+				equal(t, sample.Amount(), 4)
+				number.Amount(1).OnChange(func(now float64) { number.Amount(now * 10) })
+				steps(1)
+			},
+			func() {
+				equal(t, sample.Amount(), 30)
+				equal(t, sample.Given(), given+1)
+				number.OnChange(func(float64) {}).Reset()
+				equal(t, sample.Amount(), 0)
+			},
+			func() {
+				expect(t, number, "value", `String("0")`)
+				// One that is given after a call waits for the event of that.
+				number.Reset().Amount(4)
+				sample.Step(1)
+				number.Amount(6)
+			},
+			func() {
+				equal(t, sample.Amount(), 6)
+				expect(t, number, "value", `String("6")`)
+				sample.Step(1)
+			},
+			func() { equal(t, sample.Amount(), 7) },
+		}
+	})
+	equal(t, messages(told), "")
+}
+
+func TestAValueOfAnExtensionThatWaitedAndIsRefusedChangesNothing(t *testing.T) {
+	told := run(t, func(ui nativane.UI) []func() {
+		state := nativane.NewState(ui, 1.0)
+		number := sample.NewStepper(ui).BindAmount(state).OnChange(state.Set)
+		ui.Window().Child(number)
+		return []func(){
+			func() {
+				sample.Step(1)
+				number.Amount(-1)
+			},
+			func() {
+				equal(t, sample.Amount(), 2)
+				// The signal is still followed.
+				state.Set(8)
+			},
+			func() { equal(t, sample.Amount(), 8) },
+		}
+	})
+	equal(t, messages(told), "Stepper.Amount: the amount cannot be -1\n")
+}
+
+func TestAnInstanceOfAnExtensionIsFreedWhenItsNodeEnds(t *testing.T) {
+	calls := 0
+	told := run(t, func(ui nativane.UI) []func() {
+		number := sample.NewStepper(ui).BindAmount(nativane.NewState(ui, 1.0))
+		window := ui.Window().Child(ui.Label())
+		ui.Window().Child(number)
+		number.OnChange(func(float64) {
+			calls++
+			number.Destroy()
+		})
+		return []func(){
+			func() {
+				sample.Step(1)
+				sample.Step(1)
+				equal(t, sample.Count(), 1)
+			},
+			func() {
+				equal(t, calls, 1)
+				equal(t, sample.Count(), 0)
+				number.Amount(2).OnChange(func(float64) {}).Reset().Width(1)
+				window.Child(ui.Column())
+				ui.Window().Child(sample.NewStepper(ui)).Close()
+				equal(t, sample.Count(), 1)
+			},
+			func() {
+				equal(t, sample.Count(), 0)
+				// The end of the application ends this one.
+				sample.NewStepper(ui).BindAmount(nativane.NewState(ui, 1.0))
+			},
+		}
+	})
+	equal(t, sample.Count(), 0)
+	equal(t, len(told), 5)
+	for _, err := range told[:min(len(told), 4)] {
+		equal(t, err.Type, "Stepper")
+	}
+}
+
+func TestAnErrorOfAnExtensionNamesTheLineOfTheApplication(t *testing.T) {
+	line := func() int {
+		_, _, line, _ := runtime.Caller(1)
+		return line
+	}
+	_, file, _, _ := runtime.Caller(0)
+	found := func(errs []*nativane.Error) (all []string) {
+		for _, err := range errs {
+			equal(t, err.File, file)
+			all = append(all, fmt.Sprint(err.Line, " ", err.Type, ".", err.Method))
+		}
+		return all
+	}
+	here := 0
+	var building []*nativane.Error
+	onMain(func() {
+		err := nativane.NewApp("org.example.Test").Run(func(ui nativane.UI) error {
+			here = line() + 1
+			sample.NewStepper(ui).Amount(-1)
+			sample.Begin(-1, true)
+			sample.NewStepper(ui).Amount(-2).OnChange(func(float64) {}).Reset().Width(-3)
+			sample.NewStepper(ui).Width(-4)
+			return nil
+		})
+		var refused *nativane.BuildError
+		if !errors.As(err, &refused) {
+			t.Fatal(err)
+		}
+		building = refused.Errors
+	})
+	expected := []string{
+		fmt.Sprint(here, " Stepper.Amount"),
+		fmt.Sprint(here+2, " Stepper.New"),
+		fmt.Sprint(here+3, " Stepper.Width"),
+	}
+	if all := found(building); !slices.Equal(all, expected) {
+		t.Errorf("found %v, not %v", all, expected)
+	}
+	equal(t, building[1].Message, "the engine is missing")
+
+	// In a later value of a signal, that of the call which was given the signal.
+	told := run(t, func(ui nativane.UI) []func() {
+		amount := nativane.NewState(ui, 1.0)
+		here = line() + 1
+		ui.Window().Child(sample.NewStepper(ui).BindAmount(amount))
+		return []func(){func() { amount.Set(-7) }, func() {}}
+	})
+	if all, one := found(told), fmt.Sprint(here, " Stepper.BindAmount"); !slices.Equal(all, []string{one}) {
+		t.Errorf("found %v, not %v", all, one)
+	}
+	equal(t, sample.Count(), 0)
+}
+
+func TestAnAgentEntersAValueOfAnExtensionAndClicksAPart(t *testing.T) {
+	told := run(t, func(ui nativane.UI) []func() {
+		amount := nativane.NewState(ui, 3.0)
+		number := sample.NewStepper(ui).BindAmount(amount).OnChange(amount.Set)
+		ui.Window().Child(number)
+		return []func(){
+			func() { perform(t, number, "type 12") },
+			func() {
+				// The event comes after the turn in which the agent acts.
+				if !shownByNow(amount.Get() == 12) {
+					return
+				}
+				equal(t, amount.Get(), 12)
+				perform(t, number, "part more")
+			},
+			func() {
+				if !shownByNow(amount.Get() == 13) {
+					return
+				}
+				equal(t, amount.Get(), 13)
+				perform(t, number, "type many")
+			},
+			func() { equal(t, amount.Get(), 13) },
+		}
+	})
+	equal(t, messages(told), "Stepper.Enter: \"many\" is no number\n")
+}
+
+func TestAnotherGoroutineIsRefusedBeforeAnExtensionIsTouched(t *testing.T) {
+	told := run(t, func(ui nativane.UI) []func() {
+		number := sample.NewStepper(ui).Amount(2)
+		ui.Window().Child(number)
+		signal := nativane.NewState(ui, 5.0)
+		return []func(){func() {
+			text := printed(t, func() {
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					number.Amount(3).BindAmount(signal).Reset().OnChange(func(float64) {
+						t.Error("this must not run")
+					})
+					nativane.Follow(number, signal, func(float64) { t.Error("nor this") })
+				}()
+				<-done
+			})
+			for _, method := range []string{"Stepper.Amount", "Stepper.BindAmount", "Stepper.Reset",
+				"Stepper.OnChange", "nativane.Follow"} {
+				contains(t, text, method+": this belongs to the goroutine")
+			}
+			equal(t, sample.Amount(), 2)
+			sample.Step(1)
+		}, func() {
+			equal(t, sample.Amount(), 3)
+		}}
+	})
+	equal(t, messages(told), "")
+}
