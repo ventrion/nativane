@@ -8,17 +8,23 @@ import ctypes
 import gc
 import inspect
 import os
+import sys
 import threading
+import types
 import unittest
 import weakref
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
+from unittest import mock
 
 from nativane_sample import Stepper, Tone, stepper
-from support import ID, _function, parts, perform, run, until
+from support import ID, _function, parts, perform, until
+from support import run as run_steps
 
-from nativane import App, Error, InterfaceError, Node, Ui
+from nativane import App, Error, InterfaceError, Node, Ui, _library
+from nativane._abi import ERROR_CAPABILITY
 from nativane._callbacks import held
+from nativane._host import _WIDGET
 from nativane.extension import Extension, Library
 
 
@@ -40,6 +46,7 @@ class Sample:
         self.idle = function("idle", None)
         self.amount = function("amount", ctypes.c_double)
         self.given = function("given", ctypes.c_int32)
+        self.tell_tone = function("tell_tone", None, ctypes.c_int32)
         self.wraps = function("wraps", ctypes.c_int32)
         self.unit = function("unit", ctypes.c_char_p)
         self.tone = function("tone", ctypes.c_int32)
@@ -67,6 +74,21 @@ def told_of(errors: list[Error]) -> list[str]:
 
 class Thing:
     """Something that a handler holds."""
+
+
+def run(
+    interface: Callable[[Ui], Iterator[None]], on_error: Callable[[Error], object]
+) -> None:
+    """As that of `support`, with two turns for each `yield`. An event takes its turn
+    among what is posted, as the next step does, and what the event has caused may
+    reach the widget only after all that was posted before that turn has run."""
+
+    def twice(ui: Ui) -> Iterator[None]:
+        for _ in interface(ui):
+            yield
+            yield
+
+    run_steps(twice, on_error)
 
 
 class Extensions(unittest.TestCase):
@@ -123,6 +145,11 @@ class Extensions(unittest.TestCase):
             number.amount(second).amount(-1)
             yield
             self.assertEqual(library.amount(), 40)
+            # A number for an agent is written as C writes it, in every language.
+            number.amount(0.0000001)
+            self.assertEqual(property_of(number, "value"), 'String("1e-07")')
+            number.amount(float("inf"))
+            self.assertEqual(property_of(number, "value"), 'String("inf")')
 
         run(interface, told.append)
         self.assertEqual(told_of(told), ["Stepper.amount: the amount cannot be -1"])
@@ -183,6 +210,163 @@ class Extensions(unittest.TestCase):
             told_of(told),
             ["Stepper.on_change: the function has raised RuntimeError: no"],
         )
+
+    def test_an_event_takes_its_turn_among_the_posted_functions(self) -> None:
+        told: list[Error] = []
+        log: list[str] = []
+
+        def interface(ui: Ui) -> Iterator[None]:
+            number = stepper(ui).on_change(lambda now: log.append(f"heard {now:g}"))
+            ui.window().child(number)
+            yield
+            ui.post(log.append, "before")
+            self.library.step(1)
+            ui.post(log.append, "after")
+            yield
+            self.assertEqual(log, ["before", "heard 1", "after"])
+
+        run(interface, told.append)
+        self.assertEqual(told_of(told), [])
+
+    def test_a_value_of_an_enum_that_is_unknown_runs_no_handler(self) -> None:
+        told: list[Error] = []
+        log: list[Tone] = []
+        library = self.library
+        handled = made = 0
+
+        def interface(ui: Ui) -> Iterator[None]:
+            nonlocal handled, made
+            number = stepper(ui).tone(ui.state(Tone.PLAIN))
+            handled = line() + 1
+            number.on_tone_change(log.append)
+            ui.window().child(number)
+            yield
+            library.tell_tone(7)
+            library.tell_tone(1)
+            yield
+            self.assertEqual(log, [Tone.STRONG])
+            # The signal is compared as after every event.
+            library.tell_tone(7)
+            yield
+            self.assertEqual(library.tone(), 0)
+            number.destroy()
+            # Without a handler, the line that has made the node.
+            made = line() + 1
+            other = stepper(ui)
+            ui.window().child(other)
+            library.tell_tone(8)
+            yield
+            yield
+
+        run(interface, told.append)
+        self.assertEqual(
+            told_of(told),
+            [
+                f"Stepper.on_tone_change: the library tells the value {value}, "
+                "which this binding does not know"
+                for value in (7, 7, 8)
+            ],
+        )
+        self.assertEqual(
+            [e.lineno for e in told], [handled, handled, made], told_of(told)
+        )
+
+    def test_a_handler_that_raises_leaves_nothing_behind(self) -> None:
+        told: list[Error] = []
+        library = self.library
+
+        def interface(ui: Ui) -> Iterator[None]:
+            state = ui.state(1.0)
+            number = stepper(ui).amount(state)
+
+            def fail(_now: float) -> None:
+                raise RuntimeError("no")
+
+            number.on_change(fail)
+            ui.window().child(number)
+            yield
+            library.step(1)
+            yield
+            # The edit that nobody has taken over is undone, and the next value
+            # is given at once.
+            self.assertEqual(library.amount(), 1)
+            number.amount(3)
+            self.assertEqual(library.amount(), 3)
+
+        run(interface, told.append)
+        self.assertEqual(
+            told_of(told),
+            ["Stepper.on_change: the function has raised RuntimeError: no"],
+        )
+
+    def test_it_follows_a_signal_of_the_application(self) -> None:
+        told: list[Error] = []
+        followed: list[int] = []
+
+        def interface(ui: Ui) -> Iterator[None]:
+            level = ui.state(2)
+            number = stepper(ui)
+            self.assertIs(number.follow(level, followed.append).amount(1), number)
+            ui.window().child(number)
+            yield
+            level.set(3)
+            yield
+            self.assertEqual(followed, [2, 3])
+
+        run(interface, told.append)
+        self.assertEqual(told_of(told), [])
+
+    def test_without_a_screen_the_instance_is_made_and_its_widget_not_shown(
+        self,
+    ) -> None:
+        told: list[Error] = []
+        shown: list[int] = []
+        library = self.library
+
+        def nowhere(node: int, _widget: int) -> int:
+            shown.append(node)
+            return ERROR_CAPABILITY
+
+        def interface(ui: Ui) -> Iterator[None]:
+            ui.window().child(stepper(ui).amount(2))
+            yield
+            self.assertEqual((library.count(), library.amount()), (1, 2))
+
+        with (
+            mock.patch.object(
+                _library.library,
+                f"{_WIDGET.functions}_set_content",
+                nowhere,
+                create=True,
+            ),
+            mock.patch.object(Stepper, "_has_widget", True),
+        ):
+            run(interface, told.append)
+        self.assertEqual(told_of(told), [])
+        self.assertEqual(len(shown), 1)
+
+    def test_an_error_in_any_module_of_the_binding_names_the_application(self) -> None:
+        # A package `nobody`, whose module "binding" declares the library and whose
+        # module "helper" was written by hand.
+        names = ("nobody", "nobody.binding", "nobody.helper")
+        modules = {name: types.ModuleType(name) for name in names}
+        for module in modules.values():
+            module.__package__ = "nobody"
+        source = "def fill(number):\n    number.amount(-1)\n"
+        exec(compile(source, "helper.py", "exec"), modules["nobody.helper"].__dict__)
+        with mock.patch.dict(sys.modules, modules):
+            Library("nobody.binding", "nativane_sample", version=(0, 1))
+            here = 0
+
+            def build(ui: Ui) -> None:
+                nonlocal here
+                here = line() + 1
+                modules["nobody.helper"].fill(stepper(ui))
+
+            with self.assertRaises(InterfaceError) as raised:
+                App(ID).run(build)
+        errors = [e for e in raised.exception.exceptions if isinstance(e, Error)]
+        self.assertEqual([(e.filename, e.lineno) for e in errors], [(__file__, here)])
 
     def test_what_the_user_does_is_not_overwritten_by_what_was_heard_before(
         self,

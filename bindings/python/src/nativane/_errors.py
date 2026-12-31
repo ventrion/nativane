@@ -195,16 +195,25 @@ def is_ours(frame: FrameType) -> bool:
     name = frame.f_globals.get("__name__")
     if not isinstance(name, str):
         return False
-    return name.startswith(_PACKAGE) or name in _BINDINGS
+    if name.startswith(_PACKAGE):
+        return True
+    while name:
+        if name in _BINDINGS:
+            return True
+        name = name.rpartition(".")[0]
+    return False
 
 
-# The modules of the bindings of extensions, whose frames are no more those of the
-# application than those of this package are.
+# The packages and modules of the bindings of extensions, whose frames are no more
+# those of the application than those of this package are.
 _BINDINGS: Final[set[str]] = set()
 
 
 def add_binding(module: str) -> None:
-    _BINDINGS.add(module)
+    """Counts the whole package that the module is in, as more of the binding may be
+    there, such as what is written by hand."""
+    package = getattr(sys.modules.get(module), "__package__", None)
+    _BINDINGS.add(package or module)
 
 
 def _is_of_standard_library(frame: FrameType) -> bool:
