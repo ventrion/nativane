@@ -106,8 +106,7 @@ jobs:
           path: target/dist
           if-no-files-found: error
 
-  # An application in C++, Go and Python with these files, started and operated. GitHub
-  # has few Macs with an ARM processor, so only what is about that processor uses one.
+  # An application in C++, Go and Python with these files, started and operated.
   try:
     needs: library
     strategy:
@@ -117,7 +116,6 @@ jobs:
           - { os: ubuntu-24.04, name: linux-x86_64 }
           - { os: ubuntu-26.04, name: linux-x86_64 }
           - { os: ubuntu-24.04-arm, name: linux-aarch64 }
-          - { os: macos-15, name: macos }
           - { os: macos-15-intel, name: macos }
           - { os: macos-26-intel, name: macos }
           - { os: windows-2025, name: windows }
@@ -125,7 +123,7 @@ jobs:
     timeout-minutes: 30
     env:
       NATIVANE_BACKGROUND: "1"
-    steps:
+    steps: &try
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -150,6 +148,21 @@ jobs:
           --server-args="-screen 0 1280x1024x24 -noreset" scripts/release/library.sh test
       - if: runner.os != 'Linux'
         run: scripts/release/library.sh test
+
+  # The same on a Mac with an ARM processor. GitHub has few of them and gives up after a
+  # while, so nothing waits for this: whoever approves the publication looks at it, or
+  # tries the files on a Mac of their own (docs/releasing.md).
+  try-arm-mac:
+    needs: library
+    strategy:
+      matrix:
+        include:
+          - { os: macos-15, name: macos }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      NATIVANE_BACKGROUND: "1"
+    steps: *try
 
   publish-crates:
     needs: [crates, try]
