@@ -307,7 +307,7 @@ fn the_counter_counts() {
     counter.close();
 }
 
-/// With GTK4 and on Windows the window and the list around it are those of another application.
+/// With GTK4, on Windows and on macOS the window and the list around it are those of another application.
 /// Elsewhere the same page is a program of its own.
 #[test]
 fn the_embedded_page_works_in_the_window_of_another_application() {
@@ -334,6 +334,9 @@ fn the_embedded_page_works_in_the_window_of_another_application() {
         // Of 560 by 320 physical pixels the frame and the list take their part.
         assert!(width > 150.0 && width < 400.0, "{width}");
         assert!(height > 100.0 && height < 320.0, "{height}");
+    }
+    if cfg!(all(target_os = "macos", feature = "appkit")) {
+        assert_eq!([width, height], [400.0, 320.0]);
     }
     // Between the paddings, whatever the window around it gives.
     assert_eq!(page.size("name")[0], width - 32.0);

@@ -221,3 +221,12 @@ pub(crate) fn way_from(shell: &NSView) -> Way {
 pub(crate) fn is_hidden(main: MainThreadMarker) -> bool {
     NSApplication::sharedApplication(main).isHidden()
 }
+
+/// A view with nothing in it.
+pub(crate) fn empty_view() -> Retained<NSView> {
+    // SAFETY: the handles of the crate `nativane` ask for this, which stay on the thread of
+    // their application. That is the main one, unless a test has a headless application on
+    // another, where nobody shows the view that is made in place of an error.
+    let main = unsafe { MainThreadMarker::new_unchecked() };
+    NSView::new(main)
+}

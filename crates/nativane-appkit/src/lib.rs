@@ -295,6 +295,12 @@ pub fn widget(app: &Application, window: NodeId) -> Result<Retained<NSView>, Usa
     embedded::widget(app, window)
 }
 
+/// A view with nothing in it, for the crate `nativane`.
+#[doc(hidden)]
+pub fn empty_view() -> Retained<NSView> {
+    sys::empty_view()
+}
+
 thread_local! {
     /// What [`start`] has started. This is what keeps it.
     static STARTED: RefCell<HashMap<u64, Started>> = RefCell::default();

@@ -47,7 +47,9 @@ pub(crate) use area::{AreaFrame, AreaView, area_height};
 use classes::{Button, TabWindow};
 pub(crate) use classes::{Listener, ProcessListener, new_content_view, open_menu, take_panic};
 pub(crate) use clipboard::{Board, Clipboard};
-pub(crate) use embedded::{Monitor, Shell, Way as KeyWay, is_hidden, view_under, way_from};
+pub(crate) use embedded::{
+    Monitor, Shell, Way as KeyWay, empty_view, is_hidden, view_under, way_from,
+};
 pub(crate) use files::{Panel, Wish};
 pub(crate) use group::{Group, put_into_group, told, told_around};
 pub(crate) use host::{HostView, class_name, next_in_chain};
