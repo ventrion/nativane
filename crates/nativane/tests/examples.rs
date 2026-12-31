@@ -192,16 +192,15 @@ impl Example {
     /// Has the user do something at a node, if there is one here, until the Label
     /// `rating` has this text.
     fn user_acts(&mut self, target: &str, does: user::Does, expected: &str) {
-        self.user_acts_until(target, does, "rating", |text| text == expected);
+        self.user_acts_until(target, does, |it| it.text("rating") == expected);
     }
 
-    /// The same with another Label, and a text that is as expected.
+    /// The same until something else is as expected.
     fn user_acts_until(
         &mut self,
         target: &str,
         does: user::Does,
-        label: &str,
-        is_expected: impl Fn(&str) -> bool,
+        mut is_done: impl FnMut(&mut Example) -> bool,
     ) {
         let window = first_drawn(|| self.node("main"), |node| !node.outdated);
         let node = self.node(target).window_frame.unwrap();
@@ -214,7 +213,7 @@ impl Example {
         while user::acts(place, does) {
             // It takes the program a moment.
             for _ in 0..20 {
-                if is_expected(&self.text(label)) {
+                if is_done(self) {
                     return;
                 }
             }
@@ -690,6 +689,11 @@ fn the_guide_records_are_sorted_selected_and_read() {
     // A second click on the same header reverses.
     stock.act("by-count", ActionKind::Click, None);
     assert_eq!(stock.column("stock", 1)[0], "570");
+
+    // Where there is a user, a click on a header sorts too.
+    stock.user_acts_until("by-name", user::Does::Click(20.0), |it| {
+        it.column("stock", 0)[0] == "Bolt 00000"
+    });
     stock.close();
 }
 
@@ -1041,7 +1045,7 @@ fn the_guide_3d_is_turned_by_nodes_by_the_user_and_by_itself() {
     // more than once, so the text is only another one.
     for does in [user::Does::Drag(40.0), user::Does::Right] {
         let before = crystal.text("degrees");
-        crystal.user_acts_until("solid", does, "degrees", |text| text != before);
+        crystal.user_acts_until("solid", does, |it| it.text("degrees") != before);
     }
     if let Some(first) = &first {
         // What is still to come of the user comes first.
