@@ -435,13 +435,20 @@ impl Page {
         }
     }
 
-    /// Another page is there, and none of its scripts has run yet.
-    pub fn arrived(&self, address: &str) {
+    /// Another page is there, and none of its scripts has run yet. `is_asked` is whether the
+    /// engine was told to go there, or was led there from that. A page can go elsewhere
+    /// while what the application has given is on its way, which then never comes.
+    pub fn arrived(&self, address: &str, is_asked: bool) {
         {
             let mut state = self.state.borrow_mut();
             state.is_aside = address.starts_with(HTML);
             if state.empty.as_deref() == Some(address) {
                 state.empty = None;
+                return;
+            }
+            // An empty page or HTML of before, in place of which something else was given
+            // while it was on its way.
+            if state.is_aside && state.is_loading {
                 return;
             }
             match std::mem::take(&mut state.messages) {
@@ -453,8 +460,11 @@ impl Page {
                 // Whatever has brought it, it is not the HTML that was given.
                 Messages::Closed | Messages::Shown(_) | Messages::Open(_) => {
                     state.waiting.clear();
-                    let is_first = std::mem::take(&mut state.is_loading);
-                    if !is_first && (state.is_used || state.given == Given::Html) {
+                    let holds = match std::mem::take(&mut state.is_loading) {
+                        true => is_asked,
+                        false => !state.is_used && state.given != Given::Html,
+                    };
+                    if !holds {
                         state.given = Given::Nothing;
                     }
                     state.is_used = false;
@@ -462,11 +472,22 @@ impl Page {
                 }
             }
         }
-        self.moved(address);
+        self.shows(address);
     }
 
     /// The page is the same, and has another address.
     pub fn moved(&self, address: &str) {
+        let is_going = {
+            let state = self.state.borrow();
+            state.is_loading || matches!(state.messages, Messages::Coming(_))
+        };
+        // Else that of a page which is about to go would be told.
+        if !is_going {
+            self.shows(address);
+        }
+    }
+
+    fn shows(&self, address: &str) {
         let address = match address.starts_with(HTML) {
             true => "",
             false => address,

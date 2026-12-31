@@ -54,6 +54,11 @@ impl Server {
         self
     }
 
+    /// Never answers for this path.
+    pub fn never(&self, path: &str) {
+        self.page(path, 0, "", "");
+    }
+
     /// What was asked for that begins with this, with what stands behind `?`.
     pub fn asked(&self, path: &str) -> Vec<String> {
         let asked = self.shared.asked.lock().unwrap();
@@ -81,6 +86,11 @@ fn answer(mut stream: TcpStream, shared: &Shared) {
         Some(page) => page,
         None => (404, "Content-Type: text/plain".into(), String::new()),
     };
+    if status == 0 {
+        // Until the other side has had enough.
+        let _ = std::io::Read::read(&mut stream, &mut [0]);
+        return;
+    }
     let head = if head.is_empty() {
         head
     } else {

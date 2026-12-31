@@ -312,6 +312,24 @@ fn where_nobody_takes_over_the_address_the_user_comes_back() {
 }
 
 #[test]
+fn a_page_that_goes_elsewhere_does_not_keep_the_user() {
+    let all = listening();
+    all.view.address("https://a.example/");
+    all.engine.arrive();
+    all.engine.push("https://a.example/#place");
+    assert_eq!(all.heard(), ["address https://a.example/#place"]);
+    all.view.address("https://b.example/");
+    all.engine.push("https://a.example/#other");
+    assert_eq!(all.heard(), NOTHING);
+    // Before that is there.
+    assert!(all.engine.go("https://a.example/trap"));
+    assert_eq!(all.heard(), ["address https://a.example/trap"]);
+    all.loaded();
+    all.view.address("https://b.example/");
+    assert_eq!(all.loaded(), ["https://b.example/"]);
+}
+
+#[test]
 fn a_page_that_cannot_be_loaded_leaves_an_empty_one() {
     let all = listening();
     all.view.address("https://a.example/");
@@ -345,6 +363,20 @@ fn a_page_that_cannot_be_loaded_leaves_an_empty_one() {
     assert_eq!(all.loaded(), NOTHING);
     assert_eq!(all.value(), "https://gone.example/");
     assert_eq!(all.heard(), ["error Could not connect"]);
+
+    // The empty page may come when the application has gone on already.
+    all.view.address("https://gone.example/2");
+    all.engine.fail("Could not connect");
+    let view = all.view;
+    all.engine
+        .arrive_late(|| _ = view.address("https://a.example/"));
+    all.engine.arrive_at("https://a.example/start");
+    let heard = ["error Could not connect", "address https://a.example/start"];
+    assert_eq!(all.heard(), heard);
+    view.address("https://a.example/");
+    all.loaded();
+    view.address("https://a.example/");
+    assert_eq!(all.loaded(), NOTHING);
 
     // A file is no page either.
     all.view.address("https://a.example/a.zip");

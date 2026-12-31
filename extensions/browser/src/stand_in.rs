@@ -130,21 +130,30 @@ impl Engine {
         let Some((address, html)) = self.coming.take() else {
             return;
         };
-        self.come(&address, html.is_some());
+        self.come(&address, html.is_some(), true);
         if html.is_some_and(|html| !html.is_empty()) {
             self.tell(&address, None);
         }
         self.idle();
     }
 
+    /// What it was told to load arrives although it was told something else since.
+    pub fn arrive_late(&self, tell: impl FnOnce()) {
+        let late = self.coming.take();
+        tell();
+        let newer = self.coming.replace(late);
+        self.arrive();
+        self.coming.replace(newer);
+    }
+
     /// Another address than the one that was asked for, as that leads there.
     pub fn arrive_at(&self, address: &str) {
         self.coming.take();
-        self.come(address, false);
+        self.come(address, false, true);
         self.idle();
     }
 
-    fn come(&self, address: &str, is_html: bool) {
+    fn come(&self, address: &str, is_html: bool, is_asked: bool) {
         {
             let (all, at) = &mut *self.history.borrow_mut();
             if !is_html && all.get(*at).is_none_or(|now| now != address) {
@@ -155,19 +164,27 @@ impl Engine {
         }
         let html = if is_html { address } else { "" };
         self.now.replace((address.into(), html.into()));
-        self.page().arrived(address);
+        self.page().arrived(address, is_asked);
     }
 
     /// The page goes to an address by itself. The answer is whether it may.
     pub fn go(&self, address: &str) -> bool {
         let may = self.page().allows(address, Way::New, Place::Page);
         if may {
-            self.arrive_at(address);
+            // What was on its way is not any more.
+            self.coming.take();
+            self.come(address, false, false);
         } else {
             self.page().refused(address);
         }
         self.idle();
         may
+    }
+
+    /// The page gives itself another address, without another page.
+    pub fn push(&self, address: &str) {
+        self.page().moved(address);
+        self.idle();
     }
 
     /// The user follows a link to an address.

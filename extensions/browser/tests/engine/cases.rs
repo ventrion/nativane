@@ -52,6 +52,7 @@ tests! {
     enter_presses_no_button_around_it,
     tab_goes_through_the_page_in_both_directions,
     the_view_has_a_size_of_its_own_and_stays_in_the_tree,
+    a_page_is_in_the_sandbox_of_the_engine,
 }
 
 /// A view in a window, and what it has told.
@@ -476,9 +477,9 @@ fn nothing_is_downloaded() {
         if page.contains("iframe") {
             // What only a frame asks for is not told.
             wait_until("the frame", || !server.asked(path).is_empty());
-            let asked = server.asked("/page").len();
-            all.browser.reload().unwrap();
-            wait_until("the page again", || server.asked("/page").len() > asked);
+            server.html("/next", "<title>Next</title>");
+            all.browser.set_address(&server.at("/next")).unwrap();
+            all.hears("title Next");
             assert_eq!(all.all_of("error"), [""; 0]);
             continue;
         }
@@ -494,6 +495,19 @@ fn nothing_is_downloaded() {
         // The page is still there.
         assert_eq!(all.all_of("address"), [""; 0]);
     }
+    // The menu of a link does not offer it either.
+    server.html("/page", &link("/zip", ""));
+    let all = shown();
+    all.browser.set_address(&server.at("/page")).unwrap();
+    all.hears("title Page");
+    if let Some(menu) = all.desk.menu_of(&all.widget) {
+        assert!(menu.iter().any(|text| text.contains("Open")), "{menu:?}");
+        assert!(
+            !menu.iter().any(|text| text.contains("Download")),
+            "{menu:?}"
+        );
+    }
+    drop(all);
     // One that the application has asked for leaves nothing.
     let all = shown();
     all.browser.set_address(&server.at("/attached")).unwrap();
@@ -706,8 +720,8 @@ fn the_address_is_that_of_the_page() {
     assert_eq!(server.asked("/second").len(), 1);
 
     // Where a page only wants to go it is not yet, or it could show itself under any address.
-    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let slow = format!("http://{}/bank", silent.local_addr().unwrap());
+    let slow = server.at("/bank");
+    server.never("/bank");
     server.html(
         "/wants",
         &format!(
@@ -718,18 +732,39 @@ fn the_address_is_that_of_the_page() {
     all.browser.set_address(&server.at("/wants")).unwrap();
     all.hears("title Still here");
     assert_eq!(all.all_of("address"), [""; 0]);
+    // A page that goes elsewhere while the next one is on its way is told as what it is, and
+    // the user can still get away from it.
+    server.html(
+        "/trap",
+        "<title>Trap</title><script>setTimeout(() => { location = '/caught'; }, 300)</script>",
+    );
+    server.html("/caught", "<title>Caught</title>");
+    all.browser.set_address(&server.at("/trap")).unwrap();
+    all.hears("title Trap");
+    all.browser.set_address(&slow).unwrap();
+    all.hears("title Caught");
+    assert_eq!(all.all_of("address"), [server.at("/caught")]);
+    let asked = server.asked("/bank").len();
+    all.browser.set_address(&slow).unwrap();
+    wait_until("another try", || server.asked("/bank").len() > asked);
+    all.told.take();
     // Nor where an agent wants to go.
     server.html(
         "/ticks",
         "<script>let n = 0; setInterval(() => { document.title = `Tick ${n++}`; }, 50)</script>",
     );
     all.browser.set_address(&server.at("/ticks")).unwrap();
-    all.hears("title Tick 1");
+    let ticks = || {
+        let titles = all.all_of("title");
+        titles
+            .iter()
+            .filter(|text| text.starts_with("Tick"))
+            .count()
+    };
+    wait_until("the page", || ticks() > 0);
     all.browser.enter(&slow).unwrap();
-    let ticks = all.all_of("title").len();
-    wait_until("the page to go on", || {
-        all.all_of("title").len() > ticks + 5
-    });
+    let before = ticks();
+    wait_until("the page to go on", || ticks() > before + 5);
     assert_eq!(all.all_of("address"), [""; 0]);
 }
 
@@ -1012,4 +1047,11 @@ fn the_view_has_a_size_of_its_own_and_stays_in_the_tree() {
     view.destroy();
     wait_until("its end", || desk::view_in(&window).is_none());
     running.quit();
+}
+
+fn a_page_is_in_the_sandbox_of_the_engine() {
+    let all = shown();
+    all.browser.set_html(COMMANDS).unwrap();
+    all.run("");
+    desk::check_sandbox();
 }

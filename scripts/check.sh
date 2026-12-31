@@ -251,8 +251,11 @@ steps_gtk() {
     run_gtk_container gtk-inside
 }
 
-# Runs steps in a container of $image, for steps_gtk and steps_browser.
+# run_gtk_container <steps> [option of podman...]: runs steps in a container of $image, for
+# steps_gtk and steps_browser.
 run_gtk_container() {
+    local steps=$1
+    shift
     # Root in a rootless container is the calling user, so files created in
     # the checkout belong to that user. label=disable instead of relabelling
     # the checkout for SELinux.
@@ -272,10 +275,11 @@ run_gtk_container() {
         ${UPDATE_SESSION:+--env UPDATE_SESSION=1} \
         ${CARGO_BUILD_JOBS:+--env CARGO_BUILD_JOBS="$CARGO_BUILD_JOBS"} \
         --workdir /work \
+        ${@+"$@"} \
         "$image" \
         dbus-run-session -- \
         xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24 -noreset" \
-        /work/scripts/check.sh __steps "$1" \
+        /work/scripts/check.sh __steps "$steps" \
         2> >(tee "$logs/$part/container.log" >&2) || status=$?
     exit "$status"
 }
@@ -296,7 +300,10 @@ steps_browser() {
         | sha256sum | cut -c1-16)
     podman image exists "$image" || step webkit-image podman build --build-arg BASE="$base" \
         --tag "$image" --file containers/webkit/Containerfile containers/webkit
-    run_gtk_container browser-inside
+    # For the sandbox of WebKit, which gives its processes namespaces and a /proc of their
+    # own. In a rootless container these rights reach no further than the container.
+    run_gtk_container browser-inside --security-opt "unmask=/proc/*" \
+        --cap-add SYS_ADMIN,NET_ADMIN
 }
 
 steps_browser_inside() {

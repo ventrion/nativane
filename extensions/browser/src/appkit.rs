@@ -176,27 +176,19 @@ define_class!(
             then.tell(page.as_deref());
         }
 
-        #[unsafe(method(webView:didStartProvisionalNavigation:))]
-        fn started(&self, _: &WKWebView, _: Option<&WKNavigation>) {
-            if let Some(page) = self.ivars().upgrade() {
-                page.view.is_going.set(true);
-            }
-        }
-
         #[unsafe(method(webView:didCommitNavigation:))]
-        fn committed(&self, web: &WKWebView, _: Option<&WKNavigation>) {
+        fn committed(&self, web: &WKWebView, which: Option<&WKNavigation>) {
             if let Some(page) = self.ivars().upgrade() {
-                page.view.is_going.set(false);
                 let address = address_of(web);
                 page.view.address.replace(address.clone());
-                page.arrived(&address);
+                let is_asked = page.view.asked.borrow().as_deref() == which;
+                page.arrived(&address, is_asked);
             }
         }
 
         #[unsafe(method(webView:didFinishNavigation:))]
         fn finished(&self, _: &WKWebView, _: Option<&WKNavigation>) {
             if let Some(page) = self.ivars().upgrade() {
-                page.view.is_going.set(false);
                 page.view.look_at_address(&page);
             }
         }
@@ -204,7 +196,6 @@ define_class!(
         #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
         fn not_reached(&self, _: &WKWebView, _: Option<&WKNavigation>, error: &NSError) {
             if let Some(page) = self.ivars().upgrade() {
-                page.view.is_going.set(false);
                 page.view.failed(&page, error);
             }
         }
@@ -219,7 +210,6 @@ define_class!(
         #[unsafe(method(webViewWebContentProcessDidTerminate:))]
         fn terminated(&self, _: &WKWebView) {
             if let Some(page) = self.ivars().upgrade() {
-                page.view.is_going.set(false);
                 page.crashed();
             }
         }
@@ -323,21 +313,12 @@ define_class!(
             _: *mut c_void,
         ) {
             let Some(page) = self.ivars().upgrade() else { return };
-            let web = &page.view.web;
             if key == Some(ns_string!("title")) {
                 // SAFETY: on the main thread, as all of WebKit.
-                let title = unsafe { web.title() }.map(|title| title.to_string());
+                let title = unsafe { page.view.web.title() }.map(|title| title.to_string());
                 page.titled(&title.unwrap_or_default());
-            } else if !page.view.is_going.get() {
-                // While it is on its way, this is where it wants to go. A page could so have
-                // the address of another one shown, which never comes.
-                // SAFETY: as above.
-                let (is_loading, list) = unsafe { (web.isLoading(), web.backForwardList()) };
-                // SAFETY: as above.
-                let entry = unsafe { list.currentItem().map(|item| text_of(&item.URL())) };
-                if !is_loading || entry == Some(address_of(web)) {
-                    page.view.look_at_address(&page);
-                }
+            } else {
+                page.view.look_at_address(&page);
             }
         }
     }
@@ -426,10 +407,10 @@ pub struct View {
     contents: Retained<WKUserContentController>,
     world: Retained<WKContentWorld>,
     delegate: OnceCell<Retained<Delegate>>,
-    /// It is on its way to another page.
-    is_going: Cell<bool>,
     /// The address of the page that is there.
     address: RefCell<String>,
+    /// What the view was told to load last.
+    asked: RefCell<Option<Retained<WKNavigation>>>,
 }
 
 impl View {
@@ -471,8 +452,8 @@ impl View {
             contents,
             world,
             delegate: OnceCell::new(),
-            is_going: Cell::default(),
             address: RefCell::default(),
+            asked: RefCell::default(),
         })
     }
 
@@ -507,13 +488,25 @@ impl View {
                 );
             }
         }
+        // SAFETY: on the main thread, as all of WebKit.
+        let of_page = unsafe { WKContentWorld::pageWorld(self.main) };
+        self.add_script(include_str!("refuse.js"), &of_page, false);
         let _ = self.delegate.set(delegate);
     }
 
     /// Tells an address that the page has got without another one being loaded.
+    ///
+    /// While the view is on its way, it has the address to which it wants. A page could so have
+    /// that of another one shown, which never comes.
     fn look_at_address(&self, page: &Page) {
+        // SAFETY: on the main thread, as all of WebKit.
+        let (is_loading, entry) = unsafe {
+            let entry = self.web.backForwardList().currentItem();
+            (self.web.isLoading(), entry.map(|item| text_of(&item.URL())))
+        };
         let now = address_of(&self.web);
-        if *self.address.borrow() != now {
+        let is_there = !is_loading || entry.as_ref() == Some(&now);
+        if is_there && *self.address.borrow() != now {
             self.address.replace(now.clone());
             page.moved(&now);
         }
@@ -584,34 +577,41 @@ impl View {
             }
             return;
         };
-        self.is_going.set(true);
         // SAFETY: on the main thread, as all of WebKit.
-        unsafe { self.web.loadRequest(&NSURLRequest::requestWithURL(&url)) };
+        let asked = unsafe { self.web.loadRequest(&NSURLRequest::requestWithURL(&url)) };
+        self.asked.replace(asked);
     }
 
     /// Loads HTML under an address, with what it needs for messages.
     pub fn load_html(&self, html: &str, address: &str, scripts: Option<Scripts>) {
-        self.is_going.set(true);
         // SAFETY: on the main thread, with values of the types that WebKit wants.
         unsafe {
             self.contents.removeAllUserScripts();
+            let of_page = WKContentWorld::pageWorld(self.main);
+            self.add_script(include_str!("refuse.js"), &of_page, false);
             if let Some(Scripts { page, bridge }) = scripts {
-                let of_page = WKContentWorld::pageWorld(self.main);
-                for (source, world) in [(bridge, &self.world), (page, &of_page)] {
-                    let script =
-                        WKUserScript::initWithSource_injectionTime_forMainFrameOnly_inContentWorld(
-                            WKUserScript::alloc(self.main),
-                            &NSString::from_str(&source),
-                            WKUserScriptInjectionTime::AtDocumentStart,
-                            true,
-                            world,
-                        );
-                    self.contents.addUserScript(&script);
-                }
+                self.add_script(&bridge, &self.world, true);
+                self.add_script(&page, &of_page, true);
             }
             let url = NSURL::URLWithString(&NSString::from_str(address));
             let html = NSString::from_str(html);
             self.web.loadHTMLString_baseURL(&html, url.as_deref());
+        }
+    }
+
+    /// Has a script run at the beginning of every page, and of every frame unless it is only
+    /// for the page itself.
+    fn add_script(&self, source: &str, world: &WKContentWorld, is_for_page: bool) {
+        // SAFETY: on the main thread, with values of the types that WebKit wants.
+        unsafe {
+            let script = WKUserScript::initWithSource_injectionTime_forMainFrameOnly_inContentWorld(
+                WKUserScript::alloc(self.main),
+                &NSString::from_str(source),
+                WKUserScriptInjectionTime::AtDocumentStart,
+                is_for_page,
+                world,
+            );
+            self.contents.addUserScript(&script);
         }
     }
 
@@ -638,7 +638,6 @@ impl View {
         // SAFETY: on the main thread, as all of WebKit.
         unsafe {
             if let Some(item) = self.web.backForwardList().itemAtIndex(by as isize) {
-                self.is_going.set(true);
                 self.web.goToBackForwardListItem(&item);
             }
         }

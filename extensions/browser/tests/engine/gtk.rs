@@ -52,6 +52,46 @@ pub fn is_shown(widget: &Widget) -> bool {
     widget.is_mapped()
 }
 
+/// Looks whether the processes of the pages see the files of the user. They have a view of
+/// the file system of their own, made by `bwrap`, which not every container allows.
+pub fn check_sandbox() {
+    let test = [
+        "--ro-bind",
+        "/",
+        "/",
+        "--proc",
+        "/proc",
+        "--unshare-all",
+        "true",
+    ];
+    let status = std::process::Command::new("bwrap").args(test).status();
+    if !status.is_ok_and(|status| status.success()) {
+        println!("  left out, as there is no sandbox in this container");
+        return;
+    }
+    let read = |path: String| std::fs::read_to_string(path).unwrap_or_default();
+    let parent = |id: u32| {
+        let status = read(format!("/proc/{id}/status"));
+        let line = status.lines().find_map(|line| line.strip_prefix("PPid:"));
+        line.and_then(|id| id.trim().parse::<u32>().ok())
+    };
+    let is_ours = |id: &u32| {
+        std::iter::successors(Some(*id), |id| parent(*id).filter(|id| *id > 0))
+            .any(|id| id == std::process::id())
+    };
+    let all = std::fs::read_dir("/proc").unwrap().flatten();
+    let all = all.filter_map(|one| one.file_name().to_str()?.parse::<u32>().ok());
+    let pages: Vec<u32> = all
+        .filter(|id| read(format!("/proc/{id}/comm")).starts_with("WebKitWebProc"))
+        .filter(is_ours)
+        .collect();
+    assert!(!pages.is_empty(), "the process of the page");
+    let place = |id: &str| std::fs::read_link(format!("/proc/{id}/ns/mnt")).ok();
+    for page in pages {
+        assert_ne!(place(&page.to_string()), place("self"), "it sees all files");
+    }
+}
+
 /// How many windows the program has.
 pub fn windows() -> usize {
     gtk4::Window::list_toplevels().len()
@@ -198,6 +238,28 @@ impl Desk {
     /// Clicks in the middle of a widget.
     pub fn click(&self, widget: &impl IsA<Widget>) {
         self.click_with(widget, 1);
+    }
+
+    /// What the menu has that the right button opens in the middle of a view.
+    pub fn menu_of(&self, view: &Widget) -> Option<Vec<String>> {
+        let web = view.first_child().and_downcast::<webkit6::WebView>();
+        let found = Rc::<Cell<Option<Vec<String>>>>::default();
+        let seen = Rc::clone(&found);
+        // It runs after the function of the library, and keeps the menu from the screen.
+        let web = web.unwrap();
+        webkit6::prelude::WebViewExt::connect_context_menu(&web, move |_, menu, _| {
+            let items = menu.items().into_iter();
+            let items = items.map(|item| format!("{:?}", item.stock_action()));
+            seen.set(Some(items.collect()));
+            true
+        });
+        self.click_with(view, 3);
+        let mut menu = None;
+        wait_until("the menu", || {
+            menu = found.take();
+            menu.is_some()
+        });
+        menu
     }
 
     pub fn click_with(&self, widget: &impl IsA<Widget>, button: u8) {

@@ -13,7 +13,8 @@ use objc2::{
 };
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSButton, NSEvent,
-    NSEventMask, NSEventModifierFlags, NSEventType, NSView, NSWindow, NSWindowStyleMask,
+    NSEventMask, NSEventModifierFlags, NSEventType, NSView, NSWindow, NSWindowOcclusionState,
+    NSWindowStyleMask,
 };
 use objc2_foundation::{
     NSDate, NSDefaultRunLoopMode, NSPoint, NSProcessInfo, NSRect, NSSize, NSString, ns_string,
@@ -38,18 +39,25 @@ pub fn start() {
     let platform = platform();
     platform.setActivationPolicy(NSApplicationActivationPolicy::Prohibited);
     platform.finishLaunching();
-    // Has the windows of this process alone say that they get the keys. A page has no focus
-    // in one that does not.
+    // Has the windows of this process alone say that they get the keys, and that the user
+    // sees them. In one that does not, a page has no focus, and WebKit drops all clicks.
     extern "C-unwind" fn is_key(_: *mut AnyObject, _: Sel) -> Bool {
         Bool::YES
     }
-    // SAFETY: the method has this signature.
+    extern "C-unwind" fn occlusion(_: *mut AnyObject, _: Sel) -> NSWindowOcclusionState {
+        NSWindowOcclusionState::Visible
+    }
+    let class = std::ptr::from_ref(NSWindow::class()).cast_mut();
+    // SAFETY: the methods have these signatures.
     unsafe {
-        let new = is_key as extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool;
-        let new =
-            std::mem::transmute::<extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool, Imp>(new);
-        let class = std::ptr::from_ref(NSWindow::class()).cast_mut();
-        objc2::ffi::class_replaceMethod(class, sel!(isKeyWindow), new, c"B@:".as_ptr());
+        let is_key = is_key as extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool;
+        let is_key =
+            std::mem::transmute::<extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool, Imp>(is_key);
+        objc2::ffi::class_replaceMethod(class, sel!(isKeyWindow), is_key, c"B@:".as_ptr());
+        type Occlusion = extern "C-unwind" fn(*mut AnyObject, Sel) -> NSWindowOcclusionState;
+        let occlusion = std::mem::transmute::<Occlusion, Imp>(occlusion as Occlusion);
+        let types = c"Q@:".as_ptr();
+        objc2::ffi::class_replaceMethod(class, sel!(occlusionState), occlusion, types);
     }
 }
 
@@ -78,6 +86,9 @@ pub fn wait_until(what: &str, mut is_so: impl FnMut() -> bool) {
 pub fn is_shown(widget: &Widget) -> bool {
     widget.window().is_some() && !widget.isHiddenOrHasHiddenAncestor()
 }
+
+/// The processes of WKWebView are always in one, which nobody can change.
+pub fn check_sandbox() {}
 
 /// How many windows the program shows.
 pub fn windows() -> usize {
@@ -240,11 +251,18 @@ impl Desk {
         drop(other);
     }
 
-    /// Clicks in the middle of a view.
+    /// Clicks in the middle of a view. The first click into a window behind others only
+    /// brings it to the front, so this one goes to what is there directly.
     pub fn click(&self, widget: &Widget) {
         let bounds = widget.bounds();
         let middle = NSPoint::new(bounds.size.width / 2.0, bounds.size.height / 2.0);
         let place = widget.convertPoint_toView(middle, None);
+        // The frame of the window, whose coordinates are those of the window.
+        // SAFETY: the content of a window is in it.
+        let all = unsafe { self.window.contentView().unwrap().superview() }.unwrap();
+        let hit = all.hitTest(place).unwrap();
+        assert!(hit.isDescendantOf(widget), "something lies over the view");
+        self.window.makeFirstResponder(Some(&hit));
         for kind in [NSEventType::LeftMouseDown, NSEventType::LeftMouseUp] {
             let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
                 kind,
@@ -257,8 +275,17 @@ impl Desk {
                 1,
                 1.0,
             );
-            self.window.sendEvent(&event.unwrap());
+            let event = event.unwrap();
+            match kind {
+                NSEventType::LeftMouseDown => hit.mouseDown(&event),
+                _ => hit.mouseUp(&event),
+            }
         }
+    }
+
+    /// A menu of macOS takes the loop until somebody closes it.
+    pub fn menu_of(&self, _: &Widget) -> Option<Vec<String>> {
+        None
     }
 
     /// Presses a key. macOS sends those of a user only to the window in front, so this one

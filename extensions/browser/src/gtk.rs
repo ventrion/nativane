@@ -77,10 +77,11 @@ pub struct View {
     /// The widgets inside of the view.
     inside: gio::ListModel,
     page: OnceCell<Weak<Page>>,
-    /// It is on its way to another page.
-    is_going: Cell<bool>,
     /// The address of the page that is there.
     address: RefCell<String>,
+    /// How often a page has begun to go somewhere since the view was told to. The first is
+    /// that, unless one was on its way already.
+    begun: Cell<u32>,
     /// Where the page may not go, which it is not known yet whether to tell.
     refused: RefCell<Option<String>>,
 }
@@ -115,8 +116,8 @@ impl View {
             contents,
             session,
             page: OnceCell::new(),
-            is_going: Cell::default(),
             address: RefCell::default(),
+            begun: Cell::default(),
             refused: RefCell::default(),
         })
     }
@@ -153,6 +154,21 @@ impl View {
             glib::Propagation::Proceed
         });
         self.frame.add_controller(all);
+
+        // WebKit gives a key back to the window that no page takes, as where there is none.
+        let rest = gtk4::EventControllerKey::new();
+        rest.connect_key_pressed(|_, key, _, held| {
+            use gtk4::gdk::{Key, ModifierType};
+            let with =
+                ModifierType::CONTROL_MASK | ModifierType::ALT_MASK | ModifierType::SUPER_MASK;
+            // It would press the default button of the window.
+            let is_enter = matches!(key, Key::Return | Key::KP_Enter | Key::ISO_Enter);
+            match is_enter && !held.intersects(with) {
+                true => glib::Propagation::Stop,
+                false => glib::Propagation::Proceed,
+            }
+        });
+        self.frame.add_controller(rest);
     }
 
     fn connect_messages(&self, page: &Weak<Page>) {
@@ -177,30 +193,25 @@ impl View {
             let view = &page.view;
             match event {
                 LoadEvent::Started => {
-                    view.is_going.set(true);
                     view.refused.take();
                 }
                 LoadEvent::Committed => {
-                    view.is_going.set(false);
-                    let address = web.uri().unwrap_or_default();
+                    // That of the view is already the next one if the application has just
+                    // given that.
+                    let shown = web.main_resource().and_then(|page| page.uri());
+                    let address = shown.or_else(|| web.uri()).unwrap_or_default();
                     view.address.replace(address.to_string());
-                    page.arrived(&address);
+                    page.arrived(&address, view.begun.get() <= 1);
                 }
                 LoadEvent::Finished => {
-                    view.is_going.set(false);
                     view.look_at_address(&page);
                 }
                 _ => {}
             }
         });
         let of = page.clone();
-        self.web.connect_uri_notify(move |web| {
-            let Some(page) = of.upgrade() else { return };
-            // While it is on its way, this is where it wants to go. A page could so have the
-            // address of another one shown, which never comes.
-            let entry = web.back_forward_list().and_then(|list| list.current_item());
-            let is_there = !web.is_loading() || entry.is_some_and(|now| now.uri() == web.uri());
-            if is_there && !page.view.is_going.get() {
+        self.web.connect_uri_notify(move |_| {
+            if let Some(page) = of.upgrade() {
                 page.view.look_at_address(&page);
             }
         });
@@ -213,7 +224,6 @@ impl View {
         let of = page.clone();
         self.web.connect_load_failed(move |_, _, address, error| {
             if let Some(page) = of.upgrade() {
-                page.view.is_going.set(false);
                 page.view.failed(&page, address, error);
             }
             // Or WebKit shows a page of its own.
@@ -222,16 +232,22 @@ impl View {
         let of = page.clone();
         self.web.connect_web_process_terminated(move |_, _| {
             if let Some(page) = of.upgrade() {
-                page.view.is_going.set(false);
                 page.crashed();
             }
         });
     }
 
     /// Tells an address that the page has got without another one being loaded.
+    ///
+    /// While the view is on its way, it has the address to which it wants. A page could so have
+    /// that of another one shown, which never comes.
     fn look_at_address(&self, page: &Page) {
-        let now = self.web.uri().unwrap_or_default();
-        if *self.address.borrow() != now {
+        let entry = self.web.back_forward_list();
+        let entry = entry.and_then(|list| list.current_item());
+        let now = self.web.uri();
+        let is_there = !self.web.is_loading() || entry.is_some_and(|entry| entry.uri() == now);
+        let now = now.unwrap_or_default();
+        if is_there && *self.address.borrow() != now {
             self.address.replace(now.to_string());
             page.moved(&now);
         }
@@ -311,6 +327,9 @@ impl View {
             NavigationType::Reload => Way::Again,
             _ => Way::New,
         };
+        if way == Way::New && !action.is_redirect() {
+            self.begun.set(self.begun.get() + 1);
+        }
         let may = page.allows(&address, way, Place::Unknown);
         if !may {
             if action.is_user_gesture() || kind == NavigationType::LinkClicked {
@@ -364,13 +383,12 @@ impl View {
     }
 
     pub fn load(&self, address: &str) {
-        self.is_going.set(true);
+        self.begun.set(0);
         self.web.load_uri(address);
     }
 
     /// Loads HTML under an address, with what it needs for messages.
     pub fn load_html(&self, html: &str, address: &str, scripts: Option<Scripts>) {
-        self.is_going.set(true);
         self.contents.remove_all_scripts();
         if let Some(Scripts { page, bridge }) = scripts {
             let (frames, start) = (
@@ -401,7 +419,6 @@ impl View {
     pub fn go(&self, by: i32) {
         let list = self.web.back_forward_list();
         if let Some(item) = list.and_then(|list| list.nth_item(by)) {
-            self.is_going.set(true);
             self.web.go_to_back_forward_list_item(&item);
         }
     }
