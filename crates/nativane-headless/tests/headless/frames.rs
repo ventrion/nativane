@@ -831,7 +831,11 @@ fn a_root_tells_the_sizes_that_it_asks_for() {
     let ui = Ui::new();
     let window = ui.app.create(WidgetKind::Window).unwrap();
     let column = ui.add(window, WidgetKind::Column, &[]);
-    ui.add(column, WidgetKind::Label, &[text("abcd abcd"), (Wrap, true.into())]);
+    ui.add(
+        column,
+        WidgetKind::Label,
+        &[text("abcd abcd"), (Wrap, true.into())],
+    );
     // Whatever size it has.
     ui.run();
     let sizes = |width| ui.sink.measure_root(window, width).unwrap();
