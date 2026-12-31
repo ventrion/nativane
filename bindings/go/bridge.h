@@ -54,6 +54,17 @@ typedef void *(*nativane_go_control_fn)(nva_app, const char *, size_t, const cha
 nativane_go_result nativane_go_app_new(const char *id, size_t size);
 nativane_go_result nativane_go_app_on_error(nva_app app, uintptr_t callback);
 nativane_go_result nativane_go_app_run(nva_app app);
+/* For a program that has the loop. */
+typedef void *(*nativane_go_widget_fn)(nva_node);
+nativane_go_result nativane_go_app_new_within(const char *id, size_t size);
+nativane_go_result nativane_go_app_start(nva_app app);
+nativane_go_result nativane_go_app_quit_now(nva_app app);
+nativane_go_result nativane_go_widget(nativane_go_widget_fn function, nva_node window,
+        void **widget);
+/* On macOS, an autorelease pool of its own, so that what goes into it goes at its end.
+   Elsewhere there is none, and both do nothing. */
+void *nativane_go_pool_push(void);
+void nativane_go_pool_pop(void *pool);
 nativane_go_result nativane_go_app_post(nva_app app, uintptr_t callback);
 nativane_go_result nativane_go_app_copy_text(nva_app app, const char *text, size_t size);
 nativane_go_result nativane_go_app_paste_text(nva_app app, uintptr_t callback);

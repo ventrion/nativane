@@ -85,7 +85,9 @@ nva_status nva_win32_native_host_remove_content(nva_node node);
    loop calls IsDialogMessage for the window around it. Call this before the
    turn that shows the Window, best before nva_app_start. Returns NULL if that
    is over, if the node is no Window, or if its window has gone, with
-   NVA_ERROR_VALUE. */
+   NVA_ERROR_VALUE. The widget has the awareness of the scale that the thread
+   has at nva_app_start, and SetParent fails for a window with another one, so
+   the window around is made with the same. */
 HWND nva_win32_window_widget(nva_node node);
 
 /* What size the content of an embedded Window needs, whose window is that of

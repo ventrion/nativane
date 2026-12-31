@@ -3,7 +3,7 @@
 
 The API of Nativane for applications in Python, on Linux with GTK4, and on Windows and macOS with their own controls. [SKILL.md](../SKILL.md) has what holds for every language: the layout rules, and how to look at and operate a running application. `nativane skill install` puts this skill into your project; `cargo install --locked nativane-cli` installs the command.
 
-Contents: [Install it](#install-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
+Contents: [Install it](#install-it), [A whole application](#a-whole-application), [How it works](#how-it-works), [States and signals](#states-and-signals), [Rows that come and go](#rows-that-come-and-go), [Many records](#many-records), [Other threads](#other-threads), [Errors](#errors), [Quitting](#quitting), [Widgets of the platform](#widgets-of-the-platform), [In an application that you have](#in-an-application-that-you-have), [Node kinds](#node-kinds), [Shared properties](#shared-properties), [Other methods](#other-methods), [Enums](#enums).
 
 ## Install it
 
@@ -426,6 +426,71 @@ host = ui.native_host().accessible_label("Calendar").content(calendar)
 An `HWND` of any other origin is a child window of the thread of the application whose parent is `HWND_MESSAGE`. It belongs to the application, which destroys it once the host has let it go. What a control tells its parent, such as `WM_NOTIFY`, comes back to the control with `OCM__BASE` added to the number of the message, where a procedure set with `SetWindowSubclass` gets it.
 
 On macOS it is a view of AppKit, made with PyObjC (`pyobjc-framework-Cocoa`): `ui.native_host().content(NSDatePicker.alloc().init())`, after `from AppKit import NSDatePicker`. Any `NSView` that is in no other view will do, and the host keeps it. Its natural size is what AppKit knows of it, and otherwise the size that it has when it comes, so a view that only draws is made with a frame, or the node gets a width and a height. A view from elsewhere is given by its address in a `ctypes.c_void_p`; a wrong address ends the program.
+
+## In an application that you have
+
+A program with windows and a loop of its own takes one page or panel from Nativane: `start` in place of `run` builds the interface and returns, and the `widget` function of the platform's module gives what shows a Window, to put where any widget of the platform goes. With GTK4 it is a widget of PyGObject:
+
+```python
+def add_appearance(pages: Gtk.Stack) -> Running:
+    """Adds the page that Nativane shows."""
+
+    def build(ui: Ui) -> None:
+        widget = gtk.widget(appearance(ui))
+        pages.add_titled(widget, "appearance", "Appearance")
+
+    return App("dev.nativane.Embedded").start(build)
+```
+
+`start` returns a `Running`, with `quit`, which ends the page. It is also a context manager, whose end quits. Unlike in C++, letting go of it ends nothing: the page also ends with the window around it, and `on_closed` runs in both cases. A program that ends its loop itself calls `quit` before. Errors of the interface are raised by `start`, as by `run`.
+
+You get no reference to the widget beyond the variable: Nativane keeps it until it is put into a container, and then that does. **A variable that still holds the widget, or a container or window that it is in, keeps the page open** when the window around it is destroyed. The widget asks for the size of its content, and has the background and the fonts of its place; Tab goes in and out. Dialogs open over the window around it. Menus of the Window are not shown, but context menus are.
+
+On Windows it is the number of an `HWND`, from `nativane.win32`, here with ctypes. The program gives it its place, and asks `win32.sizes` what the content needs, as Windows asks no window for its size:
+
+```python
+def add_appearance(self) -> Running:
+    """Adds the page that Nativane shows."""
+
+    def build(ui: Ui) -> None:
+        self.page = win32.widget(appearance(ui))
+        SetParent(self.page, self.window)
+
+    return App("dev.nativane.Embedded").start(build)
+
+def arrange(self) -> None:
+    """Gives the list its place, and the pages theirs: in ``WM_SIZE``, and in a
+    ``WM_NOTIFY`` with ``win32.SIZE_CHANGED``, when the page needs another size than
+    before."""
+    area = wintypes.RECT()
+    GetClientRect(self.window, ctypes.byref(area))
+    side = 160 * GetDpiForWindow(self.window) // 96
+    MoveWindow(self.list, 0, 0, side, area.bottom, True)
+    # What does not fit is cut off, so the page is never lower than it has to be.
+    width = area.right - side
+    height = max(area.bottom, win32.sizes(self.page, width).least_height)
+    for one in (self.general, self.page):
+        MoveWindow(one, side, 0, width, height, True)
+```
+
+The page closes with the window around it, or with `DestroyWindow`. Tab goes in and out if the loop calls `IsDialogMessage` for the window around. Start the application with the awareness of the scale that the window around was made with, or `SetParent` fails.
+
+On macOS it is an `NSView` of PyObjC, from `nativane.appkit`, for constraints or a frame:
+
+```python
+def add_appearance(content: Any, side: Any, pages: list[Any]) -> Running:
+    """Adds the page that Nativane shows, to the right of the list."""
+
+    def build(ui: Ui) -> None:
+        view = appkit.widget(appearance(ui))
+        content.addSubview_(view)
+        arrange(content, side, view)
+        pages.append(view)
+
+    return App("dev.nativane.Embedded").start(build)
+```
+
+With constraints the page is as high as its width needs, and the window gets no smaller than the page needs. A view in a tab of an `NSTabView` that was never selected has no superview yet, so the page does not end with the window around it. The page also closes when `NSApplication` terminates; a program that ends its loop with `stop` calls `quit` before. Without PyGObject and PyObjC, `widget` returns the address of the widget in a `ctypes.c_void_p`.
 
 ## Node kinds
 

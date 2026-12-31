@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -165,6 +166,18 @@ void errors_say_where()
     CHECK(error.errors().size() == 1);
     CHECK(std::string_view(error.errors()[0].what()).find(
               "embedded.cpp:" + std::to_string(line)) != std::string_view::npos);
+#ifdef __cpp_exceptions
+    // What the function that builds throws does not leave `start`.
+    running = one.app.start(
+        [](nativane::ui ui) {
+            ui.window();
+            throw std::runtime_error("no settings");
+        },
+        error);
+    CHECK(!running && error.why() == nativane::run_error::reason::build);
+    CHECK(error.errors().empty() && error.thrown() != nullptr);
+    CHECK(std::string_view(error.what()).find("no settings") != std::string_view::npos);
+#endif
     running = one.app.start([](nativane::ui) {}, error);
     CHECK(!running && error.why() == nativane::run_error::reason::no_window);
     running = nativane::app("Page").start([](nativane::ui) {}, error);

@@ -33,6 +33,8 @@ pub(crate) struct App {
     server: RefCell<Option<nativane_inspect::Server>>,
     on_error: RefCell<Option<Rc<Callback<ErrorFn>>>>,
     is_telling: Cell<bool>,
+    /// How many callbacks are running that came with a call of this application.
+    callbacks: Cell<usize>,
     /// The failed calls and callbacks while the interface is built.
     refused: RefCell<Refused>,
 }
@@ -92,6 +94,7 @@ pub(crate) fn create(id: &str, is_within: bool) -> Outcome<u32> {
         server: RefCell::default(),
         on_error: RefCell::default(),
         is_telling: Cell::new(false),
+        callbacks: Cell::new(0),
         refused: RefCell::default(),
     });
     let weak = Rc::downgrade(&app);
@@ -244,10 +247,21 @@ impl App {
     }
 
     /// Whether a function further up the stack uses the application: its loop, a
-    /// turn that the loop of another application runs, or a call into it.
+    /// turn that the loop of another application runs, a call into it, or a
+    /// function of the program that it has called.
     pub fn is_in_use(self: &Rc<App>) -> bool {
-        // One is in `APPS`, the other is that of the caller.
-        Rc::strong_count(self) > 2 || self.core.is_in_turn()
+        // One is in `APPS`, the other is that of the caller. The inspection asks some
+        // functions of the program outside of any turn, which only the count shows.
+        Rc::strong_count(self) > 2 || self.core.is_in_turn() || self.callbacks.get() > 0
+    }
+
+    /// Counts a callback of the application of this number, unless that has ended,
+    /// from its beginning, with `by` 1, to its end, with -1.
+    pub fn count_callback(number: u32, by: isize) {
+        if let Ok(app) = find(number) {
+            let count = app.callbacks.get().saturating_add_signed(by);
+            app.callbacks.set(count);
+        }
     }
 
     /// Ends the application: everything of it is released when this returns.

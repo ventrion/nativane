@@ -52,7 +52,15 @@ _TYPES: Final[dict[str, Any]] = {
 # others keep the interpreter lock, for they return within microseconds: a thread
 # that computes would otherwise take the lock at every property that is set, and
 # give it back only after the switch interval of 5 ms.
-_SLOW: Final = frozenset({"nva_app_new", "nva_app_run", "nva_app_destroy"})
+_SLOW: Final = frozenset(
+    {
+        "nva_app_new",
+        "nva_app_run",
+        "nva_app_start",
+        "nva_app_quit_now",
+        "nva_app_destroy",
+    }
+)
 
 
 def _signature(text: str, types: dict[str, Any]) -> tuple[Any, list[Any]]:

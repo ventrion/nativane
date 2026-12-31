@@ -1,6 +1,8 @@
 /* A program with windows and a loop of its own that shows Windows of the library in
    them. */
 
+/* Without the old sockets, which those of the tests would clash with. */
+#define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
 #include "nativane_win32.h"
