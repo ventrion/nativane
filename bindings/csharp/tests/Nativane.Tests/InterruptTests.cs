@@ -146,9 +146,12 @@ internal static partial class InterruptTests
         Check.Equal("closed\nreturned\n130", Output("after the end"));
     }
 
-    public static void It_works_for_each_application()
-    {
+    public static void It_works_for_the_next_application() =>
         Check.Equal("closed\nreturned\nclosed\nreturned\n130", Output("the next one"));
+
+    [Only(Platform.WithThreads)]
+    public static void It_works_for_those_of_several_threads()
+    {
         Check.Equal("closed\nreturned\n130", Output("another one still closes"));
         var lines = Output("on two threads").Split('\n');
         Check.Lines(["130", "closed", "closed", "returned", "returned"], lines.Order());

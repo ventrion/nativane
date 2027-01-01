@@ -101,6 +101,7 @@ internal static class RunTests
         }
     }
 
+    [Only(Platform.WithThreads)]
     public static void Each_thread_may_have_one()
     {
         var all = Enumerable.Range(0, 3).ToArray();

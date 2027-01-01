@@ -21,7 +21,7 @@ var watch = Stopwatch.StartNew();
 foreach (var method in Methods())
 {
     var name = $"{method.DeclaringType!.Name}.{method.Name}";
-    if (args.Length > 0 && !args.Any(name.Contains))
+    if ((args.Length > 0 && !args.Any(name.Contains)) || !OnlyAttribute.Allows(method))
     {
         continue;
     }

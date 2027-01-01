@@ -266,6 +266,7 @@ internal static class ErrorTests
         }
     }
 
+    [Only(Platform.WithThreads)]
     public static void A_method_that_is_given_itself_has_the_line_of_that()
     {
         var errors = new List<Exception>();

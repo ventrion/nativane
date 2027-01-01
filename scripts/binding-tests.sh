@@ -7,7 +7,7 @@
 #   scripts/binding-tests.sh go headless|gtk|win32|appkit [race]
 #   scripts/binding-tests.sh typescript headless|gtk|win32|appkit [address]
 #   scripts/binding-tests.sh blood headless|gtk|appkit [address]
-#   scripts/binding-tests.sh csharp headless
+#   scripts/binding-tests.sh csharp headless|gtk
 #
 # With `address` everything runs with AddressSanitizer, which on Linux also finds
 # what is not released, and with `race` with the race detector of Go.
@@ -51,11 +51,11 @@ usage() {
     echo "       scripts/binding-tests.sh go headless|gtk|win32|appkit [race]" >&2
     echo "       scripts/binding-tests.sh typescript headless|gtk|win32|appkit [address]" >&2
     echo "       scripts/binding-tests.sh blood headless|gtk|appkit [address]" >&2
-    echo "       scripts/binding-tests.sh csharp headless" >&2
+    echo "       scripts/binding-tests.sh csharp headless|gtk" >&2
     exit 2
 }
 [[ $language-$backend != blood-win32 ]] || usage
-[[ $language != csharp || $backend == headless ]] || usage
+[[ $language != csharp || $backend == headless || $backend == gtk ]] || usage
 # The binding for TypeScript is not whole yet: it has no examples and no program for the suite.
 case $language-$sanitizer in
     *- | cpp-address | go-race | typescript-address | blood-address) ;;
@@ -269,7 +269,8 @@ suite() {
 
 test_csharp() {
     local build=$out/dotnet tests=$out/tests examples=$out/examples refused=bindings/csharp/tests/Refused
-    local example
+    local example built=(counter form)
+    local example_tests=(the_counter_counts the_form_greets_whoever_accepts_the_terms)
     export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
     dotnet build --artifacts-path "$build" -o "$tests" bindings/csharp/tests/Nativane.Tests
     # A program takes the library that is beside it.
@@ -292,11 +293,11 @@ test_csharp() {
         <(awk 'sub(/^.* \/\/ wrong: /, "") { for (i = 1; i <= NF; i++) print NR, $i }' \
             "$refused/Program.cs" | sort -u)
 
-    for example in counter form; do
+    for example in "${built[@]}"; do
         dotnet build --artifacts-path "$build" -o "$examples" "bindings/csharp/examples/$example"
     done
     cp "$library" "$examples"
-    examples "$examples" the_counter_counts the_form_greets_whoever_accepts_the_terms
+    examples "$examples" "${example_tests[@]}"
 }
 
 test_cpp() {

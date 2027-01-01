@@ -489,24 +489,32 @@ internal static class AsyncTests
         }
     }
 
-    public static void Run_puts_back_the_context_from_before() => OnThread(() =>
+    public static void Run_puts_back_the_context_from_before()
     {
         var mine = new SynchronizationContext();
         SynchronizationContext.SetSynchronizationContext(mine);
-        new App(Id).Run(ui =>
+        try
         {
-            Check.That(!ReferenceEquals(mine, SynchronizationContext.Current));
-            ui.Window();
-            ui.Quit();
-        });
-        Check.That(ReferenceEquals(mine, SynchronizationContext.Current));
-        Check.Throws<InterfaceException>(() => new App(Id).Run(ui => ui.Row().Gap(-1)));
-        Check.Throws<TimeoutException>(
-            () => new App(Id).Run((Action<Ui>)(_ => throw new TimeoutException())));
-        Check.That(ReferenceEquals(mine, SynchronizationContext.Current));
-    });
+            new App(Id).Run(ui =>
+            {
+                Check.That(!ReferenceEquals(mine, SynchronizationContext.Current));
+                ui.Window();
+                ui.Quit();
+            });
+            Check.That(ReferenceEquals(mine, SynchronizationContext.Current));
+            Check.Throws<InterfaceException>(() => new App(Id).Run(ui => ui.Row().Gap(-1)));
+            Check.Throws<TimeoutException>(
+                () => new App(Id).Run((Action<Ui>)(_ => throw new TimeoutException())));
+            Check.That(ReferenceEquals(mine, SynchronizationContext.Current));
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(null);
+        }
+    }
 
     // As in a program whose `Main` awaits before it.
+    [Only(Platform.WithThreads)]
     public static void It_runs_on_a_thread_of_the_pool()
     {
         var task = Start();
@@ -531,6 +539,7 @@ internal static class AsyncTests
         }
     }
 
+    [Only(Platform.WithThreads)]
     public static void Each_application_has_a_context_of_its_own()
     {
         using var both = new Barrier(2);
