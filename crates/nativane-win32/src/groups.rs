@@ -56,6 +56,8 @@ pub(crate) struct Extent {
     /// Its frame and the controls that stick out of that, if there are any. Else the window
     /// would cut them off, or cover what is beside it.
     parts: Vec<Area>,
+    /// Whether there is nothing to be seen of it, wherever its holder is scrolled.
+    is_empty: bool,
 }
 
 /// What a group has to follow.
@@ -119,7 +121,7 @@ impl Extent {
             ..frame
         };
         let frame = in_room(frame);
-        let mut parts = Vec::new();
+        let (mut parts, mut has_controls) = (Vec::new(), false);
         let mut waiting = vec![(entry, corner)];
         while let Some((entry, (x, y))) = waiting.pop() {
             let corner = (x + entry.frame.x, y + entry.frame.y);
@@ -129,8 +131,9 @@ impl Extent {
                 if has_control {
                     let area = area(scale, corner, child);
                     let (place, is_beyond) = port.map_or((area, false), |port| port.place(area));
-                    let is_inside = place.width <= 0 || place.height <= 0 || frame.covers(place);
-                    if !is_beyond && !is_inside {
+                    let has_size = place.width > 0 && place.height > 0;
+                    has_controls |= has_size;
+                    if has_size && !is_beyond && !frame.covers(place) {
                         parts.push(place);
                     }
                 }
@@ -140,14 +143,21 @@ impl Extent {
                 }
             }
         }
+        let has_size = entry.frame.width > 0.0 && entry.frame.height > 0.0;
+        let is_empty = !has_size && !has_controls;
         if parts.is_empty() {
-            return Extent { area: frame, parts };
+            return Extent {
+                area: frame,
+                parts,
+                is_empty,
+            };
         }
         parts.push(frame);
         let all = parts.iter().copied().reduce(Area::around);
         Extent {
             area: in_room(all.unwrap_or_default()),
             parts,
+            is_empty,
         }
     }
 
@@ -211,13 +221,15 @@ impl WantedGroup {
         extent: impl FnOnce() -> Extent,
         (is_visible, is_enabled): (bool, bool),
     ) -> Option<WantedGroup> {
-        is_group(entry).then(|| WantedGroup {
+        let extent = is_group(entry).then(extent)?;
+        Some(WantedGroup {
             node,
             holder,
             around,
             origin,
-            extent: extent(),
-            is_visible,
+            // UI Automation leaves one without a size out, and MSAA would not.
+            is_visible: is_visible && !extent.is_empty,
+            extent,
             said: Said {
                 name: entry.label.clone(),
                 description: entry.description.clone(),

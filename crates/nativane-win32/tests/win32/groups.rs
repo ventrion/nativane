@@ -16,8 +16,9 @@ use nativane_win32::windows::Win32::UI::Accessibility::{
     AccessibleChildren, AccessibleObjectFromWindow, CUIAutomation8, IAccessible, IUIAutomation,
     IUIAutomationElement, IUIAutomationElement6, IUIAutomationFocusChangedEventHandler,
     IUIAutomationFocusChangedEventHandler_Impl, ROLE_SYSTEM_GROUPING, ROLE_SYSTEM_WINDOW,
-    UIA_E_ELEMENTNOTAVAILABLE, UIA_GroupControlTypeId, UIA_MenuBarControlTypeId,
-    UIA_ScrollBarControlTypeId, UIA_TitleBarControlTypeId, WindowFromAccessibleObject,
+    TreeScope_Children, UIA_E_ELEMENTNOTAVAILABLE, UIA_GroupControlTypeId,
+    UIA_MenuBarControlTypeId, UIA_ScrollBarControlTypeId, UIA_TitleBarControlTypeId,
+    WindowFromAccessibleObject,
 };
 use nativane_win32::windows::Win32::UI::Controls::EM_CANUNDO;
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{VK_SHIFT, VK_TAB};
@@ -51,10 +52,21 @@ fn name(element: &IUIAutomationElement) -> String {
     String::from_utf16_lossy(&unsafe { element.CurrentName() }.unwrap())
 }
 
+/// Whether a window of this class has controls in it. What is in a control of Windows is
+/// its own affair, and not the same in both ways.
+fn has_controls(class: &str) -> bool {
+    class.starts_with("Nativane.")
+}
+
 /// The name of an element with what is in it, as in `Address(Street Find)`. What Windows
 /// adds to a window itself is left out. The ways back are those that lead there.
 fn outline(element: &IUIAutomationElement) -> String {
     let (automation, mut inside) = (automation(), Vec::new());
+    // SAFETY: a call of an interface that is there.
+    let class = String::from_utf16_lossy(&unsafe { element.CurrentClassName() }.unwrap());
+    if !has_controls(&class) {
+        return name(element);
+    }
     // SAFETY: calls of interfaces that are there.
     unsafe {
         let same = |one: &IUIAutomationElement, other: &IUIAutomationElement| {
@@ -131,6 +143,9 @@ fn window_of_object(object: &IAccessible) -> HWND {
 /// The same as [`outline`] with MSAA, of the windows that are shown.
 fn outline_by_msaa(window: HWND) -> String {
     let object = object(window);
+    if !has_controls(&class_of(window)) {
+        return name_of(&object);
+    }
     let mut inside = Vec::new();
     // SAFETY: calls of interfaces that are there, with a list for the answer.
     unsafe {
@@ -192,16 +207,19 @@ fn groups_around(control: HWND) -> Vec<String> {
     found
 }
 
+fn class_of(window: HWND) -> String {
+    let mut class = [0; 80];
+    // SAFETY: the slice is there for the call to write into.
+    let length = unsafe { wm::GetClassNameW(window, &mut class) } as usize;
+    String::from_utf16_lossy(&class[..length])
+}
+
 /// The windows in another one that are there for groups.
 fn group_windows(window: HWND) -> Vec<HWND> {
     unsafe extern "system" fn note(window: HWND, found: LPARAM) -> BOOL {
-        let mut class = [0; 80];
-        // SAFETY: the list is that of the call below, and nobody else uses it meanwhile.
-        unsafe {
-            let length = wm::GetClassNameW(window, &mut class) as usize;
-            if String::from_utf16_lossy(&class[..length]) == "Nativane.Group" {
-                (*(found.0 as *mut Vec<HWND>)).push(window);
-            }
+        if class_of(window) == "Nativane.Group" {
+            // SAFETY: the list is that of the call below, and nobody else uses it meanwhile.
+            unsafe { (*(found.0 as *mut Vec<HWND>)).push(window) };
         }
         true.into()
     }
@@ -305,17 +323,46 @@ fn without_a_name_nobody_sees_a_container() {
     assert_eq!([one, two].map(|node| parent(ui.handle(node))), [top; 2]);
 }
 
-/// What a tool gets for a thing that is gone.
-#[track_caller]
-fn assert_gone(element: &IUIAutomationElement, object: &IAccessible) {
-    let gone = HRESULT(UIA_E_ELEMENTNOTAVAILABLE as i32);
+/// The errors that a tool gets which still holds something.
+fn errors(element: &IUIAutomationElement, object: &IAccessible) -> [Option<HRESULT>; 8] {
+    fn error<T>(result: Result<T>) -> Option<HRESULT> {
+        result.err().map(|error| error.code())
+    }
     // SAFETY: calls of interfaces that are there.
     unsafe {
-        assert_eq!(element.CurrentName().unwrap_err().code(), gone);
-        let walker = automation().ControlViewWalker().unwrap();
-        assert!(walker.GetFirstChildElement(element).is_err());
-        assert!(object.accParent().is_err() || object.get_accName(&itself()).is_err());
+        let automation = automation();
+        let everything = automation.CreateTrueCondition().unwrap();
+        let request = automation.CreateCacheRequest().unwrap();
+        [
+            error(element.CurrentName()),
+            error(element.CurrentControlType()),
+            error(element.FindFirst(TreeScope_Children, &everything)),
+            error(element.BuildUpdatedCache(&request)),
+            error(object.get_accName(&itself())),
+            error(object.get_accRole(&itself())),
+            error(object.accChildCount()),
+            error(object.accParent()),
+        ]
     }
+}
+
+/// Whether what a tool holds is gone for it, as a control of Windows that is destroyed.
+#[track_caller]
+fn assert_gone(ui: &Ui, element: &IUIAutomationElement, object: &IAccessible) {
+    let [button] = buttons(ui, ["for a while"]);
+    let (_window, _) = ui.window(&[button]);
+    ui.settle();
+    let handle = ui.handle(button);
+    let (by_automation, by_msaa) = (self::element(handle), self::object(handle));
+    ui.app.destroy(button).unwrap();
+    ui.settle();
+    let found = errors(element, object);
+    assert_eq!(found, errors(&by_automation, &by_msaa));
+    let gone = Some(HRESULT(UIA_E_ELEMENTNOTAVAILABLE as i32));
+    assert!(
+        found.contains(&gone) && found[4..].iter().any(Option::is_some),
+        "{found:?}"
+    );
 }
 
 #[test]
@@ -363,7 +410,7 @@ fn the_name_of_a_group_comes_changes_and_goes() {
     ui.set(column, PropertyId::AccessibleDescription, "");
     ui.settle();
     assert_eq!(heard(&ui, window), "All(one two)");
-    assert_gone(&by_automation, &by_msaa);
+    assert_gone(&ui, &by_automation, &by_msaa);
     // The control is the one that it was.
     assert_eq!(ui.handle(one), first);
 
@@ -376,7 +423,7 @@ fn the_name_of_a_group_comes_changes_and_goes() {
     ui.app.destroy(column).unwrap();
     ui.settle();
     assert_eq!(heard(&ui, window), "All(two)");
-    assert_gone(&by_automation, &by_msaa);
+    assert_gone(&ui, &by_automation, &by_msaa);
 }
 
 #[test]
@@ -634,7 +681,7 @@ fn rows_of_a_list_and_pages_have_groups() {
         .unwrap();
     ui.settle();
     let seen = heard(&ui, window);
-    assert!(seen.contains("On a page(Some words"), "{seen}");
+    assert!(seen.contains("On a page(Some words Some words)"), "{seen}");
     assert_eq!(groups_around(ui.handle(all[1].input)), ["On a page"]);
 }
 
@@ -842,8 +889,8 @@ fn a_group_may_be_named_while_it_is_in_no_window() -> std::result::Result<(), Us
     ui.app.append(column, group)?;
     ui.app.detach(one)?;
     ui.settle();
-    // Also one with nothing in it is there.
-    assert_eq!(heard(&ui, window), "All(Group)");
+    // There is nothing to be seen of it.
+    assert_eq!(heard(&ui, window), "All");
     ui.app.append(group, one)?;
     ui.settle();
     assert_eq!(heard(&ui, window), "All(Group(one))");
