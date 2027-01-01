@@ -20,9 +20,9 @@ application needs nothing of this module. It looks like this, for the functions 
 ``_invoke`` for a call. In the constructor,
 ``_value_for_agent``, ``_edits`` and ``_parts`` are for what agents do and for events
 that tell of a property, and ``_heard`` is for a library that learns when the
-application has handled an event. The types are ``bool``, ``float``, ``str`` and the enums of the
-extension, whose values are those of its header and whose names those of its
-description. ``_ask`` is for a call that returns something, and ``_show`` for a
+application has handled an event. The types are ``bool``, ``float``, ``str`` and the
+enums of the extension, whose values are those of its header and whose names those of
+its description. ``_ask`` is for a call that returns something, and ``_show`` for a
 ``Drawing``, whose subclasses have a method for each shape.
 
 What is written by hand on top of that runs a function of the application with

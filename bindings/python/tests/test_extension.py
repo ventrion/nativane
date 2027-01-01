@@ -10,10 +10,11 @@ import inspect
 import os
 import sys
 import threading
+import time
 import types
 import unittest
 import weakref
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 from unittest import mock
 
@@ -42,6 +43,9 @@ class Sample:
         self.begin = function("begin", None, ctypes.c_double, ctypes.c_int32)
         self.count = function("count", ctypes.c_int32)
         self.step = function("step", None, ctypes.c_double)
+        self._heard = function("heard", ctypes.c_char_p)
+        self._on_heard = function("on_heard", None, ctypes.c_void_p, ctypes.c_void_p)
+        self.when_heard = function("when_heard", None, ctypes.c_double, ctypes.c_int32)
         self.idle = function("idle", None)
         self.ask = function("ask", None)
         self.freed_within = function("freed_within", ctypes.c_int32)
@@ -58,6 +62,22 @@ class Sample:
         place = ctypes.POINTER(ctypes.c_double)
         self._numbers = function("numbers", ctypes.c_size_t, ctypes.POINTER(place))
         self._text = function("text", ctypes.c_char_p)
+
+    def heard(self) -> str:
+        """What it has learned to be handled."""
+        text: bytes = self._heard()
+        return text.decode()
+
+    def on_heard(self, do: Callable[[], object]) -> None:
+        """Has the last instance do this whenever it learns of that."""
+
+        def run(_data: object) -> int:
+            do()
+            return 0
+
+        # Kept for as long as the library may call it.
+        self.kept = ctypes.CFUNCTYPE(ctypes.c_int32, ctypes.c_void_p)(run)
+        self._on_heard(ctypes.cast(self.kept, ctypes.c_void_p), None)
 
     def shown(self) -> tuple[list[float], str]:
         """The drawing that the last instance has."""
@@ -272,6 +292,174 @@ class Extensions(unittest.TestCase):
 
         run(interface, told.append)
         self.assertEqual(told_of(told), [])
+
+    def test_the_library_learns_that_an_event_was_handled(self) -> None:
+        told: list[Error] = []
+        log: list[str] = []
+        library = self.library
+
+        def interface(ui: Ui) -> Iterator[None]:
+            # The handler rounds the number, which comes to the widget by three states.
+            first, second, third = ui.state(0.0), ui.state(0.0), ui.state(0.0)
+
+            def change(now: float) -> None:
+                log.append(f"handler {now:g}{library.heard()}")
+                first.set(float(round(now)))
+
+            number = stepper(ui).amount(third).on_change(change)
+            number.follow(first, second.set)
+            number.follow(second, third.set)
+            ui.window().child(number)
+            library.on_heard(lambda: log.append(property_of(number, "value")))
+            yield
+            library.step(3.4)
+            yield
+            yield
+            self.assertEqual(log, ["handler 3.4", 'String("3")'])
+            self.assertEqual(library.heard(), "change 3;")
+            # What the handler itself has posted comes before it too.
+            log.clear()
+            number.on_change(lambda _now: ui.post(log.append, "posted"))
+            library.step(1)
+            yield
+            yield
+            self.assertEqual(log, ["posted", 'String("3")'])
+
+        run(interface, told.append)
+        self.assertEqual(told_of(told), [])
+
+    def test_the_library_learns_of_each_event_once_and_without_a_handler(self) -> None:
+        told: list[Error] = []
+        library = self.library
+
+        def interface(ui: Ui) -> Iterator[None]:
+            number = stepper(ui)
+            ui.window().child(number)
+            yield
+            for by in (60, 40, -1):
+                library.step(by)
+            yield
+            yield
+            all_of_them = "change 99;change 99;limit 99;change 99;"
+            self.assertEqual(library.heard(), all_of_them)
+
+            def fail(_now: float) -> None:
+                raise RuntimeError("no")
+
+            # A handler that replaces itself takes none away, nor does one that fails.
+            number.on_change(lambda _now: number.on_change(fail))
+            library.step(1)
+            library.step(-2)
+            number.amount(5).rename("kg").wrap(True)
+            yield
+            yield
+            all_of_them += "change 5;limit 5;change 5;"
+            self.assertEqual(library.heard(), all_of_them)
+
+        run(interface, told.append)
+        self.assertEqual(
+            told_of(told),
+            ["Stepper.on_change: the function has raised RuntimeError: no"],
+        )
+
+    def test_much_that_is_posted_does_not_bring_it_before_the_handler(self) -> None:
+        told: list[Error] = []
+        log: list[str] = []
+        library = self.library
+
+        def interface(ui: Ui) -> Iterator[None]:
+            def work(name: str) -> None:
+                # Each takes more than all of a turn has.
+                end = time.perf_counter() + 0.009
+                while time.perf_counter() < end:
+                    pass
+                log.append(name)
+
+            number = stepper(ui).on_change(lambda _now: log.append("handler"))
+            ui.window().child(number)
+            library.on_heard(lambda: log.append("heard"))
+            yield
+            ui.post(work, "before")
+            ui.post(work, "before")
+            library.step(1)
+            ui.post(work, "after")
+            ui.post(work, "after")
+            yield
+            yield
+            expected = ["before", "before", "handler", "after", "after", "heard"]
+            self.assertEqual(log, expected)
+
+        run(interface, told.append)
+        self.assertEqual(told_of(told), [])
+
+    def test_the_library_does_not_learn_of_it_once_the_node_has_ended(self) -> None:
+        told: list[Error] = []
+        library = self.library
+
+        def ending(ui: Ui, is_posted: bool) -> Stepper:
+            number = stepper(ui)
+
+            def change(_now: float) -> None:
+                if is_posted:
+                    ui.post(number.destroy)
+                else:
+                    number.destroy()
+
+            return number.on_change(change)
+
+        def interface(ui: Ui) -> Iterator[None]:
+            around = ui.column()
+            ui.window().child(around)
+            # The handler ends the node, or what it has posted does.
+            for is_posted in (False, True):
+                around.child(ending(ui, is_posted))
+                yield
+                library.step(1)
+                yield
+                yield
+                self.assertEqual(library.count(), 0)
+                self.assertEqual(library.heard(), "")
+            around.child(stepper(ui).on_change(lambda _now: ui.quit()))
+            yield
+            library.step(1)
+            yield
+
+        run(interface, told.append)
+        self.assertEqual(told_of(told), [])
+        self.assertEqual(library.heard(), "")
+
+    def test_the_library_may_be_called_when_it_learns_of_an_event(self) -> None:
+        told: list[Error] = []
+        library = self.library
+        made = 0
+
+        def interface(ui: Ui) -> Iterator[None]:
+            nonlocal made
+            made = line() + 1
+            number = stepper(ui)
+            ui.window().child(number)
+            yield
+            # It tells of another event within it.
+            library.when_heard(2, 0)
+            library.step(1)
+            for _turn in range(4):
+                yield
+            self.assertEqual(library.heard(), "change 1;change 3;")
+            library.on_heard(lambda: number.amount(20))
+            library.step(1)
+            yield
+            yield
+            self.assertEqual(library.amount(), 20)
+            self.assertEqual(property_of(number, "value"), 'String("20")')
+            self.assertEqual(told, [])
+            library.when_heard(0, 1)
+            library.step(1)
+            yield
+            yield
+
+        run(interface, told.append)
+        self.assertEqual(told_of(told), ["Stepper.change_heard: it has ended"])
+        self.assertEqual(told[0].lineno, made)
 
     def test_a_value_of_an_enum_that_is_unknown_runs_no_handler(self) -> None:
         told: list[Error] = []
