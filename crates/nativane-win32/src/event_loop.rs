@@ -162,31 +162,42 @@ impl Shared {
 /// Handles the messages of the thread and runs the turns of its applications
 /// until `is_done`.
 pub(crate) fn run(app: &Application, mut is_done: impl FnMut() -> bool) {
+    // Also between two steps.
     let _running = Running::new();
-    while !is_done() {
-        let since = Instant::now();
-        let mut is_empty = true;
-        while let Some(message) = sys::next_message() {
-            if message.is_quit() {
-                app.quit();
-            } else {
-                handle(&message);
-                go_on_panicking();
-            }
-            if since.elapsed() > PATIENCE {
-                is_empty = false;
-                break;
-            }
-        }
-        let mut has_run = false;
-        for shared in all_backends() {
-            has_run |= shared.run_requested_turn();
+    while step(app, &mut is_done, None) {}
+}
+
+/// One round of [`run`]: waits for a message or a turn if there is none, at most for
+/// `timeout`, and handles what there is. Returns whether it is to go on.
+pub(crate) fn step(
+    app: &Application,
+    mut is_done: impl FnMut() -> bool,
+    timeout: Option<Duration>,
+) -> bool {
+    let _running = Running::new();
+    if is_done() {
+        return false;
+    }
+    if !is_any_requested() {
+        sys::wait(timeout);
+    }
+    let since = Instant::now();
+    while let Some(message) = sys::next_message() {
+        if message.is_quit() {
+            app.quit();
+        } else {
+            handle(&message);
             go_on_panicking();
         }
-        if !has_run && is_empty && !is_done() && !is_any_requested() {
-            sys::wait();
+        if since.elapsed() > PATIENCE {
+            break;
         }
     }
+    for shared in all_backends() {
+        shared.run_requested_turn();
+        go_on_panicking();
+    }
+    !is_done()
 }
 
 fn is_any_requested() -> bool {

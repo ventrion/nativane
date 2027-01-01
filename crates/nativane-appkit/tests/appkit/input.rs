@@ -342,7 +342,7 @@ fn quit_closes_an_open_menu() {
         }
         _ => {}
     });
-    nativane_appkit::run_application(&ui.app, &ui.appkit).unwrap();
+    crate::support::run_application(&ui.app, &ui.appkit).unwrap();
     quitter.invalidate();
     timer.invalidate();
     assert!(has_run.get() && !was_late.get());
@@ -377,7 +377,7 @@ fn a_panic_closes_an_open_menu() {
         }
         _ => {}
     });
-    let run = || nativane_appkit::run_application(&ui.app, &ui.appkit);
+    let run = || crate::support::run_application(&ui.app, &ui.appkit);
     let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).unwrap_err();
     clicker.invalidate();
     timer.invalidate();
@@ -401,7 +401,7 @@ fn a_run_in_the_loop_of_a_menu_ends() {
             let (app, appkit) = nativane_appkit::application().unwrap();
             app.create(WidgetKind::Window).unwrap();
             app.poster().post(|app| app.quit()).unwrap();
-            nativane_appkit::run_application(&app, &appkit).unwrap();
+            crate::support::run_application(&app, &appkit).unwrap();
             own_ended.set(true);
             menu.cancelTracking();
         }

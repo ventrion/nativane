@@ -239,7 +239,7 @@ static void the_handler_for_errors_replaces_itself(void)
     CHECK(at.a.calls == 1 && at.a.releases == 1 && at.b.calls == 0);
     CHECK_REFUSED(nva_button_set_grow(at.first, -1), NVA_ERROR_VALUE);
     CHECK(at.a.calls == 1 && at.b.calls == 1);
-    CHECK_REFUSED(nva_app_run(at.app), NVA_ERROR_INTERFACE);
+    CHECK_REFUSED(test_run(at.app), NVA_ERROR_INTERFACE);
     CHECK(at.b.calls == 1 && at.b.releases == 1);
 }
 
@@ -322,7 +322,7 @@ static void tries_to_end(struct callback *callback)
 {
     (void)callback;
     CHECK_REFUSED(nva_app_destroy(at.app), NVA_ERROR_STATE);
-    CHECK_REFUSED(nva_app_run(at.app), NVA_ERROR_STATE);
+    CHECK_REFUSED(test_run(at.app), NVA_ERROR_STATE);
 }
 
 static void no_callback_ends_the_application(void)
@@ -342,7 +342,7 @@ static void no_callback_ends_the_application(void)
 
 static void runs_the_other_one(struct callback *callback)
 {
-    CHECK_REFUSED(nva_app_run(callback->app), NVA_ERROR_STATE);
+    CHECK_REFUSED(test_run(callback->app), NVA_ERROR_STATE);
 }
 
 /* It is for the caller alone, and no reason not to run it later. */
@@ -359,7 +359,7 @@ static void a_refused_run_is_not_held_against_the_application(void)
     RUN_STEPS(at.app, close_window);
     CHECK(at.task.calls == 1);
     CHECK(nva_node_close(window) == NVA_OK);
-    CHECK(nva_app_run(other) == NVA_OK);
+    CHECK(test_run(other) == NVA_OK);
     CHECK(error.calls == 0 && error.releases == 1);
 }
 
@@ -484,7 +484,7 @@ static void threads_post_while_the_application_ends(void)
         for (int i = 0; i < THREADS; i++)
             CHECK(pthread_create(&threads[i], NULL, post_until_the_end, &shared) == 0);
         if (round % 2 == 0)
-            CHECK(nva_app_run(shared.app) == NVA_OK);
+            CHECK(test_run(shared.app) == NVA_OK);
         else
             CHECK(nva_app_destroy(shared.app) == NVA_OK);
         for (int i = 0; i < THREADS; i++) {
@@ -521,7 +521,7 @@ static void a_panic_in_a_turn_ends_the_application(void)
     start();
     CHECK(on_click(at.first, &at.a) == NVA_OK);
     CHECK(nva_test_panic_in_turn(at.app) == NVA_OK);
-    CHECK_REFUSED(nva_app_run(at.app), NVA_ERROR_INTERNAL);
+    CHECK_REFUSED(test_run(at.app), NVA_ERROR_INTERNAL);
     CHECK_REFUSED(nva_app_destroy(at.app), NVA_ERROR_ENDED);
     CHECK(at.a.releases == 1);
 }

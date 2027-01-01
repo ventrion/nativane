@@ -2,13 +2,14 @@
 
 use std::cell::Cell;
 use std::ptr::NonNull;
+use std::time::Duration;
 
 use block2::RcBlock;
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType};
 use objc2_core_foundation::{
-    CFIndex, CFRetained, CFRunLoop, CFRunLoopActivity, CFRunLoopObserver, kCFRunLoopCommonModes,
-    kCFRunLoopDefaultMode,
+    CFAbsoluteTimeGetCurrent, CFIndex, CFRetained, CFRunLoop, CFRunLoopActivity, CFRunLoopObserver,
+    CFRunLoopTimer, kCFRunLoopCommonModes, kCFRunLoopDefaultMode,
 };
 use objc2_foundation::NSPoint;
 
@@ -88,6 +89,33 @@ impl Drop for Observer {
     }
 }
 
+/// Wakes the loop of the main thread once, after a time, also in a loop of AppKit that follows
+/// the mouse. Not any more when this is dropped.
+pub(crate) struct Alarm(Option<CFRetained<CFRunLoopTimer>>);
+
+impl Alarm {
+    pub fn after(time: Duration) -> Alarm {
+        // That the loop goes round is all.
+        let block = RcBlock::new(|_: *mut CFRunLoopTimer| {});
+        let when = CFAbsoluteTimeGetCurrent() + time.as_secs_f64();
+        // SAFETY: the block is called with this argument, and Core Foundation holds a copy.
+        let timer = unsafe { CFRunLoopTimer::with_handler(None, when, 0.0, 0, 0, Some(&block)) };
+        if let Some(main) = CFRunLoop::main() {
+            // SAFETY: a constant of the system.
+            main.add_timer(timer.as_deref(), unsafe { kCFRunLoopCommonModes });
+        }
+        Alarm(timer)
+    }
+}
+
+impl Drop for Alarm {
+    fn drop(&mut self) {
+        if let Some(timer) = &self.0 {
+            timer.invalidate();
+        }
+    }
+}
+
 /// Has the loop of the main thread, which this is, go round once without waiting.
 pub(crate) fn pass_once() {
     // SAFETY: a constant of the system.
@@ -132,6 +160,11 @@ pub(crate) fn stop(app: &NSApplication) {
     }
     app.stop(None);
     // It looks after the next event.
+    post_nothing(app);
+}
+
+/// An event that means nothing.
+pub(crate) fn post_nothing(app: &NSApplication) {
     let event = NSEvent::otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2(
         NSEventType::ApplicationDefined,
         NSPoint::ZERO,

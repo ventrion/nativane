@@ -1,6 +1,8 @@
 //! The backend for the target: the only place that names one. As in the crate
 //! `nativane`, GTK, Win32 and AppKit come before `headless`.
 
+use std::time::Duration;
+
 use nativane_core::{Application, TurnError};
 
 use crate::error::{Failure, Outcome};
@@ -36,13 +38,17 @@ compile_error!(
 
 #[cfg(all(target_os = "linux", feature = "gtk"))]
 mod gtk {
-    use nativane_gtk::{Gtk, RunError, gtk4};
+    use std::cell::RefCell;
+
+    use nativane_gtk::{Gtk, RunError, Steps, gtk4};
 
     use super::*;
 
     pub(crate) use nativane_gtk::Running;
 
     pub(crate) struct Platform {
+        /// First, as it ends what the others begin.
+        steps: RefCell<Option<Steps>>,
         gtk: Gtk,
         /// None for one within a program, which has its own.
         platform: Option<gtk4::Application>,
@@ -53,7 +59,15 @@ mod gtk {
             let platform = nativane_gtk::platform(id).map_err(failure)?;
             let (app, gtk) = nativane_gtk::application()?;
             let platform = Some(platform);
-            Ok((app, Platform { gtk, platform }))
+            let steps = RefCell::default();
+            Ok((
+                app,
+                Platform {
+                    steps,
+                    gtk,
+                    platform,
+                },
+            ))
         }
 
         /// The same for a program that has the loop.
@@ -62,6 +76,7 @@ mod gtk {
             Ok((
                 app,
                 Platform {
+                    steps: RefCell::default(),
                     gtk,
                     platform: None,
                 },
@@ -80,11 +95,24 @@ mod gtk {
         }
 
         pub fn run(&self, app: &Application) -> Outcome<()> {
-            let platform = self
-                .platform
-                .as_ref()
-                .ok_or_else(|| Failure::new(status::STATE, "the loop is that of the program"))?;
-            nativane_gtk::run_application(platform, app, &self.gtk).map_err(failure)
+            nativane_gtk::run_application(self.own()?, app, &self.gtk).map_err(failure)
+        }
+
+        pub fn step(&self, app: &Application, timeout: Option<Duration>) -> Outcome<bool> {
+            let steps = match self.steps.take() {
+                Some(steps) => steps,
+                None => Steps::begin(self.own()?, app, &self.gtk).map_err(failure)?,
+            };
+            if steps.step(timeout) {
+                self.steps.replace(Some(steps));
+                return Ok(true);
+            }
+            steps.end().map(|()| false).map_err(failure)
+        }
+
+        fn own(&self) -> Outcome<&gtk4::Application> {
+            let own = self.platform.as_ref();
+            own.ok_or_else(|| Failure::new(status::STATE, "the loop is that of the program"))
         }
     }
 
@@ -140,10 +168,18 @@ mod win32 {
         }
 
         pub fn run(&self, app: &Application) -> Outcome<()> {
-            nativane_win32::run_application(app, &self.win32).map_err(|error| match error {
-                RunError::Turn(error) => Failure::from(&error),
-                error => Failure::new(status::PLATFORM, error.to_string()),
-            })
+            nativane_win32::run_application(app, &self.win32).map_err(failure)
+        }
+
+        pub fn step(&self, app: &Application, timeout: Option<Duration>) -> Outcome<bool> {
+            nativane_win32::step_application(app, &self.win32, timeout).map_err(failure)
+        }
+    }
+
+    fn failure(error: RunError) -> Failure {
+        match error {
+            RunError::Turn(error) => Failure::from(&error),
+            error => Failure::new(status::PLATFORM, error.to_string()),
         }
     }
 
@@ -202,10 +238,18 @@ mod appkit {
         }
 
         pub fn run(&self, app: &Application) -> Outcome<()> {
-            nativane_appkit::run_application(app, &self.appkit).map_err(|error| match error {
-                RunError::Turn(error) => Failure::from(&error),
-                error => Failure::new(status::PLATFORM, error.to_string()),
-            })
+            nativane_appkit::run_application(app, &self.appkit).map_err(failure)
+        }
+
+        pub fn step(&self, app: &Application, timeout: Option<Duration>) -> Outcome<bool> {
+            nativane_appkit::step_application(app, &self.appkit, timeout).map_err(failure)
+        }
+    }
+
+    fn failure(error: RunError) -> Failure {
+        match error {
+            RunError::Turn(error) => Failure::from(&error),
+            error => Failure::new(status::PLATFORM, error.to_string()),
         }
     }
 }
@@ -248,6 +292,8 @@ mod headless {
     pub(crate) struct Platform {
         headless: Headless,
         on_error: RefCell<Handler>,
+        /// The first error of a turn, which is returned at the end.
+        first: RefCell<Option<TurnError>>,
     }
 
     impl Platform {
@@ -255,7 +301,15 @@ mod headless {
             let (app, headless) = nativane_headless::application()?;
             let ignore: Handler = Box::new(|_| {});
             let on_error = RefCell::new(ignore);
-            Ok((app, Platform { headless, on_error }))
+            let first = RefCell::default();
+            Ok((
+                app,
+                Platform {
+                    headless,
+                    on_error,
+                    first,
+                },
+            ))
         }
 
         pub fn within() -> Outcome<(Application, Platform)> {
@@ -278,18 +332,21 @@ mod headless {
             *self.on_error.borrow_mut() = Box::new(handler);
         }
 
-        pub fn run(&self, _: &Application) -> Outcome<()> {
+        pub fn run(&self, app: &Application) -> Outcome<()> {
+            while self.step(app, None)? {}
+            Ok(())
+        }
+
+        pub fn step(&self, _: &Application, timeout: Option<Duration>) -> Outcome<bool> {
             // As with GTK: only a failure of the platform ends the application.
-            let mut first = None;
-            while let Err(error) = self.headless.run_until_finished() {
+            let goes_on = self.headless.step(timeout).unwrap_or_else(|error| {
                 (self.on_error.borrow())(&error);
                 let has_failed = matches!(error, TurnError::Apply(_));
-                first.get_or_insert(error);
-                if has_failed {
-                    break;
-                }
-            }
-            first.map_or(Ok(()), |error| Err(Failure::from(&error)))
+                self.first.borrow_mut().get_or_insert(error);
+                !has_failed
+            });
+            let first = if goes_on { None } else { self.first.take() };
+            first.map_or(Ok(goes_on), |error| Err(Failure::from(&error)))
         }
     }
 }

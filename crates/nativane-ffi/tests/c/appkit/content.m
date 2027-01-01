@@ -193,7 +193,7 @@ static void what_cannot_be_hosted_is_refused(void)
         CHECK(at.refused == 10);
     }
     CHECK(alive == FIRST);
-    CHECK_REFUSED(nva_app_run(at.app), NVA_ERROR_INTERFACE);
+    CHECK_REFUSED(test_run(at.app), NVA_ERROR_INTERFACE);
     /* Nothing that was refused has kept it. */
     CHECK(alive == 0);
     @autoreleasepool {
@@ -259,7 +259,7 @@ static NSButton *button;
     CHECK(nva_source_changed(at.source) == NVA_OK);
     at.number++;
     CHECK_REFUSED(nva_app_destroy(at.app), NVA_ERROR_STATE);
-    CHECK_REFUSED(nva_app_run(at.app), NVA_ERROR_STATE);
+    CHECK_REFUSED(test_run(at.app), NVA_ERROR_STATE);
     /* There is no callback that this could be about. */
     CHECK_REFUSED(nva_callback_fail("", 0), NVA_ERROR_STATE);
     /* The view is in its own action. */

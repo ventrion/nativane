@@ -831,6 +831,23 @@ fn by_hand() -> Vec<Section<'static>> {
                      and all others are only returned, and nva_app_on_error does not learn of them.",
                 ),
                 function(
+                    "app_step",
+                    I32,
+                    vec![app(), parameter("timeout_ms", F64)],
+                    "Does what nva_app_run does, but in steps, for a program that has a loop of its \
+                     own and calls this in it again and again. Returns 1 as long as the application \
+                     goes on, 0 when it has ended, and a negative status as nva_app_run does: the \
+                     application has ended then, too, unless the call itself is refused. The first \
+                     call shows the interface. Each one handles what waits, and if nothing does, \
+                     waits for it, at most for `timeout_ms` milliseconds, or without an end if that \
+                     is negative. It does not wait again after a turn, so that the loop of the \
+                     program goes on, and may return earlier. nva_app_post ends the wait, from any \
+                     thread. While the platform runs a loop of its own, as for an open menu, this \
+                     returns only after that. A step also runs the turns of other applications of \
+                     the thread. Not allowed where nva_app_run is not, nor for an application of \
+                     nva_app_new_within.",
+                ),
+                function(
                     "app_start",
                     Status,
                     vec![app()],

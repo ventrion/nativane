@@ -196,7 +196,7 @@ fn a_panic_while_the_user_drags_the_border_leaves_run() {
         (ui, timer)
     };
     let (ui, timer) = up;
-    let run = || nativane_appkit::run_application(&ui.app, &ui.appkit);
+    let run = || crate::support::run_application(&ui.app, &ui.appkit);
     let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).unwrap_err();
     timer.invalidate();
     assert_eq!(panic.downcast_ref::<&str>(), Some(&"on purpose"));

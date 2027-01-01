@@ -17,6 +17,7 @@
 use std::cell::{Cell, RefCell};
 use std::panic::resume_unwind;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use nativane_core::{Application, TurnError};
 use objc2::MainThreadMarker;
@@ -24,7 +25,7 @@ use objc2::rc::{Retained, autoreleasepool};
 use objc2_app_kit::{NSApplication, NSMenu};
 
 use crate::backend::Shared;
-use crate::sys::{self, LAST, Observer};
+use crate::sys::{self, Alarm, LAST, Observer};
 
 /// The requests for turns of one backend, from all threads.
 #[derive(Default)]
@@ -51,6 +52,8 @@ thread_local! {
     /// The menu that was open when the innermost [`run`] began, whose loop is below
     /// that of `run`.
     static MENU_BELOW: RefCell<Option<Retained<NSMenu>>> = const { RefCell::new(None) };
+    /// How many turns have run, of all applications.
+    static TURNS_RUN: Cell<u64> = const { Cell::new(0) };
     /// Whether "Quit" waits for the application that runs.
     static IS_QUIT_ASKED: Cell<bool> = const { Cell::new(false) };
 }
@@ -127,6 +130,7 @@ impl Shared {
         if !self.requests.take() {
             return true;
         }
+        TURNS_RUN.set(TURNS_RUN.get() + 1);
         let result = self.sink.run_turn();
         // A handler runs a loop of its own. The core asks again afterwards.
         let is_refused = matches!(result, Err(TurnError::Reentrant));
@@ -150,6 +154,47 @@ impl Shared {
 
 /// Runs `NSApplication` until `is_over`.
 pub(crate) fn run(main: MainThreadMarker, app: &Application, is_over: impl FnMut() -> bool) {
+    // A window that was destroyed before this call, outside of any loop, is still to
+    // be closed: by a turn, which the loop runs.
+    let is_owed = app.is_finished() && app.is_turn_requested();
+    go_round(main, app, is_owed, is_over, || false);
+}
+
+/// [`run`] until a turn has run, whichever application it is of, or until `timeout`: the loop
+/// handles what there is, and sleeps if that was no reason for a turn. Returns whether it is to
+/// go on. To leave `NSApplication::run` and to enter it again changes nothing for the
+/// application, which keeps its windows, its menu and the focus.
+pub(crate) fn step(
+    main: MainThreadMarker,
+    app: &Application,
+    is_over: impl Fn() -> bool,
+    timeout: Option<Duration>,
+) -> bool {
+    let is_owed = !is_over() || app.is_turn_requested();
+    let turns = TURNS_RUN.get();
+    let end = timeout.and_then(|timeout| Instant::now().checked_add(timeout));
+    // Without it the loop would sleep on.
+    let _alarm = timeout.map(Alarm::after);
+    let is_time = || end.is_some_and(|end| Instant::now() >= end);
+    go_round(main, app, is_owed, &is_over, || {
+        TURNS_RUN.get() != turns || is_time()
+    });
+    !is_over()
+}
+
+/// Runs `NSApplication` until `is_over`, or until it `is_enough` for now. Both are asked
+/// whenever the loop is about to sleep, and before it begins, unless a round `is_owed`.
+///
+/// The end closes a menu that is open, as its loop would go on. That it is enough for now is
+/// no reason for that, nor to let go of what the user drags, so it counts only when the loop
+/// of `NSApplication` itself goes on.
+fn go_round(
+    main: MainThreadMarker,
+    app: &Application,
+    mut is_owed: bool,
+    is_over: impl FnMut() -> bool,
+    is_enough: impl Fn() -> bool,
+) {
     let is_over = RefCell::new(is_over);
     let is_done = Cell::new(false);
     let has_ended_it = Cell::new(false);
@@ -166,17 +211,20 @@ pub(crate) fn run(main: MainThreadMarker, app: &Application, is_over: impl FnMut
         if IS_QUIT_ASKED.take() {
             app.quit();
         }
-        if look() {
+        if !look() && !(is_enough() && sys::is_outermost()) {
+            return;
+        }
+        if platform.isRunning() || has_ended_it.get() {
             has_ended_it.set(true);
             end_loop(&platform);
+        } else {
+            // Somebody else has stopped it, maybe without the event that it looks after.
+            sys::post_nothing(&platform);
         }
     };
-    // A window that was destroyed before this call, outside of any loop, is still to
-    // be closed: by a turn, which the loop runs.
-    let mut is_owed = app.is_finished() && app.is_turn_requested();
     let panic = autoreleasepool(|_| {
         let panic = Observer::during(main, LAST, &stop, || {
-            while std::mem::take(&mut is_owed) || !look() {
+            while std::mem::take(&mut is_owed) || !(look() || is_enough()) {
                 has_ended_it.set(false);
                 platform.run();
                 if let Some(panic) = sys::take_panic() {

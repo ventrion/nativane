@@ -33,6 +33,7 @@ crate::tests![
     a_flood_of_posted_work_holds_up_neither_input_nor_drawing,
     a_request_of_another_thread_wakes_the_loop,
     who_stops_the_loop_closes_the_windows,
+    who_stops_the_loop_in_a_handler_closes_the_windows,
     what_holds_only_for_a_moment_does_not_end_the_application,
     a_panic_in_a_handler_leaves_run,
     a_foreign_loop_runs_the_turns,
@@ -103,7 +104,7 @@ fn the_user_asks_to_close() {
     assert!(native.isVisible());
     handled(ui.app.remove_handler(window, EventKind::CloseRequested));
     ui.app.perform(window, &Action::Close).unwrap();
-    nativane_appkit::run_application(&ui.app, &ui.appkit).unwrap();
+    crate::support::run_application(&ui.app, &ui.appkit).unwrap();
     assert!(ui.app.is_finished() && !native.isVisible());
 }
 
@@ -128,7 +129,7 @@ fn quit_in_the_menu_asks_every_window() {
     assert_eq!(asked.get(), 1);
     handled(ui.app.remove_handler(windows[1], EventKind::CloseRequested));
     press_in_menu(NSEventModifierFlags::Command, Key("q", 12));
-    nativane_appkit::run_application(&ui.app, &ui.appkit).unwrap();
+    crate::support::run_application(&ui.app, &ui.appkit).unwrap();
     assert!(ui.app.is_finished());
 }
 
@@ -292,7 +293,7 @@ fn a_request_of_another_thread_wakes_the_loop() {
         }
         poster.post(move |app| handled(app.close(window))).unwrap();
     });
-    nativane_appkit::run_application(&app, &appkit).unwrap();
+    crate::support::run_application(&app, &appkit).unwrap();
     other.join().unwrap();
 }
 
@@ -329,8 +330,24 @@ fn who_stops_the_loop_closes_the_windows() {
         // menus, which asks another process, again and again.
         post_nothing();
     });
-    nativane_appkit::run_application(&ui.app, &ui.appkit).unwrap();
+    crate::support::run_application(&ui.app, &ui.appkit).unwrap();
     timer.invalidate();
+    assert_eq!(closed.get(), 1);
+}
+
+/// Also in a turn, after which a step would return anyway, and without an event.
+fn who_stops_the_loop_in_a_handler_closes_the_windows() {
+    let ui = Ui::new();
+    let (window, _) = ui.window(&[]);
+    ui.length(window, PropertyId::Height, 100.0);
+    let (closed, count) = counter();
+    handled(
+        ui.app
+            .set_handler(window, EventKind::Closed, move |_| count()),
+    );
+    ui.settle();
+    ui.app.poster().post(|_| platform().stop(None)).unwrap();
+    crate::support::run_application(&ui.app, &ui.appkit).unwrap();
     assert_eq!(closed.get(), 1);
 }
 
@@ -360,7 +377,7 @@ fn a_panic_in_a_handler_leaves_run() {
     );
     ui.settle();
     ui.app.perform(button, &Action::Click).unwrap();
-    let run = || nativane_appkit::run_application(&ui.app, &ui.appkit);
+    let run = || crate::support::run_application(&ui.app, &ui.appkit);
     let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).unwrap_err();
     assert_eq!(panic.downcast_ref::<&str>(), Some(&"on purpose"));
     // The application is as good as before.
@@ -503,7 +520,7 @@ fn a_closed_window_is_off_the_screen_when_run_returns() {
     // It gets there with the next picture.
     ui.wait_for("the window is on the screen", || is_on_screen(number));
     ui.app.close(window).unwrap();
-    nativane_appkit::run_application(&ui.app, &ui.appkit).unwrap();
+    crate::support::run_application(&ui.app, &ui.appkit).unwrap();
     wait_without_a_loop("the window is gone", || !is_on_screen(number));
 }
 
@@ -517,7 +534,7 @@ fn a_window_destroyed_outside_the_loop_is_closed_by_run() {
     let native = ui.native(window);
     assert!(native.isVisible());
     handled(ui.app.destroy(window));
-    nativane_appkit::run_application(&ui.app, &ui.appkit).unwrap();
+    crate::support::run_application(&ui.app, &ui.appkit).unwrap();
     assert!(!native.isVisible());
 }
 

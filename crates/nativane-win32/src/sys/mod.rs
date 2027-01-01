@@ -33,6 +33,7 @@ mod text;
 mod view;
 
 use std::collections::HashSet;
+use std::time::Duration;
 
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
@@ -825,10 +826,17 @@ pub(crate) fn next_message() -> Option<Taken> {
     is_there.as_bool().then_some(Taken(message))
 }
 
-/// Returns once there is a message that [`next_message`] has not seen yet.
-pub(crate) fn wait() {
-    // SAFETY: takes nothing.
-    let _ = unsafe { wm::WaitMessage() };
+/// Returns once there is a message for [`next_message`], or after this time.
+pub(crate) fn wait(timeout: Option<Duration>) {
+    // A little more than asked for, or who waits for a moment would go round until it comes.
+    let whole = |timeout: Duration| timeout.as_micros().div_ceil(1000);
+    let timeout = timeout.map_or(INFINITE, |timeout| {
+        u32::try_from(whole(timeout)).unwrap_or(INFINITE - 1)
+    });
+    // SAFETY: there are no handles.
+    unsafe {
+        wm::MsgWaitForMultipleObjectsEx(None, timeout, wm::QS_ALLINPUT, wm::MWMO_INPUTAVAILABLE);
+    }
 }
 
 impl Taken {

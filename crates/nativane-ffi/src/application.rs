@@ -7,6 +7,7 @@ use std::mem::ManuallyDrop;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use nativane_core::{Application, NodeId, Poster};
 
@@ -15,6 +16,17 @@ use crate::error::{self, Failure, Outcome};
 use crate::generated::status;
 use crate::handle::{self, MAX_APPLICATION};
 use crate::platform::{Platform, Running};
+
+/// The ways to run an application.
+#[derive(Clone, Copy)]
+pub(crate) enum Way {
+    /// `nva_app_run`
+    Run,
+    /// `nva_app_step`
+    Step,
+    /// `nva_app_start`
+    Start,
+}
 
 /// An application between `nva_app_new` and its end.
 pub(crate) struct App {
@@ -27,6 +39,8 @@ pub(crate) struct App {
     is_within: bool,
     /// Whether that has started it.
     is_started: Cell<bool>,
+    /// Whether it runs in steps, from the first one on.
+    is_in_steps: Cell<bool>,
     /// From the end of its first turn on.
     running: OnceCell<Running>,
     #[cfg(all(feature = "inspect", any(unix, windows)))]
@@ -89,6 +103,7 @@ pub(crate) fn create(id: &str, is_within: bool) -> Outcome<u32> {
         platform,
         is_within,
         is_started: Cell::new(false),
+        is_in_steps: Cell::new(false),
         running: OnceCell::new(),
         #[cfg(all(feature = "inspect", any(unix, windows)))]
         server: RefCell::default(),
@@ -154,25 +169,39 @@ pub(crate) fn ended() -> Failure {
 }
 
 impl App {
-    /// Shows the interface and runs until the last window has closed.
-    pub fn run(&self) -> Outcome<()> {
-        self.check_interface()?;
-        #[cfg(all(feature = "inspect", any(unix, windows)))]
-        // Until the loop has ended: it then waits for the last answers to be sent.
-        let _server = nativane_inspect::start(&self.core)
-            .map_err(|error| Failure::new(status::PLATFORM, error::with_causes(&error)))?;
-        self.platform.run(&self.core)
-    }
-
-    /// Shows the interface and leaves the loop to the program.
-    pub fn start(&self) -> Outcome<()> {
+    /// What comes before every loop: looks at the interface, and lets others inspect the
+    /// application from now on.
+    fn prepare(&self) -> Outcome<()> {
         self.check_interface()?;
         #[cfg(all(feature = "inspect", any(unix, windows)))]
         {
+            // Until the end, which waits for the last answers to be sent.
             let server = nativane_inspect::start(&self.core)
                 .map_err(|error| Failure::new(status::PLATFORM, error::with_causes(&error)))?;
             self.server.replace(server);
         }
+        Ok(())
+    }
+
+    /// Shows the interface and runs until the last window has closed.
+    pub fn run(&self) -> Outcome<()> {
+        self.prepare()?;
+        self.platform.run(&self.core)
+    }
+
+    /// One step of [`run`](Self::run): what comes before the loop, if it is the first, and then
+    /// what waits, or a wait for that of at most `timeout`. Returns whether the application
+    /// goes on.
+    pub fn step(&self, timeout: Option<Duration>) -> Outcome<bool> {
+        if !self.is_in_steps.replace(true) {
+            self.prepare()?;
+        }
+        self.platform.step(&self.core, timeout)
+    }
+
+    /// Shows the interface and leaves the loop to the program.
+    pub fn start(&self) -> Outcome<()> {
+        self.prepare()?;
         self.is_started.set(true);
         let number = self.number;
         let running = self.platform.begin(move || {
@@ -186,15 +215,18 @@ impl App {
         Ok(())
     }
 
-    /// Why the application cannot be run, or not be started, if it cannot.
-    pub fn check_loop(&self, is_to_start: bool) -> Outcome<()> {
-        let message = match (self.is_within, is_to_start) {
+    /// Why the application cannot be run in this way, if it cannot.
+    pub fn check_loop(&self, way: Way) -> Outcome<()> {
+        let message = match (self.is_within, way) {
             _ if self.is_started.get() => "the application has been started already",
-            (true, false) => {
+            (_, Way::Run | Way::Start) if self.is_in_steps.get() => {
+                "the application runs in steps already: go on with nva_app_step"
+            }
+            (true, Way::Run | Way::Step) => {
                 "the application is a part of a program that has the loop: start it with \
                  nva_app_start"
             }
-            (false, true) => {
+            (false, Way::Start) => {
                 "the application has a loop of its own: run it with nva_app_run, or make it with \
                  nva_app_new_within"
             }

@@ -54,8 +54,8 @@
 extern "C" {
 #endif
 
-/* The version of this header, 0.7: the major part in the upper 16 bits. */
-#define NVA_ABI_VERSION 0x00000007
+/* The version of this header, 0.8: the major part in the upper 16 bits. */
+#define NVA_ABI_VERSION 0x00000008
 
 /* An application, or 0. */
 typedef uint64_t nva_app;
@@ -393,6 +393,20 @@ nva_app nva_app_new_within(uint32_t abi_version, const char *id, size_t id_len);
    starts. That error and all others are only returned, and nva_app_on_error
    does not learn of them. */
 nva_status nva_app_run(nva_app app);
+
+/* Does what nva_app_run does, but in steps, for a program that has a loop of
+   its own and calls this in it again and again. Returns 1 as long as the
+   application goes on, 0 when it has ended, and a negative status as
+   nva_app_run does: the application has ended then, too, unless the call itself
+   is refused. The first call shows the interface. Each one handles what waits,
+   and if nothing does, waits for it, at most for `timeout_ms` milliseconds, or
+   without an end if that is negative. It does not wait again after a turn, so
+   that the loop of the program goes on, and may return earlier. nva_app_post
+   ends the wait, from any thread. While the platform runs a loop of its own, as
+   for an open menu, this returns only after that. A step also runs the turns of
+   other applications of the thread. Not allowed where nva_app_run is not, nor
+   for an application of nva_app_new_within. */
+int32_t nva_app_step(nva_app app, double timeout_ms);
 
 /* Shows the interface of an application of nva_app_new_within, and returns
    after the first turn, so its widgets know their sizes. The loop of the

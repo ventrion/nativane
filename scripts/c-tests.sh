@@ -190,6 +190,10 @@ for source in "$tests"/*.c "$tests/$backend"/*.c "$tests/$backend"/*.m; do
     echo "running $(basename "$program")"
     # A window that never closes ends here.
     timeout --kill-after=5 60 "$program"
+    if grep -qE 'test_run|RUN_STEPS' "$source"; then
+        echo "running $(basename "$program") in steps"
+        NATIVANE_TEST_STEPS=1 timeout --kill-after=5 60 "$program"
+    fi
     count=$((count + 1))
 done
 

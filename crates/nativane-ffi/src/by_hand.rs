@@ -4,10 +4,11 @@
 use std::ffi::c_char;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::rc::Rc;
+use std::time::Duration;
 
 use nativane_core::{Application, NodeId, UsageError, is_application_id};
 
-use crate::application::{self, App};
+use crate::application::{self, App, Way};
 use crate::callback::{self, Callback, ErrorFn, TaskFn, TextFn};
 use crate::error::{self, Failure, Outcome};
 use crate::generated::{self, ABI_VERSION, status};
@@ -102,13 +103,34 @@ fn to_end(app: u64) -> Outcome<Rc<App>> {
     Ok(app)
 }
 
-pub(crate) fn app_run(app: u64) -> Outcome<()> {
+/// The application of a handle, if it can be run in this way now.
+fn to_run(app: u64, way: Way) -> Outcome<Rc<App>> {
     let app = to_end(app).map_err(Failure::for_the_caller)?;
     if callback::is_running() {
         let message = "an application cannot be run in a callback";
         return Err(Failure::new(status::STATE, message).for_the_caller());
     }
-    app.check_loop(false).map_err(Failure::for_the_caller)?;
+    app.check_loop(way).map_err(Failure::for_the_caller)?;
+    Ok(app)
+}
+
+pub(crate) fn app_step(app: u64, timeout_ms: f64) -> Outcome<bool> {
+    if timeout_ms.is_nan() {
+        return Err(Failure::new(status::VALUE, "the time is not a number").for_the_caller());
+    }
+    let app = to_run(app, Way::Step)?;
+    // One that is too long for a `Duration` has no end either.
+    let timeout = Duration::try_from_secs_f64(timeout_ms / 1000.0).ok();
+    let result = catch_unwind(AssertUnwindSafe(|| app.step(timeout)));
+    if !matches!(result, Ok(Ok(true))) {
+        app.end();
+    }
+    // `export` makes an error of a panic.
+    result.unwrap_or_else(|panic| resume_unwind(panic))
+}
+
+pub(crate) fn app_run(app: u64) -> Outcome<()> {
+    let app = to_run(app, Way::Run)?;
     let result = catch_unwind(AssertUnwindSafe(|| app.run()));
     app.end();
     // `export` makes an error of a panic.
@@ -122,7 +144,8 @@ pub(crate) fn app_destroy(app: u64) -> Outcome<()> {
 
 pub(crate) fn app_start(app: u64) -> Outcome<()> {
     let app = application::of_handle(app).map_err(Failure::for_the_caller)?;
-    app.check_loop(true).map_err(Failure::for_the_caller)?;
+    app.check_loop(Way::Start)
+        .map_err(Failure::for_the_caller)?;
     if app.is_in_use() {
         let message = "an application cannot be started in one of its callbacks";
         return Err(Failure::new(status::STATE, message).for_the_caller());
