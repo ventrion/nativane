@@ -14,5 +14,9 @@ const { title, body } = document(file);
 
 <Page title={title} indexed={false}>
   <h1>{title}</h1>
+  <p>
+    See also <a href="/docs/guides/embedding/">Nativane in an app that you have</a>,{' '}
+    <a href="/docs/canvas/">the canvas</a> and <a href="/docs/extensions/">extensions</a>.
+  </p>
   <Markdown text={body} from={file} />
 </Page>

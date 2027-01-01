@@ -87,6 +87,15 @@ const rows = async (text: string) => await inline(text);
       ))
     }
     {kind.only_in.length > 0 && <p>It can only be in: {kind.only_in.join(', ')}.</p>}
+    {
+      kind.name === 'NativeHost' && (
+        <p>
+          A chart or a drawing with parts to choose needs no widget of your own: take <a href="/docs/canvas/">the canvas</a>.
+          A widget for many apps can be an <a href="/docs/extensions/">extension</a>. The other way round, a page of
+          Nativane <a href="/docs/guides/embedding/">goes into a program that you have</a>.
+        </p>
+      )
+    }
   </section>
 
   <section>

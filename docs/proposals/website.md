@@ -23,6 +23,8 @@ What pages the site has, where each of them gets its content, which check fails 
 | `/docs/controls/` | All kinds with a picture, in groups | the spec, `gallery.json` | a kind that is in no group |
 | `/docs/controls/<kind>/` (29 now) | One kind: what it is, pictures of each platform, code in four languages, what to know, properties, events, methods, commands of the inspection, decisions | the spec, `gallery.json`, the samples of `nativane-bindgen`, the notes (below) | a picture of a platform that has the kind, a sample in a language, the notes |
 | `/docs/guides/<name>/` (about 10) | One task: a form, many records, menus, files, work in another thread, a widget of the platform, checking an application | `docs/guides/<name>.md`, new, with code from files that the checks compile and run | code in one of the four languages, a link that leads nowhere |
+| `/docs/canvas/` | The canvas: what it draws, how to add it, a chart | `docs/canvas.md` and `extensions/canvas/skills/nativane-canvas/making.md` | the page |
+| `/docs/extensions/` | How to write a widget of one's own for all languages | `docs/extensions.md` | the page |
 | `/docs/reference/<language>/` (4) | The whole API of one language on one page, to search with the browser | the same data as `skills/nativane/reference/<language>.md` | it differs from the reference |
 | `/docs/inspect/` | What a running program can be asked, with a program that runs in the page | `docs/reference/session/*.txt`, the help of the command, `docs/reference/mcp.json` | a command or a type of issue that the page does not name |
 | `/docs/inspect/protocol/` | The format of the messages | `docs/inspection.schema.json` | |

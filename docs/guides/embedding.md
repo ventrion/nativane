@@ -5,13 +5,13 @@
 At the end you have a program of GTK, Win32 or AppKit whose window, sidebar and loop are its own, and whose page "Appearance" comes from Nativane. This is the way to write a settings page, a panel or a new part of a large program once and show it on each system, or to move a program over one part at a time.
 
 ```text
-+-- Preferences --------------------------------------------+
-|  General      |  Name of the profile                      |
-|  Appearance < |  [ Default                              ] |
-|               |  [ ] Compact lists                        |
-|               |  [ Save ]  Not saved yet                  |
-+---------------+-------------------------------------------+
-  your program's            the page of Nativane
++-- Preferences ---------------------+
+| General     |  Name of the profile |
+| Appearance< |  [ Default         ] |
+|             |  [ ] Compact lists   |
+|             |  [ Save ]  Not saved |
++-------------+----------------------+
+  your program    the page of Nativane
 ```
 
 The program is the example `embedded`, in Rust, C++, Python and Go. The page is the same on every platform; the few lines that put it into the window are those of each platform. C has the same with `nva_app_new_within`, `nva_app_start` and `nva_gtk_window_widget`, `nva_win32_window_widget` or `nva_appkit_window_widget`. If you have not used Nativane yet, read [A form](form.md) first.

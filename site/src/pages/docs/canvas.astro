@@ -1,0 +1,27 @@
+---
+// What the canvas is and how it is added, from docs/canvas.md, and how one is
+// made, from the page that the extension has for coding agents.
+import Page from '../../layouts/Page.astro';
+import Contents from '../../components/Contents.astro';
+import { markdown } from '../../lib/markdown.ts';
+import { document } from '../../lib/repo.ts';
+
+const about = document('docs/canvas.md');
+const making = document('extensions/canvas/skills/nativane-canvas/making.md');
+const parts = await Promise.all(
+  [
+    { text: about.body.replace(/<!--[\s\S]*?-->/g, ''), from: about.file },
+    { text: `## ${making.title}\n${making.body.replace(/^## /gm, '### ')}`, from: making.file },
+  ].map(({ text, from }) => markdown(text, { from })),
+);
+const headings = parts.flatMap((part) => part.headings).filter((heading) => heading.depth === 2);
+---
+
+<Page
+  title="The canvas: native charts and drawings"
+  description="Draw charts, ratings and diagrams in a Nativane app, with parts that the mouse, the keyboard and screen readers choose, on GTK, Windows, macOS and the web."
+>
+  <h1>{about.title}</h1>
+  <Contents entries={headings.map((h) => ({ url: `#${h.slug}`, text: h.text }))} />
+  {parts.map((part) => <div class="prose" set:html={part.html} />)}
+</Page>
