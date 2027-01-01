@@ -194,7 +194,7 @@ The three inputs have the groups `common`, `control` and `item`, take the focus,
 
 | | What it has | What it does not do |
 |---|---|---|
-| GTK4 | [`GtkSpinButton`](https://docs.gtk.org/gtk4/class.SpinButton.html) | it reads `abc` as 0, `12x` as 12 and a German `1.500` as 1.5, and tells of a number only when one leaves the field (tried) |
+| GTK4 | [`GtkSpinButton`](https://docs.gtk.org/gtk4/class.SpinButton.html) | it makes the lowest allowed number of `abc`, and 12 of `12x`; it takes a `.` for the decimal separator in German too, so `15.500` is not 15500; and it tells of a number only when one leaves the field (tried) |
 | Windows | `EDIT` with an [up-down control](https://learn.microsoft.com/en-us/windows/win32/controls/up-down-controls) | the arrows count in whole numbers; but they ask before each step, so the backend can do it (tried) |
 | macOS | a text field with [`NSStepper`](https://developer.apple.com/documentation/appkit/nsstepper) beside it | nothing connects the two |
 | Web | `<input type="number">` | **an English Chromium turns a typed `1,5` into 15** (tried); the place of the caret [cannot be read](https://html.spec.whatwg.org/multipage/input.html#do-not-apply); the wheel changes the number (tried) |
@@ -214,7 +214,7 @@ Left to themselves, the same keys would give another number on each platform. So
 | `5000` | 500, from the key before | `1000,00`, the nearest allowed, with `change` |
 | `abc`, or nothing | stays 20 | `20,00`, without `change` |
 | `12x` | 12, from the key before | `12,00`, without another `change` |
-| `15,999` | 16, with `change` | `16,00` |
+| `15,999` | 16, with `change`, as it is rounded to `decimals` | `16,00` |
 
 - **`change` comes as one types,** as in a TextInput, but only with a number that is allowed. So a label with a sum follows at once.
 - **The text stays as it is typed.** If the program sets the number that is typed already, the field keeps `15,5` and does not become `15,50` under the user's hands.
@@ -269,7 +269,7 @@ Left to themselves, the same keys would give another number on each platform. So
 | macOS | [`NSDatePicker`](https://developer.apple.com/documentation/appkit/nsdatepicker) | no: [its date](https://developer.apple.com/documentation/appkit/nsdatepicker/datevalue) is never missing | not tried | `NSDatePicker` in its graphical style |
 | Web | `<input type="date">` | yes (tried) | yes | that of the browser |
 
-That of Windows also takes no pasted date, and Delete does not empty it (tried).
+That of Windows also took no pasted date, and without the check box Delete did not empty it (tried).
 
 **So on Linux, Windows and macOS it is a text field with a button** that opens the calendar of the platform below it. One can type, paste, and delete what is there, and all three do the same. The browser's own field has all that we need. What the core reads of a number, it also reads of a date, by the same rules: `change` comes when the text is a date that is allowed, and what is none goes back when one leaves the field.
 
