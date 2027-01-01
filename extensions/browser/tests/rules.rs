@@ -541,6 +541,19 @@ fn a_page_is_shown_once_its_address_was_handled() {
     assert!(view.answer() && view.answer());
     assert_eq!(view.seen(), Seen::Shown);
     assert_eq!(all.told(), ["error Could not connect"]);
+
+    // The same with one that goes on, and elsewhere, before it was ever seen.
+    let all = Alone::new();
+    all.library.set_address(HOME).unwrap();
+    let view = all.engine.view();
+    assert!(view.permit(HOME));
+    view.commit(HOME);
+    view.begin();
+    assert!(view.permit(EVIL));
+    view.stop();
+    all.engine.settle();
+    assert_eq!((view.address(), view.seen()), (HOME.into(), Seen::Shown));
+    assert_eq!(all.told(), NOTHING);
 }
 
 #[test]
@@ -727,10 +740,17 @@ fn only_the_untouched_answer_of_the_server_is_the_address_that_was_given() {
     assert_eq!(all.told(), NOTHING);
 
     type Happen = fn(&Alone, &OneView);
-    let ways: [(&str, Happen); 8] = [
+    let ways: [(&str, Happen); 9] = [
         ("it goes on, which does not come", |_, view| {
             view.begin();
             view.stop();
+        }),
+        ("the server answers, but not with a page", |all, view| {
+            view.begin();
+            assert!(view.permit(HOME));
+            view.stop();
+            all.engine.settle();
+            assert_eq!(view.seen(), Seen::Shown);
         }),
         ("it wants to go elsewhere", |_, view| view.wants()),
         ("it has had another address for a moment", |_, view| {

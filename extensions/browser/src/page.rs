@@ -17,7 +17,7 @@
 //! |---|---|---|---|
 //! | `Nothing` | no | something is given: `Coming` | rest: nothing is on its way |
 //! | `Coming`, in a new view | no | permission: `Asked`; a refusal, a failure: `Nothing` and an error | [`Limits::answer`] |
-//! | `Asked`: permission given, the old document may still be there | no | it has come and says where it is: `Telling`; it says something else or nothing: `Nothing` and an error; it does not come: the one before, if it was shown, is asked | [`Limits::show`] |
+//! | `Asked`: permission given, the old document may still be there | no | it has come and says where it is: `Telling`; it says something else or nothing: `Nothing` and an error; it does not come: the one before, if there is one, is asked | [`Limits::show`] |
 //! | `Telling`: the application is told | no | it has handled that, or knew it: `Painting` | the same |
 //! | `Painting`: the engine paints, where nobody sees it | no | it has painted: `Shown` | the same, but for the time in which the window is not drawn |
 //! | `Shown` | yes | permission: `Asked` | rest |
@@ -151,6 +151,8 @@ struct Document {
     is_first: bool,
     /// The engine has it.
     has_come: bool,
+    /// It has begun to go elsewhere, whether it got there or not.
+    has_gone_on: bool,
 }
 
 /// The way for messages.
@@ -216,7 +218,7 @@ struct State {
     stage: Stage,
     /// The document that is there, or for which a permission was given last.
     document: Document,
-    /// The one that was shown before the last permission, until the next one has come.
+    /// The one that was there before the last permission, until the next one has come.
     before: Option<Document>,
     /// The engine is on its way from the page that is there to another one.
     is_going: bool,
@@ -709,6 +711,7 @@ impl Now {
     pub fn goes(&self) {
         let mut state = self.0.state.borrow_mut();
         state.is_going = true;
+        state.document.has_gone_on = true;
         state.has_gone_on();
     }
 
@@ -740,7 +743,7 @@ impl Now {
                     number: self.0.next(),
                     address,
                     is_first: true,
-                    has_come: false,
+                    ..Document::default()
                 };
                 self.0.start_clock(self.0.limits.get().show);
             }
@@ -943,7 +946,7 @@ impl State {
             let written = given.written.as_deref().unwrap_or_default();
             let is_led = given.is_led || is_made_safe(page_of(written), page_of(address));
             let is_same = page_of(here) == page_of(address);
-            given.is_answered = is_first && is_led && is_same && !self.is_going;
+            given.is_answered = is_first && is_led && is_same && !self.document.has_gone_on;
         }
     }
 
@@ -987,16 +990,14 @@ impl Page {
                     || state.stage == Stage::Asked
                         && state.document.is_first
                         && !state.document.has_come,
-                has_come: false,
+                ..Document::default()
             };
             let old = std::mem::replace(&mut state.document, new);
             let stage = std::mem::replace(&mut state.stage, Stage::Asked);
             state.is_asked = false;
-            match stage {
-                Stage::Shown => state.before = Some(old),
-                // That one has not come, so the one before it may still be there.
-                Stage::Asked if !old.has_come => {}
-                _ => state.before = None,
+            // If that one has not come, the one before it may still be there.
+            if old.has_come {
+                state.before = Some(old);
             }
             matches!(stage, Stage::Coming | Stage::Shown)
         };
