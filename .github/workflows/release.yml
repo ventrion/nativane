@@ -26,7 +26,7 @@ env:
   CARGO_INCREMENTAL: "0"
   RUST: "1.98"
   # The directories below `extensions` that are released, and so not the sample.
-  EXTENSIONS: canvas
+  EXTENSIONS: canvas browser
 
 defaults:
   run:
@@ -72,8 +72,11 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
+      # WebKitGTK is for the browser view alone.
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev
+        run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          libgtk-4-dev libwebkitgtk-6.0-dev
       - run: scripts/release/crates.sh check
 
   # On the oldest systems that have what the library needs, so that it works on newer ones.
@@ -99,7 +102,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-4-dev patchelf
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev patchelf
       - run: pipx install uv==0.12.9
       # Its headers are those for the addon for TypeScript, which works with later ones too.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -152,7 +155,16 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-4-dev xvfb dbus
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev xvfb dbus
+      # Ubuntu 24.04 lets a program make the namespaces for the sandbox of WebKitGTK only if
+      # an AppArmor profile says so. These programs have one, as an application with the
+      # browser view has to (extensions/browser/README.md).
+      - if: startsWith(matrix.os, 'ubuntu-24.04')
+        run: |
+          printf '%s\n' 'abi <abi/4.0>,' \
+              'profile nativane-try /{home,tmp}/** flags=(unconfined) {' '  userns,' '}' |
+              sudo tee /etc/apparmor.d/nativane-try
+          sudo apparmor_parser -r /etc/apparmor.d/nativane-try
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.26"
@@ -332,10 +344,13 @@ jobs:
       - run: |
           mkdir archives
           mv all/nativane-*.tar.gz all/nativane-*.zip archives
+          # Not every extension has an archive for Windows, the one `.zip`.
+          shopt -s nullglob
           for one in $EXTENSIONS; do
               mv "packages/nativane-$one/nativane-$one"-*.tar.gz \
                   "packages/nativane-$one/nativane-$one"-*.zip archives
           done
+          shopt -u nullglob
           (cd archives && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
           if ! gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
               # Before 1.0 each is one that may break what was there.

@@ -902,6 +902,8 @@ On Windows it is `%LOCALAPPDATA%\nativane`, or `AppData\Local\nativane` in the u
 
 The transport has a thread for each connection, which hands requests to the UI thread with `follow_turns`. The UI thread never waits for a client, for the application to settle or for a picture, except that an ending application gives the answers under way one second. The limits are constants in `nativane_inspect::limits`: 1 MiB for a request, 16 clients, 60 s to send a request, 30 s to read a response, 30 s for the application to answer, and of those 5 s for it to settle and then 1 s for the platform to draw.
 
+If a connection ends because something fails on the side of the application, and not because the client has left or takes too long, the application writes one line with the error to its standard error, such as `nativane-inspect: a connection was closed: Bad file descriptor (os error 9)`. The client only sees that the connection is closed, so nobody would know the reason otherwise. The line has nothing of the requests. Only an application that was started to be inspected can write it.
+
 **On the web.** `window.__nativane__(message)` takes one message as a string and returns a promise of the response, also a string, for whoever controls the page, such as Playwright. The promise is never rejected: what is not a string or not JSON is answered with -32700.
 
 - A page has no environment, so its global variable `NATIVANE_INSPECT` takes the place of the variable. The function exists only in builds with the feature, and only if the variable is `1` when the application starts. An address, a form or stored data cannot switch it on. Only a script of the page can, and such a script can already do everything in the page that the inspection could.

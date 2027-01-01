@@ -19,6 +19,8 @@ An extension of Nativane. The skill `nativane` says how an application is writte
 
 The tables have the spelling of Rust, C++ and Python. A property takes a value or a signal, and each method returns the node. An `f64` is a `double` in C++ and a `float` in Python. In Go it is a `float64`, names are written `LikeThis`, and a signal goes to a method of its own, whose name begins with `Bind`.
 
+[using.md](using.md) says what the system needs, has a small browser in each language, and says what a page may do and may not.
+
 ## To begin with
 
 ```rust
