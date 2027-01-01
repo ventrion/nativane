@@ -108,14 +108,24 @@ public:
         extension::value("address", &gauge2_gauge2_enter);
         extension::template edits<double>(
             "very_long_name", "on_very_big_change", &gauge2_gauge2_on_very_big_change);
+        extension::template heard<double>("on_very_big_change", &gauge2_gauge2_on_very_big_change,
+            "very_big_change_heard", &gauge2_gauge2_very_big_change_heard);
         extension::template edits<std::string>(
             "url", "on_url_change", &gauge2_gauge2_on_url_change);
+        extension::template heard<std::string>("on_url_change", &gauge2_gauge2_on_url_change,
+            "url_change_heard", &gauge2_gauge2_url_change_heard);
         extension::template edits<bool>(
             "is_very_bright", "on_bright_light_change", &gauge2_gauge2_on_bright_light_change);
         extension::template edits<::gauge2::three_word_enum>(
             "which_of_three", "on_which_one_change", &gauge2_gauge2_on_which_one_change);
+        extension::template heard<::gauge2::three_word_enum>("on_which_one_change", &gauge2_gauge2_on_which_one_change,
+            "which_one_change_heard", &gauge2_gauge2_which_one_change_heard);
         extension::template edits<std::string>(
             "address", "on_address", &gauge2_gauge2_on_address);
+        extension::template heard<std::string>("on_address", &gauge2_gauge2_on_address,
+            "address_heard", &gauge2_gauge2_address_heard);
+        extension::template heard<nativane::nothing>("on_nothing_to_tell", &gauge2_gauge2_on_nothing_to_tell,
+            "nothing_to_tell_heard", &gauge2_gauge2_nothing_to_tell_heard);
         extension::parts(&gauge2_gauge2_parts, &gauge2_gauge2_click_part);
     }
 

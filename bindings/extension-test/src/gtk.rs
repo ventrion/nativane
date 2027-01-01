@@ -97,6 +97,10 @@ impl library::Stepper for Stepper {
         Ok(())
     }
 
+    fn change_heard(&self) -> Result<(), Error> {
+        Ok(())
+    }
+
     fn set_wraps(&self, wraps: bool) -> Result<(), Error> {
         self.wraps.set(wraps)
     }
@@ -161,6 +165,10 @@ impl library::Stepper for Stepper {
                 tell();
             }
         });
+        Ok(())
+    }
+
+    fn limit_heard(&self) -> Result<(), Error> {
         Ok(())
     }
 

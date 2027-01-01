@@ -52,7 +52,15 @@ impl library::Gauge2 for Gauge2 {
         Ok(())
     }
 
+    fn very_big_change_heard(&self) -> Result<(), Error> {
+        Ok(())
+    }
+
     fn on_url_change(&self, _: Box<dyn Fn(String)>) -> Result<(), Error> {
+        Ok(())
+    }
+
+    fn url_change_heard(&self) -> Result<(), Error> {
         Ok(())
     }
 
@@ -64,11 +72,23 @@ impl library::Gauge2 for Gauge2 {
         Ok(())
     }
 
+    fn which_one_change_heard(&self) -> Result<(), Error> {
+        Ok(())
+    }
+
     fn on_address(&self, _: Box<dyn Fn(String)>) -> Result<(), Error> {
         Ok(())
     }
 
+    fn address_heard(&self) -> Result<(), Error> {
+        Ok(())
+    }
+
     fn on_nothing_to_tell(&self, _: Box<dyn Fn()>) -> Result<(), Error> {
+        Ok(())
+    }
+
+    fn nothing_to_tell_heard(&self) -> Result<(), Error> {
         Ok(())
     }
 

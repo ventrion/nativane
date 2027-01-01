@@ -59,6 +59,11 @@ static int32_t count, fails, tells_on_free, is_something;
 static int32_t is_asking, freed_within = -1;
 static int32_t keeps_with = NATIVANE_EXTENSION_TEST_KEPT;
 static double begins_with = -1;
+static char heard[200];
+static int32_t (*when_heard)(void *user_data);
+static void *when_heard_data;
+static double heard_steps;
+static int32_t heard_refuses;
 
 static int32_t refuse(const char *why, const char *text, size_t length)
 {
@@ -189,6 +194,9 @@ nativane_extension_test_stepper *nativane_extension_test_stepper_new(void)
         changed(stepper, amount_event);
     }
     begins_with = -1;
+    heard[0] = 0;
+    when_heard = NULL;
+    heard_steps = heard_refuses = 0;
     last = stepper;
     ++count;
     return stepper;
@@ -253,6 +261,31 @@ int32_t nativane_extension_test_stepper_on_change(
     stepper->on_change = function;
     stepper->user_data[amount_event] = user_data;
     return 0;
+}
+
+static int32_t handled(nativane_extension_test_stepper *stepper, const char *event)
+{
+    const size_t length = strlen(heard);
+    const double by = heard_steps;
+    snprintf(heard + length, sizeof heard - length, "%s %g;", event, stepper->amount);
+    heard_steps = 0;
+    if (by != 0)
+        choose(stepper, stepper->amount + by);
+    if (heard_refuses) {
+        heard_refuses = 0;
+        return refuse("it has ended%.*s", "", 0);
+    }
+    return when_heard == NULL ? 0 : when_heard(when_heard_data);
+}
+
+int32_t nativane_extension_test_stepper_change_heard(nativane_extension_test_stepper *stepper)
+{
+    return handled(stepper, "change");
+}
+
+int32_t nativane_extension_test_stepper_limit_heard(nativane_extension_test_stepper *stepper)
+{
+    return handled(stepper, "limit");
 }
 
 int32_t nativane_extension_test_stepper_on_wraps_change(
@@ -524,6 +557,20 @@ void nativane_extension_test_test_lead(double to)
     tell(last);
 }
 void nativane_extension_test_test_keep_with(int32_t status) { keeps_with = status; }
+const char *nativane_extension_test_test_heard(void) { return heard; }
+
+void nativane_extension_test_test_on_heard(int32_t (*function)(void *user_data), void *user_data)
+{
+    when_heard = function;
+    when_heard_data = user_data;
+}
+
+void nativane_extension_test_test_when_heard(double step, int32_t refuses)
+{
+    heard_steps = step;
+    heard_refuses = refuses;
+}
+
 void nativane_extension_test_test_tell_tone(int32_t tone)
 {
     last->tone = tone;

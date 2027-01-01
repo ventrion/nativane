@@ -243,18 +243,23 @@ fn handle(out: &mut String, extension: &Extension, kind: &ExtensionKind, package
         );
     }
     for event in &kind.events {
-        let Some(payload) = &event.payload else {
-            continue;
-        };
-        let property = payload.property.as_ref();
+        let own = name(&event.name);
+        let payload = event.payload.as_ref();
+        let of = payload.map_or("struct{}".to_owned(), |payload| go_type(&payload.ty));
+        let property = payload.and_then(|payload| payload.property.as_ref());
         if let Some(property) = property.and_then(|key| extension.property(key)) {
             let _ = writeln!(
                 out,
-                "\tnativane.ExtensionEdits[{}](s, {:?}, \"On{}\", s.tell{})",
-                go_type(&payload.ty),
-                property.name,
-                name(&event.name),
-                name(&event.name)
+                "\tnativane.ExtensionEdits[{of}](s, {:?}, \"On{own}\", s.tell{own})",
+                property.name
+            );
+        }
+        if event.heard {
+            let _ = write!(
+                out,
+                "\tnativane.ExtensionHeard[{of}](s, \"On{own}\", s.tell{own}, \"{own}Heard\", \
+                 func() int32 {{\n\t\treturn int32(C.{of_c}_{}_heard(s.of))\n\t}})\n",
+                event.name
             );
         }
     }
@@ -293,9 +298,9 @@ fn handle(out: &mut String, extension: &Extension, kind: &ExtensionKind, package
     for event in &kind.events {
         let own = name(&event.name);
         // One that only the package hears runs at once, within the library.
-        let is_heard = kind.is_heard(event);
+        let is_answered = kind.is_answered(event);
         let (function, handler, of) = match &event.payload {
-            None if is_heard => ("ExtensionHearEvent", String::new(), "fn"),
+            None if is_answered => ("ExtensionHearEvent", String::new(), "fn"),
             None => ("ExtensionOnEvent", String::new(), "fn"),
             Some(payload) => {
                 let of = match payload.ty {
@@ -305,7 +310,7 @@ fn handle(out: &mut String, extension: &Extension, kind: &ExtensionKind, package
                 };
                 let value = parameter(&payload.name);
                 let handler = format!("{value} {}", go_type(&payload.ty));
-                let function = match is_heard {
+                let function = match is_answered {
                     true => "ExtensionHear",
                     false => "ExtensionOn",
                 };
