@@ -124,9 +124,9 @@ pub(crate) use text::{
     text_size, widest, zero_width,
 };
 pub(crate) use view::{
-    Bar, ScrollKey, Way, bar_sizes, cut, draw_focus, frame_anew, is_shift_held, is_tab_stop,
-    next_tab_stop, place_ring, release_mouse, scroll_all_in, set_axis, set_bar, set_stop,
-    set_tab_stop, show_ring, shows_focus, tab_to, thumb, wheel_distance,
+    Bar, Release, ScrollKey, Way, bar_sizes, cut, draw_focus, frame_anew, is_held, is_shift_held,
+    is_tab_stop, next_tab_stop, place_ring, release_mouse, scroll_all_in, set_axis, set_bar,
+    set_stop, set_tab_stop, show_ring, shows_focus, tab_to, thumb, wheel_distance,
 };
 
 /// A rectangle in physical pixels.
@@ -151,11 +151,6 @@ impl Area {
             y: self.y - y,
             ..self
         }
-    }
-
-    /// Whether another one lies in it.
-    pub fn covers(&self, other: Area) -> bool {
-        other.within(*self) == other
     }
 
     /// What is just large enough for both.
@@ -202,6 +197,14 @@ fn wide(text: &str) -> Vec<u16> {
 pub(crate) fn destroy(window: HWND) {
     // SAFETY: takes a handle, valid or not.
     let _ = unsafe { wm::DestroyWindow(window) };
+}
+
+/// The windows right in another one, from the top.
+pub(crate) fn children(window: HWND) -> Vec<HWND> {
+    // SAFETY: take handles, valid or not.
+    let first = unsafe { wm::GetWindow(window, wm::GW_CHILD) }.ok();
+    let next = |child: &HWND| unsafe { wm::GetWindow(*child, wm::GW_HWNDNEXT) }.ok();
+    std::iter::successors(first, next).collect()
 }
 
 pub(crate) fn set_text(window: HWND, text: &str) {

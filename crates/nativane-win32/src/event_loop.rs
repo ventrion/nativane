@@ -43,6 +43,9 @@ pub(crate) const FOLLOW: u32 = 5;
 /// The loop of a program has got Tab, and has done with it what it does.
 pub(crate) const TABBED: u32 = 6;
 
+/// The user has let go of what the groups for screen readers waited for.
+pub(crate) const GROUPS: u32 = 7;
+
 /// How long messages may hold up a turn, if there is no end of them: a control
 /// that draws itself whenever it has done so, for example. Input alone comes no
 /// faster than a user makes it.

@@ -9,7 +9,7 @@ use windows::Win32::UI::WindowsAndMessaging::{MINMAXINFO, SWP_NOSIZE, WINDOWPOS}
 
 use crate::backend::{Shared, Signal, all_backends};
 use crate::controls;
-use crate::event_loop::{self, COVER, FLUSH, FOLLOW, LOOK, PICTURE, TABBED, TURN};
+use crate::event_loop::{self, COVER, FLUSH, FOLLOW, GROUPS, LOOK, PICTURE, TABBED, TURN};
 use crate::menu::Bar;
 use crate::scale::{MAX_SIZE, Scale};
 use crate::sys::{self, Area, CheckState, Class, Message, Pixels, SliderPart};
@@ -156,6 +156,7 @@ impl Shared {
             }
             Message::Posted(COVER) => self.cover_again(),
             Message::Posted(PICTURE) => self.take_pictures(),
+            Message::Posted(GROUPS) => self.follow_looks(),
             Message::Settings => self.settings_changed(false),
             Message::Theme => self.settings_changed(true),
             // What a text control tells the window that it was made in. An input
@@ -910,7 +911,7 @@ impl Shared {
         });
         // The frames are the same in logical pixels until the texts are measured
         // again, so the core need not send any.
-        if let Err(error) = self.busy(|| self.sync(node)) {
+        if let Err(error) = self.busy(|| self.follow([node])) {
             self.report(nativane_core::TurnError::Apply(error));
         }
         let settled = self.busy(|| {

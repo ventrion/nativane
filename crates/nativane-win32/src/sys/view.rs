@@ -6,6 +6,8 @@ use windows::Win32::Graphics::Gdi::{
     CombineRgn, CreateRectRgn, DeleteObject, DrawFocusRect, HDC, RGN_DIFF, RGN_OR, SetWindowRgn,
 };
 use windows::Win32::System::SystemServices::{MK_CONTROL, MK_SHIFT};
+use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
+use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::Controls::{EM_SETSEL, SetScrollInfo};
 use windows::Win32::UI::HiDpi::GetSystemMetricsForDpi;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -226,6 +228,50 @@ pub(crate) fn release_mouse(control: HWND) {
     }
 }
 
+/// Whether the user is holding something with the mouse or a key: a control that is pressed,
+/// a thumb, a selection, the open list of a Select.
+pub(crate) fn is_held() -> bool {
+    // SAFETY: takes nothing.
+    !unsafe { GetCapture() }.is_invalid()
+}
+
+/// Has the backends of this thread told when the user lets go of that, until it is dropped.
+pub(crate) struct Release(HWINEVENTHOOK);
+
+impl Release {
+    pub fn new() -> Option<Release> {
+        // Also the end of a menu and of moving a window, which are between these two.
+        let (first, last) = (wm::EVENT_SYSTEM_MENUEND, wm::EVENT_SYSTEM_MOVESIZEEND);
+        // Only once the control that had it has done its work.
+        let how = wm::WINEVENT_OUTOFCONTEXT;
+        // SAFETY: the function is one of this module, and is called on this thread alone.
+        let event = unsafe {
+            let (process, thread) = (GetCurrentProcessId(), GetCurrentThreadId());
+            SetWinEventHook(first, last, None, Some(let_go), process, thread, how)
+        };
+        (!event.is_invalid()).then_some(Release(event))
+    }
+}
+
+impl Drop for Release {
+    fn drop(&mut self) {
+        // SAFETY: made by `new`, and given back once.
+        let _ = unsafe { UnhookWinEvent(self.0) };
+    }
+}
+
+unsafe extern "system" fn let_go(
+    _: HWINEVENTHOOK,
+    _: u32,
+    _: HWND,
+    _: i32,
+    _: i32,
+    _: u32,
+    _: u32,
+) {
+    crate::groups::let_go();
+}
+
 /// Whether Tab stops at a view itself, which it does if nothing in it takes the
 /// focus. Else it goes into it.
 pub(crate) fn set_tab_stop(view: HWND, can_scroll: bool) {
@@ -312,21 +358,19 @@ pub(crate) fn place_ring(ring: HWND, list: HWND) {
     }
 }
 
-/// Leaves only these parts of a window, or all of it if there are none.
+/// Leaves only these parts of a window, or nothing of it if there are none.
 pub(crate) fn cut(window: HWND, parts: &[Area]) {
     // SAFETY: takes numbers, and a handle, valid or not. The window owns the region that it
     // is given, and the others are deleted once.
     unsafe {
-        let region = (!parts.is_empty()).then(|| CreateRectRgn(0, 0, 0, 0));
+        let region = CreateRectRgn(0, 0, 0, 0);
         for part in parts {
             let (right, bottom) = (part.x + part.width, part.y + part.height);
             let part = CreateRectRgn(part.x, part.y, right, bottom);
-            CombineRgn(region, region, Some(part), RGN_OR);
+            CombineRgn(Some(region), Some(region), Some(part), RGN_OR);
             let _ = DeleteObject(part.into());
         }
-        if SetWindowRgn(window, region, true) == 0
-            && let Some(region) = region
-        {
+        if SetWindowRgn(window, Some(region), true) == 0 {
             let _ = DeleteObject(region.into());
         }
     }

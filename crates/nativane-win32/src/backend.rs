@@ -34,7 +34,7 @@ use crate::dialog::Opened;
 use crate::embedded::Embedded;
 use crate::event_loop::{FLUSH, Requests};
 use crate::files::FileDialog;
-use crate::groups::{Extent, Group, WantedGroup};
+use crate::groups::{Extent, Group, Groups, WantedGroup};
 use crate::host::Content;
 use crate::image;
 use crate::list::{Item, List, Part, is_row};
@@ -182,7 +182,7 @@ pub(crate) struct Shared {
     /// The threads of dialogs for files that are closing.
     pub leaving: RefCell<Vec<JoinHandle<()>>>,
     /// The nodes of the controls and windows, by the number of the handle.
-    handles: RefCell<HashMap<isize, NodeId>>,
+    pub handles: RefCell<HashMap<isize, NodeId>>,
     /// The windows in the Lists that are no control of a node, in the same way.
     pub parts: RefCell<HashMap<isize, Part>>,
     /// The windows of rows that are gone, which wait in the hub while a control that was
@@ -237,10 +237,13 @@ pub(crate) struct Shared {
     pub emptied: RefCell<Vec<Embedded>>,
     /// Whether what is around them has changed while a method was running.
     pub is_outdated: Cell<bool>,
-    /// Whether anybody has asked a window or a control what it is, as a screen reader does.
-    pub is_looked_at: Cell<bool>,
-    /// Whether the groups are still to be made for that.
-    pub is_ungrouped: Cell<bool>,
+    /// Whether the containers with a name have their windows.
+    pub groups: Cell<Groups>,
+    /// Tells when the user lets go of what the groups wait for.
+    pub release: RefCell<Option<sys::Release>>,
+    /// The windows of containers that are no groups any more, until the controls are where
+    /// they belong, see [`follow`](Self::follow).
+    pub spent_groups: RefCell<Vec<HWND>>,
     /// Whether groups have come or gone since the controls were put in order.
     pub is_unordered: Cell<bool>,
     /// Whether one closes as the window around it is destroyed. The loop of the program may
@@ -461,8 +464,9 @@ impl Win32Backend {
             embedded: RefCell::default(),
             emptied: RefCell::default(),
             is_outdated: Cell::new(false),
-            is_looked_at: Cell::new(false),
-            is_ungrouped: Cell::new(false),
+            groups: Cell::new(Groups::Unasked),
+            release: RefCell::default(),
+            spent_groups: RefCell::default(),
             is_unordered: Cell::new(false),
             is_losing: Cell::new(false),
             is_guest: Cell::new(false),
@@ -780,16 +784,15 @@ impl Shared {
         Rc::clone(&self.page_theme.borrow())
     }
 
-    /// What the controls of a node and all in it have to follow, each after the one
-    /// that it is in, and the window that they are in.
-    /// What a node and all in it want, in which window and at which scale, and the nodes
-    /// that have been groups.
+    /// What the controls and the groups of a node and all in it have to follow, each after
+    /// the one that it is in, the window that they are in with its scale, and the nodes that
+    /// are no groups any more.
     fn wanted(&self, node: NodeId) -> (Vec<Piece>, HWND, u32, Vec<NodeId>) {
         let nodes = self.nodes.borrow();
         let around = self.surroundings(&nodes, node);
         let (window, dpi) = (around.window, around.dpi);
         let scale = Scale::of(dpi);
-        let has_groups = self.is_looked_at.get() && window != self.hub;
+        let has_groups = self.groups.get() == Groups::There && window != self.hub;
         let (mut all, mut ungrouped) = (Vec::new(), Vec::new());
         let mut waiting = vec![Step {
             node,
@@ -918,9 +921,19 @@ impl Shared {
         (all, window, dpi, ungrouped)
     }
 
+    /// Has the controls of these nodes and all in them follow the state, and then ends the
+    /// groups that there are no more. Not before: what has left one may be in it until its own
+    /// node has its turn.
+    pub fn follow(&self, nodes: impl IntoIterator<Item = NodeId>) -> Result<(), BackendError> {
+        let nodes = nodes.into_iter().map(|node| self.sync(node));
+        let result = nodes.fold(Ok(()), Result::and);
+        let spent = self.spent_groups.take();
+        result.and(self.end_windows(spent))
+    }
+
     /// Has the controls of a node and all in it follow the state. A control is
     /// made when it is needed first.
-    pub fn sync(&self, node: NodeId) -> Result<(), BackendError> {
+    fn sync(&self, node: NodeId) -> Result<(), BackendError> {
         let (all, window, dpi, ungrouped) = self.wanted(node);
         let (theme, fonts) = (self.theme(), self.fonts(dpi));
         let mut moves = Vec::new();
@@ -1036,7 +1049,7 @@ impl Shared {
                         focus = focus.or(has_focus.then(sys::focus));
                         sys::release_mouse(had.handle);
                         sys::move_into(had.handle, inside);
-                        self.is_unordered.set(self.is_looked_at.get());
+                        self.is_unordered.set(self.groups.get() == Groups::There);
                     }
                     let is_lost = match kind {
                         WidgetKind::ScrollView | WidgetKind::List => !is_visible,
@@ -1140,7 +1153,7 @@ impl Shared {
             }
         }
         sys::place(&moves);
-        ungrouped.into_iter().for_each(|node| self.drop_group(node));
+        ungrouped.into_iter().for_each(|node| self.end_group(node));
         for (area, scrolled) in areas {
             sys::scroll_back(area, scrolled);
         }
@@ -1728,9 +1741,7 @@ impl Shared {
                 .map(|node| self.with_group_around(&nodes, *node))
                 .collect()
         };
-        for node in topmost {
-            self.sync(node)?;
-        }
+        self.follow(topmost)?;
         // Also what is put somewhere: a row that was detached turns ago leaves its List then.
         let moved = batch.removed.iter().chain(&batch.inserted);
         self.leave_list(&moved.copied().collect::<Vec<_>>());
@@ -1747,11 +1758,7 @@ impl Shared {
         drop(batch.popups);
         self.hide_dialogs(&batch.destroyed, batch.files);
         self.keep_row_windows(&mut batch.destroyed);
-        for handle in batch.destroyed {
-            sys::destroy(handle);
-            self.handles.borrow_mut().remove(&(handle.0 as isize));
-            self.parts.borrow_mut().remove(&(handle.0 as isize));
-        }
+        self.end_windows(batch.destroyed)?;
         let windows: HashSet<NodeId> = {
             let nodes = self.nodes.borrow();
             let inserted = batch.inserted.iter();

@@ -117,6 +117,7 @@ mod context_menu;
 mod controls;
 mod dialog;
 mod embedded;
+mod ending;
 mod event_loop;
 mod files;
 mod groups;
