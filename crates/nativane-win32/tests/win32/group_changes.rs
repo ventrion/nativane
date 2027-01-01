@@ -181,7 +181,7 @@ fn a_group_gives_back_the_place_of_what_has_left_it() {
 fn crowded(ui: &Ui) -> (NodeId, [NodeId; 7]) {
     let [one, wide, two, three] = buttons(ui, ["one", "A wide button", "two", "three"]);
     let room = group(ui, WidgetKind::Row, "Room", &[one]);
-    ui.length(room, PropertyId::Width, 150.0);
+    ui.length(room, PropertyId::Width, 200.0);
     ui.length(room, PropertyId::Height, 40.0);
     let narrow = group(ui, WidgetKind::Column, "", &[wide]);
     ui.length(narrow, PropertyId::Width, 20.0);
