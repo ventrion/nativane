@@ -176,56 +176,81 @@ fn a_group_gives_back_the_place_of_what_has_left_it() {
 
 // --------------------------------------------------------- what is seen -----
 
-/// A Window with a group that has room left, over which a later Button sticks out, and one
-/// from which two stick out. Returns it with the nodes in it.
-fn crowded(ui: &Ui) -> (NodeId, [NodeId; 7]) {
-    let [one, wide, two, three] = buttons(ui, ["one", "A wide button", "two", "three"]);
+/// A Window with three groups: one has room left, over which a later Button sticks out, one
+/// has room where an earlier one does, and from the last two stick out. Returns it with the
+/// nodes in it, the Buttons first.
+fn crowded(ui: &Ui) -> (NodeId, [NodeId; 11]) {
+    let [one, later, earlier, two, three, four] = buttons(
+        ui,
+        [
+            "one",
+            "A later button",
+            "An earlier one",
+            "two",
+            "three",
+            "four",
+        ],
+    );
     let room = group(ui, WidgetKind::Row, "Room", &[one]);
     ui.length(room, PropertyId::Width, 200.0);
-    ui.length(room, PropertyId::Height, 40.0);
-    let narrow = group(ui, WidgetKind::Column, "", &[wide]);
-    ui.length(narrow, PropertyId::Width, 20.0);
-    ui.set(narrow, PropertyId::Align, Align::End);
-    let small = group(ui, WidgetKind::Row, "Small", &[two, three]);
-    for node in [room, narrow, wide, two, three, small] {
-        ui.set(node, PropertyId::Shrink, 0.0);
-    }
+    let spacer = group(ui, WidgetKind::Column, "", &[]);
+    ui.length(spacer, PropertyId::Width, 150.0);
+    let behind = group(ui, WidgetKind::Row, "Behind", &[spacer, two]);
+    let narrow = |button, align| {
+        let narrow = group(ui, WidgetKind::Column, "", &[button]);
+        ui.length(narrow, PropertyId::Width, 20.0);
+        ui.set(narrow, PropertyId::Align, align);
+        narrow
+    };
+    let (end, start) = (narrow(later, Align::End), narrow(earlier, Align::Start));
+    let small = group(ui, WidgetKind::Row, "Small", &[three, four]);
     ui.length(small, PropertyId::Width, 30.0);
     ui.length(small, PropertyId::Height, 12.0);
-    let row = group(ui, WidgetKind::Row, "", &[room, narrow]);
-    let (window, _) = ui.window(&[row, small]);
-    ui.length(window, PropertyId::Width, 300.0);
-    ui.length(window, PropertyId::Height, 120.0);
-    (window, [one, wide, two, three, room, small, narrow])
+    let rows = [[room, end], [start, behind]].map(|row| group(ui, WidgetKind::Row, "", &row));
+    let (window, _) = ui.window(&[rows[0], rows[1], small]);
+    ui.length(window, PropertyId::Width, 320.0);
+    ui.length(window, PropertyId::Height, 140.0);
+    let nodes = [
+        one, later, earlier, two, three, four, room, behind, small, end, start,
+    ];
+    for node in nodes.into_iter().chain([spacer]) {
+        ui.set(node, PropertyId::Shrink, 0.0);
+    }
+    (window, nodes)
 }
 
 #[test]
 fn a_group_hides_nothing_where_it_is_empty() {
     let ui = Ui::new();
     let (window, nodes) = crowded(&ui);
-    let [_, wide, _, _, room, ..] = nodes;
+    let [_, later, earlier, _, _, _, room, behind, ..] = nodes;
     ui.settle();
     move_the_pointer_away();
-    let [wide_place, room_place] = [wide, room].map(|node| ui.observe(node).window_frame);
-    assert!(
-        wide_place.x < room_place.x + room_place.width,
-        "{wide_place:?} {room_place:?}"
-    );
+    let places = [room, later, earlier, behind].map(|node| ui.observe(node).window_frame);
+    for [left, right] in [[places[0], places[1]], [places[2], places[3]]] {
+        assert!(right.x < left.x + left.width, "{places:?}");
+    }
     assert_looks_the_same(&ui, window, &nodes);
     bring_to_front(&ui, window);
     // And it can be used there.
-    let place = outer(ui.handle(wide));
-    let point = POINT {
-        x: place.left + 3,
-        y: i32::midpoint(place.top, place.bottom),
-    };
-    // SAFETY: a call of an interface that is there, and one that takes a point.
-    let (found, under) = unsafe {
-        let found = automation().ElementFromPoint(point).unwrap();
-        (found, wm::WindowFromPoint(point))
-    };
-    assert_eq!(name(&found), "A wide button");
-    assert_eq!(under, ui.handle(wide));
+    for (node, text) in [(later, "A later button"), (earlier, "An earlier one")] {
+        let place = outer(ui.handle(node));
+        // At the end that is in the group.
+        let x = match node == later {
+            true => place.left + 3,
+            false => place.right - 3,
+        };
+        let point = POINT {
+            x,
+            y: i32::midpoint(place.top, place.bottom),
+        };
+        // SAFETY: a call of an interface that is there, and one that takes a point.
+        let (found, under) = unsafe {
+            let found = automation().ElementFromPoint(point).unwrap();
+            (found, wm::WindowFromPoint(point))
+        };
+        assert_eq!((name(&found).as_str(), under), (text, ui.handle(node)));
+    }
 }
 
 #[test]
@@ -275,7 +300,7 @@ fn a_minimized_window_shows_its_groups_as_before() {
     let (_, before) = seen(&ui, window, &[]);
     assert_eq!(differing(&before, &on_screen), None);
     heard(&ui, window);
-    assert_eq!(group_windows(ui.handle(window)).len(), 2);
+    assert_eq!(group_windows(ui.handle(window)).len(), 3);
     let (places, after) = seen(&ui, window, &nodes);
     assert_eq!(differing(&after, &before), None, "{places:#?}");
 }
@@ -284,17 +309,17 @@ fn a_minimized_window_shows_its_groups_as_before() {
 fn groups_follow_another_scale() {
     let ui = Ui::new();
     let (window, nodes) = crowded(&ui);
-    let [_, _, _, _, room, small, _] = nodes;
+    let [_, _, _, _, _, _, room, behind, small, ..] = nodes;
     ui.set(window, PropertyId::Title, "All");
     ui.settle();
     move_the_pointer_away();
-    let expected = "All(Room(one) A wide button Small(two three))";
+    let expected = "All(Room(one) A later button An earlier one Behind(two) Small(three four))";
     assert_eq!(heard(&ui, window), expected);
     for dpi in [144, 96] {
         rescale(&ui, window, dpi);
         let with = seen(&ui, window, &nodes);
         assert_eq!(heard(&ui, window), expected, "{dpi}");
-        for (node, label) in [(room, "Room"), (small, "Small")] {
+        for (node, label) in [(room, "Room"), (behind, "Behind"), (small, "Small")] {
             ui.set(node, PropertyId::AccessibleLabel, "");
             ui.settle();
             assert!(seen(&ui, window, &nodes) == with, "{label} at {dpi}");
