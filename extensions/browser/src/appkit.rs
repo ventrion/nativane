@@ -269,7 +269,18 @@ define_class!(
         ) {
             let of = self.current();
             let (may, then) = match &of {
-                Some((page, _)) => takes(page, response),
+                Some((page, shown)) => {
+                    let (may, then) = takes(page, response);
+                    // SAFETY: WebKit has just made it.
+                    if may && unsafe { response.isForMainFrame() } {
+                        shown.permit(response);
+                    }
+                    match then {
+                        // The one that has the permission may still come.
+                        After::Empty if shown.is_awaited() => (may, After::Nothing),
+                        then => (may, then),
+                    }
+                }
                 None => (false, After::Nothing),
             };
             answer.call((match may {
@@ -296,10 +307,14 @@ define_class!(
         }
 
         #[unsafe(method(webView:didCommitNavigation:))]
-        fn committed(&self, _: &WKWebView, _: Option<&WKNavigation>) {
+        fn committed(&self, _: &WKWebView, which: Option<&WKNavigation>) {
             if let Some((page, shown)) = self.current() {
                 shown.going.take();
-                page.arrived();
+                shown.has_come(which);
+                // Else one with a newer permission may still come, and this one stays hidden.
+                if !shown.is_awaited() {
+                    page.arrived();
+                }
             }
         }
 
@@ -312,13 +327,20 @@ define_class!(
                     shown.going.take();
                     page.stays();
                 }
-                failed(&page, error);
+                shown.does_not_come(which);
+                // Only the failure of what has the permission says that it does not come.
+                if !shown.is_awaited() {
+                    failed(&page, error);
+                }
             }
         }
 
         #[unsafe(method(webView:didFailNavigation:withError:))]
         fn cut_off(&self, _: &WKWebView, _: Option<&WKNavigation>, error: &NSError) {
-            if let Some(page) = self.ivars().now() {
+            // This is a document that has come. It says nothing of the next one.
+            if let Some((page, shown)) = self.current()
+                && !shown.is_awaited()
+            {
                 failed(&page, error);
             }
         }
@@ -622,6 +644,10 @@ struct Shown {
     is_begun: Cell<bool>,
     /// Another page that is on its way.
     going: RefCell<Option<Retained<WKNavigation>>>,
+    /// Those that have a permission and have neither come nor failed, the newest at the end.
+    /// `None` is one of which WebKit does not say for certain which it is, so that it may
+    /// always still come. While there is one, the view stays hidden, until the clock ends that.
+    permitted: RefCell<Vec<Option<Retained<WKNavigation>>>>,
     /// In which the user chooses a file for the page.
     panel: RefCell<Option<Retained<NSOpenPanel>>>,
 }
@@ -896,12 +922,50 @@ impl Shown {
                 delegate,
                 is_begun: Cell::default(),
                 going: RefCell::default(),
+                permitted: RefCell::default(),
                 panel: RefCell::default(),
             };
             let of_page = WKContentWorld::pageWorld(main);
             shown.add_script(main, include_str!("refuse.js"), &of_page, false);
             shown
         }
+    }
+
+    /// Notes which navigation has got the permission. WebKit does not say that with the
+    /// answer of the server; it is the last that has begun, if it has the same address.
+    fn permit(&self, response: &WKNavigationResponse) {
+        // SAFETY: on the main thread, and WebKit has just made the answer.
+        let (answers, goes) = unsafe { (response.response().URL(), self.web.URL()) };
+        let page = |url: Option<Retained<NSURL>>| {
+            let text = url.map(|url| text_of(&url)).unwrap_or_default();
+            text.split('#').next().unwrap_or_default().to_owned()
+        };
+        let which = self.going.borrow().clone();
+        let which = which.filter(|_| page(answers) == page(goes));
+        let mut permitted = self.permitted.borrow_mut();
+        permitted.retain(|one| one.is_none() || *one != which);
+        permitted.push(which);
+    }
+
+    /// One has come, and those before it do not come any more.
+    fn has_come(&self, which: Option<&WKNavigation>) {
+        let mut permitted = self.permitted.borrow_mut();
+        let is_it = |one: &Option<Retained<WKNavigation>>| one.as_deref() == which;
+        let last = permitted.iter().rposition(is_it);
+        let last = last.or_else(|| permitted.iter().rposition(Option::is_none));
+        if let Some(last) = last {
+            permitted.drain(..=last);
+        }
+    }
+
+    fn does_not_come(&self, which: Option<&WKNavigation>) {
+        let mut permitted = self.permitted.borrow_mut();
+        permitted.retain(|one| one.is_none() || one.as_deref() != which);
+    }
+
+    /// Whether a document that has a permission may still come.
+    fn is_awaited(&self) -> bool {
+        !self.permitted.borrow().is_empty()
     }
 
     /// What the user chooses there is for the page that has asked, which goes.

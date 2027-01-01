@@ -24,6 +24,10 @@ pub const CASES: &[(&str, fn())] = &[
         a_busy_application_shows_no_page_too_early,
     ),
     (
+        "a_page_that_stops_its_way_is_seen_under_its_address",
+        a_page_that_stops_its_way_is_seen_under_its_address,
+    ),
+    (
         "nothing_is_dropped_into_a_page_that_nobody_sees",
         nothing_is_dropped_into_a_page_that_nobody_sees,
     ),
@@ -279,6 +283,114 @@ fn a_busy_application_shows_no_page_too_early() {
         assert!(!seen.contains(&RED), "the page before is seen: {seen:?}");
         wait_until("the next page", || screen.color() == Some(BLUE));
         assert!(all.has_told(&format!("address {next}")));
+    }
+}
+
+/// A page gets the permission for the next one, and then has it fail, or another one. The next
+/// may have painted already, as its process does that before WebKit tells of it.
+fn a_page_that_stops_its_way_is_seen_under_its_address() {
+    if !is_ci() {
+        return;
+    }
+    const BLUE: [u8; 3] = [0, 0, 255];
+    let ways = [
+        "location = BANK; setTimeout(() => stop(), n % 12)",
+        "location = BANK; setTimeout(() => { location = EMPTY }, n % 12)",
+        "location = BANK; setTimeout(() => { location = BANK }, n % 12)",
+        "fetch('/long'); location = BANK; setTimeout(() => { location = 'foo:x'; stop() }, n % 12)",
+    ];
+    for way in ways {
+        for (pause, is_same_site) in [(0, true), (0, false), (40, true), (40, false)] {
+            let server = Server::start();
+            let bank = server.at("/bank");
+            let evil = match is_same_site {
+                true => server.at("/evil"),
+                false => server.elsewhere("/evil"),
+            };
+            server.page("/empty", 204, "", "");
+            // It is still loading when it goes on, so that its own end is a failure too.
+            server.never("/long");
+            let way = way
+                .replace("BANK", &format!("'{bank}?' + n"))
+                .replace("EMPTY", &format!("'{}'", server.at("/empty")));
+            server.html(
+                "/evil",
+                &format!(
+                    "<style>html {{ background: rgb(255, 0, 0) }}</style><body><img src='/long'>
+                     <script>let n = Date.now() % 97;
+                     setInterval(() => {{ n++; {way} }}, 30)</script>"
+                ),
+            );
+            server.html(
+                "/bank",
+                &format!(
+                    "<style>html {{ background: rgb(0, 0, 255) }}</style><body>
+                     <script>setTimeout(() => {{ location = '{evil}' }}, 60)</script>"
+                ),
+            );
+            let all = shown();
+            let (believed, library) =
+                (Arc::<Mutex<String>>::default(), Rc::downgrade(&all.browser));
+            let now = Arc::clone(&believed);
+            let count = Rc::new(std::cell::Cell::new(0));
+            let counts = Rc::clone(&count);
+            let hear = move |address| {
+                *now.lock().unwrap() = address;
+                counts.set(counts.get() + 1);
+                library.upgrade().unwrap().address_heard().unwrap();
+            };
+            all.browser.on_address(Box::new(hear)).unwrap();
+            let screen = all.desk.screen(&all.widget).unwrap();
+            let is_over = Arc::<AtomicBool>::default();
+            let is_over_there = Arc::clone(&is_over);
+            *believed.lock().unwrap() = evil.clone();
+            let (first, second) = (evil.clone(), bank.clone());
+            let look = std::thread::spawn(move || {
+                let (mut reds, mut blues, mut wrong) = (0, 0, Vec::new());
+                while !is_over_there.load(Ordering::SeqCst) {
+                    let before = believed.lock().unwrap().clone();
+                    let color = screen.color();
+                    let after = believed.lock().unwrap().clone();
+                    let owner = match color {
+                        Some(RED) => (&mut reds, &first),
+                        Some(BLUE) => (&mut blues, &second),
+                        _ => continue,
+                    };
+                    *owner.0 += 1;
+                    if !before.starts_with(owner.1) && !after.starts_with(owner.1) {
+                        wrong.push((color, after));
+                    }
+                }
+                (reds, blues, wrong)
+            });
+            all.browser.set_address(&evil).unwrap();
+            let (begin, errors) = (Instant::now(), std::cell::Cell::new(0));
+            wait_until("a while", || {
+                // Where nothing was left, the user goes there again.
+                if errors.replace(all.all_of("error").len()) < all.all_of("error").len()
+                    && desk::is_empty(&all.widget)
+                {
+                    all.browser.enter(&evil).unwrap();
+                }
+                // The application is busy most of the time.
+                std::thread::sleep(Duration::from_millis(pause));
+                begin.elapsed() > Duration::from_millis(3000)
+            });
+            is_over.store(true, Ordering::SeqCst);
+            let (reds, blues, wrong) = look.join().unwrap();
+            println!(
+                "  {pause} {is_same_site}: {} events, {reds} times red, {blues} times blue, \
+                 {} times wrong; errors {:?}",
+                count.get(),
+                wrong.len(),
+                all.all_of("error").last()
+            );
+            assert!(
+                wrong.is_empty(),
+                "{way}: {:?}",
+                &wrong[..wrong.len().min(3)]
+            );
+        }
     }
 }
 
