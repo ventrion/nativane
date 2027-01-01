@@ -1454,12 +1454,12 @@ impl Shared {
                 batch.asked.insert(node);
             }
             Op::Remove { child, .. } => {
-                self.unlink(child);
+                batch.changed.extend(self.unlink(child));
                 batch.changed.insert(child);
                 batch.removed.push(child);
             }
             Op::Destroy { node } => {
-                self.unlink(node);
+                batch.changed.extend(self.unlink(node));
                 // Else it would go with the control of the host.
                 self.release(node);
                 self.forget_dialog(node);
@@ -1699,13 +1699,22 @@ impl Shared {
         }
     }
 
-    /// Takes a node away from its parent.
-    fn unlink(&self, child: NodeId) {
+    /// Takes a node away from its parent. Returns the group that it was in, which is as
+    /// large as what is in it.
+    fn unlink(&self, child: NodeId) -> Option<NodeId> {
         let mut nodes = self.nodes.borrow_mut();
-        let parent = nodes.get_mut(&child).and_then(|entry| entry.parent.take());
-        if let Some(entry) = parent.and_then(|parent| nodes.get_mut(&parent)) {
-            entry.children.retain(|sibling| *sibling != child);
+        let parent = nodes.get_mut(&child)?.parent.take()?;
+        let entry = nodes.get_mut(&parent)?;
+        entry.children.retain(|sibling| *sibling != child);
+        if matches!(
+            entry.kind,
+            WidgetKind::ScrollView | WidgetKind::List | WidgetKind::Tab
+        ) {
+            // It has shown what is in it, and nobody else.
+            return None;
         }
+        let around = self.with_group_around(&nodes, parent);
+        nodes.get(&around)?.group.as_ref().map(|_| around)
     }
 
     fn apply(&self, ops: &[Op]) -> Result<(), BackendError> {
