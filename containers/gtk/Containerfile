@@ -39,6 +39,21 @@ RUN apt-get update \
         python3-opengl \
  && rm -rf /var/lib/apt/lists/*
 
+# Node for the binding for TypeScript, whose addon needs its headers too, among them those of
+# libuv. Debian has an older one. For another version, take the checksums from its
+# SHASUMS256.txt.
+RUN set -eu; version=v24.24.0; \
+    case $(dpkg --print-architecture) in \
+        amd64) name=x64 sum=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17 ;; \
+        arm64) name=arm64 sum=1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31 ;; \
+        *) echo "no Node for this processor" >&2; exit 1 ;; \
+    esac; \
+    curl -sSfL "https://nodejs.org/dist/$version/node-$version-linux-$name.tar.xz" -o /tmp/node.tar.xz; \
+    echo "$sum  /tmp/node.tar.xz" | sha256sum -c -; \
+    tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1 --no-same-owner; \
+    rm /tmp/node.tar.xz; \
+    node --version
+
 # One named font and no hinting, so that text measures the same on every host.
 RUN mkdir -p /etc/gtk-4.0 \
  && printf '%s\n' \
