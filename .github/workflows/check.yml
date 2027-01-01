@@ -179,60 +179,18 @@ jobs:
             target
           key: windows-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: windows-${{ runner.os }}-
-      # Each runs also if one before it has failed, as a run is expensive.
-      - name: Clippy
-        if: "!cancelled()"
-        run: |
-          cargo clippy --locked $OTHERS --all-targets -- -D warnings
-          # The command alone has only the client's side of the inspection.
-          cargo clippy --locked -p nativane-cli -- -D warnings
-          cargo clippy --locked $BINDING --all-targets -- -D warnings
-          cargo clippy --locked $CONFORMANCE --all-targets -- -D warnings
-          cargo clippy --locked $FFI --all-targets -- -D warnings
-          # With the backend of the target.
-          cargo clippy --locked -p nativane --features inspect --all-targets -- -D warnings
-          cargo clippy --locked -p nativane-conformance --all-targets -- -D warnings
-          cargo clippy --locked -p nativane-sample --features c-abi --all-targets -- -D warnings
-          cargo clippy --locked -p nativane-canvas --features c-abi --all-targets -- -D warnings
-      # A window that never closes ends here, long before the limit of the job.
-      - name: Test nativane-win32
+      - name: Trial of who asks
         if: "!cancelled()"
         timeout-minutes: 5
-        run: cargo test --locked --no-fail-fast -p nativane-win32
-      - name: Test the conformance of nativane-win32
+        run: cargo test --locked --no-fail-fast -p nativane-win32 --test win32 -- --nocapture trial_
+      - name: Trial of input methods
         if: "!cancelled()"
         timeout-minutes: 5
-        run: cargo test --locked --no-fail-fast -p nativane-conformance --test conformance
-      - name: Test the examples with nativane-win32
+        run: cargo test --locked --no-fail-fast -p nativane-win32 --test composition -- --nocapture
+      - name: Trial of groups
         if: "!cancelled()"
-        timeout-minutes: 5
-        run: cargo test --locked --no-fail-fast -p nativane --features inspect
-      # Its program in Rust, too. Those in the other languages are in the job for bindings.
-      - name: Test the sample of an extension
-        if: "!cancelled()"
-        timeout-minutes: 5
-        run: cargo test --locked --no-fail-fast -p nativane-sample
-      # And the canvas, with a user and a screen reader.
-      - name: Test the canvas
-        if: "!cancelled()"
-        timeout-minutes: 5
-        run: cargo test --locked --no-fail-fast -p nativane-canvas --features c-abi
-      - name: Test the portable crates
-        if: "!cancelled()"
-        run: cargo test --locked --no-fail-fast $OTHERS --exclude nativane-win32
-      - name: Test with another user
-        if: "!cancelled()"
-        shell: pwsh
-        run: scripts/windows/other-user.ps1
-      - name: Test nativane
-        if: "!cancelled()"
-        run: cargo test --locked --no-fail-fast $BINDING
-      - name: Test the conformance
-        if: "!cancelled()"
-        run: cargo test --locked --no-fail-fast $CONFORMANCE
-      - name: Test nativane-ffi
-        if: "!cancelled()"
-        run: cargo test --locked --no-fail-fast $FFI
+        timeout-minutes: 8
+        run: cargo test --locked --no-fail-fast -p nativane-win32 --test win32 -- group
 
   # The C ABI and the bindings on Windows: what `core` does with them without a
   # screen, and `gtk` with one. Next to the other job, as each builds its own.

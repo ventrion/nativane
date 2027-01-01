@@ -515,3 +515,40 @@ fn every_key_does_the_same_in_a_group() {
         );
     }
 }
+
+#[test]
+fn trial_who_asks() {
+    let ui = Ui::new();
+    let field = ui.node(WidgetKind::TextInput, &[]);
+    let area = ui.node(WidgetKind::TextArea, &[]);
+    let choice = select_of(&ui, &["Small", "Large"], "Small");
+    let [one] = buttons(&ui, ["one"]);
+    let group = group(
+        &ui,
+        WidgetKind::Column,
+        "Group",
+        &[field, area, choice, one],
+    );
+    let (window, _) = ui.window(&[group]);
+    ui.settle();
+    let pass = |what: &str| {
+        let since = std::time::Instant::now();
+        ui.wait_for(what, || since.elapsed().as_secs() > 4);
+        let count = group_windows(ui.handle(window)).len();
+        println!("TRIAL after {what}: {count} groups");
+    };
+    pass("the start");
+    bring_to_front(&ui, window);
+    pass("the front");
+    for node in [field, area] {
+        crate::user::click(ui.handle(node), 1);
+        pass("a click into a text");
+        crate::user::type_text("ab");
+        pass("letters");
+    }
+    crate::user::click(ui.handle(choice), 1);
+    pass("an open list");
+    crate::user::press(&[], VK_ESCAPE);
+    crate::user::click(ui.handle(one), 1);
+    pass("a click on a button");
+}
