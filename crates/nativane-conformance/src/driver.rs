@@ -16,7 +16,7 @@ use nativane_inspect::protocol::{
 use serde_json::json;
 
 use crate::Log;
-use crate::coverage::{Coverage, action_name, is_unfinished};
+use crate::coverage::{Coverage, is_unfinished};
 
 /// How many pixels a frame may be off.
 const TOLERANCE: f64 = 1.0;

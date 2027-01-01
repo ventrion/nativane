@@ -6,7 +6,7 @@ use std::str::FromStr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::application::Caller;
-use crate::{Action, ActionError, Application, Key, NodeId, Poster, Rect, WidgetKind};
+use crate::{Action, ActionError, Application, Capability, Key, NodeId, Poster, Rect, WidgetKind};
 
 /// What a user does to the widget in a NativeHost with the pointer or the keys. Nothing of it
 /// leaves anything pressed.
@@ -365,7 +365,9 @@ impl Application {
             return Err(ActionError::NotPossible(reason.into()));
         }
         let (steps, with) = self.steps_of(host, input)?;
-        if self.is_out_of_view(host) != Ok(false) {
+        // Nothing moves for a backend that only says that it cannot.
+        let is_possible = inner.info.capabilities.contains(&Capability::HostInput);
+        if is_possible && self.is_out_of_view(host) != Ok(false) {
             self.scroll_to(host);
         }
         let answer = Answered::default();
