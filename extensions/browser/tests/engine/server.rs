@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 
 /// The status, more lines of the head, and the body.
 type Page = (u16, String, String);
@@ -15,6 +16,8 @@ struct Shared {
     /// Pages of which the body waits until the path that is named here is asked for.
     held: Mutex<HashMap<String, String>>,
     let_go: Mutex<HashSet<String>>,
+    /// How long the server takes for an answer.
+    slow: Mutex<HashMap<String, Duration>>,
     goes_on: Condvar,
 }
 
@@ -63,11 +66,22 @@ impl Server {
         self.page(path, 0, "", "");
     }
 
+    /// Answers for a path only after this time.
+    pub fn slow(&self, path: &str, time: Duration) {
+        self.shared.slow.lock().unwrap().insert(path.into(), time);
+    }
+
     /// Answers for a path, and gives the body only once the other path is asked for.
     pub fn hold(&self, path: &str, until: &str) {
         let mut held = self.shared.held.lock().unwrap();
         held.insert(path.into(), until.into());
         self.shared.let_go.lock().unwrap().remove(until);
+    }
+
+    /// Gives the bodies that wait for this path, as if it was asked for.
+    pub fn goes_on(&self, until: &str) {
+        self.shared.let_go.lock().unwrap().insert(until.into());
+        self.shared.goes_on.notify_all();
     }
 
     /// What was asked for that begins with this, with what stands behind `?`.
@@ -94,6 +108,8 @@ fn answer(mut stream: TcpStream, shared: &Shared) {
     shared.asked.lock().unwrap().push(asked);
     shared.let_go.lock().unwrap().insert(path.clone());
     shared.goes_on.notify_all();
+    let slow = shared.slow.lock().unwrap().get(&path).copied();
+    std::thread::sleep(slow.unwrap_or_default());
     let page = shared.pages.lock().unwrap().get(&path).cloned();
     let (status, head, body) = match page {
         Some(page) => page,
@@ -118,7 +134,7 @@ fn answer(mut stream: TcpStream, shared: &Shared) {
     let until = shared.held.lock().unwrap().get(&path).cloned();
     if let Some(until) = until {
         let let_go = shared.let_go.lock().unwrap();
-        let wait = std::time::Duration::from_secs(20);
+        let wait = Duration::from_secs(20);
         let is_held = |all: &mut HashSet<String>| !all.contains(&until);
         drop(shared.goes_on.wait_timeout_while(let_go, wait, is_held));
     }

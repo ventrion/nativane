@@ -54,7 +54,7 @@ Links that the user follows, and where a page goes by itself, stay in the same v
 2. **The page that has come is asked for its `location`,** in a world that no script of a page reaches. It has to have the scheme, the host and the port of the answer that was permitted.
 3. **The application is told,** if it does not know the address yet. Once that is handled, the page paints where nobody sees it, as the engine still has the picture of the page before. Then the view is shown.
 
-While it is hidden, the view gets no click, key or drag, and a screen reader does not find it. Nothing stays hidden without an end: after 60 seconds without an answer of the server, or 30 from the first answer until a page is shown, nothing is shown, with an `on_error`. A page that goes on meanwhile gains no time. The same happens to a page that comes without a permission or cannot say where it is.
+While it is hidden, the view gets no click, key or drag, and a screen reader does not find it. Nothing stays hidden without an end: after 60 seconds without an answer of the server, or 30 from the first answer until a page is shown, nothing is shown, with an `on_error`. A page that goes on meanwhile gains no time. Only while the view is not drawn, as in a window that is covered or with a width or a height of 0, a page that is ready waits without an end. The same happens to a page that comes without a permission or cannot say where it is.
 
 ## Messages
 

@@ -844,14 +844,16 @@ impl View {
         }
     }
 
-    /// Whether the window is drawn, and this view in it.
+    /// Whether the window is drawn, and this view in it: one without a width or a height is not.
     pub fn is_drawn(&self) -> bool {
         let window = self.frame.window();
         let is_seen = |window: Retained<NSWindow>| {
             let state = window.occlusionState();
             state.contains(NSWindowOcclusionState::Visible)
         };
-        window.is_some_and(is_seen) && !self.frame.isHiddenOrHasHiddenAncestor()
+        let size = self.frame.frame().size;
+        let has_size = size.width > 0.0 && size.height > 0.0;
+        window.is_some_and(is_seen) && !self.frame.isHiddenOrHasHiddenAncestor() && has_size
     }
 
     /// A time that only goes on.

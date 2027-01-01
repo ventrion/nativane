@@ -324,6 +324,32 @@ impl Desk {
         all.filter(|one| one.is_mapped()).count() > 1
     }
 
+    /// Gives the view this size, as a container does that has no more room, or all of it again.
+    pub fn give(&self, view: &Widget, size: Option<(i32, i32)>) {
+        // What is in it can be smaller than it is by nature.
+        let room = view.ancestor(gtk4::ScrolledWindow::static_type());
+        let room = room.and_downcast::<gtk4::ScrolledWindow>();
+        let room = room.unwrap_or_else(|| {
+            let room = gtk4::ScrolledWindow::new();
+            room.set_policy(gtk4::PolicyType::External, gtk4::PolicyType::External);
+            self.all.remove(view);
+            room.set_child(Some(view));
+            self.all.append(&room);
+            room
+        });
+        let (width, height) = size.unwrap_or((-1, -1));
+        room.set_size_request(width, height);
+        room.set_vexpand(size.is_none());
+        room.set_halign(match size {
+            Some(_) => gtk4::Align::Start,
+            None => gtk4::Align::Fill,
+        });
+        wait_until("the other size", || match size {
+            Some(size) => (view.width(), view.height()) == size,
+            None => view.width() > 100 && view.height() > 100,
+        });
+    }
+
     /// Takes the focus away from the view.
     pub fn leave(&self) {
         gtk4::prelude::GtkWindowExt::set_focus(&self.window, None::<&Widget>);

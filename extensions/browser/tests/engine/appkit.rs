@@ -402,6 +402,12 @@ impl Desk {
         self.window.contentView().unwrap().addSubview(view);
     }
 
+    /// Gives the view this size, as a container does that has no more room, or all of it again.
+    pub fn give(&self, view: &Widget, size: Option<(i32, i32)>) {
+        let (width, height) = size.unwrap_or((400, 260));
+        view.setFrameSize(NSSize::new(width.into(), height.into()));
+    }
+
     /// The window of an application that has a view in it.
     pub fn at(window: Retained<NSWindow>) -> Desk {
         Desk {

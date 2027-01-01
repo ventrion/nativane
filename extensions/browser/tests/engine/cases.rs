@@ -64,6 +64,7 @@ macro_rules! tests {
 tests! {
     no_page_stays_when_another_is_given,
     a_busy_page_ends_with_all_that_is_given,
+    an_address_is_given_again_while_the_page_before_it_is_asked,
     a_page_on_its_way_back_has_its_own_address,
     no_address_is_told_that_a_page_only_wants,
     a_page_that_comes_in_place_of_another_has_its_own_address,
@@ -72,6 +73,7 @@ tests! {
     a_page_that_nobody_sees_gets_no_input,
     a_page_is_shown_once_the_application_knows_where_it_is,
     what_takes_too_long_is_taken_away,
+    a_view_without_a_size_waits_for_one,
     a_login_is_not_asked_for,
     each_kind_of_page_says_where_it_is,
     where_the_server_leads_is_the_address_that_was_given,
@@ -84,6 +86,7 @@ tests! {
     a_dialog_of_a_page_goes_with_it,
     a_page_cannot_tell_without_end,
     messages_go_both_ways,
+    html_that_goes_to_a_place_in_it_keeps_its_messages,
     another_page_gets_no_message,
     a_frame_gets_no_message,
     html_that_is_loaded_again_by_itself_stays,
@@ -532,6 +535,73 @@ fn a_page_on_its_way_back_has_its_own_address() {
 }
 
 /// Waits so long, for what must not come.
+/// The server of the application leads to a page that goes on, stops that after the permission,
+/// and is then busy, so that it says late where it is. Meanwhile the application gives its
+/// address again, as with a button for it.
+fn an_address_is_given_again_while_the_page_before_it_is_asked() {
+    // What the server answers then: its own page, or the other one again.
+    for is_led_again in [false, true] {
+        println!("  led again: {is_led_again}");
+        let server = Server::start();
+        let (bank, evil) = (server.at("/go"), server.elsewhere("/evil"));
+        server.page("/go", 302, &format!("Location: {evil}"), "");
+        // The answer comes while the page is busy. So the permission for it is asked for once
+        // that is over, and a moment later the page stops it, each time a little later. Where
+        // that was too late, the next page leads back to this one.
+        let head = "Content-Type: text/html\r\nX-Content-Type-Options: nosniff";
+        let back = "<title>Second</title><script>location = '/evil'</script>";
+        server.page("/second", 200, head, back);
+        server.slow("/second", Duration::from_millis(60));
+        server.html(
+            "/evil",
+            &staying(
+                "const pause = (time) => { const t = Date.now(); while (Date.now() - t < time); };
+                 const go = () => {
+                    const n = sessionStorage.n = 1 + (+sessionStorage.n || 0);
+                    location = '/second';
+                    setTimeout(() => {
+                        pause(120);
+                        setTimeout(() => {
+                            stop(); fetch('/stopped'); pause(1000); setTimeout(go, 300);
+                        }, n % 6);
+                    }, 30);
+                 };
+                 setTimeout(go, 300)",
+            ),
+        );
+        let all = shown();
+        all.browser.set_address(&bank).unwrap();
+        all.hears("title Stays");
+        // Until the page is hidden although it has stopped its way.
+        let mut tries = 0;
+        loop {
+            wait_until(all.but_for(&"the end of its way"), || {
+                server.asked("/stopped").len() > tries
+            });
+            tries = server.asked("/stopped").len();
+            pass(200);
+            if !desk::is_page_shown(&all.widget) {
+                break;
+            }
+            assert!(tries < 40, "it was always too early or too late");
+        }
+        println!("  after {tries}: {:?}", all.told.take());
+        if !is_led_again {
+            server.html("/go", "<title>Bank</title>");
+        }
+        all.browser.set_address(&bank).unwrap();
+        all.told.borrow_mut().push(format!("address {bank}"));
+        let next = if is_led_again { &evil } else { &bank };
+        let is_there = || {
+            let has_title = is_led_again || all.has_told("title Bank");
+            has_title && all.believed() == *next && desk::is_page_shown(&all.widget)
+        };
+        all.is_red_only_at(&evil, is_there);
+        // It was not taken for one that is on its way.
+        assert_eq!(server.asked("/go").len(), 2);
+    }
+}
+
 fn pass(time: u64) {
     let begin = Instant::now();
     wait_until("time", || begin.elapsed() > Duration::from_millis(time));
@@ -581,10 +651,14 @@ fn no_address_is_told_that_a_page_only_wants() {
                         setTimeout(next, 20); setInterval(next, 2000); }}
                      else {{ document.body.append(document.createElement('iframe'));
                         setInterval(() => {{ document.title = `Tick ${{n}}` }}, 50);
-                        setTimeout(() => {{ {way} }}, 300) }}"
+                        // Not before nobody answers for the bank any more.
+                        fetch('/begin').then((answer) => answer.text())
+                            .then(() => setTimeout(() => {{ {way} }}, 300)) }}"
                 )),
             );
             server.never("/slow");
+            server.page("/begin", 200, "Content-Type: text/plain", "now");
+            server.hold("/begin", "/now");
             let all = shown();
             all.browser.set_address(&bank).unwrap();
             wait_until(all.but_for(&"its last page"), || {
@@ -593,6 +667,7 @@ fn no_address_is_told_that_a_page_only_wants() {
                     .any(|one| one.starts_with("Tick"))
             });
             server.never("/bank");
+            server.goes_on("/now");
             all.told.borrow_mut().push(format!("address {evil}"));
             let begin = Instant::now();
             all.is_red_only_at(&evil, || begin.elapsed() > Duration::from_millis(1200));
@@ -909,6 +984,32 @@ fn what_takes_too_long_is_taken_away() {
             assert!(begin.elapsed() > limit, "{:?}", begin.elapsed());
             assert!(desk::is_empty(&all.widget) && !desk::is_page_shown(&all.widget));
         }
+    }
+}
+
+/// As in a Splitter that is closed: the engine does not paint there, which is not the fault of
+/// the page.
+fn a_view_without_a_size_waits_for_one() {
+    let server = Server::start();
+    server.html("/home", &drawn("Home"));
+    for size in [(200, 0), (0, 100), (0, 0)] {
+        println!("  {size:?}");
+        let all = shown();
+        all.desk.give(&all.widget, Some(size));
+        let show = Duration::from_millis(600);
+        all.browser.set_limits(Duration::from_secs(20), show);
+        all.browser.set_address(&server.at("/home")).unwrap();
+        all.hears("title Home");
+        pass(1800);
+        assert_eq!(all.all_of("error"), [""; 0]);
+        assert!(!desk::is_empty(&all.widget));
+        all.browser
+            .set_limits(Duration::from_secs(20), Duration::from_secs(20));
+        all.desk.give(&all.widget, None);
+        wait_until(all.but_for(&"the page to be shown"), || {
+            desk::is_page_shown(&all.widget)
+        });
+        assert_eq!(all.all_of("error"), [""; 0]);
     }
 }
 
@@ -1432,6 +1533,56 @@ fn messages_go_both_ways() {
     // Only texts.
     all.run("try { nativane.send({}) } catch (e) { nativane.send(e.name) }");
     all.hears("message TypeError");
+}
+
+/// As with a router: the HTML gives itself a place, before it has said where it is or later.
+fn html_that_goes_to_a_place_in_it_keeps_its_messages() {
+    let server = Server::start();
+    let other = server.elsewhere("/other");
+    let ways = [
+        "location.hash = '#/start'",
+        "history.replaceState(1, '', '#/start')",
+        "history.pushState(1, '', '#/start')",
+    ];
+    for way in ways {
+        for is_late in [false, true] {
+            println!("  {way} {is_late}");
+            server.html("/other", &snoop("a_place"));
+            let all = shown();
+            let (first, later) = if is_late { ("", way) } else { (way, "") };
+            let html = format!(
+                "<!DOCTYPE html><title>Router</title><script>{first};
+                 nativane.onmessage = (text) => {{
+                    if (text === 'go') {{ {later}; nativane.send('at ' + location.hash) }}
+                    else if (text === 'leave') location = '{other}';
+                    else nativane.send('echo ' + text) }};
+                 nativane.send('first');</script>"
+            );
+            all.browser.set_html(&html).unwrap();
+            // Before it is there.
+            all.browser.send("one").unwrap();
+            all.hears("message echo one");
+            all.browser.send("go").unwrap();
+            all.hears("message at #/start");
+            wait_until("it to be shown", || desk::is_page_shown(&all.widget));
+            all.browser.send("two").unwrap();
+            all.hears("message echo two");
+            let heard = all.all_of("message");
+            assert_eq!(heard, ["first", "echo one", "at #/start", "echo two"]);
+            assert_eq!(all.all_of("address"), [""; 0]);
+            assert_eq!(all.all_of("error"), [""; 0]);
+            // Another page still gets none, and none is heard of it.
+            let before = server.asked("/looked?a_place=5").len();
+            all.browser.send("leave").unwrap();
+            wait_until(all.but_for(&"the last look"), || {
+                all.browser.send("a secret").unwrap();
+                server.asked("/looked?a_place=5").len() > before
+            });
+            assert_eq!(server.asked("/report"), [""; 0]);
+            assert!(!all.has_told("message forged"));
+            all.hears(&format!("address {other}"));
+        }
+    }
 }
 
 fn another_page_gets_no_message() {

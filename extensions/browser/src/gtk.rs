@@ -387,14 +387,16 @@ impl View {
         self.frame.set_focusable(false);
     }
 
-    /// Whether the window was drawn since this was asked last.
+    /// Whether the window was drawn since this was asked last, and this view in it: one without
+    /// a width or a height is not.
     pub fn is_drawn(&self) -> bool {
         let is_drawn = Rc::clone(&self.is_drawn);
         self.frame.add_tick_callback(move |_, _| {
             is_drawn.set(true);
             glib::ControlFlow::Break
         });
-        self.is_drawn.take() && self.frame.is_mapped()
+        let has_size = self.frame.width() > 0 && self.frame.height() > 0;
+        self.is_drawn.take() && self.frame.is_mapped() && has_size
     }
 
     /// A time that only goes on.
