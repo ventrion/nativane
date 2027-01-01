@@ -19,7 +19,7 @@ c-abi = []
 widget = ["dep:gtk4", "dep:windows", "dep:objc2", "dep:objc2-app-kit", "dep:objc2-foundation"]
 
 [dependencies]
-nativane = { version = "0.1.0", path = "../nativane/crates/nativane", optional = true }
+nativane = { version = "0.2.0", path = "../nativane/crates/nativane", optional = true }
 
 # In the versions that Nativane has, so that both have the same type of widget. Keep all three
 # also if you leave a platform out: `widget` names them, and only that of the target is built.

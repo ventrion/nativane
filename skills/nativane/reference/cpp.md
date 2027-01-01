@@ -31,26 +31,26 @@ Get the archive.
 On Linux, for an ARM processor with `aarch64` in place of `x86_64`:
 
 ```sh
-curl -L https://github.com/ventrion/nativane/releases/download/v0.1.0/nativane-0.1.0-linux-x86_64.tar.gz | tar xz
+curl -L https://github.com/ventrion/nativane/releases/download/v0.2.0/nativane-0.2.0-linux-x86_64.tar.gz | tar xz
 ```
 
 On macOS, for both processors:
 
 ```sh
-curl -L https://github.com/ventrion/nativane/releases/download/v0.1.0/nativane-0.1.0-macos-universal.tar.gz | tar xz
+curl -L https://github.com/ventrion/nativane/releases/download/v0.2.0/nativane-0.2.0-macos-universal.tar.gz | tar xz
 ```
 
 On Windows, in PowerShell:
 
 ```powershell
-curl.exe -LO https://github.com/ventrion/nativane/releases/download/v0.1.0/nativane-0.1.0-windows-x86_64.zip
-Expand-Archive nativane-0.1.0-windows-x86_64.zip .
+curl.exe -LO https://github.com/ventrion/nativane/releases/download/v0.2.0/nativane-0.2.0-windows-x86_64.zip
+Expand-Archive nativane-0.2.0-windows-x86_64.zip .
 ```
 
 Then build with it, on macOS and Windows with the name of the directory there. The archive for Linux needs glibc 2.39 or later, as in Ubuntu 24.04, Debian 13 and Fedora 40.
 
 ```sh
-cmake -B build -DCMAKE_PREFIX_PATH=$PWD/nativane-0.1.0-linux-x86_64
+cmake -B build -DCMAKE_PREFIX_PATH=$PWD/nativane-0.2.0-linux-x86_64
 cmake --build build
 ```
 
