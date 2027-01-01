@@ -237,7 +237,7 @@ fn guides(
 mod tests {
     use super::*;
 
-    const ALL: [&str; 43] = [
+    const ALL: [&str; 44] = [
         CORE,
         RUST,
         FFI,
@@ -265,6 +265,7 @@ mod tests {
         "skills/nativane/reference/cpp.md",
         "skills/nativane/reference/python.md",
         "skills/nativane/reference/go.md",
+        "docs/install-cpp.md",
         "docs/extensions.md",
         "extensions/canvas/skills/nativane-canvas/making.md",
         README,

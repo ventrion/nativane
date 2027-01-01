@@ -10,7 +10,7 @@ on:
       part:
         description: The job to run; windows is both of its jobs
         type: choice
-        options: [all, core, gtk, web, windows, windows-backend, windows-bindings, macos]
+        options: [all, core, gtk, web, windows, windows-backend, windows-bindings, macos, cpp-install]
         default: all
   pull_request:
     types: [labeled]
@@ -331,3 +331,51 @@ jobs:
           restore-keys: macos-${{ matrix.os }}-
       # It goes on after a failure, as a run is expensive.
       - run: scripts/check.sh macos
+
+  # The ways of installing Nativane for C++, and the recipes for vcpkg and Conan: each builds,
+  # moves, starts and operates an application. Only by its name, as it is not a gate for a
+  # change of anything else; neither `all` nor the label has it.
+  cpp-install:
+    if: inputs.part == 'cpp-install'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: "0"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.98 --profile minimal --component rustfmt
+          rustup default 1.98
+      - if: runner.os == 'macOS'
+        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev xvfb dbus
+      # For Conan, and for the licences. vcpkg, CMake and Visual Studio are there.
+      - run: pipx install uv==0.12.9
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cpp-install-${{ matrix.os }}-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: cpp-install-${{ matrix.os }}-
+      - run: scripts/release/library.sh archive
+      - if: runner.os == 'Linux'
+        run: >-
+          dbus-run-session -- xvfb-run --auto-servernum
+          --server-args="-screen 0 1280x1024x24 -noreset" scripts/cpp-install.sh
+      - if: runner.os != 'Linux'
+        run: scripts/cpp-install.sh

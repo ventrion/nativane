@@ -1,0 +1,14 @@
+{
+  "name": "nativane",
+  "version": "0.2.0",
+  "description": "Native user interfaces with the controls of the platform, for C++20",
+  "homepage": "https://nativane.dev/",
+  "license": "Apache-2.0",
+  "supports": "(linux & (x64 | arm64)) | (osx & (x64 | arm64)) | (windows & x64 & !uwp & !mingw)",
+  "dependencies": [
+    {
+      "name": "vcpkg-cmake-config",
+      "host": true
+    }
+  ]
+}

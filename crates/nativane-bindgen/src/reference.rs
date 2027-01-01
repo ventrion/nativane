@@ -121,9 +121,10 @@ pub fn generate(
         .collect()
 }
 
-/// Templates with their pages: that for whoever writes an extension, and that on how an
+/// Templates with their pages: that on installing for C++, that for whoever writes an extension, and that on how an
 /// application makes a canvas, which is part of the skill of its package.
-pub const PAGES: [(&str, &str); 2] = [
+pub const PAGES: [(&str, &str); 3] = [
+    ("docs/reference/cpp-install.md.in", "docs/install-cpp.md"),
     ("docs/reference/extensions.md.in", "docs/extensions.md"),
     (
         "docs/reference/canvas.md.in",

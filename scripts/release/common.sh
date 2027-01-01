@@ -1,5 +1,5 @@
 # What the scripts that make packages share: library.sh, for Nativane, and extension.sh, for
-# an extension. They source it; it sets `root`, `target`, `platform` and what follows from it.
+# an extension, and what ../cpp-install.sh shares with them. They source it; it sets `root`, `target`, `platform` and what follows from it.
 #
 # It has to work with the Bash of macOS, version 3.2, and with Git Bash.
 
@@ -33,6 +33,18 @@ elif [[ $is_windows ]]; then
     prefix='' extension=dll component=win32 platform=windows-x86_64 suffix=.exe
     targets=(x86_64-pc-windows-msvc)
 fi
+
+# operate <directory>: starts the program `counter` there, or with NATIVANE_PYTHON the
+# script, and operates it as its user would. Its log goes into $work.
+operate() {
+    local status=0
+    # Into a file and not a pipe, which a program that is left over would hold open.
+    NATIVANE_EXAMPLES=$1 timeout --kill-after=10 120 \
+        cargo test --locked -p nativane --features inspect --test examples \
+        -- --exact the_counter_counts > "$work/operate.log" 2>&1 || status=$?
+    cat "$work/operate.log"
+    ((status == 0)) && grep -q '^test result: ok. 1 passed' "$work/operate.log"
+}
 
 # Has CMake find the compiler of Visual Studio.
 cmake_compiler() {

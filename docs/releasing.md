@@ -18,6 +18,7 @@ All packages have one version, and are published together by [release.yml](../.g
 3. After the merge, tag the commit on `main`: `git tag v0.2.0 && git push origin v0.2.0`.
 4. The owner approves the environment `release` in the run. Nothing is published before that. The job `try-arm-mac` holds nothing up, as GitHub often has no such Mac. Without it, put the files of the artifact `library-macos` into `target/dist` on one and run `scripts/release/library.sh test`.
 5. Put the new version into the formula of the tap, with the SHA-256 of the crate `nativane-cli`.
+6. Bring the recipes in `packaging/` and the commands of [docs/install-cpp.md](install-cpp.md) to the release: `python3 scripts/release/recipes.py 0.2.0`, then `cargo xtask gen`, and commit. It downloads the archives, looks at them against `SHA256SUMS` and writes the version and the checksums. Not `cargo xtask version`, which is ahead of the release: the recipes name what can be downloaded. `gh workflow run check.yml --ref <branch> -f part=cpp-install` then tries each way on Linux, Windows and macOS.
 
 A run can be repeated after a failure (`gh run rerun --failed`): what is published already is left out. A published version cannot be replaced. If one is broken, yank it on crates.io and PyPI, and publish the next.
 
@@ -41,4 +42,4 @@ An extension that is new to the registries, say `browser` as `nativane-browser`,
 - **0.x is an alpha.** The number stays plain, as `0.1.0-alpha.1` is another text on PyPI than on crates.io, and is not installed unless one asks for it. The READMEs, the classifier on PyPI and the mark "pre-release" on GitHub say it. The crates want each other in exactly their own version, as only `nativane` has an API for others, and as all are published together, the canvas too.
 - **The library is built on Ubuntu 24.04**, the oldest system with GTK 4.14, so it needs glibc 2.39. The tag of the wheel says that; GTK itself is not in the wheel, as an application has to use the one of the desktop.
 - **`nativane-ffi` is not on crates.io.** It is a library for C, and who wants that takes the archive.
-- **Not yet:** vcpkg wants six months of public development or a release that old, so not before the end of June 2027. Conan has no recipe yet. The collection of Homebrew itself wants 225 stars for a project of one's own, so the tap is ours.
+- **Not yet:** nothing goes to vcpkg or Conan Center. The repository has [a port and a recipe](../packaging) for those who want them; vcpkg would want six months of public development or a release that old, so not before the end of June 2027. The collection of Homebrew itself wants 225 stars for a project of one's own, so the tap is ours.

@@ -1,0 +1,8 @@
+nativane provides CMake targets:
+
+    find_package(nativane CONFIG REQUIRED)
+    target_link_libraries(main PRIVATE nativane::nativane)
+
+On Linux it uses the GTK of the system, 4.14 or later (`libgtk-4-dev` on Debian), which vcpkg
+does not install. For widgets of GTK: `find_package(nativane CONFIG REQUIRED COMPONENTS gtk)`
+and `nativane::gtk`.

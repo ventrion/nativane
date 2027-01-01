@@ -7,7 +7,7 @@ Contents: [Build with it](#build-with-it), [A whole application](#a-whole-applic
 
 ## Build with it
 
-The binding is headers on a shared library, and each release has both in an archive. It needs C++20 and CMake 3.21, and on Linux the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian), on Windows Visual Studio 2022 or later with "Desktop development with C++", whose CMake is on `PATH` only in the "Developer PowerShell for VS" (in another shell, use a CMake of its own), on macOS the command line tools of Xcode (`xcode-select --install`).
+The binding is headers on a shared library, and each release has both in an archive. [Install Nativane for C++](https://nativane.dev/docs/install-cpp/) has every other way: CMake that fetches it, pkg-config, vcpkg, Conan, and how an application ships. It needs C++20 and CMake 3.21, and on Linux the development files of GTK 4.14 or later (`libgtk-4-dev` on Debian), on Windows Visual Studio 2022 or later with "Desktop development with C++", whose CMake is on `PATH` only in the "Developer PowerShell for VS" (in another shell, use a CMake of its own), on macOS the command line tools of Xcode (`xcode-select --install`).
 
 The `CMakeLists.txt` of the application, next to its `main.cpp`:
 
