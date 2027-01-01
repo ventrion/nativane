@@ -100,20 +100,43 @@ fn edit_of(role: MenuRole) -> Option<&'static str> {
     }
 }
 
-/// How the applications of GNOME call it.
-fn text_of(role: MenuRole) -> &'static str {
-    match role {
-        MenuRole::None => "",
+/// How the applications of GNOME call it, in the language of the user where the
+/// catalogue of GTK has the text. It is looked up as GTK does for the menus of its own,
+/// after `gtk_init` has taken the locale of the process.
+fn text_of(role: MenuRole) -> String {
+    let id = match role {
+        MenuRole::None => return String::new(),
         MenuRole::About => "About",
         MenuRole::Settings => "Preferences",
-        MenuRole::Quit => "Quit",
-        MenuRole::Undo => "Undo",
-        MenuRole::Redo => "Redo",
-        MenuRole::Cut => "Cut",
-        MenuRole::Copy => "Copy",
-        MenuRole::Paste => "Paste",
-        MenuRole::SelectAll => "Select All",
+        // Neither GTK nor GLib has the word, only "Quit %s" for macOS.
+        MenuRole::Quit => return "Quit".into(),
+        MenuRole::Undo => "_Undo",
+        MenuRole::Redo => "_Redo",
+        MenuRole::Cut => "Cu_t",
+        MenuRole::Copy => "_Copy",
+        MenuRole::Paste => "_Paste",
+        MenuRole::SelectAll => "Select _All",
+    };
+    without_mnemonic(&glib::dgettext(Some("gtk40"), id))
+}
+
+/// A text of GTK without the mark of the letter that it would underline: a `_` before
+/// it, or, in languages such as Japanese, the letter behind the text, as in `(_C)`.
+fn without_mnemonic(text: &str) -> String {
+    let mut text = text.to_owned();
+    if let Some(at) = text.find("(_")
+        && let Some(letter) = text[at + 2..].chars().next()
+        && text[at + 2 + letter.len_utf8()..].starts_with(')')
+    {
+        text.replace_range(at..at + 3 + letter.len_utf8(), "");
     }
+    let mut is_mark = false;
+    text.retain(|c| {
+        // Of two in a row the second stays.
+        is_mark = c == '_' && !is_mark;
+        !is_mark
+    });
+    text.trim().to_owned()
 }
 
 /// The keys that a menu shows for a role.
@@ -933,12 +956,11 @@ impl Shared {
 
 impl Entry {
     fn shown_text(&self) -> String {
-        let text = if self.text.is_empty() {
-            text_of(self.role)
+        if self.text.is_empty() {
+            escape(&text_of(self.role))
         } else {
-            &self.text
-        };
-        escape(text)
+            escape(&self.text)
+        }
     }
 
     fn line(&self, node: NodeId) -> Line {
