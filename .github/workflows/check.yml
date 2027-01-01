@@ -315,7 +315,7 @@ jobs:
           defaults write NSGlobalDomain AppleKeyboardUIMode -int 3
           failed=0
           for i in $(seq 1 200); do
-            "${appkit[@]}" -- only_rows_near --nocapture > one.log 2>&1 || { echo "== alone $i failed"; grep "^TRACE\|left after" one.log | cut -c1-400; failed=$((failed+1)); }
-            [ "$failed" -lt 2 ] || break
+            "${appkit[@]}" -- only_rows_near > one.log 2>&1 || { echo "== alone $i failed"; tail -n 20 one.log; failed=$((failed+1)); }
+            [ "$failed" -lt 3 ] || break
           done
           echo "== alone done after $i"
