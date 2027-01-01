@@ -1,0 +1,27 @@
+# Extensions in TypeScript are called with koffi
+
+An extension is a shared library with a C ABI (ADR 0035). TypeScript needs something to call it with. Section 11 of the architecture document says what holds; this says why.
+
+## Decisions
+
+**The package of an extension depends on koffi.** koffi is a foreign function interface for Node, under the MIT licence, at exactly 3.6.0. It is prebuilt, so nothing is compiled when a package is installed or made, as with ctypes in Python. The package `nativane` does not depend on it, which a test of the release sees to.
+
+**One generated file names it.** `ffi.ts` in each package implements a small interface of `nativane/extension` with koffi: open a library by its path, a function by its name and types, a callback with its types, and a text from an address and a length. The binding, the generated handles and what is written by hand know only that.
+
+**A callback is shared, and an instance is a number.** koffi has room for 8192 callbacks, and what happens when a released one is called is not defined. So a library has one callback for each signature, which it never releases, and `user_data` is a number that is looked up. A call that comes late finds nothing.
+
+## What speaks against it
+
+- One maintainer.
+- About 6 MB in the project of an application that uses an extension.
+- A wrong signature crashes the process. The generator writes the signatures from the description that the header is made from, and no one writes one by hand.
+
+## What was rejected
+
+**An addon in C, generated for each extension.** Every author would have to compile it for each platform.
+
+**`node:ffi`.** Node 26.15 has it without a flag, but it is experimental, and Node 24, which the binding promises, does not have it.
+
+## Later
+
+Once `node:ffi` is stable and Node 24 is no longer supported, the generator writes `ffi.ts` with it, and the packages drop koffi. It has to do what the interface says, also for callbacks from another thread and for the end of a worker, which the tests of the bindings look at. Nothing else changes.
