@@ -112,7 +112,7 @@ build_shared() {
     [[ $is_windows ]] || unlock_builds
 }
 
-# The library of the extension that the tests of Python and Go have a handle of: with
+# The library of the extension that the tests of the bindings have a handle of: with
 # `gtk` it shows a widget, and else it is a stand-in without one.
 extension_test=$out/libnativane_extension_test.so
 [[ ! $is_windows ]] || extension_test=$out/nativane_extension_test.dll
@@ -136,7 +136,8 @@ build_extension_test() {
             # They are many words.
             read -ra flags <<< "-DEXTENSION_TEST_GTK $of_gtk"
         fi
-        "${CC:-cc}" -shared -fPIC -O2 "$source" -o "$extension_test" ${flags[@]+"${flags[@]}"}
+        [[ $sanitizer != address ]] || flags+=(-fsanitize=address -fno-omit-frame-pointer)
+        "${CC:-cc}" -shared -fPIC -O2 -pthread "$source" -o "$extension_test" ${flags[@]+"${flags[@]}"}
     fi
 }
 
@@ -848,6 +849,8 @@ test_typescript() {
             ASAN_OPTIONS=detect_leaks=0)
     fi
     scripts/typescript-addon.sh "$out" "${flags[@]}"
+    build_extension_test
+    export NATIVANE_EXTENSION_TEST_LIBRARY=$extension_test
     cd "$files"
     # On somebody's Mac nothing is fetched without them: what is there has to do.
     if [[ ! $is_macos || -n ${CI:-} || ! -d node_modules ]]; then
@@ -857,7 +860,7 @@ test_typescript() {
     run 60 npm run check
     # What needs no screen is tested without one.
     tests=(tests/run.test.ts tests/ends.test.ts tests/platform.test.ts tests/platform-blind.test.ts
-        tests/content.test.ts)
+        tests/content.test.ts tests/extension.test.ts)
     [[ $backend != headless ]] || tests=(tests/*.test.ts)
     NATIVANE_TEST_BACKEND=$backend NATIVANE_ADDON=$addon \
         run 240 ${beside[@]+"${beside[@]}"} node --test "${tests[@]}"

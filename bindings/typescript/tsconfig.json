@@ -12,7 +12,14 @@
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
     "allowImportingTsExtensions": true,
-    "noEmit": true
+    "noEmit": true,
+    // For the packages of extensions, which are not in this directory.
+    "paths": {
+      "nativane": ["./src/index.ts"],
+      "nativane/extension": ["./src/extension.ts"],
+      "koffi": ["./node_modules/koffi/index.d.ts"]
+    }
   },
-  "include": ["src", "tests", "examples", "conformance", "../../scripts/release/npm.mts"]
+  "include": ["src", "tests", "examples", "conformance", "../../scripts/release/npm.mts",
+    "../extension-test/typescript/src"]
 }

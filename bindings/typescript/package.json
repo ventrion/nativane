@@ -21,6 +21,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./extension": "./src/extension.ts",
     "./win32": "./src/win32.ts"
   },
   "engines": {
