@@ -44,7 +44,7 @@ The bar at the top has the search and the choice of the language. The list at th
 
 **Guides with code for each platform** have a choice of the platform at each such block, which is remembered as that of the language is. It begins with the platform of the reader. `target/site-pictures/guides/<guide>/<platform>-light.png` and `-dark.png` are the pictures of its program. They are taken by hand and kept with the others in `site-media`.
 
-**Packages.** `site/src/data/packages.json` has an entry for each language, and the page says "Not published yet" where `published` is `false`. The page and `/capabilities.json` follow that file.
+**Packages.** `site/src/data/packages.json` has an entry for each language, and the page says "Not published yet" where `published` is `false`. The page and `/capabilities.json` follow that file. In every other page that is made of a document, the command for such a package is the same mark, and the check fails if a page still tells somebody to install a package of ours that is not published: anybody could have registered its name.
 
 ### What the site needs of the repository
 
@@ -88,6 +88,7 @@ axe-core (MPL 2.0) is a tool for the check and not part of the site.
 - **Astro** with static output and components of our own, in `site/`. No framework for the browser: the few scripts (choice of the language, the seams or the tree on the home page, the start of the live program) are plain modules.
 - **The content is read in Astro's collections** with a schema for each, so a field that is missing is an error with the name of the file.
 - **Code is coloured at build time** with Shiki, which Astro brings along, with a theme of our own from the colours of the design. Nothing of it reaches the browser.
+- **`overrides` in `site/package.json`.** `sharp` is a stub, because the site resizes no picture. For `svgo`, which Astro brings along and which this build does not run, `css-select` and `css-what` are one major version ahead of what it asks for, since 2027-01-01: the versions that it asks for, and the `domutils` under them, have security alerts, and no release of svgo or of Astro 7 had the repaired ones. Both overrides go when svgo asks for such versions itself.
 - **Pagefind** makes the index after the build. The kinds, properties and methods get a weight, so that "sort" finds the TableColumn before an essay.
 - **Dark and light** follow the system. There is no switch: one more state to test, for something that the browser can do.
 - **Without scripts** all pages can be read. All four languages are then shown one below the other.
