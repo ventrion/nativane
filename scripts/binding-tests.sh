@@ -7,6 +7,7 @@
 #   scripts/binding-tests.sh go headless|gtk|win32|appkit [race]
 #   scripts/binding-tests.sh typescript headless|gtk|win32|appkit [address]
 #   scripts/binding-tests.sh blood headless|gtk|appkit [address]
+#   scripts/binding-tests.sh browser gtk|appkit
 #
 # With `address` everything runs with AddressSanitizer, which on Linux also finds
 # what is not released, and with `race` with the race detector of Go.
@@ -14,6 +15,9 @@
 # On Windows this runs in Git Bash: C++ with the compiler of Visual Studio, and Go
 # with a GCC for Windows, such as MinGW-w64. On macOS all are built with the command
 # line tools of Xcode.
+#
+# `browser` is no language: it is the program of extensions/browser in C++, Python and Go,
+# with the engine, which the part `browser` of scripts/check.sh runs.
 #
 # The binding for Blood is experimental, so no part of scripts/check.sh and no job runs it.
 # It needs `blood` in the version of bindings/blood/workspace.blood, and Clang.
@@ -49,9 +53,12 @@ usage() {
     echo "       scripts/binding-tests.sh go headless|gtk|win32|appkit [race]" >&2
     echo "       scripts/binding-tests.sh typescript headless|gtk|win32|appkit [address]" >&2
     echo "       scripts/binding-tests.sh blood headless|gtk|appkit [address]" >&2
+    echo "       scripts/binding-tests.sh browser gtk|appkit" >&2
     exit 2
 }
 [[ $language-$backend != blood-win32 ]] || usage
+# The browser view has an engine only for these, and its stand-in has no programs.
+[[ $language != browser || $backend == gtk || $backend == appkit ]] || usage
 # The binding for TypeScript is not whole yet: it has no examples and no program for the suite.
 case $language-$sanitizer in
     *- | cpp-address | go-race | typescript-address | blood-address) ;;
@@ -184,6 +191,25 @@ canvas_programs() {
         -- --exact "${names[@]}" | tee "$out/canvas.log"
     [[ $is_windows ]] || unlock_builds
     grep -q "^test result: ok. $expected passed" "$out/canvas.log"
+}
+
+# The library of the browser view, with its engine.
+browser=${library/nativane_ffi/nativane_browser}
+build_browser() {
+    build_shared "$browser" -p nativane-browser --lib --features "c-abi widget"
+}
+
+# browser_program <word...>: operates the program of the browser view with this command line,
+# as an agent does it.
+browser_program() {
+    local program
+    program=$(IFS='|' && echo "$*")
+    # Cargo puts another library of the browser view where `build_shared` takes one from.
+    lock_builds "$target"
+    NATIVANE_BROWSER_PROGRAM=$program timeout --kill-after=10 300 \
+        cargo test --locked -p nativane-browser --test program | tee "$out/browser.log"
+    unlock_builds
+    grep -q "^test result: ok. 1 passed" "$out/browser.log"
 }
 
 # The library in whose hand a test has the clock of the canvas, for the tests of the pens.
@@ -399,6 +425,41 @@ cpp_pkg_config() {
     examples "$with" the_counter_counts
 }
 
+# The browser view in the other languages than Rust, each with the binding as somebody has
+# it who uses it from a checkout.
+test_browser() {
+    local files=$root/extensions/browser
+    build_browser
+
+    # C++, with the installed binding.
+    local gtk=OFF appkit=OFF prefix=$out/prefix
+    [[ $backend == gtk ]] && gtk=ON || appkit=ON
+    rm -rf "$prefix"
+    cmake -S bindings/cpp -B "$out/binding" "-DNATIVANE_LIBRARY=$library" \
+        "-DNATIVANE_GTK=$gtk" "-DNATIVANE_APPKIT=$appkit"
+    cmake --install "$out/binding" --prefix "$prefix"
+    cmake -S "$files" -B "$out/cpp" -DCMAKE_BUILD_TYPE=Debug "-DCMAKE_PREFIX_PATH=$prefix" \
+        "-DNATIVANE_BROWSER_LIBRARY=$browser"
+    cmake --build "$out/cpp" --parallel
+    browser_program "$out/cpp/browser"
+
+    local python
+    if is_new_enough python3; then
+        python=$(command -v python3)
+    else
+        find_python 3.14+gil
+    fi
+    NATIVANE_LIBRARY=$library NATIVANE_BROWSER_LIBRARY=$browser \
+        PYTHONPATH=$root/bindings/python/src:$files/python/src \
+        PYTHONPYCACHEPREFIX=$out/pycache \
+        browser_program "$python" "$files/examples/browser.py"
+
+    export GOCACHE=$target/go-cache GOTOOLCHAIN=local GOFLAGS=-mod=readonly GOPROXY=off
+    export CGO_LDFLAGS="'-L$out' '-Wl,-rpath,$out'"
+    go -C extensions/browser/go build -o "$out/programs/browser" ./examples/browser
+    browser_program "$out/programs/browser"
+}
+
 # On the host with versions of Python that uv installs, and in the container with
 # the one that is there, which has PyGObject.
 test_python() {
@@ -555,8 +616,10 @@ python_checks() (
     python_tool ruff@0.17.8 check --config pyproject.toml --extend-ignore I001 \
         ../../extensions/sample/examples
     # The pen of the canvas, with its tests and programs, in the same way.
-    # Not the whole directory, whose page for agents has parts of these files.
-    local of_canvas=(../../extensions/canvas/{python,examples,tests})
+    # Not the whole directory, whose page for agents has parts of these files. The browser
+    # view has its program there too.
+    local of_canvas=(../../extensions/canvas/{python,examples,tests}
+        ../../extensions/browser/{python,examples})
     python_tool ruff@0.17.8 format --check --config pyproject.toml "${of_canvas[@]}"
     python_tool ruff@0.17.8 check --config pyproject.toml --extend-ignore I001 "${of_canvas[@]}"
     python_tool mypy@2.5.0
@@ -605,7 +668,8 @@ test_go() {
     diff <(sed -n '/^```go$/,/^```$/p' bindings/go/README.md | sed '1d;$d') \
         <(sed 1d bindings/go/examples/counter/main.go)
     local unformatted
-    unformatted=$(gofmt -l bindings/go docs/guides extensions/sample/go extensions/canvas/go)
+    unformatted=$(gofmt -l bindings/go docs/guides extensions/sample/go extensions/canvas/go \
+        extensions/browser/go)
     [[ -z $unformatted ]] || { echo "not as gofmt wants it: $unformatted" >&2; return 1; }
     if [[ -z $sanitizer ]]; then
         go -C bindings/go vet ${flags[@]+"${flags[@]}"} ./...
@@ -647,6 +711,8 @@ test_go() {
     go -C extensions/sample/go build ${sanitizer:+-race} -o "$programs/number$suffix" ./examples/number
     sample_program "$programs/number$suffix"
     go_canvas "$programs"
+    # The program of the browser view, which `browser` builds and runs with its engine.
+    [[ $is_windows ]] || go -C extensions/browser/go vet ./...
     suite "$programs/conformance"
 }
 

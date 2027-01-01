@@ -19,7 +19,7 @@ browser(ui).address(address).grow(1);
 
 With `.on_address(move |now| address.set(now))` the signal follows the user. Without it, a user who goes to another page comes back.
 
-[examples/browser.rs](examples/browser.rs) is a small browser. All functions are in [extension.toml](extension.toml).
+[examples/browser.rs](examples/browser.rs) is a small browser, which is also there in [C++](examples/browser.cpp), [Python](examples/browser.py) and [Go](go/examples/browser/main.go). All functions are in [extension.toml](extension.toml).
 
 ## What it does
 
