@@ -25,5 +25,8 @@ if [[ $rid == win-x64 ]]; then
     (cd WindowsTry && dotnet build -v q | grep -E "error|warn" | sort -u)
     cp "$out/$lib" WindowsTry/bin/Debug/net10.0-windows/
     for one in sta mta forms forms2 wpf; do try WindowsTry/bin/Debug/net10.0-windows/WindowsTry.exe $one; done
+    (cd FormsTry && dotnet build -v q | grep -E "error|warn" | sort -u)
+    cp "$out/$lib" FormsTry/bin/Debug/net10.0-windows/
+    for one in forms forms2; do try FormsTry/bin/Debug/net10.0-windows/FormsTry.exe $one; done
 fi
 exit 0
