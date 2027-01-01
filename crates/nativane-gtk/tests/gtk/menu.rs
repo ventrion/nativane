@@ -2,8 +2,10 @@
 //! conformance suite cannot see.
 
 use std::cell::RefCell;
+use std::os::unix::fs::symlink;
 use std::process::Command;
 use std::rc::Rc;
+use std::{env, fs};
 
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};
@@ -315,6 +317,79 @@ fn entries_have_the_texts_of_the_application_or_the_platform() {
         assert_eq!(entries.len(), 5);
         assert!(scene.is_open(0));
         assert_eq!(ui.take_events(), []);
+    });
+}
+
+/// The roles, with what their entries say in English, German and Japanese. GTK has no
+/// translation of "Quit".
+const ROLE_TEXTS: [(MenuRole, [&str; 3]); 9] = [
+    (MenuRole::About, ["About", "Info", "情報"]),
+    (MenuRole::Settings, ["Preferences", "Einstellungen", "設定"]),
+    (MenuRole::Quit, ["Quit", "Quit", "Quit"]),
+    (MenuRole::Undo, ["Undo", "Rückgängig", "元に戻す"]),
+    (MenuRole::Redo, ["Redo", "Wiederholen", "やり直す"]),
+    (MenuRole::Cut, ["Cut", "Ausschneiden", "切り取り"]),
+    (MenuRole::Copy, ["Copy", "Kopieren", "コピー"]),
+    (MenuRole::Paste, ["Paste", "Einfügen", "貼り付け"]),
+    (
+        MenuRole::SelectAll,
+        ["Select All", "Alles auswählen", "すべて選択"],
+    ),
+];
+
+/// GTK takes the language from the locale of its process when it starts. So the test
+/// runs itself once for each, with a locale of that name, which is a link to `C.UTF-8`:
+/// the translations come from the catalogue of GTK, whatever else a locale would say.
+#[test]
+fn the_roles_have_the_texts_of_the_language_of_the_user() {
+    const ASKED: &str = "NATIVANE_TEST_MENU_LANGUAGE";
+    if let Ok(column) = env::var(ASKED) {
+        return check_the_role_texts(column.parse().unwrap());
+    }
+    // On the GTK thread, so that no other test has a window on the display meanwhile.
+    gtk_test(|| {
+        let places = env::temp_dir().join(format!("nativane-locales-{}", std::process::id()));
+        fs::create_dir_all(&places).unwrap();
+        symlink("/usr/lib/locale/C.utf8", places.join("de_DE.UTF-8")).unwrap();
+        // English, two languages of GTK, and one that it has no catalogue for.
+        let runs = [("en", 0), ("de", 1), ("ja", 2), ("tlh", 0)];
+        let results = runs.map(|(language, column)| {
+            let mut command = Command::new(env::current_exe().unwrap());
+            command
+                .args([
+                    "--exact",
+                    "menu::the_roles_have_the_texts_of_the_language_of_the_user",
+                ])
+                .env(ASKED, column.to_string())
+                .env("LOCPATH", &places)
+                .env("LC_ALL", "de_DE.UTF-8")
+                .env("LANGUAGE", language);
+            (language, command.output().unwrap())
+        });
+        fs::remove_dir_all(&places).unwrap();
+        for (language, output) in results {
+            let said = String::from_utf8_lossy(&output.stdout);
+            let passed = output.status.success() && said.contains("1 passed");
+            let complaint = String::from_utf8_lossy(&output.stderr);
+            assert!(passed, "{language}: {said}{complaint}");
+        }
+    });
+}
+
+fn check_the_role_texts(column: usize) {
+    gtk_test(move || {
+        let scene = Scene::new();
+        for (of, _) in ROLE_TEXTS {
+            scene.item(scene.file, &[role(of)]);
+        }
+        scene.item(scene.file, &[role(MenuRole::Copy), titled("Take_it")]);
+        let user = scene.user();
+        scene.open(&user, 0);
+        let entries = scene.entries(0);
+        let shown: Vec<_> = entries.iter().map(|e| texts(e).remove(0)).collect();
+        let wanted = ROLE_TEXTS.map(|(_, texts)| texts[column]);
+        assert_eq!(shown[..9], wanted);
+        assert_eq!(shown[9..], ["Take_it"]);
     });
 }
 
