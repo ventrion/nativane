@@ -9,9 +9,9 @@ import { api } from '../../../lib/data.ts';
 const { versions } = await api();
 const needs: Record<string, string> = {
   rust: `Rust ${versions.rust} or later`,
-  cpp: `C++${versions.cpp}, CMake and Rust ${versions.rust} or later`,
-  python: `Python ${versions.python} or later and Rust ${versions.rust} or later`,
-  go: `Go ${versions.go} or later, a C compiler and Rust ${versions.rust} or later`,
+  cpp: `C++${versions.cpp} and CMake`,
+  python: `Python ${versions.python} or later`,
+  go: `Go ${versions.go} or later and a C compiler`,
 };
 ---
 
@@ -40,8 +40,8 @@ const needs: Record<string, string> = {
     }
   </Table>
   <p>
-    On Linux also the development files of GTK {versions.gtk} or later. Windows 10 from version{' '}
-    {versions.windows_10}. For now every way starts from the repository.
+    On Linux also GTK {versions.gtk} or later, for Rust and C++ with its development files. On Windows,
+    Windows 10 from version {versions.windows_10}.
   </p>
   <h2 id="packages">Packages</h2>
   <Packages />

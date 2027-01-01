@@ -5,6 +5,10 @@ name: site-pictures
 
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        description: The shots to take, such as "Application-chart Label-title", or none for all and Tremor
+        default: ""
   workflow_call:
 
 permissions:
@@ -13,6 +17,7 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  ONLY: ${{ inputs.only }}
 
 jobs:
   windows:
@@ -41,7 +46,8 @@ jobs:
         run: |
           cargo build --locked -p nativane-cli
           cargo build --locked -p nativane-gallery --features native
-          cargo build --locked -p nativane --features inspect --example contacts --example tasks --example counter
+          cargo build --locked -p nativane --features inspect --example contacts --example tasks --example counter --example embedded
+          cargo build --locked -p nativane-canvas --example chart
           cargo build --locked -p nativane-showcase --features inspect
       - name: Set the screen
         run: pwsh -NoProfile -ExecutionPolicy Bypass -File site/gallery/screen.ps1 setup
@@ -50,9 +56,11 @@ jobs:
         run: |
           export GALLERY_REVISION=${GITHUB_SHA:0:12}
           status=0
-          target/debug/nativane-gallery take win32 target/site-pictures || status=$?
-          pwsh -NoProfile -ExecutionPolicy Bypass -File site/gallery/screen.ps1 stage
-          target/debug/nativane-gallery showcase win32 target/site-pictures || status=$?
+          target/debug/nativane-gallery take win32 target/site-pictures $ONLY || status=$?
+          if [ -z "$ONLY" ]; then
+            pwsh -NoProfile -ExecutionPolicy Bypass -File site/gallery/screen.ps1 stage
+            target/debug/nativane-gallery showcase win32 target/site-pictures || status=$?
+          fi
           exit "$status"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: "!cancelled()"
@@ -89,7 +97,8 @@ jobs:
         run: |
           cargo build --locked -p nativane-cli
           cargo build --locked -p nativane-gallery --features native
-          cargo build --locked -p nativane --features inspect --example contacts --example tasks --example counter
+          cargo build --locked -p nativane --features inspect --example contacts --example tasks --example counter --example embedded
+          cargo build --locked -p nativane-canvas --example chart
           cargo build --locked -p nativane-showcase --features inspect
           swiftc -O site/gallery/screen.swift -o target/screen-helper
           clang -fobjc-arc -framework AppKit -framework CoreGraphics \
@@ -110,8 +119,8 @@ jobs:
           screen=$!
           sleep 5
           status=0
-          target/debug/nativane-gallery take appkit target/site-pictures || status=$?
-          target/debug/nativane-gallery showcase appkit target/site-pictures || status=$?
+          target/debug/nativane-gallery take appkit target/site-pictures $ONLY || status=$?
+          [ -n "$ONLY" ] || target/debug/nativane-gallery showcase appkit target/site-pictures || status=$?
           kill "$screen" 2> /dev/null || true
           exit "$status"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

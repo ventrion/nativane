@@ -78,10 +78,12 @@ pub fn run(arguments: &[String]) -> Result<()> {
             Ok(())
         }
         ["merge", directory] => merge(Path::new(directory)),
+        ["update", new, directory] => update(Path::new(new), Path::new(directory)),
         _ => Err(
             "usage: nativane-gallery take <platform> <directory> [<id>...] \
                   | showcase <platform> <directory> [<id>...] \
-                  | record <platform> <directory> [light|dark] | catalogue | merge <directory>"
+                  | record <platform> <directory> [light|dark] | catalogue | merge <directory> \
+                  | update <new directory> <directory>"
                 .into(),
         ),
     }
@@ -312,7 +314,10 @@ fn picture(
             }
             // The bar is on top of the screen and the window in its middle:
             // the picture has the one above the other.
-            Some(bar) if shot.take == Take::Example => {
+            // Those of the canvas and of the embedded page have no menus of their own.
+            Some(bar)
+                if shot.take == Take::Example && !matches!(shot.state, "chart" | "embedded") =>
+            {
                 let top = Rect { w: shown.w, ..bar };
                 Picture::stack(&screen.cut(top, &[bar]), &screen.cut(shown, &keep))
             }
@@ -413,8 +418,53 @@ fn fill(app: &App, name: &str) -> Result<()> {
                 app.call(&["click", "increment"])?;
             }
         }
+        // They start as they are to be seen.
+        "chart" | "embedded" => {}
         other => return Err(format!("no steps for the example {other}").into()),
     }
+    Ok(())
+}
+
+/// Puts the pictures of a run that has taken only some of them, or those of one
+/// platform, among the others. What the run lacks stays as it was.
+fn update(new: &Path, directory: &Path) -> Result<()> {
+    merge(new)?;
+    let read = |directory: &Path| -> Result<Value> {
+        let text = std::fs::read_to_string(directory.join("gallery.json"))?;
+        Ok(serde_json::from_str(&text)?)
+    };
+    let (from, mut all) = (read(new)?, read(directory)?);
+    let is_same =
+        |one: &Value, other: &Value, keys: &[&str]| keys.iter().all(|key| one[*key] == other[*key]);
+    let of = |list: &Value, key: &str| list[key].as_array().cloned().unwrap_or_default();
+    let place = ["kind", "state", "platform"];
+    let (taken, mut pictures, mut absent) = (
+        of(&from, "pictures"),
+        of(&all, "pictures"),
+        of(&all, "missing"),
+    );
+    pictures.retain(|old| !taken.iter().any(|one| is_same(one, old, &["file"])));
+    absent.retain(|old| !taken.iter().any(|one| is_same(one, old, &place)));
+    for picture in &taken {
+        let file = picture["file"].as_str().ok_or("a picture has no file")?;
+        let to = directory.join(file);
+        std::fs::create_dir_all(to.parent().ok_or("no directory")?)?;
+        std::fs::copy(new.join(file), to)?;
+    }
+    for one in of(&from, "missing") {
+        let is_there = |list: &[Value]| list.iter().any(|old| is_same(&one, old, &place));
+        if !is_there(&pictures) && !is_there(&taken) && !is_there(&absent) {
+            absent.push(one);
+        }
+    }
+    println!("{} new among {}", taken.len(), pictures.len() + taken.len());
+    pictures.extend(taken);
+    all["pictures"] = pictures.into();
+    all["missing"] = absent.into();
+    std::fs::write(
+        directory.join("gallery.json"),
+        serde_json::to_string_pretty(&all)?,
+    )?;
     Ok(())
 }
 
