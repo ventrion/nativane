@@ -190,6 +190,29 @@ internal static unsafe partial class Calls
         }
     }
 
+    // Has a function follow a signal until the node ends.
+    internal static void Follow<T>(
+        Node node, Signal<T> signal, Delegate show, string method, string file, int line)
+    {
+        if (node.Handle == 0)
+        {
+            return;
+        }
+        if (signal is null || show is null)
+        {
+            var what = signal is null ? "signal" : "function";
+            Wrong(node, method, $"takes a {what}, not null", file, line);
+            return;
+        }
+        // One that could not be made never changes.
+        var input = signal.Handle;
+        var follower = new Follower<T>(node.Ui, signal.Cell, show, method, file, line);
+        var effect = Native.nva_effect_new(
+            node.Handle, &input, input == 0 ? 0u : 1u, &Callbacks.Posted, Callbacks.Keep(follower),
+            &Callbacks.Release);
+        node.Ui.Made(effect, method, file, line);
+    }
+
     // What is done with a node alone.
     internal static void Change(
         Node node, delegate*<ulong, int> change, string method, string file, int line) =>

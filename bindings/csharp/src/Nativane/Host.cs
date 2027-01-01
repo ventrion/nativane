@@ -93,24 +93,7 @@ public sealed unsafe partial class NativeHost
 
     private NativeHost FollowAny<T>(Signal<T> signal, Delegate show, string file, int line)
     {
-        const string method = "NativeHost.Follow";
-        if (Handle == 0)
-        {
-            return this;
-        }
-        if (signal is null || show is null)
-        {
-            var what = signal is null ? "signal" : "function";
-            Ui.Wrong(method, $"takes a {what}, not null", file, line);
-            return this;
-        }
-        // One that could not be made never changes.
-        var input = signal.Handle;
-        var follower = new Follower<T>(Ui, signal.Cell, show, method, file, line);
-        var effect = Native.nva_effect_new(
-            Handle, &input, input == 0 ? 0u : 1u, &Callbacks.Posted, Callbacks.Keep(follower),
-            &Callbacks.Release);
-        Ui.Made(effect, method, file, line);
+        Calls.Follow(this, signal, show, "NativeHost.Follow", file, line);
         return this;
     }
 }

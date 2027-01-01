@@ -116,7 +116,7 @@ build_shared() {
     [[ $is_windows ]] || unlock_builds
 }
 
-# The library of the extension that the tests of Python and Go have a handle of: with
+# The library of the extension that the tests of Python, Go and C# have a handle of: with
 # `gtk` it shows a widget, and else it is a stand-in without one.
 extension_test=$out/libnativane_extension_test.so
 [[ ! $is_windows ]] || extension_test=$out/nativane_extension_test.dll
@@ -303,14 +303,15 @@ test_csharp() {
         the_tasks_are_added_ticked_off_and_removed)
     export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
     dotnet build --artifacts-path "$build" -o "$tests" bindings/csharp/tests/Nativane.Tests
-    # A program takes the library that is beside it.
-    cp "$library" "$tests"
+    # A program takes the libraries that are beside it, here that of an extension too.
+    build_extension_test
+    cp "$library" "$extension_test" "$tests"
     run 60 dotnet "$tests/Nativane.Tests.dll"
 
     # The same again, compiled ahead of time, which has to do without a warning. It needs Clang.
     dotnet publish --artifacts-path "$build" -p:PublishAot=true -o "$tests-aot" \
         bindings/csharp/tests/Nativane.Tests
-    cp "$library" "$tests-aot"
+    cp "$library" "$extension_test" "$tests-aot"
     run 60 "$tests-aot/Nativane.Tests"
 
     # What must not compile has the errors that its lines say, and no others.

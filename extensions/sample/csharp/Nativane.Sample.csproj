@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The package for C#. Generated.g.cs is made from extension.toml. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The examples are programs of their own. -->
+    <Compile Remove="examples/**" />
+    <ProjectReference Include="../../../bindings/csharp/src/Nativane/Nativane.csproj" />
+  </ItemGroup>
+</Project>

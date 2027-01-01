@@ -13,5 +13,7 @@
          tests by their names. -->
     <TrimmerRootAssembly Include="Nativane.Tests" />
     <ProjectReference Include="../../src/Nativane/Nativane.csproj" />
+    <!-- An extension, whose library is in that directory too. -->
+    <ProjectReference Include="../../../extension-test/csharp/Nativane.ExtensionTest.csproj" />
   </ItemGroup>
 </Project>

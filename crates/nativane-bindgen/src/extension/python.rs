@@ -146,7 +146,7 @@ fn add_shape(out: &mut String, shape: &Shape) {
         code: |of| format!("{of}.value"),
         text_len: |of| format!("len({of}_)"),
         points_len: |of| format!("len({of})"),
-        item: |of, at| match at {
+        item: |of, _, at| match at {
             0 => format!("*{of}"),
             _ => String::new(),
         },

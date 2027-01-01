@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Reflection;
 
 namespace Nativane;
 
@@ -42,11 +43,23 @@ public sealed class NativaneException : Exception
     private static string Place(string file, int line) =>
         line > 0 ? $" ({file[(file.LastIndexOfAny(['/', '\\']) + 1)..]}:{line})" : "";
 
-    // The place of the first caller outside of this assembly, for a call that the compiler
+    // The assemblies of extensions, whose callers are looked for as those of this one.
+    private static volatile string[] bindings = [Start(typeof(NativaneException).Assembly)];
+
+    private static string Start(Assembly of) => of.GetName().Name + ",";
+
+    internal static void AddBinding(Assembly of)
+    {
+        lock (typeof(NativaneException))
+        {
+            bindings = [.. bindings, Start(of)];
+        }
+    }
+
+    // The place of the first caller outside of the binding, for a call that the compiler
     // gave none: one with `params`, the setter of a state, a method given as a handler.
     internal static (string File, int Line) Caller()
     {
-        var own = typeof(NativaneException).Assembly.GetName().Name;
         foreach (var frame in new StackTrace(1, true).GetFrames())
         {
             if (DiagnosticMethodInfo.Create(frame) is not { } method)
@@ -59,7 +72,8 @@ public sealed class NativaneException : Exception
             {
                 continue;
             }
-            if (!assembly.StartsWith(own + ",", StringComparison.Ordinal))
+            if (!Array.Exists(
+                bindings, own => assembly.StartsWith(own, StringComparison.Ordinal)))
             {
                 // There is none without the file with the symbols, for some calls of a program
                 // that is optimized, and if it is compiled ahead of time. That of a caller

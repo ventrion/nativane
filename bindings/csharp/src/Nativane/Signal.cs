@@ -25,6 +25,9 @@ internal abstract class Cell
     internal bool Has;
 
     internal Computed? Source;
+
+    // How often the value was set since the first one, for who looks at it from time to time.
+    internal ulong Version;
 }
 
 internal sealed class Cell<T> : Cell
@@ -43,7 +46,7 @@ internal abstract class Computed(Ui ui, Input[] inputs, string method, string fi
     private readonly string method = method;
     private bool isTold;
 
-    internal bool HasRun { get; private set; }
+    internal bool HasRun { get; private protected set; }
 
     // What the function has thrown the first time, for the caller of `Map`.
     internal Exception? Failure { get; private set; }
@@ -123,6 +126,7 @@ internal sealed class Computed<T> : Computed
         }
         Cell.Value = value;
         Cell.Has = true;
+        Cell.Version++;
         return true;
     }
 }
@@ -288,7 +292,7 @@ public class Signal<T>
     // For errors.
     private protected virtual string Type => "Signal";
 
-    private Input Input => new(Ui, Handle, Cell);
+    internal Input Input => new(Ui, Handle, Cell);
 
     /// <summary>Makes a signal whose value is computed from that of this one.</summary>
     /// <typeparam name="TResult">The type of the value.</typeparam>
@@ -433,6 +437,7 @@ public sealed class State<T> : Signal<T>
         if (status == 0)
         {
             Cell.Value = value;
+            Cell.Version++;
         }
         Ui.Check(status, method, file, line);
     }

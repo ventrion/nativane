@@ -5,6 +5,7 @@ name = "bare"
 doc = "A dial."
 version = { major = 0, minor = 1 }
 go = "github.com/ventrion/nativane/bindings/go/internal/shapes/bare"
+csharp = "Nativane.Shapes.Bare"
 
 [[enum]]
 name = "Only"

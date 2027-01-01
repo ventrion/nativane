@@ -13,6 +13,7 @@ use crate::c_abi::{
     AUTO, CType, FUNCTION_TYPES, Function, FunctionType, appkit_sections, gtk_sections, sections,
     statuses, win32_sections,
 };
+use crate::extension::SHARED_PROPERTIES;
 use crate::rust::{pascal, snake};
 use crate::{Children, Default, Kind, KindEvent, Property, Spec, Type};
 
@@ -80,6 +81,7 @@ const NAMES: &[&str] = &[
     "IComparer",
     "IEnumerable",
     "IEnumerator",
+    "IHears",
     "INode",
     "Input",
     "Insets",
@@ -89,6 +91,7 @@ const NAMES: &[&str] = &[
     "IOwner",
     "IReadOnlyList",
     "KeptOrder",
+    "LastTurn",
     "Length",
     "LibraryImport",
     "ListRows",
@@ -273,12 +276,12 @@ pub(crate) fn expected_property(of_spec: &str) -> Option<&'static str> {
 }
 
 /// A name of the spec in C#: in PascalCase. No keyword has this form.
-fn name(of_spec: &str) -> String {
+pub(crate) fn name(of_spec: &str) -> String {
     pascal(&snake(of_spec))
 }
 
 /// The method that sets the handler of an event.
-fn handler_name(event: &str) -> String {
+pub(crate) fn handler_name(event: &str) -> String {
     format!("On{}", name(event))
 }
 
@@ -410,8 +413,36 @@ pub fn generate(spec: &Spec) -> String {
     out
 }
 
+/// Generates `Extension.g.cs`: what the handle of an extension has as every NativeHost has
+/// it. C# finds no method that returns the class of its caller, so `Extension` has the
+/// methods of the class NativeHost once more.
+pub fn generate_extension(spec: &Spec) -> String {
+    let mut members = String::new();
+    for host in spec.kinds.iter().filter(|kind| kind.name == "NativeHost") {
+        let all = spec.properties_of(host);
+        for property in all.filter(|p| SHARED_PROPERTIES.contains(&p.name.as_str())) {
+            setters(&mut members, spec, host, property);
+        }
+        operations(&mut members, spec, host);
+    }
+    let members = members
+        .replace("    public NativeHost ", "    public TSelf ")
+        .replace("\"NativeHost.", "Instance.Named(\"")
+        .replace("\", file, line", "\"), file, line")
+        .replace("return this;", "return Self;");
+    format!(
+        "{HEADER}\n\
+         using System.Runtime.CompilerServices;\n\n\
+         namespace Nativane.Extensions;\n\n\
+         public abstract unsafe partial class Extension<TSelf>\n{{{}}}\n",
+        members
+            .trim_start_matches('\n')
+            .replacen("    ", "\n    ", 1)
+    )
+}
+
 /// A text of the spec in XML, with what is between backticks as code.
-fn xml(doc: &str) -> String {
+pub(crate) fn xml(doc: &str) -> String {
     let escaped = doc
         .replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -431,7 +462,7 @@ fn xml(doc: &str) -> String {
 
 /// The documentation of a member: a summary, and remarks if there are any. Both are
 /// XML already.
-fn doc(out: &mut String, indent: &str, summary: &str, remarks: &str) {
+pub(crate) fn doc(out: &mut String, indent: &str, summary: &str, remarks: &str) {
     for (tag, text) in [("summary", summary), ("remarks", remarks)] {
         if text.is_empty() {
             continue;
@@ -536,7 +567,8 @@ fn interfaces(out: &mut String, spec: &Spec) {
 }
 
 /// The two parameters that the compiler fills in with the place of the call.
-const PLACE: &str = "[CallerFilePath] string file = \"\", [CallerLineNumber] int line = 0";
+pub(crate) const PLACE: &str =
+    "[CallerFilePath] string file = \"\", [CallerLineNumber] int line = 0";
 
 fn ui(out: &mut String, spec: &Spec) {
     out.push_str("\npublic sealed unsafe partial class Ui\n{");

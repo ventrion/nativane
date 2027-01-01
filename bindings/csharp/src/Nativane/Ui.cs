@@ -198,7 +198,7 @@ public sealed unsafe partial class Ui
     }
 
     // Whether the application has taken the task.
-    private bool Post(Delegate task, string method, string file, int line) =>
+    internal bool Post(Delegate task, string method, string file, int line) =>
         !Ended && Native.nva_app_post(
             Handle, &Callbacks.Posted,
             Callbacks.Keep(new Held(this, task, method, file, line)), &Callbacks.Release) == 0;

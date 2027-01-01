@@ -4,6 +4,7 @@
 
 mod c_header;
 mod cpp;
+mod csharp;
 mod files;
 mod go;
 mod names;
@@ -38,6 +39,8 @@ pub struct Extension {
     pub version: AbiVersion,
     /// The path of the module for Go, if there is one.
     pub go: Option<String>,
+    /// The namespace and the name of the package for C#, if there is one.
+    pub csharp: Option<String>,
     /// The enums that properties, events and calls may use.
     pub enums: Vec<Enum>,
     /// Every property. The kinds refer to them.
@@ -228,6 +231,7 @@ struct RawExtension {
     doc: String,
     version: AbiVersion,
     go: Option<String>,
+    csharp: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -289,6 +293,7 @@ impl Extension {
             doc,
             version,
             go,
+            csharp,
         } = raw.extension;
         package(&name, &doc)?;
         let entry = format!("extension \"{name}\"");
@@ -386,6 +391,7 @@ impl Extension {
             doc,
             version,
             go,
+            csharp,
             enums,
             properties,
             events,
@@ -399,6 +405,7 @@ impl Extension {
             extension.kinds.push(kind);
         }
         names::distinct(&extension)?;
+        csharp::check(&extension)?;
         // What the widget keeps, an event has told.
         for property in extension.properties.iter().filter(|p| p.keeps) {
             let mut kinds = extension.kinds.iter();

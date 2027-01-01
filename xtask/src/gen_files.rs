@@ -37,6 +37,8 @@ const TYPESCRIPT_ADDON: &str = "bindings/typescript/native/generated.c";
 const TYPESCRIPT_EVERY: &str = "bindings/typescript/conformance/every.ts";
 const CSHARP_ABI: &str = "bindings/csharp/src/Nativane/Native.g.cs";
 const CSHARP: &str = "bindings/csharp/src/Nativane/Generated.g.cs";
+/// What every handle of an extension has as a NativeHost has it.
+const CSHARP_EXTENSION: &str = "bindings/csharp/src/Nativane/Extensions/Extension.g.cs";
 const BLOOD: &str = "bindings/blood/generated.blood";
 /// A package of Blood is fetched without what is outside of its directory.
 const BLOOD_HEADER: &str = "bindings/blood/nativane.h";
@@ -118,6 +120,7 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<String>, Box<dyn Error>> {
         (TYPESCRIPT_EVERY, typescript_every::generate(&spec)),
         (CSHARP_ABI, csharp::generate_native(&spec)),
         (CSHARP, csharp::generate(&spec)),
+        (CSHARP_EXTENSION, csharp::generate_extension(&spec)),
         (BLOOD, blood::generate(&spec)),
         (BLOOD_HEADER, c_header::generate(&spec)),
         (BLOOD_EVERY, blood_every::generate(&spec)),
@@ -248,7 +251,7 @@ fn guides(
 mod tests {
     use super::*;
 
-    const ALL: [&str; 47] = [
+    const ALL: [&str; 48] = [
         CORE,
         RUST,
         FFI,
@@ -271,6 +274,7 @@ mod tests {
         TYPESCRIPT_EVERY,
         CSHARP_ABI,
         CSHARP,
+        CSHARP_EXTENSION,
         BLOOD,
         BLOOD_HEADER,
         BLOOD_EVERY,

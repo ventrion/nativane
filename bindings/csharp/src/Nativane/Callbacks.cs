@@ -25,7 +25,7 @@ internal static unsafe partial class Callbacks
         where T : Given =>
         Run((T)Target(data)!, call);
 
-    private static void Run<T>(T given, Action<T> call)
+    internal static void Run<T>(T given, Action<T> call)
         where T : Given
     {
         var before = Running;

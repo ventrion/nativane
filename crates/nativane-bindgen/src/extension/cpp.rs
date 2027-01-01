@@ -119,7 +119,7 @@ fn writer(out: &mut String, extension: &Extension, kind: &ExtensionKind) {
         code: |of| format!("static_cast<double>({of})"),
         text_len: |of| format!("static_cast<double>({of}.size())"),
         points_len: |of| format!("static_cast<double>({of}.size())"),
-        item: |of, at| format!("{of}[{at}]"),
+        item: |of, _, at| format!("{of}[{at}]"),
     };
     for shape in extension.kind_shapes(kind) {
         let parameters = shape.fields.iter().map(|field| {

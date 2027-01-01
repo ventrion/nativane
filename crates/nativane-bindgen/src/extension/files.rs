@@ -2,7 +2,7 @@
 
 use std::io;
 
-use super::{Extension, c_header, cpp, go, python, rust, skill};
+use super::{Extension, c_header, cpp, csharp, go, python, rust, skill};
 use crate::Type;
 
 /// Why there are no files for a description that is valid.
@@ -48,6 +48,12 @@ impl Extension {
             files.push(("go/generated.go".to_owned(), go::generate(self, module)));
             // A module of Go has only what is in its own directory, so it has a copy.
             files.push((format!("go/{prefix}.h"), c_header::generate(self)));
+        }
+        if let Some(namespace) = &self.csharp {
+            files.push((
+                "csharp/Generated.g.cs".to_owned(),
+                csharp::generate(self, namespace),
+            ));
         }
         Ok(files)
     }

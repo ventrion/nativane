@@ -16,7 +16,7 @@ It copies all that is written by hand, and writes your names where the sample ha
 
 Everything that an application sees is in one file, `extension.toml`. Make it describe your widget:
 
-{{file extensions/sample/extension.toml}}
+{{snippet extensions/sample/extension.toml description}}
 
 The types are `f64`, `bool`, `string` and enums of your own, which are written as in [this description](../bindings/extension-test/extension.toml). Name an event together with its `property` if it tells of a new value of that. `value` and `parts` are for agents, which then read and set the value, and click the parts. For a widget that shows a drawing of the application there are `[[shape]]`s, as in the same description.
 
