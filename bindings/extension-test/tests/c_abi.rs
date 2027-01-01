@@ -35,6 +35,8 @@ unsafe extern "C" {
         len: usize,
     ) -> i32;
     safe fn nativane_extension_test_stepper_reset(of: *mut c_void) -> i32;
+    safe fn nativane_extension_test_stepper_change_heard(of: *mut c_void) -> i32;
+    safe fn nativane_extension_test_stepper_limit_heard(of: *mut c_void) -> i32;
     safe fn nativane_extension_test_stepper_parts(
         of: *mut c_void,
         function: *const c_void,
@@ -144,6 +146,17 @@ fn a_value_for_which_the_widget_keeps_what_it_shows_is_no_error() {
     assert_eq!(nativane_extension_test_stepper_set_amount(of, 1.0), 0);
     assert_eq!(widget.amount.get(), 1.0);
     nativane_extension_test_stepper_free(of);
+}
+
+#[test]
+fn whoever_uses_the_library_says_when_an_event_was_handled() {
+    let of = nativane_extension_test_stepper_new();
+    let widget = platform::made().remove(0);
+    assert_eq!(nativane_extension_test_stepper_change_heard(of), 0);
+    assert_eq!(nativane_extension_test_stepper_limit_heard(of), 0);
+    assert_eq!(widget.heard.take(), [("change", 0.0), ("limit", 0.0)]);
+    nativane_extension_test_stepper_free(of);
+    assert_eq!(nativane_extension_test_stepper_change_heard(of), HANDLE);
 }
 
 extern "C" fn keep(to: *mut c_void, text: *const c_char, len: usize) {

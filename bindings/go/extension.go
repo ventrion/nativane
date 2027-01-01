@@ -141,6 +141,8 @@ type eventSlot struct {
 	property *tracked
 	// Called with the value of the event, nil without one.
 	handler *callback
+	// Tells the library that an event was handled, nil if it does not ask for that.
+	heard *callback
 	// The value of the type of the handler, and whether the binding knows it.
 	value func(told any) (any, bool)
 	// Whether the handler is that of an internal event, which runs at once, and
@@ -752,6 +754,11 @@ func (s *eventSlot) run(value any, isKnown bool) {
 			e.compare(p)
 		}
 	}
+	// The turn settles all that this has caused, however many rounds that takes, and what
+	// is posted in it has the next one.
+	if s.heard != nil && !e.hasEnded {
+		e.app.post(s.heard)
+	}
 }
 
 // ExtensionValueForAgent makes a property the value for an agent, and has enter do what
@@ -775,6 +782,28 @@ func ExtensionEdits[T comparable, S ExtensionHandle](of S, property, event strin
 		if slot := slotFor[T](e, event, tell, &e.made, false); slot != nil {
 			slot.property = e.property(property)
 		}
+	}
+}
+
+// ExtensionHeard has the library learn, by heard with the name of a method, when the
+// application has handled an event of the method event: once for each, in their order, in
+// the turn after that of the handler. So all that the handler has caused is done, and the
+// widget has the value of a signal that says something else than the event. It does not
+// learn of it once the node has ended. T is struct{} for an event without a value.
+func ExtensionHeard[T comparable, S ExtensionHandle](of S, event string, tell ExtensionTell,
+	method string, heard func() int32,
+) {
+	e := reach(of, "New")
+	if e == nil {
+		return
+	}
+	if slot := slotFor[T](e, event, tell, &e.made, false); slot != nil {
+		from := call{e.kind, method, e.made.at}
+		slot.heard = &callback{call: from, app: e.app, run: func() {
+			if !e.hasEnded {
+				e.succeeds(heard(), &from)
+			}
+		}}
 	}
 }
 

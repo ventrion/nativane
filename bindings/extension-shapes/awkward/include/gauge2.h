@@ -146,9 +146,17 @@ GAUGE2_API int32_t gauge2_gauge2_set_which_of_three(gauge2_gauge2 *self, int32_t
 GAUGE2_API int32_t gauge2_gauge2_on_very_big_change(
         gauge2_gauge2 *self, gauge2_f64_fn function, void *user_data);
 
+/* Called once for each event that on_very_big_change has told, in their order, when the
+ * application has handled it. */
+GAUGE2_API int32_t gauge2_gauge2_very_big_change_heard(gauge2_gauge2 *self);
+
 /* URL ends with a backslash \. */
 GAUGE2_API int32_t gauge2_gauge2_on_url_change(
         gauge2_gauge2 *self, gauge2_string_fn function, void *user_data);
+
+/* Called once for each event that on_url_change has told, in their order, when the
+ * application has handled it. */
+GAUGE2_API int32_t gauge2_gauge2_url_change_heard(gauge2_gauge2 *self);
 
 /* `is_very_bright` // is another */
 GAUGE2_API int32_t gauge2_gauge2_on_bright_light_change(
@@ -158,13 +166,25 @@ GAUGE2_API int32_t gauge2_gauge2_on_bright_light_change(
 GAUGE2_API int32_t gauge2_gauge2_on_which_one_change(
         gauge2_gauge2 *self, gauge2_i32_fn function, void *user_data);
 
+/* Called once for each event that on_which_one_change has told, in their order, when the
+ * application has handled it. */
+GAUGE2_API int32_t gauge2_gauge2_which_one_change_heard(gauge2_gauge2 *self);
+
 /* The value has changed. */
 GAUGE2_API int32_t gauge2_gauge2_on_address(
         gauge2_gauge2 *self, gauge2_string_fn function, void *user_data);
 
+/* Called once for each event that on_address has told, in their order, when the
+ * application has handled it. */
+GAUGE2_API int32_t gauge2_gauge2_address_heard(gauge2_gauge2 *self);
+
 /* C:\Users\. */
 GAUGE2_API int32_t gauge2_gauge2_on_nothing_to_tell(
         gauge2_gauge2 *self, gauge2_fn function, void *user_data);
+
+/* Called once for each event that on_nothing_to_tell has told, in their order, when the
+ * application has handled it. */
+GAUGE2_API int32_t gauge2_gauge2_nothing_to_tell_heard(gauge2_gauge2 *self);
 
 /* * / " */
 GAUGE2_API int32_t gauge2_gauge2_do_nothing_at_all(gauge2_gauge2 *self);

@@ -214,6 +214,8 @@ pub(crate) struct RawKindEvent {
     name: String,
     payload: Option<RawPayload>,
     property: Option<String>,
+    #[serde(default)]
+    heard: bool,
 }
 
 #[derive(Deserialize)]
@@ -470,6 +472,11 @@ fn kind(
     check_name(entry, expected.or_else(|| go::expected_kind(&raw.name)))?;
 
     let kind_events = kind_events(entry, raw.events, events, &own, properties, enums)?;
+    // The core itself handles what our own backends tell.
+    if let Some(event) = kind_events.iter().find(|event| event.heard) {
+        let entry = format!("{entry}, event \"{}\"", event.name);
+        return Err(SpecError::InvalidHeard { entry });
+    }
 
     Ok(Kind {
         name: raw.name,
@@ -531,6 +538,7 @@ pub(crate) fn kind_events(
             Ok(KindEvent {
                 name: e.name,
                 payload,
+                heard: e.heard,
             })
         })
         .collect()

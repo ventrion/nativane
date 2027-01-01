@@ -175,12 +175,12 @@ properties = [
   "which_of_three",
 ]
 events = [
-  { name = "very_big_change", property = "very_long_name" },
-  { name = "url_change", property = "url" },
+  { name = "very_big_change", property = "very_long_name", heard = true },
+  { name = "url_change", property = "url", heard = true },
   { name = "bright_light_change", property = "is_very_bright" },
-  { name = "which_one_change", property = "which_of_three" },
-  { name = "address", property = "address" },
-  { name = "nothing_to_tell" },
+  { name = "which_one_change", property = "which_of_three", heard = true },
+  { name = "address", property = "address", heard = true },
+  { name = "nothing_to_tell", heard = true },
 ]
 calls = ["do_nothing_at_all", "start", "take_all_of_them"]
 value = "address"

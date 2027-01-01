@@ -410,6 +410,22 @@ struct instance_of : std::enable_shared_from_this<instance_of<Library>> {
             // The place is still there, as `of` is held, but the node may have ended.
             if (property != nullptr && property->queued == 0 && !of.has_ended)
                 of.compare(*property);
+            if (heard != nullptr && !of.has_ended)
+                post_heard(of);
+        }
+
+        /// The turn settles all that the handler and the comparison have caused, however
+        /// many rounds that takes, and what is posted in it has the next one.
+        void post_heard(instance_of& of) const
+        {
+            auto run = [instance = of.weak_from_this(), function = heard,
+                           at = call{of.from.type, heard_name, of.from.where}] {
+                if (const auto alive = instance.lock(); alive != nullptr && !alive->has_ended)
+                    alive->succeeds(function(alive->widget), at);
+            };
+            using task = kept<decltype(run)>;
+            nva_app_post(of.app, &run_task<decltype(run)>, new task{of.from, std::move(run)},
+                &release<task>);
         }
 
         void post(T value)
@@ -432,6 +448,9 @@ struct instance_of : std::enable_shared_from_this<instance_of<Library>> {
 
         instance_of* owner = nullptr;
         std::shared_ptr<handler_base<T>> handler{};
+        /// Tells the library that an event was handled, or null if it does not ask for that.
+        std::int32_t (*heard)(instance*) = nullptr;
+        const char* heard_name = nullptr;
     };
 
     /// An internal event, whose function runs at once, within the library.
@@ -621,6 +640,22 @@ protected:
         if (const auto held = held_.lock(); held != nullptr)
             if (auto* const slot = held->template slot_for<T>(method, tell, held->from))
                 slot->property = &held->property(property);
+    }
+
+    /// Has the library learn, by `heard` with the name `name`, when the application has
+    /// handled an event of the method `method`: once for each, in their order, in the turn
+    /// after that of the handler. So all that the handler has caused is done, and the widget
+    /// has the value of a signal that says something else than the event. It does not learn
+    /// of it once the node has ended.
+    template <class T, class Tell>
+    void heard(const char* method, Tell tell, const char* name,
+        std::int32_t (*heard)(instance*)) const
+    {
+        if (const auto held = held_.lock(); held != nullptr)
+            if (auto* const slot = held->template slot_for<T>(method, tell, held->from)) {
+                slot->heard = heard;
+                slot->heard_name = name;
+            }
     }
 
     /// Has an agent know the parts of the widget, and click them.
