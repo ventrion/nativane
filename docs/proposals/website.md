@@ -107,7 +107,8 @@ New pictures, after a change of a control or of Tremor:
 
 1. `scripts/site-pictures.sh` and `scripts/site-showcase.sh` on Linux, `gh workflow run site-pictures.yml` for Windows and macOS.
 2. `nativane-gallery merge` makes one `gallery.json`, and `site/showcase/publish.py` the files of Tremor.
-3. `scripts/site-media.sh store`.
+3. `node site/showcase/preview.js` for the card that a chat shows for a link.
+4. `scripts/site-media.sh store`.
 
 **The finished site goes to GitHub Pages as an artifact** (`actions/deploy-pages`), not through the branch `gh-pages`, as was decided on 2026-12-30. Nothing of it is stored in the repository, whose history therefore does not grow with each publication, the workflow needs no right to write to the repository, each publication names its revision, and going back is running an older one again. It needs the setting Pages, Source, "GitHub Actions". The domain is a setting there as well and stays.
 

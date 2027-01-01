@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { APIRoute } from 'astro';
 import { SHOWCASE } from '../../lib/showcase.ts';
 
-const types: Record<string, string> = { webp: 'image/webp', mp4: 'video/mp4' };
+const types: Record<string, string> = { webp: 'image/webp', jpg: 'image/jpeg', mp4: 'video/mp4' };
 
 export function getStaticPaths() {
   if (!existsSync(SHOWCASE)) return [];

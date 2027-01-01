@@ -38,7 +38,8 @@ const definitions = await Promise.all(
 const description = await words(schema.description);
 ---
 
-<Page title="The protocol of the inspection" weight={0.5}>
+<Page title="The inspection protocol for running applications"
+  description="The messages with which a tool reads the interface of a running Nativane application and operates it, as JSON with a published schema." weight={0.5}>
   <h1>The protocol of the inspection</h1>
   <p set:html={description} />
   <p><a href="/inspection.schema.json">The schema as JSON</a>.</p>
