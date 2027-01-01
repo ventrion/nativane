@@ -242,12 +242,6 @@ pub(super) fn tell(window: HWND, message: Message) -> Option<isize> {
 /// first.
 pub(super) fn note_look(window: HWND, message: u32) {
     if message == wm::WM_GETOBJECT {
-        // SAFETY: takes nothing. A trial.
-        let from = unsafe { wm::InSendMessageEx(None) };
-        println!(
-            "TRIAL asked {} from another: {from:x}",
-            super::class_name(window)
-        );
         tell(window, Message::LookedAt);
     }
 }
