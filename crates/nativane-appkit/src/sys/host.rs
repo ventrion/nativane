@@ -74,10 +74,16 @@ impl HostView {
     /// Whether the user reaches what is in it. AppKit has no disabled views.
     pub fn set_enabled(&self, is_enabled: bool) {
         if self.ivars().replace(is_enabled) != is_enabled {
-            for view in self.subviews() {
-                view.setNeedsDisplay(true);
-            }
+            redraw_in(self);
         }
+    }
+}
+
+/// Has all that is in a view drawn anew, as each may draw itself.
+fn redraw_in(view: &NSView) {
+    for inner in view.subviews() {
+        inner.setNeedsDisplay(true);
+        redraw_in(&inner);
     }
 }
 
