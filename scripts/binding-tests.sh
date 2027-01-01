@@ -204,10 +204,13 @@ build_browser() {
 browser_program() {
     local program
     program=$(IFS='|' && echo "$*")
-    # Cargo puts another library of the browser view where `build_shared` takes one from.
+    # Cargo puts another library of the browser view where `build_shared` takes one from. On
+    # macOS a program that was linked with that one loads it from there, so it has the
+    # functions for C too.
     lock_builds "$target"
     NATIVANE_BROWSER_PROGRAM=$program timeout --kill-after=10 300 \
-        cargo test --locked -p nativane-browser --test program | tee "$out/browser.log"
+        cargo test --locked -p nativane-browser --features c-abi --test program \
+        | tee "$out/browser.log"
     unlock_builds
     grep -q "^test result: ok. 1 passed" "$out/browser.log"
 }
