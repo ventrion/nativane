@@ -534,7 +534,9 @@ void a_drawing_tells_the_first_error_only()
             });
         });
         const std::string line = std::to_string(expected == told_of::wrong ? wrong_at : made);
-        std::fprintf(stderr, told.size() == 1 ? "" : "case %zu\n", at);
+        if (told.size() != 1) {
+            std::fprintf(stderr, "case %zu\n", at);
+        }
         CHECK(told.size() == 1);
         CHECK_EQUAL(told[0],
             line

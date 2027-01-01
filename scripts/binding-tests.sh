@@ -152,14 +152,13 @@ build_canvas() {
 }
 
 # canvas_programs <chart> <stars>: operates the two programs of the canvas, whose command lines
-# have a `|` between their words, as an agent and with GTK4 or Win32 as a user does. The canvas is
-# not there with AppKit yet, so on macOS nothing of it is run.
+# have a `|` between their words, as an agent and with GTK4 or Win32 as a user does.
 canvas_programs() {
     local features=(--features c-abi) expected=2
     local names=(an_agent_operates_the_chart an_agent_operates_the_stars)
     if [[ $backend == headless ]]; then
         features=(--no-default-features --features "nativane c-abi")
-    else
+    elif [[ $backend != appkit ]]; then
         names+=(a_user_operates_both_with_the_mouse_and_the_keys
             a_screen_reader_gets_the_parts_and_chooses_one)
         expected=4
@@ -281,7 +280,7 @@ test_cpp() {
         cpp_package "$build" "$prefix" "$components"
         # Without a screen its program would need the headers of one.
         [[ $backend == headless ]] || cpp_sample "$prefix"
-        [[ $backend != gtk && $backend != win32 ]] || cpp_canvas "$prefix"
+        [[ $backend == headless ]] || cpp_canvas "$prefix"
     fi
     cpp_refuses "$build" wrong_key "the key of a record is a text"
     find_library_in_path
@@ -446,7 +445,7 @@ test_python() {
         NATIVANE_PYTHON=$python examples "$root/docs/guides/own-control" "${drawn_tests[0]}"
         NATIVANE_PYTHON=$python examples "$out/3d" "${drawn_tests[1]}"
     fi
-    [[ $backend != gtk && $backend != win32 ]] || python_canvas "$python" "$separator"
+    [[ $backend == headless ]] || python_canvas "$python" "$separator"
     build_sample
     NATIVANE_SAMPLE_LIBRARY=$sample \
         PYTHONPATH=$PYTHONPATH$separator$root/extensions/sample/python/src \
@@ -457,7 +456,7 @@ test_python() {
     suite "$python" "$root/$files/conformance"
 }
 
-# The two programs of the canvas, with GTK4 or Win32, which show one.
+# The two programs of the canvas, with a screen.
 python_canvas() {
     local python=$1 files=$root/extensions/canvas
     build_canvas
@@ -633,8 +632,7 @@ test_go() {
 }
 
 # The pen of the canvas in Go: its tests, with a library in whose hand a test has the clock,
-# which the linker has to take for that of the canvas, and with GTK4 or Win32, which show a
-# canvas, its two programs.
+# which the linker has to take for that of the canvas, and with a screen its two programs.
 go_canvas() {
     local programs=$1 module=extensions/canvas/go of=$out/stand-in suffix=''
     local source=$root/extensions/canvas/tests/stand_in.c
@@ -664,7 +662,7 @@ go_canvas() {
         go -C "$module" vet -tags standin ./...
         go -C "$module" test -timeout 60s -count=1 ${sanitizer:+-race} -tags standin ./...
     )
-    [[ $backend == gtk || $backend == win32 ]] || return 0
+    [[ $backend != headless ]] || return 0
     build_canvas
     local name
     for name in chart stars; do
