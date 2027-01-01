@@ -1,11 +1,9 @@
 // What lifetime.test.ts runs in a worker, or as a program.
 
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, renameSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { setImmediate } from "node:timers/promises";
-import { parentPort, workerData } from "node:worker_threads";
+import { parentPort, threadId, workerData } from "node:worker_threads";
 
 import type { ForTests } from "../src/native.ts";
 
@@ -15,11 +13,19 @@ const say = (message: string): void => parentPort?.postMessage(message);
 // A second addon, which Node takes down after the one of the application.
 let other: ForTests | undefined;
 if (what === "late") {
-  const directory = mkdtempSync(join(tmpdir(), "nativane-"));
-  const copy = join(directory, "copy.node");
-  copyFileSync(process.env["NATIVANE_ADDON"]!, copy);
+  // Next to the first, as Windows looks for the library there.
+  const addon = process.env["NATIVANE_ADDON"]!;
+  const copy = addon.replace(/\.node$/, ".second.node");
+  const mine = `${copy}.${process.pid}.${threadId}`;
+  copyFileSync(addon, mine);
+  try {
+    // At once, as another test may load it.
+    renameSync(mine, copy);
+  } catch {
+    // Windows does not replace one that is loaded, which is the same.
+    rmSync(mine);
+  }
   other = createRequire(import.meta.url)(copy) as ForTests;
-  rmSync(directory, { recursive: true });
 }
 
 const { Application } = await import("../src/application.ts");

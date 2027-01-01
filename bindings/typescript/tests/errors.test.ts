@@ -53,7 +53,8 @@ test("all wrong calls of an interface come together, each with its line", () => 
   assert.equal(error.reason, numbers(-1));
   assert.deepEqual([error.file, error.line], [FILE, first]);
   // An editor finds the call.
-  assert.match(error.stack!, new RegExp(`\\n    at ${FILE}:${first}:\\d+$`));
+  const [, place] = error.stack!.split("\n    at ");
+  assert.ok(place!.startsWith(`${FILE}:${first}:`), place);
 });
 
 test("what the function throws leaves build as it is, or comes after the wrong calls", () => {
