@@ -2,6 +2,7 @@
 
 use std::cell::Cell;
 use std::ptr::NonNull;
+use std::rc::Rc;
 use std::time::Duration;
 
 use block2::RcBlock;
@@ -91,12 +92,16 @@ impl Drop for Observer {
 
 /// Wakes the loop of the main thread once, after a time, also in a loop of AppKit that follows
 /// the mouse. Not any more when this is dropped.
-pub(crate) struct Alarm(Option<CFRetained<CFRunLoopTimer>>);
+pub(crate) struct Alarm {
+    timer: Option<CFRetained<CFRunLoopTimer>>,
+    has_rung: Rc<Cell<bool>>,
+}
 
 impl Alarm {
     pub fn after(time: Duration) -> Alarm {
-        // That the loop goes round is all.
-        let block = RcBlock::new(|_: *mut CFRunLoopTimer| {});
+        let has_rung = Rc::new(Cell::new(false));
+        let rings = Rc::clone(&has_rung);
+        let block = RcBlock::new(move |_: *mut CFRunLoopTimer| rings.set(true));
         let when = CFAbsoluteTimeGetCurrent() + time.as_secs_f64();
         // SAFETY: the block is called with this argument, and Core Foundation holds a copy.
         let timer = unsafe { CFRunLoopTimer::with_handler(None, when, 0.0, 0, 0, Some(&block)) };
@@ -104,13 +109,17 @@ impl Alarm {
             // SAFETY: a constant of the system.
             main.add_timer(timer.as_deref(), unsafe { kCFRunLoopCommonModes });
         }
-        Alarm(timer)
+        Alarm { timer, has_rung }
+    }
+
+    pub fn has_rung(&self) -> bool {
+        self.has_rung.get()
     }
 }
 
 impl Drop for Alarm {
     fn drop(&mut self) {
-        if let Some(timer) = &self.0 {
+        if let Some(timer) = &self.timer {
             timer.invalidate();
         }
     }

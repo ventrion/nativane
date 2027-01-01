@@ -27,6 +27,9 @@ use objc2_app_kit::{NSApplication, NSMenu};
 use crate::backend::Shared;
 use crate::sys::{self, Alarm, LAST, Observer};
 
+/// How long the event that ends a step may take, before another one is sent.
+const AGAIN: Duration = Duration::from_millis(100);
+
 /// The requests for turns of one backend, from all threads.
 #[derive(Default)]
 pub(crate) struct Requests(AtomicBool);
@@ -160,7 +163,7 @@ pub(crate) fn run(main: MainThreadMarker, app: &Application, is_over: impl FnMut
     // A window that was destroyed before this call, outside of any loop, is still to
     // be closed: by a turn, which the loop runs.
     let is_owed = app.is_finished() && app.is_turn_requested();
-    go_round(main, app, is_owed, is_over, || false);
+    go_round(main, app, is_owed, is_over, None);
 }
 
 /// [`run`] until a turn has run, whichever application it is of, or until `timeout`: the loop
@@ -179,14 +182,13 @@ pub(crate) fn step(
     // Without it the loop would sleep on.
     let _alarm = timeout.map(Alarm::after);
     let is_time = || end.is_some_and(|end| Instant::now() >= end);
-    go_round(main, app, is_owed, &is_over, || {
-        TURNS_RUN.get() != turns || is_time()
-    });
+    let is_enough = || TURNS_RUN.get() != turns || is_time();
+    go_round(main, app, is_owed, &is_over, Some(&is_enough));
     !is_over()
 }
 
-/// Runs `NSApplication` until `is_over`, or until it `is_enough` for now. Both are asked
-/// whenever the loop is about to sleep, and before it begins, unless a round `is_owed`.
+/// Runs `NSApplication` until `is_over`, or in a step until it `is_enough` for now. Both are
+/// asked whenever the loop is about to sleep, and before it begins, unless a round `is_owed`.
 ///
 /// The end closes a menu that is open, as its loop would go on. That it is enough for now is
 /// no reason for that, nor to let go of what the user drags, so it counts only when the loop
@@ -196,11 +198,17 @@ fn go_round(
     app: &Application,
     mut is_owed: bool,
     is_over: impl FnMut() -> bool,
-    is_enough: impl Fn() -> bool,
+    is_enough: Option<&dyn Fn() -> bool>,
 ) {
+    let is_step = is_enough.is_some();
+    let is_enough = || is_enough.is_some_and(|is_enough| is_enough());
     let is_over = RefCell::new(is_over);
     let is_done = Cell::new(false);
     let has_ended_it = Cell::new(false);
+    // Whether the loop of `NSApplication` that is begun here is under way, and the event that
+    // ends it on its way.
+    let is_inside = Cell::new(false);
+    let on_its_way: RefCell<Option<Alarm>> = RefCell::new(None);
     let look = || {
         // Not from within itself, as with a loop in a handler.
         if let Ok(mut is_over) = is_over.try_borrow_mut() {
@@ -227,17 +235,31 @@ fn go_round(
             has_ended_it.set(true);
         }
         end_loop(&platform);
+        // Another loop in a handler would take the event, and a menu has to close first.
+        if !is_step || !is_inside.get() || is_in_turn() || platform.isRunning() {
+            return;
+        }
+        // macOS 26 goes round many times before it hands the event out. One from each round
+        // would keep it going round, and all of them what the user does waiting.
+        let mut on_its_way = on_its_way.borrow_mut();
+        if on_its_way.as_ref().is_some_and(|event| !event.has_rung()) {
+            return;
+        }
         // It was stopped before, and would sleep on: somebody else has done it without an
         // event, or another loop has taken that.
-        if !is_running && !is_in_turn() {
+        if !is_running {
             sys::post_nothing(&platform);
         }
+        *on_its_way = Some(Alarm::after(AGAIN));
     };
     let panic = autoreleasepool(|_| {
         let panic = Observer::during(main, LAST, &stop, || {
             while std::mem::take(&mut is_owed) || !(look() || is_enough()) {
                 has_ended_it.set(false);
+                on_its_way.take();
+                is_inside.set(true);
                 platform.run();
+                is_inside.set(false);
                 if let Some(panic) = sys::take_panic() {
                     return Some(panic);
                 }

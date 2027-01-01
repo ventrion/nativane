@@ -22,6 +22,8 @@ Node has a loop on its only thread, and so has every platform. The binding for T
 
 **That it is enough for now is not the end.** To end the loop, the backend for macOS closes a menu that is open, as the loop of the menu would go on, and it lets go of what the user drags. A step is left after each turn, and a turn may come from a clock or a download. So it is left only where the loop of `NSApplication` itself goes on, and a menu stays open whatever changes behind it. Nor is it left within a turn: a handler may run a loop in the same mode, which would take the event that ends the step, and the step would sleep on. For the same reason both are asked apart whether somebody else has stopped `NSApplication`: that ends the application also if a turn has just run.
 
+**One event ends a step on macOS.** `NSApplication` looks only after an event whether it was stopped, so the step sends an empty one. Another loop can take it, and then the step has to send another. It does so only if it has not ended after 100 ms. The first version sent one whenever the loop was about to sleep. But macOS 26 can go round more than a hundred times before it hands the event out, and each new one had it go round once more. Hundreds of them waited in front of the next click, and in the tests a context menu did not open within 10 seconds. `run` sends no more than `NSApplication::stop` needs, as before.
+
 ## Consequences
 
 - Each program in C for the tests that runs an application does so a second time in steps, with `NATIVANE_TEST_STEPS=1`, and so do the tests of the backend for macOS that run one to its end. On Windows and without a screen `run` is made of steps. So a Dialog, a menu, a shortcut and the inspection are tested in both ways.

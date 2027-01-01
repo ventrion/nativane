@@ -35,6 +35,7 @@ crate::tests![
     who_stops_the_loop_closes_the_windows,
     who_stops_the_loop_in_a_handler_closes_the_windows,
     a_step_ends_in_time_after_a_loop_in_a_handler,
+    no_event_is_left_when_the_loop_has_ended,
     what_holds_only_for_a_moment_does_not_end_the_application,
     a_panic_in_a_handler_leaves_run,
     a_foreign_loop_runs_the_turns,
@@ -397,6 +398,47 @@ fn a_step_ends_in_time_after_a_loop_in_a_handler() {
     }
     timer.invalidate();
     assert!(!late.get(), "a step has slept on");
+}
+
+/// Takes the events that mean nothing out of the queue, and counts them.
+fn take_nothings() -> usize {
+    let next = || {
+        platform().nextEventMatchingMask_untilDate_inMode_dequeue(
+            NSEventMask::ApplicationDefined,
+            None,
+            // SAFETY: a constant of the system.
+            unsafe { NSDefaultRunLoopMode },
+            true,
+        )
+    };
+    std::iter::from_fn(next).take(100_000).count()
+}
+
+/// Hundreds of them would keep what the user does waiting.
+fn no_event_is_left_when_the_loop_has_ended() {
+    let ui = Ui::new();
+    let label = ui.text(WidgetKind::Label, "");
+    ui.window(&[label]);
+    ui.settle();
+    take_nothings();
+    // What is asked looks at the events itself, also when the loop has just ended.
+    for _ in 0..20 {
+        ui.wait_for_the_mouse();
+    }
+    assert_eq!(take_nothings(), 0, "after a run");
+    let since = Instant::now();
+    for count in 0..20 {
+        // Every other one ends with its time.
+        if count % 2 == 0 {
+            ui.set(label, PropertyId::Text, count.to_string());
+        }
+        let wait = Some(Duration::from_millis(5));
+        assert!(nativane_appkit::step_application(&ui.app, &ui.appkit, wait).unwrap());
+    }
+    // A step sends another one if the first has not ended it after 100 ms, as on a busy Mac.
+    let most = since.elapsed().as_millis() / 100;
+    let left = take_nothings();
+    assert!(left as u128 <= most, "after steps: {left}, and not {most}");
 }
 
 /// The loop has ended itself then, not somebody else.
