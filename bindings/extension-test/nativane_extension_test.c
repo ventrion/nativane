@@ -36,6 +36,8 @@ struct nativane_extension_test_stepper {
     nativane_extension_test_string_fn on_unit_change;
     nativane_extension_test_fn on_limit, on_ask;
     void *ask_data;
+    nativane_extension_test_f64_fn on_level;
+    void *level_data;
     void *user_data[events];
     struct told waiting[most_waiting];
     int count;
@@ -567,4 +569,20 @@ int32_t nativane_extension_test_stepper_test_ask_of(nativane_extension_test_step
 }
 
 void nativane_extension_test_test_ask(void) { nativane_extension_test_stepper_test_ask_of(last); }
+
+int32_t nativane_extension_test_stepper_test_on_level(nativane_extension_test_stepper *stepper,
+        nativane_extension_test_f64_fn function, void *user_data)
+{
+    if (function != NULL && stepper->on_level != NULL)
+        return given_already();
+    stepper->on_level = function;
+    stepper->level_data = user_data;
+    return 0;
+}
+
+void nativane_extension_test_test_level(double level)
+{
+    if (last->on_level != NULL)
+        last->on_level(last->level_data, level);
+}
 int32_t nativane_extension_test_test_freed_within(void) { return freed_within; }

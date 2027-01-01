@@ -33,6 +33,11 @@ extern void nativaneGoForeignString(uintptr_t handle, char *value, size_t size);
 extern void nativaneGoForeignPart(uintptr_t handle, char *name, size_t name_size, char *text,
         size_t text_size, double x, double y, double width, double height);
 
+uintptr_t nativane_go_thread(void) {
+    static _Thread_local char of_thread;
+    return (uintptr_t)&of_thread;
+}
+
 /* Whether the library has told of an error that the call which is under way
    returns. It does so on the thread of the application only. */
 static _Thread_local int32_t is_told;

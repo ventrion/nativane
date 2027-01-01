@@ -93,6 +93,17 @@ func (s Stepper) OnAsk(function func()) Stepper {
 	})
 }
 
+// OnLevel hears an internal event with a value.
+func (s Stepper) OnLevel(function func(float64)) Stepper {
+	return nativane.ExtensionHear(s, "test_on_level", function, func(tell, data unsafe.Pointer) int32 {
+		return int32(C.nativane_extension_test_stepper_test_on_level(s.of,
+			C.nativane_extension_test_f64_fn(tell), data))
+	})
+}
+
+// Level has the last instance tell that event.
+func Level(level float64) { C.nativane_extension_test_test_level(C.double(level)) }
+
 // Ask has the last instance tell that event, and AskOf this one.
 func Ask() { C.nativane_extension_test_test_ask() }
 

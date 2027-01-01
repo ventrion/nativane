@@ -743,6 +743,34 @@ func TestAnInternalEventRunsAtOnceAndOnlyComputes(t *testing.T) {
 	equal(t, told[1].Line, at)
 }
 
+func TestAnInternalEventWithAValueGivesItAtOnce(t *testing.T) {
+	var at int
+	var heard, inStep []float64
+	told := run(t, func(ui nativane.UI) []func() {
+		number := extensiontest.NewStepper(ui)
+		ui.Window().Child(number)
+		at = line() + 1
+		number.OnLevel(func(amount float64) {
+			heard = append(heard, amount)
+			if amount > 3 {
+				panic("no")
+			}
+		})
+		return []func(){func() {
+			extensiontest.Level(3)
+			inStep = slices.Clone(heard)
+		}, func() { extensiontest.Level(5) }, func() {}}
+	})
+	equal(t, slices.Equal(inStep, []float64{3}), true)
+	equal(t, slices.Equal(heard, []float64{3, 5}), true)
+	equal(t, len(told), 1)
+	if len(told) > 0 {
+		equal(t, told[0].Type+"."+told[0].Method, "Stepper.test_on_level")
+		contains(t, told[0].Message, "panic: no")
+		equal(t, told[0].Line, at)
+	}
+}
+
 func TestAnInstanceIsNeverFreedWithinAnInternalEvent(t *testing.T) {
 	var states []int
 	look := func() { states = append(states, extensiontest.Count(), extensiontest.FreedWithin()) }

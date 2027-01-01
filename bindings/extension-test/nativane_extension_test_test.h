@@ -39,6 +39,10 @@ NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_test_on_ask(
 NATIVANE_EXTENSION_TEST_API void nativane_extension_test_test_ask(void);
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_test_ask_of(
         nativane_extension_test_stepper *stepper);
+/* The same with a value, which `level` tells for the instance that was made last. */
+NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_stepper_test_on_level(
+        nativane_extension_test_stepper *stepper, nativane_extension_test_f64_fn function, void *user_data);
+NATIVANE_EXTENSION_TEST_API void nativane_extension_test_test_level(double level);
 /* Since the last `ask`: -1 if no instance was freed, 1 if one was within it, which the contract
  * forbids, and else 0. */
 NATIVANE_EXTENSION_TEST_API int32_t nativane_extension_test_test_freed_within(void);

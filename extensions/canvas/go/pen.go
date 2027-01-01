@@ -150,8 +150,10 @@ func wrongText(text string) string {
 // before stays. So it is with a place or a size of more than 16777216 on either side of
 // 0, a font of more than 8192, and a text that is not UTF-8.
 //
-// It is only for the call of draw that gets it. After that it does nothing:
-// [Pen.Measure] is 0, [Pen.Part] is false and [Pen.Glide] is the value that it is given.
+// It is only for the call of draw that gets it, and only for the goroutine of that
+// call: neither it nor a [Brush] of it may be used by another one. After the call it does
+// nothing: [Pen.Measure] is 0, [Pen.Part] is false and [Pen.Glide] is the value that it
+// is given.
 type Pen struct {
 	node   Canvas
 	glides *glides

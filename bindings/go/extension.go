@@ -158,6 +158,8 @@ type eventSlot struct {
 func NewExtension[Self ExtensionHandle, I any](ui UI, library *ExtensionLibrary,
 	create func() (I, ExtensionInstance, bool), wrap func(Extension[Self], I) Self,
 ) Self {
+	// Those that no turn was left for.
+	freeEnded()
 	of := reflect.TypeFor[Self]()
 	bindings.Store(of.PkgPath()+".", nil)
 	kind := of.Name()
@@ -260,12 +262,43 @@ func (e *extended) freeLater() {
 	// The library refuses none before the application has ended, and calls nobody
 	// after that.
 	isPosting := true
-	e.app.post(&callback{app: e.app, run: func() {}, forget: func() {
+	isPosted := e.app.post(&callback{app: e.app, run: func() {}, forget: func() {
 		if !isPosting {
 			e.finish()
 		}
 	}})
 	isPosting = false
+	// The application has ended, such as within this event. The next extension that is
+	// made on this thread frees it.
+	if !isPosted {
+		ended.Lock()
+		defer ended.Unlock()
+		if ended.on == nil {
+			ended.on = map[C.uintptr_t][]*extended{}
+		}
+		thread := C.nativane_go_thread()
+		ended.on[thread] = append(ended.on[thread], e)
+	}
+}
+
+// ended are the instances that no turn is left for, by the thread of their application,
+// which is the one that their libraries take a call on.
+var ended struct {
+	sync.Mutex
+	on map[C.uintptr_t][]*extended
+}
+
+// freeEnded frees those of this thread.
+func freeEnded() {
+	thread := C.nativane_go_thread()
+	ended.Lock()
+	all := ended.on[thread]
+	delete(ended.on, thread)
+	ended.Unlock()
+	// Nothing is locked while the libraries end them.
+	for _, e := range all {
+		e.finish()
+	}
 }
 
 // finish frees the instance, and what the library was given lives until that has
