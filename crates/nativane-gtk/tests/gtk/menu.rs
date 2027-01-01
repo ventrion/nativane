@@ -318,6 +318,43 @@ fn entries_have_the_texts_of_the_application_or_the_platform() {
     });
 }
 
+#[test]
+fn an_item_that_has_checked_shows_its_box_while_it_is_empty() {
+    gtk_test(|| {
+        let scene = Scene::new();
+        let off = (PropertyId::Checked, Value::Bool(false));
+        scene.item(scene.file, &[titled("Off"), off]);
+        let plain = scene.item(scene.file, &[titled("Plain")]);
+        let user = scene.user();
+        scene.open(&user, 0);
+        let entries = scene.entries(0);
+        assert_eq!(mark(&entries[0]), Some(false));
+        assert_eq!(mark(&entries[1]), None);
+        // Also in a menu that is open.
+        scene.ui.set(plain, PropertyId::Checked, false);
+        scene.ui.settle();
+        assert_eq!(mark(&scene.entries(0)[1]), Some(false));
+        // The box takes room and is drawn, not only there.
+        for entry in &scene.entries(0) {
+            let mut boxes = Vec::new();
+            find(entry, "check", &mut boxes);
+            let [one] = &boxes[..] else {
+                panic!("{} boxes", boxes.len())
+            };
+            assert!(one.is_mapped() && one.width() > 0 && one.height() > 0);
+        }
+    });
+}
+
+fn find(widget: &gtk4::Widget, css_name: &str, found: &mut Vec<gtk4::Widget>) {
+    if widget.css_name() == css_name {
+        found.push(widget.clone());
+    }
+    for child in children(widget) {
+        find(&child, css_name, found);
+    }
+}
+
 fn quit_of(scene: &Scene) -> NodeId {
     let children = scene.ui.app.children(scene.file).unwrap().into_iter();
     let mut items = children.filter(|child| {

@@ -280,7 +280,9 @@ pub enum Op {
         kind: WidgetKind,
     },
     /// Change a property. A batch has at most one `Set` per node and property,
-    /// and the value differs from the one the mirror has.
+    /// and the value differs from the one the mirror has. The exception is the
+    /// `checked` of a MenuItem, which also comes when it is first set, if it is to
+    /// `false`: the item then has a box.
     ///
     /// For the text of a TextInput or a TextArea, compare with the control's content
     /// nevertheless, and touch the control only if it differs, so that the
