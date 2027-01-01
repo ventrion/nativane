@@ -119,7 +119,7 @@ internal sealed class Document(Ui ui)
     {
         try
         {
-            Show(File.ReadAllText(path, Utf8), path);
+            Show(Utf8.GetString(File.ReadAllBytes(path)), path);
         }
         catch (Exception e) when (
             e is IOException or UnauthorizedAccessException or DecoderFallbackException)
