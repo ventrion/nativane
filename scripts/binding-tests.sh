@@ -292,11 +292,12 @@ test_csharp() {
         <(awk 'sub(/^.* \/\/ wrong: /, "") { for (i = 1; i <= NF; i++) print NR, $i }' \
             "$refused/Program.cs" | sort -u)
 
-    for example in counter form; do
+    for example in counter form tasks; do
         dotnet build --artifacts-path "$build" -o "$examples" "bindings/csharp/examples/$example"
     done
     cp "$library" "$examples"
-    examples "$examples" the_counter_counts the_form_greets_whoever_accepts_the_terms
+    examples "$examples" the_counter_counts the_form_greets_whoever_accepts_the_terms \
+        the_tasks_are_added_ticked_off_and_removed
 }
 
 test_cpp() {
