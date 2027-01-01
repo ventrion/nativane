@@ -172,6 +172,8 @@ test("two workers have an application each", async () => {
 test("a worker may end while the library has its functions", async () => {
   // Once by itself, once in a handler, and once from outside.
   assert.deepEqual(await inWorker("leave"), [[], 0]);
+  // And once with an application that ends after its environment.
+  assert.deepEqual(await inWorker("late"), [[], 0]);
   assert.deepEqual(await inWorker("exit"), [["before"], 3]);
   assert.deepEqual(await inWorker("terminate"), [["terminate"], 1]);
   // And the process that has run them goes on.
@@ -179,7 +181,7 @@ test("a worker may end while the library has its functions", async () => {
 });
 
 test("the process may end while the library has its functions", () => {
-  for (const [what, code] of [["leave", 0], ["exit", 3]] as const) {
+  for (const [what, code] of [["leave", 0], ["late", 0], ["exit", 3]] as const) {
     let status = 0;
     let text = "";
     try {

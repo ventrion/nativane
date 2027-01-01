@@ -32,6 +32,8 @@ typedef struct {
 #ifdef NATIVANE_TEST_SUPPORT
     /* Stands for a text that is too long for Node. */
     bool has_no_room;
+    /* Of testDestroyAtEnd. */
+    nva_app at_end;
 #endif
 } environment;
 
@@ -1055,6 +1057,24 @@ static napi_value test_run_alone(napi_env env, napi_callback_info info)
     return NULL;
 }
 
+/* testDestroyAtEnd(app): Node ends the environments in the order opposite to that in
+   which they were made. So if an application of a second addon is given to the first one,
+   its callbacks are released when their environment is gone. */
+static void destroy_at_end(void *data)
+{
+    const environment *of = data;
+    if (of->at_end != 0)
+        nva_app_destroy(of->at_end);
+}
+
+static napi_value test_destroy_at_end(napi_env env, napi_callback_info info)
+{
+    napi_value argument;
+    if (take(env, info, 1, &argument, NULL))
+        to_handle(env, argument, &environment_of(env)->at_end);
+    return NULL;
+}
+
 /* testNoRoom(is_so): from now on no text fits into a string of JavaScript. */
 static napi_value test_no_room(napi_env env, napi_callback_info info)
 {
@@ -1180,7 +1200,9 @@ NAPI_MODULE_INIT()
             && add(env, exports, "lastFunction", last_function, NULL)
             && add(env, exports, "callbacks", callbacks, NULL);
 #ifdef NATIVANE_TEST_SUPPORT
-    is_good = is_good && add(env, exports, "testStep", test_step, NULL)
+    is_good = is_good && napi_add_env_cleanup_hook(env, destroy_at_end, of) == napi_ok
+            && add(env, exports, "testDestroyAtEnd", test_destroy_at_end, NULL)
+            && add(env, exports, "testStep", test_step, NULL)
             && add(env, exports, "testRun", test_run, NULL)
             && add(env, exports, "testRunAlone", test_run_alone, NULL)
             && add(env, exports, "testNoRoom", test_no_room, NULL)

@@ -138,6 +138,54 @@ test("promises go on after each handler, and not while something computes", asyn
   assert.equal(log.at(-1), "compute 2");
 });
 
+test("no promise goes on between two signals that are computed", async () => {
+  const log: string[] = [];
+  const app = new Application("dev.nativane.Test");
+  app.build((ui) => {
+    const count = ui.state(0);
+    const column = ui.column();
+    ui.window().child(column);
+    for (const name of ["a", "b"]) {
+      column.child(ui.label().text(count.map((n) => {
+        log.push(`${name} ${n}`);
+        void Promise.resolve().then(() => log.push(`after ${name} ${n}`));
+        return String(n);
+      })));
+    }
+    ui.post(() => count.set(1));
+    ui.post(() => ui.post(() => ui.quit()));
+  });
+  await setImmediate();
+  log.length = 0;
+  await new Promise<void>((done) => acts.testRunAlone(app.handle, done));
+  app.ended();
+  await setImmediate();
+  assert.deepEqual(log, ["a 1", "b 1", "after a 1", "after b 1"]);
+});
+
+test("promises go on after the handler for errors", async () => {
+  const log: string[] = [];
+  const app = new Application("dev.nativane.Test", async () => {
+    log.push("told");
+    await undefined;
+    log.push("told after await");
+  });
+  app.build((ui) => {
+    const gap = ui.state(0);
+    ui.window().child(ui.row().gap(gap));
+    ui.post(() => gap.set(-1));
+    // A value that a property does not take is told of when the property gets it.
+    ui.post(() => {
+      log.push("next");
+      ui.quit();
+    });
+  });
+  await new Promise<void>((done) => acts.testRunAlone(app.handle, done));
+  app.ended();
+  await setImmediate();
+  assert.deepEqual(log, ["told", "told after await", "next"]);
+});
+
 test("a handler that throws does not stop the application", async () => {
   let clicks = 0;
   const errors: NativaneError[] = [];

@@ -42,6 +42,8 @@ export interface ForTests {
   testRun: (app: bigint) => number;
   /** The same with nothing of JavaScript under way, as in the loop of an application. */
   testRunAlone: (app: bigint, done: () => void) => void;
+  /** Destroys an application when Node takes down the environment of this addon. */
+  testDestroyAtEnd: (app: bigint) => void;
   /** Whether from now on no text fits into a string. */
   testNoRoom: (isSo: boolean) => void;
   testPerform: (node: bigint, action: string) => number;
