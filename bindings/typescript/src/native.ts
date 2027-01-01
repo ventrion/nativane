@@ -52,8 +52,12 @@ export interface ForTests {
   testLoop: () => { steps: number; roundsWithin: number; watches: boolean };
   /** Has this thread do without that, if it has not run an application yet. */
   testBlind: () => void;
-  /** Has the platform run a loop of its own for so many ms. False if there is none. */
+  /** Has the platform run a loop of its own soon, for so many ms. False if there is none. */
   testNested: (ms: number) => boolean;
+  /** Whether that loop is under way. */
+  testIsNested: () => boolean;
+  /** Ends it. */
+  testEndNested: () => void;
   /** Destroys an application when Node takes down the environment of this addon. */
   testDestroyAtEnd: (app: bigint) => void;
   /** Whether from now on no text fits into a string. */

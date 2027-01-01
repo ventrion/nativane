@@ -16,6 +16,8 @@ void nativane_has_reacted(void);
 #ifdef NATIVANE_TEST_SUPPORT
 /* See nested.c. */
 napi_value nativane_test_nested(napi_env env, napi_callback_info info);
+napi_value nativane_test_is_nested(napi_env env, napi_callback_info info);
+napi_value nativane_test_end_nested(napi_env env, napi_callback_info info);
 #endif
 
 #endif

@@ -54,11 +54,11 @@
    the same, in ms. So it is without a screen only. */
 #define TURN_ABOUT 10
 /* How long a step may take to return before the platform is taken to run a loop of its
-   own, and then how long Node waits between two rounds from within, in ms. */
+   own, in ms. */
 #define STUCK 8
-#define BETWEEN_ROUNDS 1
-/* How long Node goes round without a step while it has something to do at once, in ms. It
-   may do so several hundred times in that time, and a step takes longer than a round. */
+/* How long Node goes round without a step while it has something to do at once, in ms, and
+   as long from within one. It may do so several hundred times in that time, and a step takes
+   longer than a round. */
 #define BUSY 4
 
 #define NEVER UINT64_MAX
@@ -271,14 +271,17 @@ static void watch(void *argument)
                 continue;
         }
         all->task = SLEEP;
-        bool is_stuck = all->asked == step;
-        if (is_to_wait && !all->is_blind && !is_stuck && is_still(all, step))
-            post(all, do_nothing);
-        uint64_t end = uv_hrtime() + (is_stuck ? BETWEEN_ROUNDS : STUCK) * UINT64_C(1000000);
-        all->is_looking = true;
-        for (uint64_t now = uv_hrtime(); now < end && is_still(all, step); now = uv_hrtime())
-            uv_cond_timedwait(&all->changed, &all->mutex, end - now);
-        all->is_looking = false;
+        /* Once the platform is known to run a loop of its own there is nothing to wait for.
+           The library keeps what is posted from holding up what the user does. */
+        if (all->asked != step) {
+            if (is_to_wait && !all->is_blind && is_still(all, step))
+                post(all, do_nothing);
+            uint64_t end = uv_hrtime() + STUCK * UINT64_C(1000000);
+            all->is_looking = true;
+            for (uint64_t now = uv_hrtime(); now < end && is_still(all, step); now = uv_hrtime())
+                uv_cond_timedwait(&all->changed, &all->mutex, end - now);
+            all->is_looking = false;
+        }
         if (is_still(all, step)) {
             all->asked = step;
             post(all, serve);
@@ -378,12 +381,17 @@ static void serve(void *user_data)
     if (is_late || all->is_within)
         return;
     all->is_within = true;
-    all->rounds_within++;
-    uv_run(all->loop, UV_RUN_NOWAIT);
+    uint64_t end = uv_hrtime() + BUSY * UINT64_C(1000000);
+    do {
+        all->rounds_within++;
+        uv_run(all->loop, UV_RUN_NOWAIT);
+        if (is_ending(all->env)) {
+            /* Node has asked for it with uv_stop, which this run has taken. */
+            uv_stop(all->loop);
+            break;
+        }
+    } while (uv_backend_timeout(all->loop) == 0 && uv_hrtime() < end);
     all->is_within = false;
-    /* Node has asked for the end with uv_stop, which this run has taken. */
-    if (is_ending(all->env))
-        uv_stop(all->loop);
     nativane_has_reacted();
 }
 
@@ -707,7 +715,9 @@ bool nativane_add_loop(napi_env env, napi_value exports)
 #ifdef NATIVANE_TEST_SUPPORT
     is_good = is_good && add(env, exports, "testLoop", test_loop)
             && add(env, exports, "testBlind", test_blind)
-            && add(env, exports, "testNested", nativane_test_nested);
+            && add(env, exports, "testNested", nativane_test_nested)
+            && add(env, exports, "testIsNested", nativane_test_is_nested)
+            && add(env, exports, "testEndNested", nativane_test_end_nested);
 #endif
     return is_good;
 }
