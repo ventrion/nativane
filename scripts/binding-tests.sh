@@ -732,16 +732,21 @@ END
 }
 
 # node_files: prints where the headers of this version of Node are, and on Windows its import
-# library. Only there they do not come with Node, which says where they are.
+# library. Where they have not come with Node, as on Windows and with the packages of some
+# distributions, they are fetched, once, from where Node says they are. With
+# NATIVANE_FETCH_NODE_FILES they are fetched in any case, which tries that way.
 node_files() {
     local beside directory
     beside=$(node -p 'path.resolve(process.execPath, "../../include/node")')
-    [[ ! -f $beside/uv.h ]] || { echo "$beside"; return; }
+    if [[ -z ${NATIVANE_FETCH_NODE_FILES:-} && -f $beside/uv.h ]]; then
+        echo "$beside"
+        return
+    fi
     directory=$target/node-files/$(node -p process.version)
     if [[ ! -f $directory/uv.h ]]; then
         rm -rf "$directory" "$directory.new"
         mkdir -p "$directory.new"
-        node scripts/windows/node-files.mjs "$directory.new" >&2 || return 1
+        node scripts/node-files.mjs "$directory.new" >&2 || return 1
         # From within, as `tar` takes the `D:` of a path for a computer.
         (cd "$directory.new" && tar -xzf headers.tar.gz --strip-components=3) || return 1
         mv "$directory.new" "$directory"

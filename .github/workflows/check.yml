@@ -56,6 +56,9 @@ jobs:
           key: core-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: core-${{ runner.os }}-
       - run: scripts/check.sh core
+        env:
+          # As where Node has come without its headers.
+          NATIVANE_FETCH_NODE_FILES: "1"
 
   gtk:
     if: contains(fromJSON('["all", "gtk"]'), inputs.part) || github.event.label.name == 'run-ci'

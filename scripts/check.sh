@@ -751,9 +751,11 @@ macos_go() {
     step go-binding-headless scripts/binding-tests.sh go headless
 }
 macos_typescript() {
-    # On the Mac of somebody nothing is installed for it, and nothing fetched from npm.
+    # On the Mac of somebody nothing is installed for it, and nothing fetched.
     if [[ -z ${CI:-} ]]; then
-        local lacks=''
+        local lacks='' headers='path.resolve(process.execPath, "../../include/node/uv.h")'
+        [[ -f $(node -p "$headers" 2> /dev/null) ]] ||
+            lacks="the headers of its Node, which would come from nodejs.org"
         [[ -d bindings/typescript/node_modules ]] ||
             lacks="its packages, which \`npm ci\` in bindings/typescript would fetch"
         command -v node > /dev/null || lacks=Node
