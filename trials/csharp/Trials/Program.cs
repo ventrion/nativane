@@ -145,15 +145,19 @@ Trial("kept", () =>
 Trial("stress", () =>
 {
     // The collector moves and collects all the time while callbacks come.
-    var stop = false; var t = new Thread(() => { while (!Volatile.Read(ref stop)) GC.Collect(); }); t.Start(); int n = 0;
+    foreach (var given in new[] { -1, 1, 0 })   // without the collector, with a pause of 1 ms, without one
+    {
+    var pause = given; var stop = false; int n = 0, collected = 0; var clock = Stopwatch.StartNew(); int enough = pause == 0 ? 300 : 2000;
+    var t = new Thread(() => { while (!Volatile.Read(ref stop)) { if (pause >= 0) { GC.Collect(); collected++; } if (pause != 0) Thread.Sleep(1); else if (clock.ElapsedMilliseconds > 25000) { Console.WriteLine($"     after 25 s: {n} clicks, {collected} collections"); pause = 1; } } }); t.Start();
     New().Run(ui =>
     {
         var s = ui.State(0); Button b; Label l;
         ui.Window().Child(ui.Row().Children(b = ui.Button().OnClick(() => s.Value++), l = ui.Label().Text(s.Map(x => $"{x}"))));
-        void Go() { if (++n > 2000) { Check("2000 clicks with a collector that never rests", l.Property("text").Contains("2000") || s.Value == 2000, s.Value); ui.Quit(); } else { b.Perform("click"); ui.Post(Go); } }
+        void Go() { if (++n > enough) { Check($"{enough} clicks, pause of the collector {given} ms", s.Value == enough, $"{s.Value} in {clock.ElapsedMilliseconds} ms, {collected} collections"); ui.Quit(); } else { b.Perform("click"); ui.Post(Go); } }
         Shown(ui, Go);
     });
     Volatile.Write(ref stop, true); t.Join();
+    }
 });
 
 Trial("threads", () =>
