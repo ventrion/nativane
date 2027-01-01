@@ -8,7 +8,11 @@ const guides = (await allGuides())
   .map((guide) => [`/docs/guides/${guide.file.split('/').at(-1).replace('.md', '')}/`, guide.title]);
 const spaced = (kind: string) => kind.replace(/(?<=[a-z])(?=[A-Z])/g, ' ');
 const parts: { name: string; url?: string; links: string[][] }[] = [
-  { name: 'Start', url: '/docs/start/', links: languages.map((l) => [`/docs/start/${l.id}/`, l.name]) },
+  {
+    name: 'Start',
+    url: '/docs/start/',
+    links: [...languages.map((l) => [`/docs/start/${l.id}/`, l.name]), ['/docs/install-cpp/', 'Install for C++']],
+  },
   {
     name: 'For coding agents',
     links: [
@@ -22,6 +26,7 @@ const parts: { name: string; url?: string; links: string[][] }[] = [
     name: 'Draw and extend',
     links: [
       ['/docs/canvas/', 'The canvas'],
+      ['/docs/browser/', 'The browser view'],
       ['/docs/extensions/', 'Write an extension'],
     ],
   },

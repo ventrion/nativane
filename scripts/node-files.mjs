@@ -1,6 +1,6 @@
-// node-files.mjs <directory>: gets the headers and the import library of the version of Node
-// that runs this, as headers.tar.gz and node.lib, and compares them with the checksums of
-// that version.
+// node-files.mjs <directory>: gets the headers of the version of Node that runs this, as
+// headers.tar.gz, and on Windows its import library, as node.lib, and compares them with the
+// checksums of that version.
 
 import { createHash } from "node:crypto";
 import { writeFile } from "node:fs/promises";
@@ -17,7 +17,10 @@ const get = async (url) => {
 
 const base = dirname(headersUrl);
 const sums = (await get(`${base}/SHASUMS256.txt`)).toString("utf8");
-for (const [url, name] of [[headersUrl, "headers.tar.gz"], [libUrl, "node.lib"]]) {
+const files = [[headersUrl, "headers.tar.gz"]];
+// Only a Node for Windows says where one is.
+if (libUrl) files.push([libUrl, "node.lib"]);
+for (const [url, name] of files) {
   const file = await get(url);
   const sum = createHash("sha256").update(file).digest("hex");
   // Such as "win-x64/node.lib" or "node-v24.0.0-headers.tar.gz".

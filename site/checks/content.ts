@@ -133,7 +133,9 @@ for (const file of repo.files('docs/guides', '.md').filter((f) => !f.endsWith('R
 
 // ---- beyond the controls ----
 page('/docs/canvas/', 'docs/canvas.md');
+page('/docs/browser/', 'extensions/browser/skills/nativane-browser/using.md');
 page('/docs/extensions/', 'docs/extensions.md');
+page('/docs/install-cpp/', 'docs/install-cpp.md');
 
 // ---- reference: the same entries as that of the skill ----
 page('/docs/reference/', 'site/src/pages/docs/reference/index.astro');

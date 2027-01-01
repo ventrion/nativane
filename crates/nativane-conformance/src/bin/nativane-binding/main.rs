@@ -39,7 +39,8 @@
 //! takes numbers >= 0, not -8`. The type is that of section 10, and the method
 //! is spelled as the language does it. Before the type stands the place of the
 //! call, `<file>:<line>` or `<file>:<line>:<column>`, unless the language cannot
-//! tell it.
+//! tell it. In TypeScript it stands after the message instead, as
+//! `(<file>:<line>)`.
 //!
 //! # What is for Rust alone
 //!

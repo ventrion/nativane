@@ -4,10 +4,10 @@ All packages have one version, and are published together by [release.yml](../.g
 
 | What | Where | How the workflow may do it |
 |---|---|---|
-| The crates `nativane`, `nativane-core`, `-headless`, `-inspect`, `-gtk`, `-web`, `-win32`, `-appkit` and `-cli`, and of the extensions `nativane-canvas` | crates.io | trusted publishing, which these crates demand; for the first version of a new one the secret `CARGO_NEW_CRATES_TOKEN` of the environment `release` |
-| The wheels, with the library in them | PyPI, `nativane` and `nativane-canvas` | trusted publishing: repository `ventrion/nativane`, workflow `release.yml`, environment `release` |
+| The crates `nativane`, `nativane-core`, `-headless`, `-inspect`, `-gtk`, `-web`, `-win32`, `-appkit` and `-cli`, and of the extensions `nativane-canvas` and `nativane-browser` | crates.io | trusted publishing, which these crates demand; for the first version of a new one the secret `CARGO_NEW_CRATES_TOKEN` of the environment `release` |
+| The wheels, with the library in them | PyPI, `nativane`, `nativane-canvas` and `nativane-browser` | trusted publishing: repository `ventrion/nativane`, workflow `release.yml`, environment `release` |
 | The library with its headers, for C, C++ and Go | the release on GitHub | the token of the workflow |
-| The Go modules | the tags `bindings/go/v0.2.0` and `extensions/canvas/go/v0.2.0`, which the workflow makes | the token of the workflow |
+| The Go modules | the tags `bindings/go/v0.2.0`, `extensions/canvas/go/v0.2.0` and `extensions/browser/go/v0.2.0`, which the workflow makes | the token of the workflow |
 | `nativane mcp` | the MCP Registry, `io.github.ventrion/nativane`, from [server.json](../crates/nativane-cli/server.json) | the identity of the workflow |
 | The formula of the command | `ventrion/homebrew-nativane` | by hand, after the release |
 
@@ -18,6 +18,7 @@ All packages have one version, and are published together by [release.yml](../.g
 3. After the merge, tag the commit on `main`: `git tag v0.2.0 && git push origin v0.2.0`.
 4. The owner approves the environment `release` in the run. Nothing is published before that. The job `try-arm-mac` holds nothing up, as GitHub often has no such Mac. Without it, put the files of the artifact `library-macos` into `target/dist` on one and run `scripts/release/library.sh test`.
 5. Put the new version into the formula of the tap, with the SHA-256 of the crate `nativane-cli`.
+6. Bring the recipes in `packaging/` and the commands of [docs/install-cpp.md](install-cpp.md) to the release: `python3 scripts/release/recipes.py 0.2.0`, then `cargo xtask gen`, and commit. It downloads the archives, looks at them against `SHA256SUMS` and writes the version and the checksums. Not `cargo xtask version`, which is ahead of the release: the recipes name what can be downloaded. `gh workflow run check.yml --ref <branch> -f part=cpp-install` then tries each way on Linux, Windows and macOS.
 
 A run can be repeated after a failure (`gh run rerun --failed`): what is published already is left out. A published version cannot be replaced. If one is broken, yank it on crates.io and PyPI, and publish the next.
 
@@ -29,16 +30,20 @@ What is released is named in four places: `EXTENSIONS` in `release.yml`, by the 
 
 ### The first release of an extension
 
-An extension that is new to the registries, say `browser` as `nativane-browser`, needs this before the tag. **Without the token nothing goes to crates.io at all**, as the script looks for that first; without the publisher only its wheels fail, and the run can be repeated.
+An extension that is new to the registries needs this before the tag. **For the next release that is `browser`, as `nativane-browser`.** **Without the token nothing goes to crates.io at all**, as the script looks for that first; without the publisher only its wheels fail, and the run can be repeated.
 
 - **The owner, crates.io:** a new crate can trust no workflow yet. Make a token with the scope `publish-new` alone, for the crate `nativane-browser` alone, that ends after a few days, and store it with `gh secret set CARGO_NEW_CRATES_TOKEN --repo ventrion/nativane --env release`. The other crates are not published with it. After the release, add the trusted publisher in the settings of the crate (repository `ventrion/nativane`, workflow `release.yml`, environment `release`), demand it, and delete the token and the secret.
 - **The owner, PyPI:** add a *pending* trusted publisher for the project `nativane-browser`, with the same repository, workflow and environment. The first upload then makes the project, and there is no token. It belongs to the account or the organization in which the publisher was added.
 - **Its directory:** a `LICENSE`, a `README.md` for crates.io and another in `python/` for PyPI, and in `Cargo.toml` an `include`, as `extensions/canvas` has them: else the pages are empty, and the crate has `python/`, `go/` and `skills/` in it.
 - **GitHub and Go** need nothing new: the archives go to the same release, and the module is found by its tag.
 
+`nativane-browser` differs from `nativane-canvas` in two things. It has no packages for Windows (`platforms` under `[package.metadata.nativane]` in its `Cargo.toml`), so no wheel and no `.zip`. And it needs WebKitGTK 6.0 to be built on Linux: `release.yml` installs it, and who checks the crates or makes the packages on a machine of their own needs `libwebkitgtk-6.0-dev` too.
+
+After that release, set `published` in `site/src/data/packages.json` to `true` with the commands that install it, as for the others, and take "has no packages yet" out of [docs/state.md](state.md).
+
 ## What is decided
 
 - **0.x is an alpha.** The number stays plain, as `0.1.0-alpha.1` is another text on PyPI than on crates.io, and is not installed unless one asks for it. The READMEs, the classifier on PyPI and the mark "pre-release" on GitHub say it. The crates want each other in exactly their own version, as only `nativane` has an API for others, and as all are published together, the canvas too.
-- **The library is built on Ubuntu 24.04**, the oldest system with GTK 4.14, so it needs glibc 2.39. The tag of the wheel says that; GTK itself is not in the wheel, as an application has to use the one of the desktop.
+- **The library is built on Ubuntu 24.04**, the oldest system with GTK 4.14, so it needs glibc 2.39. That of the browser view needs WebKitGTK 6.0, 2.44 or later, which the wheel does not have in it either. The tag of the wheel says that; GTK itself is not in the wheel, as an application has to use the one of the desktop.
 - **`nativane-ffi` is not on crates.io.** It is a library for C, and who wants that takes the archive.
-- **Not yet:** vcpkg wants six months of public development or a release that old, so not before the end of June 2027. Conan has no recipe yet. The collection of Homebrew itself wants 225 stars for a project of one's own, so the tap is ours.
+- **Not yet:** nothing goes to vcpkg or Conan Center. The repository has [a port and a recipe](../packaging) for those who want them; vcpkg would want six months of public development or a release that old, so not before the end of June 2027. The collection of Homebrew itself wants 225 stars for a project of one's own, so the tap is ours.

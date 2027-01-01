@@ -30,6 +30,8 @@ ${languages.map((l) => `- [Reference for ${l.name}](${at(`/skill/reference/${l.i
 - [All of the skill as one archive](${at('/skill.zip')})
 ${languages.map((l) => `- [Install and start with ${l.name}](${at(`/docs/start/${l.id}/`)})`).join('\n')}
 
+- [All ways to install Nativane for C++, and how an application ships](${at('/docs/install-cpp/')})
+
 ## Guides
 
 ${guides.map((g) => `- [${g.title}](${at(`/docs/guides/${g.file.split('/').at(-1).replace('.md', '')}/`)})`).join('\n')}
@@ -37,6 +39,7 @@ ${guides.map((g) => `- [${g.title}](${at(`/docs/guides/${g.file.split('/').at(-1
 ## Beyond the controls
 
 - [The canvas: charts and drawings with parts to choose](${at('/docs/canvas/')})
+- [The browser view, experimental: web pages in an application](${at('/docs/browser/')})
 - [Put Nativane into an application that you have](${at('/docs/guides/embedding/')})
 - [Write an extension: a widget of your own for all four languages](${at('/docs/extensions/')})
 

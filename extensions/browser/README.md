@@ -2,7 +2,13 @@
 
 **Experimental:** its functions may change. The library shows a page only once your application knows its address, and we test that hard. Do not rest a decision that matters on it alone, such as whether somebody may enter a password: a page of others is a page of others.
 
-`nativane-browser` shows a page of the web, or HTML of the application, with the engine of the platform: WebKitGTK with GTK4, WKWebView on macOS. It is an [extension](../../docs/architecture.md#11-extensions), so nothing of Nativane depends on it. Windows and the web come later.
+`nativane-browser` shows a page of the web, or HTML of the application, with the engine of the platform: WebKitGTK with GTK4, WKWebView on macOS. It is an [extension](https://github.com/ventrion/nativane/blob/main/docs/architecture.md#11-extensions) of [Nativane](https://nativane.dev), so nothing of Nativane depends on it. [Windows and the browser](#windows-and-the-browser) come later.
+
+**This is an alpha.** The API still changes, and a new version may break an application: name the exact version that you use.
+
+```sh
+cargo add nativane nativane-browser
+```
 
 ```rust
 let page = browser(ui).address("https://example.org").grow(1);
@@ -19,7 +25,34 @@ browser(ui).address(address).grow(1);
 
 With `.on_address(move |now| address.set(now))` the signal follows the user. Without it, a user who goes to another page comes back.
 
-[examples/browser.rs](examples/browser.rs) is a small browser. All functions are in [extension.toml](extension.toml).
+[examples/browser.rs](https://github.com/ventrion/nativane/blob/main/extensions/browser/examples/browser.rs) is a small browser, which is also there in [C++](https://github.com/ventrion/nativane/blob/main/extensions/browser/examples/browser.cpp), [Python](https://github.com/ventrion/nativane/blob/main/extensions/browser/examples/browser.py) and [Go](https://github.com/ventrion/nativane/blob/main/extensions/browser/go/examples/browser/main.go). All functions are in [extension.toml](https://github.com/ventrion/nativane/blob/main/extensions/browser/extension.toml).
+
+## What it needs
+
+On macOS nothing: WKWebView is part of the system. On Linux it needs GTK 4.14 and **WebKitGTK 6.0, version 2.44 or later**, which Ubuntu 24.04, the oldest system of Nativane, came with as 2.44.0. Keep it up to date, as the engine reads what anybody has written, and [older versions differ](#where-the-platforms-differ).
+
+| System | To build an application | To run it |
+|---|---|---|
+| Debian, Ubuntu | `sudo apt install libgtk-4-dev libwebkitgtk-6.0-dev` | `sudo apt install libgtk-4-1 libwebkitgtk-6.0-4` |
+| Fedora | `sudo dnf install gtk4-devel webkitgtk6.0-devel` | `sudo dnf install gtk4 webkitgtk6.0` |
+
+Nothing else of Nativane needs WebKitGTK.
+
+**Ubuntu 24.04 needs one thing more: an AppArmor profile for your application.** The sandbox of the engine needs user namespaces, which Ubuntu 24.04 gives only to a program whose profile says so. Without one the application ends at its first view, with `bwrap: setting up uid map: Permission denied`, also while you develop it. This file, say `/etc/apparmor.d/my-application`, allows it to the program that it names, and `sudo apparmor_parser -r /etc/apparmor.d/my-application` loads it. The package of your application should bring it along:
+
+```text
+abi <abi/4.0>,
+profile my-application /opt/my-application/my-application flags=(unconfined) {
+  userns,
+}
+```
+
+In Python the program is the interpreter, such as that of a virtual environment of your application, at the place to which its link leads. Ubuntu 26.04 needed no profile when we tried it.
+
+**If the engine is missing** when an application runs:
+
+- A program in Rust, C++ or Go does not start. The loader of the system names the file: `error while loading shared libraries: libwebkitgtk-6.0.so.4: cannot open shared object file: No such file or directory`.
+- In Python the application runs, and making a view is an error that ends with what to install: `the library nativane_browser cannot be loaded: libwebkitgtk-6.0.so.4: cannot open shared object file: No such file or directory. The variable NATIVANE_BROWSER_LIBRARY can name the file. The browser view needs WebKitGTK 6.0: install libwebkitgtk-6.0-4 on Debian and Ubuntu, or webkitgtk6.0 on Fedora`.
 
 ## What it does
 
@@ -103,9 +136,24 @@ A menu that is open there, of the page or of a `<select>`, may stay until the us
 
 **What is left with GTK4:** a page that floods the engine can keep the whole window from being drawn for 20 seconds and more on a busy machine. Page and address stand still together, so nothing wrong is seen.
 
+**With an older WebKitGTK**, also that of Ubuntu 24.04, the tests find this, which they do not with 2.54.5. In each case the page is not shown, or says less:
+
+| | 2.52.6, of Ubuntu 24.04 with its updates | 2.44.0, as it came out |
+|---|---|---|
+| a frame that a server leads to `file:` | the process of the engine ends: `on_error`, and the page is gone | the same is likely: the process ends there too |
+| a page that the server sends with `Content-Security-Policy: sandbox` | shown | not shown, with an `on_error` |
+| an answer with an error of HTTP and nothing in it, such as 404 | `on_error` | no `on_error` comes |
+
+## Windows and the browser
+
+The browser view does not run on Windows or in a browser yet.
+
+- **In Rust** an application with it builds there and runs, but the place of the node stays empty: no page is shown, no event comes and no error says why.
+- **C++, Python and Go** have no package for Windows.
+
 ## Tried
 
-With WebKitGTK 2.54.5 and GTK 4.18, in the container of `scripts/check.sh browser`:
+With WebKitGTK 2.54.5 and GTK 4.18, in the container of `scripts/check.sh browser`. With the WebKitGTK of Ubuntu 24.04, 2.52.6 and 2.44.0, the tests of the engine were run once, with X11; [what they find](#where-the-platforms-differ) is all that differs:
 
 - **X11 and Wayland** (Weston without a screen). The tests that click run with X11 only.
 - **The sandbox** of the web process, with its own view of the files: a test looks at it.

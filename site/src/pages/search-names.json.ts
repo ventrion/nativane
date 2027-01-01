@@ -47,6 +47,8 @@ export const GET: APIRoute = async () => {
     add([record.name], `${record.name}, a method of records`, `/docs/controls/#record-${record.name}`);
   }
   add(['canvas', 'Canvas', 'chart', 'diagram', 'nativane-canvas'], 'The canvas', '/docs/canvas/');
+  add(['browser view', 'Browser', 'webview', 'web page', 'nativane-browser'], 'The browser view', '/docs/browser/');
+  add(['vcpkg', 'conan', 'pkg-config', 'FetchContent', 'find_package', 'install'], 'Install Nativane for C++', '/docs/install-cpp/');
   add(['extension', 'extensions'], 'Write an extension', '/docs/extensions/');
   add(['embed', 'embedding', 'start', 'widget'], 'Put Nativane into an application that you have', '/docs/guides/embedding/');
   return new Response(JSON.stringify(entries));

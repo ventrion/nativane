@@ -29,6 +29,7 @@ pub mod rust_every;
 pub mod rust_ffi;
 pub mod samples;
 pub mod typescript;
+pub mod typescript_every;
 mod write;
 
 pub use error::SpecError;

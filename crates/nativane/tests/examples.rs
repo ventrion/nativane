@@ -2,8 +2,9 @@
 //! through the inspection. With the backend that `App::run` chooses, so the
 //! same test runs with and without a screen. With the variable
 //! `NATIVANE_EXAMPLES` they are the programs in that directory, which were
-//! written with another binding, and with `NATIVANE_PYTHON` as well the scripts
-//! there, which that interpreter runs.
+//! written with another binding. With `NATIVANE_PYTHON` or `NATIVANE_NODE` as
+//! well they are the scripts there, ending in `.py` or `.ts`, which that
+//! interpreter runs.
 #![cfg(any(unix, windows))]
 #![allow(clippy::unwrap_used)]
 
@@ -46,10 +47,15 @@ impl Example {
             let tests = std::env::current_exe().unwrap();
             tests.ancestors().nth(2).unwrap().join("examples")
         });
-        let mut command = match std::env::var_os("NATIVANE_PYTHON") {
-            Some(python) => {
-                let mut command = Command::new(python);
-                command.arg(examples.join(name).with_extension("py"));
+        // Scripts are started with their interpreter, which then runs the application.
+        let interpreted = [("NATIVANE_PYTHON", "py"), ("NATIVANE_NODE", "ts")];
+        let interpreter = interpreted.into_iter().find_map(|(variable, ending)| {
+            std::env::var_os(variable).map(|interpreter| (interpreter, ending))
+        });
+        let mut command = match interpreter {
+            Some((interpreter, ending)) => {
+                let mut command = Command::new(interpreter);
+                command.arg(examples.join(name).with_extension(ending));
                 command
             }
             None => Command::new(examples.join(name)),

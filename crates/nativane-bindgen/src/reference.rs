@@ -16,6 +16,7 @@
 //! | `{{methods}}` | the methods that are neither a property nor an event |
 //! | `{{enums}}` | every enum with its values |
 //! | `{{state SECTION}}` | that section of `docs/state.md` |
+//! | `{{section FILE HEADING}}` | the part of the document under that `##` heading |
 //!
 //! The page for whoever writes an extension, `docs/extensions.md`, is made in the same way.
 //!
@@ -89,7 +90,7 @@ pub enum ReferenceError {
 pub fn sources(template: &str) -> impl Iterator<Item = &str> {
     template.lines().filter_map(directive).flat_map(|words| {
         let files = match words.first() {
-            Some(&"snippet" | &"file") => 1,
+            Some(&"snippet" | &"file" | &"section") => 1,
             Some(&"kinds") => words.len(),
             _ => 0,
         };
@@ -121,13 +122,19 @@ pub fn generate(
         .collect()
 }
 
-/// Templates with their pages: that for whoever writes an extension, and that on how an
-/// application makes a canvas, which is part of the skill of its package.
-pub const PAGES: [(&str, &str); 2] = [
+/// Templates with their pages: that on installing for C++, that for whoever writes an
+/// extension, that on how an application makes a canvas and that on the browser view, each
+/// part of the skill of its package.
+pub const PAGES: [(&str, &str); 4] = [
+    ("docs/reference/cpp-install.md.in", "docs/install-cpp.md"),
     ("docs/reference/extensions.md.in", "docs/extensions.md"),
     (
         "docs/reference/canvas.md.in",
         "extensions/canvas/skills/nativane-canvas/making.md",
+    ),
+    (
+        "docs/reference/browser.md.in",
+        "extensions/browser/skills/nativane-browser/using.md",
     ),
 ];
 
@@ -238,6 +245,9 @@ impl Page<'_> {
                 Some(["methods"]) => self.methods(&mut out)?,
                 Some(["enums"]) => self.enums(&mut out)?,
                 Some(["state", name]) => self.state(&mut out, name)?,
+                Some(["section", file, heading @ ..]) => {
+                    self.section(&mut out, file, &heading.join(" "))?
+                }
                 Some(_) => return Err(self.error(format!("unknown line `{line}`"))),
                 None => {
                     let line = line.replace("{{version}}", env!("CARGO_PKG_VERSION"));
@@ -275,6 +285,19 @@ impl Page<'_> {
             .ok_or_else(|| self.error(format!("{} has no section `{name}`", notes::STATE)))?;
         out.push_str(&section);
         out.push('\n');
+        Ok(())
+    }
+
+    /// The part of a document under a heading of the second level, with that heading.
+    fn section(&self, out: &mut String, path: &str, name: &str) -> Result<(), ReferenceError> {
+        let text = self.file(path)?;
+        let heading = format!("## {name}");
+        let mut lines = text.lines().skip_while(|line| *line != heading);
+        let found = lines
+            .next()
+            .ok_or_else(|| self.error(format!("{path} has no `{heading}`")))?;
+        let body: Vec<_> = lines.take_while(|line| !line.starts_with("## ")).collect();
+        let _ = writeln!(out, "{found}\n\n{}", body.join("\n").trim());
         Ok(())
     }
 
