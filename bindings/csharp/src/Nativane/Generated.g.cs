@@ -1148,7 +1148,7 @@ public sealed unsafe partial class OpenDialog : Node
     /// </summary>
     /// <remarks>Default: none.</remarks>
     [OverloadResolutionPriority(1)]
-    public OpenDialog Extensions(IReadOnlyList<string> value, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    public OpenDialog Extensions(IEnumerable<string> value, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         Calls.Set(this, &Native.nva_open_dialog_set_extensions, value, "OpenDialog.Extensions", file, line);
         return this;
@@ -1384,7 +1384,7 @@ public sealed unsafe partial class SaveDialog : Node
     /// </summary>
     /// <remarks>Default: none.</remarks>
     [OverloadResolutionPriority(1)]
-    public SaveDialog Extensions(IReadOnlyList<string> value, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    public SaveDialog Extensions(IEnumerable<string> value, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         Calls.Set(this, &Native.nva_save_dialog_set_extensions, value, "SaveDialog.Extensions", file, line);
         return this;
@@ -9040,7 +9040,7 @@ public sealed unsafe partial class Select : Node, IChild
     /// </summary>
     /// <remarks>Default: none.</remarks>
     [OverloadResolutionPriority(1)]
-    public Select Options(IReadOnlyList<string> value, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    public Select Options(IEnumerable<string> value, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         Calls.Set(this, &Native.nva_select_set_options, value, "Select.Options", file, line);
         return this;
@@ -9545,7 +9545,7 @@ public sealed unsafe partial class RadioGroup : Node, IChild
     /// </summary>
     /// <remarks>Default: none.</remarks>
     [OverloadResolutionPriority(1)]
-    public RadioGroup Options(IReadOnlyList<string> value, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    public RadioGroup Options(IEnumerable<string> value, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         Calls.Set(this, &Native.nva_radio_group_set_options, value, "RadioGroup.Options", file, line);
         return this;
@@ -10050,7 +10050,7 @@ public sealed unsafe partial class Table : Node, IChild
     /// </summary>
     /// <remarks>Default: none.</remarks>
     [OverloadResolutionPriority(1)]
-    public Table Selection(IReadOnlyList<string> value, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    public Table Selection(IEnumerable<string> value, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         Calls.Set(this, &Native.nva_table_set_selection, value, "Table.Selection", file, line);
         return this;

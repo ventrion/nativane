@@ -10,8 +10,8 @@
 use std::fmt::Write as _;
 
 use crate::c_abi::{
-    CType, FUNCTION_TYPES, Function, FunctionType, appkit_sections, gtk_sections, sections,
-    win32_sections,
+    AUTO, CType, FUNCTION_TYPES, Function, FunctionType, appkit_sections, gtk_sections, sections,
+    statuses, win32_sections,
 };
 use crate::rust::{pascal, snake};
 use crate::{Children, Default, Kind, KindEvent, Property, Spec, Type};
@@ -31,7 +31,10 @@ const RECORDS: &[&str] = &["Table", "List"];
 /// of .NET that the generated code names.
 const NAMES: &[&str] = &[
     "Action",
+    "AggregateException",
     "App",
+    "ArgumentException",
+    "ArgumentNullException",
     "Binding",
     "CallerFilePath",
     "CallerLineNumber",
@@ -40,8 +43,18 @@ const NAMES: &[&str] = &[
     "Capability",
     "Cell",
     "Computed",
+    "Console",
+    "CultureInfo",
     "Delegate",
+    "DiagnosticMethodInfo",
+    "EncoderFallbackException",
+    "Encoding",
+    "Environment",
+    "Exception",
     "Func",
+    "GC",
+    "GCHandle",
+    "GCHandleType",
     "Held",
     "IChild",
     "IEnumerable",
@@ -49,8 +62,10 @@ const NAMES: &[&str] = &[
     "IOwner",
     "IReadOnlyList",
     "Insets",
+    "Interlocked",
     "InterfaceException",
     "Length",
+    "Marshal",
     "Native",
     "NativaneException",
     "NativeStatus",
@@ -60,11 +75,17 @@ const NAMES: &[&str] = &[
     "Posted",
     "ReadOnlyMemory",
     "Signal",
+    "StackTrace",
     "State",
+    "StringComparison",
     "System",
     "Task",
+    "UTF8Encoding",
     "Ui",
+    "UnmanagedCallersOnly",
+    "Unsafe",
     "Utf8",
+    "Volatile",
 ];
 
 /// What no property can be called, and so no kind either: the members of `object`,
@@ -103,88 +124,25 @@ const MEMBERS: &[&str] = &[
     "Ui",
 ];
 
-/// Methods of `Ui` besides those of the kinds.
-const UI_METHODS: &[&str] = &["CopyText", "PasteText", "Post", "Quit", "State"];
-
-/// The words that C# keeps for itself, which a parameter of the C ABI may be.
-const KEYWORDS: &[&str] = &[
-    "abstract",
-    "as",
-    "base",
-    "bool",
-    "break",
-    "byte",
-    "case",
-    "catch",
-    "char",
-    "checked",
-    "class",
-    "const",
-    "continue",
-    "decimal",
-    "default",
-    "delegate",
-    "do",
-    "double",
-    "else",
-    "enum",
-    "event",
-    "explicit",
-    "extern",
-    "false",
-    "finally",
-    "fixed",
-    "float",
-    "for",
-    "foreach",
-    "goto",
-    "if",
-    "implicit",
-    "in",
-    "int",
-    "interface",
-    "internal",
-    "is",
-    "lock",
-    "long",
-    "namespace",
-    "new",
-    "null",
-    "object",
-    "operator",
-    "out",
-    "override",
-    "params",
-    "private",
-    "protected",
-    "public",
-    "readonly",
-    "ref",
-    "return",
-    "sbyte",
-    "sealed",
-    "short",
-    "sizeof",
-    "stackalloc",
-    "static",
-    "string",
-    "struct",
-    "switch",
-    "this",
-    "throw",
-    "true",
-    "try",
-    "typeof",
-    "uint",
-    "ulong",
-    "unchecked",
-    "unsafe",
-    "ushort",
-    "using",
-    "virtual",
-    "void",
-    "volatile",
-    "while",
+/// Members of `Ui` besides the methods of the kinds, also those that only the binding
+/// calls, and the methods that are still to come.
+const UI_METHODS: &[&str] = &[
+    "Check",
+    "CopyText",
+    "Ended",
+    "Errors",
+    "Failed",
+    "IsElsewhere",
+    "PasteText",
+    "Post",
+    "Print",
+    "Quit",
+    "ReleaseLater",
+    "ReleaseNow",
+    "Report",
+    "Said",
+    "State",
+    "Wrong",
 ];
 
 /// What the name of an enum or a kind must be instead, if the binding cannot have a
@@ -288,11 +246,8 @@ fn declaration(out: &mut String, function: &Function) {
         .iter()
         .map(|p| {
             let ty = native_type(&p.ty)?;
-            let keyword = match KEYWORDS.contains(&p.name) {
-                true => "@",
-                false => "",
-            };
-            Some(format!("{ty} {keyword}{}", p.name))
+            // C# takes `@` before every name, also one that it keeps for itself.
+            Some(format!("{ty} @{}", p.name))
         })
         .collect();
     let (Some(parameters), Some(returns)) = (parameters, native_type(&function.returns)) else {
@@ -318,7 +273,9 @@ pub fn generate_native(spec: &Spec) -> String {
          namespace Nativane;\n\n\
          internal static unsafe partial class Native\n{{\n    \
          internal const string Library = \"nativane_ffi\";\n\n    \
-         internal const uint AbiVersion = {abi:#010x};\n"
+         internal const uint AbiVersion = {abi:#010x};\n\n    \
+         // Stands for the length `Auto`.\n    \
+         internal const double Auto = {AUTO:e};\n"
     );
     let mut sections = sections(spec);
     sections.extend(gtk_sections());
@@ -328,7 +285,24 @@ pub fn generate_native(spec: &Spec) -> String {
         declaration(&mut out, function);
     }
     out.push_str("}\n");
+    status_codes(&mut out);
     out
+}
+
+/// What a function returns, without the `NVA_` and `ERROR_` of C.
+fn status_codes(out: &mut String) {
+    out.push_str("\ninternal static class NativeStatus\n{\n");
+    for status in statuses() {
+        let of_c = status.name.trim_start_matches("NVA_");
+        let of_c = of_c.trim_start_matches("ERROR_").to_lowercase();
+        let _ = writeln!(
+            out,
+            "    internal const int {} = {};",
+            pascal(&of_c),
+            status.code
+        );
+    }
+    out.push_str("}\n");
 }
 
 /// Generates `Generated.g.cs`.
@@ -633,7 +607,7 @@ fn setters(out: &mut String, spec: &Spec, of: &Kind, property: &Property) {
         // The plain number besides: F# converts none by itself.
         Type::Length => &[("Length", "Length"), ("double", "Pixels")],
         Type::Insets => &[("Insets", "Insets"), ("double", "UniformInsets")],
-        Type::Strings => &[("IReadOnlyList<string>", "")],
+        Type::Strings => &[("IEnumerable<string>", "")],
         Type::Bytes => &[("ReadOnlyMemory<byte>", "Bytes"), ("byte[]", "Array")],
         Type::Node => {
             let items = property.kinds.iter().all(|name| {
@@ -674,7 +648,7 @@ fn setters(out: &mut String, spec: &Spec, of: &Kind, property: &Property) {
         // Before `params`, so that an array in a variable has its line.
         set(
             "[OverloadResolutionPriority(1)]",
-            "IReadOnlyList<string> value".to_owned(),
+            "IEnumerable<string> value".to_owned(),
             "value",
         )
         .write(out, true);

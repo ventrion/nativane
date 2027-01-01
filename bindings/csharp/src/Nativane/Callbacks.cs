@@ -169,14 +169,6 @@ internal static unsafe class Callbacks
     }
 }
 
-// The statuses of the library that the binding tells apart.
-internal static class NativeStatus
-{
-    internal const int Thread = -4;
-    internal const int Turn = -15;
-    internal const int Callback = -16;
-}
-
 // A function of the application that the library has, with what an error of it names.
 internal sealed class Held(Ui ui, Delegate function, string method, string file, int line)
 {

@@ -7,7 +7,7 @@ namespace Nativane;
 public readonly struct Length : IEquatable<Length>
 {
     /// <summary>The layout decides.</summary>
-    public static readonly Length Auto = new(-1e300);
+    public static readonly Length Auto = new(Native.Auto);
 
     /// <summary>A number of logical pixels.</summary>
     /// <param name="pixels">The number.</param>

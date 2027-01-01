@@ -70,6 +70,8 @@ new App("dev.nativane.Tests").OnError(errors.Add).Run(ui =>
     var terms = ui.Checkbox().Text("I accept").Checked(accepted).OnChange(accepted.Set);
     var slider = ui.Slider().Value(picked).OnChange(value => picked.Value = value);
     var select = ui.Select().Options("A4", "Letter").Value("A4");
+    // Texts that are no list.
+    ui.Select().Options(new[] { "a", "", "b" }.Where(text => text.Length > 0));
     var later = ui.Button().Text("Later").OnClick(async () =>
     {
         await Task.CompletedTask;
