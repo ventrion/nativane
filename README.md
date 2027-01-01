@@ -55,8 +55,8 @@ What takes time, a download for example, runs in a thread of its own and sends i
 
 **Next:**
 
-- Keys and the pointer in the inspection, so that an agent can try a control that you have written.
-- The texts of menu entries such as Copy and Quit in the language of the user, with GTK4.
+- Keys and the pointer of an agent for a control that you have written, which GTK4 has already, on Windows and macOS.
+- The texts of menu entries such as Copy and Quit in the language of the user, as GTK4 has them, on Windows and macOS.
 
 This is an alpha: the API still changes, and a new version may break an application. It is tested with GTK 4.18 on a virtual display, with Chromium, on Windows Server 2025 and on macOS 15 and 26. Real window managers, Wayland and screen readers have not been tried, and of input methods only those of Windows for Chinese and Korean and those of macOS for Chinese, Japanese and Korean.
 

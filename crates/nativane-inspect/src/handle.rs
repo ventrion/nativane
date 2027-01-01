@@ -6,9 +6,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Instant;
 
 use nativane_core::{
-    Action, ActionError, Application, Capability, CaptureError, Moment, NodeId, POST_BUDGET,
-    Poster, PropertyId, TurnError, Value, WidgetKind,
+    Action, ActionError, Application, Capability, CaptureError, Inputting, Moment, NodeId,
+    POST_BUDGET, Poster, PropertyId, TurnError, Value, WidgetKind,
 };
+
+use crate::host_input;
 
 use crate::protocol::{
     ActionKind, ActionParams, ActionResult, Argument, Call, Error, ErrorData, MethodResult,
@@ -101,6 +103,13 @@ enum Stage {
     New(Call),
     /// To carry out the call.
     Pending(Call),
+    /// The platform gives the widget in a NativeHost the pointer or keys, which takes some
+    /// turns of its loop.
+    Inputting {
+        node: NodeId,
+        target: String,
+        inputting: Inputting,
+    },
     /// To tell what has come of an action.
     Acted {
         node: NodeId,
@@ -181,10 +190,43 @@ impl Handling {
             }
             // The loop has the error already.
             Stage::Pending(_) => note(&mut self.before, turn.as_ref().err()),
-            Stage::Acted { .. } => note(&mut self.after, turn.as_ref().err()),
+            Stage::Inputting { .. } | Stage::Acted { .. } => {
+                note(&mut self.after, turn.as_ref().err());
+            }
             Stage::Over => {}
         }
         loop {
+            if let Stage::Inputting {
+                node,
+                target,
+                inputting,
+            } = &stage
+            {
+                match inputting.result() {
+                    // The backend sets the limits for it, and a turn follows.
+                    None if !app.is_finished() => {
+                        self.stage = stage;
+                        return own.with(Progress::Settling);
+                    }
+                    Some(Err(error)) => {
+                        let mut error = host_input::refused(app, target, &error);
+                        if let Some(failure) = self.turn_error(true) {
+                            error.message = format!("{}; {failure}", error.message);
+                        }
+                        self.answer(Err(error));
+                        return own.with(Progress::Answered);
+                    }
+                    Some(Ok(())) | None => {
+                        let node = *node;
+                        is_settled = self.run_turns_after_action(app, &mut own);
+                        stage = Stage::Acted {
+                            node,
+                            is_resized: false,
+                            asked: None,
+                        };
+                    }
+                }
+            }
             if !is_settled && !matches!(stage, Stage::Over) && !(self.is_late)() {
                 self.stage = stage;
                 return own.with(Progress::Settling);
@@ -207,6 +249,25 @@ impl Handling {
                         rows => Question::Node(params.target, rows.flatten()),
                     },
                     Call::Screenshot(params) => Question::Screenshot(params),
+                    Call::Action(params) if params.action.is_input() => {
+                        match host_input::begin(app, &params) {
+                            Ok((node, inputting)) => {
+                                stage = Stage::Inputting {
+                                    node,
+                                    target: params.target,
+                                    inputting,
+                                };
+                                continue;
+                            }
+                            Err(mut error) => {
+                                if let Some(pending) = self.pending_failure() {
+                                    error.message = format!("{}; {pending}", error.message);
+                                }
+                                self.answer(Err(error));
+                                return own.with(Progress::Answered);
+                            }
+                        }
+                    }
                     Call::Action(params) => match act(app, params) {
                         Ok((node, action)) => {
                             let is_resized = matches!(action, Action::Resize { .. });
@@ -251,8 +312,10 @@ impl Handling {
                         asked,
                     }
                 }
-                // `New` is over by now.
-                Stage::New(_) | Stage::Over => return own.with(Progress::Answered),
+                // `New` and `Inputting` are over by now.
+                Stage::New(_) | Stage::Inputting { .. } | Stage::Over => {
+                    return own.with(Progress::Answered);
+                }
             };
             let Some(reply) = self.reply.take() else {
                 return own.with(Progress::Answered);
@@ -659,6 +722,12 @@ impl Asked {
 
 /// Performs an action. Its effects follow with the next turn.
 fn act(app: &Application, params: ActionParams) -> Result<(NodeId, Action), Error> {
+    let is_for_input = params.with.is_some() || params.button.is_some() || params.double.is_some();
+    if is_for_input {
+        let message = "\"with\" and \"button\" are for \"press\" and \"drag\" only, and \"double\" \
+                       for \"press\"";
+        return Err(Error::new(codes::INVALID_PARAMS, message));
+    }
     let action = match (params.action, params.value) {
         (ActionKind::Click, value @ Some(_)) => return answer(app, &params.target, value),
         (ActionKind::Click, None) => Action::Click,
@@ -688,7 +757,8 @@ fn act(app: &Application, params: ActionParams) -> Result<(NodeId, Action), Erro
             };
             Action::Resize { width, height }
         }
-        (ActionKind::SetValue | ActionKind::Resize, None) | (_, Some(_)) => {
+        // Input for a NativeHost has gone its own way: see `host_input`.
+        _ => {
             return Err(Error::new(codes::INVALID_PARAMS, VALUE_FOR_SET_VALUE));
         }
     };
@@ -787,6 +857,33 @@ fn no_answer(action: &Action) -> &'static str {
     }
 }
 
+pub(crate) fn reason_of(error: &ActionError) -> Refusal {
+    match error {
+        ActionError::Hidden => Refusal::Hidden,
+        ActionError::Covered(_) | ActionError::Behind(_) => Refusal::Covered,
+        ActionError::Disabled => Refusal::Disabled,
+        ActionError::Unsupported | ActionError::NotPossible(_) => Refusal::Unsupported,
+        ActionError::NotReady => Refusal::NotReady,
+        ActionError::StaleNode(_) | ActionError::Failed(_) => Refusal::Failed,
+        ActionError::Partly { error, .. } => reason_of(error),
+    }
+}
+
+/// What to do about the window that is in front of that of a node.
+pub(crate) fn in_front(app: &Application, front: NodeId) -> String {
+    let snapshot = Snapshot::take(app);
+    let front = snapshot.position(front).map(|front| {
+        let kind = snapshot.entries[front].kind;
+        let end = match kind {
+            kind if kind.is_answered() => "answered",
+            _ => "closed",
+        };
+        let (kind, path) = (kind.name(), snapshot.path(front));
+        format!("the {kind} {path:?} is in front of its window and has to be {end} first")
+    });
+    front.unwrap_or_default()
+}
+
 fn perform(
     app: &Application,
     target: &str,
@@ -795,14 +892,7 @@ fn perform(
     action: Action,
 ) -> Result<(NodeId, Action), Error> {
     app.perform(node, &action).map_err(|error| {
-        let reason = match error {
-            ActionError::Hidden => Refusal::Hidden,
-            ActionError::Covered(_) => Refusal::Covered,
-            ActionError::Disabled => Refusal::Disabled,
-            ActionError::Unsupported => Refusal::Unsupported,
-            ActionError::NotReady => Refusal::NotReady,
-            ActionError::StaleNode(_) | ActionError::Failed(_) => Refusal::Failed,
-        };
+        let reason = reason_of(&error);
         let instead = match (kind, &action) {
             (WidgetKind::Checkbox | WidgetKind::Toggle, Action::SetValue(_)) => Some("toggle"),
             (WidgetKind::Button, Action::SetValue(_)) => Some("click"),
@@ -831,21 +921,7 @@ fn perform(
                 )
             }
             _ => match error {
-                ActionError::Covered(front) => {
-                    let snapshot = Snapshot::take(app);
-                    let front = snapshot.position(front).map(|front| {
-                        let kind = snapshot.entries[front].kind;
-                        let end = match kind {
-                            kind if kind.is_answered() => "answered",
-                            _ => "closed",
-                        };
-                        let (kind, path) = (kind.name(), snapshot.path(front));
-                        format!(
-                            "the {kind} {path:?} is in front of its window and has to be {end} first"
-                        )
-                    });
-                    format!("{target}: {}", front.unwrap_or_default())
-                }
+                ActionError::Covered(front) => format!("{target}: {}", in_front(app, front)),
                 _ => format!("{}: {error}", target),
             },
         };
@@ -926,13 +1002,13 @@ fn screenshot(
     })
 }
 
-fn refused(reason: Refusal, message: String) -> Error {
+pub(crate) fn refused(reason: Refusal, message: String) -> Error {
     Error {
         code: codes::REFUSED,
         message,
         data: Some(ErrorData {
             reason: Some(reason),
-            paths: Vec::new(),
+            ..ErrorData::default()
         }),
     }
 }

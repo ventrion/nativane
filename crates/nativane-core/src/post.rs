@@ -198,6 +198,9 @@ pub(crate) struct Shared {
     /// stored before the flag is set, and a turn clears the flag before it
     /// looks for changes, so none is missed.
     requested: AtomicBool,
+    /// Whether the application itself has requested that turn, and not only what follows
+    /// each of them.
+    wanted: AtomicBool,
     /// Whether `quit` was called.
     is_quitting: AtomicBool,
     /// From [`Backend::turn_requester`](crate::Backend::turn_requester).
@@ -209,12 +212,18 @@ impl Shared {
         Shared {
             waiting: Mutex::new(Some(Waiting::default())),
             requested: AtomicBool::new(false),
+            wanted: AtomicBool::new(false),
             is_quitting: AtomicBool::new(false),
             requester,
         }
     }
 
     pub fn request_turn(&self) {
+        self.wanted.store(true, Ordering::SeqCst);
+        self.request_any_turn();
+    }
+
+    fn request_any_turn(&self) {
         if !self.requested.swap(true, Ordering::SeqCst) {
             (self.requester)();
         }
@@ -231,6 +240,12 @@ impl Shared {
         self.requested.load(Ordering::SeqCst)
     }
 
+    /// The same, but not for a turn that only a callback of
+    /// [`follow_turns`](Poster::follow_turns) needs.
+    pub fn is_turn_wanted(&self) -> bool {
+        self.wanted.load(Ordering::SeqCst)
+    }
+
     /// `quit` was called. Returns whether that is new. A turn has to follow.
     pub fn start_quitting(&self) -> bool {
         !self.is_quitting.swap(true, Ordering::SeqCst)
@@ -243,6 +258,7 @@ impl Shared {
     /// Starts a turn: returns the callbacks that were posted since the last one.
     pub fn take(&self) -> VecDeque<Callback> {
         self.requested.store(false, Ordering::SeqCst);
+        self.wanted.store(false, Ordering::SeqCst);
         let mut waiting = self.lock();
         waiting
             .as_mut()
@@ -267,7 +283,7 @@ impl Shared {
             waiting.is_after_turn = false;
         }
         if self.has_after_turn() {
-            self.request_turn();
+            self.request_any_turn();
         }
     }
 

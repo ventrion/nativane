@@ -9,9 +9,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use nativane_core::{
     Action, ActionError, Application, Backend, BackendError, BackendInfo, Capability, CaptureError,
-    Children, CopyRequest, Event, EventKind, Image, ImageFileError, InputEvent, InputSink, Insets,
-    LayoutMode, MeasureRequest, NodeId, Observed, Op, PasteRequest, PropertyId, Rect, Size,
-    TurnError, Value, WidgetKind,
+    Children, CopyRequest, Event, EventKind, Image, ImageFileError, InputEvent, InputRequest,
+    InputSink, Insets, LayoutMode, MeasureRequest, NodeId, Observed, Op, PasteRequest, PropertyId,
+    Rect, Size, TurnError, Value, WidgetKind,
 };
 
 /// An application on a recording backend.
@@ -60,6 +60,14 @@ pub struct Control {
     pub composing: bool,
     /// Of Tabs: the page that they show.
     pub page: Option<NodeId>,
+    /// Of a MenuItem: its `checked` was set.
+    pub has_mark: bool,
+}
+
+impl Control {
+    fn gets_box(&self, property: PropertyId) -> bool {
+        self.kind == WidgetKind::MenuItem && property == PropertyId::Checked && !self.has_mark
+    }
 }
 
 struct RecordingBackend(Rc<Platform>);
@@ -342,6 +350,7 @@ impl Platform {
                     caret: 0,
                     composing: false,
                     page: None,
+                    has_mark: false,
                 };
                 if controls.insert(node, control).is_some() {
                     return Err(format!("{node:?} is created twice"));
@@ -356,12 +365,14 @@ impl Platform {
                 let control = controls.get_mut(&node).unwrap();
                 match control.properties.get(&property) {
                     None => return Err(format!("{node:?} has no {property:?}")),
-                    Some(old) if old == value => {
+                    // The first `checked` of a MenuItem also tells that it has a box.
+                    Some(old) if old == value && !control.gets_box(property) => {
                         return Err(format!("{node:?} has {property:?} = {value:?} already"));
                     }
                     Some(_) => {}
                 }
                 property.check(value).map_err(|error| error.to_string())?;
+                control.has_mark |= control.gets_box(property);
                 self.set(node, control, property, value);
             }
             Op::Insert {
@@ -572,6 +583,8 @@ impl Backend for RecordingBackend {
     fn copy_text(&mut self, _: CopyRequest) {}
 
     /// Forgets to answer.
+    fn input(&mut self, _: NodeId, _: InputRequest) {}
+
     fn paste_text(&mut self, _: PasteRequest) {}
 
     fn capture(&mut self, _: NodeId) -> Result<Image, CaptureError> {

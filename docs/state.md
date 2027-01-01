@@ -29,5 +29,5 @@ This is an alpha: the API still changes, and a new version may break an applicat
 
 ## Next
 
-- Keys and the pointer in the inspection, so that an agent can try a control that you have written.
-- The texts of menu entries such as Copy and Quit in the language of the user, with GTK4.
+- Keys and the pointer of an agent for a control that you have written, which GTK4 has already, on Windows and macOS.
+- The texts of menu entries such as Copy and Quit in the language of the user, as GTK4 has them, on Windows and macOS.

@@ -86,11 +86,11 @@ impl Program {
 
     /// What the program says to an action, if it refuses it.
     fn act(&mut self, target: &str, action: ActionKind, value: Option<&str>) -> Result<(), String> {
-        let action = Call::Action(ActionParams {
-            target: target.into(),
+        let action = Call::Action(ActionParams::new(
+            target,
             action,
-            value: value.map(|text| Argument::String(text.into())),
-        });
+            value.map(|text| Argument::String(text.into())),
+        ));
         let answer = self
             .client
             .call(action)

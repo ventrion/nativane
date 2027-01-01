@@ -462,6 +462,8 @@ pub enum Capability {
     Menus,
     /// The backend shows an OpenDialog and a SaveDialog. Without it, each counts as cancelled when it is opened.
     FileDialogs,
+    /// An agent can use the pointer and keys of a user on the widget in a NativeHost.
+    HostInput,
 }
 
 impl Capability {
@@ -472,6 +474,7 @@ impl Capability {
         Capability::NativeHost,
         Capability::Menus,
         Capability::FileDialogs,
+        Capability::HostInput,
     ];
 
     /// The name in the API spec.
@@ -482,6 +485,7 @@ impl Capability {
             Capability::NativeHost => "native_host",
             Capability::Menus => "menus",
             Capability::FileDialogs => "file_dialogs",
+            Capability::HostInput => "host_input",
         }
     }
 }

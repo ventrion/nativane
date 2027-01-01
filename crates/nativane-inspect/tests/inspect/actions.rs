@@ -121,11 +121,7 @@ fn an_impossible_action_says_why() {
         (ActionKind::SetValue, None),
         (ActionKind::Click, Some(Argument::Number(1.0))),
     ] {
-        let params = ActionParams {
-            target: "button".into(),
-            action,
-            value,
-        };
+        let params = ActionParams::new("button", action, value);
         let request = Request {
             jsonrpc: Version::V2,
             id: Id::Number(1.into()),

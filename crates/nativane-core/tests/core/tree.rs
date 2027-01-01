@@ -274,3 +274,35 @@ fn an_insertion_that_makes_a_tree_too_deep_is_refused() {
     app.append(below[27], leaf).unwrap();
     harness.turn();
 }
+
+#[test]
+fn the_backend_hears_once_that_the_mark_of_a_menu_item_is_set() {
+    let harness = Harness::new();
+    let (window, _) = harness.window();
+    let menu = harness.child(window, WidgetKind::Menu);
+    let item = harness.child(menu, WidgetKind::MenuItem);
+    let check = harness.child(menu, WidgetKind::MenuItem);
+    harness.turn();
+
+    let set = |node, checked: bool| {
+        let set = harness
+            .app
+            .set(node, PropertyId::Checked, Value::Bool(checked));
+        set.unwrap();
+    };
+    let told = |node, checked: bool| Op::Set {
+        node,
+        property: PropertyId::Checked,
+        value: Value::Bool(checked),
+    };
+    // Also the default, as there was no box before; twice in one turn counts once.
+    set(item, false);
+    set(check, true);
+    set(check, false);
+    assert_eq!(harness.turn(), [told(item, false), told(check, false)]);
+    set(item, false);
+    assert_eq!(harness.turn(), []);
+    set(item, true);
+    set(item, false);
+    assert_eq!(harness.turn(), []);
+}

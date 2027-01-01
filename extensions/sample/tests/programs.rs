@@ -65,11 +65,11 @@ impl Program {
     }
 
     fn act(&mut self, target: &str, action: ActionKind, value: Option<&str>) {
-        let action = Call::Action(ActionParams {
-            target: target.into(),
+        let action = Call::Action(ActionParams::new(
+            target,
             action,
-            value: value.map(|text| Argument::String(text.into())),
-        });
+            value.map(|text| Argument::String(text.into())),
+        ));
         let result: ActionResult = self.client.call(action).unwrap().read().unwrap();
         assert_eq!(result.turn_error, None);
     }
