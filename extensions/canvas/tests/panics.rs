@@ -1,26 +1,53 @@
-//! A drawing that panics, in a program of its own, as a panic that crosses a function of the
-//! platform ends the process. macOS has these tests in its own program, `appkit`.
+//! A drawing that panics, in a program of its own, as a panic may end the process. macOS has
+//! these tests in its own program, `appkit`.
 #![allow(clippy::unwrap_used)]
 
-/// With the controls of the platform: `run` returns with the panic.
+/// With the controls of the platform.
 #[cfg(all(any(target_os = "linux", windows), feature = "widget"))]
-#[test]
-fn a_panic_in_a_drawing_comes_out_of_run() {
+fn run_with_a_drawing_that_panics() -> Result<(), nativane::RunError> {
     use nativane::App;
     use nativane_canvas::{Pen, canvas};
 
-    let run = std::panic::catch_unwind(|| {
-        App::new("dev.nativane.Panics").run(|ui| {
-            let main = ui.window().title("Fails").width(300).height(200);
-            let draw = |_: &mut Pen, _: &()| panic!("the drawing has failed");
-            main.child(canvas(ui, ui.state(()), draw));
-        })
-    });
+    App::new("dev.nativane.Panics").run(|ui| {
+        let main = ui.window().title("Fails").width(300).height(200);
+        let draw = |_: &mut Pen, _: &()| panic!("the drawing has failed");
+        main.child(canvas(ui, ui.state(()), draw));
+    })
+}
+
+#[cfg(all(windows, feature = "widget"))]
+#[test]
+fn a_panic_in_a_drawing_comes_out_of_run() {
+    let run = std::panic::catch_unwind(run_with_a_drawing_that_panics);
     let panic = run.expect_err("`run` has returned without the panic");
     assert_eq!(
         panic.downcast_ref::<&str>(),
         Some(&"the drawing has failed")
     );
+}
+
+/// With GTK4 a panic in a turn ends the process, as it cannot go through GLib, and so does
+/// this one, which goes on in a turn. The test runs once more, in a process that may end.
+#[cfg(all(target_os = "linux", feature = "widget"))]
+#[test]
+fn a_panic_in_a_drawing_ends_the_process_as_one_in_a_turn_does() {
+    use std::os::unix::process::ExitStatusExt;
+
+    if std::env::var_os("NATIVANE_PANICS").is_some() {
+        let _ = run_with_a_drawing_that_panics();
+        return;
+    }
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "--nocapture"])
+        .arg("a_panic_in_a_drawing_ends_the_process_as_one_in_a_turn_does")
+        .env("NATIVANE_PANICS", "1")
+        .env("RUST_BACKTRACE", "0")
+        .output()
+        .unwrap();
+    let printed = String::from_utf8_lossy(&output.stderr);
+    // SIGABRT.
+    assert_eq!(output.status.signal(), Some(6), "{printed}");
+    assert!(printed.contains("the drawing has failed"), "{printed}");
 }
 
 /// Without a screen: the panic comes out of the turns, as that of a handler does, the canvas
