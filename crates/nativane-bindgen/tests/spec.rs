@@ -1015,7 +1015,8 @@ fn a_name_that_the_binding_for_typescript_has_itself_is_refused() {
             let keyword = words.find(|word| !["abstract", "declare"].contains(word))?;
             let name = words.next()?;
             let name = name.split(|c: char| !c.is_alphanumeric()).next()?;
-            let is_a_type = ["class", "type", "interface"].contains(&keyword);
+            // And no list of names, which are declared elsewhere.
+            let is_a_type = ["class", "type", "interface"].contains(&keyword) && !name.is_empty();
             is_a_type.then(|| name.to_owned())
         }));
     }

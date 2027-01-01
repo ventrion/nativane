@@ -1,53 +1,166 @@
-// What the tests of the loop share: acting as the user, and looking behind the handles.
+// What the tests share: they act as the user, with the functions that the feature
+// `test-support` of the library adds (crates/nativane-ffi/tests/c/support.h).
 
 import assert from "node:assert/strict";
-import { setTimeout as after } from "node:timers/promises";
+import { setImmediate } from "node:timers/promises";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 
+import { Application } from "../src/application.ts";
+import { InterfaceError, NativaneError } from "../src/errors.ts";
 import type { Ui } from "../src/generated.ts";
 import { native, type ForTests } from "../src/native.ts";
 import type { Node } from "../src/node.ts";
-import { run } from "../src/run.ts";
 
-/** The functions of the addon with those of a build for the tests. */
+export const ID = "dev.nativane.Test";
+
 export const acts = native as typeof native & ForTests;
 
-/** Whether the library shows windows, and is not the one without a screen. */
-export const hasPlatform = (process.env["NATIVANE_TEST_BACKEND"] ?? "headless") !== "headless";
+/** The steps of a test. Each goes on after a `yield` in a turn of its own. */
+export type Steps = Generator<void, void, void>;
 
-/** The application of a node. */
-export const appOf = (node: Node): bigint =>
-  (node as unknown as { app_: { handle: bigint } }).app_.handle;
-
-/** Once every application that runs has had a step, the first of which shows its interface.
- * A step comes before Node looks for events, and an immediate after that. The first may be
- * of the round in which the application was begun. */
-export const stepped = (): Promise<void> =>
-  new Promise((done) => void setImmediate(() => void setImmediate(done)));
-
-/** Acts as the user, as soon as the node is shown. */
-export async function perform(node: Node, action: string): Promise<void> {
-  const since = Date.now();
-  // A wrong call before that would be one of the function that builds the interface.
-  await stepped();
-  while (acts.testPerform(node.handle_, action) !== 0) {
-    assert.ok(Date.now() - since < 10_000, native.lastError());
-    await after(1);
-  }
+/**
+ * Runs an application that ends by itself. `steps` builds the interface until its first `yield`.
+ * What it throws comes out of here, and so do errors for which there is no `onError`.
+ */
+export async function run(
+  steps: (ui: Ui, app: Application) => Steps,
+  onError?: (error: NativaneError) => unknown,
+): Promise<void> {
+  const before = native.callbacks();
+  const errors: NativaneError[] = [];
+  const app = new Application(ID, onError ?? ((error) => errors.push(error)));
+  let failure: { thrown: unknown } | undefined;
+  app.build((ui) => {
+    const left = steps(ui, app);
+    left.next();
+    const next = (): void => {
+      try {
+        if (left.next().done === true) ui.quit();
+        else ui.post(next);
+      } catch (thrown) {
+        failure = { thrown };
+        ui.quit();
+      }
+    };
+    // In the first turn there are no controls yet.
+    ui.post(() => ui.post(next));
+  });
+  await runToEnd(app);
+  if (failure !== undefined) throw failure.thrown;
+  assert.deepEqual(errors, []);
+  // The library has released everything.
+  assert.equal(native.callbacks(), before);
 }
 
-const begun = new Set<bigint>();
+/** Does the steps of an application. Promises go on between them. */
+export async function runToEnd(app: Application, expected = 0): Promise<void> {
+  const end = performance.now() + 20_000;
+  let status;
+  while ((status = acts.testStep(app.handle)) === 1) {
+    assert.ok(performance.now() < end, "the application does not end");
+    await setImmediate();
+  }
+  assert.equal(status, expected, native.lastError());
+  app.ended();
+}
 
-/** `run`, for a test that calls `endAll` after it: one that fails leaves its window open. */
-export const begin = (id: string, build: (ui: Ui) => void): Promise<void> =>
-  run(id, (ui) => {
-    begun.add((ui as unknown as { app_: { handle: bigint } }).app_.handle);
-    build(ui);
+/** For a step that looks at what comes later, as after an `await`. */
+export function* until(isThere: () => boolean): Steps {
+  const end = performance.now() + 10_000;
+  while (!isThere() && performance.now() < end) yield;
+  assert.ok(isThere());
+}
+
+/** The errors of an interface, which was refused, without their places. */
+export function refusal(build: (ui: Ui) => void): string[] {
+  return wrongCalls(build).map(({ method, reason }) => `${method}: ${reason}`);
+}
+
+/** The same with all that is in them. */
+export function wrongCalls(build: (ui: Ui) => void): NativaneError[] {
+  const before = native.callbacks();
+  const app = new Application(ID);
+  let refused: NativaneError[] = [];
+  assert.throws(() => app.build(build), (error) => {
+    if (!(error instanceof InterfaceError)) throw error;
+    refused = error.errors as NativaneError[];
+    return true;
   });
+  assert.equal(native.callbacks(), before);
+  return refused;
+}
 
-/** Ends what is still open. */
-export async function endAll(): Promise<void> {
-  // One that has ended refuses it.
-  const left = [...begun].filter((app) => native.appQuit(app) === 0);
-  begun.clear();
-  if (left.length > 0) await after(20);
+/** What is printed to stderr meanwhile. */
+export async function printed(run: () => unknown): Promise<string> {
+  const { write } = process.stderr;
+  let text = "";
+  process.stderr.write = (chunk: string | Uint8Array): boolean => {
+    text += chunk.toString();
+    return true;
+  };
+  try {
+    await run();
+  } finally {
+    process.stderr.write = write;
+  }
+  return text;
+}
+
+/**
+ * Does what a user does: "click", "toggle", "submit", "focus", "close", "answer confirm",
+ * "type <text>" or "select <key> <key>". The effect is there after the next turn.
+ */
+export function perform(node: Node | bigint, action: string): void {
+  const handle = typeof node === "bigint" ? node : node.handle_;
+  assert.equal(acts.testPerform(handle, action), 0, `${action}: ${native.lastError()}`);
+}
+
+/** What has no handle here, such as the row of a List. */
+export function childOf(node: Node | bigint, index: number): bigint {
+  return acts.testChild(typeof node === "bigint" ? node : node.handle_, index);
+}
+
+/** The node with all that is in it, as the core has it. */
+export function described(node: Node | bigint): string {
+  return acts.testDescribe(typeof node === "bigint" ? node : node.handle_);
+}
+
+/**
+ * The rows that the platform was sent: "3 rows, 0-2 in view, a=x|y, *b=" with a * for a
+ * selected one and a ? for one without texts.
+ */
+export function rows(table: Node): string {
+  return acts.testRows(table.handle_);
+}
+
+/** The line of the caller, or one so many below it. */
+export function line(below = 0): number {
+  const frame = new Error().stack!.split("\n")[2]!;
+  return Number(/:(\d+):\d+\)?$/.exec(frame)![1]) + below;
+}
+
+setFlagsFromString("--expose-gc");
+const gc = runInNewContext("gc") as () => void;
+
+/** Lets the garbage collector and its finalizers run until it is so. */
+export async function collected(isSo: () => boolean): Promise<void> {
+  const end = performance.now() + 10_000;
+  do {
+    gc();
+    // What a WeakRef was asked for stays until this, so not before the check.
+    await setImmediate();
+    await setImmediate();
+    if (isSo()) return;
+    await setImmediate();
+  } while (performance.now() < end);
+  assert.fail("it is not collected");
+}
+
+/** The same for a step of an application. */
+export function* untilCollected(isSo: () => boolean): Steps {
+  let result: { error?: unknown } | undefined;
+  collected(isSo).then(() => result = {}, (error) => result = { error });
+  while (result === undefined) yield;
+  if (result.error !== undefined) throw result.error;
 }

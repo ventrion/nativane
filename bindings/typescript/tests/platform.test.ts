@@ -7,7 +7,7 @@ import { test } from "node:test";
 
 import type { Window } from "../src/generated.ts";
 import { run } from "../src/run.ts";
-import { acts, hasPlatform, stepped } from "./support.ts";
+import { acts, hasPlatform, stepped } from "./running.ts";
 
 const skip = !hasPlatform;
 

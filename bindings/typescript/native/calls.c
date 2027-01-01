@@ -16,17 +16,48 @@
 #include "calls.h"
 #include "loop.h"
 
-#ifdef _MSC_VER
-#define NATIVANE_THREAD __declspec(thread)
-#else
-#define NATIVANE_THREAD _Thread_local
+#define MOST_ARGUMENTS 7
+
+/* ---- One environment of Node ----
+
+   Every worker has an environment of its own, on a thread of its own, and loads the
+   addon for itself. So there is no variable here that all of them would share. */
+
+typedef struct {
+    napi_env env;
+    /* Node has taken the environment down, and its references with it. The library
+       may still have callbacks then, which it gives up later. */
+    bool is_gone;
+    /* The callbacks that the library has and has not released. */
+    size_t living;
+#ifdef NATIVANE_TEST_SUPPORT
+    /* Stands for a text that is too long for Node. */
+    bool has_no_room;
+    /* Of testDestroyAtEnd. */
+    nva_app at_end;
 #endif
+} environment;
 
-#define MOST_ARGUMENTS 5
+static environment *environment_of(napi_env env)
+{
+    void *data = NULL;
+    napi_get_instance_data(env, &data);
+    return data;
+}
 
-/* The callbacks that the library has and has not released, for the tests. Every
-   worker of Node has a thread of its own and loads the addon for itself. */
-static NATIVANE_THREAD size_t living;
+static void free_if_unused(environment *of)
+{
+    if (of->is_gone && of->living == 0)
+        free(of);
+}
+
+/* Runs before Node deletes the references. */
+static void take_down(void *data)
+{
+    environment *of = data;
+    of->is_gone = true;
+    free_if_unused(of);
+}
 
 /* ---- What arrives from JavaScript ----
 
@@ -95,6 +126,17 @@ static bool to_whole(napi_env env, napi_value value, double least, double most, 
     return true;
 }
 
+/* A number of things, or the place of one. */
+static bool to_size(napi_env env, napi_value value, size_t *result)
+{
+    /* The largest whole number that a number of JavaScript tells from the next. */
+    double number = 0;
+    if (!to_whole(env, value, 0, 9007199254740991.0, &number))
+        return false;
+    *result = number < (double)SIZE_MAX ? (size_t)number : SIZE_MAX;
+    return true;
+}
+
 /* The caller frees `*text`, which also ends with a NUL. */
 static bool to_text(napi_env env, napi_value value, char **text, size_t *size)
 {
@@ -133,6 +175,14 @@ static bool to_array(napi_env env, napi_value value, uint32_t *count)
     if (napi_is_array(env, value, &is_array) != napi_ok || !is_array
             || napi_get_array_length(env, value, count) != napi_ok)
         return refuse(env, "an array is expected");
+    return true;
+}
+
+static bool is_function(napi_env env, napi_value value)
+{
+    napi_valuetype type;
+    if (napi_typeof(env, value, &type) != napi_ok || type != napi_function)
+        return refuse(env, "a function is expected");
     return true;
 }
 
@@ -216,61 +266,125 @@ static napi_value from_handle(napi_env env, uint64_t handle)
     return result;
 }
 
+static napi_value from_number(napi_env env, double number)
+{
+    napi_value result = NULL;
+    napi_create_double(env, number, &result);
+    return result;
+}
+
+/* A text for people, which is short. */
+static napi_value from_message(napi_env env, const char *message)
+{
+    napi_value result = NULL;
+    napi_create_string_utf8(env, message, NAPI_AUTO_LENGTH, &result);
+    return result;
+}
+
+/* There is a limit to the length of a text in JavaScript, which is half a gigabyte. */
 static napi_value from_text(napi_env env, const char *text, size_t size)
 {
     napi_value result = NULL;
-    napi_create_string_utf8(env, text, size, &result);
+#ifdef NATIVANE_TEST_SUPPORT
+    if (environment_of(env)->has_no_room)
+        return NULL;
+#endif
+    if (napi_create_string_utf8(env, text, size, &result) != napi_ok) {
+        /* V8 throws for one that is too long, and nobody here is to get that. */
+        napi_value exception;
+        napi_get_and_clear_last_exception(env, &exception);
+        return NULL;
+    }
     return result;
+}
+
+static napi_value from_texts(napi_env env, const char *const *texts, const size_t *sizes,
+        size_t count)
+{
+    napi_value array = NULL;
+    if (count > UINT32_MAX || napi_create_array_with_length(env, count, &array) != napi_ok)
+        return NULL;
+    for (size_t i = 0; i < count; i++) {
+        /* There may be as many as a Table has records. */
+        napi_handle_scope scope;
+        if (napi_open_handle_scope(env, &scope) != napi_ok)
+            return NULL;
+        napi_value element = from_text(env, texts[i], sizes[i]);
+        bool is_good = element != NULL
+                && napi_set_element(env, array, (uint32_t)i, element) == napi_ok;
+        napi_close_handle_scope(env, scope);
+        if (!is_good)
+            return NULL;
+    }
+    return array;
 }
 
 /* ---- Callbacks ---- */
 
-/* The user data of every callback: a function of JavaScript. */
+#define MOST_FUNCTIONS 4
+
+/* The user data of every callback: a function of JavaScript, or those for the
+   records of a Table or a List. */
 typedef struct {
-    napi_env env;
-    napi_ref function;
+    environment *of;
+    napi_ref functions[MOST_FUNCTIONS];
+    /* Which of them is told that the library has released this, or -1. */
+    int released;
 } callback;
+
+static void forget(callback *kept)
+{
+    for (int i = 0; i < MOST_FUNCTIONS; i++) {
+        if (kept->functions[i] != NULL)
+            napi_delete_reference(kept->of->env, kept->functions[i]);
+    }
+    free(kept);
+}
 
 /* NULL if it has thrown. What this returns goes to the library, which releases it
    exactly once, also if it refuses the call. */
-static callback *keep(napi_env env, napi_value function)
+static callback *keep(napi_env env, size_t count, const napi_value *functions)
 {
-    napi_valuetype type;
-    if (napi_typeof(env, function, &type) != napi_ok || type != napi_function) {
-        refuse(env, "a function is expected");
-        return NULL;
-    }
-    callback *kept = malloc(sizeof *kept);
+    callback *kept = calloc(1, sizeof *kept);
     if (kept == NULL) {
         no_memory(env);
         return NULL;
     }
-    kept->env = env;
-    if (napi_create_reference(env, function, 1, &kept->function) != napi_ok) {
-        free(kept);
-        refuse(env, "the function cannot be kept");
-        return NULL;
+    kept->of = environment_of(env);
+    kept->released = -1;
+    for (size_t i = 0; i < count; i++) {
+        if (!is_function(env, functions[i])) {
+            forget(kept);
+            return NULL;
+        }
+        if (napi_create_reference(env, functions[i], 1, &kept->functions[i]) != napi_ok) {
+            refuse(env, "the function cannot be kept");
+            forget(kept);
+            return NULL;
+        }
     }
-    living++;
+    kept->of->living++;
     return kept;
 }
 
-static void release(void *user_data)
+/* The callback that runs has failed, and the library tells the application. */
+static void fail(const char *why)
 {
-    callback *kept = user_data;
-    napi_delete_reference(kept->env, kept->function);
-    free(kept);
-    living--;
+    nva_callback_fail(why, NVA_STRLEN);
 }
 
 /* An exception must not stay pending while the library goes on: it is told that
-   the callback has failed. */
+   the callback has failed. What the library calls are functions of the binding, which
+   throw nothing but an Error. Without one Node is about to end this thread, and runs no
+   JavaScript any more that could be told of something. */
 static void report(napi_env env)
 {
     napi_value exception, text;
     char message[1024] = "";
     size_t size = 0;
-    if (napi_get_and_clear_last_exception(env, &exception) != napi_ok)
+    bool is_error = false;
+    if (napi_get_and_clear_last_exception(env, &exception) != napi_ok
+            || napi_is_error(env, exception, &is_error) != napi_ok || !is_error)
         return;
     if (napi_coerce_to_string(env, exception, &text) != napi_ok
             || napi_get_value_string_utf8(env, text, message, sizeof message, &size) != napi_ok) {
@@ -281,34 +395,29 @@ static void report(napi_env env)
     nva_callback_fail(message, size);
 }
 
-/* What a callback has between `enter` and `leave`. The function may be released
-   while it runs, so nothing is read from the user data after `call`. */
+/* What a callback has between `enter` and `leave`. The user data may be released
+   while the function runs, so nothing is read from it after that has begun. */
 typedef struct {
     napi_env env;
     napi_handle_scope scope;
     napi_value function;
 } running;
 
-static bool enter(void *user_data, running *now)
+/* `which` of the functions is to be called. */
+static bool enter(void *user_data, int which, running *now)
 {
     callback *kept = user_data;
-    now->env = kept->env;
+    if (kept->of->is_gone)
+        return false;
+    now->env = kept->of->env;
     if (napi_open_handle_scope(now->env, &now->scope) != napi_ok)
         return false;
-    if (napi_get_reference_value(now->env, kept->function, &now->function) != napi_ok) {
+    if (napi_get_reference_value(now->env, kept->functions[which], &now->function) != napi_ok
+            || now->function == NULL) {
         napi_close_handle_scope(now->env, now->scope);
         return false;
     }
     return true;
-}
-
-static void call(running *now, size_t count, const napi_value *arguments)
-{
-    napi_value global, result;
-    if (napi_get_global(now->env, &global) == napi_ok
-            && napi_call_function(now->env, global, now->function, count, arguments, &result)
-                    == napi_pending_exception)
-        report(now->env);
 }
 
 static void leave(running *now)
@@ -316,6 +425,22 @@ static void leave(running *now)
     napi_close_handle_scope(now->env, now->scope);
 }
 
+/* Calls a function that computes. Nothing else of the application runs before this
+   returns. NULL if the function has failed. */
+static napi_value compute(running *now, size_t count, const napi_value *arguments)
+{
+    napi_value global, result = NULL;
+    if (napi_get_global(now->env, &global) != napi_ok)
+        return NULL;
+    napi_status status =
+            napi_call_function(now->env, global, now->function, count, arguments, &result);
+    if (status == napi_pending_exception)
+        report(now->env);
+    return status == napi_ok ? result : NULL;
+}
+
+/* Calls a function with which the application reacts to something. If nothing of
+   JavaScript is under way, Node then goes on with what was waiting for a promise. */
 static void react(running *now, size_t count, const napi_value *arguments)
 {
     napi_value global, result;
@@ -325,22 +450,44 @@ static void react(running *now, size_t count, const napi_value *arguments)
         report(now->env);
 }
 
+/* The same for a handler that gets one value, which is NULL if Node cannot make it. */
+static void react_to(running *now, napi_value argument)
+{
+    if (argument != NULL)
+        react(now, 1, &argument);
+    else
+        fail("Node cannot hold the value of the event, as it is too long");
+}
+
+/* Exactly once, at the latest when the application ends, or after that with the thread. */
+static void release(void *user_data)
+{
+    callback *kept = user_data;
+    environment *of = kept->of;
+    running now;
+    if (kept->released >= 0 && enter(kept, kept->released, &now)) {
+        /* It only takes note, and fails if Node is about to end a worker. */
+        napi_value global, result, exception;
+        if (napi_get_global(now.env, &global) == napi_ok
+                && napi_call_function(now.env, global, now.function, 0, NULL, &result) != napi_ok)
+            napi_get_and_clear_last_exception(now.env, &exception);
+        leave(&now);
+    }
+    of->living--;
+    if (of->is_gone) {
+        free(kept);
+        free_if_unused(of);
+    } else {
+        forget(kept);
+    }
+}
+
 static void on_task(void *user_data)
 {
     running now;
-    if (!enter(user_data, &now))
+    if (!enter(user_data, 0, &now))
         return;
     react(&now, 0, NULL);
-    leave(&now);
-}
-
-static void on_value(void *user_data, nva_value out)
-{
-    running now;
-    if (!enter(user_data, &now))
-        return;
-    napi_value argument = from_handle(now.env, out);
-    call(&now, 1, &argument);
     leave(&now);
 }
 
@@ -354,11 +501,11 @@ static void on_bool_event(void *user_data, nva_node node, nva_bool value)
 {
     (void)node;
     running now;
-    napi_value argument;
-    if (!enter(user_data, &now))
+    napi_value argument = NULL;
+    if (!enter(user_data, 0, &now))
         return;
-    if (napi_get_boolean(now.env, value != 0, &argument) == napi_ok)
-        call(&now, 1, &argument);
+    napi_get_boolean(now.env, value != 0, &argument);
+    react_to(&now, argument);
     leave(&now);
 }
 
@@ -366,24 +513,25 @@ static void on_f64_event(void *user_data, nva_node node, double value)
 {
     (void)node;
     running now;
-    napi_value argument;
-    if (!enter(user_data, &now))
+    if (!enter(user_data, 0, &now))
         return;
-    if (napi_create_double(now.env, value, &argument) == napi_ok)
-        call(&now, 1, &argument);
+    react_to(&now, from_number(now.env, value));
+    leave(&now);
+}
+
+static void on_text(void *user_data, const char *text, size_t size)
+{
+    running now;
+    if (!enter(user_data, 0, &now))
+        return;
+    react_to(&now, from_text(now.env, text, size));
     leave(&now);
 }
 
 static void on_string_event(void *user_data, nva_node node, const char *text, size_t size)
 {
     (void)node;
-    running now;
-    if (!enter(user_data, &now))
-        return;
-    napi_value argument = from_text(now.env, text, size);
-    if (argument != NULL)
-        call(&now, 1, &argument);
-    leave(&now);
+    on_text(user_data, text, size);
 }
 
 static void on_strings_event(void *user_data, nva_node node, const char *const *texts,
@@ -391,16 +539,97 @@ static void on_strings_event(void *user_data, nva_node node, const char *const *
 {
     (void)node;
     running now;
-    napi_value array;
-    if (!enter(user_data, &now))
+    if (!enter(user_data, 0, &now))
         return;
-    bool is_good = napi_create_array_with_length(now.env, count, &array) == napi_ok;
-    for (size_t i = 0; is_good && i < count; i++) {
-        napi_value element = from_text(now.env, texts[i], sizes[i]);
-        is_good = napi_set_element(now.env, array, (uint32_t)i, element) == napi_ok;
+    react_to(&now, from_texts(now.env, texts, sizes, count));
+    leave(&now);
+}
+
+/* Passes the value of a bound property, or the parts of a widget. */
+static void on_value(void *user_data, nva_value out)
+{
+    running now;
+    if (!enter(user_data, 0, &now))
+        return;
+    napi_value argument = from_handle(now.env, out);
+    compute(&now, 1, &argument);
+    leave(&now);
+}
+
+static nva_bool on_recompute(void *user_data)
+{
+    running now;
+    bool has_changed = false;
+    if (!enter(user_data, 0, &now))
+        return 0;
+    napi_value result = compute(&now, 0, NULL);
+    if (result != NULL)
+        napi_get_value_bool(now.env, result, &has_changed);
+    leave(&now);
+    return has_changed;
+}
+
+/* The functions for records: what makes the rows, the keys, and where some keys are. */
+enum { ROWS, KEYS, FIND, RELEASED };
+
+static void on_cells(void *user_data, size_t first, size_t count, size_t columns, nva_value out)
+{
+    running now;
+    if (!enter(user_data, ROWS, &now))
+        return;
+    napi_value arguments[] = {from_number(now.env, (double)first),
+            from_number(now.env, (double)count), from_number(now.env, (double)columns),
+            from_handle(now.env, out)};
+    compute(&now, 4, arguments);
+    leave(&now);
+}
+
+static void on_row(void *user_data, size_t index, nva_signal record, nva_node parent)
+{
+    running now;
+    if (!enter(user_data, ROWS, &now))
+        return;
+    napi_value arguments[] = {from_number(now.env, (double)index), from_handle(now.env, record),
+            from_handle(now.env, parent)};
+    compute(&now, 3, arguments);
+    leave(&now);
+}
+
+static void on_keys(void *user_data, size_t first, size_t count, nva_value out)
+{
+    running now;
+    if (!enter(user_data, KEYS, &now))
+        return;
+    napi_value arguments[] = {from_number(now.env, (double)first),
+            from_number(now.env, (double)count), from_handle(now.env, out)};
+    compute(&now, 3, arguments);
+    leave(&now);
+}
+
+/* The function returns the places, with -1 for a key that no record has. */
+static void on_find(void *user_data, const char *const *keys, const size_t *sizes, size_t count,
+        int64_t *places)
+{
+    running now;
+    if (!enter(user_data, FIND, &now))
+        return;
+    napi_value array = from_texts(now.env, keys, sizes, count);
+    if (array == NULL) {
+        fail("Node cannot hold the keys, as they are too long");
+    } else {
+        napi_value found = compute(&now, 1, &array);
+        for (size_t i = 0; found != NULL && i < count; i++) {
+            napi_handle_scope scope;
+            if (napi_open_handle_scope(now.env, &scope) != napi_ok)
+                break;
+            napi_value place;
+            int64_t number;
+            if (napi_get_element(now.env, found, (uint32_t)i, &place) == napi_ok
+                    && napi_get_value_int64(now.env, place, &number) == napi_ok)
+                places[i] = number;
+            napi_close_handle_scope(now.env, scope);
+        }
     }
-    if (is_good)
-        call(&now, 1, &array);
     leave(&now);
 }
 
@@ -503,13 +732,19 @@ SHAPE(insert)
 {
     TAKE(3);
     uint64_t child = 0;
-    double index = 0;
-    /* The largest whole number that a number of JavaScript tells from the next. */
-    if (!to_handle(env, arguments[1], &child)
-            || !to_whole(env, arguments[2], 0, 9007199254740991.0, &index))
+    size_t place = 0;
+    if (!to_handle(env, arguments[1], &child) || !to_size(env, arguments[2], &place))
         return NULL;
-    size_t place = index < (double)SIZE_MAX ? (size_t)index : SIZE_MAX;
     return from_status(env, entry->function.insert_(handle, child, place));
+}
+
+SHAPE(count)
+{
+    TAKE(2);
+    size_t number = 0;
+    if (!to_size(env, arguments[1], &number))
+        return NULL;
+    return from_status(env, entry->function.count_(handle, number));
 }
 
 SHAPE(strings)
@@ -524,21 +759,42 @@ SHAPE(strings)
     return from_status(env, status);
 }
 
-SHAPE(bind)
+/* What follows signals: a derived signal, an effect or a bound property. */
+static napi_value follow(napi_env env, const nativane_entry *entry, const napi_value *arguments,
+        uint64_t handle)
 {
-    TAKE(3);
     nva_signal *signals;
     uint32_t count = 0;
     if (!to_signals(env, arguments[1], &signals, &count))
         return NULL;
-    callback *kept = keep(env, arguments[2]);
+    callback *kept = keep(env, 1, &arguments[2]);
     if (kept == NULL) {
         free(signals);
         return NULL;
     }
-    nva_status status = entry->function.bind_(handle, signals, count, on_value, kept, release);
+    napi_value result = NULL;
+    switch (entry->shape) {
+    case NATIVANE_DERIVED:
+        result = from_handle(env, entry->function.derived_(handle, signals, count, on_recompute,
+                                          kept, release));
+        break;
+    case NATIVANE_EFFECT:
+        result = from_handle(env,
+                entry->function.effect_(handle, signals, count, on_task, kept, release));
+        break;
+    default:
+        result = from_status(env,
+                entry->function.bind_(handle, signals, count, on_value, kept, release));
+        break;
+    }
     free(signals);
-    return from_status(env, status);
+    return result;
+}
+
+SHAPE(signals)
+{
+    TAKE(3);
+    return follow(env, entry, arguments, handle);
 }
 
 /* The shapes of the events differ in the function that the library calls. */
@@ -546,7 +802,7 @@ SHAPE(bind)
     SHAPE(name)                                                                \
     {                                                                          \
         TAKE(2);                                                               \
-        callback *kept = keep(env, arguments[1]);                              \
+        callback *kept = keep(env, 1, &arguments[1]);                          \
         if (kept == NULL)                                                      \
             return NULL;                                                       \
         return from_status(env,                                                \
@@ -558,9 +814,54 @@ EVENT_SHAPE(bool_event, bool_event_, on_bool_event)
 EVENT_SHAPE(f64_event, f64_event_, on_f64_event)
 EVENT_SHAPE(string_event, string_event_, on_string_event)
 EVENT_SHAPE(strings_event, strings_event_, on_strings_event)
+EVENT_SHAPE(task, task_, on_task)
+EVENT_SHAPE(paste, paste_, on_text)
+EVENT_SHAPE(parts, parts_, on_value)
+
+/* The records of a Table and of a List differ in the function that makes the rows. */
+#define RECORDS_SHAPE(name, member, trampoline)                                \
+    SHAPE(name)                                                                \
+    {                                                                          \
+        TAKE(6);                                                               \
+        size_t count = 0;                                                      \
+        if (!to_size(env, arguments[1], &count))                               \
+            return NULL;                                                       \
+        callback *kept = keep(env, 4, &arguments[2]);                          \
+        if (kept == NULL)                                                      \
+            return NULL;                                                       \
+        kept->released = RELEASED;                                             \
+        return from_status(env,                                                \
+                entry->function.member(                                        \
+                        handle, count, trampoline, on_keys, on_find, kept, release)); \
+    }
+
+RECORDS_SHAPE(cells, cells_, on_cells)
+RECORDS_SHAPE(rows, rows_, on_row)
+
+SHAPE(part)
+{
+    TAKE(7);
+    char *name = NULL, *shown = NULL;
+    size_t name_size = 0, shown_size = 0;
+    double frame[4] = {0};
+    for (int i = 0; i < 4; i++) {
+        if (!to_number(env, arguments[i + 3], &frame[i]))
+            return NULL;
+    }
+    napi_value result = NULL;
+    if (to_text(env, arguments[1], &name, &name_size)
+            && to_text(env, arguments[2], &shown, &shown_size))
+        result = from_status(env,
+                entry->function.part_(handle, name, name_size, shown, shown_size, frame[0],
+                        frame[1], frame[2], frame[3]));
+    free(name);
+    free(shown);
+    return result;
+}
 
 static const napi_callback shapes[NATIVANE_SHAPE_COUNT] = {
     [NATIVANE_MAKE] = make,
+    [NATIVANE_DERIVED] = signals,
     [NATIVANE_NODE] = node,
     [NATIVANE_BOOL] = boolean,
     [NATIVANE_NUMBER] = number,
@@ -570,13 +871,21 @@ static const napi_callback shapes[NATIVANE_SHAPE_COUNT] = {
     [NATIVANE_BYTES] = bytes,
     [NATIVANE_OTHER] = other,
     [NATIVANE_INSERT] = insert,
+    [NATIVANE_COUNT] = count,
     [NATIVANE_STRINGS] = strings,
-    [NATIVANE_BIND] = bind,
+    [NATIVANE_BIND] = signals,
     [NATIVANE_EVENT] = event,
     [NATIVANE_BOOL_EVENT] = bool_event,
     [NATIVANE_F64_EVENT] = f64_event,
     [NATIVANE_STRING_EVENT] = string_event,
     [NATIVANE_STRINGS_EVENT] = strings_event,
+    [NATIVANE_TASK] = task,
+    [NATIVANE_PASTE] = paste,
+    [NATIVANE_EFFECT] = signals,
+    [NATIVANE_CELLS] = cells,
+    [NATIVANE_ROWS] = rows,
+    [NATIVANE_PARTS] = parts,
+    [NATIVANE_PART] = part,
 };
 
 /* ---- What is no function of the table ---- */
@@ -594,29 +903,100 @@ static napi_value app_new(napi_env env, napi_callback_info info)
     return from_handle(env, app);
 }
 
-/* lastError(): what was wrong with the last call that has failed. */
+/* appOnError(app, handler, ended): the handler gets the status of each error and
+   whether the call that has failed returns it as well. It runs while the library is at
+   work, so it only takes note. `ended` runs when the library has released all else of
+   the application. */
+static void on_error(void *user_data, nva_status status, nva_bool is_returned)
+{
+    running now;
+    napi_value returned = NULL;
+    if (!enter(user_data, 0, &now))
+        return;
+    if (napi_get_boolean(now.env, is_returned != 0, &returned) == napi_ok) {
+        napi_value arguments[] = {from_status(now.env, status), returned};
+        compute(&now, 2, arguments);
+    }
+    leave(&now);
+}
+
+static napi_value app_on_error(napi_env env, napi_callback_info info)
+{
+    napi_value arguments[3];
+    uint64_t app = 0;
+    if (!take(env, info, 3, arguments, NULL) || !to_handle(env, arguments[0], &app))
+        return NULL;
+    callback *kept = keep(env, 2, &arguments[1]);
+    if (kept == NULL)
+        return NULL;
+    kept->released = 1;
+    return from_status(env, nva_app_on_error(app, on_error, kept, release));
+}
+
+/* react(function): calls a function of the application that reacts to something, such
+   as its handler for errors, as the library calls its other handlers. */
+static napi_value call_to_react(napi_env env, napi_callback_info info)
+{
+    napi_value function, global, result = NULL;
+    if (!take(env, info, 1, &function, NULL) || !is_function(env, function)
+            || napi_get_global(env, &global) != napi_ok)
+        return NULL;
+    /* An exception goes on to the caller. */
+    napi_make_callback(env, NULL, global, function, 0, NULL, &result);
+    return result;
+}
+
+/* lastStatus(), lastError() and lastFunction() tell of the last call that has failed:
+   its status, what was wrong, and its name in the library. */
+static napi_value last_status(napi_env env, napi_callback_info info)
+{
+    (void)info;
+    return from_status(env, nva_last_error());
+}
+
 static napi_value last_error(napi_env env, napi_callback_info info)
 {
     (void)info;
-    return from_text(env, nva_last_error_message(), NAPI_AUTO_LENGTH);
+    return from_message(env, nva_last_error_message());
+}
+
+static napi_value last_function(napi_env env, napi_callback_info info)
+{
+    (void)info;
+    return from_message(env, nva_last_error_function());
 }
 
 /* callbacks(): how many functions the library holds. */
 static napi_value callbacks(napi_env env, napi_callback_info info)
 {
     (void)info;
-    napi_value result = NULL;
-    napi_create_double(env, (double)living, &result);
-    return result;
+    return from_number(env, (double)environment_of(env)->living);
 }
 
 #ifdef NATIVANE_TEST_SUPPORT
-/* For the tests of the binding, against a library with the feature `test-support`.
-   The run blocks the thread of Node, and what is posted runs within it. */
+/* For the tests of the binding, against a library with the feature `test-support`:
+   crates/nativane-ffi/tests/c/support.h. */
 
 nva_status nva_test_perform(nva_node node, const char *action);
 const char *nva_test_property(nva_node node, const char *name);
+const char *nva_test_describe(nva_node node);
+const char *nva_test_rows(nva_node table);
+const char *nva_test_parts(nva_node host);
+nva_node nva_test_child(nva_node node, size_t index);
+nva_status nva_test_set_clipboard(nva_app app, const char *text, const char *refusal);
+const char *nva_test_clipboard(nva_app app);
 
+/* testStep(app): one step of the application, which waits for nothing. */
+static napi_value test_step(napi_env env, napi_callback_info info)
+{
+    napi_value argument;
+    uint64_t app = 0;
+    if (!take(env, info, 1, &argument, NULL) || !to_handle(env, argument, &app))
+        return NULL;
+    return from_status(env, nva_app_step(app, 0));
+}
+
+/* testRun(app): the whole run, which blocks the thread of Node. */
 static napi_value test_run(napi_env env, napi_callback_info info)
 {
     napi_value argument;
@@ -626,35 +1006,47 @@ static napi_value test_run(napi_env env, napi_callback_info info)
     return from_status(env, nva_app_run(app));
 }
 
-static napi_value test_post(napi_env env, napi_callback_info info)
+/* testDestroyAtEnd(app): Node ends the environments in the order opposite to that in
+   which they were made. So if an application of a second addon is given to the first one,
+   its callbacks are released when their environment is gone. */
+static void destroy_at_end(void *data)
 {
-    napi_value arguments[2];
-    uint64_t app = 0;
-    if (!take(env, info, 2, arguments, NULL) || !to_handle(env, arguments[0], &app))
-        return NULL;
-    callback *kept = keep(env, arguments[1]);
-    if (kept == NULL)
-        return NULL;
-    return from_status(env, nva_app_post(app, on_task, kept, release));
+    const environment *of = data;
+    if (of->at_end != 0)
+        nva_app_destroy(of->at_end);
 }
 
-static napi_value test_quit(napi_env env, napi_callback_info info)
+static napi_value test_destroy_at_end(napi_env env, napi_callback_info info)
 {
     napi_value argument;
-    uint64_t app = 0;
-    if (!take(env, info, 1, &argument, NULL) || !to_handle(env, argument, &app))
-        return NULL;
-    return from_status(env, nva_app_quit(app));
+    if (take(env, info, 1, &argument, NULL))
+        to_handle(env, argument, &environment_of(env)->at_end);
+    return NULL;
+}
+
+/* testNoRoom(is_so): from now on no text fits into a string of JavaScript. */
+static napi_value test_no_room(napi_env env, napi_callback_info info)
+{
+    napi_value argument;
+    if (take(env, info, 1, &argument, NULL))
+        to_bool(env, argument, &environment_of(env)->has_no_room);
+    return NULL;
+}
+
+/* A handle and a text. The caller frees that, unless this has thrown. */
+static bool take_text(napi_env env, napi_callback_info info, uint64_t *handle, char **text)
+{
+    napi_value arguments[2];
+    size_t size = 0;
+    return take(env, info, 2, arguments, NULL) && to_handle(env, arguments[0], handle)
+            && to_text(env, arguments[1], text, &size);
 }
 
 static napi_value test_perform(napi_env env, napi_callback_info info)
 {
-    napi_value arguments[2];
     uint64_t target = 0;
     char *action;
-    size_t size = 0;
-    if (!take(env, info, 2, arguments, NULL) || !to_handle(env, arguments[0], &target)
-            || !to_text(env, arguments[1], &action, &size))
+    if (!take_text(env, info, &target, &action))
         return NULL;
     nva_status status = nva_test_perform(target, action);
     free(action);
@@ -663,16 +1055,66 @@ static napi_value test_perform(napi_env env, napi_callback_info info)
 
 static napi_value test_property(napi_env env, napi_callback_info info)
 {
-    napi_value arguments[2];
     uint64_t target = 0;
     char *name;
-    size_t size = 0;
-    if (!take(env, info, 2, arguments, NULL) || !to_handle(env, arguments[0], &target)
-            || !to_text(env, arguments[1], &name, &size))
+    if (!take_text(env, info, &target, &name))
         return NULL;
     const char *value = nva_test_property(target, name);
     free(name);
-    return from_text(env, value != NULL ? value : "", NAPI_AUTO_LENGTH);
+    return from_message(env, value);
+}
+
+/* testSetClipboard(app, text, refusal): as another program does it. The platform refuses
+   the clipboard from then on if `refusal` is not empty. */
+static napi_value test_set_clipboard(napi_env env, napi_callback_info info)
+{
+    napi_value arguments[3];
+    uint64_t app = 0;
+    char *text, *refusal;
+    size_t size = 0;
+    if (!take(env, info, 3, arguments, NULL) || !to_handle(env, arguments[0], &app)
+            || !to_text(env, arguments[1], &text, &size))
+        return NULL;
+    napi_value result = NULL;
+    if (to_text(env, arguments[2], &refusal, &size)) {
+        result = from_status(env, nva_test_set_clipboard(app, text, size > 0 ? refusal : NULL));
+        free(refusal);
+    }
+    free(text);
+    return result;
+}
+
+static napi_value test_child(napi_env env, napi_callback_info info)
+{
+    napi_value arguments[2];
+    uint64_t parent = 0;
+    size_t index = 0;
+    if (!take(env, info, 2, arguments, NULL) || !to_handle(env, arguments[0], &parent)
+            || !to_size(env, arguments[1], &index))
+        return NULL;
+    return from_handle(env, nva_test_child(parent, index));
+}
+
+/* What only takes a handle and tells something in a text: the data of the function. */
+typedef struct {
+    const char *(*function)(uint64_t);
+} told;
+
+static const told test_describe = {nva_test_describe};
+static const told test_rows = {nva_test_rows};
+static const told test_parts = {nva_test_parts};
+static const told test_clipboard = {nva_test_clipboard};
+
+static napi_value test_tell(napi_env env, napi_callback_info info)
+{
+    napi_value argument;
+    uint64_t handle = 0;
+    void *data = NULL;
+    size_t count = 1;
+    if (!take(env, info, 1, &argument, NULL) || !to_handle(env, argument, &handle)
+            || napi_get_cb_info(env, info, &count, &argument, NULL, &data) != napi_ok)
+        return NULL;
+    return from_message(env, ((const told *)data)->function(handle));
 }
 #endif
 
@@ -687,16 +1129,40 @@ static bool add(napi_env env, napi_value exports, const char *name, napi_callbac
 
 NAPI_MODULE_INIT()
 {
-    bool is_good = add(env, exports, "appNew", app_new, NULL)
+    environment *of = calloc(1, sizeof *of);
+    if (of == NULL) {
+        no_memory(env);
+        return exports;
+    }
+    of->env = env;
+    if (napi_add_env_cleanup_hook(env, take_down, of) != napi_ok) {
+        free(of);
+        refuse(env, "the addon of Nativane cannot be loaded");
+        return exports;
+    }
+    bool is_good = napi_set_instance_data(env, of, NULL, NULL) == napi_ok
+            && add(env, exports, "appNew", app_new, NULL)
+            && add(env, exports, "appOnError", app_on_error, NULL)
+            && add(env, exports, "react", call_to_react, NULL)
+            && add(env, exports, "lastStatus", last_status, NULL)
             && add(env, exports, "lastError", last_error, NULL)
+            && add(env, exports, "lastFunction", last_function, NULL)
             && add(env, exports, "callbacks", callbacks, NULL)
             && nativane_add_loop(env, exports);
 #ifdef NATIVANE_TEST_SUPPORT
-    is_good = is_good && add(env, exports, "testRun", test_run, NULL)
-            && add(env, exports, "testPost", test_post, NULL)
-            && add(env, exports, "testQuit", test_quit, NULL)
+    is_good = is_good && napi_add_env_cleanup_hook(env, destroy_at_end, of) == napi_ok
+            && add(env, exports, "testDestroyAtEnd", test_destroy_at_end, NULL)
+            && add(env, exports, "testStep", test_step, NULL)
+            && add(env, exports, "testRun", test_run, NULL)
+            && add(env, exports, "testNoRoom", test_no_room, NULL)
             && add(env, exports, "testPerform", test_perform, NULL)
-            && add(env, exports, "testProperty", test_property, NULL);
+            && add(env, exports, "testProperty", test_property, NULL)
+            && add(env, exports, "testSetClipboard", test_set_clipboard, NULL)
+            && add(env, exports, "testChild", test_child, NULL)
+            && add(env, exports, "testDescribe", test_tell, &test_describe)
+            && add(env, exports, "testRows", test_tell, &test_rows)
+            && add(env, exports, "testParts", test_tell, &test_parts)
+            && add(env, exports, "testClipboard", test_tell, &test_clipboard);
 #endif
     for (size_t i = 0; is_good && i < nativane_entry_count; i++) {
         const nativane_entry *entry = &nativane_entries[i];

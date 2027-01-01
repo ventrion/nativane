@@ -4,16 +4,27 @@
 import process from "node:process";
 import { isMainThread } from "node:worker_threads";
 
-import { Ui } from "./generated.ts";
+import { Application } from "./application.ts";
+import { RunError, type NativaneError } from "./errors.ts";
+import type { Ui } from "./generated.ts";
 import { native } from "./native.ts";
-import { Application } from "./node.ts";
+
+/** What {@link run} takes besides the interface. */
+export interface RunOptions {
+  /**
+   * Gets each error that comes after the interface was built: a wrong call in a handler, or
+   * what a handler has thrown. Without it they are printed to stderr. It may open a
+   * {@link Message}, and may be `async`.
+   */
+  onError?: ((error: NativaneError) => unknown) | undefined;
+}
 
 /** The applications of this thread that run. */
 const running = new Set<Application>();
 
 /**
  * Ctrl-C. Without a listener, Node would end the process at once, and no handler of `closed`
- * could save anything. An application that listens itself decides itself, as always in Node.
+ * could save anything. A program that listens itself decides itself, as always in Node.
  */
 function interrupted(): void {
   if (process.listenerCount("SIGINT") > 1) return;
@@ -32,35 +43,50 @@ function begins(app: Application): void {
 
 function ends(app: Application): void {
   running.delete(app);
+  app.ended();
   if (running.size === 0) process.off("SIGINT", interrupted);
 }
 
 /**
- * Builds an interface and shows it. The promise is fulfilled when the last window has
- * closed or the application has called `quit`.
+ * Starts an application: `build` makes its interface, which is then shown. The promise is
+ * fulfilled when the last window has closed, or after `ui.quit()`.
  *
- * It is rejected if the interface could not be built or shown, or the platform has failed.
+ * ```ts
+ * import { run } from "nativane";
+ *
+ * await run("org.example.Counter", (ui) => {
+ *   const count = ui.state(0);
+ *   ui.window().title("Counter").child(
+ *     ui.button()
+ *       .text(count.map((n) => `Clicked ${n} times`))
+ *       .onClick(() => count.update((n) => n + 1)),
+ *   );
+ * });
+ * ```
+ *
+ * `id` names the application for the platform, in the form `org.example.Counter`.
+ *
+ * Node goes on while the application runs, so a handler may be `async` and wait for a file or
+ * a server. What computes for long keeps the windows waiting, as it does for everything in
+ * Node: give it to a worker.
+ *
+ * The promise is rejected with an {@link InterfaceError} if `build` has made wrong calls, with
+ * what `build` has thrown, or with a {@link RunError} if the interface could not be shown or
+ * something went wrong later that is the fault of no call.
  */
-export async function run(id: string, build: (ui: Ui) => void): Promise<void> {
-  const app = new Application(id);
-  try {
-    // A promise would be fulfilled after the interface is shown.
-    const result: unknown = build(new Ui(app));
-    if (result instanceof Promise) {
-      result.catch(() => {});
-      throw new TypeError("the function that builds the interface cannot be async");
-    }
-    if (app.errors.length > 0) throw new Error(app.errors.join("\n"));
-  } catch (error) {
-    native.appDestroy(app.handle);
-    throw error;
-  }
+export async function run(
+  id: string,
+  build: (ui: Ui) => void,
+  options: RunOptions = {},
+): Promise<void> {
+  const app = new Application(id, options.onError);
+  app.build(build);
   const { promise, resolve, reject } = Promise.withResolvers<void>();
   begins(app);
   native.loopRun(app.handle, (status, message) => {
     ends(app);
     if (status === 0) resolve();
-    else reject(new Error(`run: ${message}`));
+    else reject(new RunError(message));
   });
   return promise;
 }

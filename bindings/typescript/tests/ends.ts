@@ -5,7 +5,7 @@ import { setTimeout as after } from "node:timers/promises";
 import type { Button, Window } from "../src/generated.ts";
 import { native } from "../src/native.ts";
 import { run } from "../src/run.ts";
-import { acts, appOf, perform } from "./support.ts";
+import { appOf, perform } from "./running.ts";
 
 const how = process.argv[2];
 let window!: Window;
@@ -23,8 +23,8 @@ const running = run("org.example.Ends", (ui) => {
     if (how === "exit in a handler") process.exit(4);
     if (how === "quit") native.appQuit(appOf(window));
     // For ever, as far as the application is concerned.
-    if (how === "interrupted twice") acts.testPost(appOf(window), function again() {
-      acts.testPost(appOf(window), again);
+    if (how === "interrupted twice") native.appPost(appOf(window), function again() {
+      native.appPost(appOf(window), again);
     });
   });
   window = ui.window().onClosed(() => console.log("closed")).child(button);

@@ -8,10 +8,11 @@ import { afterEach, test } from "node:test";
 import { setTimeout as after } from "node:timers/promises";
 import { Worker } from "node:worker_threads";
 
+import { InterfaceError, NativaneError } from "../src/errors.ts";
 import type { Button, Ui, Window } from "../src/generated.ts";
 import { native } from "../src/native.ts";
 import { run } from "../src/run.ts";
-import { acts, appOf, begin, endAll, hasPlatform, perform, stepped } from "./support.ts";
+import { acts, appOf, begin, endAll, hasPlatform, perform, stepped } from "./running.ts";
 
 const ID = "org.example.Test";
 
@@ -53,8 +54,8 @@ test("microtasks run right after a handler", { timeout: 20_000 }, async () => {
       void Promise.resolve().then(() => seen.push("microtask"));
       process.nextTick(() => seen.push("tick"));
       // In the same step, one after the other.
-      acts.testPost(appOf(window), () => void seen.push("posted"));
-      acts.testPost(appOf(window), () => window.close());
+      native.appPost(appOf(window), () => void seen.push("posted"));
+      native.appPost(appOf(window), () => window.close());
       seen.push("handler");
     });
     window.child(button);
@@ -94,9 +95,9 @@ test("neither side keeps the other waiting when both are busy", { timeout: 20_00
   const app = appOf(window);
   const again = (): void => {
     posts += 1;
-    if (!isOver) acts.testPost(app, again);
+    if (!isOver) native.appPost(app, again);
   };
-  for (let count = 0; count < 100; count++) acts.testPost(app, again);
+  for (let count = 0; count < 100; count++) native.appPost(app, again);
   const rounds = (): void => void (isOver || setImmediate(rounds));
   rounds();
   for (let count = 0; count < 5; count++) await perform(button, "click");
@@ -127,10 +128,36 @@ test("Node keeps its speed while it is busy", { timeout: 20_000 }, async () => {
 test("what cannot be shown rejects the promise", { timeout: 20_000 }, async () => {
   await assert.rejects(run(ID, () => {}), /window/);
   await assert.rejects(run("no id", (ui) => void ui.window()), /id/);
-  await assert.rejects(run(ID, (ui) => void ui.window().width(-1)), /width/);
+  await assert.rejects(run(ID, (ui) => void ui.window().width(-1)), (error) => {
+    assert.ok(error instanceof InterfaceError);
+    assert.match(String(error.errors[0]), /Window.width: .*not -1 \(run\.test\.ts:\d+\)/);
+    return true;
+  });
   await assert.rejects(run(ID, () => { throw new RangeError("mine"); }), RangeError);
-  await assert.rejects(run(ID, async (ui) => void ui.window()), /cannot be async/);
+  await assert.rejects(run(ID, async (ui) => void ui.window()), InterfaceError);
   assert.equal(native.callbacks(), 0);
+});
+
+test("an error of an async handler reaches the handler for errors", { timeout: 20_000 }, async () => {
+  const errors: NativaneError[] = [];
+  let button!: Button;
+  const running = run(ID, (ui) => {
+    button = ui.button().onClick(async () => {
+      await after(2);
+      throw new Error("no luck");
+    });
+    ui.window().child(button);
+  }, {
+    onError: (error) => {
+      errors.push(error);
+      native.appQuit(button.app_.handle);
+    },
+  });
+  await perform(button, "click");
+  await running;
+  assert.equal(errors.length, 1);
+  assert.match(errors[0]!.message, /^Button\.onClick: .*no luck.* \(run\.test\.ts:\d+\)$/);
+  assert.equal((errors[0]!.cause as Error).message, "no luck");
 });
 
 test("applications run one after the other and at the same time", { timeout: 20_000 }, async () => {

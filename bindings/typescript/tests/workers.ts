@@ -5,7 +5,7 @@ import { parentPort, workerData } from "node:worker_threads";
 
 import type { Button, Window } from "../src/generated.ts";
 import { run } from "../src/run.ts";
-import { acts, perform } from "./support.ts";
+import { acts, perform } from "./running.ts";
 
 const how = workerData as string;
 const send = (message: string): void => parentPort!.postMessage(message);
