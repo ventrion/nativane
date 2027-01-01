@@ -341,11 +341,28 @@ impl Ui {
         });
         result.unwrap();
         let took = began.elapsed();
-        assert!(
-            left.is_empty() && took <= PATIENCE,
-            "{} of the views are left after {took:?} and {passes} passes: {:?}",
+        if left.is_empty() && took <= PATIENCE {
+            return;
+        }
+        let count = || autoreleasepool(|_| views.iter().filter_map(Weak::load).count());
+        let which: Vec<usize> = autoreleasepool(|_| {
+            let all = views.iter().enumerate();
+            all.filter_map(|(at, view)| view.load().map(|_| at))
+                .collect()
+        });
+        let returned = count();
+        let more = Instant::now();
+        run_until(&self.app, &self.appkit, || {
+            more.elapsed() > Duration::from_secs(2)
+        })
+        .unwrap();
+        panic!(
+            "{} of the views are left after {took:?} and {passes} passes, {returned} after \
+             `run_until` has returned, {} after more of the loop; of {} at {which:?}: {:?}",
             left.len(),
-            &left[..left.len().min(10)]
+            count(),
+            views.len(),
+            &left[..left.len().min(4)]
         );
     }
 
