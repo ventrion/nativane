@@ -54,7 +54,7 @@ usage() {
 [[ $language-$backend != blood-win32 ]] || usage
 # The binding for TypeScript is not whole yet: it has no examples and no program for the suite.
 case $language-$sanitizer in
-    *- | cpp-address | go-race | blood-address) ;;
+    *- | cpp-address | go-race | typescript-address | blood-address) ;;
     *) usage ;;
 esac
 
