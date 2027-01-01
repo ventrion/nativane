@@ -3,6 +3,9 @@
 set -uo pipefail
 cd "$(dirname "$0")"
 dotnet --version; root=$PWD/../..
+# The runners for macOS have it in a home directory, where a program does not look.
+DOTNET_ROOT=$(dotnet --list-sdks | tail -1 | sed 's/.*\[\(.*\)[/\\]sdk\]/\1/'); export DOTNET_ROOT DOTNET_ROLL_FORWARD=Major
+echo "$DOTNET_ROOT"; dotnet --list-runtimes; failed=()
 case $(uname) in
     Darwin) lib=libnativane_ffi.dylib static=libnativane_ffi.a rid=osx-arm64 exe= ;;
     *) lib=nativane_ffi.dll static=nativane_ffi.lib rid=win-x64 exe=.exe ;;
@@ -10,7 +13,7 @@ esac
 (cd "$root" && cargo build --locked -p nativane-ffi --features test-support) || exit 1
 (python3 gen.py || python gen.py) || exit 1
 out=$root/target/debug
-try() { echo; echo "### $*"; "$@" 2>&1 | tail -25; }
+try() { echo; echo "### $*"; "$@" 2>&1 | tail -25 || failed+=("$*"); }
 (cd Trials && dotnet build -v q -c Release | grep -E "error|warn" | sort -u)
 cp "$out/$lib" Trials/bin/Release/net10.0/
 for one in counter form errors async end garbage kept stress deadlock threads asyncmain; do
@@ -29,4 +32,6 @@ if [[ $rid == win-x64 ]]; then
     cp "$out/$lib" FormsTry/bin/Debug/net10.0-windows/
     for one in forms forms2; do try FormsTry/bin/Debug/net10.0-windows/FormsTry.exe $one; done
 fi
-exit 0
+# On macOS `threads` has to fail: the interface belongs to the first thread there.
+echo "failed: ${failed[*]-nothing}"
+for one in ${failed[@]+"${failed[@]}"}; do [[ $(uname) == Darwin && $one == *" threads" ]] || exit 1; done
