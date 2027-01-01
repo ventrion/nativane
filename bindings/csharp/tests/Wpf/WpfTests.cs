@@ -197,8 +197,9 @@ internal static class WpfTests
 
     // A window for an element, as a child of HWND_MESSAGE, with WS_CHILD, WS_VISIBLE and
     // WS_TABSTOP.
-    private static HwndSource Within(Visual element) =>
-        new(new HwndSourceParameters("Inner", 120, 30)
+    private static HwndSource Within(Visual element)
+    {
+        var source = new HwndSource(new HwndSourceParameters("Inner", 120, 30)
         {
             ParentWindow = -3,
             WindowStyle = 0x50010000,
@@ -206,4 +207,21 @@ internal static class WpfTests
         {
             RootVisual = element,
         };
+        source.AddHook(SaysWhatItReads);
+        return source;
+    }
+
+    // The loop of Nativane asks with WM_GETDLGCODE, as `IsDialogMessage` does. WPF gives no answer,
+    // and then gets no text.
+    private static nint SaysWhatItReads(
+        nint window, int message, nint wparam, nint lparam, ref bool isHandled)
+    {
+        const int arrows = 0x0001, chars = 0x0080;
+        if (message != 0x0087)
+        {
+            return 0;
+        }
+        isHandled = true;
+        return arrows | chars;
+    }
 }
