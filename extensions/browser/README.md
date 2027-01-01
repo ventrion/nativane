@@ -69,8 +69,7 @@ A script in the HTML of the application has `nativane.send(text)`, which `on_mes
 | open a window | `on_new_window` gets the address, if it is one of the web |
 | download | refused, with an `on_error` |
 | ask for a name and a password (HTTP 401) | nobody is asked; the page of the server for that is shown, so a site with such a login does not work |
-| place, notifications | refused without a question to the user |
-| camera, microphone, screen | with GTK4 refused without a question to the user |
+| camera, microphone, screen, place, notifications | refused without a question to the user |
 | read the clipboard | with GTK4 refused; on macOS WebKit shows a small menu "Paste", and the page gets the text only if the user chooses that |
 | the whole screen, printing | nothing happens |
 | other addresses: `file:`, `mailto:`, those of other programs | refused, also behind a redirect. For the page itself with an `on_error` |
@@ -86,10 +85,13 @@ The user may choose a file for a page, or drop something into it, which a page g
 |---|---|---|
 | `alert`, `confirm`, `prompt` | shown in the view, once the page is shown; before that the answers are "no" and nothing | nothing is shown; the answers are "no" and nothing |
 | a page that asks for a `file:` address | the engine ignores it, and nobody hears of it | the same |
+| a page that the server sends with `Content-Security-Policy: sandbox`, without `allow-scripts` | shown | on macOS 15 it cannot say where it is, so it is not shown, with an `on_error` |
 | the sound of a page that is not shown yet | muted | can be heard |
 | `navigator.permissions.query` for the place | "denied" | "prompt" on macOS 15, but nobody is asked and it is refused |
 | a PDF | shown by a page of the engine | refused as a download, also in an `<iframe>`, as the view for it has a button that writes the file and opens Preview |
 | Tab in the page | goes to all fields, buttons and links | to buttons and links only with the setting "Keyboard navigation" |
+
+**One name that is not in the headers of WebKit.** On macOS the library switches the camera, the microphone and the screen off with the setting `mediaDevicesEnabled`, which its headers do not have. Whoever gives an application to the App Store should know that Apple may object to such a name. Speech recognition is refused when WebKit asks.
 
 **What is left on macOS:** a PDF that a page embeds with `<embed>` or `<object>` is shown, as WebKit asks nobody about it. If the user presses "Open with Preview" there, WebKit writes the file and starts Preview. No setting in the headers refuses that alone, and a rule for content cannot go by the type of a file.
 
