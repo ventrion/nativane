@@ -8,7 +8,7 @@ namespace Nativane;
 
 // The functions that the library calls. The user data of each is a GCHandle of what it
 // is for, which `Release` frees. No exception may leave one, as it would end the process.
-internal static unsafe class Callbacks
+internal static unsafe partial class Callbacks
 {
     // The innermost function of the application that is called on this thread.
     [ThreadStatic]
@@ -22,9 +22,12 @@ internal static unsafe class Callbacks
     private static object? Target(void* data) => GCHandle.FromIntPtr((nint)data).Target;
 
     private static void Run<T>(void* data, Action<T> call)
+        where T : Given =>
+        Run((T)Target(data)!, call);
+
+    private static void Run<T>(T given, Action<T> call)
         where T : Given
     {
-        var given = (T)Target(data)!;
         var before = Running;
         Running = given;
         try
@@ -104,7 +107,7 @@ internal static unsafe class Callbacks
         // A returned one is reported by the method, which knows its line.
         if (isReturned == 0)
         {
-            ((Ui)Target(data)!).TurnFailed(Utf8.LastError());
+            ((Ui)Target(data)!).TurnFailed(status, Utf8.LastError());
         }
     }
 }

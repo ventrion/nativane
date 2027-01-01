@@ -2,6 +2,7 @@
 // line has one.
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Nativane;
 
@@ -9,6 +10,8 @@ new App("dev.nativane.Refused").Run(ui =>
 {
     var count = ui.State(0);
     var name = ui.State("");
+    var files = ui.Records([new File("a", 1), new File("b", 2)], file => file.Name);
+    var size = ui.TableColumn();
 
     // Values of another type.
     ui.Label().Text(1); // wrong: CS1503
@@ -36,11 +39,38 @@ new App("dev.nativane.Refused").Run(ui =>
     if (count) { } // wrong: CS0029
     count.Map(n => n).Value = 1; // wrong: CS0200
 
+    // Records of another type, and functions that return something else.
+    files.Put("a"); // wrong: CS1503
+    files.Update("a", file => file.Name); // wrong: CS0029 CS1662
+    files.Insert("a", new("c", 3)); // wrong: CS1503
+    files[0] = new("c", 3); // wrong: CS0200
+    files.SortBy(file => file.Size, StringComparer.Ordinal); // wrong: CS0411
+    files.KeepSorted(ui.Label(), file => file.Name); // wrong: CS1503
+    files.Selected(name.Map(text => text.Length)); // wrong: CS0315
+    ui.Records([1], n => n); // wrong: CS0029 CS1662
+    ui.Table().Records(files, file => file.Size); // wrong: CS0029 CS1662
+    ui.List().Records(files, file => "a"); // wrong: CS0029 CS1662
+    ui.List().Records(files, file => ui.Label().Text(file)); // wrong: CS1503
+    ui.Column().Records(files, file => ui.Label()); // wrong: CS1061
+
     // Functions that compute cannot be `async`.
     count.Map(async n => { await Task.Delay(n); return n; }); // wrong: CS0619
     count.Map(async n => { await Task.Delay(n); }); // wrong: CS0619
     count.Combine(name, async (n, text) => { await Task.Delay(n); return text; }); // wrong: CS0619
     count.Combine(name, async (n, _) => { await Task.Delay(n); }); // wrong: CS0619
+
+    files.Map(async all => { await Task.Yield(); return all.Count; }); // wrong: CS0619
+    files.Map(async all => { await Task.Yield(); }); // wrong: CS0619
+    files.SortBy(async file => { await Task.Yield(); return file.Size; }); // wrong: CS0619
+    files.SortBy(async file => { await Task.Yield(); }); // wrong: CS0619
+    files.SortByDescending(async file => { await Task.Yield(); return 1; }); // wrong: CS0619
+    files.SortByDescending(async file => { await Task.Yield(); }); // wrong: CS0619
+    files.KeepSorted(size, async file => { await Task.Yield(); return 1; }); // wrong: CS0619
+    files.KeepSorted(size, async file => { await Task.Yield(); }); // wrong: CS0619
+    files.Update("a", async file => { await Task.Yield(); return file; }); // wrong: CS4010
+    ui.Records([1], async n => { await Task.Yield(); return "a"; }); // wrong: CS4010
+    ui.Table().Records(files, async file => { await Task.Yield(); return [""]; }); // wrong: CS4010
+    ui.List().Records(files, async file => { await Task.Yield(); return size; }); // wrong: CS4010
 
     // And what has to compile next to that.
     string[] sizes = ["A4", "Letter"];
@@ -60,6 +90,38 @@ new App("dev.nativane.Refused").Run(ui =>
     // `List` of .NET and the kind get along.
     List<int> numbers = [1];
     Nativane.List list = ui.List();
+    // No type argument has to be written for records.
+    var chosen = ui.State<IReadOnlyList<string>>([]);
+    ui.Table().Children(size)
+        .Records(files, file => [file.Name, $"{file.Size}"])
+        .Selection(chosen).OnChange(chosen.Set);
+    list.Records(files, file => file.Value.Size == 0
+        ? ui.Separator()
+        : ui.Label().Text(file.Map(one => one.Name)));
+    list.Records(files, file =>
+    {
+        if (file.Value.Size == 0)
+        {
+            return ui.Separator();
+        }
+        return ui.Label().Text(file.Map(one => one.Name));
+    });
+    list.Records(files, Row);
+    ui.Records(numbers, n => $"{n}").Put(2);
+    ui.Records(new Dictionary<int, string>(), pair => $"{pair.Key}").Map(all => all.Count);
+    ui.Label().Text(files.Selected(chosen).Map(found => found is [var one] ? one.Name : ""));
+    files.Selected(ui.State(new[] { "a" })).Map(found => found.Count);
+    files.Update("a", file => file with { Size = 12 });
+    files.SortBy(file => file.Name);
+    files.SortBy(file => file.Name, StringComparer.CurrentCultureIgnoreCase);
+    files.SortByDescending(file => (file.Size, file.Name));
+    files.Sort((a, b) => a.Size - b.Size);
+    files.KeepSorted(size, file => file.Size);
+    files.KeepSorted(size, file => file.Name, StringComparer.OrdinalIgnoreCase);
+    files.KeepSorted(size, (a, b) => a.Size - b.Size);
+    files.Set(files.Where(file => file.Size > 1));
+
+    Label Row(Signal<File> file) => ui.Label().Text(file.Map(one => one.Name));
 
     static void Save() { }
     static async Task SaveLater() => await Task.Yield();
@@ -68,3 +130,5 @@ new App("dev.nativane.Refused").Run(ui =>
 // Nor the one that builds the interface, or handles the errors.
 new App("dev.nativane.Refused").Run(async ui => { await Task.Yield(); ui.Window(); }); // wrong: CS0619
 new App("dev.nativane.Refused").OnError(async error => await Task.Yield()); // wrong: CS0619
+
+internal sealed record File(string Name, int Size);

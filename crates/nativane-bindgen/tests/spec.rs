@@ -1280,7 +1280,12 @@ fn a_name_that_the_binding_for_csharp_has_itself_is_refused() {
             Some(name.to_owned())
         }));
     }
-    for expected in ["App", "Calls", "Node", "Signal", "State", "Length"] {
+    // A part of a kind, such as what `Table` has for records, is no name besides it.
+    let generated = std::fs::read_to_string(format!("{src}/Generated.g.cs")).unwrap();
+    types.retain(|name| !generated.contains(&format!(" partial class {name} : Node, ")));
+    for expected in [
+        "App", "Calls", "Node", "Signal", "State", "Length", "Records",
+    ] {
         assert!(
             types.iter().any(|name| name == expected),
             "{expected} is not in {types:?}"

@@ -34,6 +34,35 @@ internal static class InputTests
             errors.Select(Without));
     }
 
+    public static void Records_that_are_read_are_told_of_too()
+    {
+        var first = 0;
+        var errors = Wrong(ui =>
+        {
+            var names = ui.Records(["Ada", "Bob"], name => name);
+            var (chosen, tip) = (ui.State("Ada"), ui.State(10));
+            first = Line(1);
+            Check.Equal("Ada", chosen.Map(key => names.Get(key) ?? "").Value);
+            Check.Equal(2, chosen.Map(_ => names.Count).Value);
+            chosen.Map(_ => names.TryGet("Ada", out var _));
+            chosen.Map(_ => names[0] + string.Concat(names));
+            // Its own.
+            Check.That(names.Map(all => all.Count == names.Count).Value);
+            Check.That(!names.Map(all => all.Count > tip.Value).Value);
+        });
+        Check.Lines(
+            ["Signal.Map 0", "Signal.Map 1", "Signal.Map 2", "Signal.Map 3", "Records.Map 6"],
+            Places(errors, first));
+        const string reason = "these records are read but are no input: name what Selected or Map "
+            + "makes of them with Combine";
+        Check.Lines(
+            [
+                .. Enumerable.Repeat($"Signal.Map: {reason}", 4),
+                "Records.Map: this state is read but is no input: name it with Combine",
+            ],
+            errors.Select(Without));
+    }
+
     public static void A_line_is_told_of_once()
     {
         var first = 0;
