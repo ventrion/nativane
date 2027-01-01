@@ -4,16 +4,18 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 import { setTimeout as after } from "node:timers/promises";
 import { Worker } from "node:worker_threads";
 
 import type { Button, Ui, Window } from "../src/generated.ts";
 import { native } from "../src/native.ts";
 import { run } from "../src/run.ts";
-import { acts, appOf, hasPlatform, perform, stepped } from "./support.ts";
+import { acts, appOf, begin, endAll, hasPlatform, perform, stepped } from "./support.ts";
 
 const ID = "org.example.Test";
+
+afterEach(endAll);
 
 test("what a handler awaits goes on while the application runs", { timeout: 20_000 }, async () => {
   const server = createServer((_, response) => void setTimeout(() => response.end("7"), 20));
@@ -22,7 +24,7 @@ test("what a handler awaits goes on while the application runs", { timeout: 20_0
   const seen: string[] = [];
   let button!: Button;
   let window!: Window;
-  const running = run(ID, (ui) => {
+  const running = begin(ID, (ui) => {
     button = ui.button().onClick(async () => {
       seen.push("clicked");
       await null;
@@ -45,7 +47,7 @@ test("what a handler awaits goes on while the application runs", { timeout: 20_0
 test("microtasks run right after a handler", { timeout: 20_000 }, async () => {
   const seen: string[] = [];
   let button!: Button;
-  const running = run(ID, (ui) => {
+  const running = begin(ID, (ui) => {
     const window = ui.window();
     button = ui.button().onClick(() => {
       void Promise.resolve().then(() => seen.push("microtask"));
@@ -64,13 +66,17 @@ test("microtasks run right after a handler", { timeout: 20_000 }, async () => {
 
 test("the process rests while nothing happens", { timeout: 20_000 }, async () => {
   let window!: Window;
-  const running = run(ID, (ui) => void (window = ui.window()));
-  await after(10);
-  const before = acts.testLoop().steps;
+  const running = begin(ID, (ui) => void (window = ui.window()));
+  await stepped();
   assert.ok(acts.testLoop().watches);
-  await after(300);
-  const steps = acts.testLoop().steps - before;
-  assert.ok(steps <= 10, `${steps} steps in 300 ms`);
+  // A platform has something to draw at first.
+  const counts: number[] = [];
+  do {
+    assert.ok(counts.length < 20, `steps in 300 ms each: ${counts.join(", ")}`);
+    const before = acts.testLoop().steps;
+    await after(300);
+    counts.push(acts.testLoop().steps - before);
+  } while (counts.at(-1)! > 5);
   window.close();
   await running;
 });
@@ -81,7 +87,7 @@ test("neither side keeps the other waiting when both are busy", { timeout: 20_00
   let posts = 0;
   let isOver = false;
   const clicks: number[] = [];
-  const running = run(ID, (ui) => {
+  const running = begin(ID, (ui) => {
     button = ui.button().onClick(() => void clicks.push(posts));
     window = ui.window().child(button);
   });
@@ -106,7 +112,7 @@ test("neither side keeps the other waiting when both are busy", { timeout: 20_00
 
 test("Node keeps its speed while it is busy", { timeout: 20_000 }, async () => {
   let window!: Window;
-  const running = run(ID, (ui) => void (window = ui.window()));
+  const running = begin(ID, (ui) => void (window = ui.window()));
   await stepped();
   const before = acts.testLoop().steps;
   const since = performance.now();
@@ -131,7 +137,7 @@ test("applications run one after the other and at the same time", { timeout: 20_
   const closed: string[] = [];
   const open = (name: string, more?: (ui: Ui) => Button): [Promise<void>, Window] => {
     let window!: Window;
-    const ends = run(`${ID}.${name}`, (ui) => {
+    const ends = begin(`${ID}.${name}`, (ui) => {
       window = ui.window().onClosed(() => void closed.push(name));
       if (more !== undefined) window.child(more(ui));
     });
