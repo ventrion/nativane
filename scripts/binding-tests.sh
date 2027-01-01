@@ -805,6 +805,25 @@ test_typescript() {
     NATIVANE_TEST_BACKEND=$backend NATIVANE_ADDON=$addon \
         run 240 ${beside[@]+"${beside[@]}"} node --test "${tests[@]}"
     cd "$root"
+    # The text that everyone reads first is the example that is tested.
+    [[ $backend != headless ]] ||
+        diff <(sed -n '/^```ts$/,/^```$/p' "$files/README.md" | sed '1d;$d') \
+            "$files/examples/counter.ts"
+    export NATIVANE_ADDON=$addon
+    # A script and not a command line: the test of the examples starts one program. It ends
+    # with `exec`, so the process that it has started is the one that runs the application.
+    local node=node
+    if ((${#beside[@]})); then
+        node=$out/node
+        printf '#!/bin/sh\nexec env %s node "$@"\n' \
+            "$(printf '"%s" ' "${beside[@]:1}")" > "$node"
+        chmod +x "$node"
+    fi
+    NATIVANE_NODE=$node examples "$files/examples" the_counter_counts \
+        the_form_greets_whoever_accepts_the_terms the_tasks_are_added_ticked_off_and_removed
+    # It has no function for a widget of the platform yet. Without a screen there are none.
+    [[ $backend == headless ]] || left_out=(--skip content)
+    suite "$node" "$files/conformance/main.ts"
 }
 
 test_blood() {

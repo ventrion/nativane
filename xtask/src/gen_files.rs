@@ -9,7 +9,7 @@ use nativane_bindgen::extension::Extension;
 use nativane_bindgen::{
     Spec, blood, blood_every, c_header, c_tests, cpp, cpp_every, go, go_every, guides, notes,
     own_control, python, python_every, reference, rust_binding, rust_core, rust_every, rust_ffi,
-    typescript, update,
+    typescript, typescript_every, update,
 };
 
 const SPEC: &str = "spec/nativane.toml";
@@ -34,6 +34,7 @@ const GO_HEADER: &str = "bindings/go/nativane.h";
 const GO_EVERY: &str = "bindings/go/conformance/every.go";
 const TYPESCRIPT: &str = "bindings/typescript/src/generated.ts";
 const TYPESCRIPT_ADDON: &str = "bindings/typescript/native/generated.c";
+const TYPESCRIPT_EVERY: &str = "bindings/typescript/conformance/every.ts";
 const BLOOD: &str = "bindings/blood/generated.blood";
 /// A package of Blood is fetched without what is outside of its directory.
 const BLOOD_HEADER: &str = "bindings/blood/nativane.h";
@@ -107,6 +108,7 @@ pub fn run(root: &Path, check: bool) -> Result<Vec<String>, Box<dyn Error>> {
         (GO_EVERY, go_every::generate(&spec)),
         (TYPESCRIPT, typescript::generate(&spec)),
         (TYPESCRIPT_ADDON, typescript::generate_table(&spec)),
+        (TYPESCRIPT_EVERY, typescript_every::generate(&spec)),
         (BLOOD, blood::generate(&spec)),
         (BLOOD_HEADER, c_header::generate(&spec)),
         (BLOOD_EVERY, blood_every::generate(&spec)),
@@ -237,7 +239,7 @@ fn guides(
 mod tests {
     use super::*;
 
-    const ALL: [&str; 43] = [
+    const ALL: [&str; 44] = [
         CORE,
         RUST,
         FFI,
@@ -257,6 +259,7 @@ mod tests {
         GO_EVERY,
         TYPESCRIPT,
         TYPESCRIPT_ADDON,
+        TYPESCRIPT_EVERY,
         BLOOD,
         BLOOD_HEADER,
         BLOOD_EVERY,
