@@ -234,7 +234,13 @@ test_cpp() {
     mkdir "$project"
     cp "$directory"/examples/*.cpp "$project"
     printf '%s\n' 'cmake_minimum_required(VERSION 3.21)' 'project(application LANGUAGES CXX)' \
+        '# As a config of somebody else'\''s that looks for the extension, which then goes on with' \
+        '# its own prefix. CMake before 3.30 does not give it back by itself.' \
+        'set(PACKAGE_PREFIX_DIR "that of the caller")' \
         "find_package($name REQUIRED)" \
+        'if(NOT PACKAGE_PREFIX_DIR STREQUAL "that of the caller")' \
+        "    message(FATAL_ERROR \"find_package($name) left PACKAGE_PREFIX_DIR as \${PACKAGE_PREFIX_DIR}\")" \
+        'endif()' \
         "get_target_property(library $name::$name IMPORTED_LOCATION)" \
         'if(NOT EXISTS "${library}")' \
         '    message(FATAL_ERROR "the package names ${library}, which is not there")' \
