@@ -1,9 +1,10 @@
 //! The window of a ScrollView: its scroll bar, the wheel and the keys that scroll.
 
 use nativane_core::ScrollAxis;
-use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    CombineRgn, CreateRectRgn, DeleteObject, DrawFocusRect, HDC, RGN_DIFF, RGN_OR, SetWindowRgn,
+    CombineRgn, CreateRectRgn, DeleteObject, DrawFocusRect, ExtSelectClipRgn, GetWindowRgn, HDC,
+    LPtoDP, OffsetRgn, RGN_AND, RGN_DIFF, RGN_ERROR, RGN_OR, RestoreDC, SaveDC, SetWindowRgn,
 };
 use windows::Win32::System::SystemServices::{MK_CONTROL, MK_SHIFT};
 use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
@@ -373,6 +374,28 @@ pub(crate) fn cut(window: HWND, parts: &[Area]) {
         if SetWindowRgn(window, Some(region), true) == 0 {
             let _ = DeleteObject(region.into());
         }
+    }
+}
+
+/// Has a window draw into a context what its region leaves of it, as on the screen. With
+/// `WM_PRINT` Windows itself draws all of it, which is how a minimized window is drawn.
+pub(super) fn print_in_region<T>(window: HWND, context: HDC, draw: impl FnOnce() -> T) -> T {
+    // SAFETY: takes handles, valid or not, and a place for the answer. The region is deleted
+    // once, and the context is afterwards as before.
+    unsafe {
+        let region = CreateRectRgn(0, 0, 0, 0);
+        let saved = SaveDC(context);
+        if GetWindowRgn(window, region) != RGN_ERROR {
+            // That of a context is in its own pixels, wherever the window is drawn.
+            let mut corner = [POINT::default()];
+            let _ = LPtoDP(context, &mut corner);
+            OffsetRgn(region, corner[0].x, corner[0].y);
+            ExtSelectClipRgn(context, Some(region), RGN_AND);
+        }
+        let result = draw();
+        let _ = RestoreDC(context, saved);
+        let _ = DeleteObject(region.into());
+        result
     }
 }
 

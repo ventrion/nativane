@@ -588,7 +588,13 @@ pub(super) unsafe extern "system" fn procedure(
     match message_read.and_then(|message| tell(window, message)) {
         Some(answer) => LRESULT(answer),
         // SAFETY: with what this function was called with.
-        None => unsafe { wm::DefWindowProcW(window, message, wparam, lparam) },
+        None => unsafe {
+            let default = || wm::DefWindowProcW(window, message, wparam, lparam);
+            match message {
+                wm::WM_PRINT => view::print_in_region(window, HDC(wparam.0 as *mut _), default),
+                _ => default(),
+            }
+        },
     }
 }
 

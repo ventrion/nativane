@@ -7,8 +7,8 @@ use nativane_core::{Action, Align, EventKind, NodeId, PropertyId, Value, WidgetK
 use nativane_win32::windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use nativane_win32::windows::Win32::UI::Controls::{EM_CANUNDO, TBM_GETTHUMBRECT};
 use nativane_win32::windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetCapture, GetFocus, SetFocus, VIRTUAL_KEY, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT,
-    VK_TAB, VK_UP,
+    GetCapture, GetFocus, GetKeyState, SetFocus, VIRTUAL_KEY, VK_DOWN, VK_ESCAPE, VK_F24, VK_H,
+    VK_LEFT, VK_MENU, VK_RETURN, VK_RIGHT, VK_TAB, VK_UP,
 };
 use nativane_win32::windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use nativane_win32::windows::Win32::UI::WindowsAndMessaging as wm;
@@ -23,7 +23,7 @@ use crate::common::menu::{Scene, titled};
 use crate::common::resize::until;
 use crate::common::select::{is_open, open, select as select_of};
 use crate::support::{Ui, content, handled, insert, outer, post, selection, send};
-use crate::user::{bring_to_front, drag, move_the_pointer_away};
+use crate::user::{bring_to_front, drag, move_the_pointer_away, press};
 
 /// Asks a window what it is, in both ways, as a screen reader does that comes.
 fn ask(window: HWND) {
@@ -388,8 +388,8 @@ fn a_screen_reader_that_comes_to_an_open_select_leaves_it_open() {
     ui.set(group, PropertyId::AccessibleDescription, "More");
     ui.settle();
     assert!(is_open(&ui, choice));
-    type_key(&ui, wm::WM_KEYDOWN, VK_DOWN.0);
-    type_key(&ui, wm::WM_KEYDOWN, VK_RETURN.0);
+    type_key(&ui, VK_DOWN);
+    type_key(&ui, VK_RETURN);
     assert!(!is_open(&ui, choice));
     assert_eq!(
         ui.events(1),
@@ -450,12 +450,9 @@ fn the_first_question_may_come_in_the_middle_of_a_turn() {
 
 /// Has a key arrive where the focus is, and waits until it is handled.
 #[track_caller]
-fn type_key(ui: &Ui, message: u32, key: u16) {
+fn type_key(ui: &Ui, VIRTUAL_KEY(key): VIRTUAL_KEY) {
     // SAFETY: takes nothing.
-    let focus = unsafe { GetFocus() };
-    // With Alt, if it is a key for the system.
-    let with_alt = [wm::WM_SYSKEYDOWN, wm::WM_SYSCHAR].contains(&message);
-    post(focus, message, key.into(), 1 | isize::from(with_alt) << 29);
+    post(unsafe { GetFocus() }, wm::WM_KEYDOWN, key.into(), 1);
     ui.wait_for("the key is handled", || {
         let mut next = wm::MSG::default();
         let (from, to) = (wm::WM_KEYFIRST, wm::WM_KEYLAST);
@@ -465,29 +462,44 @@ fn type_key(ui: &Ui, message: u32, key: u16) {
     ui.settle();
 }
 
+/// Presses a letter with Alt, and waits until that is handled.
+#[track_caller]
+fn press_with_alt(ui: &Ui, letter: VIRTUAL_KEY) {
+    // A key that does nothing, and that the thread takes after the others.
+    // SAFETY: takes a number.
+    let is_on = || unsafe { GetKeyState(VK_F24.0.into()) } & 1;
+    let before = is_on();
+    press(&[VK_MENU], letter);
+    press(&[], VK_F24);
+    ui.wait_for("the keys are handled", || is_on() != before);
+    ui.settle();
+}
+
 /// What each key does in each control: where the focus is then, and what has happened.
 fn what_keys_do(ui: &Ui, controls: &[(&str, HWND)]) -> Vec<String> {
+    let after = |name: &str, control: HWND, key: &str, act: &dyn Fn()| {
+        // SAFETY: takes a handle.
+        let _ = unsafe { SetFocus(Some(control)) };
+        ui.settle();
+        ui.take_events();
+        act();
+        // SAFETY: takes nothing.
+        let focus = unsafe { GetFocus() };
+        let now = controls.iter().find(|(_, control)| *control == focus);
+        let now = now.map_or("nothing", |(name, _)| *name);
+        format!("{key} in {name}: {now} {:?}", ui.take_events())
+    };
     let keys = [
         VK_TAB, VK_RIGHT, VK_DOWN, VK_LEFT, VK_UP, VK_RETURN, VK_ESCAPE,
     ];
-    let keys = keys.map(|VIRTUAL_KEY(key)| (wm::WM_KEYDOWN, key));
-    let letters = b"mh".map(|letter| (wm::WM_SYSCHAR, letter.into()));
     let mut found = Vec::new();
-    for (name, control) in controls {
-        for (message, key) in keys.into_iter().chain(letters) {
-            // SAFETY: takes a handle. The other takes nothing.
-            let focus = unsafe {
-                let _ = SetFocus(Some(*control));
-                ui.settle();
-                ui.take_events();
-                type_key(ui, message, key);
-                GetFocus()
-            };
-            let now = controls.iter().find(|(_, control)| *control == focus);
-            let now = now.map_or("nothing", |(name, _)| *name);
-            let events = ui.take_events();
-            found.push(format!("{name} {message:x} {key:x}: {now} {events:?}"));
+    for &(name, control) in controls {
+        for key in keys {
+            let text = format!("{key:?}");
+            found.push(after(name, control, &text, &|| type_key(ui, key)));
         }
+        let act = || press_with_alt(ui, VK_H);
+        found.push(after(name, control, "Alt and H", &act));
     }
     found
 }
