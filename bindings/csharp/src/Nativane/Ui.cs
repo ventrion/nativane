@@ -7,64 +7,174 @@ using System.Threading;
 namespace Nativane;
 
 /// <summary>Makes the nodes and states of one application.</summary>
+/// <remarks>
+/// It belongs to the thread that has called <see cref="App.Run(Action{Ui})"/>, and so do the
+/// nodes and signals. On another one only <see cref="Post(Action, string, int)"/> and
+/// <see cref="Quit"/> work, and every other call is an error. Once the application has ended,
+/// calls do nothing and say nothing.
+/// </remarks>
 public sealed unsafe partial class Ui
 {
     private readonly int thread = Environment.CurrentManagedThreadId;
-    private readonly Action<Exception>? onError;
-    private readonly ConcurrentQueue<ulong> released = new();
-    private int isReleasePosted;
-    private bool isReporting;
-
-    internal Ui(Action<Exception>? onError) => this.onError = onError;
-
-    // The application of the library.
-    internal ulong App;
+    private readonly Action<NativaneException>? onError;
 
     // What was wrong while the interface was built; null after that.
-    internal List<Exception>? Errors = [];
+    private List<Exception>? errors = [];
+
+    // The errors that the handler gets in the next turn. It is the lock for `errors` and for
+    // the end, too, as other threads add to both.
+    private readonly Queue<NativaneException> waiting = new();
+    private bool isTelling;
+
+    // The lines whose signals have read what is no input of them. Each is told of once.
+    private readonly HashSet<(string File, int Line)> told = [];
+
+    // The signals that nobody has any more.
+    private readonly ConcurrentQueue<ulong> released = new();
+    private int isReleasePosted;
 
     internal volatile bool Ended;
 
-    internal bool IsElsewhere => Environment.CurrentManagedThreadId != thread;
+    // The functions that compute a signal and are running, the innermost on top.
+    internal readonly Stack<Computed> Computations = new();
 
-    /// <summary>A state: a value that the application sets.</summary>
+    internal Ui(ulong app, Action<NativaneException>? onError)
+    {
+        Handle = app;
+        this.onError = onError;
+    }
+
+    /// <summary>The <c>nva_app</c> of the C ABI, for tools and tests. An application does not
+    /// need it.</summary>
+    public ulong Handle { get; }
+
+    // Whether this thread must not look at anything of the application. After the end nothing
+    // changes, so every thread may.
+    internal bool IsElsewhere => !Ended && Environment.CurrentManagedThreadId != thread;
+
+    // Whether a function is running that only computes.
+    internal bool IsComputing => Computations.Count > 0;
+
+    internal bool HasErrors => errors is { Count: > 0 };
+
+    /// <summary>Makes a state: a value that the application sets, and that properties can
+    /// follow.</summary>
     /// <typeparam name="T">The type of the value.</typeparam>
     /// <param name="value">The first value.</param>
     /// <param name="file">Filled in by the compiler.</param>
     /// <param name="line">Filled in by the compiler.</param>
     /// <returns>The state.</returns>
-    public State<T> State<T>(T value, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
-    {
-        var handle = Native.nva_source_new(App);
-        if (handle == 0)
-        {
-            Check(Native.nva_last_error(), "Ui.State", file, line);
-        }
-        return new State<T>(this, handle, value);
-    }
+    public State<T> State<T>(
+        T value, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) =>
+        new(this, Made(Native.nva_source_new(Handle), "Ui.State", file, line), value);
 
-    /// <summary>Runs a function in a later turn, on the thread of the application. It may be
-    /// called on any thread.</summary>
+    /// <summary>Runs a function in the next turn, on the thread of the application, after those
+    /// posted before it. It may be called on any thread, which brings the result of that into
+    /// the interface.</summary>
+    /// <remarks>
+    /// A thread that reports its progress does so no more often than the screen changes: what it
+    /// posts faster than the application gets it done takes memory.
+    /// </remarks>
     /// <param name="task">The function.</param>
     /// <param name="file">Filled in by the compiler.</param>
     /// <param name="line">Filled in by the compiler.</param>
-    public void Post(Action task, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    /// <returns>Whether it is on its way, which it is not once the application has ended. If
+    /// that ends first, the function does not run.</returns>
+    public bool Post(
+        Action task, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         if (task is null)
         {
             Wrong("Ui.Post", "takes a function, not null", file, line);
-            return;
+            return !Ended;
         }
-        Post(task, "Ui.Post", file, line);
+        return Post(task, "Ui.Post", file, line);
     }
 
-    /// <summary>Ends the application.</summary>
-    public void Quit() => _ = Native.nva_app_quit(App);
+    /// <summary>Puts a text on the clipboard, in place of what is there, for a button such as
+    /// "Copy link". Text fields copy by themselves.</summary>
+    /// <remarks>It takes effect after the handler that is running, or when the application
+    /// starts.</remarks>
+    /// <param name="text">The text.</param>
+    /// <param name="file">Filled in by the compiler.</param>
+    /// <param name="line">Filled in by the compiler.</param>
+    public void CopyText(
+        string text, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    {
+        const string method = "Ui.CopyText";
+        if (!CanChange(method, file, line))
+        {
+            return;
+        }
+        try
+        {
+            Check(Utf8.Give(text, Handle, &Native.nva_app_copy_text), method, file, line);
+        }
+        catch (Refused e)
+        {
+            Wrong(method, e.Message, file, line);
+        }
+    }
+
+    /// <summary>Reads the text on the clipboard and calls a function with it, in which each line
+    /// break is <c>\n</c>. Text fields paste by themselves.</summary>
+    /// <remarks>
+    /// The function runs once and later, never inside this call: many platforms answer later,
+    /// and may ask the user first. It gets an empty text if there is none, or if it is refused.
+    /// If the application ends before the answer, it does not run.
+    /// </remarks>
+    /// <param name="handler">Gets the text.</param>
+    /// <param name="file">Filled in by the compiler.</param>
+    /// <param name="line">Filled in by the compiler.</param>
+    public void PasteText(
+        Action<string> handler,
+        [CallerFilePath] string file = "",
+        [CallerLineNumber] int line = 0)
+    {
+        const string method = "Ui.PasteText";
+        if (!CanChange(method, file, line))
+        {
+            return;
+        }
+        if (handler is null)
+        {
+            Wrong(method, "takes a function, not null", file, line);
+            return;
+        }
+        var held = Callbacks.Keep(new Held(this, handler, method, file, line));
+        var status = Native.nva_app_paste_text(
+            Handle, &Callbacks.Pasted, held, &Callbacks.Release);
+        Check(status, method, file, line);
+    }
+
+    /// <summary>Whether the platform has something that not every platform has.</summary>
+    /// <param name="capability">What it may have.</param>
+    /// <param name="file">Filled in by the compiler.</param>
+    /// <param name="line">Filled in by the compiler.</param>
+    /// <returns>Whether it has that.</returns>
+    public bool Has(
+        Capability capability,
+        [CallerFilePath] string file = "",
+        [CallerLineNumber] int line = 0)
+    {
+        var answer = Native.nva_app_has(Handle, (int)capability);
+        Check(Math.Min(answer, 0), "Ui.Has", file, line);
+        return answer > 0;
+    }
+
+    /// <summary>Ends the application, for a "Quit" in a menu: closes all windows without their
+    /// <c>OnCloseRequested</c>, and runs their <c>OnClosed</c>.</summary>
+    /// <remarks>
+    /// It takes effect after the handler that is running, and after the handlers for what the
+    /// user has done before. Posted functions that have not run do not run any more: post this
+    /// one to end after them. It may be called on any thread.
+    /// </remarks>
+    public void Quit() => _ = Native.nva_app_quit(Handle);
 
     // Whether the application has taken the task.
     internal bool Post(Action task, string method, string file, int line) =>
         !Ended && Native.nva_app_post(
-            App, &Callbacks.Posted,
+            Handle, &Callbacks.Posted,
             Callbacks.Keep(new Held(this, task, method, file, line)), &Callbacks.Release) == 0;
 
     // Called by the finalizers of signals, on their thread: one task releases all.
@@ -77,7 +187,7 @@ public sealed unsafe partial class Ui
         released.Enqueue(signal);
         if (Interlocked.Exchange(ref isReleasePosted, 1) == 0)
         {
-            Post(ReleaseNow, "Ui.Release", "", 0);
+            Post(ReleaseNow, "Ui.Release", "", -1);
         }
     }
 
@@ -90,21 +200,59 @@ public sealed unsafe partial class Ui
         }
     }
 
-    // Reports the status of a call that has just been made, if it is an error.
-    internal void Check(int status, string method, string file, int line)
+    // The handle of something that the library has just made, or 0 after its error.
+    internal ulong Made(ulong handle, string method, string file, int line)
     {
-        // A callback that has failed has reported itself.
-        if (status == 0 || status == NativeStatus.Callback || Ended)
+        if (handle == 0)
+        {
+            Check(Native.nva_last_error(), method, file, line);
+        }
+        return handle;
+    }
+
+    // Whether the clipboard or a state can be changed here. The library knows of the functions
+    // that it has called, but not of one that computes a signal which could not be made.
+    internal bool CanChange(string method, string file, int line)
+    {
+        if (!Ended && !IsElsewhere && !IsComputing)
+        {
+            return true;
+        }
+        var reason = IsElsewhere ? NativaneException.Elsewhere : NativaneException.OnlyComputes;
+        Wrong(method, reason, file, line);
+        return false;
+    }
+
+    // Called when the application reads a signal. Another signal whose function does it would
+    // not learn of a change, unless this one is its input.
+    internal void Reads(ulong signal, string type)
+    {
+        // One that could not be made never changes.
+        if (Ended || signal == 0 || !Computations.TryPeek(out var reader)
+            || !reader.IsWrongInput(signal))
         {
             return;
         }
-        var reason = status == NativeStatus.Thread
-            ? "this is another thread than that of the application: use Ui.Post"
-            : Utf8.LastError();
-        Wrong(method, reason, file, line);
+        if (reader.Line == 0 || told.Add((reader.File, reader.Line)))
+        {
+            reader.Wrong(
+                $"this {type.ToLowerInvariant()} is read but is no input: name it with Combine");
+        }
     }
 
-    // With a line of 0 it is looked for in the stack, with a negative one there is none.
+    // Reports the status of a call that has just been made, if it is an error.
+    internal void Check(int status, string method, string file, int line)
+    {
+        // The application may have ended on its thread meanwhile.
+        if (status != 0 && status != NativeStatus.Ended)
+        {
+            var isElsewhere = status == NativeStatus.Thread;
+            var reason = isElsewhere ? NativaneException.Elsewhere : Utf8.LastError();
+            Wrong(method, reason, file, line);
+        }
+    }
+
+    // With a line of 0 it is looked for in the stack.
     internal void Wrong(string method, string reason, string file, int line)
     {
         if (Ended)
@@ -118,69 +266,106 @@ public sealed unsafe partial class Ui
         Report(new NativaneException(method, reason, file, line));
     }
 
-    // A function of the application has thrown.
+    // A function of the application has thrown. After the end this is printed, as nobody else
+    // would learn of it.
     internal void Failed(string method, Exception e, string file, int line) =>
-        Report(new NativaneException(method, $"{e.GetType().Name}: {Said(e)}", file, line, e));
+        Report(new NativaneException(method, NativaneException.Said(e), file, line, e));
 
-    // The message of an exception of the application, which may override it with what
-    // throws: then the name of its type.
-    internal static string Said(Exception e)
+    // The library tells of this in the middle of its work.
+    internal void TurnFailed(string reason) =>
+        Report(new NativaneException("App.Run", reason), isComputed: true);
+
+    // The interface is built. Returns what was wrong; later errors go to the handler.
+    internal List<Exception> Built()
     {
-        try
+        lock (waiting)
         {
-            return e.Message;
-        }
-        catch (Exception)
-        {
-            return e.GetType().Name;
+            var all = errors!;
+            errors = null;
+            return all;
         }
     }
 
-    // For what there is nobody else to tell. A program may have put a writer in place of
-    // stderr that throws.
-    internal static void Print(string text)
+    internal void End()
     {
-        try
+        lock (waiting)
         {
-            Console.Error.WriteLine($"nativane: {text}");
+            Ended = true;
         }
-        catch (Exception)
+        foreach (var error in waiting)
         {
+            error.Print();
         }
     }
 
-    // Never throws: it is called where C is on the stack.
-    private void Report(NativaneException error)
+    // The one place where all errors arrive. It never throws, as it is called where C is on
+    // the stack. While something is computed the handler could set no state, so it gets the
+    // error later.
+    private void Report(NativaneException error, bool isComputed = false)
     {
-        if (IsElsewhere || Ended)
+        lock (waiting)
         {
-            Print(error.Message);
-        }
-        else if (Errors is { } errors)
-        {
-            errors.Add(error);
-        }
-        else if (onError is null || isReporting)
-        {
-            // Also what the handler of errors does wrong, so that it does not call itself.
-            Print(error.Message);
-        }
-        else
-        {
-            isReporting = true;
-            try
+            if (!Ended && errors is not null)
             {
-                onError(error);
+                errors.Add(error);
+                return;
             }
-            catch (Exception e)
+            // What the handler itself computes is printed.
+            var isLater = IsElsewhere || (!isTelling && (isComputed || IsComputing));
+            if (!Ended && onError is not null && isLater)
             {
-                Print(error.Message);
-                Print($"App.OnError: {Said(e)}");
+                waiting.Enqueue(error);
+                if (waiting.Count == 1)
+                {
+                    Post(TellWaiting, "App.OnError", "", -1);
+                }
+                return;
             }
-            finally
+        }
+        if (!Ended && !IsElsewhere)
+        {
+            TellWaiting();
+        }
+        Tell(error);
+    }
+
+    private void TellWaiting()
+    {
+        while (!isTelling)
+        {
+            NativaneException? error;
+            lock (waiting)
             {
-                isReporting = false;
+                if (!waiting.TryDequeue(out error))
+                {
+                    return;
+                }
             }
+            Tell(error);
+        }
+    }
+
+    private void Tell(NativaneException error)
+    {
+        // What the handler does wrong does not call it again.
+        if (onError is null || Ended || IsElsewhere || isTelling)
+        {
+            error.Print();
+            return;
+        }
+        isTelling = true;
+        try
+        {
+            onError(error);
+        }
+        catch (Exception e)
+        {
+            error.Print();
+            new NativaneException("App.OnError", NativaneException.Said(e), inner: e).Print();
+        }
+        finally
+        {
+            isTelling = false;
         }
     }
 }

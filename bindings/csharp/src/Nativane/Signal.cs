@@ -1,67 +1,235 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 
 namespace Nativane;
 
-// The value of a signal, which the callbacks hold, and not the signal.
-internal sealed class Cell<T>
+// The library orders the updates, and the values live here. Who holds what, so that nothing
+// keeps itself through the library, where the collector sees nothing:
+//
+// - a cell has the value, and what computes it;
+// - the signal that the application gets has the cell and the handle, which its finalizer
+//   releases;
+// - a property that follows a signal holds the cell, and never the signal;
+// - what computes a signal is held by its cell alone, and by the library weakly. Functions that
+//   are made in one place share their variables in C#, so the function given to `Map` may hold
+//   the signal that `Map` returns. Whoever reads the value keeps what computes it.
+internal abstract class Cell
 {
-    internal T Value = default!;
+    // There is no value if it could not be computed.
     internal bool Has;
 
-    // What computes it, which the library holds weakly: whoever reads the value keeps it.
     internal Computed? Source;
 }
 
-// The computation of a derived signal.
-internal abstract class Computed
+internal sealed class Cell<T> : Cell
 {
-    internal abstract bool Run();
-
-    internal abstract void Failed(Exception e);
+    internal T Value = default!;
 }
 
-internal sealed class Computed<T>(
-    Ui ui, Func<T> compute, Cell<T> cell, string method, string file, int line) : Computed
+// A signal from which another one is computed.
+internal readonly record struct Input(Ui Ui, ulong Handle, Cell Cell);
+
+// What computes a signal.
+internal abstract class Computed(Ui ui, Input[] inputs, string method, string file, int line)
+    : Given(ui, method, file, line)
 {
-    internal override bool Run()
+    private readonly Ui ui = ui;
+    private readonly string method = method;
+    private bool isTold;
+
+    internal bool HasRun { get; private set; }
+
+    // What the function has thrown the first time, for the caller of `Map`.
+    internal Exception? Failure { get; private set; }
+
+    // Returns whether the value has changed. An exception leaves it as it is.
+    internal bool Run()
     {
-        var value = compute();
-        if (cell.Has && Signal.IsSame(cell.Value, value))
+        // After the end any thread may be here.
+        var isFollowed = !ui.Ended;
+        var before = Callbacks.Running;
+        Callbacks.Running = this;
+        if (isFollowed)
+        {
+            ui.Computations.Push(this);
+        }
+        try
+        {
+            return inputs.All(input => input.Cell.Has) && Compute();
+        }
+        catch (Exception e) when (!HasRun)
+        {
+            Failure = e;
+            return false;
+        }
+        catch (Exception e)
+        {
+            Failed(e);
+            return false;
+        }
+        finally
+        {
+            HasRun = true;
+            if (isFollowed)
+            {
+                ui.Computations.Pop();
+            }
+            Callbacks.Running = before;
+        }
+    }
+
+    protected abstract bool Compute();
+
+    // Whether its function must not read this signal. Only the first time is an error.
+    internal bool IsWrongInput(ulong signal)
+    {
+        if (isTold || inputs.Any(input => input.Handle == signal))
         {
             return false;
         }
-        cell.Value = value;
-        cell.Has = true;
+        isTold = true;
         return true;
     }
 
-    internal override void Failed(Exception e)
+    internal void Wrong(string reason) => ui.Wrong(method, reason, File, Line);
+}
+
+internal sealed class Computed<T> : Computed
+{
+    private readonly Func<T> compute;
+
+    internal Computed(
+        Ui ui, Func<T> compute, Input[] inputs, string method, string file, int line)
+        : base(ui, inputs, method, file, line)
     {
-        ui.Failed(method, e, file, line);
-        Callbacks.Fail();
+        this.compute = compute;
+        Cell.Source = this;
+    }
+
+    internal Cell<T> Cell { get; } = new();
+
+    protected override bool Compute()
+    {
+        var value = compute();
+        if (Cell.Has && Signal.IsSame(Cell.Value, value))
+        {
+            return false;
+        }
+        Cell.Value = value;
+        Cell.Has = true;
+        return true;
     }
 }
 
 // What does not depend on the type of the value.
 internal static class Signal
 {
-    // One object that is set again may have been changed in place, so it counts as a change.
-    internal static bool IsSame<T>(T old, T value) =>
-        (typeof(T).IsValueType || value is null || value is string || !ReferenceEquals(old, value))
-        && EqualityComparer<T>.Default.Equals(old, value);
+    internal const string NotAsync =
+        "a function that computes a signal cannot be async, as the value has to be there when it "
+        + "returns: load in a handler, and set a state";
+
+    // When in doubt a value is another one. One object that is set again may have been changed
+    // in place.
+    internal static bool IsSame<T>(T old, T value)
+    {
+        if (!typeof(T).IsValueType && value is not (null or string) && ReferenceEquals(old, value))
+        {
+            return false;
+        }
+        try
+        {
+            return EqualityComparer<T>.Default.Equals(old, value);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    internal static unsafe Signal<T> Derive<T>(
+        Func<T> compute, string method, string file, int line, params Input[] inputs)
+    {
+        var ui = inputs[0].Ui;
+        var computed = new Computed<T>(ui, compute, inputs, method, file, line);
+        // The error of an input that could not be made was reported. It never changes.
+        var handles = inputs.Select(input => input.Handle).Where(one => one != 0).ToArray();
+        var isReported = handles.Length < inputs.Length;
+        if (inputs.Any(input => input.Ui.IsElsewhere))
+        {
+            // The values may be changing, and no function of the application runs here.
+            if (!isReported)
+            {
+                computed.Wrong(NativaneException.Elsewhere);
+            }
+            return new Signal<T>(ui, 0, computed.Cell);
+        }
+        ulong handle = 0;
+        if (!ui.Ended)
+        {
+            fixed (ulong* first = handles)
+            {
+                handle = Native.nva_derived_new(
+                    ui.Handle, first, (nuint)handles.Length, &Callbacks.Recompute,
+                    Callbacks.Keep(computed, GCHandleType.Weak), &Callbacks.Release);
+            }
+            if (!isReported)
+            {
+                ui.Made(handle, method, computed.File, computed.Line);
+            }
+        }
+        if (!computed.HasRun)
+        {
+            // It gets the value that it would have now.
+            foreach (var input in inputs)
+            {
+                Refresh(input);
+            }
+            computed.Run();
+        }
+        if (computed.Failure is { } failure)
+        {
+            if (handle != 0)
+            {
+                _ = Native.nva_signal_release(handle);
+            }
+            ExceptionDispatchInfo.Throw(failure);
+        }
+        return new Signal<T>(ui, handle, computed.Cell);
+    }
+
+    // Brings the value up to date.
+    internal static void Refresh(Input signal)
+    {
+        if (signal.Handle != 0 && !signal.Ui.Ended)
+        {
+            _ = Native.nva_signal_refresh(signal.Handle);
+        }
+    }
 }
 
-/// <summary>A value that changes over time, which properties can follow.</summary>
+/// <summary>A value that changes over time, to be read and to be followed by properties: a
+/// <see cref="State{T}"/>, or what <c>Map</c> and <c>Combine</c> make of one.</summary>
+/// <remarks>
+/// <para>A function given to <c>Map</c> or <c>Combine</c> computes a value from those that it
+/// gets, and changes nothing. It runs at once, and again when one of them has changed, and only
+/// then. So it is an error if it reads another state or signal: name each with <c>Combine</c>.
+/// What it throws the first time leaves <c>Map</c>; later the signal keeps its value, and the
+/// error goes where errors go.</para>
+/// <para>A value has changed unless it equals the old one. An object that is set again counts as
+/// changed, as it may have been changed in place.</para>
+/// <para>A signal lives as long as something needs it. Once the application has ended, it keeps
+/// its last value.</para>
+/// </remarks>
 /// <typeparam name="T">The type of the value.</typeparam>
 public class Signal<T>
 {
     internal readonly Ui Ui;
-
-    // 0 for a signal that could not be made.
-    internal readonly ulong Handle;
     internal readonly Cell<T> Cell;
 
     internal Signal(Ui ui, ulong handle, Cell<T> cell)
@@ -69,76 +237,150 @@ public class Signal<T>
         Ui = ui;
         Handle = handle;
         Cell = cell;
-    }
-
-    /// <summary>Releases the handle of the signal, on the thread of the application.</summary>
-    ~Signal()
-    {
-        if (Handle != 0)
+        if (handle == 0)
         {
-            Ui.ReleaseLater(Handle);
+            GC.SuppressFinalize(this);
         }
     }
 
-    /// <summary>The value that it has now.</summary>
+    /// <summary>Releases the handle, in a later turn and on the thread of the
+    /// application.</summary>
+    ~Signal() => Ui.ReleaseLater(Handle);
+
+    /// <summary>The <c>nva_signal</c> of the C ABI, for tools and tests, or 0 if the signal could
+    /// not be made, which is an error of its own. An application does not need it.</summary>
+    public ulong Handle { get; }
+
+    /// <summary>The value that it has now, also right after a state that it depends on was
+    /// set.</summary>
+    /// <remarks>On another thread than that of the application this is an error, and the value may
+    /// be out of date.</remarks>
+    /// <exception cref="NativaneException">It has no value, as that could not be
+    /// computed.</exception>
     public T Value
     {
         get
         {
-            if (Handle != 0 && !Ui.Ended && !Ui.IsElsewhere)
+            if (!Ui.IsElsewhere)
             {
-                // A failure leaves the value that there is.
-                _ = Native.nva_signal_refresh(Handle);
+                Ui.Reads(Handle, Type);
+                Signal.Refresh(Input);
             }
-            var value = Cell.Value;
-            GC.KeepAlive(this);
-            return value;
+            else if (Handle != 0)
+            {
+                Ui.Wrong($"{Type}.Value", NativaneException.Elsewhere, "", 0);
+            }
+            if (!Cell.Has)
+            {
+                var (file, line) = NativaneException.Caller();
+                throw new NativaneException(
+                    "Signal.Value", "there is no value, as the signal could not be computed",
+                    file, line);
+            }
+            return Cell.Value;
         }
     }
 
-    /// <summary>A signal whose value is computed from that of this one.</summary>
+    // For errors.
+    private protected virtual string Type => "Signal";
+
+    private Input Input => new(Ui, Handle, Cell);
+
+    /// <summary>Makes a signal whose value is computed from that of this one.</summary>
     /// <typeparam name="TResult">The type of the value.</typeparam>
     /// <param name="compute">Computes it, at once and after each change.</param>
     /// <param name="file">Filled in by the compiler.</param>
     /// <param name="line">Filled in by the compiler.</param>
     /// <returns>The new signal.</returns>
-    public unsafe Signal<TResult> Map<TResult>(
+    public Signal<TResult> Map<TResult>(
         Func<T, TResult> compute,
         [CallerFilePath] string file = "",
         [CallerLineNumber] int line = 0)
     {
-        var cell = new Cell<TResult>();
         if (compute is null)
         {
-            if (Handle != 0)
-            {
-                Ui.Wrong("Signal.Map", "takes a function, not null", file, line);
-            }
-            return new Signal<TResult>(Ui, 0, cell);
+            return None<TResult>("Signal.Map", "takes a function, not null", file, line);
         }
-        var from = Cell;
-        var computed = new Computed<TResult>(Ui, () => compute(from.Value), cell, "Signal.Map", file, line);
-        cell.Source = computed;
-        ulong handle = 0;
-        if (Handle != 0)
+        var cell = Cell;
+        return Signal.Derive(() => compute(cell.Value), "Signal.Map", file, line, Input);
+    }
+
+    /// <summary>Makes a signal whose value is computed from those of this one and of another one
+    /// of the same application.</summary>
+    /// <typeparam name="TOther">The type of the other value.</typeparam>
+    /// <typeparam name="TResult">The type of the new value.</typeparam>
+    /// <param name="other">The other signal.</param>
+    /// <param name="compute">Computes it, at once and after each change of one of them.</param>
+    /// <param name="file">Filled in by the compiler.</param>
+    /// <param name="line">Filled in by the compiler.</param>
+    /// <returns>The new signal.</returns>
+    public Signal<TResult> Combine<TOther, TResult>(
+        Signal<TOther> other,
+        Func<T, TOther, TResult> compute,
+        [CallerFilePath] string file = "",
+        [CallerLineNumber] int line = 0)
+    {
+        const string method = "Signal.Combine";
+        if (other is null)
         {
-            var input = Handle;
-            // Weak: functions that are made in one place share their variables in C#, so
-            // the function may hold the signal that is returned here.
-            handle = Native.nva_derived_new(
-                Ui.App, &input, 1, &Callbacks.Recompute,
-                Callbacks.Keep(computed, GCHandleType.Weak), &Callbacks.Release);
-            if (handle == 0)
-            {
-                Ui.Check(Native.nva_last_error(), "Signal.Map", file, line);
-            }
+            return None<TResult>(method, "takes a signal, not null", file, line);
         }
-        GC.KeepAlive(this);
-        return new Signal<TResult>(Ui, handle, cell);
+        if (compute is null)
+        {
+            return None<TResult>(method, "takes a function, not null", file, line);
+        }
+        var (one, two) = (Cell, other.Cell);
+        return Signal.Derive(
+            () => compute(one.Value, two.Value), method, file, line, Input, other.Input);
+    }
+
+    /// <summary>The value as a text within <c>&lt;State &gt;</c> or <c>&lt;Signal &gt;</c>, so
+    /// that a signal in place of its value is seen.</summary>
+    /// <returns>The text.</returns>
+    public override string ToString() =>
+        Cell.Has && !Ui.IsElsewhere ? $"<{Type} {Cell.Value}>" : $"<{Type}>";
+
+    /// <summary>Not for use: an <c>async</c> function cannot compute a signal.</summary>
+    /// <typeparam name="TResult">The type of the value.</typeparam>
+    /// <param name="compute">The function.</param>
+    /// <returns>Nothing.</returns>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [Obsolete(Signal.NotAsync, true)]
+    public Signal<TResult> Map<TResult>(Func<T, Task<TResult>> compute) =>
+        throw new NotSupportedException();
+
+    /// <inheritdoc cref="Map{TResult}(Func{T, Task{TResult}})"/>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [Obsolete(Signal.NotAsync, true)]
+    public Signal<Task> Map(Func<T, Task> compute) => throw new NotSupportedException();
+
+    /// <summary>Not for use: an <c>async</c> function cannot compute a signal.</summary>
+    /// <typeparam name="TOther">The type of the other value.</typeparam>
+    /// <typeparam name="TResult">The type of the new value.</typeparam>
+    /// <param name="other">The other signal.</param>
+    /// <param name="compute">The function.</param>
+    /// <returns>Nothing.</returns>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [Obsolete(Signal.NotAsync, true)]
+    public Signal<TResult> Combine<TOther, TResult>(
+        Signal<TOther> other, Func<T, TOther, Task<TResult>> compute) =>
+        throw new NotSupportedException();
+
+    /// <inheritdoc cref="Combine{TOther, TResult}(Signal{TOther}, Func{T, TOther, Task{TResult}})"/>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [Obsolete(Signal.NotAsync, true)]
+    public Signal<Task> Combine<TOther>(Signal<TOther> other, Func<T, TOther, Task> compute) =>
+        throw new NotSupportedException();
+
+    // A signal without a value, after its error.
+    private Signal<TResult> None<TResult>(string method, string reason, string file, int line)
+    {
+        Ui.Wrong(method, reason, file, line);
+        return new Signal<TResult>(Ui, 0, new Cell<TResult>());
     }
 }
 
-/// <summary>A signal whose value the application sets.</summary>
+/// <summary>A signal whose value the application sets. <c>ui.State(value)</c> makes it.</summary>
 /// <typeparam name="T">The type of the value.</typeparam>
 public sealed class State<T> : Signal<T>
 {
@@ -147,40 +389,47 @@ public sealed class State<T> : Signal<T>
     {
     }
 
-    /// <summary>The value that it has now. Setting it changes what follows it.</summary>
+    /// <summary>The value that it has now. Properties follow a change in the next turn. The same
+    /// value does nothing.</summary>
+    /// <remarks>On another thread than that of the application, and in a function that computes a
+    /// signal, setting it is an error that changes nothing.</remarks>
     public new T Value
     {
         get => base.Value;
-        set => Set(value, "", 0);
+        set => Change(value, "State.Value", "", 0);
     }
 
-    /// <summary>Changes the value.</summary>
+    private protected override string Type => "State";
+
+    /// <summary>Sets the value, as <see cref="Value"/> does.</summary>
     /// <param name="value">The new value.</param>
     /// <param name="file">Filled in by the compiler.</param>
     /// <param name="line">Filled in by the compiler.</param>
     // Preferred for `Set(value)`. A method with optional parameters is no Action<T>, so
     // `OnChange(name.Set)` takes the other one.
     [OverloadResolutionPriority(1)]
-    public void Set(T value, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    public void Set(T value, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) =>
+        Change(value, "State.Set", file, line);
+
+    /// <summary>Sets the value, for a method that is given as a handler:
+    /// <c>OnChange(name.Set)</c>.</summary>
+    /// <param name="value">The new value.</param>
+    public void Set(T value) => Change(value, "State.Set", "", 0);
+
+    private void Change(T value, string method, string file, int line)
     {
-        if (Handle == 0 || Ui.Ended || (!Ui.IsElsewhere && Signal.IsSame(Cell.Value, value)))
+        // The error of a state that could not be made was reported.
+        if (Handle == 0 || (!Ui.IsElsewhere && Signal.IsSame(Cell.Value, value))
+            || !Ui.CanChange(method, file, line))
         {
             return;
         }
-        // The library says first whether it may change, on another thread for example.
+        // The library runs nothing of the application inside this call.
         var status = Native.nva_source_changed(Handle);
         if (status == 0)
         {
             Cell.Value = value;
         }
-        else
-        {
-            Ui.Check(status, "State.Set", file, line);
-        }
-        GC.KeepAlive(this);
+        Ui.Check(status, method, file, line);
     }
-
-    /// <summary>Changes the value, for a method that is given as a handler.</summary>
-    /// <param name="value">The new value.</param>
-    public void Set(T value) => Set(value, "", 0);
 }

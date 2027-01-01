@@ -4,21 +4,35 @@ using System.Diagnostics;
 
 namespace Nativane;
 
-/// <summary>A wrong call, or a function of the application that has failed.</summary>
+/// <summary>A wrong call, or a function of the application that has failed. Then
+/// <see cref="Exception.InnerException"/> is what it has thrown.</summary>
 public sealed class NativaneException : Exception
 {
-    internal NativaneException(string method, string reason, string file, int line, Exception? inner = null)
+    internal const string Elsewhere =
+        "this is another thread than that of the application: use Ui.Post";
+
+    internal const string OnlyComputes =
+        "nothing can be changed while a signal, a text of a row or an order is computed";
+
+    internal NativaneException(
+        string method, string reason, string file = "", int line = 0, Exception? inner = null)
         : base($"{method}: {reason}{Place(file, line)}", inner)
     {
         Method = method;
-        File = file;
-        Line = line;
+        Reason = reason;
+        File = line > 0 ? file : "";
+        Line = Math.Max(line, 0);
     }
 
     /// <summary>The type and the method, such as <c>Column.Gap</c>.</summary>
     public string Method { get; }
 
-    /// <summary>The source file of the call, or an empty text if it is unknown.</summary>
+    /// <summary>What is wrong, without the method and the place.</summary>
+    public string Reason { get; }
+
+    /// <summary>The source file of the call, or an empty text if it is unknown. For a handler,
+    /// and for a later value of a signal, it is the call that was given the handler or the
+    /// signal.</summary>
     public string File { get; }
 
     /// <summary>The line of the call, or 0 if it is unknown.</summary>
@@ -35,19 +49,69 @@ public sealed class NativaneException : Exception
         var own = typeof(NativaneException).Assembly.GetName().Name;
         foreach (var frame in new StackTrace(1, true).GetFrames())
         {
-            // Without them, as when compiled ahead of time, there is no line.
-            if (DiagnosticMethodInfo.Create(frame)?.DeclaringAssemblyName is { } of
-                && !of.StartsWith(own + ",", StringComparison.Ordinal)
-                && frame.GetFileName() is { } file)
+            // Compiled ahead of time a frame has its method, but no line.
+            if (DiagnosticMethodInfo.Create(frame) is not { } method)
             {
-                return (file, frame.GetFileLineNumber());
+                continue;
+            }
+            if (!method.DeclaringAssemblyName.StartsWith(own + ",", StringComparison.Ordinal))
+            {
+                if (frame.GetFileName() is { } file)
+                {
+                    return (file, frame.GetFileLineNumber());
+                }
+            }
+            else if (method.DeclaringTypeName == typeof(Callbacks).FullName)
+            {
+                // The library has called the method itself, as with `OnChange(name.Set)`. Those
+                // below have not: they only run the application.
+                return Callbacks.Running is { } given ? (given.File, given.Line) : ("", 0);
             }
         }
         return ("", 0);
     }
+
+    // The exception of a function of the application, in a message. It may override its
+    // message with what throws.
+    internal static string Said(Exception e)
+    {
+        var type = e.GetType().Name;
+        try
+        {
+            return $"{type}: {e.Message}";
+        }
+        catch (Exception)
+        {
+            return type;
+        }
+    }
+
+    // For an error that nobody handles, with the stack of what the application has thrown. A
+    // program may have put a writer in place of stderr that throws.
+    internal void Print()
+    {
+        var stack = "";
+        try
+        {
+            stack = InnerException is { } inner ? $"\n{inner}" : "";
+        }
+        catch (Exception)
+        {
+        }
+        try
+        {
+            Console.Error.WriteLine($"nativane: {Message}{stack}");
+        }
+        catch (Exception)
+        {
+        }
+    }
 }
 
-/// <summary>What was wrong while the interface was built, so that nothing was shown.</summary>
+/// <summary>Calls that build the interface were wrong, so nothing was shown.
+/// <see cref="AggregateException.InnerExceptions"/> has a <see cref="NativaneException"/> for
+/// each, in their order, and after them what the function that builds it has thrown, if it
+/// has.</summary>
 public sealed class InterfaceException : AggregateException
 {
     internal InterfaceException(IEnumerable<Exception> errors)
@@ -55,3 +119,7 @@ public sealed class InterfaceException : AggregateException
     {
     }
 }
+
+// What is wrong with a value of the application, such as a text that is null. It never
+// leaves the binding.
+internal sealed class Refused(string reason) : Exception(reason);

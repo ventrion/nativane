@@ -268,10 +268,12 @@ suite() {
 }
 
 test_csharp() {
-    local build=$out/dotnet
-    DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 dotnet build --artifacts-path "$build" \
-        bindings/csharp/tests/Nativane.Tests
-    NATIVANE_LIBRARY=$library run 60 dotnet "$build/bin/Nativane.Tests/debug/Nativane.Tests.dll"
+    local build=$out/dotnet tests=$out/tests
+    export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+    dotnet build --artifacts-path "$build" -o "$tests" bindings/csharp/tests/Nativane.Tests
+    # A program takes the library that is beside it.
+    cp "$library" "$tests"
+    run 60 dotnet "$tests/Nativane.Tests.dll"
 }
 
 test_cpp() {

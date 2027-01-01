@@ -9,14 +9,15 @@ public abstract class Node : INode
 {
     internal readonly Ui Ui;
 
-    // 0 for a node that could not be made.
-    internal readonly ulong Handle;
-
     private protected Node(Ui ui, ulong handle)
     {
         Ui = ui;
         Handle = handle;
     }
+
+    /// <summary>The <c>nva_node</c> of the C ABI, for tools and tests, or 0 if the node could not
+    /// be made, which is an error of its own. An application does not need it.</summary>
+    public ulong Handle { get; }
 
     Node INode.Node => this;
 }

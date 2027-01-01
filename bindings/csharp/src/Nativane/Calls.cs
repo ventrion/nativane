@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Nativane;
@@ -11,15 +12,8 @@ namespace Nativane;
 internal static unsafe class Calls
 {
     internal static ulong Make(
-        Ui ui, delegate*<ulong, ulong> make, string method, string file, int line)
-    {
-        var handle = make(ui.App);
-        if (handle == 0)
-        {
-            ui.Check(Native.nva_last_error(), method, file, line);
-        }
-        return handle;
-    }
+        Ui ui, delegate*<ulong, ulong> make, string method, string file, int line) =>
+        ui.Made(make(ui.Handle), method, file, line);
 
     internal static void Set(
         Node node, delegate*<ulong, int, int> set, bool value, string method, string file, int line) =>
@@ -51,7 +45,7 @@ internal static unsafe class Calls
         {
             Check(node, Utf8.Give(value, node.Handle, set), method, file, line);
         }
-        catch (ArgumentException e)
+        catch (Refused e)
         {
             Wrong(node, method, e.Message, file, line);
         }
@@ -65,7 +59,7 @@ internal static unsafe class Calls
         {
             Check(node, Utf8.Give(value, node.Handle, set), method, file, line);
         }
-        catch (ArgumentException e)
+        catch (Refused e)
         {
             Wrong(node, method, e.Message, file, line);
         }
@@ -92,13 +86,13 @@ internal static unsafe class Calls
         Set(node, set, new ReadOnlyMemory<byte>(value), method, file, line);
     }
 
-    // A node, such as the one that a Label names.
+    // Another node, such as a child.
     internal static void Set(
         Node node, delegate*<ulong, ulong, int> set, INode value, string method, string file, int line)
     {
-        if (Other(node, value, method, file, line) is { } other)
+        if (Takes(node, value, method, file, line))
         {
-            Check(node, set(node.Handle, other.Handle), method, file, line);
+            Check(node, set(node.Handle, value.Node.Handle), method, file, line);
         }
     }
 
@@ -113,17 +107,17 @@ internal static unsafe class Calls
             Wrong(node, method, "takes a signal, not null", file, line);
             return;
         }
-        // One that could not be made has been reported.
-        if (node.Handle == 0 || signal.Handle == 0)
+        if (node.Handle == 0)
         {
             return;
         }
+        // One that could not be made never changes, so the property depends on nothing.
         var input = signal.Handle;
         var binding = new Binding<T>(node.Ui, signal.Cell, pass, method, file, line);
         var status = bind(
-            node.Handle, &input, 1, &Callbacks.Value, Callbacks.Keep(binding), &Callbacks.Release);
+            node.Handle, &input, input == 0 ? 0u : 1u, &Callbacks.Value, Callbacks.Keep(binding),
+            &Callbacks.Release);
         Check(node, status, method, file, line);
-        GC.KeepAlive(signal);
     }
 
     internal static void On(
@@ -132,14 +126,12 @@ internal static unsafe class Calls
             delegate* unmanaged<void*, void>, int> on,
         Delegate handler, string method, string file, int line)
     {
-        if (handler is null)
+        var held = Hold(node, handler, method, file, line);
+        if (held != null)
         {
-            Wrong(node, method, "takes a handler, not null", file, line);
-            return;
+            var status = on(node.Handle, &Callbacks.Event, held, &Callbacks.Release);
+            Check(node, status, method, file, line);
         }
-        var status = on(
-            node.Handle, &Callbacks.Event, Hold(node, handler, method, file, line), &Callbacks.Release);
-        Check(node, status, method, file, line);
     }
 
     internal static void On(
@@ -148,14 +140,12 @@ internal static unsafe class Calls
             delegate* unmanaged<void*, void>, int> on,
         Delegate handler, string method, string file, int line)
     {
-        if (handler is null)
+        var held = Hold(node, handler, method, file, line);
+        if (held != null)
         {
-            Wrong(node, method, "takes a handler, not null", file, line);
-            return;
+            var status = on(node.Handle, &Callbacks.BoolEvent, held, &Callbacks.Release);
+            Check(node, status, method, file, line);
         }
-        var status = on(
-            node.Handle, &Callbacks.BoolEvent, Hold(node, handler, method, file, line), &Callbacks.Release);
-        Check(node, status, method, file, line);
     }
 
     internal static void On(
@@ -164,14 +154,12 @@ internal static unsafe class Calls
             delegate* unmanaged<void*, void>, int> on,
         Delegate handler, string method, string file, int line)
     {
-        if (handler is null)
+        var held = Hold(node, handler, method, file, line);
+        if (held != null)
         {
-            Wrong(node, method, "takes a handler, not null", file, line);
-            return;
+            var status = on(node.Handle, &Callbacks.NumberEvent, held, &Callbacks.Release);
+            Check(node, status, method, file, line);
         }
-        var status = on(
-            node.Handle, &Callbacks.NumberEvent, Hold(node, handler, method, file, line), &Callbacks.Release);
-        Check(node, status, method, file, line);
     }
 
     internal static void On(
@@ -180,14 +168,12 @@ internal static unsafe class Calls
             delegate* unmanaged<void*, void>, int> on,
         Delegate handler, string method, string file, int line)
     {
-        if (handler is null)
+        var held = Hold(node, handler, method, file, line);
+        if (held != null)
         {
-            Wrong(node, method, "takes a handler, not null", file, line);
-            return;
+            var status = on(node.Handle, &Callbacks.TextEvent, held, &Callbacks.Release);
+            Check(node, status, method, file, line);
         }
-        var status = on(
-            node.Handle, &Callbacks.TextEvent, Hold(node, handler, method, file, line), &Callbacks.Release);
-        Check(node, status, method, file, line);
     }
 
     internal static void On(
@@ -196,28 +182,18 @@ internal static unsafe class Calls
             delegate* unmanaged<void*, void>, int> on,
         Delegate handler, string method, string file, int line)
     {
-        if (handler is null)
+        var held = Hold(node, handler, method, file, line);
+        if (held != null)
         {
-            Wrong(node, method, "takes a handler, not null", file, line);
-            return;
+            var status = on(node.Handle, &Callbacks.TextsEvent, held, &Callbacks.Release);
+            Check(node, status, method, file, line);
         }
-        var status = on(
-            node.Handle, &Callbacks.TextsEvent, Hold(node, handler, method, file, line), &Callbacks.Release);
-        Check(node, status, method, file, line);
     }
 
     // What is done with a node alone.
     internal static void Change(
         Node node, delegate*<ulong, int> change, string method, string file, int line) =>
         Check(node, change(node.Handle), method, file, line);
-
-    internal static void Append(Node node, INode child, string method, string file, int line)
-    {
-        if (Other(node, child, method, file, line) is { } other)
-        {
-            Check(node, Native.nva_node_append(node.Handle, other.Handle), method, file, line);
-        }
-    }
 
     internal static void Append(
         Node node, IEnumerable<INode> children, string method, string file, int line)
@@ -229,7 +205,7 @@ internal static unsafe class Calls
         }
         foreach (var child in children)
         {
-            Append(node, child, method, file, line);
+            Set(node, &Native.nva_node_append, child, method, file, line);
         }
     }
 
@@ -238,46 +214,36 @@ internal static unsafe class Calls
     {
         if (index < 0)
         {
-            Wrong(node, method, $"takes an index of 0 or more, not {index}", file, line);
+            Wrong(node, method, $"takes a position counted from 0, not {index}", file, line);
         }
-        else if (Other(node, child, method, file, line) is { } other)
+        else if (Takes(node, child, method, file, line))
         {
-            var status = Native.nva_node_insert(node.Handle, other.Handle, (nuint)index);
+            var status = Native.nva_node_insert(node.Handle, child.Node.Handle, (nuint)index);
             Check(node, status, method, file, line);
         }
     }
 
-    internal static void ContextMenu(Node node, INode menu, string method, string file, int line)
-    {
-        if (Other(node, menu, method, file, line) is { } other)
-        {
-            var status = Native.nva_node_set_context_menu(node.Handle, other.Handle);
-            Check(node, status, method, file, line);
-        }
-    }
-
-    internal static void Open(Node node, INode owner, string method, string file, int line)
-    {
-        if (Other(node, owner, method, file, line) is { } other)
-        {
-            Check(node, Native.nva_node_open(node.Handle, other.Handle), method, file, line);
-        }
-    }
-
-    // The node behind a parameter, or null after its error.
-    private static Node? Other(Node node, INode? other, string method, string file, int line)
+    // Whether there is another node. One that could not be made has been reported.
+    private static bool Takes(Node node, INode other, string method, string file, int line)
     {
         if (other is null)
         {
             Wrong(node, method, "takes a node, not null", file, line);
-            return null;
+            return false;
         }
-        // One that could not be made has been reported.
-        return other.Node.Handle == 0 ? null : other.Node;
+        return other.Node.Handle != 0;
     }
 
-    private static void* Hold(Node node, Delegate handler, string method, string file, int line) =>
-        Callbacks.Keep(new Held(node.Ui, handler, method, file, line));
+    // What the library gets for a handler, or null after its error.
+    private static void* Hold(Node node, Delegate handler, string method, string file, int line)
+    {
+        if (handler is null)
+        {
+            Wrong(node, method, "takes a handler, not null", file, line);
+            return null;
+        }
+        return Callbacks.Keep(new Held(node.Ui, handler, method, file, line));
+    }
 
     private static void Check(Node node, int status, string method, string file, int line)
     {
@@ -332,17 +298,17 @@ internal static unsafe class Pass
     }
 
     internal static int Array(ulong to, byte[] value) =>
-        value is null ? throw new ArgumentException("takes bytes, not null") : Bytes(to, value);
+        value is null ? throw new Refused("takes bytes, not null") : Bytes(to, value);
 }
 
 // Texts as the library takes them. What is no text, null or half of a surrogate pair,
-// is an ArgumentException: .NET would else change it without a word.
+// is a `Refused`: .NET would else change it without a word.
 internal static unsafe class Utf8
 {
     private static readonly UTF8Encoding Strict = new(false, true);
 
     internal static byte[] Encode(string value) =>
-        value is null ? throw new ArgumentException("takes a text, not null") : Bytes(value);
+        value is null ? throw new Refused("takes a text, not null") : Bytes(value);
 
     private static byte[] Bytes(string value)
     {
@@ -353,14 +319,14 @@ internal static unsafe class Utf8
         catch (EncoderFallbackException)
         {
             // .NET speaks of a code page.
-            throw new ArgumentException("takes a text, not one with half of a surrogate pair");
+            throw new Refused("takes a text, not one with half of a surrogate pair");
         }
     }
 
     internal static string Decode(byte* text, nuint length) => Encoding.UTF8.GetString(text, checked((int)length));
 
     internal static string LastError() =>
-        System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)Native.nva_last_error_message()) ?? "";
+        Marshal.PtrToStringUTF8((nint)Native.nva_last_error_message()) ?? "";
 
     internal static int Give(string value, ulong to, delegate*<ulong, byte*, nuint, int> give)
     {
@@ -376,7 +342,7 @@ internal static unsafe class Utf8
     {
         if (values is null)
         {
-            throw new ArgumentException("takes texts, not null");
+            throw new Refused("takes texts, not null");
         }
         var all = new List<byte>();
         var lengths = new List<nuint>();

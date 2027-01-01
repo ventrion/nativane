@@ -534,7 +534,7 @@ public sealed unsafe partial class Window : Node, IOwner
     /// </summary>
     public Window Child(IWindowChild child, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.Append(this, child, "Window.Child", file, line);
+        Calls.Set(this, &Native.nva_node_append, child, "Window.Child", file, line);
         return this;
     }
 
@@ -761,7 +761,7 @@ public sealed unsafe partial class Dialog : Node, IOwner
     /// </summary>
     public Dialog Child(IChild child, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.Append(this, child, "Dialog.Child", file, line);
+        Calls.Set(this, &Native.nva_node_append, child, "Dialog.Child", file, line);
         return this;
     }
 
@@ -779,7 +779,7 @@ public sealed unsafe partial class Dialog : Node, IOwner
     /// </summary>
     public Dialog Open(IOwner owner, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.Open(this, owner, "Dialog.Open", file, line);
+        Calls.Set(this, &Native.nva_node_open, owner, "Dialog.Open", file, line);
         return this;
     }
 }
@@ -1022,7 +1022,7 @@ public sealed unsafe partial class Message : Node
     /// </summary>
     public Message Open(IOwner owner, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.Open(this, owner, "Message.Open", file, line);
+        Calls.Set(this, &Native.nva_node_open, owner, "Message.Open", file, line);
         return this;
     }
 
@@ -1258,7 +1258,7 @@ public sealed unsafe partial class OpenDialog : Node
     /// </summary>
     public OpenDialog Open(IOwner owner, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.Open(this, owner, "OpenDialog.Open", file, line);
+        Calls.Set(this, &Native.nva_node_open, owner, "OpenDialog.Open", file, line);
         return this;
     }
 
@@ -1474,7 +1474,7 @@ public sealed unsafe partial class SaveDialog : Node
     /// </summary>
     public SaveDialog Open(IOwner owner, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.Open(this, owner, "SaveDialog.Open", file, line);
+        Calls.Set(this, &Native.nva_node_open, owner, "SaveDialog.Open", file, line);
         return this;
     }
 
@@ -1949,7 +1949,7 @@ public sealed unsafe partial class Column : Node, IChild
     /// </summary>
     public Column Child(IChild child, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.Append(this, child, "Column.Child", file, line);
+        Calls.Set(this, &Native.nva_node_append, child, "Column.Child", file, line);
         return this;
     }
 
@@ -2004,7 +2004,7 @@ public sealed unsafe partial class Column : Node, IChild
     /// </summary>
     public Column ContextMenu(Menu menu, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.ContextMenu(this, menu, "Column.ContextMenu", file, line);
+        Calls.Set(this, &Native.nva_node_set_context_menu, menu, "Column.ContextMenu", file, line);
         return this;
     }
 
@@ -2494,7 +2494,7 @@ public sealed unsafe partial class Row : Node, IChild
     /// </summary>
     public Row Child(IChild child, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.Append(this, child, "Row.Child", file, line);
+        Calls.Set(this, &Native.nva_node_append, child, "Row.Child", file, line);
         return this;
     }
 
@@ -2549,7 +2549,7 @@ public sealed unsafe partial class Row : Node, IChild
     /// </summary>
     public Row ContextMenu(Menu menu, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.ContextMenu(this, menu, "Row.ContextMenu", file, line);
+        Calls.Set(this, &Native.nva_node_set_context_menu, menu, "Row.ContextMenu", file, line);
         return this;
     }
 
@@ -3045,7 +3045,7 @@ public sealed unsafe partial class Grid : Node, IChild
     /// </summary>
     public Grid Child(IChild child, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.Append(this, child, "Grid.Child", file, line);
+        Calls.Set(this, &Native.nva_node_append, child, "Grid.Child", file, line);
         return this;
     }
 
@@ -3100,7 +3100,7 @@ public sealed unsafe partial class Grid : Node, IChild
     /// </summary>
     public Grid ContextMenu(Menu menu, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.ContextMenu(this, menu, "Grid.ContextMenu", file, line);
+        Calls.Set(this, &Native.nva_node_set_context_menu, menu, "Grid.ContextMenu", file, line);
         return this;
     }
 
@@ -3528,7 +3528,7 @@ public sealed unsafe partial class ScrollView : Node, IChild
     /// </summary>
     public ScrollView Child(IChild child, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.Append(this, child, "ScrollView.Child", file, line);
+        Calls.Set(this, &Native.nva_node_append, child, "ScrollView.Child", file, line);
         return this;
     }
 
@@ -3551,7 +3551,7 @@ public sealed unsafe partial class ScrollView : Node, IChild
     /// </summary>
     public ScrollView ContextMenu(Menu menu, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.ContextMenu(this, menu, "ScrollView.ContextMenu", file, line);
+        Calls.Set(this, &Native.nva_node_set_context_menu, menu, "ScrollView.ContextMenu", file, line);
         return this;
     }
 
@@ -4001,7 +4001,7 @@ public sealed unsafe partial class Tabs : Node, IChild
     /// </summary>
     public Tabs Child(ITabsChild child, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.Append(this, child, "Tabs.Child", file, line);
+        Calls.Set(this, &Native.nva_node_append, child, "Tabs.Child", file, line);
         return this;
     }
 
@@ -4066,7 +4066,7 @@ public sealed unsafe partial class Tabs : Node, IChild
     /// </summary>
     public Tabs ContextMenu(Menu menu, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.ContextMenu(this, menu, "Tabs.ContextMenu", file, line);
+        Calls.Set(this, &Native.nva_node_set_context_menu, menu, "Tabs.ContextMenu", file, line);
         return this;
     }
 
@@ -4228,7 +4228,7 @@ public sealed unsafe partial class Tab : Node, ITabsChild
     /// </summary>
     public Tab Child(IChild child, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.Append(this, child, "Tab.Child", file, line);
+        Calls.Set(this, &Native.nva_node_append, child, "Tab.Child", file, line);
         return this;
     }
 
@@ -4701,7 +4701,7 @@ public sealed unsafe partial class Label : Node, IChild
     /// </summary>
     public Label ContextMenu(Menu menu, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.ContextMenu(this, menu, "Label.ContextMenu", file, line);
+        Calls.Set(this, &Native.nva_node_set_context_menu, menu, "Label.ContextMenu", file, line);
         return this;
     }
 
@@ -5186,7 +5186,7 @@ public sealed unsafe partial class Button : Node, IChild
     /// </summary>
     public Button ContextMenu(Menu menu, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.ContextMenu(this, menu, "Button.ContextMenu", file, line);
+        Calls.Set(this, &Native.nva_node_set_context_menu, menu, "Button.ContextMenu", file, line);
         return this;
     }
 
@@ -5693,7 +5693,7 @@ public sealed unsafe partial class TextInput : Node, IChild
     /// </summary>
     public TextInput ContextMenu(Menu menu, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.ContextMenu(this, menu, "TextInput.ContextMenu", file, line);
+        Calls.Set(this, &Native.nva_node_set_context_menu, menu, "TextInput.ContextMenu", file, line);
         return this;
     }
 
@@ -6184,7 +6184,7 @@ public sealed unsafe partial class TextArea : Node, IChild
     /// </summary>
     public TextArea ContextMenu(Menu menu, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.ContextMenu(this, menu, "TextArea.ContextMenu", file, line);
+        Calls.Set(this, &Native.nva_node_set_context_menu, menu, "TextArea.ContextMenu", file, line);
         return this;
     }
 
@@ -6667,7 +6667,7 @@ public sealed unsafe partial class Checkbox : Node, IChild
     /// </summary>
     public Checkbox ContextMenu(Menu menu, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.ContextMenu(this, menu, "Checkbox.ContextMenu", file, line);
+        Calls.Set(this, &Native.nva_node_set_context_menu, menu, "Checkbox.ContextMenu", file, line);
         return this;
     }
 
@@ -7150,7 +7150,7 @@ public sealed unsafe partial class Toggle : Node, IChild
     /// </summary>
     public Toggle ContextMenu(Menu menu, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.ContextMenu(this, menu, "Toggle.ContextMenu", file, line);
+        Calls.Set(this, &Native.nva_node_set_context_menu, menu, "Toggle.ContextMenu", file, line);
         return this;
     }
 
@@ -7673,7 +7673,7 @@ public sealed unsafe partial class Slider : Node, IChild
     /// </summary>
     public Slider ContextMenu(Menu menu, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.ContextMenu(this, menu, "Slider.ContextMenu", file, line);
+        Calls.Set(this, &Native.nva_node_set_context_menu, menu, "Slider.ContextMenu", file, line);
         return this;
     }
 
@@ -8148,7 +8148,7 @@ public sealed unsafe partial class ProgressBar : Node, IChild
     /// </summary>
     public ProgressBar ContextMenu(Menu menu, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.ContextMenu(this, menu, "ProgressBar.ContextMenu", file, line);
+        Calls.Set(this, &Native.nva_node_set_context_menu, menu, "ProgressBar.ContextMenu", file, line);
         return this;
     }
 
@@ -8625,7 +8625,7 @@ public sealed unsafe partial class Image : Node, IChild
     /// </summary>
     public Image ContextMenu(Menu menu, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.ContextMenu(this, menu, "Image.ContextMenu", file, line);
+        Calls.Set(this, &Native.nva_node_set_context_menu, menu, "Image.ContextMenu", file, line);
         return this;
     }
 
@@ -9128,7 +9128,7 @@ public sealed unsafe partial class Select : Node, IChild
     /// </summary>
     public Select ContextMenu(Menu menu, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.ContextMenu(this, menu, "Select.ContextMenu", file, line);
+        Calls.Set(this, &Native.nva_node_set_context_menu, menu, "Select.ContextMenu", file, line);
         return this;
     }
 
@@ -9633,7 +9633,7 @@ public sealed unsafe partial class RadioGroup : Node, IChild
     /// </summary>
     public RadioGroup ContextMenu(Menu menu, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.ContextMenu(this, menu, "RadioGroup.ContextMenu", file, line);
+        Calls.Set(this, &Native.nva_node_set_context_menu, menu, "RadioGroup.ContextMenu", file, line);
         return this;
     }
 
@@ -10131,7 +10131,7 @@ public sealed unsafe partial class Table : Node, IChild
     /// </summary>
     public Table Child(ITableChild child, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.Append(this, child, "Table.Child", file, line);
+        Calls.Set(this, &Native.nva_node_append, child, "Table.Child", file, line);
         return this;
     }
 
@@ -10196,7 +10196,7 @@ public sealed unsafe partial class Table : Node, IChild
     /// </summary>
     public Table ContextMenu(Menu menu, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.ContextMenu(this, menu, "Table.ContextMenu", file, line);
+        Calls.Set(this, &Native.nva_node_set_context_menu, menu, "Table.ContextMenu", file, line);
         return this;
     }
 
@@ -10851,7 +10851,7 @@ public sealed unsafe partial class Separator : Node, IChild, IMenuChild
     /// </summary>
     public Separator ContextMenu(Menu menu, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.ContextMenu(this, menu, "Separator.ContextMenu", file, line);
+        Calls.Set(this, &Native.nva_node_set_context_menu, menu, "Separator.ContextMenu", file, line);
         return this;
     }
 
@@ -10995,7 +10995,7 @@ public sealed unsafe partial class Menu : Node, IWindowChild, IMenuChild
     /// </summary>
     public Menu Child(IMenuChild child, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.Append(this, child, "Menu.Child", file, line);
+        Calls.Set(this, &Native.nva_node_append, child, "Menu.Child", file, line);
         return this;
     }
 
@@ -11692,7 +11692,7 @@ public sealed unsafe partial class List : Node, IChild
     /// </summary>
     public List ContextMenu(Menu menu, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.ContextMenu(this, menu, "List.ContextMenu", file, line);
+        Calls.Set(this, &Native.nva_node_set_context_menu, menu, "List.ContextMenu", file, line);
         return this;
     }
 
@@ -12224,7 +12224,7 @@ public sealed unsafe partial class NativeHost : Node, IChild
     /// </summary>
     public NativeHost ContextMenu(Menu menu, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        Calls.ContextMenu(this, menu, "NativeHost.ContextMenu", file, line);
+        Calls.Set(this, &Native.nva_node_set_context_menu, menu, "NativeHost.ContextMenu", file, line);
         return this;
     }
 

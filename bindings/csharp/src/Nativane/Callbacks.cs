@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 
@@ -10,6 +9,10 @@ namespace Nativane;
 // is for, which `Release` frees. No exception may leave one, as it would end the process.
 internal static unsafe class Callbacks
 {
+    // The innermost function of the application that is called on this thread.
+    [ThreadStatic]
+    internal static Given? Running;
+
     // The handle for the library, which runs the release function with it exactly once,
     // also if the call that gets it fails.
     internal static void* Keep(object target, GCHandleType type = GCHandleType.Normal) =>
@@ -17,179 +20,147 @@ internal static unsafe class Callbacks
 
     private static object? Target(void* data) => GCHandle.FromIntPtr((nint)data).Target;
 
+    private static void Run<T>(void* data, Action<T> call)
+        where T : Given
+    {
+        var given = (T)Target(data)!;
+        var before = Running;
+        Running = given;
+        try
+        {
+            call(given);
+        }
+        catch (Exception e)
+        {
+            given.Failed(e);
+        }
+        finally
+        {
+            Running = before;
+        }
+    }
+
     [UnmanagedCallersOnly]
     internal static void Release(void* data) => GCHandle.FromIntPtr((nint)data).Free();
 
     [UnmanagedCallersOnly]
-    internal static void Event(void* data, ulong node)
-    {
-        var held = (Held)Target(data)!;
-        try
-        {
-            switch (held.Function)
-            {
-                case Action run:
-                    run();
-                    break;
-                case Func<Task> start:
-                    held.Watch(start());
-                    break;
-            }
-        }
-        catch (Exception e)
-        {
-            held.Failed(e);
-        }
-    }
+    internal static void Event(void* data, ulong node) => Run<Held>(data, held => held.Call());
 
     [UnmanagedCallersOnly]
     internal static void BoolEvent(void* data, ulong node, int value) =>
-        Call((Held)Target(data)!, value != 0);
+        Run<Held>(data, held => held.Call(value != 0));
 
     [UnmanagedCallersOnly]
     internal static void NumberEvent(void* data, ulong node, double value) =>
-        Call((Held)Target(data)!, value);
+        Run<Held>(data, held => held.Call(value));
 
     [UnmanagedCallersOnly]
-    internal static void TextEvent(void* data, ulong node, byte* value, nuint length)
-    {
-        var held = (Held)Target(data)!;
-        try
-        {
-            Call(held, Utf8.Decode(value, length));
-        }
-        catch (Exception e)
-        {
-            held.Failed(e);
-        }
-    }
+    internal static void TextEvent(void* data, ulong node, byte* value, nuint length) =>
+        Run<Held>(data, held => held.Call(Utf8.Decode(value, length)));
 
     [UnmanagedCallersOnly]
-    internal static void TextsEvent(void* data, ulong node, byte** texts, nuint* lengths, nuint count)
-    {
-        var held = (Held)Target(data)!;
-        try
+    internal static void TextsEvent(void* data, ulong node, byte** texts, nuint* lengths, nuint count) =>
+        Run<Held>(data, held =>
         {
             var all = new string[checked((int)count)];
             for (var i = 0; i < all.Length; i++)
             {
                 all[i] = Utf8.Decode(texts[i], lengths[i]);
             }
-            Call<IReadOnlyList<string>>(held, all);
-        }
-        catch (Exception e)
-        {
-            held.Failed(e);
-        }
-    }
-
-    private static void Call<T>(Held held, T value)
-    {
-        try
-        {
-            switch (held.Function)
-            {
-                case Action<T> run:
-                    run(value);
-                    break;
-                case Func<T, Task> start:
-                    held.Watch(start(value));
-                    break;
-            }
-        }
-        catch (Exception e)
-        {
-            held.Failed(e);
-        }
-    }
+            held.Call<IReadOnlyList<string>>(all);
+        });
 
     [UnmanagedCallersOnly]
-    internal static void Posted(void* data)
-    {
-        var held = (Held)Target(data)!;
-        try
-        {
-            ((Action)held.Function)();
-        }
-        catch (Exception e)
-        {
-            held.Failed(e);
-        }
-    }
+    internal static void Pasted(void* data, byte* value, nuint length) =>
+        Run<Held>(data, held => held.Call(Utf8.Decode(value, length)));
 
     [UnmanagedCallersOnly]
-    internal static int Recompute(void* data)
-    {
-        // The handle is weak: nothing reads what has been collected.
-        if (Target(data) is not Computed computed)
-        {
-            return 0;
-        }
-        try
-        {
-            return computed.Run() ? 1 : 0;
-        }
-        catch (Exception e)
-        {
-            computed.Failed(e);
-            return 0;
-        }
-    }
+    internal static void Posted(void* data) => Run<Held>(data, held => held.Call());
 
     [UnmanagedCallersOnly]
-    internal static void Value(void* data, ulong to)
-    {
-        var binding = (Binding)Target(data)!;
-        try
-        {
-            binding.Give(to);
-        }
-        catch (Exception e)
-        {
-            binding.Failed(e);
-        }
-    }
+    internal static void Value(void* data, ulong to) =>
+        Run<Binding>(data, binding => binding.Give(to));
+
+    // The handle is weak: nothing reads what has been collected.
+    [UnmanagedCallersOnly]
+    internal static int Recompute(void* data) =>
+        Target(data) is Computed computed && computed.Run() ? 1 : 0;
 
     [UnmanagedCallersOnly]
     internal static void Error(void* data, int status, int isReturned)
     {
-        // A returned one is reported by the method, which knows its line, and a callback
-        // that has failed has reported itself.
-        if (isReturned == 0 && status != NativeStatus.Callback)
+        // A returned one is reported by the method, which knows its line.
+        if (isReturned == 0)
         {
-            ((Ui)Target(data)!).Wrong("App.Run", Utf8.LastError(), "", -1);
+            ((Ui)Target(data)!).TurnFailed(Utf8.LastError());
         }
-    }
-
-    // Tells the library that the running callback has failed.
-    internal static void Fail()
-    {
-        var message = (byte)'!';
-        Native.nva_callback_fail(&message, 1);
     }
 }
 
-// A function of the application that the library has, with what an error of it names.
-internal sealed class Held(Ui ui, Delegate function, string method, string file, int line)
+// Something of the application that the library has, and the call that was given it, for
+// its errors.
+internal abstract class Given
 {
-    internal Delegate Function => function;
+    private readonly Ui ui;
+    private readonly string method;
+
+    protected Given(Ui ui, string method, string file, int line)
+    {
+        this.ui = ui;
+        this.method = method;
+        // Later the stack is another one.
+        (File, Line) = line == 0 ? NativaneException.Caller() : (file, line);
+    }
+
+    internal string File { get; }
+
+    internal int Line { get; }
 
     internal void Failed(Exception e)
     {
-        ui.Failed(method, e, file, line);
-        Callbacks.Fail();
-    }
-
-    // The exception of an `async` function, also that of a task that was cancelled.
-    internal void Watch(Task task)
-    {
-        if (!task.IsCompletedSuccessfully)
+        if (e is Refused)
         {
-            _ = Await(task);
+            ui.Wrong(method, e.Message, File, Line);
+        }
+        else
+        {
+            ui.Failed(method, e, File, Line);
         }
     }
 
-    private async Task Await(Task task)
+    protected void Check(int status) => ui.Check(status, method, File, Line);
+}
+
+// A handler or a posted function.
+internal sealed class Held(Ui ui, Delegate function, string method, string file, int line)
+    : Given(ui, method, file, line)
+{
+    internal void Call()
+    {
+        if (function is Func<Task> start)
+        {
+            _ = Watch(start());
+        }
+        else
+        {
+            ((Action)function)();
+        }
+    }
+
+    internal void Call<T>(T value)
+    {
+        if (function is Func<T, Task> start)
+        {
+            _ = Watch(start(value));
+        }
+        else
+        {
+            ((Action<T>)function)(value);
+        }
+    }
+
+    // Tells of the exception of an `async` function, also that of a task that was cancelled.
+    private async Task Watch(Task task)
     {
         try
         {
@@ -197,27 +168,16 @@ internal sealed class Held(Ui ui, Delegate function, string method, string file,
         }
         catch (Exception e)
         {
-            // Back to the thread of the application, which may have ended.
-            if (!ui.Post(() => ui.Failed(method, e, file, line), method, file, line))
-            {
-                Ui.Print($"{method}: {Ui.Said(e)}");
-            }
+            Failed(e);
         }
     }
 }
 
 // A property that follows a signal.
 internal abstract class Binding(Ui ui, string method, string file, int line)
+    : Given(ui, method, file, line)
 {
     internal abstract void Give(ulong to);
-
-    internal void Failed(Exception e)
-    {
-        ui.Failed(method, e, file, line);
-        Callbacks.Fail();
-    }
-
-    protected void Check(int status) => ui.Check(status, method, file, line);
 }
 
 // It holds the value and not the signal, whose finalizer has to run.
@@ -227,6 +187,7 @@ internal sealed unsafe class Binding<T>(
 {
     private readonly delegate*<ulong, T, int> pass = pass;
 
+    // Without a value the property stays as it is.
     internal override void Give(ulong to)
     {
         if (cell.Has)

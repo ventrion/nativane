@@ -33,12 +33,11 @@ const NAMES: &[&str] = &[
     "Action",
     "AggregateException",
     "App",
-    "ArgumentException",
     "ArgumentNullException",
     "Binding",
+    "Callbacks",
     "CallerFilePath",
     "CallerLineNumber",
-    "Callbacks",
     "Calls",
     "Capability",
     "Cell",
@@ -47,44 +46,54 @@ const NAMES: &[&str] = &[
     "CultureInfo",
     "Delegate",
     "DiagnosticMethodInfo",
+    "EditorBrowsable",
+    "EditorBrowsableState",
     "EncoderFallbackException",
     "Encoding",
     "Environment",
     "Exception",
+    "ExceptionDispatchInfo",
     "Func",
     "GC",
     "GCHandle",
     "GCHandleType",
+    "Given",
     "Held",
     "IChild",
     "IEnumerable",
     "INode",
+    "Input",
+    "Insets",
+    "InterfaceException",
+    "Interlocked",
     "IOwner",
     "IReadOnlyList",
-    "Insets",
-    "Interlocked",
-    "InterfaceException",
     "Length",
     "Marshal",
-    "Native",
+    "Math",
     "NativaneException",
+    "Native",
     "NativeStatus",
     "Node",
+    "NotSupportedException",
+    "Obsolete",
     "OverloadResolutionPriority",
     "Pass",
     "Posted",
     "ReadOnlyMemory",
+    "Refused",
     "Signal",
     "StackTrace",
     "State",
     "StringComparison",
     "System",
     "Task",
-    "UTF8Encoding",
     "Ui",
+    "ThreadStatic",
     "UnmanagedCallersOnly",
     "Unsafe",
     "Utf8",
+    "UTF8Encoding",
     "Volatile",
 ];
 
@@ -127,21 +136,31 @@ const MEMBERS: &[&str] = &[
 /// Members of `Ui` besides the methods of the kinds, also those that only the binding
 /// calls, and the methods that are still to come.
 const UI_METHODS: &[&str] = &[
+    "Built",
+    "CanChange",
     "Check",
+    "Computations",
     "CopyText",
+    "End",
     "Ended",
-    "Errors",
     "Failed",
+    "Handle",
+    "Has",
+    "HasErrors",
+    "IsComputing",
     "IsElsewhere",
+    "Made",
     "PasteText",
     "Post",
-    "Print",
     "Quit",
+    "Reads",
     "ReleaseLater",
     "ReleaseNow",
     "Report",
-    "Said",
     "State",
+    "Tell",
+    "TellWaiting",
+    "TurnFailed",
     "Wrong",
 ];
 
@@ -780,7 +799,7 @@ fn children(out: &mut String, spec: &Spec, of: &Kind) {
     one(
         summary,
         format!("{ty} Child({node} child, {PLACE})"),
-        format!("Calls.Append(this, child, \"{ty}.Child\", file, line);"),
+        format!("Calls.Set(this, &Native.nva_node_append, child, \"{ty}.Child\", file, line);"),
     )
     .write(out, true);
     if of.children != Children::Any {
@@ -871,7 +890,10 @@ fn operations(out: &mut String, spec: &Spec, of: &Kind) {
         chained(
             out,
             format!("{ty} ContextMenu(Menu menu, {PLACE})"),
-            format!("Calls.ContextMenu(this, menu, \"{ty}.ContextMenu\", file, line);"),
+            format!(
+                "Calls.Set(this, &Native.nva_node_set_context_menu, menu, \"{ty}.ContextMenu\", \
+                 file, line);"
+            ),
             "Opens this Menu when the user asks for one here, as with the right button. Where\n\
              several nodes at one place have one, it is that of the innermost. A Menu that is in a\n\
              Window or belongs to another node is an error. It goes with this node, and the one\n\
@@ -911,7 +933,7 @@ fn operations(out: &mut String, spec: &Spec, of: &Kind) {
         chained(
             out,
             format!("{ty} Open(IOwner owner, {PLACE})"),
-            format!("Calls.Open(this, owner, \"{ty}.Open\", file, line);"),
+            format!("Calls.Set(this, &Native.nva_node_open, owner, \"{ty}.Open\", file, line);"),
             "Shows it over <c>owner</c>, and does not wait for it to be done with. While it is\n\
              shown, the user cannot operate the windows that it is in front of, and everything\n\
              else goes on. Opening it again is an error: make a new one.",

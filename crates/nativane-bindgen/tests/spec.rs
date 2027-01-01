@@ -1369,7 +1369,7 @@ fn each_function_of_the_library_is_declared_in_csharp_once() {
 #[test]
 fn a_name_that_hides_what_the_binding_for_csharp_uses_is_refused() {
     for kind in [
-        "Errors",
+        "Given",
         "Ended",
         "Exception",
         "Environment",
