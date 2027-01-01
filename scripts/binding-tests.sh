@@ -7,6 +7,7 @@
 #   scripts/binding-tests.sh go headless|gtk|win32|appkit [race]
 #   scripts/binding-tests.sh typescript headless|gtk|win32|appkit [address]
 #   scripts/binding-tests.sh blood headless|gtk|appkit [address]
+#   scripts/binding-tests.sh csharp headless
 #
 # With `address` everything runs with AddressSanitizer, which on Linux also finds
 # what is not released, and with `race` with the race detector of Go.
@@ -17,6 +18,7 @@
 #
 # The binding for Blood is experimental, so no part of scripts/check.sh and no job runs it.
 # It needs `blood` in the version of bindings/blood/workspace.blood, and Clang.
+# So is the one for C#, which is not whole yet. It needs the SDK of .NET 10.
 #
 # Every language has its files in bindings/<language>, and here a function
 # test_<language>. That builds what there is to build, runs the tests that only
@@ -49,9 +51,11 @@ usage() {
     echo "       scripts/binding-tests.sh go headless|gtk|win32|appkit [race]" >&2
     echo "       scripts/binding-tests.sh typescript headless|gtk|win32|appkit [address]" >&2
     echo "       scripts/binding-tests.sh blood headless|gtk|appkit [address]" >&2
+    echo "       scripts/binding-tests.sh csharp headless" >&2
     exit 2
 }
 [[ $language-$backend != blood-win32 ]] || usage
+[[ $language != csharp || $backend == headless ]] || usage
 # The binding for TypeScript is not whole yet: it has no examples and no program for the suite.
 case $language-$sanitizer in
     *- | cpp-address | go-race | typescript-address | blood-address) ;;
@@ -261,6 +265,13 @@ suite() {
     NATIVANE_BINDING=$* timeout --kill-after=10 120 \
         cargo test --locked -p nativane-conformance ${features[@]+"${features[@]}"} \
         --test bindings ${left_out[@]+-- "${left_out[@]}"}
+}
+
+test_csharp() {
+    local build=$out/dotnet
+    DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 dotnet build --artifacts-path "$build" \
+        bindings/csharp/tests/Nativane.Tests
+    NATIVANE_LIBRARY=$library run 60 dotnet "$build/bin/Nativane.Tests/debug/Nativane.Tests.dll"
 }
 
 test_cpp() {
