@@ -495,7 +495,11 @@ public sealed unsafe partial class Window : Node, IOwner
     }
 
     /// <summary>The window was closed.</summary>
-    /// <remarks>It replaces the handler set before.</remarks>
+    /// <remarks>
+    /// It replaces the handler set before.
+    /// A process that ends does not wait for what follows an <c>await</c>, so save a file
+    /// without one.
+    /// </remarks>
     public Window OnClosed(Action handler, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         Calls.On(this, &Native.nva_window_on_closed, handler, "Window.OnClosed", file, line);
@@ -503,7 +507,11 @@ public sealed unsafe partial class Window : Node, IOwner
     }
 
     /// <summary>The window was closed.</summary>
-    /// <remarks>It replaces the handler set before.</remarks>
+    /// <remarks>
+    /// It replaces the handler set before.
+    /// A process that ends does not wait for what follows an <c>await</c>, so save a file
+    /// without one.
+    /// </remarks>
     public Window OnClosed(Func<Task> handler, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         Calls.On(this, &Native.nva_window_on_closed, handler, "Window.OnClosed", file, line);
@@ -723,7 +731,11 @@ public sealed unsafe partial class Dialog : Node, IOwner
     }
 
     /// <summary>The window was closed.</summary>
-    /// <remarks>It replaces the handler set before.</remarks>
+    /// <remarks>
+    /// It replaces the handler set before.
+    /// A process that ends does not wait for what follows an <c>await</c>, so save a file
+    /// without one.
+    /// </remarks>
     public Dialog OnClosed(Action handler, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         Calls.On(this, &Native.nva_dialog_on_closed, handler, "Dialog.OnClosed", file, line);
@@ -731,7 +743,11 @@ public sealed unsafe partial class Dialog : Node, IOwner
     }
 
     /// <summary>The window was closed.</summary>
-    /// <remarks>It replaces the handler set before.</remarks>
+    /// <remarks>
+    /// It replaces the handler set before.
+    /// A process that ends does not wait for what follows an <c>await</c>, so save a file
+    /// without one.
+    /// </remarks>
     public Dialog OnClosed(Func<Task> handler, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         Calls.On(this, &Native.nva_dialog_on_closed, handler, "Dialog.OnClosed", file, line);

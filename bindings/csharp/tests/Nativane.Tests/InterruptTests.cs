@@ -13,6 +13,7 @@ namespace Nativane.Tests;
 internal static partial class InterruptTests
 {
     private const int Interrupt = 2;
+    private const int Quit = 3;
 
     private static readonly Dictionary<string, Action> Programs = new()
     {
@@ -34,6 +35,32 @@ internal static partial class InterruptTests
         {
             Application(ui => ui.Quit());
             ListenAfter();
+        },
+        // Nothing is left of the first one that would count with those of the second.
+        ["handles two"] = () =>
+        {
+            Application(ui => ui.Quit());
+            Handle(Interrupt, Interrupt);
+        },
+        ["handles another key"] = () => Handle(Quit, Interrupt),
+        ["another one still closes"] = () =>
+        {
+            using var closing = new ManualResetEventSlim();
+            using var goOn = new ManualResetEventSlim();
+            var first = new Thread(() => new App(Id).Run(ui =>
+            {
+                ui.Window().OnClosed(() =>
+                {
+                    closing.Set();
+                    goOn.Wait();
+                });
+                Press(ui);
+            }));
+            first.Start();
+            closing.Wait();
+            Application(Press);
+            goOn.Set();
+            first.Join();
         },
         ["registers after"] = () => Application(ui =>
         {
@@ -105,6 +132,8 @@ internal static partial class InterruptTests
         {
             Check.Equal("closed\nreturned\ngoes on\nclosed\nreturned\n0", Output(name));
         }
+        Check.Equal("closed\nreturned\ngoes on\nclosed\nreturned\n0", Output("handles two"));
+        Check.Equal("goes on\nclosed\nreturned\n0", Output("handles another key"));
         Check.Equal("seen\nclosed\nreturned\n130", Output("looks"));
     }
 
@@ -120,6 +149,7 @@ internal static partial class InterruptTests
     public static void It_works_for_each_application()
     {
         Check.Equal("closed\nreturned\nclosed\nreturned\n130", Output("the next one"));
+        Check.Equal("closed\nreturned\n130", Output("another one still closes"));
         var lines = Output("on two threads").Split('\n');
         Check.Lines(["130", "closed", "closed", "returned", "returned"], lines.Order());
     }
@@ -128,6 +158,31 @@ internal static partial class InterruptTests
     {
         Console.CancelKeyPress += (_, press) => press.Cancel = true;
         Application(PressAndGoOn);
+    }
+
+    // Sends each signal when the program has handled the one before.
+    private static void Handle(params int[] signals)
+    {
+        var handled = 0;
+        Ui? running = null;
+        Console.CancelKeyPress += (_, press) =>
+        {
+            press.Cancel = true;
+            if (++handled == signals.Length)
+            {
+                GoOn(running!);
+            }
+            else
+            {
+                // Not before this one is done with.
+                running!.Post(() => Send(signals[handled]));
+            }
+        };
+        Application(ui =>
+        {
+            running = ui;
+            ui.Post(() => Send(signals[0]));
+        });
     }
 
     private static void ListenAfter() => Application(ui =>
@@ -196,7 +251,9 @@ internal static partial class InterruptTests
         return $"{text}{process.ExitCode}";
     }
 
-    private static void SendInterrupt() => Check.That(Kill(Environment.ProcessId, Interrupt) == 0);
+    private static void SendInterrupt() => Send(Interrupt);
+
+    private static void Send(int signal) => Check.That(Kill(Environment.ProcessId, signal) == 0);
 
     [LibraryImport("libc", EntryPoint = "signal")]
     private static partial nint Signal(int signal, nint handler);

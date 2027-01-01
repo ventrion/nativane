@@ -85,6 +85,8 @@ public sealed unsafe partial class Ui
     /// <remarks>
     /// A thread that reports its progress does so no more often than the screen changes: what it
     /// posts faster than the application gets it done takes memory.
+    /// <para>A function that waits returns a <c>Task</c>. The exceptions of a <c>ValueTask</c> would
+    /// be lost without a word: turn it into a <c>Task</c> with <c>AsTask()</c>.</para>
     /// </remarks>
     /// <param name="task">The function.</param>
     /// <param name="file">Filled in by the compiler.</param>

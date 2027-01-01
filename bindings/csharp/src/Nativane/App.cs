@@ -50,13 +50,19 @@ public sealed unsafe class App(string id)
     /// application, unless <c>ConfigureAwait(false)</c> says otherwise. So <c>Wait()</c> and
     /// <c>Result</c> of such a task wait for ever in a handler: use <c>await</c>. If the
     /// application has ended meanwhile, the rest runs on a thread of the pool, where calls do
-    /// nothing and exceptions are printed.</para>
+    /// nothing and exceptions are printed. A process that ends does not wait for it: what has to be
+    /// saved in <c>OnClosed</c> is saved without <c>await</c>.</para>
+    /// <para>A handler that waits returns a <c>Task</c>. The exceptions of a <c>ValueTask</c> would
+    /// be lost without a word, as C# takes the handler for one that returns nothing. So write
+    /// <c>() => Save().AsTask()</c>, or <c>async () => await Save()</c>.</para>
     /// <para>It may be called on any thread, but on macOS only on the first one of the process.
     /// An <c>await</c> in <c>Main</c> leaves that: load in a handler, or wait with
     /// <c>GetAwaiter().GetResult()</c>.</para>
     /// <para>Ctrl-C does what <see cref="Ui.Quit"/> does, and sets the exit code 130 unless there
     /// is another one. A program that handles it itself, with <c>Console.CancelKeyPress</c> and
-    /// <c>Cancel</c>, decides itself. The second Ctrl-C ends the process.</para>
+    /// <c>Cancel</c>, decides itself. A <c>PosixSignalRegistration</c> from before this call is
+    /// called too, but does not keep the application from ending. The second Ctrl-C ends the
+    /// process.</para>
     /// </remarks>
     /// <param name="build">Builds the interface.</param>
     /// <exception cref="InterfaceException">Calls that build the interface were

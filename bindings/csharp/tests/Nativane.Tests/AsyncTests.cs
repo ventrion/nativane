@@ -3,6 +3,7 @@ using System;
 using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -289,6 +290,117 @@ internal static class AsyncTests
             await Task.Yield();
             order.Enqueue("rest");
         }
+    }
+
+    public static void It_waits_until_the_application_is_done()
+    {
+        var (hasRun, isEarly) = (false, false);
+        Task? rest = null;
+        var before = Console.Error;
+        // The errors that are left are printed at the end, when the library has given the rest up.
+        Console.SetError(new Writer(() =>
+        {
+            for (var i = 0; i < 100; i++)
+            {
+                // The pool takes what is waiting in its order.
+                Task.Run(() => { }).Wait();
+            }
+            isEarly = Volatile.Read(ref hasRun);
+        }));
+        try
+        {
+            new App(Id).OnError(_ => { }).Run(ui =>
+            {
+                var count = ui.State(1);
+                ui.Window().OnClosed(() =>
+                {
+                    rest = Rest();
+                    count.Map(n => ui.Row().Gap(-n));
+                });
+                ui.Quit();
+            });
+        }
+        finally
+        {
+            Console.SetError(before);
+        }
+        Check.That(!isEarly);
+        Check.That(rest!.Wait(10_000));
+
+        async Task Rest()
+        {
+            await Task.Yield();
+            Volatile.Write(ref hasRun, true);
+        }
+    }
+
+    private sealed class Writer(Action write) : StringWriter
+    {
+        public override void WriteLine(string? value) => write();
+    }
+
+    public static void The_pool_keeps_nothing_of_the_context()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tasks = new List<Task>();
+        Run(Starts);
+        gate.SetResult();
+        Check.That(Task.WhenAll(tasks).Wait(10_000));
+        var left = Enumerable.Range(0, 200)
+            .Select(_ => Task.Run(() => SynchronizationContext.Current)).ToArray();
+        Check.That(Task.WhenAll(left).Result.All(context => context is null));
+
+        IEnumerable Starts(Ui ui)
+        {
+            ui.Window();
+            for (var i = 0; i < 50; i++)
+            {
+                tasks.Add(Rest());
+            }
+            yield break;
+        }
+
+        async Task Rest()
+        {
+            await gate.Task;
+            Check.That(SynchronizationContext.Current is not null);
+        }
+    }
+
+    public static void After_the_end_send_waits_for_its_turn()
+    {
+        SynchronizationContext? context = null;
+        new App(Id).Run(ui =>
+        {
+            context = SynchronizationContext.Current;
+            ui.Window();
+            ui.Quit();
+        });
+        using var begun = new ManualResetEventSlim();
+        using var goOn = new ManualResetEventSlim();
+        var order = new ConcurrentQueue<string>();
+        context!.Post(
+            _ =>
+            {
+                begun.Set();
+                Check.That(goOn.Wait(10_000));
+                // Within the pool it would wait for itself.
+                context.Send(_ => order.Enqueue("within"), null);
+                order.Enqueue("posted");
+            },
+            null);
+        Check.That(begun.Wait(10_000));
+        // Were it to run at once, it would do so before the other goes on.
+        var sender = new System.Threading.Thread(() =>
+        {
+            context.Send(_ => order.Enqueue("sent"), null);
+        });
+        sender.Start();
+        Check.That(SpinWait.SpinUntil(
+            () => (sender.ThreadState & ThreadState.WaitSleepJoin) != 0 || !order.IsEmpty, 10_000));
+        goOn.Set();
+        sender.Join();
+        Check.Lines(["within", "posted", "sent"], order);
     }
 
     public static void An_exception_after_the_end_is_printed()

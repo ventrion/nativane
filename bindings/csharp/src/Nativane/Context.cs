@@ -11,7 +11,9 @@ internal sealed class Context(Ui ui) : SynchronizationContext
 
     public override void Send(SendOrPostCallback d, object? state)
     {
-        if (!ui.IsElsewhere)
+        // After the end this is current where the rest runs, and only there: it runs one after the
+        // other, and would wait for itself.
+        if (ui.Ended ? ReferenceEquals(Current, this) : !ui.IsElsewhere)
         {
             d(state);
             return;
