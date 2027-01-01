@@ -208,16 +208,17 @@ impl Shown {
         self.all_of("address").pop().unwrap_or_default()
     }
 
-    /// Looks on the screen for a while: a red page is there only under an address that begins
-    /// with this, and only when the library says that it shows one.
+    /// Looks on the screen for a while: a red page is there only as long as the application
+    /// takes an address that begins with this for that of the page. When a view is hidden, the
+    /// screen has its last picture until the next one is drawn.
     #[track_caller]
     fn is_red_only_at(&self, evil: &str, until: impl Fn() -> bool) {
         wait_until(self.but_for(&"the end of the look"), || {
             let is_red = self.desk.color(&self.widget) == Some(RED);
-            let (now, is_page) = (self.believed(), desk::is_page_shown(&self.widget));
+            let now = self.believed();
             assert!(
-                !is_red || is_page && now.starts_with(evil),
-                "the page of {evil} is seen under {now:?}, shown {is_page}"
+                !is_red || now.starts_with(evil),
+                "the page of {evil} is seen under {now:?}"
             );
             until()
         });
@@ -427,11 +428,11 @@ fn a_busy_page_ends_with_all_that_is_given() {
     type Give = fn(&Shown, &str);
     let gives: [(&str, Give); 6] = [
         ("refused", |all, _| {
-            drop(all.browser.set_address(&gone()).unwrap())
+            _ = all.browser.set_address(&gone()).unwrap();
         }),
         ("HTML", |all, _| all.browser.set_html(COMMANDS).unwrap()),
         ("nothing", |all, _| {
-            drop(all.browser.set_address("").unwrap())
+            _ = all.browser.set_address("").unwrap();
         }),
         ("back", |all, _| all.browser.back().unwrap()),
         ("reload", |all, _| all.browser.reload().unwrap()),
@@ -842,7 +843,9 @@ fn what_takes_too_long_is_taken_away() {
     let server = Server::start();
     server.html("/bank", "<title>Bank</title>");
     server.never("/silent");
-    server.html("/half", "<title>Half</title>");
+    // Without the second line the engine waits for the first bytes before it asks.
+    let head = "Content-Type: text/html\r\nX-Content-Type-Options: nosniff";
+    server.page("/half", 200, head, "<title>Half</title>");
     server.hold("/half", "/nobody-asks-for-this");
     server.html("/busy", &(staying("") + "<script>while (true);</script>"));
     let (answer, show) = (Duration::from_millis(900), Duration::from_millis(600));
@@ -2031,11 +2034,11 @@ fn back_and_forward() {
         all.hears(&format!("title {what}"));
     };
     go("One", &|| {
-        drop(all.browser.set_address(&server.at("/One")).unwrap())
+        _ = all.browser.set_address(&server.at("/One")).unwrap()
     });
     all.browser.back().unwrap();
     go("Two", &|| {
-        drop(all.browser.set_address(&server.at("/Two")).unwrap())
+        _ = all.browser.set_address(&server.at("/Two")).unwrap()
     });
     go("One", &|| all.browser.back().unwrap());
     assert_eq!(all.all_of("address"), [server.at("/One")]);

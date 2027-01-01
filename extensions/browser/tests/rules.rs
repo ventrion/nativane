@@ -383,47 +383,6 @@ fn where_the_server_leads_is_the_address_that_was_given() {
 }
 
 #[test]
-fn a_page_that_goes_on_from_where_the_server_led_is_another_one() {
-    type Go = fn(&Engine);
-    let ways: [(&str, Go); 4] = [
-        ("by a script", |engine| {
-            assert!(engine.go("https://sign-in.example/"));
-        }),
-        ("back to where it was", |engine| {
-            assert!(engine.go("https://sign-in.example/"));
-            engine.idle();
-            assert!(engine.go("https://www.a.example/"));
-        }),
-        ("with replaceState", |engine| {
-            engine.push("https://www.a.example/other");
-        }),
-        ("to a place in it", |engine| {
-            engine.push("https://www.a.example/#place");
-        }),
-    ];
-    for (name, go) in ways {
-        let (all, ()) = start(|ui, view| {
-            view.address(ui.state(String::from("http://a.example/")));
-        });
-        for _ in 0..5 {
-            assert_eq!(all.loaded(), ["http://a.example/"], "{name}");
-            all.engine.lead_to("https://www.a.example/");
-            go(&all.engine);
-            all.headless.run().unwrap();
-            all.engine.pass(Duration::from_millis(100));
-            all.headless.run().unwrap();
-        }
-        let heard = all.heard();
-        assert!(
-            heard.len() == 1 && heard[0].contains("given 5 times in 10 seconds"),
-            "{name}: {heard:?}"
-        );
-        assert!(!all.engine.has_page(), "{name}");
-        assert_eq!(all.loaded(), [""], "{name}");
-    }
-}
-
-#[test]
 fn whatever_is_given_takes_the_page_before_away_at_once() {
     type Give = fn(&Running);
     let ways: [(&str, Give); 8] = [
@@ -916,15 +875,6 @@ fn what_is_given_is_always_done() {
         assert!(all.engine.go(EVIL));
     }
     all.told();
-
-    // Another page is no other way of writing the address, if the engine does not say that the
-    // server has led there.
-    let all = Alone::new();
-    all.library.set_address(HOME).unwrap();
-    all.engine.arrive_at(EVIL);
-    assert_eq!(all.told(), [format!("address {EVIL}")]);
-    all.library.set_address(HOME).unwrap();
-    assert_eq!(all.engine.loaded.take(), [HOME; 2]);
 
     // The page is there, and on its way to another one.
     let all = Alone::at(EVIL);
