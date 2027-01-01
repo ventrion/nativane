@@ -826,7 +826,11 @@ pub(crate) fn next_message() -> Option<Taken> {
     is_there.as_bool().then_some(Taken(message))
 }
 
-/// Returns once there is a message for [`next_message`], or after this time.
+/// Returns once there is a message that [`next_message`] has not seen yet, or after this time.
+///
+/// This is `WaitMessage` with a time. Like that it does not return for what the thread has seen
+/// and left in the queue. With `MWMO_INPUTAVAILABLE` it would, and the loop could not sleep for
+/// as long as something is left there.
 pub(crate) fn wait(timeout: Option<Duration>) {
     // A little more than asked for, or who waits for a moment would go round until it comes.
     let whole = |timeout: Duration| timeout.as_micros().div_ceil(1000);
@@ -836,7 +840,7 @@ pub(crate) fn wait(timeout: Option<Duration>) {
     });
     // SAFETY: there are no handles.
     unsafe {
-        wm::MsgWaitForMultipleObjectsEx(None, timeout, wm::QS_ALLINPUT, wm::MWMO_INPUTAVAILABLE);
+        wm::MsgWaitForMultipleObjectsEx(None, timeout, wm::QS_ALLINPUT, wm::MWMO_NONE);
     }
 }
 

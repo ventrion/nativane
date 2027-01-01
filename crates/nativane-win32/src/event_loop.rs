@@ -178,11 +178,24 @@ pub(crate) fn step(
     if is_done() {
         return false;
     }
-    if !is_any_requested() {
+    // The wait is for what comes after the last look, so that is right before it.
+    if !handle_messages(app) && !is_done() && !is_any_requested() {
         sys::wait(timeout);
+        handle_messages(app);
     }
+    for shared in all_backends() {
+        shared.run_requested_turn();
+        go_on_panicking();
+    }
+    !is_done()
+}
+
+/// Handles the messages that wait, but not for ever. Returns whether there was one.
+fn handle_messages(app: &Application) -> bool {
     let since = Instant::now();
+    let mut is_any = false;
     while let Some(message) = sys::next_message() {
+        is_any = true;
         if message.is_quit() {
             app.quit();
         } else {
@@ -193,11 +206,7 @@ pub(crate) fn step(
             break;
         }
     }
-    for shared in all_backends() {
-        shared.run_requested_turn();
-        go_on_panicking();
-    }
-    !is_done()
+    is_any
 }
 
 fn is_any_requested() -> bool {
