@@ -20,6 +20,7 @@ use webkit6::{
 
 use crate::library::Error;
 use crate::page::{FromView, History, Now, Page, Place, Show, Then, Way};
+use crate::sandbox;
 
 pub use gtk4::Widget;
 
@@ -227,7 +228,9 @@ impl View {
             }
         });
         self.frame.add_controller(rest);
-        self.begin();
+        if sandbox::is_allowed() {
+            self.begin();
+        }
     }
 
     fn current(&self) -> Option<(Now, Rc<Shown>)> {
@@ -238,6 +241,10 @@ impl View {
     /// Takes away what is there, whatever it is doing, and shows this in a new view, which
     /// has this number.
     pub fn show(&self, number: u64, what: Show<'_>) {
+        // WebKit would end the program with its first view.
+        if !sandbox::is_allowed() {
+            return self.refuse(number, what);
+        }
         let shown = self.shown.borrow().clone();
         // One that was told nothing yet has no page in it.
         let shown = match shown.filter(|shown| !shown.is_begun.get()) {
@@ -262,6 +269,22 @@ impl View {
                 shown.web.load_html(html, Some(address));
             }
         }
+    }
+
+    /// Says that what has this number is not shown, as there is no view for it. The place
+    /// stays empty.
+    fn refuse(&self, number: u64, what: Show<'_>) {
+        if matches!(what, Show::Nothing) {
+            return;
+        }
+        let from = FromView::new(&self.page.get().cloned().unwrap_or_default());
+        from.becomes(number);
+        // The page is in the middle of giving this.
+        self.later(Duration::ZERO, move || {
+            if let Some(page) = from.now() {
+                page.failed(sandbox::REFUSED);
+            }
+        });
     }
 
     /// A new view of WebKit in place of the one before.
